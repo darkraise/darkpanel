@@ -46,10 +46,14 @@ func TestA35_RunningTheWebAcceptanceSuiteLeavesDistUnchanged(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the web app twice")
 	}
-	before := distState(t)
-	if len(before) == 0 {
-		t.Skip("no web/dist to compare: build the web app first")
+	// A plain checkout tracks dist/.gitkeep, so a non-empty dist is no sign of a built UI.
+	if _, err := os.Stat("dist/index.html"); err != nil {
+		if os.Getenv("DARKPANEL_REQUIRE_UI") == "1" {
+			t.Fatalf("no built web UI: %v", err)
+		}
+		t.Skip("no built web UI; set DARKPANEL_REQUIRE_UI=1 to require one")
 	}
+	before := distState(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "pnpm", "exec", "vitest", "run", ".acceptance.test.") //nolint:gosec // G204: fixed arguments
