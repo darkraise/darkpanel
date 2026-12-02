@@ -598,6 +598,7 @@ func TestDeadlines(t *testing.T) {
 
 func TestUserLimitAndOldAgent(t *testing.T) {
 	r := newTermRig(t, false, 0)
+	steps := watchBridge(r)
 	for i := range MaxUserTerminals {
 		ws, agent, code := r.dial(r.admin, termHost, r.ticket(r.admin), nil)
 		if code != "" {
@@ -605,6 +606,13 @@ func TestUserLimitAndOldAgent(t *testing.T) {
 		}
 		keep(t, ws)
 		go func() { _, _ = io.Copy(io.Discard, agent) }()
+		// Each ticket steps the clock 30 s, firing every open bridge's timers.
+		// A pong still out at the next step could hit its PongTimeout and free
+		// a slot, so wait until each bridge settles with its next timer ahead.
+		now := r.h.clock.Now()
+		for range i + 1 {
+			steps.await(t, "idle", now, nil)
+		}
 	}
 	if _, _, code := r.dial(r.admin, termHost, r.ticket(r.admin), nil); code != string(errcode.ConsoleLimit) {
 		t.Errorf("a ninth terminal: %q, want %s", code, errcode.ConsoleLimit)
