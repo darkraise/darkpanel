@@ -206,18 +206,28 @@ func TestShellScope(t *testing.T) {
 		if !slices.Equal(pids, []uint32{uint32(pid)}) { //nolint:gosec // G115: a pid
 			t.Errorf("scope PIDs = %v, want the shell's %d", pids, pid)
 		}
-		// cmd.Start returns once exec closes the child's close-on-exec pipe,
-		// which the kernel does before it lays out the new environment, so
-		// environ reads empty for a moment.
-		var environ []byte
-		for deadline := time.Now().Add(5 * time.Second); len(environ) == 0 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-			if environ, err = os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid)); err != nil {
+		// The pid first runs shellGate, which execs the login shell once it
+		// reads "ok"; that exec reorders the environment and adds sh's PWD.
+		// Reading before it races the gate, so wait for the login shell.
+		var cmdline []byte
+		for deadline := time.Now().Add(5 * time.Second); string(cmdline) != "/bin/sh\x00-l\x00" && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if cmdline, err = os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		want := "TERM=xterm-256color\x00HOME=/root\x00USER=root\x00LOGNAME=root\x00SHELL=/bin/sh\x00PATH=/usr/sbin:/usr/bin:/sbin:/bin\x00LANG=en_GB.UTF-8\x00"
-		if string(environ) != want {
-			t.Errorf("the shell's environment is %q, want %q", environ, want)
+		if string(cmdline) != "/bin/sh\x00-l\x00" {
+			t.Fatalf("the shell's command line is %q, want the login shell", cmdline)
+		}
+		environ, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Split(strings.TrimSuffix(string(environ), "\x00"), "\x00")
+		want := []string{"TERM=xterm-256color", "HOME=/root", "USER=root", "LOGNAME=root", "SHELL=/bin/sh", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=en_GB.UTF-8", "PWD=" + dir}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("the shell's environment is %q, want %q", got, want)
 		}
 	})
 	t.Run("D-Bus fails", func(t *testing.T) {
