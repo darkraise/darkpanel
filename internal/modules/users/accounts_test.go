@@ -99,6 +99,9 @@ type rig struct {
 	clock   *coretest.FakeClock
 	sshd    string          // the ActiveState of ssh.service
 	owns    map[string]bool // "<module> <path>" the ownership store records
+	// reloadJob counts the State reads that still show the reload job
+	// queued after a reload, as systemd does until sshd has reloaded.
+	reloadJob int
 }
 
 func newRig(t *testing.T) *rig {
@@ -215,11 +218,17 @@ func (u units) State(_ context.Context, unit string) (core.UnitState, error) {
 	if unit != sshUnit {
 		return core.UnitState{}, fmt.Errorf("state of %s: not the module's unit", unit)
 	}
-	return core.UnitState{LoadState: "loaded", ActiveState: u.r.sshd}, nil
+	st := core.UnitState{LoadState: "loaded", ActiveState: u.r.sshd}
+	if u.r.reloadJob > 0 {
+		u.r.reloadJob--
+		st.PendingJob = "reload"
+	}
+	return st, nil
 }
 
 func (u units) ReloadUnit(_ context.Context, unit string) error {
 	u.r.events = append(u.r.events, "reload "+unit)
+	u.r.reloadJob = 2
 	return nil
 }
 

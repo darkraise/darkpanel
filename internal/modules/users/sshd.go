@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -30,6 +31,9 @@ const (
 	sshUnit    = "ssh.service"
 	// sshdLockKey serialises the module's sshd changes.
 	sshdLockKey = "sshd"
+	// reloadPoll and reloadWait pace and bound the wait for sshd's reload job.
+	reloadPoll = 25 * time.Millisecond
+	reloadWait = 30 * time.Second
 )
 
 // dropInHeader opens the file users.sshd.apply writes.
@@ -536,7 +540,9 @@ func sshdTest(ctx context.Context, env core.Env) error {
 }
 
 // reloadSSHD reloads ssh.service when it is active; under socket activation
-// the next connection reads the files.
+// the next connection reads the files. ReloadUnit only queues the job, and
+// sshd serves the old settings until it has run, so reloadSSHD waits for it
+// as systemctl reload does.
 func reloadSSHD(ctx context.Context, env core.Env) (bool, error) {
 	st, err := env.Units.State(ctx, sshUnit)
 	if err != nil {
@@ -552,7 +558,21 @@ func reloadSSHD(ctx context.Context, env core.Env) (bool, error) {
 	if err := r.ReloadUnit(ctx, sshUnit); err != nil {
 		return false, fmt.Errorf("users: reload %s: %w", sshUnit, err)
 	}
-	return true, nil
+	wctx, cancel := context.WithTimeout(ctx, reloadWait)
+	defer cancel()
+	for {
+		if st, err = env.Units.State(wctx, sshUnit); err != nil {
+			return false, fmt.Errorf("users: read %s after the reload: %w", sshUnit, err)
+		}
+		if st.PendingJob == "" {
+			return true, nil
+		}
+		select {
+		case <-wctx.Done():
+			return false, fmt.Errorf("users: the reload of %s did not finish: job %q: %w", sshUnit, st.PendingJob, wctx.Err())
+		case <-time.After(reloadPoll):
+		}
+	}
 }
 
 // dropInDiff lists the drop-in's lines next leaves out of cur and those it

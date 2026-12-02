@@ -137,6 +137,9 @@ func TestApplyWritesDropIn(t *testing.T) {
 	if got, want := sideEffects(r.events), []string{"write " + dropInFile, sshdTestRun, "reload " + sshUnit}; !slices.Equal(got, want) {
 		t.Errorf("apply did %q, want %q", got, want)
 	}
+	if r.reloadJob != 0 {
+		t.Error("apply returned while ssh.service's reload job was still queued")
+	}
 
 	// sshd -T takes the drop-in's values over 50-cloud-init.conf's.
 	st, err := sshdGetter{m: r.module()}.Read(ctx, r.env(adminP), struct{}{})
