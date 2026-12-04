@@ -778,3 +778,100 @@ func TestIntentFailureUnderCancelRemovesRow(t *testing.T) {
 		t.Errorf("%d console_file_ops rows (%v) after the intent failed, want none", n, err)
 	}
 }
+
+// TestCancelledUploadLeavesNothing cancels an upload's request mid-body: no
+// file and no temporary file remain, and its result is journaled and put on
+// its operation row as error, so the next start does not journal it as
+// interrupted.
+func TestCancelledUploadLeavesNothing(t *testing.T) {
+	r := newFilesRig(t)
+	srv := httptest.NewServer(r.h)
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { _ = pw.Close() })
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/agent/v1/files/upload?"+q("path", "/srv/cut").Encode(), pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = 1 << 20
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set(wire.HeaderPrincipal, principalHeader(t, adminP))
+	done := make(chan error, 1)
+	go func() {
+		resp, err := srv.Client().Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				done <- errors.New("the cancelled upload answered 200")
+				return
+			}
+		}
+		done <- nil
+	}()
+	go func() { _, _ = pw.Write(make([]byte, 64<<10)) }()
+	temps := func() int {
+		entries, err := os.ReadDir(r.path("srv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), platform.TempPrefix) {
+				n++
+			}
+		}
+		return n
+	}
+	for deadline := time.Now().Add(10 * time.Second); temps() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the upload wrote no temporary file")
+		}
+	}
+	cancel()
+	for deadline := time.Now().Add(10 * time.Second); temps() != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the temporary file stayed after the upload was cancelled")
+		}
+	}
+	// The client's transport waits for its body writer; let it end.
+	_ = pw.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cancelled upload's request did not end")
+	}
+	var last journalRow
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		e := r.fileJournal("console.file.upload")
+		if len(e) > 0 {
+			last = e[len(e)-1]
+		}
+		if last.Phase == PhaseResult || time.Now().After(deadline) {
+			break
+		}
+	}
+	if last.Phase != PhaseResult || last.Result != "error" || last.Input.Path != "/srv/cut" {
+		t.Errorf("the cancelled upload's last entry %+v, want its result journaled as error", last)
+	}
+	if _, err := os.Stat(r.path("srv/cut")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("/srv/cut exists after its upload was cancelled: %v", err)
+	}
+	// A row without a result is what the next start journals as interrupted.
+	var result sql.NullString
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if err := r.db.Read().QueryRow("SELECT result FROM console_file_ops WHERE path = '/srv/cut'").Scan(&result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Valid || time.Now().After(deadline) {
+			break
+		}
+	}
+	if result.String != "error" {
+		t.Errorf("the cancelled upload's operation row has result %v, want error", result)
+	}
+}

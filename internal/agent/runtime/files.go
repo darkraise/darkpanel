@@ -15,6 +15,10 @@ const MaxHostTransfers = 2
 // errTransfersClosed ends the transfers of a runtime that closed.
 var errTransfersClosed = errcode.New(errcode.Unavailable, "the agent restarted; start the transfer again")
 
+// errTransfersSessionEnded ends the transfers of a controller session that
+// ended.
+var errTransfersSessionEnded = errcode.New(errcode.Unavailable, "the controller session ended; start the transfer again")
+
 // errTransfersOff ends the transfers of a module turned off.
 var errTransfersOff = errcode.New(errcode.ModuleUnavailable, "the console was turned off on this host")
 

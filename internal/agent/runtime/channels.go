@@ -23,6 +23,7 @@ const (
 	CloseAgentRestarted = "agent restarted" // the runtime closed
 	CloseBadFrame       = "bad frame"       // the peer sent a frame the codec refuses
 	CloseModuleOff      = "module turned off"
+	CloseSessionEnded   = "session ended"  // the controller session it ran over ended
 	CloseEnded          = "ended"          // the module's handler returned
 	CloseFailed         = "channel failed" // the handler failed; the error is logged
 )
@@ -126,6 +127,16 @@ func (r *Runtime) addChannel(ctx context.Context, module string, c *channelConn)
 func (r *Runtime) CloseModuleChannels(module string) {
 	r.channels.closeModule(module, CloseModuleOff)
 	r.transfers.closeModule(module, errTransfersOff)
+}
+
+// EndSession closes every open channel with reason and ends every transfer,
+// once the controller session they ran over ended: a channel's connection is
+// hijacked from its HTTP server, so closing the server does not end it.
+// Unlike Close it refuses nothing new, so the next session opens channels
+// and transfers on the same runtime.
+func (r *Runtime) EndSession(reason string) {
+	r.channels.closeModule("", reason)
+	r.transfers.closeModule("", errTransfersSessionEnded)
 }
 
 // channelSet is the runtime's open channels by module. Its zero value is

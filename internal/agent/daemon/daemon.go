@@ -313,6 +313,7 @@ func (d *daemon) session(ctx context.Context, c *Credentials, b *transport.Backo
 	stop()
 	_ = srv.Close()
 	_ = sess.Close()
+	d.rt.EndSession(runtime.CloseSessionEnded)
 	wg.Wait()
 	d.log.Info("daemon: disconnected from the controller")
 	return nil
