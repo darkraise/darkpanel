@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,12 +37,17 @@ func writePolicy(t *testing.T, dir, text string, mode os.FileMode) string {
 }
 
 // policyModule is a module named id with one agent read action,
-// id.item.get, a hook that records each call in calls, and, when gate is
-// set, a preflight check that waits at the gate while it is armed.
+// id.item.get, a hook that records each call in calls and returns fail,
+// and, when gate is set, a preflight check that waits at the gate while it
+// is armed. With task it has a background task, and with channel a channel
+// "hold" that stays open until its context ends.
 type policyModule struct {
-	id    string
-	calls *[]bool
-	gate  *preflightGate
+	id      string
+	calls   *[]bool
+	gate    *preflightGate
+	fail    error
+	task    bool
+	channel bool
 }
 
 // preflightGate holds a preflight check, once armed, until released.
@@ -83,7 +92,25 @@ func (m policyModule) Manifest() core.Manifest {
 
 func (m policyModule) OnEnabled(_ context.Context, _ core.Env, enabled bool) error {
 	*m.calls = append(*m.calls, enabled)
-	return nil
+	return m.fail
+}
+
+func (m policyModule) BackgroundTasks() []core.BackgroundTask {
+	if !m.task {
+		return nil
+	}
+	return []core.BackgroundTask{{ID: m.id + ".sync", LockKeys: []string{m.id},
+		Run: func(context.Context, core.TaskContext) error { return nil }}}
+}
+
+func (m policyModule) Channels() []core.ChannelDef {
+	if !m.channel {
+		return nil
+	}
+	return []core.ChannelDef{core.DefineChannel("hold", func(ctx context.Context, _ core.Env, _ struct{}, _ core.ChannelConn) error {
+		<-ctx.Done()
+		return nil
+	})}
 }
 
 // policyFixture is a runtime with the modules console and jobs, opened
@@ -97,14 +124,21 @@ func policyFixture(t *testing.T, text string) (f *fixture, console, jobs *[]bool
 // its preflight check.
 func policyFixtureGated(t *testing.T, text string, gate *preflightGate) (f *fixture, console, jobs *[]bool) {
 	t.Helper()
+	return policyFixtureWith(t, text, policyModule{id: "console"}, policyModule{id: "jobs", gate: gate}, nil)
+}
+
+// policyFixtureWith is policyFixture with the console and jobs modules
+// given, their calls set here, logging to log when it is not nil.
+func policyFixtureWith(t *testing.T, text string, cm, jm policyModule, log *slog.Logger) (f *fixture, console, jobs *[]bool) {
+	t.Helper()
 	console, jobs = &[]bool{}, &[]bool{}
+	cm.calls, jm.calls = console, jobs
 	h := &fixHost{}
-	reg, err := core.NewRegistry(kvModule{}, badModule{h}, flakyModule{h}, boomModule{},
-		policyModule{id: "console", calls: console}, policyModule{id: "jobs", calls: jobs, gate: gate})
+	reg, err := core.NewRegistry(kvModule{}, badModule{h}, flakyModule{h}, boomModule{}, cm, jm)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f = &fixture{t: t, host: h, clock: coretest.NewFakeClock(t0), reg: reg, dir: t.TempDir()}
+	f = &fixture{t: t, host: h, clock: coretest.NewFakeClock(t0), reg: reg, dir: t.TempDir(), log: log}
 	f.policy = filepath.Join(f.dir, "agent-policy.json")
 	if text != "" {
 		writePolicy(t, f.dir, text, 0o644)
@@ -476,5 +510,152 @@ func TestPreflightAfterReload(t *testing.T) {
 	close(gate.release)
 	if err := <-held; err != nil {
 		t.Error(err)
+	}
+}
+
+// lockedLog is a log writer the runtime's goroutines may share.
+type lockedLog struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+func (f *fixture) tasksRunning(module string) bool {
+	f.rt.bg.mu.Lock()
+	defer f.rt.bg.mu.Unlock()
+	return f.rt.bg.running[module] != nil
+}
+
+// TestReloadPolicyHookFailure checks that a module whose hook fails keeps
+// no other module from following the policy: the reload logs the failure
+// and goes on.
+func TestReloadPolicyHookFailure(t *testing.T) {
+	ctx := context.Background()
+	log := &lockedLog{}
+	f, console, jobs := policyFixtureWith(t, "", policyModule{id: "console", fail: errors.New("console: the hook broke")},
+		policyModule{id: "jobs", task: true}, slog.New(slog.NewTextHandler(log, nil)))
+	for _, m := range []string{"console", "jobs"} {
+		if err := f.rt.SetModuleEnabled(ctx, m, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !f.tasksRunning("jobs") {
+		t.Fatal("jobs runs no task once enabled")
+	}
+	*console, *jobs = nil, nil
+	writePolicy(t, f.dir, `{"denyModules":["console","jobs"]}`, 0o644)
+	if err := f.rt.ReloadPolicy(ctx); err != nil {
+		t.Fatalf("ReloadPolicy with a failing console hook: %v, want nil", err)
+	}
+	if text := log.String(); !strings.Contains(text, `level=WARN msg="runtime: enablement hook" module=console`) ||
+		!strings.Contains(text, "console: the hook broke") {
+		t.Errorf("log lacks the console hook's failure:\n%s", text)
+	}
+	f.wantDenied("jobs")
+	if !slices.Equal(*console, []bool{false}) || !slices.Equal(*jobs, []bool{false}) {
+		t.Errorf("hook calls console %v, jobs %v; want [false] each", *console, *jobs)
+	}
+	if f.tasksRunning("jobs") {
+		t.Error("jobs's task still runs after the policy denied jobs")
+	}
+}
+
+// TestReloadPolicyFlagReadFailure checks that an enabled flag that cannot
+// be read keeps no module from following the policy: statuses change, a
+// denied module's channels close, and the error names both modules.
+func TestReloadPolicyFlagReadFailure(t *testing.T) {
+	ctx := context.Background()
+	f, _, _ := policyFixtureWith(t, "", policyModule{id: "console", channel: true}, policyModule{id: "jobs", task: true}, nil)
+	for _, m := range []string{"console", "jobs"} {
+		if err := f.rt.SetModuleEnabled(ctx, m, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePolicy(t, f.dir, `{"denyModules":["jobs"]}`, 0o644)
+	if err := f.rt.ReloadPolicy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	here, there := net.Pipe()
+	t.Cleanup(func() { _ = there.Close() })
+	ended := make(chan error, 1)
+	go func() { ended <- f.rt.OpenChannel(ctx, alice, "console", "hold", url.Values{}, here) }()
+	for deadline := time.Now().Add(5 * time.Second); len(f.rt.channels.snapshot("console")) != 1; {
+		if time.Now().After(deadline) {
+			t.Fatal("the console channel did not open")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if _, err := f.db.Writer().ExecContext(ctx, "ALTER TABLE core_meta RENAME TO core_meta_gone"); err != nil {
+		t.Fatal(err)
+	}
+	writePolicy(t, f.dir, `{"denyModules":["console"]}`, 0o644)
+	err := f.rt.ReloadPolicy(ctx)
+	if err == nil || !strings.HasPrefix(err.Error(), "runtime: the policy is in force, but") ||
+		!strings.Contains(err.Error(), "console") || !strings.Contains(err.Error(), "jobs") {
+		t.Errorf("ReloadPolicy with core_meta unreadable: %v; want the policy in force, naming console and jobs", err)
+	}
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Errorf("the console channel ended with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the console channel stayed open after the policy denied console")
+	}
+	if _, err := io.ReadAll(there); err != nil {
+		t.Errorf("the channel's peer: %v", err)
+	}
+	if _, err := f.db.Writer().ExecContext(ctx, "ALTER TABLE core_meta_gone RENAME TO core_meta"); err != nil {
+		t.Fatal(err)
+	}
+	f.wantDenied("console")
+	f.wantAllowed("jobs")
+}
+
+// TestReloadPolicyOverlap runs two reloads at once, each after renaming its
+// own policy into place: the policy in force must be the file's last text,
+// which only holds when the file is read under enableMu.
+func TestReloadPolicyOverlap(t *testing.T) {
+	ctx := context.Background()
+	f, _, _ := policyFixture(t, "")
+	texts := []string{`{"denyModules":["console"]}`, `{"denyModules":["jobs"]}`}
+	for round := range 200 {
+		var wg sync.WaitGroup
+		for i, text := range texts {
+			wg.Go(func() {
+				tmp := filepath.Join(f.dir, fmt.Sprintf("policy-%d-%d.tmp", round, i))
+				if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil { //nolint:gosec // G306: the policy file is world-readable
+					t.Error(err)
+					return
+				}
+				if err := os.Rename(tmp, f.policy); err != nil {
+					t.Error(err)
+					return
+				}
+				if err := f.rt.ReloadPolicy(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		onDisk, err := ReadPolicy(f.policy, f.rt.cfg.PolicyOwner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.rt.Policy(); got.String() != onDisk.String() {
+			t.Fatalf("round %d: policy in force %s, file %s", round, got, onDisk)
+		}
 	}
 }

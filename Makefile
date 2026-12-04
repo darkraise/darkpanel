@@ -85,6 +85,7 @@ test-go:
 
 test-race:
 	go test -race -timeout 10m -count=1 ./internal/agent/daemon/
+	go test -race -timeout 10m -count=1 -run TestReloadPolicyOverlap ./internal/agent/runtime/
 
 test-web: web-deps
 	pnpm -C web test

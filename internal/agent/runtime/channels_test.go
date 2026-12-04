@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -112,6 +113,12 @@ var chUser = core.Principal{Actor: "user:alice", UserID: "alice", Scope: core.Sc
 // serves the agent API over a yamux pair.
 func newChFixture(t *testing.T, mod core.Module, ended chan error) *chFixture {
 	t.Helper()
+	return newChFixtureLog(t, mod, ended, slog.New(slog.DiscardHandler))
+}
+
+// newChFixtureLog is newChFixture with the runtime logging to log.
+func newChFixtureLog(t *testing.T, mod core.Module, ended chan error, log *slog.Logger) *chFixture {
+	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(context.Background(), filepath.Join(dir, "agent.db"))
 	if err != nil {
@@ -125,7 +132,7 @@ func newChFixture(t *testing.T, mod core.Module, ended chan error) *chFixture {
 	f := &chFixture{t: t, ended: ended, policy: filepath.Join(dir, "agent-policy.json")}
 	rt, err := runtime.Open(context.Background(), runtime.Config{
 		DB: db, Sealer: coretest.Sealer{}, Clock: coretest.NewFakeClock(time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)),
-		Log: slog.New(slog.DiscardHandler), Registry: reg, HostID: "h1", BinaryVersion: "test",
+		Log: log, Registry: reg, HostID: "h1", BinaryVersion: "test",
 		BackupDir: filepath.Join(dir, "backups"), Exec: platform.NewRunner(nil), FilesTestMode: true,
 		PolicyFile: f.policy, PolicyOwner: uint32(os.Getuid()), //nolint:gosec // G115: a uid fits in 32 bits
 	})
@@ -443,6 +450,90 @@ func TestModuleDisableClosesChannels(t *testing.T) {
 			}
 			_, err := f.client.OpenChannel(context.Background(), chUser, "console", "holder", nil)
 			wantCode(t, err, tc.code)
+		})
+	}
+}
+
+// afterCloseModule is a module console whose channel "after" waits for its
+// context to end, then returns what end makes of the context.
+type afterCloseModule struct {
+	end func(ctx context.Context) error
+}
+
+func (afterCloseModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "console", Version: 1, DefaultEnabled: true}
+}
+
+func (m afterCloseModule) Channels() []core.ChannelDef {
+	return []core.ChannelDef{core.DefineChannel("after", func(ctx context.Context, _ core.Env, _ chParams, _ core.ChannelConn) error {
+		<-ctx.Done()
+		return m.end(ctx)
+	})}
+}
+
+// syncLog is a log writer the runtime's goroutines may share.
+type syncLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *syncLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *syncLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// TestHandlerErrorAfterOutsideClose closes a channel from outside, as a
+// module turned off does: a handler error the close did not cause is logged
+// once, with the error; one the close caused is not logged.
+func TestHandlerErrorAfterOutsideClose(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		end   func(ctx context.Context) error
+		lines int
+	}{
+		{"its own error", func(context.Context) error { return errors.New("flush the transcript: disk full") }, 1},
+		{"the context's error", func(ctx context.Context) error { return fmt.Errorf("read: %w", ctx.Err()) }, 0},
+		{"a closed pipe", func(context.Context) error { return fmt.Errorf("write: %w", io.ErrClosedPipe) }, 0},
+		{"no error", func(context.Context) error { return nil }, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := &syncLog{}
+			f := newChFixtureLog(t, afterCloseModule{end: tc.end}, nil, slog.New(slog.NewTextHandler(log, nil)))
+			here, there := net.Pipe()
+			t.Cleanup(func() { _ = there.Close() })
+			done := make(chan error, 1)
+			go func() { done <- f.rt.OpenChannel(context.Background(), chUser, "console", "after", nil, here) }()
+			// The channel counts as open once the handler can see a close.
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				f.rt.CloseModuleChannels("console")
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Fatalf("OpenChannel: %v", err)
+					}
+				case <-time.After(20 * time.Millisecond):
+					if time.Now().After(deadline) {
+						t.Fatal("the channel did not end after the module's channels were closed")
+					}
+					continue
+				}
+				break
+			}
+			text := log.String()
+			if n := strings.Count(text, `msg="runtime: channel failed"`); n != tc.lines {
+				t.Errorf("%d channel-failed lines, want %d:\n%s", n, tc.lines, text)
+			}
+			if tc.lines == 1 && !strings.Contains(text, "flush the transcript: disk full") {
+				t.Errorf("the channel-failed line lacks the handler's error:\n%s", text)
+			}
 		})
 	}
 }

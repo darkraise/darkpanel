@@ -248,6 +248,7 @@ type fixture struct {
 	// uid stands for root.
 	policy string
 	shell  core.ShellStarter // Config.Shell from the next open on
+	log    *slog.Logger      // Config.Log from the next open on; nil discards
 }
 
 func newFixture(t *testing.T) *fixture { return newFixtureWith(t) }
@@ -267,13 +268,17 @@ func newFixtureWith(t *testing.T, mods ...core.Module) *fixture {
 }
 
 func (f *fixture) config() Config {
-	return Config{
+	c := Config{
 		DB: f.db, Sealer: coretest.Sealer{}, Clock: f.clock, Log: slog.New(slog.DiscardHandler), Registry: f.reg,
 		HostID: testHost, BinaryVersion: "test", BackupDir: filepath.Join(f.dir, "backups"),
 		Exec: platform.NewRunner(nil), FilesTestMode: true, Units: f.units,
 		PolicyFile: f.policy, PolicyOwner: uint32(os.Getuid()), //nolint:gosec // G115: a uid fits in 32 bits
 		Shell: f.shell,
 	}
+	if f.log != nil {
+		c.Log = f.log
+	}
+	return c
 }
 
 // open opens the database and a runtime over it, as a starting agent does.
