@@ -464,6 +464,19 @@ func m9xSecondVersion(madison string) string {
 	return strings.TrimSpace(fields[1])
 }
 
+// m9xOlderVersion returns the first version apt-cache madison lists that is
+// not than, or "" when it lists no other.
+func m9xOlderVersion(madison, than string) string {
+	for line := range strings.SplitSeq(strings.TrimSpace(madison), "\n") {
+		if fields := strings.Split(line, "|"); len(fields) >= 2 {
+			if v := strings.TrimSpace(fields[1]); v != "" && v != than {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
 // m9xDockerList is the list file system.docker.engine-install writes.
 func m9xDockerList(arch, id, codename string) string {
 	return fmt.Sprintf("deb [arch=%s signed-by=%s] https://download.docker.com/linux/%s %s stable\n", arch, m9KeyringPath, id, codename)

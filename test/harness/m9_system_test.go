@@ -5,7 +5,6 @@ package harness
 import (
 	"context"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -141,47 +140,44 @@ func TestM9SystemNeedrestart(t *testing.T) {
 	vm := bootM9VM(t)
 	pid := vm.sshMust(t, "systemctl show -p MainPID --value ssh.service")
 	libs := vm.sshMust(t, "for l in $(awk '{print $6}' /proc/"+strings.TrimSpace(pid)+"/maps | grep '\\.so' | sort -u); do dpkg -S $l 2>/dev/null | cut -d: -f1; done | sort -u")
-	// The first library package whose older version can be installed alone,
-	// without removing or downgrading anything else.
-	var pkg, older string
+	// The first library package that has a version other than its candidate
+	// in place: the installed one when the image is behind, otherwise an
+	// older one that installs alone, without removing or changing anything
+	// else. madison lists a version once per pocket, so the candidate can
+	// fill its first lines.
+	var pkg, older, newer string
 	for _, p := range strings.Fields(libs) {
-		v := m9xSecondVersion(vm.sshMust(t, "apt-cache madison "+m3Quote(p)))
+		cand := vm.sshMust(t, "apt-cache policy "+m3Quote(p)+" | awk '/Candidate:/ {print $2}'")
+		if inst := vm.sshMust(t, "dpkg-query -W -f '${Version}' "+m3Quote(p)); inst != cand {
+			pkg, older, newer = p, inst, cand
+			break
+		}
+		v := m9xOlderVersion(vm.sshMust(t, "apt-cache madison "+m3Quote(p)), cand)
 		if v == "" {
 			continue
 		}
 		if m9xDowngradeOnly(vm.sshMust(t, "apt-get -s -q install --allow-downgrades "+m3Quote(p+"="+v)+" || true"), p) {
-			pkg, older = p, v
+			pkg, older, newer = p, v, cand
 			break
 		}
 	}
 	if pkg == "" {
-		t.Log("M11PROBE: skip")
 		t.Skip("no library of sshd has an older version that installs alone")
 	}
-	m11Probe(t, vm.os+" chosen", pkg+" older "+older+" newer "+vm.sshMust(t, "apt-cache policy "+m3Quote(pkg)+" | awk '/Candidate:/ {print $2}'"))
-	vm.sshMust(t, "apt-get -o DPkg::Lock::Timeout=600 install -y --allow-downgrades "+pkg+"="+older)
+	t.Logf("%s: %s %s -> %s", vm.os, pkg, older, newer)
+	if vm.sshMust(t, "dpkg-query -W -f '${Version}' "+m3Quote(pkg)) != older {
+		vm.sshMust(t, "apt-get -o DPkg::Lock::Timeout=600 install -y --allow-downgrades "+m3Quote(pkg+"="+older))
+	}
 	pid = vm.sshMust(t, "systemctl restart ssh && systemctl show -p MainPID --value ssh.service")
 	vm.apply(t, "system.packages.upgrade", `{"all":false,"names":["`+pkg+`"]}`, vm.name)   // through the module's needrestart env
 	if now := vm.sshMust(t, "systemctl show -p MainPID --value ssh.service"); now != pid { // A48
 		t.Fatalf("ssh restarted: %s → %s", pid, now)
 	}
-	sshPid := strings.TrimSpace(pid)
-	for _, c := range []string{
-		"dpkg-query -W -f '${Version}' " + m3Quote(pkg),
-		"needrestart --version 2>&1 | head -n 3",
-		"cat /etc/needrestart/needrestart.conf /etc/needrestart/conf.d/* 2>&1 | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$'",
-		"env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8 /usr/sbin/needrestart -b -r l 2>&1",
-		"env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8 /usr/sbin/needrestart -b -r l -v 2>&1",
-		"for f in $(dpkg -L " + m3Quote(pkg) + " | grep '[.]so'); do grep -F \"$(basename \"$f\")\" /proc/" + sshPid + "/maps; done | awk '{print $6, $7}' | sort -u",
-		"systemctl show -p ExecMainStartTimestamp ssh.service; systemctl cat darkpanel-agent.service 2>&1 | grep -E '^(Protect|Private|Capability|NoNewPrivileges|User|ReadOnly|ReadWrite|SystemCall)'",
-	} {
-		out, err := vm.f.agent.Run(vm.ctx, "sudo bash -c "+m3Quote(c))
-		m11Probe(t, vm.os+" "+c, fmt.Sprintf("%s (err %v)", out, err))
+	if got := vm.sshMust(t, "dpkg-query -W -f '${Version}' "+m3Quote(pkg)); got == older {
+		t.Fatalf("the upgrade left %s at %s", pkg, older)
 	}
-	services := vm.readJSON(t, "system", "reboot").Services
-	m11Probe(t, vm.os+" reboot services", strings.Join(services, " "))
-	if !slices.Contains(services, "ssh.service") {
-		t.Fatal("reboot resource does not list ssh.service")
+	if services := vm.readJSON(t, "system", "reboot").Services; !slices.Contains(services, "ssh.service") {
+		t.Fatalf("reboot resource does not list ssh.service: %v", services)
 	}
 }
 

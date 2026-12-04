@@ -21,6 +21,20 @@ func TestM9xSecondVersion(t *testing.T) {
 	}
 }
 
+func TestM9xOlderVersion(t *testing.T) {
+	// jammy lists the candidate once from -updates and once from -security.
+	madison := ` libk5crypto3 | 1.19.2-2ubuntu0.12 | http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages
+libk5crypto3 | 1.19.2-2ubuntu0.12 | http://security.ubuntu.com/ubuntu jammy-security/main amd64 Packages
+libk5crypto3 | 1.19.2-2 | http://archive.ubuntu.com/ubuntu jammy/main amd64 Packages
+`
+	if got := m9xOlderVersion(madison, "1.19.2-2ubuntu0.12"); got != "1.19.2-2" {
+		t.Errorf("older version = %q, want 1.19.2-2", got)
+	}
+	if got := m9xOlderVersion(" jq | 1.7.1-3build1 | http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n", "1.7.1-3build1"); got != "" {
+		t.Errorf("only the candidate: older = %q, want empty", got)
+	}
+}
+
 func TestM9xBootTime(t *testing.T) {
 	got, err := m9xBootTime("cpu  1 2 3\nintr 5\nbtime 1795000000\nprocesses 9\n")
 	if err != nil || !got.Equal(time.Unix(1795000000, 0)) {
