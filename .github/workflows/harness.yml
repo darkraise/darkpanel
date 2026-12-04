@@ -1096,3 +1096,53 @@ jobs:
           path: ${{ runner.temp }}/harness-m11c/**/*.log
           retention-days: 7
           if-no-files-found: ignore
+
+  vm-xfs:
+    # TestXfsRootProbe builds an xfs-root copy of the ubuntu-24.04 image with
+    # libguestfs, boots it and puts a swap file on its root. The runner is
+    # ubuntu-24.04 too, so its xfsprogs makes a filesystem that guest mounts.
+    # It needs no darkpanel build.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Enable KVM
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is missing on this runner; the harness needs KVM (ADR 0008)"
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install QEMU, cloud-image-utils and libguestfs
+        # libguestfs builds its appliance from the runner's kernel, which
+        # Ubuntu installs readable by root only.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+          sudo apt-get install -y libguestfs-tools libguestfs-xfs
+          sudo chmod 0644 /boot/vmlinuz-*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/darkpanel-harness
+          key: harness-images-ubuntu-24.04-${{ hashFiles('test/harness/images.json') }}
+      - name: Probe an xfs root
+        run: >-
+          go test -tags harness -timeout 35m -v -run '^TestXfsRootProbe$' ./test/harness/
+          -args -os ubuntu-24.04 -m11
+          -workdir "$RUNNER_TEMP/harness-xfs"
+          -cache "$HOME/.cache/darkpanel-harness"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-xfs
+          path: ${{ runner.temp }}/harness-xfs/**/*.log
+          retention-days: 7
+          if-no-files-found: ignore
