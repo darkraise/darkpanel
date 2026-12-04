@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useNavigate } from "react-router"
 import { Button } from "darkraise-ui/components/button"
@@ -438,6 +438,7 @@ describe("A69: the terminal's states", () => {
     await user.type(await screen.findByLabelText("Authenticator code"), "123456")
     await user.click(screen.getByRole("button", { name: "Verify" }))
     await waitFor(() => expect(Sock.all.length).toBeGreaterThan(0))
+    expect(screen.getByText("Connecting…")).toBeTruthy()
     act(() => {
       const s = Sock.all[Sock.all.length - 1] as Sock
       s.readyState = 1
@@ -463,11 +464,17 @@ describe("A69: the terminal's states", () => {
     await connect(true, false)
     expect((await screen.findByRole("alert")).textContent).toMatch(/offline/i)
     expect(screen.queryByLabelText("Authenticator code")).toBeNull()
+    cleanup()
+    await connect(false, true)
+    expect((await screen.findByRole("alert")).textContent).toBe("Update the agent to use the terminal")
+    expect(screen.queryByLabelText("Authenticator code")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull()
   })
 
   test("A69: Ctrl+Shift+L moves focus to the toolbar", async () => {
     await connect()
     const toolbar = screen.getByRole("toolbar", { name: "Terminal" })
+    expect(toolbar.textContent).toContain("Ctrl+Shift+L moves focus here")
     const inner = document.createElement("textarea")
     screen.getByTestId("terminal-area").appendChild(inner)
     inner.focus()

@@ -82,6 +82,37 @@ describe("menus by unit and role", () => {
     expect(plans).toEqual([{ input: { unit: "ssh.service" } }])
   })
 
+  test("change dialog from the unit menu keeps focus", async () => {
+    // The menu unmounts once its exit animations finish: a 200 ms one lands
+    // its close after the dialog has taken focus, as on a busy device.
+    const getAnimations = vi.fn(function (this: HTMLElement) {
+      return this.getAttribute("role") === "menu" ? [{ finished: new Promise((r) => setTimeout(r, 200)) }] : []
+    })
+    Object.defineProperty(HTMLElement.prototype, "getAnimations", { value: getAnimations, configurable: true })
+    try {
+      render({ body: { output: { units: unitsDefault } } }, "admin", {
+        "POST /api/v1/hosts/h1/actions/services.unit.restart/v1/plan": {
+          body: makePlan("services.unit.restart", { hostId: "h1", confirmation: "nginx.service" }),
+        },
+      })
+      const user = userEvent.setup()
+      await screen.findByText("nginx.service")
+      const trigger = screen.getByRole("button", { name: "Actions for nginx.service" })
+      await user.click(trigger)
+      await user.click(await screen.findByRole("menuitem", { name: "Restart" }))
+      const dialog = await screen.findByRole("dialog")
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+      expect(getAnimations).toHaveBeenCalled()
+      await new Promise((r) => setTimeout(r, 100))
+      expect(dialog.contains(document.activeElement)).toBe(true)
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(trigger))
+    } finally {
+      delete (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations
+    }
+  })
+
   test("darkpanel-agent.service shows its menu items disabled with the reason", async () => {
     render({ body: { output: { units: unitsDefault } } })
     const user = userEvent.setup()
