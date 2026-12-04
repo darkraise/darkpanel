@@ -921,7 +921,8 @@ func (r *m11Run) consoleRestart(t *testing.T) {
 }
 
 // tuning applies vm.swappiness, which takes effect live, and reverts it; it
-// creates the swap file, which is on again after a reboot, and removes it.
+// creates the swap file and resizes it, which is on at its new size after a
+// reboot, and removes it.
 func (r *m11Run) tuning(t *testing.T) {
 	f := r.f
 	before := r.state(t, f.agent, "cat /proc/sys/vm/swappiness")
@@ -942,27 +943,39 @@ func (r *m11Run) tuning(t *testing.T) {
 		t.Errorf("vm.swappiness is %q after the revert, want %s", got, before)
 	}
 
-	swapOn := func(t *testing.T) bool {
+	r.swapCycle(t)
+}
+
+// swapCycle creates m11SwapFile at 256 MiB and resizes it to 512 MiB
+// through the tuning actions; across a reboot it is on at 512 MiB, and
+// tuning.swap.remove then turns it off and deletes it.
+func (r *m11Run) swapCycle(t *testing.T) {
+	f := r.f
+	swapKiB := func(t *testing.T) string {
 		t.Helper()
-		return strings.Contains(r.state(t, f.agent, "cat /proc/swaps"), m11SwapFile)
+		return r.state(t, f.agent, "awk '$1 == \""+m11SwapFile+"\" {print $3}' /proc/swaps")
 	}
 	if _, err := f.api.Apply(r.ctx, f.agentID, "tuning.swap.create/v1", tuning.SwapSizeInput{SizeMiB: 256}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !swapOn(t) {
+	if swapKiB(t) == "" {
 		t.Fatalf("%s is not on after tuning.swap.create", m11SwapFile)
+	}
+	if _, err := f.api.Apply(r.ctx, f.agentID, "tuning.swap.resize/v1", tuning.SwapSizeInput{SizeMiB: 512}, nil); err != nil {
+		t.Fatal(err)
 	}
 	if err := f.agent.Reboot(r.ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitHosts(r.ctx, t, f, 3*time.Minute, hostsAt(versionN, f.agentID))
-	if !swapOn(t) {
-		t.Errorf("%s is not on after a reboot", m11SwapFile)
+	// /proc/swaps counts the swap area, a page short of the file.
+	if kib := swapKiB(t); kib != fmt.Sprint(512*1024-4) {
+		t.Errorf("%s is on at %q KiB after the resize and a reboot, want %d", m11SwapFile, kib, 512*1024-4)
 	}
 	if _, err := f.api.Apply(r.ctx, f.agentID, "tuning.swap.remove/v1", struct{}{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if swapOn(t) {
+	if swapKiB(t) != "" {
 		t.Errorf("%s is still on after tuning.swap.remove", m11SwapFile)
 	}
 	if st := r.state(t, f.agent, "test -e "+m11SwapFile+" && echo present"); st != "" {
