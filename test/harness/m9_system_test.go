@@ -147,8 +147,8 @@ func TestM9SystemNeedrestart(t *testing.T) {
 	// fill its first lines.
 	var pkg, older, newer string
 	for _, p := range strings.Fields(libs) {
-		cand := vm.sshMust(t, "apt-cache policy "+m3Quote(p)+" | awk '/Candidate:/ {print $2}'")
-		if inst := vm.sshMust(t, "dpkg-query -W -f '${Version}' "+m3Quote(p)); inst != cand {
+		cand := strings.TrimSpace(vm.sshMust(t, "apt-cache policy "+m3Quote(p)+" | awk '/Candidate:/ {print $2}'"))
+		if inst := strings.TrimSpace(vm.sshMust(t, "dpkg-query -W -f '${Version}' "+m3Quote(p))); inst != cand {
 			pkg, older, newer = p, inst, cand
 			break
 		}
