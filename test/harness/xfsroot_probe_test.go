@@ -21,9 +21,11 @@ const xfsProbeDeadline = 30 * time.Minute
 // xfsRootBuild turns a copy of an Ubuntu cloud image ($1) into $2 with an
 // xfs root filesystem, using $3 as scratch space. The root partition keeps
 // its place and size; its files go through a tar archive with numeric owners,
-// extended attributes and ACLs. The initrdless PARTUUID boot is removed, since
-// the kernel loads xfs from the initramfs, and grub.cfg names the new UUID.
-// A root without a /boot partition also gets a grub core image that reads xfs.
+// extended attributes and ACLs. /etc/fstab names the new UUID before
+// virt-customize runs, since it mounts the guest by its fstab. The initrdless
+// PARTUUID boot is removed, since the kernel loads xfs from the initramfs,
+// and grub.cfg names the new UUID. A root without a /boot partition also gets
+// a grub core image that reads xfs.
 const xfsRootBuild = `set -euo pipefail
 src=$1 out=$2 work=$3
 cp --sparse=always "$src" "$out"
@@ -39,8 +41,10 @@ tar-in $work/root.tar / xattrs:true acls:true
 EOF
 rm -f "$work/root.tar"
 uuid=$(guestfish --ro -a "$out" run : vfs-uuid "$dev")
+guestfish --ro -a "$out" run : mount-ro "$dev" / : download /etc/fstab "$work/fstab"
+perl -pi -e "s{^\S+(\s+/\s+)ext4\s+\S+}{UUID=$uuid\${1}xfs defaults}" "$work/fstab"
+guestfish --rw -a "$out" run : mount "$dev" / : upload "$work/fstab" /etc/fstab
 virt-customize -a "$out" --no-network \
-  --edit "/etc/fstab:s{^\S+(\s+/\s+)ext4\s+\S+}{UUID=$uuid\${1}xfs defaults}" \
   --delete /etc/default/grub.d/40-force-partuuid.cfg \
   --run-command "echo xfs >> /etc/initramfs-tools/modules && update-initramfs -u -k all && update-grub && sed -i -E '/^[[:space:]]*linux/ s#[[:space:]]root=[^ ]+# root=UUID=$uuid#' /boot/grub/grub.cfg && (mountpoint -q /boot || grub-install --target=i386-pc /dev/sda)"
 echo "root $dev uuid $uuid"
