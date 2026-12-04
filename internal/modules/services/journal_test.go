@@ -106,8 +106,26 @@ func entry(i int, msg string) map[string]any {
 	}
 }
 
+// journalRig reads as an admin, who sees every unit's entries; the scope
+// tests set their own principal.
 func journalRig(f *fakeJournal) (module, core.Env) {
-	return module{journal: &journalState{}}, core.Env{Exec: f}
+	return module{journal: &journalState{}}, core.Env{Exec: f, Principal: journalAdmin}
+}
+
+var (
+	journalAdmin    = core.Principal{Actor: "user:admin", UserID: "admin", Scope: core.ScopeAdmin}
+	journalReader   = core.Principal{Actor: "user:r", UserID: "r", Access: core.Access{All: core.ScopeRead}}
+	journalOperator = core.Principal{Actor: "user:o", UserID: "o", Access: core.Access{All: core.ScopeOperate}}
+	// journalHostAdmin is an admin on this host only, as the agent decodes
+	// a member's host scope.
+	journalHostAdmin = core.Principal{Actor: "user:h", UserID: "h", Access: core.Access{All: core.ScopeAdmin}}
+)
+
+// unitEntry is entry(i, msg) logged by unit.
+func unitEntry(i int, unit, msg string) map[string]any {
+	e := entry(i, msg)
+	e["_SYSTEMD_UNIT"] = unit
+	return e
 }
 
 func query(t *testing.T, m module, env core.Env, in JournalQuery) JournalPage {
@@ -357,6 +375,152 @@ func TestJournalFollowLimit(t *testing.T) {
 	if err != nil || string(raw) != `{"lines":20,"priority":3,"since":1764000000,"substring":"x","unit":"cron.service"}` {
 		t.Errorf("parameters decode to %s, %v", raw, err)
 	}
+}
+
+// followAll follows with params as p until the fake printed its entries,
+// then ends the follow and returns what it emitted.
+func followAll(t *testing.T, m module, f *fakeJournal, p core.Principal, params string) ([]Entry, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var (
+		mu  sync.Mutex
+		got []Entry
+	)
+	done := make(chan error, 1)
+	go func() {
+		done <- m.Streams()[0].Run(ctx, core.Env{Exec: f, Principal: p}, json.RawMessage(params), func(e any) error {
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, e.(Entry))
+			return nil
+		})
+	}()
+	select {
+	case <-f.started:
+	case err := <-done:
+		return nil, err
+	case <-time.After(5 * time.Second):
+		t.Fatal("the follow did not start")
+	}
+	cancel()
+	<-f.ended
+	if err := <-done; err != nil {
+		t.Fatalf("follow %s: %v", params, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return got, nil
+}
+
+func entryUnits(es []Entry) []string {
+	var out []string
+	for _, e := range es {
+		out = append(out, e.Unit)
+	}
+	return out
+}
+
+func TestOwnUnitsNeedAdmin(t *testing.T) {
+	own := append(slices.Clone(OwnUnits), "darkpanel-task-01ABC-apply-1.service")
+	f := &fakeJournal{entries: []map[string]any{unitEntry(1, "darkpanel-agent.service", "hello")},
+		started: make(chan struct{}, 64), ended: make(chan struct{}, 64)}
+	m := module{journal: &journalState{}}
+	refused := func(what string, err error) {
+		t.Helper()
+		if e := errcode.From(err); err == nil || e.Code != errcode.Forbidden || e.Detail != "the Darkpanel service logs need admin scope" {
+			t.Errorf("%s: %v; want auth.forbidden, the Darkpanel service logs need admin scope", what, err)
+		}
+	}
+	for _, unit := range own {
+		for _, p := range []core.Principal{journalReader, journalOperator} {
+			_, err := queryHandler{m: m}.Read(context.Background(), core.Env{Exec: f, Principal: p}, JournalQuery{Unit: unit})
+			refused("query "+unit+" as "+p.Actor, err)
+			_, err = followAll(t, m, f, p, `{"unit":"`+unit+`"}`)
+			refused("follow "+unit+" as "+p.Actor, err)
+		}
+		for _, p := range []core.Principal{journalAdmin, journalHostAdmin} {
+			if _, err := (queryHandler{m: m}).Read(context.Background(), core.Env{Exec: f, Principal: p}, JournalQuery{Unit: unit}); err != nil {
+				t.Errorf("query %s as %s: %v", unit, p.Actor, err)
+			}
+			if _, err := followAll(t, m, f, p, `{"unit":"`+unit+`"}`); err != nil {
+				t.Errorf("follow %s as %s: %v", unit, p.Actor, err)
+			}
+		}
+	}
+	// A job's output belongs to its author, not to the daemon.
+	job := "darkpanel-job-backup.service"
+	if _, err := (queryHandler{m: m}).Read(context.Background(), core.Env{Exec: f, Principal: journalReader}, JournalQuery{Unit: job}); err != nil {
+		t.Errorf("query %s at read scope: %v", job, err)
+	}
+	if _, err := followAll(t, m, f, journalReader, `{"unit":"`+job+`"}`); err != nil {
+		t.Errorf("follow %s at read scope: %v", job, err)
+	}
+	for _, name := range []string{"darkpanel-task-.socket", "darkpanel-agent.socket", "darkpanel-taskx.service", "my-darkpanel-agent.service"} {
+		if isOwnUnit(name) {
+			t.Errorf("isOwnUnit(%q) = true", name)
+		}
+	}
+}
+
+func TestUnfilteredDropsOwnUnits(t *testing.T) {
+	m := module{journal: &journalState{}}
+	read := func(p core.Principal, in JournalQuery, f *fakeJournal) JournalPage {
+		t.Helper()
+		page, err := queryHandler{m: m}.Read(context.Background(), core.Env{Exec: f, Principal: p}, in)
+		if err != nil {
+			t.Fatalf("query %+v as %s: %v", in, p.Actor, err)
+		}
+		return page
+	}
+	two := &fakeJournal{entries: []map[string]any{
+		unitEntry(1, "darkpanel-agent.service", "agent"), unitEntry(2, "ssh.service", "ssh"),
+	}}
+	page := read(journalReader, JournalQuery{}, two)
+	if got := entryUnits(page.Entries); !slices.Equal(got, []string{"ssh.service"}) || page.More || page.Cursor != "" {
+		t.Errorf("unfiltered at read scope: %v, more %v, cursor %q; want [ssh.service], false, none", got, page.More, page.Cursor)
+	}
+	// A slice's journal holds its services' entries, Darkpanel's included.
+	page = read(journalReader, JournalQuery{Unit: "system.slice"}, two)
+	if got := entryUnits(page.Entries); !slices.Equal(got, []string{"ssh.service"}) {
+		t.Errorf("system.slice at read scope: %v; want [ssh.service]", got)
+	}
+	for _, p := range []core.Principal{journalAdmin, journalHostAdmin} {
+		if got := entryUnits(read(p, JournalQuery{}, two).Entries); !slices.Equal(got, []string{"darkpanel-agent.service", "ssh.service"}) {
+			t.Errorf("unfiltered as %s: %v; want both", p.Actor, got)
+		}
+	}
+
+	t.Run("the page counts only the entries it shows", func(t *testing.T) {
+		f := &fakeJournal{}
+		for i := range journalPageEntries {
+			f.entries = append(f.entries, unitEntry(2*i, "ssh.service", "ssh"), unitEntry(2*i+1, "darkpanel-agent.service", "agent"))
+		}
+		f.entries = append(f.entries, unitEntry(2*journalPageEntries, "ssh.service", "one more"))
+		page := read(journalReader, JournalQuery{}, f)
+		if len(page.Entries) != journalPageEntries || !page.More || page.Cursor != f.entries[2*journalPageEntries-1]["__CURSOR"] {
+			t.Fatalf("page: %d entries, more %v, cursor %q; want %d, true, the cursor of the last entry read (the agent's)",
+				len(page.Entries), page.More, page.Cursor, journalPageEntries)
+		}
+		if slices.Contains(entryUnits(page.Entries), "darkpanel-agent.service") {
+			t.Error("the page shows the agent's entries")
+		}
+		if args := f.lastStream(); slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--lines=") }) {
+			t.Errorf("journalctl %v limits the lines it prints, which counts the entries the page drops", args)
+		}
+	})
+
+	t.Run("follow", func(t *testing.T) {
+		f := &fakeJournal{entries: two.entries, started: make(chan struct{}, 4), ended: make(chan struct{}, 4)}
+		got, err := followAll(t, m, f, journalReader, `{}`)
+		if err != nil || !slices.Equal(entryUnits(got), []string{"ssh.service"}) {
+			t.Errorf("follow at read scope: %v, %v; want [ssh.service]", entryUnits(got), err)
+		}
+		got, err = followAll(t, m, f, journalAdmin, `{}`)
+		if err != nil || !slices.Equal(entryUnits(got), []string{"darkpanel-agent.service", "ssh.service"}) {
+			t.Errorf("follow as an admin: %v, %v; want both", entryUnits(got), err)
+		}
+	})
 }
 
 func codeOf(err error) errcode.Code {

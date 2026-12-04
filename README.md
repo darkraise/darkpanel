@@ -31,7 +31,7 @@ releases with automatic rollback.
   or [Cloudflare tunnels](docs/user/modules/cloudflare.md).
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
-  with unit file text shown to admins only;
+  with unit file text and Darkpanel's own service logs shown to admins only;
   manage login [users and SSH](docs/user/modules/users.md) keys and harden the
   SSH daemon behind a lockout guard and a revert timer; ban SSH attackers with
   [fail2ban](docs/user/modules/fail2ban.md); run [scheduled

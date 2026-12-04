@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +69,19 @@ type JournalPage struct {
 	Cursor  string  `json:"cursor,omitempty"` // set when more is
 }
 
+// OwnUnits are Darkpanel's own units. Their journals carry what the daemons
+// log, which is for admins; a darkpanel-task-*.service runs one of the
+// agent's own tasks. A job unit's output belongs to the job's author and is
+// not one of them.
+var OwnUnits = []string{"darkpanel-agent.service", "darkpanel-controller.service", "darkpanel-update-recover.service", "darkpanel-rollback.service"}
+
+func isOwnUnit(name string) bool {
+	if rest, ok := strings.CutPrefix(name, "darkpanel-task-"); ok {
+		return strings.HasSuffix(rest, ".service")
+	}
+	return slices.Contains(OwnUnits, name)
+}
+
 // journalState is what the journal reads keep for the agent's life: the
 // pattern probe, run on first use, and the open followers.
 type journalState struct {
@@ -95,15 +109,24 @@ func (m module) Streams() []core.StreamDef {
 type filter struct {
 	args      platform.JournalArgs
 	substring string // matched in the agent; "" when journalctl matches
+	// dropOwn skips the entries of Darkpanel's own units, for a caller below
+	// admin: a slice's journal holds its services' entries, so naming another
+	// unit does not keep them out.
+	dropOwn bool
 }
 
 // checkFilter validates the filters both reads take and builds their
-// journalctl arguments.
+// journalctl arguments. Below admin scope it refuses a unit filter naming
+// one of Darkpanel's own units.
 func (m module) checkFilter(ctx context.Context, env core.Env, unit string, priority *int, since int64, substring string) (filter, error) {
 	f := filter{args: platform.JournalArgs{Priority: -1, Since: since}}
+	f.dropOwn = !env.Principal.HostAccess().On(env.HostID).Allows(core.ScopeAdmin)
 	if unit != "" {
 		if err := checkUnitName(unit); err != nil {
 			return filter{}, err
+		}
+		if f.dropOwn && isOwnUnit(unit) {
+			return filter{}, core.Definite(errcode.New(errcode.Forbidden, "the Darkpanel service logs need admin scope"))
 		}
 		f.args.Unit = unit
 	}
@@ -214,9 +237,13 @@ func truncate(s string, n int) (string, bool) {
 	return s[:n], true
 }
 
-// matches reports whether msg holds the lowercased substring, as
-// journalctl's caseless --grep does.
-func (f filter) matches(msg string) bool {
+// shows reports whether e, whose full message is msg, is shown: not one of
+// the own units' entries dropOwn skips, and msg holds the lowercased
+// substring, as journalctl's caseless --grep does.
+func (f filter) shows(e Entry, msg string) bool {
+	if f.dropOwn && isOwnUnit(e.Unit) {
+		return false
+	}
 	return f.substring == "" || strings.Contains(strings.ToLower(msg), f.substring)
 }
 
@@ -242,9 +269,10 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 		return JournalPage{}, invalid("/cursor", "cursor is not a journal cursor")
 	}
 	f.args.Until, f.args.AfterCursor, f.args.Reverse = in.Until, in.Cursor, true
-	if f.substring == "" {
-		// journalctl counts only what it prints; one more entry than a page
-		// says whether there is more.
+	if f.substring == "" && !f.dropOwn {
+		// journalctl counts every entry it prints, the ones the agent skips
+		// included; with none skipped, one more entry than a page says
+		// whether there is more.
 		f.args.Lines = journalPageEntries + 1
 	}
 
@@ -257,7 +285,7 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 		if !ok {
 			return nil
 		}
-		if !f.matches(msg) {
+		if !f.shows(e, msg) {
 			last = cursor
 			return nil
 		}
@@ -313,7 +341,7 @@ func (m module) follow(ctx context.Context, env core.Env, p JournalFollow, emit 
 	defer release()
 	err = env.Exec.Stream(ctx, platform.JournalctlPath, platform.JournalctlRead(f.args), func(line []byte) error {
 		e, msg, _, ok := parseEntry(line)
-		if !ok || !f.matches(msg) {
+		if !ok || !f.shows(e, msg) {
 			return nil
 		}
 		return emit(e)

@@ -10,7 +10,7 @@ powering the host off or rebooting it stays with `system.host.reboot` on the
 [System](system.md) tab.
 
 The module is on for every host. Reading units and the journal needs the
-`read` scope; starting, stopping, restarting and reloading need `operate`;
+`read` scope, except Darkpanel's own service logs, which need `admin`; starting, stopping, restarting and reloading need `operate`;
 enabling and disabling need `admin`. Some units need more, as "Units that are
 refused or guarded" describes.
 
@@ -77,6 +77,13 @@ and a `cursor` that `--cursor` takes for the next page. A message longer than
 A host runs at most 8 journal followers at once; one more is refused with
 `core.stream_limit`.
 
+The logs of Darkpanel's own services (`darkpanel-agent.service`,
+`darkpanel-controller.service`, `darkpanel-update-recover.service`,
+`darkpanel-rollback.service` and every `darkpanel-task-*.service`) need the
+`admin` scope. Below it, a query or follow naming one of them is refused with
+`auth.forbidden`, and any other query or follow leaves their entries out. A
+job's own unit, `darkpanel-job-*.service`, stays readable at `read` scope.
+
 ### Units that are refused or guarded
 
 Start and restart are refused with `services.protected` and
@@ -135,5 +142,6 @@ stops, reloads, enables or disables the unit you named, through systemd, and
 | `plan.guard_failed` | A guard refused: `services.network_stack`, `services.tailnet_link` or `services.module_change`. | Wait for the other module's change to finish, or reach the host another way first. |
 | `plan.confirmation_required` | The unit needs its name typed, and `--confirmation` was missing or named something else. | Type the unit name exactly. |
 | `request.invalid_input` | The unit name or a filter is invalid. | Correct the input. |
+| `auth.forbidden` | The journal query or follow names one of Darkpanel's own services, whose logs need admin scope. | Ask an admin, or read another unit. |
 | `not_found` | No unit of that name is loaded on the host. | Check the name with `services unit list`. |
 | `core.stream_limit` | Eight journal followers already run on the host. | Close a journal panel or a `journal-follow` command. |
