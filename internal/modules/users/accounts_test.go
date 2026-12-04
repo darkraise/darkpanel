@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -671,34 +672,83 @@ func TestUnlockPastExpiry(t *testing.T) {
 
 func TestCreateHalfMade(t *testing.T) {
 	ctx := context.Background()
+	const marker = "STDERR-MARKER"
+	fixed := func(step string) string {
+		return "carol was created, but setting its " + step + " failed. Finish it from the user's page, or delete it"
+	}
+	today := func(step, cause string) string {
+		return "carol was created, but setting its " + step + " failed: " + cause + ". Finish it from the user's page, or delete it"
+	}
+	symlink := fmt.Errorf("platform: /home/carol/.ssh/authorized_keys is a symbolic link: %w", platform.ErrHomePolicy)
+	keysIn := CreateInput{Name: "carol", Keys: []string{ed25519Line(t, "one@host")}}
 	for _, c := range []struct {
-		step string
-		in   CreateInput
-		fail func(r *rig)
+		name       string
+		in         CreateInput
+		fail       func(r *rig)
+		code       errcode.Code
+		detail     string
+		warn       string // the step attributes of the one Warn line, "" for none
+		markerFree bool   // the marker is absent from err.Error() and the log too
 	}{
-		{"password", CreateInput{Name: "carol", Password: "abcdefgh1"}, func(r *rig) {
-			r.answers[key(platform.ChpasswdPath, platform.Chpasswd())] = core.CmdResult{ExitCode: 1, Stderr: []byte("chpasswd: PAM failure")}
-		}},
-		{"sudo", CreateInput{Name: "carol", Sudo: true}, func(r *rig) {
-			r.answers[key(platform.GpasswdPath, platform.GpasswdSudo("carol", true))] = core.CmdResult{ExitCode: 3, Stderr: []byte("gpasswd: no group")}
-		}},
+		{"password step exits 1 with stderr " + marker, CreateInput{Name: "carol", Password: "abcdefgh1"}, func(r *rig) {
+			r.answers[key(platform.ChpasswdPath, platform.Chpasswd())] = core.CmdResult{ExitCode: 1, Stderr: []byte("chpasswd: " + marker)}
+		}, errcode.Unavailable, fixed("password"), "account=carol step=password exitCode=1", true},
+		{"sudo step exits 1 with stderr", CreateInput{Name: "carol", Sudo: true}, func(r *rig) {
+			r.answers[key(platform.GpasswdPath, platform.GpasswdSudo("carol", true))] = core.CmdResult{ExitCode: 1, Stderr: []byte("gpasswd: " + marker)}
+		}, errcode.Unavailable, fixed("sudo"), "account=carol step=sudo exitCode=1", true},
+		{"keys step refused: authorized_keys is a symbolic link", keysIn, func(r *rig) {
+			r.homeErr["carol"] = symlink
+		}, errcode.Unavailable, today("keys", symlink.Error()), "", false},
+		{"keys step I/O error", keysIn, func(r *rig) {
+			r.homeErr["carol"] = errors.New("platform: write /home/carol/.ssh/authorized_keys: input/output error")
+		}, errcode.Unavailable, fixed("keys"), `account=carol step=keys error="platform: write /home/carol/.ssh/authorized_keys: input/output error"`, false},
+		{"typed step error", keysIn, func(r *rig) {
+			r.homeErr["carol"] = errcode.New(errcode.InvalidInput, "no account named x")
+		}, errcode.InvalidInput, today("keys", "no account named x"), "", false},
+		{"internal-coded errcode error whose detail holds " + marker, keysIn, func(r *rig) {
+			r.homeErr["carol"] = errcode.New(errcode.Internal, marker)
+		}, errcode.Unavailable, fixed("keys"), "account=carol step=keys error=", false},
 	} {
-		r := newRig(t)
-		r.answer(platform.UseraddPath, platform.LoginUseradd("carol", "/bin/bash"), "", func() {
-			r.files[passwdFile] += "carol:x:1003:1003::/home/carol:/bin/bash\n"
-			r.files[shadowFile] += "carol:!:20418:0:99999:7:::\n"
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.answer(platform.UseraddPath, platform.LoginUseradd("carol", "/bin/bash"), "", func() {
+				r.files[passwdFile] += "carol:x:1003:1003::/home/carol:/bin/bash\n"
+				r.files[shadowFile] += "carol:!:20418:0:99999:7:::\n"
+			})
+			c.fail(r)
+			var logs bytes.Buffer
+			env := r.env(adminP)
+			env.Log = slog.New(slog.NewTextHandler(&logs, nil))
+			_, err := createHandler{m: r.module()}.Apply(ctx, env, c.in)
+			if err == nil {
+				t.Fatal("create succeeded; want a half-made error")
+			}
+			e := errcode.From(err)
+			if e.Code != c.code || e.Detail != c.detail {
+				t.Errorf("err = %s, %q; want %s, %q", e.Code, e.Detail, c.code, c.detail)
+			}
+			if strings.Contains(e.Detail, marker) {
+				t.Errorf("the detail %q holds the command output", e.Detail)
+			}
+			if c.markerFree && (strings.Contains(err.Error(), marker) || strings.Contains(logs.String(), marker)) {
+				t.Errorf("the command output reached the error %q or the log:\n%s", err, logs.String())
+			}
+			if strings.Contains(err.Error(), "abcdefgh1") || strings.Contains(logs.String(), "abcdefgh1") {
+				t.Errorf("the error %q or the log repeats the password", err)
+			}
+			var warns []string
+			for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+				if strings.Contains(line, "level=WARN") {
+					warns = append(warns, line)
+				}
+			}
+			switch {
+			case c.warn == "" && len(warns) != 0:
+				t.Errorf("Warn lines %q; want none", warns)
+			case c.warn != "" && (len(warns) != 1 || !strings.Contains(warns[0], `msg="users: a create stopped half-way"`) || !strings.Contains(warns[0], c.warn)):
+				t.Errorf("Warn lines %q; want one with %s", warns, c.warn)
+			}
 		})
-		c.fail(r)
-		_, err := createHandler{m: r.module()}.Apply(ctx, r.env(adminP), c.in)
-		e := errcode.From(err)
-		if err == nil || e.Code == errcode.Internal ||
-			!strings.Contains(e.Detail, "carol was created, but setting its "+c.step+" failed") ||
-			!strings.Contains(e.Detail, "Finish it from the user's page, or delete it") {
-			t.Errorf("create with a failing %s step: %v; want a visible detail saying carol was created", c.step, err)
-		}
-		if strings.Contains(err.Error(), "abcdefgh1") {
-			t.Errorf("the error %q repeats the password", err)
-		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -129,15 +130,26 @@ func checkPassword(pw string) error {
 	return nil
 }
 
-// run runs one account command; a non-zero exit is an error with its
-// stderr, which never holds stdin.
+// exitError is an account command's non-zero exit. Its text holds the
+// command's stderr, which never holds stdin.
+type exitError struct {
+	path   string
+	code   int
+	stderr string
+}
+
+func (e *exitError) Error() string {
+	return fmt.Sprintf("users: %s exited %d: %s", e.path, e.code, e.stderr)
+}
+
+// run runs one account command; a non-zero exit is an *exitError.
 func run(ctx context.Context, env core.Env, path string, args []string, stdin []byte) (core.CmdResult, error) {
 	res, err := env.Exec.Run(ctx, core.Cmd{Path: path, Args: args, Stdin: stdin})
 	if err != nil {
 		return res, fmt.Errorf("users: run %s: %w", path, err)
 	}
 	if res.ExitCode != 0 {
-		return res, fmt.Errorf("users: %s exited %d: %s", path, res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		return res, &exitError{path: path, code: res.ExitCode, stderr: strings.TrimSpace(string(res.Stderr))}
 	}
 	return res, nil
 }
@@ -235,23 +247,23 @@ func (h createHandler) Apply(ctx context.Context, env core.Env, in CreateInput) 
 	}
 	if in.Sudo {
 		if _, _, err := h.m.account(in.Name); err != nil {
-			return Changed{}, halfMade(in.Name, "sudo", err)
+			return Changed{}, halfMade(env.Log, in.Name, "sudo", err)
 		}
 		if _, err := run(ctx, env, platform.GpasswdPath, platform.GpasswdSudo(in.Name, true), nil); err != nil {
-			return Changed{}, halfMade(in.Name, "sudo", err)
+			return Changed{}, halfMade(env.Log, in.Name, "sudo", err)
 		}
 	}
 	if in.Password != "" {
 		if err := setPassword(ctx, env, h.m, in.Name, in.Password); err != nil {
-			return Changed{}, halfMade(in.Name, "password", err)
+			return Changed{}, halfMade(env.Log, in.Name, "password", err)
 		}
 	}
 	if len(keys) > 0 {
 		if _, _, err := h.m.account(in.Name); err != nil {
-			return Changed{}, halfMade(in.Name, "keys", err)
+			return Changed{}, halfMade(env.Log, in.Name, "keys", err)
 		}
 		if err := env.Home.WriteAuthorizedKeys(ctx, in.Name, keys); err != nil {
-			return Changed{}, halfMade(in.Name, "keys", err)
+			return Changed{}, halfMade(env.Log, in.Name, "keys", err)
 		}
 	}
 	return changed(in.Name), nil
@@ -259,16 +271,28 @@ func (h createHandler) Apply(ctx context.Context, env core.Env, in CreateInput) 
 
 // halfMade is the error of a create whose step failed after useradd made
 // the account. It is not rolled back, so the detail tells the operator what
-// is left; the change error shows the detail, which an internal error's
-// would not, so a plain cause takes code unavailable.
-func halfMade(name, step string, err error) error {
-	code, cause := errcode.Unavailable, err.Error()
+// is left. A client-safe cause (a typed error's detail, a home file refusal)
+// is shown; any other cause is logged instead, since a command's stderr can
+// echo what the step wrote, and the change error carries the detail to
+// every client.
+func halfMade(log *slog.Logger, name, step string, err error) error {
+	const shown = "%s was created, but setting its %s failed: %s. Finish it from the user's page, or delete it"
+	fixed := fmt.Sprintf("%s was created, but setting its %s failed. Finish it from the user's page, or delete it", name, step)
+	const warn = "users: a create stopped half-way"
 	var e *errcode.Error
-	if errors.As(err, &e) && e.Code != errcode.Internal {
-		code, cause = e.Code, e.Detail
+	var x *exitError
+	switch {
+	case errors.As(err, &e) && e.Code != errcode.Internal:
+		return errcode.Wrap(e.Code, err, fmt.Sprintf(shown, name, step, e.Detail))
+	case errors.Is(err, platform.ErrHomePolicy):
+		return errcode.Wrap(errcode.Unavailable, err, fmt.Sprintf(shown, name, step, err.Error()))
+	case errors.As(err, &x):
+		log.Warn(warn, "account", name, "step", step, "exitCode", x.code)
+		return errcode.New(errcode.Unavailable, fixed)
+	default:
+		log.Warn(warn, "account", name, "step", step, "error", err.Error())
+		return errcode.Wrap(errcode.Unavailable, err, fixed)
 	}
-	return errcode.Wrap(code, err, fmt.Sprintf("%s was created, but setting its %s failed: %s. Finish it from the user's page, or delete it",
-		name, step, cause))
 }
 
 func (h createHandler) Verify(ctx context.Context, env core.Env, in CreateInput, _ Changed) error {
