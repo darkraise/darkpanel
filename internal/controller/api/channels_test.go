@@ -345,11 +345,35 @@ func TestRevocationEnds(t *testing.T) {
 			if code != "" {
 				t.Fatal(code)
 			}
-			go func() { _, _ = io.Copy(io.Discard, agent) }()
+			agentClosed := make(chan string, 1)
+			go func() {
+				defer func() { _, _ = io.Copy(io.Discard, agent) }()
+				for {
+					typ, p, err := wire.ReadFrame(agent)
+					if err != nil {
+						agentClosed <- "no close frame: " + err.Error()
+						return
+					}
+					if typ == wire.FrameClose {
+						var c struct{ Reason string }
+						_ = json.Unmarshal(p, &c)
+						agentClosed <- c.Reason
+						return
+					}
+				}
+			}()
 			tc.revoke(r, u)
 			r.h.clock.Advance(SSERecheck)
 			if got := closeReason(t, ws); got != tc.want {
 				t.Errorf("closed with %q, want %q", got, tc.want)
+			}
+			select {
+			case got := <-agentClosed:
+				if got != tc.want {
+					t.Errorf("the agent's channel closed with %q, want the close frame with %q", got, tc.want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("the agent's channel got no close frame")
 			}
 		})
 	}
@@ -726,5 +750,66 @@ func TestRecheckErrorReason(t *testing.T) {
 				t.Errorf("the terminal closed with %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestNoTerminalContentOnController bridges a terminal whose browser types
+// a marker and whose agent shows another: neither reaches a controller
+// database file, audit entry or log line.
+func TestNoTerminalContentOnController(t *testing.T) {
+	const typed, shown = "TYPED-MARKER-4b1e", "SHOWN-MARKER-9d2a"
+	r := newTermRig(t, false, 0)
+	ws, agent, code := r.dial(r.admin, termHost, r.ticket(r.admin), nil)
+	if code != "" {
+		t.Fatal(code)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := ws.Write(ctx, websocket.MessageBinary, []byte(typed)); err != nil {
+		t.Fatal(err)
+	}
+	_ = agent.SetDeadline(time.Now().Add(5 * time.Second))
+	if typ, p, err := wire.ReadFrame(agent); err != nil || typ != wire.FrameData || string(p) != typed {
+		t.Fatalf("the agent got %d %q, %v; want the typed data frame", typ, p, err)
+	}
+	if err := wire.WriteFrame(agent, wire.FrameData, []byte(shown)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		typ, p, err := ws.Read(ctx)
+		if err != nil {
+			t.Fatalf("the browser never got the output: %v", err)
+		}
+		if typ == websocket.MessageBinary && string(p) == shown {
+			break
+		}
+	}
+	if err := ws.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentClose(t, agent); got == "" {
+		t.Error("the bridge did not end")
+	}
+
+	audited, _, err := r.h.audit.List(context.Background(), core.AuditQuery{Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := json.Marshal(audited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{typed, shown} {
+		if strings.Contains(r.h.log.String(), m) {
+			t.Errorf("the controller log holds %s:\n%s", m, r.h.log.String())
+		}
+		if bytes.Contains(entries, []byte(m)) {
+			t.Errorf("a controller audit entry holds %s", m)
+		}
+		for name, b := range dbFiles(t, r.h.db) {
+			if bytes.Contains(b, []byte(m)) {
+				t.Errorf("the controller database file %s holds %s", name, m)
+			}
+		}
 	}
 }
