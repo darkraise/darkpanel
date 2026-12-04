@@ -98,6 +98,7 @@ func TestM11(t *testing.T) {
 		{"console-restart", r.consoleRestart},
 		{"tuning", r.tuning},
 		{"footprint", r.footprint},
+		{"uninstall", r.uninstall},
 	}
 	for _, s := range steps {
 		t.Run(s.name, s.run)
@@ -284,6 +285,22 @@ func (r *m11Run) sshd(t *testing.T) {
 	pw, key := ssh.Password(r.password), ssh.PublicKeys(r.key)
 	if err := r.signIn(pw); err != nil {
 		t.Fatalf("a password sign-in with %s allowing passwords: %v", m11CloudInit, err)
+	}
+	if _, err := f.api.Apply(r.ctx, f.agentID, "users.user.lock/v1", users.GuardedNameInput{Name: m11User}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, auth := range map[string]ssh.AuthMethod{"password": pw, "key": key} {
+		if who, err := m11SSH(r.ctx, f.agent, m11SSHAddr, m11User, auth); err == nil {
+			t.Errorf("the locked %s signed in with its %s as %q while %s allows passwords", m11User, name, who, m11CloudInit)
+		}
+	}
+	if _, err := f.api.Apply(r.ctx, f.agentID, "users.user.unlock/v1", users.NameInput{Name: m11User}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, auth := range map[string]ssh.AuthMethod{"password": pw, "key": key} {
+		if err := r.signIn(auth); err != nil {
+			t.Errorf("sign-in with %s's %s after the unlock: %v", m11User, name, err)
+		}
 	}
 
 	off := false
@@ -475,6 +492,7 @@ func (r *m11Run) console(t *testing.T) {
 		return
 	}
 	t.Run("scope", r.consoleScope)
+	t.Run("revoked", r.consoleRevoked)
 	var x *API
 	t.Run("npm", func(t *testing.T) { x = r.npm(t) })
 
@@ -501,6 +519,11 @@ func (r *m11Run) console(t *testing.T) {
 			case <-r.ctx.Done():
 				t.Fatal(r.ctx.Err())
 			case <-time.After(d):
+			}
+		}
+		if tm, ok := idle["through NPM"]; ok {
+			if err := m11xPingsSteady(tm.pingTimes(), opened, time.Now()); err != nil {
+				t.Errorf("through NPM: %v", err)
 			}
 		}
 		for name, tm := range idle {
@@ -543,6 +566,48 @@ func (r *m11Run) consoleScope(t *testing.T) {
 			return fmt.Errorf("harness: the profile's sleep runs in %s's cgroup: %q", update.AgentUnit, cgroup)
 		case !strings.Contains(cgroup, "/darkpanel-console-") || !strings.HasSuffix(cgroup, ".scope"):
 			return fmt.Errorf("harness: the profile's sleep is in cgroup %q, want the terminal's darkpanel-console-<id>.scope", cgroup)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// consoleRevoked opens a terminal in a second admin session and signs that
+// session out: the socket closes with "revoked", and the shell is gone
+// within 30 s of the close.
+func (r *m11Run) consoleRevoked(t *testing.T) {
+	f := r.f
+	a := NewAPI(apiURL, f.controller.DialContext)
+	if err := a.Login(r.ctx, adminName, f.password, nextCode(r.ctx, t, f)); err != nil {
+		t.Fatal(err)
+	}
+	tm, err := m11OpenTerm(r.ctx, t, f, a, f.agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tm.close()
+	m, err := tm.expect(r.ctx, "echo m11pid=$$", m11PidLine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := m[1]
+	if err := a.do(r.ctx, http.MethodPost, "/api/v1/auth/logout", nil, nil); err != nil {
+		t.Fatalf("sign out: %v", err)
+	}
+	select {
+	case <-tm.done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the terminal stayed open 30 s after its session was signed out")
+	}
+	closedAt := time.Now()
+	if reason := m11CloseReason(tm.closed()); !strings.Contains(reason, `reason "revoked"`) {
+		t.Errorf("the terminal closed with %s, want reason revoked", reason)
+	}
+	err = eventually(r.ctx, 30*time.Second, func(context.Context) error {
+		if r.state(t, f.agent, "test -d /proc/"+pid+" && echo alive") == "alive" {
+			return fmt.Errorf("harness: the shell %s still runs %s after the socket closed", pid, time.Since(closedAt).Round(time.Second))
 		}
 		return nil
 	})
@@ -902,6 +967,54 @@ func (r *m11Run) tuning(t *testing.T) {
 	}
 	if st := r.state(t, f.agent, "test -e "+m11SwapFile+" && echo present"); st != "" {
 		t.Errorf("%s is %s after tuning.swap.remove", m11SwapFile, st)
+	}
+}
+
+// uninstall applies and confirms a sysctl value, then uninstalls the agent:
+// the sshd drop-in, the fail2ban drop-in and the sysctl file go, and
+// m11User, its shadow line and its authorized_keys stay as they were.
+func (r *m11Run) uninstall(t *testing.T) {
+	r.requireUser(t)
+	f := r.f
+	want := "35"
+	if r.state(t, f.agent, "cat /proc/sys/vm/swappiness") == want {
+		want = "36"
+	}
+	ch, err := f.api.m3Apply(r.ctx, f.agentID, "tuning.sysctl.apply", tuning.SysctlInput{Values: map[string]string{"vm.swappiness": want}}, 300)
+	m3RequirePending(t, ch, err)
+	if err := f.api.do(r.ctx, http.MethodPost, "/api/v1/changes/"+url.PathEscape(ch.ID)+"/confirm", nil, nil); err != nil {
+		t.Fatalf("confirm %s: %v", ch.ID, err)
+	}
+	m3WaitChange(r.ctx, t, f.api, ch.ID, core.StateConfirmed, time.Minute)
+	files := []string{"/etc/ssh/sshd_config.d/00-darkpanel.conf", "/etc/fail2ban/jail.d/zz-darkpanel.local", "/etc/sysctl.d/99-zz-darkpanel.conf"}
+	for _, p := range files {
+		if r.state(t, f.agent, "sudo test -e "+p+" && echo present") != "present" {
+			t.Fatalf("%s is missing before the uninstall", p)
+		}
+	}
+	account := func() (string, string) {
+		shadow := r.state(t, f.agent, "sudo getent shadow "+m11User)
+		keys := r.state(t, f.agent, "sudo sha256sum \"$(getent passwd "+m11User+" | cut -d: -f6)/.ssh/authorized_keys\" | cut -d' ' -f1")
+		return shadow, keys
+	}
+	shadow, keys := account()
+	if shadow == "" || keys == "" {
+		t.Fatalf("no shadow line or authorized_keys of %s before the uninstall", m11User)
+	}
+	if out, err := f.agent.Run(r.ctx, "sudo darkpanel uninstall --yes"); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, out)
+	}
+	for _, p := range files {
+		if r.state(t, f.agent, "sudo test -e "+p+" && echo present") == "present" {
+			t.Errorf("uninstall left %s", p)
+		}
+	}
+	gotShadow, gotKeys := account()
+	if gotShadow != shadow {
+		t.Errorf("uninstall changed the shadow line of %s", m11User)
+	}
+	if gotKeys != keys {
+		t.Errorf("uninstall changed the authorized_keys of %s: sha256 %s, was %s", m11User, gotKeys, keys)
 	}
 }
 

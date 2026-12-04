@@ -134,11 +134,42 @@ func m11Download(ctx context.Context, a *API, host, path string) (int64, string,
 // m11Term is one terminal WebSocket: a reader keeps the output, and answers
 // the controller's pings, until the socket closes.
 type m11Term struct {
-	c    *websocket.Conn
-	mu   sync.Mutex
-	out  []byte
-	err  error // why the socket closed; nil while it is open
-	done chan struct{}
+	c     *websocket.Conn
+	mu    sync.Mutex
+	out   []byte
+	err   error // why the socket closed; nil while it is open
+	pings []time.Time
+	done  chan struct{}
+}
+
+// m11PidLine matches the shell's answer to echo m11pid=$$; the echoed
+// command itself does not match, as it shows $$.
+var m11PidLine = regexp.MustCompile(`m11pid=(\d+)`)
+
+// pingTimes returns when each of the controller's pings arrived.
+func (tm *m11Term) pingTimes() []time.Time {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	return slices.Clone(tm.pings)
+}
+
+// m11xPingsSteady checks the pings that arrived from from to to: at least 25
+// of them, and no gap over 30 s, counting from from and up to to.
+func m11xPingsSteady(pings []time.Time, from, to time.Time) error {
+	n, last, widest := 0, from, time.Duration(0)
+	for _, p := range pings {
+		if p.Before(from) || p.After(to) {
+			continue
+		}
+		n++
+		widest = max(widest, p.Sub(last))
+		last = p
+	}
+	widest = max(widest, to.Sub(last))
+	if n < 25 || widest > 30*time.Second {
+		return fmt.Errorf("harness: %d pings in %s, widest gap %s; want at least 25 and no gap over 30s", n, to.Sub(from).Round(time.Second), widest.Round(time.Second))
+	}
+	return nil
 }
 
 // m11Ticket answers code with a terminal ticket for host.
@@ -186,9 +217,16 @@ func m11OpenTerm(ctx context.Context, t *testing.T, f *fleet, a *API, host strin
 	if err != nil {
 		return nil, err
 	}
+	tm := &m11Term{done: make(chan struct{})}
 	c, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{
 		HTTPClient: a.m11Raw(),
 		HTTPHeader: http.Header{"Origin": {a.base}},
+		OnPingReceived: func(context.Context, []byte) bool {
+			tm.mu.Lock()
+			tm.pings = append(tm.pings, time.Now())
+			tm.mu.Unlock()
+			return true
+		},
 	})
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
@@ -197,7 +235,7 @@ func m11OpenTerm(ctx context.Context, t *testing.T, f *fleet, a *API, host strin
 		return nil, fmt.Errorf("harness: open the terminal of %s: %w", host, err)
 	}
 	c.SetReadLimit(1 << 20)
-	tm := &m11Term{c: c, done: make(chan struct{})}
+	tm.c = c
 	go tm.read(ctx)
 	return tm, nil
 }
@@ -536,4 +574,29 @@ func m11xJobRan(list []jobs.Job, slug string, status int32) error {
 		return nil
 	}
 	return fmt.Errorf("harness: the job list has no %s", slug)
+}
+
+func TestM11xPingsSteady(t *testing.T) {
+	from := time.Unix(1_800_000_000, 0)
+	every := func(step time.Duration, n int) []time.Time {
+		var out []time.Time
+		for i := 1; i <= n; i++ {
+			out = append(out, from.Add(time.Duration(i)*step))
+		}
+		return out
+	}
+	to := from.Add(10 * time.Minute)
+	if err := m11xPingsSteady(every(20*time.Second, 30), from, to); err != nil {
+		t.Errorf("a ping every 20 s: %v", err)
+	}
+	for name, pings := range map[string][]time.Time{
+		"too few":        every(25*time.Second, 24),
+		"a gap":          append(every(20*time.Second, 10), every(20*time.Second, 30)[12:]...),
+		"silent at end":  every(15*time.Second, 30),
+		"none in window": every(-20*time.Second, 30),
+	} {
+		if err := m11xPingsSteady(pings, from, to); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
 }
