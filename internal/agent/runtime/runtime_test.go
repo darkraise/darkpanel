@@ -283,6 +283,9 @@ type guardUnits struct {
 	log     []string
 	entered chan struct{}
 	block   chan struct{}
+	// stopEntered and stopBlock hold Stop as entered and block hold Start.
+	stopEntered chan struct{}
+	stopBlock   chan struct{}
 }
 
 func (u *guardUnits) record(call string) {
@@ -316,6 +319,13 @@ func (u *guardUnits) Start(_ context.Context, unit string) error {
 }
 
 func (u *guardUnits) Stop(_ context.Context, unit string) error {
+	u.mu.Lock()
+	entered, block := u.stopEntered, u.stopBlock
+	u.mu.Unlock()
+	if block != nil {
+		close(entered)
+		<-block
+	}
 	u.record("Stop " + unit)
 	return nil
 }
@@ -353,6 +363,7 @@ type guardHost struct {
 	once     sync.Once
 	ran      chan struct{}
 	reverted chan error
+	listed   chan core.Units
 }
 
 // gjSet is jobs.timer.set: a revertible action whose revert starts the job
@@ -372,6 +383,20 @@ func (x gjSet) Revert(ctx context.Context, env core.Env, _ []byte) (core.RevertO
 	return core.RevertOutcome{}, nil
 }
 
+// gjList is jobs.job.list: like the jobs module's lister, it reads the
+// timers through env.Units as a TimerReader; it sends the client it got.
+type gjList struct{ h *guardHost }
+
+func (x gjList) Read(ctx context.Context, env core.Env, in uexIn) (uexIn, error) {
+	x.h.listed <- env.Units
+	tr, ok := env.Units.(core.TimerReader)
+	if !ok {
+		return uexIn{}, errors.New("the jobs unit client is no TimerReader")
+	}
+	_, err := tr.Timers(ctx)
+	return in, err
+}
+
 // guardJobs is a module named jobs owning the darkpanel-job-* unit set, with
 // jobs.timer.set and an off hook that stops and disables the job timer
 // through its unit client, as the jobs module's does.
@@ -389,6 +414,7 @@ func (m guardJobs) Manifest() core.Manifest {
 				Name: "jobs.timer.repair", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
 				LockKeys: []string{"jobs"}, ForwardOnly: true, Converges: true,
 			}, repairItem{}),
+			core.DefineRead(core.ActionSpec{Name: "jobs.job.list", Version: 1, Side: core.SideAgent}, gjList(m)),
 		},
 	}
 }
@@ -406,7 +432,7 @@ func (m guardJobs) OnEnabled(ctx context.Context, env core.Env, enabled bool) er
 // test writes it.
 func guardFixture(t *testing.T) (*fixture, *guardHost) {
 	t.Helper()
-	h := &guardHost{units: &guardUnits{}, ran: make(chan struct{}), reverted: make(chan error, 1)}
+	h := &guardHost{units: &guardUnits{}, ran: make(chan struct{}), reverted: make(chan error, 1), listed: make(chan core.Units, 2)}
 	reg, err := core.NewRegistry(kvModule{}, guardJobs{h})
 	if err != nil {
 		t.Fatal(err)
@@ -543,6 +569,66 @@ func TestGuardHoldsAgainstOffHook(t *testing.T) {
 	want := []string{"Start " + guardTimer, "OnEnabled false", "Stop " + guardTimer, "Disable " + guardTimer}
 	if got := h.units.calls(); !slices.Equal(got, want) {
 		t.Errorf("calls %q, want %q: the off hook must wait for the Start", got, want)
+	}
+}
+
+// TestJobsListGuardedEnv gives a jobs read jobsGuard as its unit client,
+// whose Timers reaches the module's client, and the read does not wait on an
+// off hook that holds offMu's write side: reads take no lock.
+func TestJobsListGuardedEnv(t *testing.T) {
+	f, h := guardFixture(t)
+	ctx := context.Background()
+	if err := f.rt.SetModuleEnabled(ctx, "jobs", true); err != nil {
+		t.Fatal(err)
+	}
+	h.units.reset()
+	list := func() error {
+		_, err := f.rt.Read(ctx, alice, core.ActionRef{Name: "jobs.job.list", Version: 1}, json.RawMessage(`{"name":"a"}`))
+		return err
+	}
+	if err := list(); err != nil {
+		t.Fatal(err)
+	}
+	got := <-h.listed
+	if _, ok := got.(jobsGuard); !ok {
+		t.Errorf("the jobs list got the unit client %T, want jobsGuard", got)
+	}
+	if want := []string{"Timers"}; !slices.Equal(h.units.calls(), want) {
+		t.Errorf("the unit client got %q, want %q", h.units.calls(), want)
+	}
+
+	entered, block := make(chan struct{}), make(chan struct{})
+	h.units.mu.Lock()
+	h.units.stopEntered, h.units.stopBlock = entered, block
+	h.units.mu.Unlock()
+	off := make(chan error, 1)
+	go func() { off <- f.rt.SetModuleEnabled(ctx, "jobs", false) }()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		close(block)
+		t.Fatal("the off hook never reached Stop")
+	}
+	listed := make(chan error, 1)
+	go func() { listed <- list() }()
+	select {
+	case err := <-listed:
+		if err != nil {
+			t.Errorf("the jobs list while the off hook runs: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		close(block)
+		t.Fatal("the jobs list waited on the off hook")
+	}
+	<-h.listed
+	close(block)
+	select {
+	case err := <-off:
+		if err != nil {
+			t.Errorf("SetModuleEnabled(jobs, false): %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("SetModuleEnabled(jobs, false) did not return")
 	}
 }
 

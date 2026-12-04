@@ -949,6 +949,8 @@ func TestStepUpCombinations(t *testing.T) {
 			[]string{"registry: demo.user.create: ", "StepUp"}},
 		{"UndoStepUp with Reveal", with(reveal, func(s *ActionSpec) { s.UndoStepUp = true }),
 			[]string{"registry: demo.admin.reveal-password: ", "UndoStepUp"}},
+		{"UndoStepUp with BreakGlass", with(breakGlass, func(s *ActionSpec) { s.UndoStepUp = true }),
+			[]string{"registry: demo.user.create: ", "UndoStepUp"}},
 		{"UndoStepUp on an irreversible action", with(mutating("demo.item.wipe", ClassIrreversible, SideAgent, ""), func(s *ActionSpec) { s.UndoStepUp = true }),
 			[]string{"registry: demo.item.wipe: ", "UndoStepUp"}},
 		{"UndoStepUp on a revertible action", with(revertible("demo.rule.set", SideAgent), func(s *ActionSpec) { s.UndoStepUp = true }),
@@ -1004,6 +1006,9 @@ func TestUnitOwnershipRules(t *testing.T) {
 		{"reading a darkpanel unit", []Module{ext("own", "darkpanel-controller.service", UnitOpState)}, ""},
 		{"a unit inside its own set", []Module{ownModule("jobs", set, OwnedPath{Path: "/etc/systemd/system/darkpanel-job-x.service", Kind: OwnedUnit})},
 			"unit /etc/systemd/system/darkpanel-job-x.service of module jobs is in the unit set darkpanel-job-* of module jobs"},
+		{"an external unit inside its own set", []Module{testModule{ID: "jobs", Version: 1, OwnedPaths: []OwnedPath{set},
+			ExternalUnits: []ExternalUnit{{Name: "darkpanel-job-x.service", Ops: []string{UnitOpState}}}}},
+			"external unit darkpanel-job-x.service of module jobs is in the unit set darkpanel-job-* of module jobs"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

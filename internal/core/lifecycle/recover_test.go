@@ -1,8 +1,11 @@
 package lifecycle
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"reflect"
 	"sort"
 	"strings"
@@ -10,7 +13,9 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
 )
 
 // restart closes the engine and the database and opens both again on the
@@ -559,5 +564,66 @@ func TestRecoverInterruptsAChangeOfAnUnregisteredAction(t *testing.T) {
 	}
 	if _, err := f.eng.Release(context.Background(), alice, pending, "the module is gone", nil); err != nil {
 		t.Errorf("Release of a change of an unregistered action: %v", err)
+	}
+}
+
+// failSealer is coretest.Sealer whose Seal fails for the associated data
+// failAD.
+type failSealer struct {
+	coretest.Sealer
+	failAD string
+}
+
+func (s failSealer) Seal(ad string, plain []byte) ([]byte, error) {
+	if ad == s.failAD {
+		return nil, errors.New("sealer: the key is gone")
+	}
+	return s.Sealer.Seal(ad, plain)
+}
+
+// TestPurgeSealFailureContinues checks that an expired plan whose erased
+// input cannot be resealed is logged and skipped: the purge still erases
+// every other expired plan's input.
+func TestPurgeSealFailureContinues(t *testing.T) {
+	ctx := context.Background()
+	var logs bytes.Buffer
+	x := newEraEngineOn(t, store.SideAgent, openDB(t, store.SideAgent), slog.New(slog.NewTextHandler(&logs, nil)))
+	alice := core.Principal{Actor: "user:alice", UserID: "alice", Scope: core.ScopeAdmin, Source: "test"}
+	var plans []string
+	for _, name := range []string{"a", "b", "c"} {
+		v, err := x.eng.Plan(ctx, alice, core.ActionRef{Name: "era.pass.apply", Version: 1},
+			json.RawMessage(strings.Replace(eraInput, "%s", name, 1)), core.PlanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := x.eng.Apply(ctx, alice, v.PlanID, core.ApplyOptions{})
+		if err != nil || c.State != core.StatePending {
+			t.Fatalf("apply %s: %+v, %v", name, c, err)
+		}
+		// Waiting for its repair, the change keeps its input past the
+		// plan's expiry and frees the lock for the next apply.
+		if _, err := x.db.Writer().ExecContext(ctx, "UPDATE core_changes SET state = ?, recovery_owner = '' WHERE id = ?",
+			core.StateNeedsRepair, c.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := x.db.Writer().ExecContext(ctx, "DELETE FROM core_locks WHERE owner = ?", c.ID); err != nil {
+			t.Fatal(err)
+		}
+		plans = append(plans, v.PlanID)
+	}
+	x.eng.cfg.Base.Sealer = failSealer{failAD: planInputAD(plans[1])}
+	x.clock.Advance(PlanTTL + time.Second)
+	if err := x.eng.Purge(ctx); err != nil {
+		t.Fatalf("Purge with one reseal failing: %v", err)
+	}
+	for i, id := range plans {
+		in, _ := x.input(t, id)
+		if kept := in != nil && in["password"] != nil; kept != (i == 1) {
+			t.Errorf("plan %d's input after the purge = %v; want the password kept only where the reseal failed", i, in)
+		}
+	}
+	if text := logs.String(); !strings.Contains(text, `level=ERROR msg="lifecycle: reseal an expired plan's erased input" plan=`+plans[1]) ||
+		!strings.Contains(text, "the key is gone") {
+		t.Errorf("log lacks the reseal failure of %s:\n%s", plans[1], text)
 	}
 }

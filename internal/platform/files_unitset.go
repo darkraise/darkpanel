@@ -60,10 +60,10 @@ func (f *Files) openInSet(dir, name string) (*parent, error) {
 }
 
 // WriteUnitInSet writes the unit file name into the unit set of module that
-// holds it, recording it first as a unit file of module. An existing file the ownership store does not
-// record as module's is refused, so Darkpanel never takes over a unit it did
-// not write. A new file gets mode 0644; an existing one keeps its mode and
-// owner.
+// holds it, recording it first as a unit file of module. An existing file
+// the ownership store does not record as module's is refused, so Darkpanel
+// never takes over a unit it did not write. A new file gets mode 0644; an
+// existing one keeps its mode and owner.
 func (f *Files) WriteUnitInSet(ctx context.Context, module, name string, data []byte) error {
 	op, err := f.unitSet(module, name)
 	if err != nil {
@@ -169,7 +169,8 @@ func (f *Files) patternDirDecl(module, dir, name string) error {
 // user. The directory is recorded, then created with mode 0700, on the first
 // write, and a recorded directory readable or executable by group or other
 // is set to 0700; one writable by group or other is refused, as is an
-// existing directory the ownership store does not record as module's. The file is recorded before it is written.
+// existing directory the ownership store does not record as module's. The
+// file is recorded before it is written.
 func (f *Files) WriteDirFile(ctx context.Context, module, dir, name string, data []byte, mode fs.FileMode, gid int) error {
 	if err := f.patternDirDecl(module, dir, name); err != nil {
 		return err

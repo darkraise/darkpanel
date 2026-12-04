@@ -301,9 +301,11 @@ func checkOwnership(mods []Manifest) []error {
 					u.path.Path, u.module, prefix, set.module))
 			}
 		}
+		// The set's module writes its units through UnitSetWriter, so it
+		// drives none of them as an external unit either.
 		for _, m := range mods {
 			for _, u := range m.ExternalUnits {
-				if m.ID != set.module && strings.HasPrefix(u.Name, prefix) {
+				if strings.HasPrefix(u.Name, prefix) {
 					errs = append(errs, fmt.Errorf("external unit %s of module %s is in the unit set %s* of module %s",
 						u.Name, m.ID, prefix, set.module))
 				}
