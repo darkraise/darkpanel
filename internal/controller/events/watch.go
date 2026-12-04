@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -77,15 +80,11 @@ const (
 
 func afterFunc(d time.Duration, f func()) { time.AfterFunc(d, f) }
 
-// retryingRechecker retries a failed recheck in the background. A retry
-// whose ctx (nil means context.Background()) is done makes no call; onSpent,
-// when set, runs once the retries are spent.
+// retryingRechecker retries a failed recheck in the background.
 type retryingRechecker struct {
-	next    Rechecker
-	after   func(time.Duration, func())
-	log     *slog.Logger
-	ctx     context.Context
-	onSpent func(host string, modules []string)
+	next  Rechecker
+	after func(time.Duration, func())
+	log   *slog.Logger
 }
 
 func (r retryingRechecker) RecheckModules(ctx context.Context, host string, modules []string) error {
@@ -99,20 +98,10 @@ func (r retryingRechecker) RecheckModules(ctx context.Context, host string, modu
 func (r retryingRechecker) retry(host string, modules []string, attempt int) {
 	if attempt > recheckRetries {
 		r.log.Warn("events: recheck modules: retries spent; the host's next hello rechecks them", "host", host, "modules", modules)
-		if r.onSpent != nil {
-			r.onSpent(host, modules)
-		}
 		return
 	}
 	r.after(recheckRetryEvery, func() {
-		base := r.ctx
-		if base == nil {
-			base = context.Background()
-		}
-		if base.Err() != nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(base, agentReadTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), agentReadTimeout)
 		defer cancel()
 		if err := r.next.RecheckModules(ctx, host, modules); err != nil {
 			r.log.Warn("events: recheck modules: retry failed", "host", host, "modules", modules, "attempt", attempt, "err", err)
@@ -121,22 +110,30 @@ func (r retryingRechecker) retry(host string, modules []string, attempt int) {
 	})
 }
 
-// PolicyReloads is an audit OnEntries piece: for each agent.policy.reload
-// entry it rechecks the modules the entry names on its host, on a goroutine
-// off the ingestion lock, retrying as a change's recheck does until ctx
-// ends. When the retries are spent it calls repush(host), so the host's
-// next reach says Hello and rewrites every module row. Without a
-// WithRechecker option it does nothing.
+// PolicyReloads is an audit OnEntries piece: it rechecks, on the host of
+// each agent.policy.reload entry, the modules the entry names, off the
+// ingestion lock, retrying as a change's recheck does until ctx ends. A
+// host has at most one recheck running or waiting to retry; entries that
+// arrive meanwhile add their modules to its next attempt. When the retries
+// are spent it calls repush(host), so the host's next reach says Hello and
+// rewrites every module row. With a WithRegistry option, names the registry
+// does not know are logged and not rechecked. Without a WithRechecker
+// option it does nothing.
 func PolicyReloads(ctx context.Context, repush func(hostID string), log *slog.Logger, opts ...Option) func(hostID string, entries []core.JournalEntry) {
 	return policyReloads(ctx, repush, afterFunc, log, opts)
 }
+
+// Limits of the unknown-module warning, which names what an agent sent.
+const (
+	unknownModulesLogged  = 8
+	unknownModuleNameSize = 64
+)
 
 func policyReloads(ctx context.Context, repush func(hostID string), after func(time.Duration, func()), log *slog.Logger,
 	opts []Option) func(hostID string, entries []core.JournalEntry) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	// newOptions would wrap the rechecker in a retryingRechecker of its own.
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -144,9 +141,9 @@ func policyReloads(ctx context.Context, repush func(hostID string), after func(t
 	if o.rechecker == nil {
 		return func(string, []core.JournalEntry) {}
 	}
-	rc := retryingRechecker{next: o.rechecker, after: after, log: log, ctx: ctx,
-		onSpent: func(host string, _ []string) { repush(host) }}
+	p := &reloads{ctx: ctx, next: o.rechecker, after: after, log: log, repush: repush, hosts: map[string]map[string]bool{}}
 	return func(hostID string, entries []core.JournalEntry) {
+		named := map[string]bool{}
 		for _, e := range entries {
 			if e.Action != agentruntime.PolicyReloadAction {
 				continue
@@ -159,18 +156,122 @@ func policyReloads(ctx context.Context, repush func(hostID string), after func(t
 					"host", hostID, "seq", e.Seq, "input", string(e.Input), "err", err)
 				continue
 			}
-			go func() {
-				if ctx.Err() != nil {
-					return
+			for _, m := range in.Modules {
+				named[m] = true
+			}
+		}
+		var known, unknown []string
+		for _, m := range slices.Sorted(maps.Keys(named)) {
+			if o.reg != nil {
+				if _, ok := o.reg.Module(m); !ok {
+					unknown = append(unknown, m)
+					continue
 				}
-				rctx, cancel := context.WithTimeout(ctx, agentReadTimeout)
-				defer cancel()
-				if err := rc.RecheckModules(rctx, hostID, in.Modules); err != nil {
-					log.Warn("events: recheck modules after a policy reload", "host", hostID, "modules", in.Modules, "err", err)
+			}
+			known = append(known, m)
+		}
+		if len(unknown) > 0 {
+			shown := unknown[:min(len(unknown), unknownModulesLogged)]
+			for i, m := range shown {
+				if len(m) > unknownModuleNameSize {
+					shown[i] = strings.ToValidUTF8(m[:unknownModuleNameSize], "")
 				}
-			}()
+			}
+			log.Warn("events: an agent.policy.reload entry names modules the controller does not know",
+				"host", hostID, "modules", shown, "more", len(unknown)-len(shown))
+		}
+		if len(known) > 0 {
+			p.add(hostID, known)
 		}
 	}
+}
+
+// reloads holds each host's policy-reload recheck. A host with no entry in
+// hosts is idle; one with an entry has a recheck running or waiting to
+// retry, and the entry holds the modules to add to its next attempt.
+type reloads struct {
+	ctx    context.Context
+	next   Rechecker
+	after  func(time.Duration, func())
+	log    *slog.Logger
+	repush func(hostID string)
+
+	mu    sync.Mutex
+	hosts map[string]map[string]bool
+}
+
+// add starts a recheck of modules on an idle host, or adds them to the next
+// attempt of its running one.
+func (p *reloads) add(host string, modules []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pending, ok := p.hosts[host]; ok {
+		for _, m := range modules {
+			pending[m] = true
+		}
+		return
+	}
+	p.hosts[host] = map[string]bool{}
+	go p.attempt(host, modules, 0)
+}
+
+// take returns modules with the host's pending ones added, sorted, and
+// empties the pending set.
+func (p *reloads) take(host string, modules []string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	set := p.hosts[host]
+	for _, m := range modules {
+		set[m] = true
+	}
+	all := slices.Sorted(maps.Keys(set))
+	p.hosts[host] = map[string]bool{}
+	return all
+}
+
+// attempt rechecks modules on host; retry counts the retries made so far.
+// A success with modules pending starts a fresh recheck of those; spent
+// retries call repush and drop what is pending, which the Hello rechecks.
+func (p *reloads) attempt(host string, modules []string, retry int) {
+	if p.ctx.Err() != nil {
+		p.idle(host)
+		return
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, agentReadTimeout)
+	err := p.next.RecheckModules(ctx, host, modules)
+	cancel()
+	if err == nil {
+		p.mu.Lock()
+		pending := p.hosts[host]
+		if len(pending) == 0 {
+			delete(p.hosts, host)
+			p.mu.Unlock()
+			return
+		}
+		p.hosts[host] = map[string]bool{}
+		p.mu.Unlock()
+		p.attempt(host, slices.Sorted(maps.Keys(pending)), 0)
+		return
+	}
+	if retry == 0 {
+		p.log.Warn("events: recheck modules after a policy reload", "host", host, "modules", modules, "err", err)
+	} else {
+		p.log.Warn("events: recheck modules: retry failed", "host", host, "modules", modules, "attempt", retry, "err", err)
+	}
+	if retry >= recheckRetries {
+		p.log.Warn("events: recheck modules: retries spent; the host's next hello rechecks them", "host", host, "modules", modules)
+		p.idle(host)
+		p.repush(host)
+		return
+	}
+	p.after(recheckRetryEvery, func() { p.attempt(host, p.take(host, modules), retry+1) })
+}
+
+// idle drops host's recheck and what it had pending.
+func (p *reloads) idle(host string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.hosts, host)
 }
 
 // recheckStates are the change states after which the modules an action

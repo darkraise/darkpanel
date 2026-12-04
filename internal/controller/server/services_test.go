@@ -447,6 +447,35 @@ func TestServerEventWiring(t *testing.T) {
 		State: core.StateCompleted, UpdatedAt: t0})
 }
 
+// chanRechecker sends each recheck it is asked for as host:modules.
+type chanRechecker chan string
+
+func (c chanRechecker) RecheckModules(_ context.Context, host string, modules []string) error {
+	c <- host + ":" + strings.Join(modules, ",")
+	return nil
+}
+
+// TestIngestedEntriesReachPolicyReloads: the audit ingester's OnEntries
+// rechecks the modules an ingested agent.policy.reload entry names.
+func TestIngestedEntriesReachPolicyReloads(t *testing.T) {
+	s := start(t, embeddedOptions(t))
+	rec := make(chanRechecker, 1)
+	onEntries := s.ingestedEntries(func(...string) {},
+		func(_ context.Context, hostID, changeID string) (core.ChangeView, error) {
+			return core.ChangeView{ID: changeID, HostID: hostID}, nil
+		}, events.WithRechecker(rec))
+	onEntries("h1", []core.JournalEntry{{Action: "agent.policy.reload", Phase: "apply", Result: "ok",
+		Input: []byte(`{"modules":["console"]}`)}})
+	select {
+	case got := <-rec:
+		if got != "h1:console" {
+			t.Errorf("recheck = %s, want h1:console", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the ingested policy reload rechecked nothing")
+	}
+}
+
 // TestServerEventsHideBreakGlass: the bus carries no change of a break-glass
 // action, from the controller's watcher or from ingested agent changes, as
 // the network change routes hide them.

@@ -3,9 +3,13 @@ package events
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -455,4 +459,258 @@ func TestPolicyReloadRechecks(t *testing.T) {
 			t.Errorf("log = %q, want the unreadable reload entry logged", logs.String())
 		}
 	})
+}
+
+// stubModule is a module with this id and no actions, so a registry knows it.
+type stubModule string
+
+func (m stubModule) Manifest() core.Manifest { return core.Manifest{ID: string(m), Version: 1} }
+
+// reloadEntry is an agent.policy.reload entry naming modules.
+func reloadEntry(modules ...string) core.JournalEntry {
+	in, _ := json.Marshal(map[string][]string{"modules": modules})
+	return core.JournalEntry{Action: "agent.policy.reload", Phase: "apply", Result: "ok", Input: in}
+}
+
+// gateRechecker records each recheck and its concurrency per host; while
+// gate is open (nil) calls return at once, otherwise they wait for it.
+type gateRechecker struct {
+	mu       sync.Mutex
+	gate     chan struct{}
+	fail     bool
+	inflight map[string]int
+	peak     map[string]int
+	calls    []string // host:modules, in call order
+	called   chan string
+}
+
+func newGateRechecker(gate chan struct{}) *gateRechecker {
+	return &gateRechecker{gate: gate, inflight: map[string]int{}, peak: map[string]int{}, called: make(chan string, 1000)}
+}
+
+func (r *gateRechecker) RecheckModules(_ context.Context, host string, modules []string) error {
+	call := host + ":" + strings.Join(modules, ",")
+	r.mu.Lock()
+	r.inflight[host]++
+	r.peak[host] = max(r.peak[host], r.inflight[host])
+	r.calls = append(r.calls, call)
+	gate, fail := r.gate, r.fail
+	r.mu.Unlock()
+	r.called <- call
+	if gate != nil {
+		<-gate
+	}
+	r.mu.Lock()
+	r.inflight[host]--
+	r.mu.Unlock()
+	if fail {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func (r *gateRechecker) setFail(fail bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fail = fail
+}
+
+// next waits for the next recheck call.
+func (r *gateRechecker) next(t *testing.T) string {
+	t.Helper()
+	select {
+	case c := <-r.called:
+		return c
+	case <-time.After(5 * time.Second):
+		t.Fatal("no recheck was called")
+		return ""
+	}
+}
+
+// none checks that no recheck is called for a short while.
+func (r *gateRechecker) none(t *testing.T) {
+	t.Helper()
+	select {
+	case c := <-r.called:
+		t.Fatalf("recheck %s was called, want none", c)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func (r *gateRechecker) snapshot() (calls []string, peak map[string]int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.calls), maps.Clone(r.peak)
+}
+
+func TestPolicyReloadsOnePerHost(t *testing.T) {
+	gate := make(chan struct{})
+	rc := newGateRechecker(gate)
+	on := policyReloads(t.Context(), func(string) { t.Error("repush after rechecks that passed") },
+		newFakeAfter().after, nil, []Option{WithRechecker(rc)})
+	var entries []core.JournalEntry
+	for i := range 100 {
+		entries = append(entries, reloadEntry([]string{"console", "jobs"}[i%2]))
+	}
+	on("h1", entries)
+	first := rc.next(t)
+	time.Sleep(50 * time.Millisecond) // a recheck per entry would be running by now
+	close(gate)
+	seen := map[string]bool{}
+	for call := first; ; call = rc.next(t) {
+		_, mods, _ := strings.Cut(call, ":")
+		for m := range strings.SplitSeq(mods, ",") {
+			seen[m] = true
+		}
+		if seen["console"] && seen["jobs"] {
+			break
+		}
+	}
+	rc.none(t)
+	calls, peak := rc.snapshot()
+	if peak["h1"] != 1 {
+		t.Errorf("peak concurrent rechecks of h1 = %d, want 1 (calls %q)", peak["h1"], calls)
+	}
+	if len(calls) > 2 {
+		t.Errorf("calls = %q, want the first entry's and one for the rest", calls)
+	}
+}
+
+func TestPolicyReloadsFoldIntoRetry(t *testing.T) {
+	rc := newGateRechecker(nil)
+	rc.setFail(true)
+	var mu sync.Mutex
+	var repushed []string
+	a := newFakeAfter()
+	on := policyReloads(t.Context(), func(h string) {
+		mu.Lock()
+		defer mu.Unlock()
+		repushed = append(repushed, h)
+	}, a.after, nil, []Option{WithRechecker(rc)})
+	on("h1", []core.JournalEntry{reloadEntry("console")})
+	rc.next(t)
+	a.wait(t)
+	on("h1", []core.JournalEntry{reloadEntry("jobs"), reloadEntry("users"), reloadEntry("services", "jobs")})
+	rc.none(t)
+	a.run(t)
+	if got := rc.next(t); got != "h1:console,jobs,services,users" {
+		t.Errorf("first retry = %s, want h1:console,jobs,services,users", got)
+	}
+	for range recheckRetries - 1 {
+		a.wait(t)
+		a.run(t)
+		rc.next(t)
+	}
+	calls, peak := rc.snapshot()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 1+recheckRetries || peak["h1"] != 1 {
+		t.Errorf("calls = %q (peak %d), want 1 + %d retries, one at a time", calls, peak["h1"], recheckRetries)
+	}
+	if !slices.Equal(repushed, []string{"h1"}) {
+		t.Errorf("repushed %v, want h1 once", repushed)
+	}
+	if n := a.count(); n != 0 {
+		t.Errorf("%d retries scheduled after the retries were spent, want none", n)
+	}
+}
+
+func TestPolicyReloadsBackToIdle(t *testing.T) {
+	t.Run("after a recheck that passed", func(t *testing.T) {
+		rc := newGateRechecker(nil)
+		on := policyReloads(t.Context(), func(string) { t.Error("repush after rechecks that passed") },
+			newFakeAfter().after, nil, []Option{WithRechecker(rc)})
+		on("h1", []core.JournalEntry{reloadEntry("console")})
+		if got := rc.next(t); got != "h1:console" {
+			t.Fatalf("recheck = %s, want h1:console", got)
+		}
+		rc.none(t)
+		on("h1", []core.JournalEntry{reloadEntry("jobs")})
+		if got := rc.next(t); got != "h1:jobs" {
+			t.Errorf("recheck after idle = %s, want h1:jobs", got)
+		}
+	})
+	t.Run("after the retries were spent", func(t *testing.T) {
+		rc := newGateRechecker(nil)
+		rc.setFail(true)
+		a := newFakeAfter()
+		on := policyReloads(t.Context(), func(string) {}, a.after, nil, []Option{WithRechecker(rc)})
+		on("h1", []core.JournalEntry{reloadEntry("console")})
+		rc.next(t)
+		for range recheckRetries {
+			a.wait(t)
+			a.run(t)
+			rc.next(t)
+		}
+		rc.setFail(false)
+		on("h1", []core.JournalEntry{reloadEntry("jobs")})
+		if got := rc.next(t); got != "h1:jobs" {
+			t.Errorf("recheck after spent retries = %s, want h1:jobs", got)
+		}
+	})
+}
+
+func TestPolicyReloadsUnknownModules(t *testing.T) {
+	reg, err := core.NewRegistry(stubModule("console"), stubModule("jobs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := newGateRechecker(nil)
+	var logs syncBuffer
+	on := policyReloads(t.Context(), func(string) {}, newFakeAfter().after, slog.New(slog.NewTextHandler(&logs, nil)),
+		[]Option{WithRegistry(reg), WithRechecker(rc)})
+	var entries []core.JournalEntry
+	for i := 1; i <= 10; i++ {
+		entries = append(entries, reloadEntry(fmt.Sprintf("nope%d", i)))
+	}
+	on("h1", entries)
+	rc.none(t)
+	var warns []string
+	for line := range strings.Lines(logs.String()) {
+		if strings.Contains(line, "names modules the controller does not know") {
+			warns = append(warns, line)
+		}
+	}
+	if len(warns) != 1 || !strings.Contains(warns[0], "host=h1") || !strings.Contains(warns[0], "more=2") ||
+		strings.Count(warns[0], "nope") != 8 {
+		t.Errorf("unknown-module warnings = %q, want one naming 8 modules and more=2", warns)
+	}
+
+	long := strings.Repeat("x", 100)
+	on("h2", []core.JournalEntry{reloadEntry(long)})
+	rc.none(t)
+	if !strings.Contains(logs.String(), strings.Repeat("x", 64)) || strings.Contains(logs.String(), strings.Repeat("x", 65)) {
+		t.Errorf("log = %q, want the 100-byte name cut to 64 bytes", logs.String())
+	}
+
+	on("h3", []core.JournalEntry{reloadEntry("console", "nope")})
+	if got := rc.next(t); got != "h3:console" {
+		t.Errorf("recheck = %s, want h3:console", got)
+	}
+}
+
+func TestPolicyReloadsTwoHosts(t *testing.T) {
+	gate := make(chan struct{})
+	rc := newGateRechecker(gate)
+	on := policyReloads(t.Context(), func(string) {}, newFakeAfter().after, nil, []Option{WithRechecker(rc)})
+	on("h1", []core.JournalEntry{reloadEntry("console")})
+	on("h2", []core.JournalEntry{reloadEntry("jobs")})
+	got := []string{rc.next(t), rc.next(t)}
+	close(gate)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"h1:console", "h2:jobs"}) {
+		t.Errorf("rechecks = %q, want h1:console and h2:jobs", got)
+	}
+}
+
+func TestPolicyReloadsNoModules(t *testing.T) {
+	rc := newGateRechecker(nil)
+	var logs syncBuffer
+	on := policyReloads(t.Context(), func(string) {}, newFakeAfter().after, slog.New(slog.NewTextHandler(&logs, nil)),
+		[]Option{WithRechecker(rc)})
+	on("h1", []core.JournalEntry{{Action: "agent.policy.reload", Phase: "apply", Input: []byte(`{"modules":[]}`)}})
+	rc.none(t)
+	if !strings.Contains(logs.String(), "names no modules") {
+		t.Errorf("log = %q, want the per-entry warning", logs.String())
+	}
 }
