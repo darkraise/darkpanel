@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
@@ -388,3 +390,36 @@ func TestTempCleanup(t *testing.T) {
 type readerFunc func([]byte) (int, error)
 
 func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// TestRemoveAllRefusesBindMount deletes a tree holding a bind mount of a
+// directory on the same filesystem, whose device number matches the tree's:
+// only RESOLVE_NO_XDEV tells it apart, and the delete must stop there.
+func TestRemoveAllRefusesBindMount(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("a bind mount needs root")
+	}
+	ctx := context.Background()
+	root, f := newConsoleRoot(t)
+	src := filepath.Join(root, "srv", "kept")
+	mnt := filepath.Join(root, "srv", "tree", "mnt")
+	for _, d := range []string{src, mnt} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(src, "data"), []byte("mounted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mount(src, mnt, "", unix.MS_BIND, ""); err != nil {
+		t.Skipf("bind mount not permitted here: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Unmount(mnt, unix.MNT_DETACH) })
+
+	err := f.Delete(ctx, "/srv/tree", "/srv/tree")
+	if err == nil || !strings.Contains(err.Error(), "/srv/tree/mnt is a mount point") {
+		t.Errorf("Delete of a tree holding a bind mount: %v; want /srv/tree/mnt is a mount point", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(src, "data")); err != nil || string(b) != "mounted" { //nolint:gosec // G304: a path below the test's temporary root
+		t.Errorf("the mounted directory's file after the delete: %q, %v; want it kept", b, err)
+	}
+}

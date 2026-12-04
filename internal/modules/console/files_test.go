@@ -742,3 +742,39 @@ func TestFilesNeedAdmin(t *testing.T) {
 		t.Errorf("/srv/f = %q", b)
 	}
 }
+
+// cancellingJournal cancels the request's context as it records, then fails
+// with the context's error, as a journal write cut off by a dropped request
+// does.
+type cancellingJournal struct{ cancel context.CancelFunc }
+
+func (j cancellingJournal) Record(ctx context.Context, _ core.JournalEntry) error {
+	j.cancel()
+	return fmt.Errorf("journal: %w", ctx.Err())
+}
+
+// TestIntentFailureUnderCancelRemovesRow checks that an operation whose
+// intent entry fails as its request is cancelled leaves no console_file_ops
+// row, which the next start would journal as interrupted.
+func TestIntentFailureUnderCancelRemovesRow(t *testing.T) {
+	r := newRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env := r.env(adminP)
+	env.Journal = cancellingJournal{cancel: cancel}
+	ran := false
+	err := r.m.recordOp(ctx, env, "write", fileRecord{Path: "/srv/a.txt"}, func(context.Context, *fileRecord) error {
+		ran = true
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("recordOp with the intent cut off: %v, want the journal's context error", err)
+	}
+	if ran {
+		t.Error("the operation ran without its intent entry")
+	}
+	var n int
+	if err := r.db.Read().QueryRow("SELECT count(*) FROM console_file_ops").Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d console_file_ops rows (%v) after the intent failed, want none", n, err)
+	}
+}
