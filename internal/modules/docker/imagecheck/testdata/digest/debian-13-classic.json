@@ -1,0 +1,10 @@
+{
+  "os": "debian-13",
+  "store": "classic",
+  "driver": "overlay2",
+  "imageId": "sha256:b116e155074440ffd9e449559433feb4cd2341eb3554b1da1c638c976e56451d",
+  "repoDigests": [
+    "localhost:5000/probe@sha256:5b0745afdfec8efe7225bbe20cd87dc9139381e676400707ea979ec5406de3a8"
+  ],
+  "distributionDigest": "sha256:5b0745afdfec8efe7225bbe20cd87dc9139381e676400707ea979ec5406de3a8"
+}

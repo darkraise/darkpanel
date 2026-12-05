@@ -1,0 +1,10 @@
+{
+  "os": "ubuntu-26.04",
+  "store": "containerd",
+  "driver": "overlayfs",
+  "imageId": "sha256:b7f3d86d6e84fc17718c48bcde1450807faa2d56704205c697b4bd5df7b9e29f",
+  "repoDigests": [
+    "localhost:5000/probe@sha256:b7f3d86d6e84fc17718c48bcde1450807faa2d56704205c697b4bd5df7b9e29f"
+  ],
+  "distributionDigest": "sha256:b7f3d86d6e84fc17718c48bcde1450807faa2d56704205c697b4bd5df7b9e29f"
+}
