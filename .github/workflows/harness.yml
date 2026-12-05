@@ -1161,3 +1161,64 @@ jobs:
           path: ${{ runner.temp }}/harness-xfs/**/*.log
           retention-days: 7
           if-no-files-found: ignore
+
+  vm-m12:
+    # TestM12DigestProbe boots one VM with the pinned Docker Engine and, under
+    # the containerd image store and then the classic one, records which local
+    # field of an image pulled by tag equals the registry's digest; the image
+    # update check compares against these recordings. It needs no darkpanel
+    # build, so it does not wait for the build job. The limit is the step's
+    # -timeout plus 20 minutes of setup.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]
+    steps:
+      - name: Enable KVM
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is missing on this runner; the harness needs KVM (ADR 0008)"
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install QEMU and cloud-image-utils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/darkpanel-harness
+          key: harness-images-${{ matrix.os }}-${{ hashFiles('test/harness/images.json') }}
+      - run: go vet -tags harness ./test/...
+      - name: Record image digests per store
+        run: >-
+          go test -tags harness -timeout 30m -v -run '^TestM12DigestProbe$' ./test/harness/
+          -args -os ${{ matrix.os }} -m12
+          -m12-record "$RUNNER_TEMP/m12-recordings"
+          -workdir "$RUNNER_TEMP/harness-m12"
+          -cache "$HOME/.cache/darkpanel-harness"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m12-recordings-${{ matrix.os }}
+          path: ${{ runner.temp }}/m12-recordings
+          retention-days: 7
+          if-no-files-found: ignore
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-m12-${{ matrix.os }}
+          path: ${{ runner.temp }}/harness-m12/**/*.log
+          retention-days: 7
+          if-no-files-found: ignore
