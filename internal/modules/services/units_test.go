@@ -174,17 +174,24 @@ func (r *rig) plan(o op, p core.Principal, name string) (core.PlanOutcome, error
 // pending records a change of action in state, as the lifecycle would.
 func (r *rig) pending(action, state string) {
 	r.t.Helper()
+	RecordChange(r.t, r.db, testHost, action, state)
+}
+
+// RecordChange records a change of action in state on hostID, as the
+// lifecycle would. It is exported for the services_test acceptance tests.
+func RecordChange(t testing.TB, db *store.DB, hostID, action, state string) {
+	t.Helper()
 	at := time.Now().UTC().Format(time.RFC3339Nano)
 	id := "c-" + action + "-" + state
-	if _, err := r.db.Writer().Exec(`INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash,
+	if _, err := db.Writer().Exec(`INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash,
 		diff_json, guards_json, confirmation, created_at, expires_at) VALUES (?, ?, ?, 1, 'user:admin', '', '', '[]', '[]', '', ?, ?)`,
-		"p-"+id, testHost, action, at, at); err != nil {
-		r.t.Fatal(err)
+		"p-"+id, hostID, action, at, at); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := r.db.Writer().Exec(`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by,
+	if _, err := db.Writer().Exec(`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by,
 		actor, state, input_json, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 'compensable', '', 'user:admin', ?, '{}', ?, ?)`,
-		id, "p-"+id, testHost, action, state, at, at); err != nil {
-		r.t.Fatal(err)
+		id, "p-"+id, hostID, action, state, at, at); err != nil {
+		t.Fatal(err)
 	}
 }
 

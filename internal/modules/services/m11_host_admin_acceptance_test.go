@@ -267,7 +267,7 @@ func TestA92_ManagedUnitsAreRefusedForOperatorsAndForAdminsDuringAModuleChange(t
 	for _, state := range []string{"", core.StateApplying, core.StateAwaitingConfirmation} {
 		h := newHost(t, mk("ufw.service"))
 		if state != "" {
-			h.inFlight("firewall.rules.set", state)
+			services.RecordChange(t, h.db, "h1", "firewall.rules.set", state)
 		}
 		out, err := h.plan("restart", admin, "ufw.service")
 		i := slices.IndexFunc(out.Guards, func(g core.Guard) bool { return g.ID == services.GuardModuleChange })
@@ -278,23 +278,6 @@ func TestA92_ManagedUnitsAreRefusedForOperatorsAndForAdminsDuringAModuleChange(t
 		if g := out.Guards[i]; g.OK != (state == "") || !strings.Contains(g.Message, "firewall") {
 			t.Errorf("restart ufw.service as an admin, firewall change %q: guard %+v; want ok %v, naming firewall", state, g, state == "")
 		}
-	}
-}
-
-// inFlight records a change of action in state on the host.
-func (h *host) inFlight(action, state string) {
-	h.t.Helper()
-	at := time.Now().UTC().Format(time.RFC3339Nano)
-	id := "c-" + action + "-" + state
-	if _, err := h.db.Writer().Exec(`INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash,
-		diff_json, guards_json, confirmation, created_at, expires_at) VALUES (?, 'h1', ?, 1, 'user:admin', '', '', '[]', '[]', '', ?, ?)`,
-		"p-"+id, action, at, at); err != nil {
-		h.t.Fatal(err)
-	}
-	if _, err := h.db.Writer().Exec(`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by,
-		actor, state, input_json, created_at, updated_at) VALUES (?, ?, 'h1', ?, 1, 'compensable', '', 'user:admin', ?, '{}', ?, ?)`,
-		id, "p-"+id, action, state, at, at); err != nil {
-		h.t.Fatal(err)
 	}
 }
 
