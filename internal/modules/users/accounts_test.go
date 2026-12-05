@@ -495,8 +495,20 @@ func TestPasswordRules(t *testing.T) {
 		}
 	}
 	stored := strings.Join(views, "\n") + logs.String()
-	for _, e := range journal.Entries() {
-		stored += string(e.Input)
+	// The controller ingests these core_journal rows into core_audit as they
+	// are, so this scan is what keeps a password out of the controller.
+	entries, err := journal.Entries(ctx, 0, lifecycle.JournalCap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journaled := map[string]bool{}
+	for _, e := range entries {
+		b, _ := json.Marshal(e)
+		stored += string(b)
+		journaled[e.Action] = true
+	}
+	if !journaled["users.password.set"] || !journaled["users.user.create"] {
+		t.Errorf("the journal holds no entry of each change: %+v", entries)
 	}
 	rows, err := db.Read().Query("SELECT input_json FROM core_changes")
 	if err != nil {
@@ -521,7 +533,7 @@ func TestPasswordRules(t *testing.T) {
 }
 
 // engine is the agent's lifecycle engine over the rig, logging to logs.
-func engine(t *testing.T, r *rig, logs *bytes.Buffer) (*lifecycle.Engine, *store.DB, *coretest.MemJournal) {
+func engine(t *testing.T, r *rig, logs *bytes.Buffer) (*lifecycle.Engine, *store.DB, *lifecycle.AgentJournal) {
 	t.Helper()
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"))
@@ -542,7 +554,7 @@ func engine(t *testing.T, r *rig, logs *bytes.Buffer) (*lifecycle.Engine, *store
 	if err != nil {
 		t.Fatal(err)
 	}
-	journal := &coretest.MemJournal{}
+	journal := lifecycle.NewAgentJournal(db)
 	env := r.env(adminP)
 	eng, err := lifecycle.New(lifecycle.Config{
 		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: journal, Redact: schema.Redact,
