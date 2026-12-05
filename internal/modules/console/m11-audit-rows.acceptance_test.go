@@ -75,7 +75,7 @@ func newArRig(t *testing.T) *arRig {
 	j := &arJournal{}
 	fsys := platform.NewConsoleFiles(platform.ConsoleFilesConfig{Root: root, Binary: "/usr/local/bin/darkpanel", FreeSpace: func(int) (int64, error) { return 1 << 40, nil }})
 	env := core.Env{HostID: "h1", DB: db, Clock: coretest.NewFakeClock(time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)), Journal: j, ConsoleFS: fsys,
-		Log: slog.New(slog.DiscardHandler),
+		Log:       slog.New(slog.DiscardHandler),
 		Principal: core.Principal{Actor: "user:ada", UserID: "ada", Scope: core.ScopeAdmin, Source: "198.51.100.7"}}
 	fm, ok := m.(core.FileManager)
 	if !ok {
