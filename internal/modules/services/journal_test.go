@@ -422,7 +422,7 @@ func entryUnits(es []Entry) []string {
 }
 
 func TestOwnUnitsNeedAdmin(t *testing.T) {
-	own := append(slices.Clone(OwnUnits), "darkpanel-task-01ABC-apply-1.service")
+	own := append(slices.Clone(OwnUnits), "darkpanel-task-01ABC-apply-1.service", "darkpanel-update-01ABC.service", "darkpanel-rollback-01ABC.service")
 	f := &fakeJournal{entries: []map[string]any{unitEntry(1, "darkpanel-agent.service", "hello")},
 		started: make(chan struct{}, 64), ended: make(chan struct{}, 64)}
 	m := module{journal: &journalState{}}
@@ -456,7 +456,7 @@ func TestOwnUnitsNeedAdmin(t *testing.T) {
 	if _, err := followAll(t, m, f, journalReader, `{"unit":"`+job+`"}`); err != nil {
 		t.Errorf("follow %s at read scope: %v", job, err)
 	}
-	for _, name := range []string{"darkpanel-task-.socket", "darkpanel-agent.socket", "darkpanel-taskx.service", "my-darkpanel-agent.service"} {
+	for _, name := range []string{"darkpanel-task-.socket", "darkpanel-agent.socket", "darkpanel-taskx.service", "my-darkpanel-agent.service", "darkpanel-update-deadline-01ABC.timer", "darkpanel-updater.service"} {
 		if isOwnUnit(name) {
 			t.Errorf("isOwnUnit(%q) = true", name)
 		}

@@ -70,14 +70,19 @@ type JournalPage struct {
 }
 
 // OwnUnits are Darkpanel's own units. Their journals carry what the daemons
-// log, which is for admins; a darkpanel-task-*.service runs one of the
-// agent's own tasks. A job unit's output belongs to the job's author and is
-// not one of them.
+// log, which is for admins. Each of ownUnitPrefixes names transient units
+// that run the darkpanel binary too: the agent's own tasks and the update
+// and rollback runners. A job unit's output belongs to the job's author and
+// is not one of them.
 var OwnUnits = []string{"darkpanel-agent.service", "darkpanel-controller.service", "darkpanel-update-recover.service", "darkpanel-rollback.service"}
 
+var ownUnitPrefixes = []string{"darkpanel-task-", "darkpanel-update-", "darkpanel-rollback-"}
+
 func isOwnUnit(name string) bool {
-	if rest, ok := strings.CutPrefix(name, "darkpanel-task-"); ok {
-		return strings.HasSuffix(rest, ".service")
+	for _, prefix := range ownUnitPrefixes {
+		if rest, ok := strings.CutPrefix(name, prefix); ok && strings.HasSuffix(rest, ".service") {
+			return true
+		}
 	}
 	return slices.Contains(OwnUnits, name)
 }
@@ -318,8 +323,9 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 }
 
 // follow emits the last p.Lines entries, then each new one, until the
-// reader goes away; journalctl ends with ctx. A host serves at most eight
-// followers.
+// reader goes away; journalctl ends with ctx. Below admin, own units'
+// entries among those p.Lines are skipped, not replaced by older ones. A
+// host serves at most eight followers.
 func (m module) follow(ctx context.Context, env core.Env, p JournalFollow, emit func(Entry) error) error {
 	f, err := m.checkFilter(ctx, env, p.Unit, p.Priority, p.Since, p.Substring)
 	if err != nil {

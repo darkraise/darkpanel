@@ -79,10 +79,13 @@ A host runs at most 8 journal followers at once; one more is refused with
 
 The logs of Darkpanel's own services (`darkpanel-agent.service`,
 `darkpanel-controller.service`, `darkpanel-update-recover.service`,
-`darkpanel-rollback.service` and every `darkpanel-task-*.service`) need the
+`darkpanel-rollback.service` and every `darkpanel-task-*.service`,
+`darkpanel-update-*.service` and `darkpanel-rollback-*.service`) need the
 `admin` scope. Below it, a query or follow naming one of them is refused with
-`auth.forbidden`, and any other query or follow leaves their entries out. A
-job's own unit, `darkpanel-job-*.service`, stays readable at `read` scope.
+`auth.forbidden`, and any other query or follow leaves their entries out; a
+follow's first `--lines` entries can then be fewer, as older entries do not
+take their place. A job's own unit, `darkpanel-job-*.service`, stays
+readable at `read` scope.
 
 ### Units that are refused or guarded
 
