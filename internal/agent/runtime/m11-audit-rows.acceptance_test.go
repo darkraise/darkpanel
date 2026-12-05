@@ -266,7 +266,11 @@ func TestA10_TestRaceRunsThePolicyOverlapTestInTheRuntimePackage(t *testing.T) {
 	if line == nil {
 		t.Fatal("the Makefile has no go test -race ... -run <pattern> ./internal/agent/runtime/ line")
 	}
+	const overlap = "TestReloadPolicyOverlap"
 	pattern := regexp.MustCompile(strings.Trim(line[1], `'"`))
+	if !pattern.MatchString(overlap) {
+		t.Errorf("the -run pattern %q does not match %s", line[1], overlap)
+	}
 	files, _ := filepath.Glob("*_test.go")
 	found := false
 	for _, name := range files {
@@ -275,13 +279,13 @@ func TestA10_TestRaceRunsThePolicyOverlapTestInTheRuntimePackage(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, m := range regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\)`).FindAllStringSubmatch(string(src), -1) {
-			if pattern.MatchString(m[1]) {
+			if m[1] == overlap {
 				found = true
 			}
 		}
 	}
 	if !found {
-		t.Errorf("the -run pattern %q matches no test in the runtime package", line[1])
+		t.Errorf("no test file of the runtime package declares %s", overlap)
 	}
 }
 

@@ -76,10 +76,13 @@ func TestA3_CommandStepFailureKeepsOutputOut(t *testing.T) {
 			if len(warns) != 1 {
 				t.Fatalf("Warn lines = %q, want exactly one", warns)
 			}
-			for _, want := range []string{"carol", c.step, "3"} {
+			for _, want := range []string{"account=carol", "step=" + c.step, "exitCode=3"} {
 				if !strings.Contains(warns[0], want) {
 					t.Errorf("the Warn line %q lacks %q", warns[0], want)
 				}
+			}
+			if strings.Contains(warns[0], "error=") {
+				t.Errorf("the Warn line %q logs an error attribute; want the exit code alone", warns[0])
 			}
 		})
 	}
