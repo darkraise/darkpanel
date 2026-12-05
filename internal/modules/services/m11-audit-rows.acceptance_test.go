@@ -132,7 +132,7 @@ func arFollow(t *testing.T, env core.Env, in services.JournalFollow) (units []st
 	case <-time.After(400 * time.Millisecond):
 	}
 	cancel()
-	<-done
+	<-done //nolint:errcheck // the follow ends with the cancel's error
 	mu.Lock()
 	defer mu.Unlock()
 	return slices.Clone(units), nil

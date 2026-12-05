@@ -20,7 +20,7 @@ type arEnable struct {
 	broken error
 }
 
-func (u *arEnable) Enable(_ context.Context, unit ...string) error {
+func (u *arEnable) Enable(_ context.Context, _ ...string) error {
 	u.calls++
 	if u.calls == 1 {
 		return errcode.New(errcode.ModuleUnavailable, "jobs is off on this host")

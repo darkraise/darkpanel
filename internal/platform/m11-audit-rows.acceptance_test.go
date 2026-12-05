@@ -45,10 +45,10 @@ func TestA7_RecursiveDeleteRefusesABindMountAndKeepsItsContent(t *testing.T) {
 	if !strings.Contains(err.Error(), "is a mount point") {
 		t.Errorf("error %q does not say the path is a mount point", err)
 	}
-	if b, err := os.ReadFile(filepath.Join(mount, "precious")); err != nil || string(b) != "keep me" {
+	if b, err := os.ReadFile(filepath.Join(mount, "precious")); err != nil || string(b) != "keep me" { //nolint:gosec // G304: the test's temporary directory
 		t.Errorf("content seen through the mount: %q, %v; want it left in place", b, err)
 	}
-	if b, err := os.ReadFile(filepath.Join(source, "precious")); err != nil || string(b) != "keep me" {
+	if b, err := os.ReadFile(filepath.Join(source, "precious")); err != nil || string(b) != "keep me" { //nolint:gosec // G304: the test's temporary directory
 		t.Errorf("the mount's source content: %q, %v; want it left in place", b, err)
 	}
 }

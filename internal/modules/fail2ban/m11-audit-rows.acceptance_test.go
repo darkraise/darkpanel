@@ -17,7 +17,7 @@ func TestA17_WithCrowdSecAndFail2banInstalledSettingsBansAndUnbansWorkAndInstall
 	r.files[SettingsFile] = []byte(testdata(t, "zz-darkpanel.local"))
 
 	in := SettingsInput{Settings: settings()}
-	in.Settings.MaxRetry = 4
+	in.MaxRetry = 4
 	if plan, err := (settingsHandler{m: r.module()}).Plan(ctx, r.env(adminP), in); err != nil || len(plan.Diff) == 0 {
 		t.Fatalf("settings plan with CrowdSec present: %+v, %v", plan, err)
 	}

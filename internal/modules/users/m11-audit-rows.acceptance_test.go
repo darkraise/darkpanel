@@ -20,7 +20,7 @@ func a3Half(r *rig) {
 	})
 }
 
-func a3Run(t *testing.T, r *rig, in CreateInput) (error, string) {
+func a3Run(t *testing.T, r *rig, in CreateInput) (string, error) {
 	t.Helper()
 	var logs bytes.Buffer
 	env := r.env(adminP)
@@ -29,7 +29,7 @@ func a3Run(t *testing.T, r *rig, in CreateInput) (error, string) {
 	if err == nil {
 		t.Fatal("create succeeded; want an error from the failing step")
 	}
-	return err, logs.String()
+	return logs.String(), err
 }
 
 func a3Warns(logs string) []string {
@@ -60,7 +60,7 @@ func TestA3_CommandStepFailureKeepsOutputOut(t *testing.T) {
 			r := newRig(t)
 			a3Half(r)
 			c.fail(r)
-			err, logs := a3Run(t, r, c.in)
+			logs, err := a3Run(t, r, c.in)
 			want := "carol was created, but setting its " + c.step + " failed. Finish it from the user's page, or delete it"
 			e := errcode.From(err)
 			if e.Code != errcode.Unavailable {
@@ -93,7 +93,7 @@ func TestA3_KeysStepRefusalKeepsItsDetail(t *testing.T) {
 	a3Half(r)
 	refusal := errors.New("platform: /home/carol/.ssh/authorized_keys is a symbolic link")
 	r.homeErr["carol"] = errors.Join(refusal, platform.ErrHomePolicy)
-	err, _ := a3Run(t, r, CreateInput{Name: "carol", Keys: []string{ed25519Line(t, "one@host")}})
+	_, err := a3Run(t, r, CreateInput{Name: "carol", Keys: []string{ed25519Line(t, "one@host")}})
 	e := errcode.From(err)
 	if !strings.Contains(e.Detail, "is a symbolic link") || !strings.Contains(e.Detail, "carol was created, but setting its keys failed") {
 		t.Errorf("detail %q does not keep the home file refusal", e.Detail)
@@ -104,7 +104,7 @@ func TestA3_KeysStepIOErrorReturnsFixedText(t *testing.T) {
 	r := newRig(t)
 	a3Half(r)
 	r.homeErr["carol"] = errors.New("platform: write /home/carol/.ssh/authorized_keys: input/output error")
-	err, _ := a3Run(t, r, CreateInput{Name: "carol", Keys: []string{ed25519Line(t, "one@host")}})
+	_, err := a3Run(t, r, CreateInput{Name: "carol", Keys: []string{ed25519Line(t, "one@host")}})
 	want := "carol was created, but setting its keys failed. Finish it from the user's page, or delete it"
 	if e := errcode.From(err); e.Detail != want || e.Code != errcode.Unavailable {
 		t.Errorf("got %s %q, want unavailable %q", e.Code, e.Detail, want)
@@ -115,7 +115,7 @@ func TestA3_TypedStepErrorKeepsCodeAndDetail(t *testing.T) {
 	r := newRig(t)
 	a3Half(r)
 	r.homeErr["carol"] = errcode.New(errcode.InvalidInput, "no account named x")
-	err, _ := a3Run(t, r, CreateInput{Name: "carol", Keys: []string{ed25519Line(t, "one@host")}})
+	_, err := a3Run(t, r, CreateInput{Name: "carol", Keys: []string{ed25519Line(t, "one@host")}})
 	e := errcode.From(err)
 	if e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "no account named x") {
 		t.Errorf("got %s %q, want invalid_input holding the typed detail", e.Code, e.Detail)

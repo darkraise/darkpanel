@@ -207,7 +207,7 @@ func TestA9_AFlagReadFailureStillAppliesThePolicyAndNamesEachModule(t *testing.T
 		}
 	}
 	select {
-	case <-ended:
+	case <-ended: //nolint:errcheck // only the close is under test, not the channel's own error
 	case <-time.After(5 * time.Second):
 		t.Error("the denied module's open channel was not closed")
 	}
@@ -274,7 +274,7 @@ func TestA10_TestRaceRunsThePolicyOverlapTestInTheRuntimePackage(t *testing.T) {
 	files, _ := filepath.Glob("*_test.go")
 	found := false
 	for _, name := range files {
-		src, err := os.ReadFile(name)
+		src, err := os.ReadFile(name) //nolint:gosec // G304: a test file of this package, from filepath.Glob
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -324,7 +324,7 @@ func TestA11_AHandlerErrorAfterAnOutsideCloseIsLoggedOnceAndACloseErrorNever(t *
 			go func() { _, _ = bufioDiscard(there) }()
 			f.rt.CloseModuleChannels("console")
 			select {
-			case <-ended:
+			case <-ended: //nolint:errcheck // the log lines checked below are what A11 asks about
 			case <-time.After(5 * time.Second):
 				t.Fatal("OpenChannel did not return after the close")
 			}
