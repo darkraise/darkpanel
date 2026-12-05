@@ -162,7 +162,7 @@ func TestM9SystemNeedrestart(t *testing.T) {
 		}
 	}
 	if pkg == "" {
-		t.Skip("no library of sshd has an older version that installs alone")
+		t.Fatal("no library of sshd has an older version that installs alone")
 	}
 	t.Logf("%s: %s %s -> %s", vm.os, pkg, older, newer)
 	if vm.sshMust(t, "dpkg-query -W -f '${Version}' "+m3Quote(pkg)) != older {
