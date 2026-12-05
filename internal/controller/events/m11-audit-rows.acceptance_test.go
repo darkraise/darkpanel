@@ -229,3 +229,19 @@ func TestA4_UnknownModulesStartNothingAndLogOneWarningPerIngest(t *testing.T) {
 		t.Errorf("rechecks %+v ran for entries naming only unknown modules", calls)
 	}
 }
+
+func TestA14_PolicyReloadsWithNoModulesRechecksNothing(t *testing.T) {
+	rc := newArRechecker(nil)
+	on := events.PolicyReloads(t.Context(), func(string) { t.Error("repush") }, nil,
+		events.WithRegistry(arRegistry(t, "console")), events.WithRechecker(rc))
+	on("h1", []core.JournalEntry{
+		{Action: "agent.policy.reload", Phase: "apply", Result: "ok", Input: []byte(`{"modules":[]}`)},
+		{Action: "agent.policy.reload", Phase: "apply", Result: "ok", Input: []byte(`{}`)},
+		{Action: "agent.policy.reload", Phase: "apply", Result: "ok", Input: []byte(`not json`)},
+		{Action: "agent.policy.reload", Phase: "apply", Result: "ok"},
+	})
+	time.Sleep(300 * time.Millisecond)
+	if calls, _ := rc.snapshot(); len(calls) != 0 {
+		t.Errorf("rechecks %+v for entries naming no modules", calls)
+	}
+}

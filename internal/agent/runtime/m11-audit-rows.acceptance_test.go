@@ -351,3 +351,110 @@ func bufioDiscard(c net.Conn) (int64, error) {
 		}
 	}
 }
+
+// arUnits records the calls of the module's unit client.
+type arUnits struct {
+	core.Units
+	mu    sync.Mutex
+	calls []string
+}
+
+func (u *arUnits) Start(_ context.Context, unit string) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.calls = append(u.calls, "Start "+unit)
+	return nil
+}
+
+func (u *arUnits) Timers(context.Context) ([]core.TimerInfo, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.calls = append(u.calls, "Timers")
+	return nil, nil
+}
+
+func (u *arUnits) LastRun(context.Context, string) (core.ServiceRun, error) {
+	return core.ServiceRun{}, nil
+}
+
+func (u *arUnits) seen() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return slices.Clone(u.calls)
+}
+
+// arJobsModule is a jobs module whose list reads the timers and tries to start
+// a job unit, through the client its env carries.
+type arJobsModule struct{ got chan core.Units }
+
+type arListOut struct {
+	StartErr string `json:"startErr"`
+}
+
+type arLister struct{ m arJobsModule }
+
+func (l arLister) Read(ctx context.Context, env core.Env, _ itemIn) (arListOut, error) {
+	l.m.got <- env.Units
+	if tr, ok := env.Units.(core.TimerReader); ok {
+		if _, err := tr.Timers(ctx); err != nil {
+			return arListOut{}, err
+		}
+	}
+	var out arListOut
+	if err := env.Units.Start(ctx, "darkpanel-job-qa.timer"); err != nil {
+		out.StartErr = err.Error()
+	}
+	return out, nil
+}
+
+func (m arJobsModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "jobs", Version: 1, Actions: []core.ActionDef{
+		core.DefineRead(core.ActionSpec{Name: "jobs.job.list", Version: 1, Side: core.SideAgent}, arLister{m}),
+	}, OwnedPaths: []core.OwnedPath{{Path: "/etc/systemd/system", Kind: core.OwnedUnitSet, Pattern: `^darkpanel-job-[a-z0-9][a-z0-9-]{0,39}\.(service|timer)$`}}}
+}
+
+func (m arJobsModule) OnEnabled(context.Context, core.Env, bool) error { return nil }
+
+func TestA14_AJobsListRunsThroughTheRuntimesGuardedEnv(t *testing.T) {
+	ctx := context.Background()
+	units := &arUnits{}
+	got := make(chan core.Units, 4)
+	reg, err := core.NewRegistry(arJobsModule{got: got})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, host: &fixHost{}, clock: coretest.NewFakeClock(t0), reg: reg, dir: t.TempDir(), units: units}
+	f.policy = filepath.Join(f.dir, "agent-policy.json")
+	f.open()
+	list := func() arListOut {
+		t.Helper()
+		raw, err := f.rt.Read(ctx, alice, core.ActionRef{Name: "jobs.job.list", Version: 1}, json.RawMessage(`{"name":"a"}`))
+		if err != nil {
+			t.Fatalf("jobs list: %v", err)
+		}
+		var out arListOut
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if err := f.rt.SetModuleEnabled(ctx, "jobs", true); err != nil {
+		t.Fatal(err)
+	}
+	if out := list(); out.StartErr != "" {
+		t.Errorf("with jobs on, a job unit's Start through the list's env failed: %s", out.StartErr)
+	}
+	if err := f.rt.SetModuleEnabled(ctx, "jobs", false); err != nil {
+		t.Fatal(err)
+	}
+	before := len(units.seen())
+	out := list()
+	if !strings.Contains(out.StartErr, "jobs is off on this host") {
+		t.Errorf("with jobs off, a Start through the list's env: %q; want the refusal \"jobs is off on this host\"", out.StartErr)
+	}
+	for _, c := range units.seen()[before:] {
+		if strings.HasPrefix(c, "Start ") {
+			t.Errorf("the module's unit client got %q while jobs was off", c)
+		}
+	}
+}
