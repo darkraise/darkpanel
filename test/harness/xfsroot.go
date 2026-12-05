@@ -13,8 +13,8 @@ import (
 // xfsRootBuild copies the root filesystem of the cloud image $1 into a new
 // xfs filesystem in the copy $2, working in $3: libguestfs tars the ext4
 // root out and back in, /etc/fstab and the kernel root= name the new UUID,
-// and the initramfs gains the xfs module. Task 1's probe showed it builds in
-// about a minute on an ubuntu-24.04 runner and boots in about 15 s.
+// and the initramfs gains the xfs module. On an ubuntu-24.04 runner it
+// builds in about a minute and boots in about 15 s.
 const xfsRootBuild = `set -euo pipefail
 src=$1 out=$2 work=$3
 cp --sparse=always "$src" "$out"

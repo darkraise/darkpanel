@@ -1141,7 +1141,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/darkpanel-harness
-          key: harness-images-ubuntu-24.04-${{ hashFiles('test/harness/images.json') }}
+          key: harness-images-ubuntu-24.04-xfs-${{ hashFiles('test/harness/images.json') }}
+          restore-keys: harness-images-ubuntu-24.04-${{ hashFiles('test/harness/images.json') }}
       # Its own deadline is 30 minutes, and the extra 10 leave its VM cleanups
       # time to finish.
       - name: Run the swap file on an xfs root
