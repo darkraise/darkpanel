@@ -235,6 +235,9 @@ func TestPasswordNeverOnController(t *testing.T) {
 	if strings.Contains(logs.String(), marker) {
 		t.Errorf("the controller log holds the password:\n%s", logs.String())
 	}
+	// The fake agent journals nothing and no ingester runs, so these are only
+	// the rows the controller writes itself; an agent's entry, which reaches
+	// core_audit by ingestion of its journal, is not checked here.
 	rows, err := db.Read().Query("SELECT action, COALESCE(input_json, '') FROM core_audit")
 	if err != nil {
 		t.Fatal(err)
