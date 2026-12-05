@@ -615,6 +615,27 @@ func TestPolicyReloadsFoldIntoRetry(t *testing.T) {
 	}
 }
 
+func TestPolicyReloadsPendingAfterSuccess(t *testing.T) {
+	gate := make(chan struct{})
+	rc := newGateRechecker(gate)
+	on := policyReloads(t.Context(), func(string) { t.Error("repush after rechecks that passed") },
+		newFakeAfter().after, nil, []Option{WithRechecker(rc)})
+	on("h1", []core.JournalEntry{reloadEntry("console")})
+	if got := rc.next(t); got != "h1:console" {
+		t.Fatalf("recheck = %s, want h1:console", got)
+	}
+	on("h1", []core.JournalEntry{reloadEntry("jobs")})
+	rc.none(t)
+	close(gate)
+	if got := rc.next(t); got != "h1:jobs" {
+		t.Errorf("recheck after the first passed = %s, want h1:jobs", got)
+	}
+	rc.none(t)
+	if calls, peak := rc.snapshot(); peak["h1"] != 1 {
+		t.Errorf("peak concurrent rechecks of h1 = %d, want 1 (calls %q)", peak["h1"], calls)
+	}
+}
+
 func TestPolicyReloadsBackToIdle(t *testing.T) {
 	t.Run("after a recheck that passed", func(t *testing.T) {
 		rc := newGateRechecker(nil)
