@@ -179,6 +179,15 @@ type Env struct {
 	// console. It refuses while the module is off or denied by the policy
 	// file.
 	ConsoleFS ConsoleFiles
+	// Tools installs the agent's pinned tools on first use; set for module
+	// backups.
+	Tools ToolEnsurer
+}
+
+// ToolEnsurer returns the path of a pinned tool, downloading and checking it
+// first when it is missing or altered.
+type ToolEnsurer interface {
+	Ensure(ctx context.Context, name string) (string, error)
 }
 
 // ShellStarter starts root's login shell on a new terminal of cols by rows

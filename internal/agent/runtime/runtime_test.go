@@ -697,3 +697,13 @@ func TestPolicyLoadedBeforeRecover(t *testing.T) {
 		t.Fatal("recovery never reverted the pending jobs change")
 	}
 }
+
+func TestModuleEnvTools(t *testing.T) {
+	f, _, _ := policyFixture(t, "")
+	if f.rt.moduleEnv("backups").Tools == nil {
+		t.Error("module backups has no Env.Tools")
+	}
+	if f.rt.moduleEnv("jobs").Tools != nil {
+		t.Error("module jobs has Env.Tools")
+	}
+}

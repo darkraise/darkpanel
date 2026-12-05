@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -102,6 +103,7 @@ func ProductionRules() []ExecRule {
 			"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
 		}},
 	}
+	rules = append(rules, ExecRule{Path: ResticPath(), Match: execMatchRestic})
 	rules = append(rules, systemRules()...)
 	for _, family := range []string{"iptables", "ip6tables"} {
 		for _, variant := range []string{"", "-legacy", "-nft"} {
@@ -330,3 +332,238 @@ func execMatchGpasswd(args []string) error {
 }
 
 func execCleanAbs(p string) bool { return filepath.IsAbs(p) && filepath.Clean(p) == p }
+
+// ResticCacheDir is the cache every restic call uses.
+const ResticCacheDir = "/var/cache/darkpanel-restic"
+
+// ResticPath is the pinned restic program; no other restic runs.
+func ResticPath() string { return ToolsDir + "/restic-" + ToolPins["restic"].Version }
+
+var (
+	resticRepo       = regexp.MustCompile(`^(s3|sftp):[^\s]+$`)
+	resticSnapshotID = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+	resticTag        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._@-]{0,127}$`)
+	resticHost       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	resticFileName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	resticKeepCount  = regexp.MustCompile(`^[0-9]{1,6}$`)
+	resticKeepWithin = regexp.MustCompile(`^([0-9]{1,6}[ymdh]){1,4}$`)
+	resticGroupBy    = regexp.MustCompile(`^(host|paths|tags)(,(host|paths|tags)){0,2}$`)
+	// resticSFTPCommand is the one -o restic is given: ssh with no user
+	// configuration, a key and known_hosts written into a runtime directory,
+	// and strict host key checking (spec 2.3).
+	resticSFTPCommand = regexp.MustCompile(`^sftp\.command=ssh -F /dev/null [a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9.:-]{1,253} ` +
+		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes ` +
+		`-o UserKnownHostsFile=(/run/[A-Za-z0-9._/-]+) -s sftp$`)
+)
+
+// resticFlag is one allowed option: a switch when value is nil, else an
+// option whose next argument value must accept.
+type resticFlag struct {
+	value  func(string) bool
+	repeat bool
+}
+
+var resticGlobalFlags = map[string]resticFlag{
+	"--repo":      {value: resticRepo.MatchString},
+	"--cache-dir": {value: func(v string) bool { return v == ResticCacheDir }},
+	"-o":          {value: resticSFTPOption},
+	"--json":      {},
+}
+
+var (
+	resticRetryLock = resticFlag{value: func(v string) bool { return v == "30m" }}
+	resticNoLock    = resticFlag{}
+	resticTags      = resticFlag{value: resticTagList, repeat: true}
+	resticHostFlag  = resticFlag{value: resticHost.MatchString}
+	resticIncludes  = resticFlag{value: execCleanAbs, repeat: true}
+	resticKeep      = resticFlag{value: resticKeepCount.MatchString}
+)
+
+// resticCommands are the subcommands of spec 2.3, each with its own
+// options and a check of its operands and the options given.
+var resticCommands = map[string]struct {
+	flags map[string]resticFlag
+	check func(operands []string, given map[string][]string) error
+}{
+	"init": {check: resticNoOperands},
+	"cat": {check: func(ops []string, _ map[string][]string) error {
+		return execOneOf(ops, []string{"config"})
+	}},
+	"backup": {
+		flags: map[string]resticFlag{
+			"--tag": resticTags, "--host": resticHostFlag, "--retry-lock": resticRetryLock, "--stdin": {},
+			"--stdin-filename": {value: resticFileName.MatchString},
+			"--exclude":        {value: func(v string) bool { return v != "" && !strings.HasPrefix(v, "-") }, repeat: true},
+		},
+		check: func(ops []string, given map[string][]string) error {
+			_, stdin := given["--stdin"]
+			_, name := given["--stdin-filename"]
+			if stdin != name || stdin == (len(ops) > 0) {
+				return errExecVector
+			}
+			return resticAll(ops, execCleanAbs)
+		},
+	},
+	"snapshots": {
+		flags: map[string]resticFlag{"--no-lock": resticNoLock, "--tag": resticTags, "--host": resticHostFlag},
+		check: func(ops []string, given map[string][]string) error {
+			return resticWith(given, "--no-lock", resticAll(ops, resticSnapshotID.MatchString))
+		},
+	},
+	"ls": {
+		flags: map[string]resticFlag{"--no-lock": resticNoLock},
+		check: func(ops []string, given map[string][]string) error {
+			if len(ops) < 1 || len(ops) > 2 || !resticSnapshotID.MatchString(ops[0]) || resticAll(ops[1:], execCleanAbs) != nil {
+				return errExecVector
+			}
+			return resticWith(given, "--no-lock", nil)
+		},
+	},
+	"stats": {
+		flags: map[string]resticFlag{
+			"--no-lock": resticNoLock, "--include": resticIncludes,
+			"--mode": {value: func(v string) bool { return v == "raw-data" || v == "restore-size" }},
+		},
+		check: func(ops []string, given map[string][]string) error {
+			switch mode := given["--mode"]; {
+			case slices.Equal(mode, []string{"raw-data"}) && len(ops) == 0 && given["--include"] == nil:
+			case slices.Equal(mode, []string{"restore-size"}) && len(ops) == 1 && resticSnapshotID.MatchString(ops[0]):
+			default:
+				return errExecVector
+			}
+			return resticWith(given, "--no-lock", nil)
+		},
+	},
+	"forget": {
+		flags: map[string]resticFlag{
+			"--keep-last": resticKeep, "--keep-hourly": resticKeep, "--keep-daily": resticKeep,
+			"--keep-weekly": resticKeep, "--keep-monthly": resticKeep, "--keep-yearly": resticKeep,
+			"--keep-within": {value: resticKeepWithin.MatchString},
+			"--tag":         resticTags, "--host": resticHostFlag, "--prune": {}, "--retry-lock": resticRetryLock,
+			"--group-by": {value: resticGroupBy.MatchString},
+		},
+		check: func(ops []string, _ map[string][]string) error { return resticAll(ops, resticSnapshotID.MatchString) },
+	},
+	"check": {flags: map[string]resticFlag{"--retry-lock": resticRetryLock}, check: resticNoOperands},
+	"restore": {
+		flags: map[string]resticFlag{"--target": {value: execCleanAbs}, "--include": resticIncludes, "--delete": {}},
+		check: func(ops []string, given map[string][]string) error {
+			if len(ops) != 1 || given["--target"] == nil {
+				return errExecVector
+			}
+			id, sub, hasSub := strings.Cut(ops[0], ":")
+			if !resticSnapshotID.MatchString(id) || hasSub && !execCleanAbs(sub) {
+				return errExecVector
+			}
+			return nil
+		},
+	},
+	"dump": {check: func(ops []string, _ map[string][]string) error {
+		if len(ops) != 2 || !resticSnapshotID.MatchString(ops[0]) || !execCleanAbs(ops[1]) {
+			return errExecVector
+		}
+		return nil
+	}},
+}
+
+// execMatchRestic allows [global options] <command> [options and
+// operands], where the global options are --repo <s3: or sftp: location>
+// and --cache-dir ResticCacheDir, both required, --json, and -o with the
+// SFTP command, which an sftp: location requires and no other allows.
+func execMatchRestic(args []string) error {
+	given := map[string][]string{}
+	take := func(flags map[string]resticFlag, i int) (int, bool) {
+		f, ok := flags[args[i]]
+		if !ok {
+			return i, false
+		}
+		name := args[i]
+		if _, dup := given[name]; dup && !f.repeat {
+			return i, false
+		}
+		if f.value == nil {
+			given[name] = append(given[name], "")
+			return i + 1, true
+		}
+		if i+1 >= len(args) || !f.value(args[i+1]) {
+			return i, false
+		}
+		given[name] = append(given[name], args[i+1])
+		return i + 2, true
+	}
+	i := 0
+	for i < len(args) && strings.HasPrefix(args[i], "-") {
+		next, ok := take(resticGlobalFlags, i)
+		if !ok {
+			return errExecVector
+		}
+		i = next
+	}
+	if i >= len(args) {
+		return errExecVector
+	}
+	cmd, ok := resticCommands[args[i]]
+	if !ok {
+		return errExecVector
+	}
+	var operands []string
+	for i++; i < len(args); {
+		if !strings.HasPrefix(args[i], "-") {
+			operands = append(operands, args[i])
+			i++
+			continue
+		}
+		next, ok := take(resticGlobalFlags, i)
+		if !ok {
+			if next, ok = take(cmd.flags, i); !ok {
+				return errExecVector
+			}
+		}
+		i = next
+	}
+	repo := given["--repo"]
+	if len(repo) != 1 || given["--cache-dir"] == nil ||
+		strings.HasPrefix(repo[0], "sftp:") != (given["-o"] != nil) {
+		return errExecVector
+	}
+	return cmd.check(operands, given)
+}
+
+func resticSFTPOption(v string) bool {
+	m := resticSFTPCommand.FindStringSubmatch(v)
+	if m == nil || !execCleanAbs(m[2]) || !execCleanAbs(m[3]) {
+		return false
+	}
+	port, err := strconv.Atoi(m[1])
+	return err == nil && port >= 1 && port <= 65535
+}
+
+// resticTagList accepts one --tag value: up to 16 comma-separated tags.
+func resticTagList(v string) bool {
+	tags := strings.Split(v, ",")
+	return len(tags) <= 16 && resticAll(tags, resticTag.MatchString) == nil
+}
+
+func resticNoOperands(ops []string, _ map[string][]string) error {
+	if len(ops) != 0 {
+		return errExecVector
+	}
+	return nil
+}
+
+func resticAll(ops []string, valid func(string) bool) error {
+	for _, op := range ops {
+		if !valid(op) {
+			return errExecVector
+		}
+	}
+	return nil
+}
+
+// resticWith requires the switch name, then returns err.
+func resticWith(given map[string][]string, name string, err error) error {
+	if given[name] == nil {
+		return errExecVector
+	}
+	return err
+}

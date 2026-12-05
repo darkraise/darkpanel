@@ -216,3 +216,98 @@ func TestProductionRulesEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestResticShapes(t *testing.T) {
+	s3 := []string{"--repo", "s3:https://s3.example.com/bucket/prefix/host-a", "--cache-dir", ResticCacheDir, "--json"}
+	sftpCmd := "sftp.command=ssh -F /dev/null backup@nas.example.com -p 22 -i /run/darkpanel-backup-a/key " +
+		"-o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/darkpanel-backup-a/known_hosts -s sftp"
+	sftp := []string{"-o", sftpCmd, "--repo", "sftp:backup@nas.example.com:/srv/backups/host-a", "--cache-dir", ResticCacheDir}
+	with := func(globals []string, rest ...string) []string { return append(slices.Clone(globals), rest...) }
+	id := "0123abcd"
+	allowed := [][]string{
+		with(s3, "init"),
+		with(sftp, "init"),
+		with(s3, "cat", "config"),
+		with(s3, "backup", "--tag", "darkpanel,plan:daily,kind:files", "--host", "h-1", "--exclude", "/var/cache/darkpanel-restic",
+			"--exclude", "*.tmp", "--retry-lock", "30m", "/etc", "/srv/data"),
+		with(s3, "backup", "--stdin", "--stdin-filename", "app.sql", "--tag", "kind:db", "--tag", "db:app", "--host", "h-1"),
+		with(s3, "snapshots", "--no-lock"),
+		with(s3, "snapshots", "--no-lock", "--tag", "plan:daily", "--host", "h-1", id),
+		with(s3, "ls", "--no-lock", id),
+		with(s3, "ls", "--no-lock", id, "/srv/data"),
+		with(s3, "stats", "--no-lock", "--mode", "raw-data"),
+		with(s3, "stats", "--no-lock", "--mode", "restore-size", id, "--include", "/srv/data/a"),
+		with(s3, "forget", "--keep-daily", "7", "--keep-weekly", "4", "--keep-within", "1y6m", "--tag", "plan:daily",
+			"--group-by", "host,tags", "--prune", "--retry-lock", "30m"),
+		with(s3, "forget", "--retry-lock", "30m", id, "89abcdef"),
+		with(s3, "check", "--retry-lock", "30m"),
+		with(s3, "restore", id, "--target", "/var/lib/darkpanel-data/restores/r1"),
+		with(s3, "restore", id+":/srv/data", "--target", "/srv/data", "--include", "/srv/data/a", "--delete"),
+		with(s3, "dump", id, "/app.sql"),
+		with(s3[:4], "--json", "snapshots", "--no-lock"),
+	}
+	for _, args := range allowed {
+		if !execAllowed(ResticPath(), args...) {
+			t.Errorf("refused: %q", args)
+		}
+	}
+	refused := map[string][]string{
+		"another binary path":      nil,
+		"password file":            with(s3, "--password-file", "/etc/shadow", "init"),
+		"password command":         with(s3, "snapshots", "--no-lock", "--password-command", "id"),
+		"other -o option":          with(s3[:4], "-o", "s3.region=x", "init"),
+		"sftp command shape":       with(sftp[2:], "-o", "sftp.command=sh -c id", "init"),
+		"sftp key outside /run":    with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "-i /run/darkpanel-backup-a/key", "-i /etc/key"), "init"),
+		"sftp key dotdot":          with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "/run/darkpanel-backup-a/key", "/run/../etc/key"), "init"),
+		"sftp port":                with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "-p 22", "-p 70000"), "init"),
+		"sftp without -o":          with(sftp[2:], "init"),
+		"s3 with -o":               with(append([]string{"-o", sftpCmd}, s3...), "init"),
+		"self-update":              with(s3, "self-update"),
+		"mount":                    with(s3, "mount", "/mnt"),
+		"no repo":                  {"--cache-dir", ResticCacheDir, "init"},
+		"two repos":                with(s3, "--repo", "s3:https://x/y", "init"),
+		"rclone repo":              {"--repo", "rclone:remote:path", "--cache-dir", ResticCacheDir, "init"},
+		"local repo":               {"--repo", "/tmp/repo", "--cache-dir", ResticCacheDir, "init"},
+		"other cache":              {"--repo", "s3:https://x/y", "--cache-dir", "/tmp", "init"},
+		"no cache":                 {"--repo", "s3:https://x/y", "init"},
+		"repo equals form":         {"--repo=s3:https://x/y", "--cache-dir", ResticCacheDir, "init"},
+		"init operand":             with(s3, "init", "x"),
+		"cat other":                with(s3, "cat", "masterkey"),
+		"backup relative path":     with(s3, "backup", "etc"),
+		"backup no source":         with(s3, "backup", "--tag", "x"),
+		"backup stdin and path":    with(s3, "backup", "--stdin", "--stdin-filename", "a.sql", "/etc"),
+		"backup stdin no name":     with(s3, "backup", "--stdin"),
+		"backup files-from":        with(s3, "backup", "--files-from", "/etc/list"),
+		"backup tag option":        with(s3, "backup", "--tag", "--password-command", "/etc"),
+		"backup exclude option":    with(s3, "backup", "--exclude", "--password-command=id", "/etc"),
+		"backup other retry":       with(s3, "backup", "--retry-lock", "1h", "/etc"),
+		"backup two hosts":         with(s3, "backup", "--host", "a", "--host", "b", "/etc"),
+		"snapshots without lock":   with(s3, "snapshots"),
+		"ls without no-lock":       with(s3, "ls", id),
+		"ls bad id":                with(s3, "ls", "--no-lock", "latest"),
+		"stats no mode":            with(s3, "stats", "--no-lock"),
+		"stats raw-data include":   with(s3, "stats", "--no-lock", "--mode", "raw-data", "--include", "/a"),
+		"stats other mode":         with(s3, "stats", "--no-lock", "--mode", "files-by-contents"),
+		"stats restore-size no id": with(s3, "stats", "--no-lock", "--mode", "restore-size"),
+		"forget bad keep":          with(s3, "forget", "--keep-daily", "x"),
+		"forget unknown option":    with(s3, "forget", "--keep-tag", "x"),
+		"check read data":          with(s3, "check", "--read-data"),
+		"restore no target":        with(s3, "restore", id),
+		"restore relative target":  with(s3, "restore", id, "--target", "srv"),
+		"restore relative sub":     with(s3, "restore", id+":srv", "--target", "/srv"),
+		"restore two snapshots":    with(s3, "restore", id, id, "--target", "/srv"),
+		"dump relative":            with(s3, "dump", id, "app.sql"),
+		"command option first":     with(s3, "--no-lock", "snapshots"),
+		"double dash":              with(s3, "backup", "--", "/etc"),
+		"empty":                    {},
+	}
+	for name, args := range refused {
+		path := ResticPath()
+		if name == "another binary path" {
+			path, args = "/usr/bin/restic", with(s3, "init")
+		}
+		if execAllowed(path, args...) {
+			t.Errorf("%s: allowed %s %q", name, path, args)
+		}
+	}
+}

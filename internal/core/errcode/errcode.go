@@ -175,6 +175,12 @@ const (
 	SystemAptFailed             Code = "system.apt_failed"
 )
 
+// Action-level codes of the pinned tool downloads (restic).
+const (
+	ToolsChecksumMismatch Code = "tools.checksum_mismatch"
+	ToolsDownloadFailed   Code = "tools.download_failed"
+)
+
 type info struct {
 	status int
 	title  string
@@ -312,6 +318,8 @@ var registry = map[Code]info{
 	SystemPurgeRefused:               {http.StatusConflict, "Purge refused"},
 	SystemLogindRefused:              {http.StatusConflict, "Reboot refused by logind"},
 	SystemAptFailed:                  {http.StatusInternalServerError, "Package operation failed"},
+	ToolsChecksumMismatch:            {http.StatusBadGateway, "Downloaded tool does not match its pin"},
+	ToolsDownloadFailed:              {http.StatusBadGateway, "Tool download failed"},
 }
 
 // Known reports whether c is in the registry.

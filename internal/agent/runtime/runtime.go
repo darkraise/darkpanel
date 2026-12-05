@@ -618,11 +618,19 @@ func (j moduleJournal) Record(ctx context.Context, e core.JournalEntry) error {
 // keys.
 const homeModule = "users"
 
+// toolsModule is the one module whose Env carries the pinned tools.
+const toolsModule = "backups"
+
+// agentTools is shared by every Env of the agent, so its callers wait for
+// one download.
+var agentTools = platform.NewTools()
+
 // ModuleProviders is the lifecycle ModuleEnv of an agent engine: it sets
 // Env.ControllerAddrs for the fail2ban module from controllerAddress, the
 // enrolled controller's host:port (nil or "" gives none), resolved on each
-// call, and Env.Home for the users module. A name that does not resolve
-// within 2 s gives none and sets Env.ControllerAddrsErr; log records why.
+// call, Env.Home for the users module and Env.Tools for the backups module.
+// A name that does not resolve within 2 s gives none and sets
+// Env.ControllerAddrsErr; log records why.
 func ModuleProviders(controllerAddress func() string, log *slog.Logger) func(module string, env core.Env) core.Env {
 	return func(module string, env core.Env) core.Env {
 		if module == controllerAddrsModule && controllerAddress != nil {
@@ -630,6 +638,9 @@ func ModuleProviders(controllerAddress func() string, log *slog.Logger) func(mod
 		}
 		if module == homeModule {
 			env.Home = platform.NewHomeFiles("/etc/passwd")
+		}
+		if module == toolsModule {
+			env.Tools = agentTools
 		}
 		return env
 	}
