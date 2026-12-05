@@ -747,6 +747,8 @@ func TestCreateHalfMade(t *testing.T) {
 				t.Errorf("Warn lines %q; want none", warns)
 			case c.warn != "" && (len(warns) != 1 || !strings.Contains(warns[0], `msg="users: a create stopped half-way"`) || !strings.Contains(warns[0], c.warn)):
 				t.Errorf("Warn lines %q; want one with %s", warns, c.warn)
+			case strings.Contains(c.warn, "exitCode=") && strings.Contains(warns[0], "error="):
+				t.Errorf("Warn line %q logs the error of a step that exited; want the exit code alone", warns[0])
 			}
 		})
 	}

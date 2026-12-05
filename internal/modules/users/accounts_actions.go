@@ -276,16 +276,16 @@ func (h createHandler) Apply(ctx context.Context, env core.Env, in CreateInput) 
 // echo what the step wrote, and the change error carries the detail to
 // every client.
 func halfMade(log *slog.Logger, name, step string, err error) error {
-	const shown = "%s was created, but setting its %s failed: %s. Finish it from the user's page, or delete it"
-	fixed := fmt.Sprintf("%s was created, but setting its %s failed. Finish it from the user's page, or delete it", name, step)
+	const shown = "%s was created, but setting its %s failed%s. Finish it from the user's page, or delete it"
+	fixed := fmt.Sprintf(shown, name, step, "")
 	const warn = "users: a create stopped half-way"
 	var e *errcode.Error
 	var x *exitError
 	switch {
 	case errors.As(err, &e) && e.Code != errcode.Internal:
-		return errcode.Wrap(e.Code, err, fmt.Sprintf(shown, name, step, e.Detail))
+		return errcode.Wrap(e.Code, err, fmt.Sprintf(shown, name, step, ": "+e.Detail))
 	case errors.Is(err, platform.ErrHomePolicy):
-		return errcode.Wrap(errcode.Unavailable, err, fmt.Sprintf(shown, name, step, err.Error()))
+		return errcode.Wrap(errcode.Unavailable, err, fmt.Sprintf(shown, name, step, ": "+err.Error()))
 	case errors.As(err, &x):
 		log.Warn(warn, "account", name, "step", step, "exitCode", x.code)
 		return errcode.New(errcode.Unavailable, fixed)
