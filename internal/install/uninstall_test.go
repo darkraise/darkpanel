@@ -1069,3 +1069,105 @@ func TestUninstallUnitSet(t *testing.T) {
 		t.Errorf("manifest %v: want the units forgotten and the directory still recorded", man)
 	}
 }
+
+// treesModule declares the backups module's trees under h's root: the tools
+// and stop-state trees inside the data directory, the restic cache outside
+// it, and the restores tree with Keep.
+type treesModule struct{ root string }
+
+func (m treesModule) paths() (tools, state, cache, restores string) {
+	return filepath.Join(m.root, "var/lib/darkpanel/tools"), filepath.Join(m.root, "var/lib/darkpanel/backups"),
+		filepath.Join(m.root, "var/cache/darkpanel-restic"), filepath.Join(m.root, "var/lib/darkpanel-data/restores")
+}
+
+func (m treesModule) Manifest() core.Manifest {
+	tools, state, cache, restores := m.paths()
+	return core.Manifest{ID: "backups", Version: 1, OwnedPaths: []core.OwnedPath{
+		{Path: tools, Kind: core.OwnedTree},
+		{Path: state, Kind: core.OwnedTree},
+		{Path: cache, Kind: core.OwnedTree},
+		{Path: restores, Kind: core.OwnedTree, Keep: true},
+	}}
+}
+
+// treesInstall writes a nested file into each tree of treesModule on h, as
+// the module would, and returns the module and its configuration.
+func treesInstall(t *testing.T, h *testHost, m *demoModule, keepData bool) (treesModule, UninstallConfig) {
+	t.Helper()
+	tm := treesModule{root: strings.TrimSuffix(h.layout.DataDir, "/var/lib/darkpanel")}
+	files := platform.NewFiles(platform.FilesConfig{
+		Owned: platform.OwnedPaths([]core.Manifest{tm.Manifest()}), Clock: h.clock, TestMode: true,
+	})
+	tools, state, cache, restores := tm.paths()
+	for _, root := range []string{tools, state, cache, restores} {
+		tr, err := files.Tree(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.MkdirAll("a/b", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.WriteFile("a/b/c", []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := h.uninstallConfig(m, keepData)
+	cfg.Modules = append(cfg.Modules, tm)
+	return tm, cfg
+}
+
+func TestUninstallKeepTrees(t *testing.T) {
+	h, m := installHost(t, RoleController)
+	tm, cfg := treesInstall(t, h, m, false)
+	tools, state, cache, restores := tm.paths()
+	u, err := PlanUninstall(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan bytes.Buffer
+	u.Describe(&plan)
+	_ = u.Close()
+	for _, want := range []string{
+		"tree " + tools + ", of module backups", "tree " + cache + ", of module backups",
+		"keep tree " + restores + ", of module backups: host data uninstall leaves in place",
+	} {
+		if !strings.Contains(plan.String(), want) {
+			t.Errorf("plan lacks %q:\n%s", want, plan.String())
+		}
+	}
+	if strings.Contains(plan.String(), "\n     tree "+restores) {
+		t.Errorf("plan removes the Keep tree %s:\n%s", restores, plan.String())
+	}
+	out, err := runUninstall(t, cfg)
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	for _, root := range []string{tools, state, cache} {
+		if exists(t, root) {
+			t.Errorf("%s is left", root)
+		}
+	}
+	if string(readBytes(t, filepath.Join(restores, "a/b/c"))) != "data" {
+		t.Errorf("the Keep tree %s lost its file", restores)
+	}
+	if want := "\nKept " + restores + ", host data of module backups\n"; !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+
+	// --keep-data also keeps the trees inside the data directory, and
+	// removes the cache outside it.
+	h, m = installHost(t, RoleController)
+	tm, cfg = treesInstall(t, h, m, true)
+	tools, state, cache, restores = tm.paths()
+	if out, err := runUninstall(t, cfg); err != nil {
+		t.Fatalf("Run with --keep-data: %v\n%s", err, out)
+	}
+	for _, root := range []string{tools, state, restores} {
+		if string(readBytes(t, filepath.Join(root, "a/b/c"))) != "data" {
+			t.Errorf("--keep-data removed the file of %s", root)
+		}
+	}
+	if exists(t, cache) {
+		t.Errorf("--keep-data kept %s, which is outside the data directory", cache)
+	}
+}

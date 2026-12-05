@@ -176,6 +176,7 @@ func (files) RenameIn(context.Context, string, string, string, string) error { r
 func (files) RemoveIn(context.Context, string, string, string) error         { return errUnused }
 func (files) RemoveServiceDir(context.Context, string, string) error         { return errUnused }
 func (files) Owns(context.Context, string, string) (bool, error)             { return false, errUnused }
+func (files) Tree(string) (core.TreeFiles, error)                            { return nil, errUnused }
 
 var errUnused = fmt.Errorf("not used by the fail2ban module")
 

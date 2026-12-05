@@ -30,8 +30,12 @@ import (
 // units stop within their TimeoutStopSec of 10 s.
 const StopTimeout = 30 * time.Second
 
-// taskUnits matches the transient units a change's task runs in (spec 1.3c).
-const taskUnits = "darkpanel-task-*.service"
+// taskUnits matches the transient units a change's task runs in (spec 1.3c),
+// and backupUnits the backup runs, which the barrier treats alike.
+const (
+	taskUnits   = "darkpanel-task-*.service"
+	backupUnits = "darkpanel-backup-*.service"
+)
 
 // UninstallConfig is what darkpanel uninstall needs.
 type UninstallConfig struct {
@@ -219,6 +223,29 @@ func (u *Uninstall) owned() map[string][]core.OwnedPath {
 	return owned
 }
 
+// trees splits the trees the modules declare into those the files step
+// removes and those it leaves because they are Keep. A tree --keep-data
+// keeps is in neither. Trees are found from the declarations, which name
+// the root and Keep (spec 1.2).
+func (u *Uninstall) trees() (remove, keep []core.OwnedEntry) {
+	for _, m := range u.cfg.Modules {
+		man := m.Manifest()
+		for _, op := range man.OwnedPaths {
+			if op.Kind != core.OwnedTree {
+				continue
+			}
+			e := core.OwnedEntry{Path: op.Path, Module: man.ID, Kind: op.Kind}
+			switch {
+			case op.Keep:
+				keep = append(keep, e)
+			case !u.kept(e):
+				remove = append(remove, e)
+			}
+		}
+	}
+	return remove, keep
+}
+
 // within reports whether path is dir or lies under it.
 func within(path, dir string) bool { return path == dir || strings.HasPrefix(path, dir+"/") }
 
@@ -265,6 +292,7 @@ func (u *Uninstall) plan() []uninstallStep {
 		return e.Kind == core.OwnedDir && !isCore(e) && !within(e.Path, l.UnitDir) && !u.kept(e)
 	})
 	managed := u.selectEntries(func(e core.OwnedEntry) bool { return e.Kind == core.OwnedManagedDir && !u.kept(e) })
+	trees, keptTrees := u.trees()
 	serviceDirs := u.selectEntries(func(e core.OwnedEntry) bool { return e.Kind == core.OwnedServiceDir && !u.kept(e) })
 	declared := u.declared()
 	inSet := func(e core.OwnedEntry) bool {
@@ -287,11 +315,15 @@ func (u *Uninstall) plan() []uninstallStep {
 	}
 
 	barrier := "refuse new changes (the uninstall barrier); refuse to go on while a change is unfinished or a " +
-		taskUnits + " unit is active"
+		taskUnits + " or " + backupUnits + " unit is active"
 	if u.cfg.StopTasks {
-		barrier = "refuse new changes (the uninstall barrier), then stop every active " + taskUnits + " unit"
+		barrier = "refuse new changes (the uninstall barrier), then stop every active " + taskUnits + " and " +
+			backupUnits + " unit and wait until each is inactive"
 	}
-	filesPlan := describe(slices.Concat(files, managed, serviceDirs, dirs))
+	filesPlan := describe(slices.Concat(files, managed, serviceDirs, trees, dirs))
+	for _, e := range keptTrees {
+		filesPlan = append(filesPlan, "keep tree "+e.Path+", of module "+e.Module+": host data uninstall leaves in place")
+	}
 	for _, e := range hostEffects {
 		if slices.ContainsFunc(files, func(f core.OwnedEntry) bool { return f.Module == e.module && f.Path == e.path }) {
 			filesPlan = append(filesPlan, "then "+e.effect)
@@ -336,7 +368,7 @@ func (u *Uninstall) plan() []uninstallStep {
 		{name: "marked blocks", plan: describe(blocks), run: func(ctx context.Context) (string, error) { return u.removeBlocks(ctx, blocks) }},
 		{name: "files", plan: filesPlan,
 			run: func(ctx context.Context) (string, error) {
-				return u.removeFiles(ctx, files, managed, serviceDirs, dirs)
+				return u.removeFiles(ctx, files, managed, serviceDirs, trees, keptTrees, dirs)
 			}},
 		{name: "units", plan: describe(append(slices.Clone(units), unitDirs...)),
 			run: func(ctx context.Context) (string, error) { return u.removeUnits(ctx, units, unitDirs) }},
@@ -446,7 +478,7 @@ func (u *Uninstall) setBarrier(ctx context.Context) (string, error) {
 			return "", err
 		}
 		if len(active) > 0 {
-			return "", errcode.New(errcode.ChangeBusy, "the task units "+strings.Join(active, ", ")+
+			return "", errcode.New(errcode.ChangeBusy, "the units "+strings.Join(active, ", ")+
 				" are active; wait for them to finish, or uninstall with --stop-tasks")
 		}
 		if err := lifecycle.BeginUninstall(ctx, u.db, false); err != nil {
@@ -477,17 +509,19 @@ func (u *Uninstall) setBarrier(ctx context.Context) (string, error) {
 	return "set the uninstall barrier and stopped " + strings.Join(active, ", "), nil
 }
 
-// activeTaskUnits names the task units that are neither inactive nor
-// failed, as waitStopped counts a stopped unit.
+// activeTaskUnits names the task and backup units that are neither inactive
+// nor failed, as waitStopped counts a stopped unit.
 func (u *Uninstall) activeTaskUnits(ctx context.Context) ([]string, error) {
-	units, err := u.cfg.Systemd.List(ctx, taskUnits)
-	if err != nil {
-		return nil, err
-	}
 	var active []string
-	for _, st := range units {
-		if st.ActiveState != "inactive" && st.ActiveState != "failed" {
-			active = append(active, st.Name)
+	for _, pattern := range []string{taskUnits, backupUnits} {
+		units, err := u.cfg.Systemd.List(ctx, pattern)
+		if err != nil {
+			return nil, err
+		}
+		for _, st := range units {
+			if st.ActiveState != "inactive" && st.ActiveState != "failed" {
+				active = append(active, st.Name)
+			}
 		}
 	}
 	return active, nil
@@ -727,8 +761,9 @@ func (u *Uninstall) removeBlocks(ctx context.Context, blocks []core.OwnedEntry) 
 
 // removeFiles removes the files, the managed directories with their
 // contents, the service directories through RemoveServiceDir, which stops at
-// a directory the module does not declare, and then the other directories.
-func (u *Uninstall) removeFiles(ctx context.Context, files, managed, serviceDirs, dirs []core.OwnedEntry) (string, error) {
+// a directory the module does not declare, the trees without Keep, and then
+// the other directories. It names each Keep tree it leaves.
+func (u *Uninstall) removeFiles(ctx context.Context, files, managed, serviceDirs, trees, keptTrees, dirs []core.OwnedEntry) (string, error) {
 	for _, e := range files {
 		var err error
 		if u.files != nil {
@@ -754,6 +789,11 @@ func (u *Uninstall) removeFiles(ctx context.Context, files, managed, serviceDirs
 			return "", err
 		}
 	}
+	for _, e := range trees {
+		if err := platform.RemoveTree(e.Path); err != nil {
+			return "", err
+		}
+	}
 	for _, e := range dirs {
 		if err := removeTree(e.Path); err != nil {
 			return "", err
@@ -762,7 +802,11 @@ func (u *Uninstall) removeFiles(ctx context.Context, files, managed, serviceDirs
 			return "", err
 		}
 	}
-	return fmt.Sprintf("removed %d files and %d directories", len(files), len(managed)+len(serviceDirs)+len(dirs)), nil
+	line := fmt.Sprintf("removed %d files and %d directories", len(files), len(managed)+len(serviceDirs)+len(trees)+len(dirs))
+	for _, e := range keptTrees {
+		line += "\nKept " + e.Path + ", host data of module " + e.Module
+	}
+	return line, nil
 }
 
 // removeManagedDir removes a managed directory with everything in it. A

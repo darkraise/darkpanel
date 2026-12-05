@@ -1022,3 +1022,52 @@ func TestUnitOwnershipRules(t *testing.T) {
 		})
 	}
 }
+
+func TestTreeOverlap(t *testing.T) {
+	tree := func(p string) OwnedPath { return OwnedPath{Path: p, Kind: OwnedTree} }
+	user := OwnedPath{Path: "own", Kind: OwnedUser}
+	coreDir := ownModule(ModuleIDCore, OwnedPath{Path: "/var/lib/darkpanel", Kind: OwnedDir})
+	tests := []struct {
+		name string
+		mods []Module
+		want string // "" when the registry is valid
+	}{
+		{"tree inside the core dir", []Module{coreDir, ownModule("backups", tree("/var/lib/darkpanel/tools"),
+			tree("/var/lib/darkpanel/backups"), OwnedPath{Path: "/var/lib/darkpanel-data/restores", Kind: OwnedTree, Keep: true})}, ""},
+		{"sibling trees of two modules", []Module{ownModule("backups", tree("/var/lib/darkpanel-data/restores")),
+			ownModule("stacks", tree("/var/lib/darkpanel-data/stacks"))}, ""},
+		{"tree beside a managed-dir with a shared prefix", []Module{ownModule("own", tree("/var/lib/own"),
+			OwnedPath{Path: "/var/lib/own-tokens", Kind: OwnedManagedDir})}, ""},
+
+		{"tree inside another module's tree", []Module{ownModule("backups", tree("/var/lib/darkpanel-data")),
+			ownModule("stacks", tree("/var/lib/darkpanel-data/stacks"))},
+			"tree /var/lib/darkpanel-data of module backups overlaps tree /var/lib/darkpanel-data/stacks of module stacks"},
+		{"tree inside a tree of the same module", []Module{ownModule("own", tree("/var/lib/own/a/b"), tree("/var/lib/own/a"))},
+			"tree /var/lib/own/a/b of module own overlaps tree /var/lib/own/a of module own"},
+		{"same tree of two modules", []Module{ownModule("alpha", tree("/var/lib/x")), ownModule("beta", tree("/var/lib/x"))},
+			"owned path /var/lib/x is declared by modules alpha and beta"},
+		{"tree around a managed-dir", []Module{ownModule("own", tree("/var/lib/own")),
+			ownModule("other", OwnedPath{Path: "/var/lib/own/tokens", Kind: OwnedManagedDir})},
+			"tree /var/lib/own of module own overlaps managed-dir /var/lib/own/tokens of module other"},
+		{"tree inside a service-dir", []Module{ownModule("own", user,
+			OwnedPath{Path: "/var/lib/own", Kind: OwnedServiceDir, User: "own"}, tree("/var/lib/own/data"))},
+			"tree /var/lib/own/data of module own overlaps service-dir /var/lib/own of module own"},
+		{"relative tree", []Module{ownModule("own", tree("var/lib/own"))}, `module own: tree path "var/lib/own" is not absolute and clean`},
+		{"root tree", []Module{ownModule("own", tree("/"))}, `module own: tree path "/" is the root directory`},
+		{"keep on a managed-dir", []Module{ownModule("own", OwnedPath{Path: "/var/lib/own", Kind: OwnedManagedDir, Keep: true})},
+			"module own: owned path /var/lib/own: Keep is for kind tree only"},
+		{"pattern on a tree", []Module{ownModule("own", OwnedPath{Path: "/var/lib/own", Kind: OwnedTree, Pattern: "^x$"})},
+			"module own: owned path /var/lib/own: Pattern is for kinds"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewRegistry(tt.mods...)
+			switch {
+			case tt.want == "" && err != nil:
+				t.Fatalf("NewRegistry: %v", err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
+				t.Fatalf("NewRegistry error = %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+}

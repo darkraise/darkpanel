@@ -711,6 +711,7 @@ func (f *agFiles) RenameIn(context.Context, string, string, string, string) erro
 func (f *agFiles) RemoveIn(context.Context, string, string, string) error { return errAGUnused }
 func (f *agFiles) RemoveServiceDir(context.Context, string, string) error { return errAGUnused }
 func (f *agFiles) Owns(context.Context, string, string) (bool, error)     { return false, errAGUnused }
+func (f *agFiles) Tree(string) (core.TreeFiles, error)                    { return nil, errAGUnused }
 
 // agHost is the fake host an agent-side Cloudflare test runs on: an agent database with the core and the module's
 // migrations, a manual clock, an effects journal, a file writer and an in-memory Docker Engine.

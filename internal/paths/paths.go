@@ -10,6 +10,10 @@ import (
 	"path/filepath"
 )
 
+// DataRoot holds the host data Darkpanel creates for the operator, such as
+// restored files, database instances and stacks; uninstall leaves it.
+const DataRoot = "/var/lib/darkpanel-data"
+
 // Paths are the locations of one installation.
 type Paths struct {
 	ControllerDir    string // controller.db and backups/

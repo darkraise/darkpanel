@@ -600,6 +600,7 @@ func (h *dpHost) WriteManaged(context.Context, string, string, string, []byte, f
 }
 
 func (h *dpHost) RemoveManaged(context.Context, string, string, string) error { return errTHUnused }
+func (h *dpHost) Tree(string) (core.TreeFiles, error)                         { return nil, errTHUnused }
 
 func (h *dpHost) ReplaceBlock(context.Context, string, string, string, []byte) error {
 	return errTHUnused

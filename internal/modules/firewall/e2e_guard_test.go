@@ -231,6 +231,7 @@ func (h *e2eHost) RenameIn(context.Context, string, string, string, string) erro
 func (h *e2eHost) RemoveIn(context.Context, string, string, string) error { return errE2EUnused }
 func (h *e2eHost) RemoveServiceDir(context.Context, string, string) error { return errE2EUnused }
 func (h *e2eHost) Owns(context.Context, string, string) (bool, error)     { return false, errE2EUnused }
+func (h *e2eHost) Tree(string) (core.TreeFiles, error)                    { return nil, errE2EUnused }
 
 // Restore writes or removes one of UFW's files under the root.
 func (h *e2eHost) Restore(_ context.Context, _ string, e core.RestoreEntry) error {

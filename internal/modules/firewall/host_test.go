@@ -259,6 +259,7 @@ func (h *fakeHost) RenameIn(context.Context, string, string, string, string) err
 func (h *fakeHost) RemoveIn(context.Context, string, string, string) error { return errFakeUnused }
 func (h *fakeHost) RemoveServiceDir(context.Context, string, string) error { return errFakeUnused }
 func (h *fakeHost) Owns(context.Context, string, string) (bool, error)     { return false, errFakeUnused }
+func (h *fakeHost) Tree(string) (core.TreeFiles, error)                    { return nil, errFakeUnused }
 
 // Restore writes or removes a file under the root, as platform.Files does.
 func (h *fakeHost) Restore(_ context.Context, module string, e core.RestoreEntry) error {

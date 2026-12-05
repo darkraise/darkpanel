@@ -341,6 +341,7 @@ func (h *tsHost) RenameIn(context.Context, string, string, string, string) error
 func (h *tsHost) RemoveIn(context.Context, string, string, string) error { return errTHUnused }
 
 func (h *tsHost) RemoveServiceDir(context.Context, string, string) error { return errTHUnused }
+func (h *tsHost) Tree(string) (core.TreeFiles, error)                    { return nil, errTHUnused }
 
 // tsUnits is the module's unit client: State of tailscaled.service and darkpanel-controller.service answers
 // from States, Restart of tailscaled.service is recorded, and every other call is refused, as the module's

@@ -338,6 +338,13 @@ func writeFileAt(dirfd int, name, path string, data []byte, mode fs.FileMode, ui
 	return replaceAt(dirfd, name, path, data, uint32(mode.Perm()), uid, gid)
 }
 
+// writeTemp writes a temporary file's content; tests replace it to fail
+// part-way.
+var writeTemp = func(f *os.File, data []byte) error {
+	_, err := f.Write(data)
+	return err
+}
+
 // replaceAt writes data to a temporary file in dirfd with mode and, unless
 // uid and gid are both -1, that owner, syncs it, renames it over name and
 // syncs the directory. The rename replaces a symlink at name, never follows it.
@@ -353,7 +360,7 @@ func replaceAt(dirfd int, name, path string, data []byte, mode uint32, uid, gid 
 	}
 	file := os.NewFile(uintptr(fd), tmp)
 	err = func() error {
-		if _, err := file.Write(data); err != nil {
+		if err := writeTemp(file, data); err != nil {
 			return err
 		}
 		if uid != -1 || gid != -1 {

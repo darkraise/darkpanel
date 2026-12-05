@@ -249,10 +249,6 @@ func (r *Registry) checkCLINames(moduleIDs map[string]bool) []error {
 // not tell which module a path or block belongs to. Blocks of one file with
 // distinct ids are how modules share a file, so they are allowed.
 func checkOwnership(mods []Manifest) []error {
-	type declaration struct {
-		module string
-		path   OwnedPath
-	}
 	var decls []declaration
 	for _, m := range mods {
 		for _, op := range m.OwnedPaths {
@@ -288,6 +284,7 @@ func checkOwnership(mods []Manifest) []error {
 			}
 		}
 	}
+	errs = append(errs, checkTreeOverlaps(decls)...)
 	for _, set := range decls {
 		prefix := UnitSetPrefix(set.path.Pattern)
 		if set.path.Kind != OwnedUnitSet || prefix == "" {
@@ -314,6 +311,40 @@ func checkOwnership(mods []Manifest) []error {
 	}
 	return errs
 }
+
+// declaration is one owned path and the module that declares it.
+type declaration struct {
+	module string
+	path   OwnedPath
+}
+
+// checkTreeOverlaps refuses a tree that lies inside or around another tree, a
+// managed-dir or a service-dir, of any module: each is written through its own
+// FileWriter calls, and uninstall removes or keeps it as a whole (spec 1.2). A
+// tree may lie inside a dir, such as the core's /var/lib/darkpanel. The same
+// path declared by two modules is checkOwnership's error already.
+func checkTreeOverlaps(decls []declaration) []error {
+	var errs []error
+	for i, a := range decls {
+		if a.path.Kind != OwnedTree {
+			continue
+		}
+		for j, b := range decls {
+			switch {
+			case i == j, b.path.Kind == OwnedTree && j < i:
+			case b.path.Kind != OwnedTree && b.path.Kind != OwnedManagedDir && b.path.Kind != OwnedServiceDir:
+			case a.module != b.module && a.path.Path == b.path.Path:
+			case pathWithin(a.path.Path, b.path.Path) || pathWithin(b.path.Path, a.path.Path):
+				errs = append(errs, fmt.Errorf("tree %s of module %s overlaps %s %s of module %s",
+					a.path.Path, a.module, b.path.Kind, b.path.Path, b.module))
+			}
+		}
+	}
+	return errs
+}
+
+// pathWithin reports whether p is dir or lies below it.
+func pathWithin(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
 
 // checkOwnedPaths applies the rules of each owned-path kind to one module's
 // declarations (spec 1.8). Only the core writes unit files outside
@@ -355,7 +386,7 @@ func checkOwnedPaths(m Manifest) []error {
 			if m.ID != ModuleIDCore && !moduleUnitPattern.MatchString(p) {
 				fail("module %s: unit path %s must match %s", m.ID, p, moduleUnitPattern)
 			}
-		case OwnedRestore, OwnedManagedDir, OwnedServiceDir:
+		case OwnedRestore, OwnedManagedDir, OwnedServiceDir, OwnedTree:
 			if !path.IsAbs(p) || path.Clean(p) != p {
 				fail("module %s: %s path %q is not absolute and clean", m.ID, op.Kind, p)
 			}
@@ -385,6 +416,9 @@ func checkOwnedPaths(m Manifest) []error {
 			fail("module %s: service-dir %s: User %q is not an owned user of the module", m.ID, p, op.User)
 		case op.Kind != OwnedServiceDir && op.User != "":
 			fail("module %s: owned path %s: User is for kind service-dir only", m.ID, p)
+		}
+		if op.Keep && op.Kind != OwnedTree {
+			fail("module %s: owned path %s: Keep is for kind tree only", m.ID, p)
 		}
 		if len(op.Subdirs) > 0 && op.Kind != OwnedServiceDir {
 			fail("module %s: owned path %s: Subdirs is for kind service-dir only", m.ID, p)

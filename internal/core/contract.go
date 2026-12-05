@@ -747,6 +747,7 @@ const (
 	OwnedSysctl     = "sysctl"      // a kernel parameter under /proc/sys
 	OwnedServiceDir = "service-dir" // a directory owned by a module's service user
 	OwnedUnitSet    = "unit-set"    // unit files in UnitSetDir whose names match a pattern, each recorded as a unit
+	OwnedTree       = "tree"        // a root directory of nested module files, written through FileWriter.Tree
 )
 
 // UnitSetDir is the directory of every unit set.
@@ -768,6 +769,9 @@ type OwnedPath struct {
 	Pattern string
 	User    string   // service-dir: the owning system user (an OwnedUser of the same module)
 	Subdirs []string // service-dir: the only subdirectories, one level, created with it
+	// Keep is for kind tree: uninstall leaves the tree in place as host
+	// data, and says so.
+	Keep bool
 }
 
 // RestoreEntry is one file a snapshot restores. Present false removes it.
@@ -914,6 +918,24 @@ type FileWriter interface {
 	// module's, so a plan can refuse to take over a pre-existing file, unit
 	// file or directory.
 	Owns(ctx context.Context, module, path string) (bool, error)
+	// Tree opens root, which a module declares as kind tree, creating it
+	// when it is missing.
+	Tree(root string) (TreeFiles, error)
+}
+
+// TreeFiles reads and writes below one owned tree. Every path is relative to
+// the tree's root, clean and without "..", and is opened with
+// openat2(RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH), so a symlink in any component
+// is refused, never followed. Writes go to a temporary file renamed into
+// place; removal unlinks a symlink itself.
+type TreeFiles interface {
+	MkdirAll(rel string, mode fs.FileMode) error
+	WriteFile(rel string, data []byte, mode fs.FileMode) error
+	ReadFile(rel string) ([]byte, error)
+	Stat(rel string) (fs.FileInfo, error)
+	ReadDir(rel string) ([]fs.DirEntry, error)
+	Remove(rel string) error
+	RemoveAll(rel string) error
 }
 
 // DirMaker is implemented by the agent's FileWriter. MakeDir creates a

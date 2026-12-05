@@ -82,7 +82,7 @@ func TestUninstallBarrierRefusesBusy(t *testing.T) {
 			h.systemd.setState(barUnitA, "active")
 			h.systemd.setState(barUnitB, "deactivating")
 			h.systemd.setState(barUnitC, "failed")
-		}, "the task units " + barUnitA + ", " + barUnitB + " are active", barUnitC},
+		}, "the units " + barUnitA + ", " + barUnitB + " are active", barUnitC},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, m := installHost(t, RoleController)
@@ -101,7 +101,7 @@ func TestUninstallBarrierRefusesBusy(t *testing.T) {
 			if n := barRows(t, h); n != 0 {
 				t.Errorf("barrier rows after the refusal = %d, want 0", n)
 			}
-			if want := []string{"darkpanel-task-*.service"}; !reflect.DeepEqual(h.systemd.patterns, want) {
+			if want := []string{"darkpanel-task-*.service", "darkpanel-backup-*.service"}; !reflect.DeepEqual(h.systemd.patterns, want) {
 				t.Errorf("listed %q, want %q", h.systemd.patterns, want)
 			}
 		})
@@ -248,5 +248,64 @@ func TestUninstallRefusesWhileAnUpdateRuns(t *testing.T) {
 		if n := barRows(t, h); n != 0 {
 			t.Errorf("stopTasks=%v: barrier rows after the refusal = %d, want 0", stopTasks, n)
 		}
+	}
+}
+
+func TestBarrierBackupUnits(t *testing.T) {
+	const backupUnit = "darkpanel-backup-nightly.service"
+	h, m := installHost(t, RoleController)
+	tm, cfg := treesInstall(t, h, m, false)
+	tools, _, cache, _ := tm.paths()
+	h.systemd.setState(backupUnit, "active")
+	h.systemd.setState("darkpanel-backup-nightly.timer", "active")
+	_, err := runUninstall(t, cfg)
+	if e := errcode.From(err); e == nil || e.Code != errcode.ChangeBusy || e.Detail !=
+		"the units "+backupUnit+" are active; wait for them to finish, or uninstall with --stop-tasks" {
+		t.Fatalf("Run = %v, want core.change_busy naming only %s", err, backupUnit)
+	}
+	if len(h.systemd.recorded()) != 0 || !exists(t, tools) || !exists(t, cache) {
+		t.Error("a refused uninstall changed the host")
+	}
+	if want := []string{"darkpanel-task-*.service", "darkpanel-backup-*.service"}; !reflect.DeepEqual(h.systemd.patterns, want) {
+		t.Errorf("listed %q, want %q", h.systemd.patterns, want)
+	}
+
+	// With --stop-tasks the unit is stopped, and the trees go only once it
+	// is inactive: a unit that stays active stops the run in the barrier.
+	h, m = installHost(t, RoleController)
+	tm, cfg = treesInstall(t, h, m, false)
+	tools, _, cache, _ = tm.paths()
+	h.systemd.setState(barUnitA, "active")
+	h.systemd.setState(backupUnit, "deactivating")
+	h.systemd.stuck[backupUnit] = true
+	cfg.StopTasks, cfg.StopTimeout = true, 20*time.Millisecond
+	_, err = runUninstall(t, cfg)
+	if err == nil || !strings.Contains(err.Error(), "barrier: "+backupUnit+" is still deactivating after 20ms") {
+		t.Fatalf("Run = %v, want the barrier step to wait for %s", err, backupUnit)
+	}
+	if got := h.systemd.recorded(); !reflect.DeepEqual(got, []string{"Stop " + barUnitA, "Stop " + backupUnit}) {
+		t.Errorf("systemd calls %v, want the task and backup units stopped", got)
+	}
+	if !exists(t, tools) || !exists(t, cache) {
+		t.Error("a tree was removed while the backup unit was still active")
+	}
+
+	h, m = installHost(t, RoleController)
+	tm, cfg = treesInstall(t, h, m, false)
+	tools, _, _, _ = tm.paths()
+	h.systemd.setState(backupUnit, "active")
+	cfg.StopTasks = true
+	out, err := runUninstall(t, cfg)
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	if !strings.HasPrefix(out, "barrier: set the uninstall barrier and stopped "+backupUnit+"\n") {
+		t.Errorf("output\n%s\nwant the barrier step to name the stopped backup unit", out)
+	}
+	if got := h.systemd.recorded(); len(got) == 0 || got[0] != "Stop "+backupUnit {
+		t.Errorf("systemd calls %v, want the backup unit stopped first", got)
+	}
+	if exists(t, tools) {
+		t.Errorf("%s is left", tools)
 	}
 }

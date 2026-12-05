@@ -157,6 +157,7 @@ func (h *dkHost) RemoveIn(context.Context, string, string, string) error { retur
 func (h *dkHost) RemoveServiceDir(context.Context, string, string) error { return errDKUnused }
 
 func (h *dkHost) Owns(context.Context, string, string) (bool, error) { return false, errDKUnused }
+func (h *dkHost) Tree(string) (core.TreeFiles, error)                { return nil, errDKUnused }
 
 // dk wires the fakes into the module's dependencies.
 func (h *dkHost) dk() dk {
