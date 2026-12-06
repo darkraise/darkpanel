@@ -147,8 +147,16 @@ func endpoint(s string) (string, bool) {
 		return "", false
 	}
 	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Contains(s, "#") || (u.Path != "" && u.Path != "/") {
+	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Contains(s, "#") || (u.Path != "" && u.Path != "/") {
 		return "", false
+	}
+	if !hostOrIP(u.Hostname()) {
+		return "", false
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != p {
+			return "", false
+		}
 	}
 	return "https://" + u.Host, true
 }
@@ -168,7 +176,7 @@ func checkPrefix(p string) bool {
 	return true
 }
 
-func sftpHost(h string) bool {
+func hostOrIP(h string) bool {
 	if a, err := netip.ParseAddr(h); err == nil {
 		return a.Zone() == ""
 	}
@@ -285,7 +293,7 @@ func build(d definition, prev map[string]string) (fields, map[string]string, []e
 		if port == 0 {
 			port = defaultSFTPPort
 		}
-		if !sftpHost(in.Host) {
+		if !hostOrIP(in.Host) {
 			add("/sftp/host", "is a host name of letters, digits, dots or hyphens, or an IP address")
 		}
 		if port < 1 || port > 65535 {
@@ -608,6 +616,17 @@ func write(ctx context.Context, env core.Env, now, want *row, prev map[string]st
 		}
 		if now == nil && hash != "" || now != nil && hash != rowHash(*now) {
 			return core.Definite(errcode.New(errcode.PlanStateChanged, "destination "+id+" changed since it was read"))
+		}
+		if now != nil && !sameLocation(now.Kind, now.Fields, want.Kind, want.Fields) {
+			// A host repository may have started using the destination since
+			// the plan read it, and repo.init does not take this lock.
+			hosts, err := users(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if len(hosts) > 0 {
+				return core.Definite(inUse(now.Name, hosts))
+			}
 		}
 		if fs, err := checkName(ctx, tx, id, want.Name); err != nil {
 			return err
