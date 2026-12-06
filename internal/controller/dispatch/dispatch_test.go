@@ -2,12 +2,16 @@ package dispatch
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/agent/runtime"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -221,5 +225,170 @@ func TestPlanForwardsItsOptionsToTheAgent(t *testing.T) {
 	}
 	if seen.Call != call {
 		t.Errorf("the agent saw options %+v, want the call %+v", seen, call)
+	}
+}
+
+var (
+	refRfFetch = core.ActionRef{Name: "rf.cache.fetch", Version: 1}
+	refRfGet   = core.ActionRef{Name: "rf.cache.get", Version: 1}
+)
+
+// rfBudget is the deadline a context carried, or false when it had none.
+type rfBudget struct {
+	ahead time.Duration
+	set   bool
+}
+
+func budgetOf(ctx context.Context) rfBudget {
+	d, ok := ctx.Deadline()
+	return rfBudget{time.Until(d), ok}
+}
+
+// rfModule has a refreshing read that writes its cache table and answers
+// once the fake clock has moved 90 s, and a plain read of the cache.
+type rfModule struct {
+	waiting chan struct{}
+	seen    chan rfBudget // the handler's context budget, one per read
+}
+
+type rfOut struct {
+	Rows int `json:"rows"`
+}
+
+type rfFetch struct{ m rfModule }
+
+func (h rfFetch) Read(ctx context.Context, env core.Env, _ struct{}) (rfOut, error) {
+	h.m.seen <- budgetOf(ctx)
+	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO rf_cache (at) VALUES (?)", env.Clock.Now().UTC().Format(time.RFC3339))
+		return err
+	}); err != nil {
+		return rfOut{}, err
+	}
+	answered := make(chan struct{})
+	env.Clock.AfterFunc(90*time.Second, func() { close(answered) })
+	h.m.waiting <- struct{}{}
+	select {
+	case <-answered:
+	case <-ctx.Done():
+		return rfOut{}, ctx.Err()
+	}
+	var n int
+	err := env.DB.Read().QueryRowContext(ctx, "SELECT count(*) FROM rf_cache").Scan(&n)
+	return rfOut{Rows: n}, err
+}
+
+type rfGet struct{ m rfModule }
+
+func (h rfGet) Read(ctx context.Context, _ core.Env, _ struct{}) (rfOut, error) {
+	h.m.seen <- budgetOf(ctx)
+	return rfOut{}, nil
+}
+
+func (m rfModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "rf", Version: 1, DefaultEnabled: true,
+		Actions: []core.ActionDef{
+			core.DefineRead(core.ActionSpec{Name: refRfFetch.Name, Version: 1, Side: core.SideAgent, MinScope: core.ScopeOperate,
+				Refreshes: true, ApplyTimeout: 5 * time.Minute}, rfFetch{m}),
+			core.DefineRead(core.ActionSpec{Name: refRfGet.Name, Version: 1, Side: core.SideAgent}, rfGet{m}),
+		},
+		Migrations: map[core.Side]fs.FS{core.SideAgent: fstest.MapFS{
+			"0001_rf.sql": {Data: []byte("CREATE TABLE rf_cache (at TEXT NOT NULL) STRICT;")},
+		}},
+	}
+}
+
+// budgetClient records the budget of each Read context the dispatcher
+// hands its host's agent client.
+type budgetClient struct {
+	*runtime.Runtime
+	seen chan rfBudget
+}
+
+func (c budgetClient) Read(ctx context.Context, p core.Principal, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
+	c.seen <- budgetOf(ctx)
+	return c.Runtime.Read(ctx, p, a, input)
+}
+
+// TestRefreshingReadBudget: a refreshing read runs past the synchronous
+// limit under its ApplyTimeout, set by the dispatcher and again by the
+// agent, writes only its module's table and leaves no change, plan or lock
+// behind; a plain read gets no budget.
+func TestRefreshingReadBudget(t *testing.T) {
+	m := rfModule{waiting: make(chan struct{}, 1), seen: make(chan rfBudget, 4)}
+	h := newHarnessWith(t, m)
+	dispatched := make(chan rfBudget, 4)
+	h.clients.Add(testHost, budgetClient{Runtime: h.rt, seen: dispatched})
+	d, err := New(h.config(&coretest.MemAudit{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	operator := core.Principal{Actor: "user:olga", UserID: "olga", Scope: core.ScopeOperate}
+	type answer struct {
+		out json.RawMessage
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		out, err := d.Read(ctx, operator, testHost, refRfFetch, json.RawMessage(`{}`))
+		done <- answer{out, err}
+	}()
+	select {
+	case <-m.waiting:
+	case a := <-done:
+		t.Fatalf("the read answered %s, %v before the handler waited", a.out, a.err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the handler never started waiting")
+	}
+	h.clock.Advance(90 * time.Second)
+	var a answer
+	select {
+	case a = <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read did not answer after 90 s on the clock")
+	}
+	if a.err != nil || string(a.out) != `{"rows":1}` {
+		t.Fatalf("refreshing read = %s, %v; want one cached row", a.out, a.err)
+	}
+	near := func(b rfBudget) bool { return b.set && b.ahead > 5*time.Minute-time.Minute && b.ahead <= 5*time.Minute }
+	if b := <-dispatched; !near(b) {
+		t.Errorf("the dispatcher handed the agent a budget of %+v, want about 5 min", b)
+	}
+	if b := <-m.seen; !near(b) {
+		t.Errorf("the handler ran with a budget of %+v, want about 5 min", b)
+	}
+	direct := make(chan error, 1)
+	go func() {
+		_, err := h.rt.Read(ctx, operator, refRfFetch, json.RawMessage(`{}`))
+		direct <- err
+	}()
+	if b := <-m.seen; !near(b) {
+		t.Errorf("an agent read with no caller deadline ran with %+v, want about 5 min", b)
+	}
+	<-m.waiting
+	h.clock.Advance(90 * time.Second)
+	if err := <-direct; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Read(ctx, operator, testHost, refRfGet, json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if b := <-dispatched; b.set {
+		t.Errorf("a plain read was handed a budget of %v", b.ahead)
+	}
+	if b := <-m.seen; b.set {
+		t.Errorf("a plain read ran with a budget of %v", b.ahead)
+	}
+	for _, q := range []string{"core_changes", "core_plans", "core_locks"} {
+		var n int
+		if err := h.agentDB.Read().QueryRow("SELECT count(*) FROM " + q).Scan(&n); err != nil || n != 0 {
+			t.Errorf("agent %s holds %d rows (%v), want none", q, n, err)
+		}
+	}
+	for _, q := range []string{"core_changes", "core_plan_index"} {
+		if n := h.count("SELECT count(*) FROM " + q); n != 0 {
+			t.Errorf("controller %s holds %d rows, want none", q, n)
+		}
 	}
 }

@@ -328,7 +328,9 @@ func (e *Engine) action(ref core.ActionRef) (core.ActionDef, error) {
 
 // Read runs a read action and returns its output with secret fields redacted:
 // a secret output is returned only by the apply that created it (spec
-// section 5). Reads are not journaled; they change nothing.
+// section 5). Reads are not journaled; they change nothing outside a
+// refreshing read's own cache, and a refreshing read runs within its
+// ApplyTimeout whatever the caller's deadline.
 func (e *Engine) Read(ctx context.Context, p core.Principal, ref core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
 	def, err := e.action(ref)
 	if err != nil {
@@ -344,6 +346,11 @@ func (e *Engine) Read(ctx context.Context, p core.Principal, ref core.ActionRef,
 	}
 	if err := e.cfg.Validator.ValidateInput(def, input); err != nil {
 		return nil, err
+	}
+	if def.Spec.Refreshes {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, def.Spec.ApplyTimeout)
+		defer cancel()
 	}
 	var out json.RawMessage
 	err = e.protect(ref, "Read", func() error {

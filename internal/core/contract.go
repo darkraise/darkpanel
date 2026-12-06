@@ -426,11 +426,17 @@ type ActionSpec struct {
 	TypedConfirmation bool
 	Converges         bool          // apply run again with the same input, after a partial or complete apply, ends in the same state and plans an empty diff when the effect is present
 	RepairedBy        string        // revertible only, required: an action of the same module
-	ApplyTimeout      time.Duration // one budget for apply and verify; 0 means 30 s; above 45 s requires LongRunning; composites: computed at plan
+	ApplyTimeout      time.Duration // one budget for apply and verify; 0 means 30 s; above 45 s requires LongRunning, or Refreshes on a read; composites: computed at plan
 	LongRunning       bool          // apply answers once the intent is persisted
 	Task              bool          // the host sequences run in transient units; set by DefineTask
 	Unwind            Unwind        // composite only
 	Guards            []GuardSpec   // the guards the action's plan may report; the input type then embeds Guarded
+	// Refreshes marks an agent read whose handler may write its module's
+	// own tables, a cache it refreshes (M12 spec 1.5). It declares MinScope
+	// operate or admin and an ApplyTimeout, which is its budget in the
+	// dispatcher, the agent and the API answer, and may pass the
+	// synchronous limit without LongRunning.
+	Refreshes bool
 	// Available is the action's own availability check; the error text is
 	// the reason. nil means available whenever the module is.
 	Available func(ctx context.Context, env Env) error

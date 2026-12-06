@@ -25,6 +25,10 @@ const (
 	opReveal = "reveal"
 )
 
+// refreshWriteMargin is how long past a refreshing read's ApplyTimeout its
+// answer may still be written.
+const refreshWriteMargin = 30 * time.Second
+
 // maxChangeLimit is the largest limit of GET /api/v1/changes; the engine
 // lists no more. defaultChangeLimit is the limit when the query names none,
 // the engine's default.
@@ -281,6 +285,11 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request, p core.Princi
 		if err := authorizeInputHosts(p, def, in.Input); err != nil {
 			writeProblem(w, s.log, err)
 			return
+		}
+		if def.Spec.Refreshes {
+			// The listener's write timeout would end the answer of a read
+			// that may run for its whole ApplyTimeout.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(def.Spec.ApplyTimeout + refreshWriteMargin))
 		}
 		out, err := s.cfg.Dispatcher.Read(ctx, p, hostID, def.Ref(), in.Input)
 		if err != nil {

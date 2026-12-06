@@ -678,7 +678,7 @@ func checkLifecycle(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: only a compensable action declares TypedConfirmation; an irreversible one always asks", ref)
 	case undoes && (s.Class != ClassCompensable || !declaresLockKeys(s)):
 		return fmt.Errorf("action %s: an undo handler needs a compensable action with at least one lock key", ref)
-	case s.ApplyTimeout > maxSyncApplyTimeout && !s.LongRunning:
+	case s.ApplyTimeout > maxSyncApplyTimeout && !s.LongRunning && !s.Refreshes:
 		return fmt.Errorf("action %s: an ApplyTimeout above %s requires LongRunning", ref, maxSyncApplyTimeout)
 	case s.Task && s.Class != ClassCompensable && s.Class != ClassIrreversible:
 		return fmt.Errorf("action %s: a task action is compensable or irreversible", ref)
@@ -724,6 +724,12 @@ func checkAction(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: only compensable actions name a compensating action", ref)
 	case s.Class == ClassRead && (declaresLockKeys(s) || len(s.LockKeyPrefixes) > 0):
 		return fmt.Errorf("action %s: read actions take no locks", ref)
+	case s.Refreshes && (s.Class != ClassRead || s.Side != SideAgent || s.Reveal || s.Internal):
+		return fmt.Errorf("action %s: only an agent read action refreshes", ref)
+	case s.Refreshes && s.MinScope != ScopeOperate && s.MinScope != ScopeAdmin:
+		return fmt.Errorf("action %s: a refreshing read declares MinScope operate or admin", ref)
+	case s.Refreshes && s.ApplyTimeout <= 0:
+		return fmt.Errorf("action %s: a refreshing read declares its ApplyTimeout", ref)
 	}
 	if err := checkLifecycle(moduleID, a); err != nil {
 		return err

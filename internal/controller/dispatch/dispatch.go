@@ -157,6 +157,7 @@ func (d *Dispatcher) inWindow(hostID, name string) error {
 
 // Read runs a read action: a controller-side one on the controller engine
 // (hostID empty), an agent one on hostID's agent once its module is usable.
+// A refreshing read gets its ApplyTimeout as its budget.
 func (d *Dispatcher) Read(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
 	def, err := d.action(a, hostID)
 	if err != nil {
@@ -174,6 +175,11 @@ func (d *Dispatcher) Read(ctx context.Context, p core.Principal, hostID string, 
 	}
 	if err := d.negotiate(hostID, def, input); err != nil {
 		return nil, err
+	}
+	if def.Spec.Refreshes {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, def.Spec.ApplyTimeout)
+		defer cancel()
 	}
 	return c.Read(ctx, p, a, input)
 }

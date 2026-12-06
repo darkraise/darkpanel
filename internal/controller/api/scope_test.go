@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
@@ -299,5 +300,47 @@ func TestOwnReadActionsDeclareNoMinScope(t *testing.T) {
 		if def.Spec.MinScope != "" {
 			t.Errorf("%s v%d: MinScope %s; an own read must declare none", ref.Name, ref.Version, def.Spec.MinScope)
 		}
+	}
+}
+
+// rfrModule has a refreshing read for operators and a plain read.
+type rfrModule struct{}
+
+func (rfrModule) Manifest() core.Manifest {
+	h := demoHandler[demoInput, demoOutput]{}
+	return core.Manifest{ID: "rfr", Version: 1, Actions: []core.ActionDef{
+		core.DefineRead(core.ActionSpec{Name: "rfr.cache.fetch", Version: 1, Side: core.SideAgent, MinScope: core.ScopeOperate,
+			Refreshes: true, ApplyTimeout: 5 * time.Minute}, h),
+		core.DefineRead(core.ActionSpec{Name: "rfr.cache.get", Version: 1, Side: core.SideAgent}, h),
+	}}
+}
+
+// TestRefreshingReadRoute: a viewer cannot run a refreshing read; an
+// operator's answer may be written until its ApplyTimeout and a margin
+// have passed, beyond the listener's write timeout; a plain read keeps the
+// listener's.
+func TestRefreshingReadRoute(t *testing.T) {
+	h := newHarnessWith(t, rfrModule{})
+	reached := mscReached(h)
+	const host = "/api/v1/hosts/h1/actions/"
+	body := `{"input":{"name":"x"}}`
+	p := decodeProblem(t, h.serve(withToken(request("POST", host+"rfr.cache.fetch/v1/read", body), h.token(core.ScopeRead))),
+		403, errcode.Forbidden)
+	if p.Detail != "this request needs the operate scope" {
+		t.Errorf("viewer refused with %q, want it to name operate", p.Detail)
+	}
+	operate := h.token(core.ScopeOperate)
+	rec := newSSERecorder()
+	h.srv.Handler().ServeHTTP(rec, withToken(request("POST", host+"rfr.cache.fetch/v1/read", body), operate))
+	if rec.status != 200 || len(rec.deadlines) != 1 || rec.deadlines[0] <= 5*time.Minute || rec.deadlines[0] > 5*time.Minute+refreshWriteMargin {
+		t.Errorf("refreshing read: status %d, write deadlines %v; want 200 and one about 5 min ahead", rec.status, rec.deadlines)
+	}
+	plain := newSSERecorder()
+	h.srv.Handler().ServeHTTP(plain, withToken(request("POST", host+"rfr.cache.get/v1/read", body), operate))
+	if plain.status != 200 || len(plain.deadlines) != 0 {
+		t.Errorf("plain read: status %d, write deadlines %v; want 200 and none", plain.status, plain.deadlines)
+	}
+	if want := []string{"read rfr.cache.fetch", "read rfr.cache.get"}; !slices.Equal(*reached, want) {
+		t.Errorf("the dispatcher saw %v, want %v", *reached, want)
 	}
 }

@@ -1114,3 +1114,50 @@ func TestLockKeysForPrefixes(t *testing.T) {
 		t.Fatalf("NewRegistry refused actions whose only keys are computed under compose:, or prefixes for Plan's keys alone: %v", err)
 	}
 }
+
+// A refreshing read writes its module's cache, so it is an agent read that
+// asks for operate or admin, and its ApplyTimeout is its budget, which may
+// pass the synchronous limit without LongRunning.
+func TestRefreshesValidation(t *testing.T) {
+	module := func(actions ...ActionDef) []Module {
+		return []Module{testModule{ID: "demo", Version: 1, Actions: actions}}
+	}
+	refreshing := func(def ActionDef, scope Scope) ActionDef {
+		def.Spec.Refreshes, def.Spec.MinScope, def.Spec.ApplyTimeout = true, scope, 5*time.Minute
+		return def
+	}
+	ctlRead := DefineRead[echoIn, echoOut](ActionSpec{Name: "demo.cache.fetch", Version: 1, Side: SideController}, echo{})
+	refused := []struct {
+		name string
+		mods []Module
+		want string
+	}{
+		{"a mutating action", module(refreshing(regCompensable("demo.item.add", ActionSpec{ForwardOnly: true, Converges: true,
+			LongRunning: true}, echo{}), ScopeOperate)), "only an agent read action refreshes"},
+		{"MinScope read", module(refreshing(readAction("demo.cache.fetch"), ScopeRead)), "a refreshing read declares MinScope operate or admin"},
+		{"no MinScope", module(refreshing(readAction("demo.cache.fetch"), "")), "a refreshing read declares MinScope operate or admin"},
+		{"a controller-side read", module(refreshing(ctlRead, ScopeAdmin)), "only an agent read action refreshes"},
+		{"no ApplyTimeout", module(func() ActionDef {
+			def := refreshing(readAction("demo.cache.fetch"), ScopeOperate)
+			def.Spec.ApplyTimeout = 0
+			return def
+		}()), "a refreshing read declares its ApplyTimeout"},
+		{"a long plain read", module(func() ActionDef {
+			def := readAction("demo.cache.get")
+			def.Spec.ApplyTimeout = 5 * time.Minute
+			return def
+		}()), "requires LongRunning"},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewRegistry(tt.mods...)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("NewRegistry error = %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+	if _, err := NewRegistry(module(refreshing(readAction("demo.cache.fetch"), ScopeOperate),
+		refreshing(readAction("demo.cache.check"), ScopeAdmin))...); err != nil {
+		t.Fatalf("NewRegistry refused agent refreshing reads with MinScope operate and admin: %v", err)
+	}
+}

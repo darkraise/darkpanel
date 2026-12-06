@@ -71,6 +71,7 @@ An action is a typed, versioned operation. Its name is `<module>.<noun>.<verb>`:
 | `CompensatedBy`, `ForwardOnly`, `Converges` | How a compensable action is undone, and whether running it again converges. |
 | `RepairedBy` | The repair action of a revertible action. |
 | `ApplyTimeout`, `LongRunning` | One time budget for apply and verify (0 means 30 seconds), and whether apply answers once the intent is stored. |
+| `Refreshes` | A read that may write its own module's tables, such as a cache it refreshes. Its `ApplyTimeout` is its time budget. |
 | `Unwind` | A composite's failure direction, `core.UnwindReverse` or `core.UnwindForward`. |
 | `Guards` | The safety checks the plan may report. The input type then embeds `core.Guarded`. |
 | `Available` | The action's own availability check; the error text is the reason. |
@@ -265,7 +266,8 @@ Classes and lifecycle:
 - A revertible action is agent-side, takes at least one lock key and names `RepairedBy`; no other class names one. The repair action is registered, belongs to the same module and side, is compensable, irreversible or revertible, is not a task action, has no recovery handler, and takes only lock keys the revertible action holds.
 - A composite is controller-side, declares `Unwind` as reverse or forward, has `Steps` and `Output` handlers, holds exactly the lock key `composite:<module>`, and has no secret field in its input. No other class declares a `composite:*` lock key.
 - A read action takes no locks.
-- An `ApplyTimeout` above 45 seconds requires `LongRunning`.
+- An `ApplyTimeout` above 45 seconds requires `LongRunning`, except on a refreshing read.
+- A refreshing read is an agent-side read action, neither a reveal nor an internal read, and declares `MinScope` operate or admin and an `ApplyTimeout`.
 - A task action is compensable or irreversible, agent-side, takes lock keys, has an `ApplyTimeout`, and has a `Task` handler and no `Apply`.
 - Each class has exactly its own handlers: a read action only `Read`, a compensable or irreversible action `Plan`, `Apply` (or `Task`) and `Verify`, a revertible action those plus `Snapshot` and `Revert`, a composite only `Steps` and `Output`.
 
