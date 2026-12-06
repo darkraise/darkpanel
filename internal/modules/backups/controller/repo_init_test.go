@@ -488,6 +488,8 @@ func TestRepoInitExistingFailsAndStoresNothing(t *testing.T) {
 	}
 }
 
+// The step-up window itself is enforced by the API; TestBackupsRepoAdoptStepUp
+// in internal/controller/api checks it for backups.repo.adopt.
 func TestRepoAdoptStepUp(t *testing.T) {
 	r := newRepoRig(t)
 	def, ok := r.ctrlAction("adopt")

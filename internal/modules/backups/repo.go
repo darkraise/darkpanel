@@ -220,7 +220,21 @@ func (in AttachInput) check() error {
 	return nil
 }
 
+// attachOutsideInit refuses an attach that is not a step of
+// backups.repo.init: only init holds the password on the controller once
+// the host accepted it, so a direct attach would seal a password the
+// controller never holds.
+func attachOutsideInit(env core.Env) error {
+	if env.Call.ParentAction != ID+".repo.init" {
+		return errcode.New(errcode.Forbidden, ID+".repo.attach runs only as a step of "+ID+".repo.init")
+	}
+	return nil
+}
+
 func (repoAttach) Plan(ctx context.Context, env core.Env, in AttachInput) (core.PlanOutcome, error) {
+	if err := attachOutsideInit(env); err != nil {
+		return core.PlanOutcome{}, err
+	}
 	if err := in.check(); err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -243,6 +257,9 @@ func (repoAttach) Plan(ctx context.Context, env core.Env, in AttachInput) (core.
 }
 
 func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo, error) {
+	if err := attachOutsideInit(env); err != nil {
+		return Repo{}, core.Definite(err)
+	}
 	if err := in.check(); err != nil {
 		return Repo{}, core.Definite(err)
 	}

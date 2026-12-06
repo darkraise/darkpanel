@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -44,6 +45,7 @@ type agentRig struct {
 	run     *fakeRunner
 	journal *coretest.MemJournal
 	engine  *lifecycle.Engine
+	inits   int // the init composites the rig's attach steps belong to
 }
 
 func newAgentRig(t *testing.T) *agentRig {
@@ -98,11 +100,16 @@ func (r *agentRig) apply(name string, in any) (core.ChangeView, error) {
 		r.t.Fatal(err)
 	}
 	ref := core.ActionRef{Name: ID + ".repo." + name, Version: 1}
-	pv, err := r.engine.Plan(context.Background(), agentAdmin, ref, raw, core.PlanOptions{})
+	var call *core.CallContext
+	if name == "attach" {
+		r.inits++
+		call = &core.CallContext{ParentChangeID: fmt.Sprintf("init-%d", r.inits), ParentAction: ID + ".repo.init", StepID: "attach"}
+	}
+	pv, err := r.engine.Plan(context.Background(), agentAdmin, ref, raw, core.PlanOptions{Call: call})
 	if err != nil {
 		return core.ChangeView{}, err
 	}
-	cv, err := r.engine.Apply(context.Background(), agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+	cv, err := r.engine.Apply(context.Background(), agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation, Call: call})
 	// A LongRunning change answers while it is still applying.
 	for deadline := time.Now().Add(10 * time.Second); err == nil && cv.State == core.StateApplying && time.Now().Before(deadline); {
 		time.Sleep(5 * time.Millisecond)
@@ -143,6 +150,22 @@ var (
 	noRepo   = core.CmdResult{ExitCode: 10, Stderr: []byte("Fatal: unable to open config file: Stat: The specified key does not exist.\nIs there a repository at the following location?")}
 	wrongPwd = core.CmdResult{ExitCode: 12, Stderr: []byte("Fatal: wrong password or no key found")}
 )
+
+func TestRepoAttachOnlyAsInitStep(t *testing.T) {
+	r := newAgentRig(t)
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": noRepo})
+	raw, err := json.Marshal(attachInput(false)) //nolint:gosec // G117: the test plans an attach directly to prove it is refused
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.engine.Plan(context.Background(), agentAdmin, core.ActionRef{Name: ID + ".repo.attach", Version: 1}, raw, core.PlanOptions{})
+	if errcode.From(err).Code != errcode.Forbidden {
+		t.Errorf("a direct attach: %v, want %s", err, errcode.Forbidden)
+	}
+	if got := r.subcommands(); len(got) != 0 || r.rows() != 0 {
+		t.Errorf("a direct attach ran %v and left %d rows", got, r.rows())
+	}
+}
 
 func TestRepoAttachRunsInit(t *testing.T) {
 	r := newAgentRig(t)
