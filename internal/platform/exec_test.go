@@ -652,6 +652,30 @@ func TestPipeInputErrorKillsTheProgram(t *testing.T) {
 	}
 }
 
+// lateReader blocks until release, then fails.
+type lateReader struct{ release chan struct{} }
+
+func (r *lateReader) Read([]byte) (int, error) {
+	<-r.release
+	return 0, errors.New("late failure")
+}
+
+func TestPipeReturnsWhileItsInputBlocks(t *testing.T) {
+	r := NewRunner(execAny("/usr/bin/true"))
+	in := &lateReader{release: make(chan struct{})}
+	defer close(in.release)
+	done := make(chan error, 1)
+	go func() { done <- r.Pipe(context.Background(), core.Cmd{Path: "/usr/bin/true"}, in, io.Discard) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Pipe = %v, want nil: the program exited 0", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Pipe waited on an input read after the program exited")
+	}
+}
+
 func TestSecretEnvNotInheritedOrLogged(t *testing.T) {
 	t.Setenv("RESTIC_PASSWORD", "parent-leak")
 	var logs bytes.Buffer

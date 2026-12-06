@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -378,9 +379,10 @@ const maxPipeStderr = 64 << 10
 // Pipe runs an allowlisted program like Run, reading its stdin from stdin and
 // handing its stdout to stdout as they flow, neither held whole; cmd.Stdin is
 // not used. A nil stdin is empty. Pipe has no default timeout: it lasts until
-// the program exits or ctx ends, when the program's process group is killed.
-// An error reading stdin or writing stdout kills the program too, before its
-// stdin closes, and is returned. A non-zero exit is a *StreamExit carrying
+// the program exits or ctx ends, when the program's process group is killed;
+// a stdin read still blocked then is left to return on its own. An error
+// reading stdin or writing stdout kills the program too, before its stdin
+// closes, and is returned. A non-zero exit is a *StreamExit carrying
 // the last 64 KiB of stderr, each SecretEnv value redacted.
 func (r *Runner) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
 	rule, err := r.matchRule(cmd.Path, cmd.Args)
@@ -397,10 +399,11 @@ func (r *Runner) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout
 	c := exec.CommandContext(ctx, cmd.Path, cmd.Args...) //nolint:gosec // G204: an allowlisted absolute path and an argument vector, never a shell
 	c.Env = env
 	c.Dir = "/"
-	in := &pipeInput{cancel: cancel, started: make(chan struct{})}
+	var stdinW io.WriteCloser
 	if stdin != nil {
-		in.r = stdin
-		c.Stdin = in
+		if stdinW, err = c.StdinPipe(); err != nil {
+			return fmt.Errorf("platform: run %s: %w", cmd.Path, err)
+		}
 	}
 	if stdout != nil {
 		c.Stdout = &pipeOutput{w: stdout, cancel: cancel}
@@ -411,13 +414,11 @@ func (r *Runner) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = time.Second
 
-	err = c.Start()
-	if err == nil {
-		in.pgid = c.Process.Pid
-	}
-	close(in.started)
-	if err != nil {
+	if err := c.Start(); err != nil {
 		return fmt.Errorf("platform: run %s: %w", cmd.Path, err)
+	}
+	if stdin != nil {
+		go feedStdin(c.Process, stdinW, stdin, cancel)
 	}
 	err = c.Wait()
 	var exitErr *exec.ExitError
@@ -433,25 +434,35 @@ func (r *Runner) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout
 	return nil
 }
 
-// pipeInput is Pipe's stdin. A read error other than EOF kills the program
-// before the error closes its stdin, so the program never takes a failed
-// input's end for the end of the data: restic would store a cut dump as a
-// complete snapshot.
-type pipeInput struct {
-	r       io.Reader
-	cancel  context.CancelCauseFunc
-	started chan struct{} // closed once pgid is set or the start failed
-	pgid    int
+// feedStdin copies in to the program's stdin. A read error other than EOF
+// kills the program before its stdin closes, so the program never takes a
+// failed input's end for the end of the data: restic would store a cut dump
+// as a complete snapshot. Pipe does not wait for it, because exec's own copy
+// would hold Wait for as long as a read blocks after the program exited.
+func feedStdin(proc *os.Process, w io.WriteCloser, in io.Reader, cancel context.CancelCauseFunc) {
+	src := &readErrs{r: in}
+	_, _ = io.Copy(w, src)
+	if src.err != nil {
+		cancel(src.err)
+		// The cancel's group kill is asynchronous; Kill stops the program now.
+		// It signals through a pidfd and answers os.ErrProcessDone once Wait
+		// reaped the program, so a read failing after the exit never signals
+		// a process that reused the PID.
+		_ = proc.Kill()
+	}
+	_ = w.Close()
 }
 
-func (p *pipeInput) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b)
-	if err != nil && !errors.Is(err, io.EOF) {
-		p.cancel(err)
-		<-p.started
-		if p.pgid > 0 {
-			_ = syscall.Kill(-p.pgid, syscall.SIGKILL)
-		}
+// readErrs records the first read error other than EOF.
+type readErrs struct {
+	r   io.Reader
+	err error
+}
+
+func (r *readErrs) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
+		r.err = err
 	}
 	return n, err
 }
