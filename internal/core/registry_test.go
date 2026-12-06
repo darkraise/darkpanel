@@ -1071,3 +1071,46 @@ func TestTreeOverlap(t *testing.T) {
 		})
 	}
 }
+
+// An action that computes lock keys declares the prefixes they may carry,
+// and its computed keys count as lock keys wherever the rules ask for one.
+func TestLockKeysForPrefixes(t *testing.T) {
+	keysFor := func(json.RawMessage) ([]string, error) { return []string{"compose:web"}, nil }
+	module := func(actions ...ActionDef) []Module {
+		return []Module{testModule{ID: "demo", Version: 1, Actions: actions}}
+	}
+	computed := func(def ActionDef, prefixes ...string) ActionDef {
+		def.Spec.LockKeys, def.Spec.LockKeysFor, def.Spec.LockKeyPrefixes = nil, keysFor, prefixes
+		return def
+	}
+	undoable := regCompensable("demo.item.add", ActionSpec{}, regUndoEcho{})
+	refused := []struct {
+		name string
+		mods []Module
+		want string
+	}{
+		{"LockKeysFor without prefixes", module(computed(undoable)), "LockKeysFor declares LockKeyPrefixes"},
+		{"an empty prefix", module(computed(undoable, "compose:", "")), "lock key prefix \"\""},
+		{"a composite prefix", module(computed(undoable, "composite:")), "lock key prefix \"composite:\""},
+		{"prefixes on a read action", module(computed(readAction("demo.item.get"), "compose:")), "read actions take no locks"},
+		{"LockKeysFor on a composite", module(func() ActionDef {
+			def := regComposite("demo.stack.deploy", UnwindReverse)
+			def.Spec.LockKeysFor, def.Spec.LockKeyPrefixes = keysFor, []string{"compose:"}
+			return def
+		}()), "exactly the lock key composite:demo"},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewRegistry(tt.mods...)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("NewRegistry error = %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+	planOnly := regCompensable("demo.item.pin", ActionSpec{ForwardOnly: true, Converges: true, LockKeys: []string{"demo"},
+		LockKeyPrefixes: []string{"compose:"}}, echo{})
+	if _, err := NewRegistry(module(computed(undoable, "compose:"), computed(regTask("demo.package.install", ClassIrreversible), "compose:"),
+		planOnly)...); err != nil {
+		t.Fatalf("NewRegistry refused actions whose only keys are computed under compose:, or prefixes for Plan's keys alone: %v", err)
+	}
+}

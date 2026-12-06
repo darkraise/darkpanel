@@ -23,6 +23,7 @@ var ReservedNames = []string{
 var (
 	moduleIDPattern     = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 	actionNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9]*\.[a-z][a-z0-9-]*$`)
+	lockPrefixPattern   = regexp.MustCompile(`^[a-z][a-z0-9.-]*:$`)
 	resourceNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9]*$`)
 	moduleUnitPattern   = regexp.MustCompile(`^/etc/systemd/system/darkpanel-[a-z0-9-]+\.service$`)
 	sysctlSegment       = regexp.MustCompile(`^[a-z0-9_.-]+$`)
@@ -620,6 +621,29 @@ func hasSecretField(t reflect.Type, seen map[reflect.Type]bool) bool {
 	return false
 }
 
+// declaresLockKeys reports whether an action takes a lock key: a static one
+// or one LockKeysFor computes.
+func declaresLockKeys(s ActionSpec) bool { return len(s.LockKeys) > 0 || s.LockKeysFor != nil }
+
+// checkLockKeyPrefixes requires LockKeyPrefixes beside LockKeysFor, each a
+// lowercase name ending in a colon. composite: is refused, so a computed
+// key can never be a composite's key, nor the update reservation's "*".
+func checkLockKeyPrefixes(a ActionDef) error {
+	s := a.Spec
+	if s.LockKeysFor != nil && len(s.LockKeyPrefixes) == 0 {
+		return fmt.Errorf("action %s: an action with LockKeysFor declares LockKeyPrefixes", a.Ref())
+	}
+	for _, p := range s.LockKeyPrefixes {
+		switch {
+		case !lockPrefixPattern.MatchString(p):
+			return fmt.Errorf("action %s: lock key prefix %q must match %s", a.Ref(), p, lockPrefixPattern)
+		case p == "composite:":
+			return fmt.Errorf("action %s: lock key prefix %q is reserved for composite actions", a.Ref(), p)
+		}
+	}
+	return nil
+}
+
 // checkLifecycle applies the lifecycle declaration rules of spec 1.3 that
 // one action can be checked against alone.
 func checkLifecycle(moduleID string, a ActionDef) error {
@@ -640,7 +664,7 @@ func checkLifecycle(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: a composite action has Steps and Output handlers", ref)
 	case s.Class == ClassComposite && s.Unwind != UnwindReverse && s.Unwind != UnwindForward:
 		return fmt.Errorf("action %s: a composite action declares Unwind reverse or forward", ref)
-	case s.Class == ClassComposite && !slices.Equal(s.LockKeys, []string{compositeKey}):
+	case s.Class == ClassComposite && (!slices.Equal(s.LockKeys, []string{compositeKey}) || s.LockKeysFor != nil || len(s.LockKeyPrefixes) > 0):
 		return fmt.Errorf("action %s: a composite action holds exactly the lock key %s", ref, compositeKey)
 	case s.Class == ClassComposite && hasSecretField(a.InputType, map[reflect.Type]bool{}):
 		return fmt.Errorf("action %s: a composite action's input has no secret field", ref)
@@ -652,7 +676,7 @@ func checkLifecycle(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: a ForwardOnly action must declare Converges", ref)
 	case s.TypedConfirmation && s.Class != ClassCompensable:
 		return fmt.Errorf("action %s: only a compensable action declares TypedConfirmation; an irreversible one always asks", ref)
-	case undoes && (s.Class != ClassCompensable || len(s.LockKeys) == 0):
+	case undoes && (s.Class != ClassCompensable || !declaresLockKeys(s)):
 		return fmt.Errorf("action %s: an undo handler needs a compensable action with at least one lock key", ref)
 	case s.ApplyTimeout > maxSyncApplyTimeout && !s.LongRunning:
 		return fmt.Errorf("action %s: an ApplyTimeout above %s requires LongRunning", ref, maxSyncApplyTimeout)
@@ -662,7 +686,7 @@ func checkLifecycle(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: a revertible action names its repair action in RepairedBy", ref)
 	case s.Class != ClassRevertible && s.RepairedBy != "":
 		return fmt.Errorf("action %s: only revertible actions name a repair action", ref)
-	case s.Task && (s.Side != SideAgent || len(s.LockKeys) == 0 || s.ApplyTimeout <= 0):
+	case s.Task && (s.Side != SideAgent || !declaresLockKeys(s) || s.ApplyTimeout <= 0):
 		return fmt.Errorf("action %s: a task action is agent-side with lock keys and an ApplyTimeout", ref)
 	case s.Task && (h.Apply != nil || h.Task == nil):
 		return fmt.Errorf("action %s: a task action has a Task handler and no Apply", ref)
@@ -694,14 +718,17 @@ func checkAction(moduleID string, a ActionDef) error {
 		return fmt.Errorf("registry: %s: UndoStepUp is for compensable actions only, not %s", s.Name, s.Class)
 	case s.Class == ClassRevertible && s.Side != SideAgent:
 		return fmt.Errorf("action %s: revertible actions are agent-side; controller-side actions have no revert timer", ref)
-	case s.Class == ClassRevertible && s.Side == SideAgent && len(s.LockKeys) == 0:
+	case s.Class == ClassRevertible && s.Side == SideAgent && !declaresLockKeys(s):
 		return fmt.Errorf("action %s: a revertible agent action declares at least one lock key, so an update's reservation holds it off", ref)
 	case s.Class != ClassCompensable && s.CompensatedBy != "":
 		return fmt.Errorf("action %s: only compensable actions name a compensating action", ref)
-	case s.Class == ClassRead && len(s.LockKeys) > 0:
+	case s.Class == ClassRead && (declaresLockKeys(s) || len(s.LockKeyPrefixes) > 0):
 		return fmt.Errorf("action %s: read actions take no locks", ref)
 	}
 	if err := checkLifecycle(moduleID, a); err != nil {
+		return err
+	}
+	if err := checkLockKeyPrefixes(a); err != nil {
 		return err
 	}
 	if err := checkGuardsAndScope(a); err != nil {

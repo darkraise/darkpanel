@@ -171,7 +171,11 @@ func (e *Engine) claimUndo(ctx context.Context, p core.Principal, changeID strin
 			if key != "" {
 				return errcode.New(errcode.UndoConflict, fmt.Sprintf("lock %s was taken by a later change", key))
 			}
-			if _, err := takeLocks(ctx, tx, changeID, def.Spec.LockKeys, false); err != nil {
+			stored, err := changeLockKeys(ctx, tx, changeID)
+			if err != nil {
+				return err
+			}
+			if _, err := takeLocks(ctx, tx, changeID, lockSet(def.Spec.LockKeys, stored), false); err != nil {
 				return err
 			}
 			now := e.cfg.Base.Clock.Now()

@@ -7,10 +7,140 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
 )
+
+// computedKeys returns the lock keys def computes from its canonical input
+// with LockKeysFor, joined with resolved, the keys its Plan resolved from
+// host state, sorted and without repeats. A key outside the action's
+// LockKeyPrefixes fails the plan with an internal error naming it: the
+// module computes keys its declaration does not allow. So does an empty
+// set for an action without static keys, which would take no lock, and so
+// would run beside an update's reservation.
+func (e *Engine) computedKeys(def core.ActionDef, canonical json.RawMessage, resolved []string) ([]string, error) {
+	keys := slices.Clone(resolved)
+	if def.Spec.LockKeysFor != nil {
+		var computed []string
+		err := e.protect(def.Ref(), "LockKeysFor", func() error {
+			var err error
+			computed, err = def.Spec.LockKeysFor(canonical)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, computed...)
+	}
+	for _, key := range keys {
+		if !underPrefix(key, def.Spec.LockKeyPrefixes) {
+			return nil, errcode.New(errcode.Internal, fmt.Sprintf(
+				"%s computed the lock key %q, which starts with none of its lock key prefixes %q", def.Ref(), key,
+				def.Spec.LockKeyPrefixes))
+		}
+	}
+	if len(keys) == 0 && len(def.Spec.LockKeys) == 0 && def.Spec.LockKeysFor != nil {
+		return nil, errcode.New(errcode.Internal, fmt.Sprintf("%s computed no lock key and declares no static one", def.Ref()))
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys), nil
+}
+
+// underPrefix reports whether key is one of prefixes followed by at least
+// one more byte.
+func underPrefix(key string, prefixes []string) bool {
+	return slices.ContainsFunc(prefixes, func(p string) bool { return len(key) > len(p) && strings.HasPrefix(key, p) })
+}
+
+// lockKeysColumn is the lock_keys value of computed keys: a JSON array, or
+// NULL when there are none.
+func lockKeysColumn(keys []string) (any, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(keys)
+	if err != nil {
+		return nil, fmt.Errorf("lifecycle: encode lock keys: %w", err)
+	}
+	return string(b), nil
+}
+
+// readLockKeys decodes a lock_keys value; NULL, which a plan or change
+// recorded before the column existed also reads as, is no key.
+func readLockKeys(raw sql.NullString) ([]string, error) {
+	if !raw.Valid {
+		return nil, nil
+	}
+	var keys []string
+	if err := json.Unmarshal([]byte(raw.String), &keys); err != nil {
+		return nil, fmt.Errorf("lifecycle: read lock keys: %w", err)
+	}
+	return keys, nil
+}
+
+// changeLockKeys returns the computed lock keys changeID's intent stored.
+func changeLockKeys(ctx context.Context, q queryer, changeID string) ([]string, error) {
+	var raw sql.NullString
+	if err := q.QueryRowContext(ctx, "SELECT lock_keys FROM core_changes WHERE id = ?", changeID).Scan(&raw); err != nil {
+		return nil, fmt.Errorf("lifecycle: read lock keys of %s: %w", changeID, err)
+	}
+	return readLockKeys(raw)
+}
+
+// lockSet is the keys a change takes: its action's static keys and the
+// computed keys stored with its plan, sorted and without repeats.
+func lockSet(static, stored []string) []string {
+	keys := append(slices.Clone(static), stored...)
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// HoldLockKey gives key to owner, a holder that is not a change, such as a
+// backup run (backup-run:<slug>), in a write transaction of its own. It
+// returns false and takes nothing while another owner holds key or an
+// update operation holds every lock; it returns true when owner already
+// holds key. A change needing a key owner holds answers lock.held until
+// ReleaseLockOwner frees it.
+func HoldLockKey(ctx context.Context, db *store.DB, key, owner string) (bool, error) {
+	if key == "" || key == ReserveAll || owner == "" {
+		return false, fmt.Errorf("lifecycle: hold lock key %q for %q: want a key other than %q and an owner", key, owner, ReserveAll)
+	}
+	var held bool
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		held = false
+		var holder string
+		err := tx.QueryRowContext(ctx,
+			"SELECT owner FROM core_locks WHERE key = ? AND owner <> ?", ReserveAll, owner).Scan(&holder)
+		switch {
+		case err == nil:
+			return nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO core_locks (key, owner) VALUES (?, ?) ON CONFLICT (key) DO NOTHING", key, owner); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT owner FROM core_locks WHERE key = ?", key).Scan(&holder); err != nil {
+			return err
+		}
+		held = holder == owner
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("lifecycle: hold lock key %s for %s: %w", key, owner, err)
+	}
+	return held, nil
+}
+
+// ReleaseLockOwner deletes every lock row of owner, as Release does; it is
+// the counterpart of HoldLockKey.
+func ReleaseLockOwner(ctx context.Context, db *store.DB, owner string) error {
+	return Release(ctx, db, owner)
+}
 
 // takeLocks gives every key to owner, or fails with lock.held when another
 // owner has one or an update operation holds every lock. A key listed twice

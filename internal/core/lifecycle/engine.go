@@ -416,6 +416,14 @@ func (e *Engine) makePlan(ctx context.Context, p core.Principal, def core.Action
 	if err := checkGuards(def, overrides, &out); err != nil {
 		return core.PlanView{}, err
 	}
+	keys, err := e.computedKeys(def, canonical, out.LockKeys)
+	if err != nil {
+		return core.PlanView{}, err
+	}
+	lockKeys, err := lockKeysColumn(keys)
+	if err != nil {
+		return core.PlanView{}, err
+	}
 	if !typedConfirmation(def.Spec) {
 		out.Confirmation = ""
 	} else if out.Confirmation == "" && def.Spec.Class == core.ClassIrreversible {
@@ -449,10 +457,10 @@ func (e *Engine) makePlan(ctx context.Context, p core.Principal, def core.Action
 	err = e.cfg.Base.DB.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
 			`INSERT INTO core_plans (id, host_id, action, version, actor, input_ct, input_hash, state_hash,
-			 diff_json, guards_json, confirmation, call, repairs, created_at, expires_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 diff_json, guards_json, confirmation, call, repairs, lock_keys, created_at, expires_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			v.PlanID, v.HostID, v.Action, v.Version, p.Actor, sealed, v.InputHash, out.StateHash,
-			string(diff), string(guards), v.Confirmation, call, repairsCol, created, formatTime(v.ExpiresAt))
+			string(diff), string(guards), v.Confirmation, call, repairsCol, lockKeys, created, formatTime(v.ExpiresAt))
 		return err
 	})
 	if err != nil {

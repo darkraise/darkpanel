@@ -29,6 +29,7 @@ type planRecord struct {
 	guards                                     []core.Guard
 	expiresAt                                  time.Time
 	call                                       core.CallContext
+	lockKeys                                   []string // computed at plan
 }
 
 // intent is a change whose intent is persisted; its mutation comes next.
@@ -178,8 +179,13 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 	if err != nil {
 		return nil, nil, err
 	}
+	keys := lockSet(def.Spec.LockKeys, pl.lockKeys)
+	storedKeys, err := lockKeysColumn(pl.lockKeys)
+	if err != nil {
+		return nil, nil, err
+	}
 	if repairs == "" {
-		if err := locksFree(ctx, db.Read(), def.Spec.LockKeys); err != nil {
+		if err := locksFree(ctx, db.Read(), keys); err != nil {
 			return nil, nil, err
 		}
 	} else if err := repairTargetReady(ctx, db.Read(), repairs); err != nil {
@@ -228,7 +234,7 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 				return err
 			}
 		}
-		epochs, err := takeLocks(ctx, tx, it.id, def.Spec.LockKeys, true)
+		epochs, err := takeLocks(ctx, tx, it.id, keys, true)
 		if err != nil {
 			return err
 		}
@@ -238,12 +244,13 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 		}
 		_, err = tx.ExecContext(ctx,
 			`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by, actor, state,
-			 recovery_owner, input_json, snapshot_ct, revert_deadline, lock_epochs, parent_change_id, system, created_at,
-			 updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 recovery_owner, input_json, snapshot_ct, revert_deadline, lock_epochs, lock_keys, parent_change_id, system,
+			 created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			it.id, pl.id, e.cfg.Base.HostID, def.Spec.Name, def.Spec.Version, string(def.Spec.Class),
 			def.Spec.CompensatedBy, p.Actor, core.StateApplying, core.OwnerEngine, string(e.cfg.Redact(def.InputType, input)),
-			snapshot, deadline, string(recorded), parent, isSystem(ctx), created, formatTime(e.cfg.Base.Clock.Now()))
+			snapshot, deadline, string(recorded), storedKeys, parent, isSystem(ctx), created,
+			formatTime(e.cfg.Base.Clock.Now()))
 		if err != nil || !def.Spec.Task {
 			return err
 		}
@@ -268,11 +275,12 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 func (e *Engine) loadPlan(ctx context.Context, planID string) (planRecord, error) {
 	pl := planRecord{id: planID}
 	var guards, expires string
-	var call, repairs sql.NullString
+	var call, repairs, lockKeys sql.NullString
 	err := e.cfg.Base.DB.Read().QueryRowContext(ctx,
-		`SELECT action, version, actor, input_ct, state_hash, guards_json, confirmation, expires_at, call, repairs
+		`SELECT action, version, actor, input_ct, state_hash, guards_json, confirmation, expires_at, call, repairs, lock_keys
 		 FROM core_plans WHERE id = ?`, planID).
-		Scan(&pl.action, &pl.version, &pl.actor, &pl.inputCT, &pl.stateHash, &guards, &pl.confirmation, &expires, &call, &repairs)
+		Scan(&pl.action, &pl.version, &pl.actor, &pl.inputCT, &pl.stateHash, &guards, &pl.confirmation, &expires, &call,
+			&repairs, &lockKeys)
 	if errors.Is(err, sql.ErrNoRows) {
 		return pl, errcode.New(errcode.PlanNotFound, fmt.Sprintf("no plan %s", planID))
 	}
@@ -283,6 +291,9 @@ func (e *Engine) loadPlan(ctx context.Context, planID string) (planRecord, error
 		return pl, fmt.Errorf("lifecycle: read plan guards: %w", err)
 	}
 	if pl.call, err = decodeCall(call, repairs); err != nil {
+		return pl, err
+	}
+	if pl.lockKeys, err = readLockKeys(lockKeys); err != nil {
 		return pl, err
 	}
 	pl.expiresAt, err = parseTime(expires)

@@ -385,6 +385,12 @@ type PlanOutcome struct {
 	Guards       []Guard
 	StateHash    string
 	Confirmation string // irreversible and TypedConfirmation actions only: the phrase apply must repeat
+	// LockKeys are lock keys resolved from host state, each under one of
+	// the action's LockKeyPrefixes. The engine stores them with the plan
+	// and the change and takes them beside the static keys, and never
+	// resolves them again: an action that returns them re-resolves them in
+	// its Apply or Task and answers plan.state_changed when they differ.
+	LockKeys []string
 }
 
 // ActionSpec is an action's declaration (ADR 0002).
@@ -395,6 +401,14 @@ type ActionSpec struct {
 	Side          Side
 	BreakGlass    bool
 	LockKeys      []string
+	// LockKeysFor computes lock keys from the canonical input at plan. The
+	// engine stores them, with PlanOutcome.LockKeys, on the plan and the
+	// change, and apply, undo, repair and recovery take them beside
+	// LockKeys. It requires LockKeyPrefixes.
+	LockKeysFor func(input json.RawMessage) ([]string, error)
+	// LockKeyPrefixes are the prefixes a computed key, from LockKeysFor or
+	// PlanOutcome.LockKeys, must start with; plan fails on any other key.
+	LockKeyPrefixes []string
 	// StepUp makes the controller refuse the action to a session that has not
 	// given a fresh TOTP code in the last 15 minutes, and to every API token;
 	// the undo, revert and repair of a change of the action are refused alike.
