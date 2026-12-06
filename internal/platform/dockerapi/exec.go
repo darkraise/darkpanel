@@ -1,16 +1,27 @@
 package dockerapi
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 )
 
-// ExecCreate is the command an exec instance runs, and the user it runs as
-// ("uid:gid", or empty for the container's user).
+// ExecCreate is the command an exec instance runs, the user it runs as
+// ("uid:gid", or empty for the container's user), its extra environment
+// (KEY=VALUE) and whether ExecAttach feeds it stdin.
 type ExecCreate struct {
-	Cmd  []string
-	User string
+	Cmd         []string
+	Env         []string
+	User        string
+	AttachStdin bool
 }
 
 // ExecInspect is the state of an exec instance. ExitCode is nil until the
@@ -31,6 +42,10 @@ type TopResult struct {
 // ExecCreate sets up a detached command in a running container and returns
 // the exec instance's ID; nothing runs until ExecStart.
 func (c *Client) ExecCreate(ctx context.Context, container string, o ExecCreate) (string, error) {
+	return c.execCreate(ctx, container, o, false)
+}
+
+func (c *Client) execCreate(ctx context.Context, container string, o ExecCreate, attach bool) (string, error) {
 	if err := requireID("container", container); err != nil {
 		return "", err
 	}
@@ -39,8 +54,9 @@ func (c *Client) ExecCreate(ctx context.Context, container string, o ExecCreate)
 		AttachStdout bool
 		AttachStderr bool
 		Cmd          []string
-		User         string `json:",omitempty"`
-	}{Cmd: o.Cmd, User: o.User}
+		Env          []string `json:",omitempty"`
+		User         string   `json:",omitempty"`
+	}{AttachStdin: attach && o.AttachStdin, AttachStdout: attach, AttachStderr: attach, Cmd: o.Cmd, Env: o.Env, User: o.User}
 	var out struct {
 		ID string `json:"Id"`
 	}
@@ -86,3 +102,159 @@ func (c *Client) ContainerTop(ctx context.Context, container, psArgs string) (To
 	_, err := c.call(ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(container) + "/top", query: q}, &out)
 	return out, err
 }
+
+// maxExecStderr is how much of an attached command's stderr ExecAttach keeps.
+const maxExecStderr = 64 << 10
+
+// ExecAttach runs a command in a running container attached: stdin, when
+// ec.AttachStdin, is copied to the command and the write side then closed,
+// so the command reads its end; stdout is copied to stdout as it arrives;
+// the last 64 KiB of stderr are returned with the exit code ExecInspect
+// reports. The input's end reaches the command whether stdin ended or
+// failed: a caller loading data must check the returned error. ctx ending
+// closes the connection; the command itself may run on in the container.
+func (c *Client) ExecAttach(ctx context.Context, container string, ec ExecCreate, stdin io.Reader, stdout io.Writer) (exitCode int, stderrTail []byte, err error) {
+	id, err := c.execCreate(ctx, container, ec, true)
+	if err != nil {
+		return 0, nil, err
+	}
+	if c.dial == nil {
+		return 0, nil, errZeroClient
+	}
+	v, err := c.APIVersion(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	conn, err := c.dial(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("dockerapi: exec attach: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+
+	path := "/v" + v + "/exec/" + url.PathEscape(id) + "/start"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker"+path, strings.NewReader(`{"Detach":false,"Tty":false}`))
+	if err != nil {
+		return 0, nil, fmt.Errorf("dockerapi: POST %s: %w", path, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "tcp")
+	if err := req.Write(conn); err != nil {
+		return 0, nil, c.attachErr(ctx, path, err)
+	}
+	br := bufio.NewReader(conn)
+	res, err := http.ReadResponse(br, req)
+	if err != nil {
+		return 0, nil, c.attachErr(ctx, path, err)
+	}
+	if res.StatusCode != http.StatusSwitchingProtocols && res.StatusCode != http.StatusOK {
+		defer func() { _ = res.Body.Close() }()
+		return 0, nil, readAPIError(res)
+	}
+
+	fed := make(chan error, 1)
+	if ec.AttachStdin && stdin != nil {
+		go func() {
+			_, err := io.Copy(conn, stdin)
+			if cw, ok := conn.(interface{ CloseWrite() error }); ok {
+				_ = cw.CloseWrite()
+			}
+			fed <- err
+		}()
+	} else {
+		fed <- nil
+	}
+	tail := &tailBuffer{limit: maxExecStderr}
+	if err := demux(br, stdout, tail); err != nil {
+		return 0, tail.bytes(), c.attachErr(ctx, path, err)
+	}
+	if err := <-fed; err != nil {
+		return 0, tail.bytes(), fmt.Errorf("dockerapi: exec attach: stdin: %w", err)
+	}
+	code, err := c.execExitCode(ctx, id)
+	return code, tail.bytes(), err
+}
+
+func (c *Client) attachErr(ctx context.Context, path string, err error) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("dockerapi: POST %s: %w", path, context.Cause(ctx))
+	}
+	return fmt.Errorf("dockerapi: POST %s: %w", path, err)
+}
+
+// execExitCode reads a finished exec's exit code. The daemon may still
+// report the command running for a moment after its stream ended.
+func (c *Client) execExitCode(ctx context.Context, id string) (int, error) {
+	for range 100 {
+		st, err := c.ExecInspect(ctx, id)
+		if err != nil {
+			return 0, err
+		}
+		if !st.Running && st.ExitCode != nil {
+			return *st.ExitCode, nil
+		}
+		select {
+		case <-ctx.Done():
+			return 0, context.Cause(ctx)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	return 0, fmt.Errorf("dockerapi: exec %s still running after its stream ended", id)
+}
+
+// demux copies an attach stream's frames to stdout and stderr until the
+// stream ends: an 8-byte header (stream, three zero bytes, big-endian
+// length) then the payload. Stream 0 is stdin echoed back, written to
+// stdout as the daemon's own client does.
+func demux(r io.Reader, stdout, stderr io.Writer) error {
+	var h [8]byte
+	for {
+		if _, err := io.ReadFull(r, h[:]); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		n := int64(binary.BigEndian.Uint32(h[4:]))
+		var w io.Writer
+		switch h[0] {
+		case 0, 1:
+			w = stdout
+		case 2:
+			w = stderr
+		default:
+			return fmt.Errorf("dockerapi: exec attach: unknown stream %d", h[0])
+		}
+		if w == nil {
+			w = io.Discard
+		}
+		if _, err := io.CopyN(w, r, n); err != nil {
+			if errors.Is(err, io.EOF) {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+	}
+}
+
+// tailBuffer keeps the last limit bytes written to it.
+type tailBuffer struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if n >= t.limit {
+		t.buf.Reset()
+		p = p[n-t.limit:]
+	} else if drop := t.buf.Len() + n - t.limit; drop > 0 {
+		t.buf.Next(drop)
+	}
+	t.buf.Write(p)
+	return n, nil
+}
+
+func (t *tailBuffer) bytes() []byte { return bytes.Clone(t.buf.Bytes()) }

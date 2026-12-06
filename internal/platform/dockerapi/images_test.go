@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -200,5 +201,68 @@ func TestVolumeCalls(t *testing.T) {
 	}
 	if err := c.RemoveVolume(ctx, "v1", false); !IsConflict(err) {
 		t.Fatalf("remove err = %v", err)
+	}
+}
+
+func TestDistributionInspect(t *testing.T) {
+	mux := http.NewServeMux()
+	var auth []string
+	mux.HandleFunc("GET /v1.49/distribution/", func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("X-Registry-Auth"))
+		switch r.URL.Path {
+		case "/v1.49/distribution/localhost:5000/app:1/json":
+			_, _ = io.WriteString(w, `{"Descriptor":{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"sha256:feed","size":1}}`)
+		default:
+			code, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1.49/distribution/err:"), "/json"))
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, `{"message":"registry says no"}`)
+		}
+	})
+	c := newFakeDaemon(t, "1.49", mux)
+	d, err := c.DistributionInspect(t.Context(), "localhost:5000/app:1")
+	if err != nil || d.Digest != "sha256:feed" || d.MediaType != "application/vnd.oci.image.index.v1+json" {
+		t.Fatalf("DistributionInspect = %+v, %v", d, err)
+	}
+	for _, code := range []int{401, 403, 404, 429} {
+		_, err := c.DistributionInspect(t.Context(), "err:"+strconv.Itoa(code))
+		var re *RegistryError
+		if !errors.As(err, &re) || re.Status != code {
+			t.Errorf("status %d: err = %v, want *RegistryError{Status: %d}", code, err, code)
+		}
+	}
+	if _, err := c.DistributionInspect(t.Context(), "err:500"); err == nil || errors.As(err, new(*RegistryError)) {
+		t.Errorf("status 500: err = %v, want a daemon error, not a RegistryError", err)
+	}
+	for _, a := range auth {
+		if a != "" {
+			t.Errorf("X-Registry-Auth = %q, want none", a)
+		}
+	}
+}
+
+func TestTagImage(t *testing.T) {
+	mux := http.NewServeMux()
+	var seen []string
+	mux.HandleFunc("POST /v1.49/images/", func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.Path+"?"+r.URL.RawQuery)
+		if strings.Contains(r.URL.Path, "sha256:gone") {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"No such image: sha256:gone"}`)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	})
+	c := newFakeDaemon(t, "1.49", mux)
+	if err := c.TagImage(t.Context(), "sha256:abc", "app", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.TagImage(t.Context(), "sha256:gone", "app", "1"); !IsNotFound(err) {
+		t.Errorf("TagImage of a missing image = %v, want not found", err)
+	}
+	if want := []string{"/v1.49/images/sha256:abc/tag?repo=app&tag=1", "/v1.49/images/sha256:gone/tag?repo=app&tag=1"}; !reflect.DeepEqual(seen, want) {
+		t.Errorf("requests = %q, want %q", seen, want)
+	}
+	if err := c.TagImage(t.Context(), "sha256:abc", "", "1"); err == nil {
+		t.Error("TagImage with no repository succeeded")
 	}
 }

@@ -115,6 +115,9 @@ var errZeroClient = errors.New("dockerapi: Client must be created with New")
 // and is safe for concurrent use.
 type Client struct {
 	hc *http.Client
+	// dial opens a connection to the daemon; ExecAttach uses its own so it
+	// can half-close the write side.
+	dial func(ctx context.Context) (net.Conn, error)
 
 	// negotiating has one slot, held while a /version call is in flight. A
 	// channel rather than a mutex lets a queued caller give up when its own
@@ -127,20 +130,21 @@ type Client struct {
 
 // New returns a client for the daemon listening on socket.
 func New(socket string) *Client {
+	dial := func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		conn, err := d.DialContext(ctx, "unix", socket)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		return conn, nil
+	}
 	tr := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			conn, err := d.DialContext(ctx, "unix", socket)
-			if err != nil {
-				return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
-			}
-			return conn, nil
-		},
+		DialContext:        func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
 		DisableCompression: true,
 		MaxIdleConns:       4,
 		IdleConnTimeout:    30 * time.Second,
 	}
-	return &Client{hc: &http.Client{Transport: tr}, negotiating: make(chan struct{}, 1)}
+	return &Client{hc: &http.Client{Transport: tr}, dial: dial, negotiating: make(chan struct{}, 1)}
 }
 
 // Close releases idle connections.

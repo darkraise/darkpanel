@@ -192,3 +192,64 @@ func checkImageRef(ref string) error {
 	}
 	return nil
 }
+
+// Descriptor is the manifest a registry serves for a reference, as GET
+// /distribution/{name}/json reports it.
+type Descriptor struct {
+	Digest    string
+	MediaType string
+}
+
+// RegistryError is the daemon's answer to a distribution inspect that the
+// registry refused: 401, 403, 404 or 429.
+type RegistryError struct {
+	Status  int
+	Message string
+}
+
+func (e *RegistryError) Error() string {
+	return fmt.Sprintf("dockerapi: registry answered %d: %s", e.Status, e.Message)
+}
+
+// DistributionInspect asks the registry, through the daemon, for the
+// manifest ref names. It sends no X-Registry-Auth: the daemon uses its own
+// stored credentials, if any.
+func (c *Client) DistributionInspect(ctx context.Context, ref string) (Descriptor, error) {
+	if err := checkImageRef(ref); err != nil {
+		return Descriptor{}, err
+	}
+	var out struct {
+		Descriptor struct {
+			MediaType string `json:"mediaType"`
+			Digest    string `json:"digest"`
+		}
+	}
+	_, err := c.call(ctx, request{method: http.MethodGet, path: "/distribution/" + ref + "/json"}, &out)
+	var ae *APIError
+	if errors.As(err, &ae) {
+		switch ae.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests:
+			return Descriptor{}, &RegistryError{Status: ae.StatusCode, Message: ae.Message}
+		}
+	}
+	if err != nil {
+		return Descriptor{}, err
+	}
+	return Descriptor{Digest: out.Descriptor.Digest, MediaType: out.Descriptor.MediaType}, nil
+}
+
+// TagImage tags the image id as repo:tag.
+func (c *Client) TagImage(ctx context.Context, id, repo, tag string) error {
+	if err := checkImageRef(id); err != nil {
+		return err
+	}
+	if err := checkImageRef(repo); err != nil {
+		return err
+	}
+	if err := checkImageRef(repo + ":" + tag); err != nil || tag == "" || strings.ContainsAny(tag, "/:@") {
+		return errors.New("dockerapi: invalid image tag")
+	}
+	q := url.Values{"repo": {repo}, "tag": {tag}}
+	_, err := c.call(ctx, request{method: http.MethodPost, path: "/images/" + id + "/tag", query: q}, nil)
+	return err
+}
