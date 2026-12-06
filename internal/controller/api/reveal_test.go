@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -26,7 +27,7 @@ func arvValue(context.Context, core.Env, arvIn) (core.Revealed[arvOut], error) {
 }
 
 // arvModule has a reveal action and an Internal read on each side, a
-// break-glass reveal action and a plain agent read.
+// break-glass reveal action, a step-up reveal action and a plain agent read.
 type arvModule struct{}
 
 func (arvModule) Manifest() core.Manifest {
@@ -35,6 +36,8 @@ func (arvModule) Manifest() core.Manifest {
 		core.DefineReveal(core.ActionSpec{Name: "arv.ctl.reveal", Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin}, arvValue),
 		core.DefineReveal(core.ActionSpec{Name: "arv.vault.reveal", Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin,
 			BreakGlass: true}, arvValue),
+		core.DefineReveal(core.ActionSpec{Name: "arv.seed.reveal", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			StepUp: true}, arvValue),
 		core.DefineInternalRead(core.ActionSpec{Name: "arv.cert.get", Version: 1, Side: core.SideAgent}, arvValue),
 		core.DefineInternalRead(core.ActionSpec{Name: "arv.ctl.get", Version: 1, Side: core.SideController}, arvValue),
 		core.DefineRead(core.ActionSpec{Name: "arv.item.get", Version: 1, Side: core.SideAgent}, demoHandler[arvIn, arvOut]{}),
@@ -189,6 +192,31 @@ func TestAuthorizeRevealNeedsAdmin(t *testing.T) {
 		if tc.ok != (err == nil) || (err != nil && errcode.From(err).Code != errcode.Forbidden) {
 			t.Errorf("%s: authorizeReveal = %v, want allowed %v", tc.scope, err, tc.ok)
 		}
+	}
+}
+
+func TestRevealStepUp(t *testing.T) {
+	h, calls := arvHarness(t)
+	const path = "/api/v1/hosts/h1/actions/arv.seed.reveal/v1/reveal"
+	session, csrf := h.login()
+	reveal := func() *http.Request {
+		return withSession(request("POST", path, `{"input":{"name":"x"}}`), session, csrf)
+	}
+	wantProblem(t, "reveal before step-up", h.serve(reveal()), http.StatusForbidden, errcode.StepUpRequired)
+	wantProblem(t, "reveal with a token", h.serve(withToken(request("POST", path, `{"input":{"name":"x"}}`), h.token(core.ScopeAdmin))),
+		http.StatusForbidden, errcode.StepUpUnavailable)
+	if got := calls.recorded(); len(got) != 0 {
+		t.Fatalf("the dispatcher was called before step-up: %q", got)
+	}
+	if rec := h.serve(withSession(request("POST", "/api/v1/auth/step-up", `{"code":"`+h.code()+`"}`), session, csrf)); rec.Code != http.StatusNoContent {
+		t.Fatalf("step-up: %d %s", rec.Code, rec.Body)
+	}
+	rec := h.serve(reveal())
+	if rec.Code != 200 || rec.Body.String() != `{"value":{"password":"s3cret"}}` || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("reveal after step-up answered %d %s, Cache-Control %q", rec.Code, rec.Body, rec.Header().Get("Cache-Control"))
+	}
+	if want := []string{`reveal arv.seed.reveal/v1 on "h1" by user: {"name":"x"}`}; !slices.Equal(calls.recorded(), want) {
+		t.Errorf("dispatcher calls\n got %q\nwant %q", calls.recorded(), want)
 	}
 }
 

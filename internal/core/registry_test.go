@@ -332,6 +332,10 @@ func TestLifecycleRegistryRules(t *testing.T) {
 			ActionSpec{Name: "demo.stack.deploy", Version: 1, Unwind: UnwindReverse}, regComposer[regNestedSecretIn]{})), "input has no secret field"},
 		{"composite with a Plan handler", module(with(regComposite("demo.stack.deploy", UnwindReverse),
 			func(d *ActionDef) { d.Handler.Plan = regPlan })), "Steps and Output handlers only"},
+		{"CompositeUndo on a forward composite", module(with(regComposite("demo.stack.deploy", UnwindForward),
+			func(d *ActionDef) { d.Spec.CompositeUndo = true })), "CompositeUndo is allowed only on a reverse composite"},
+		{"CompositeUndo on a compensable action", module(with(mutating("demo.item.add", ClassCompensable, SideAgent, ""),
+			func(d *ActionDef) { d.Spec.CompositeUndo = true })), "CompositeUndo is allowed only on a reverse composite"},
 		{"composite key on another class", module(with(mutating("demo.item.purge", ClassIrreversible, SideAgent, ""),
 			func(d *ActionDef) { d.Spec.LockKeys = []string{"composite:demo"} })), "only composite actions declare a composite:* lock key"},
 		{"compensable with two compensations", module(
@@ -943,8 +947,7 @@ func TestStepUpCombinations(t *testing.T) {
 	}{
 		{"StepUp on a mutating action", with(forward, func(s *ActionSpec) { s.StepUp = true }), nil},
 		{"UndoStepUp on a compensable action", with(forward, func(s *ActionSpec) { s.UndoStepUp = true }), nil},
-		{"StepUp with Reveal", with(reveal, func(s *ActionSpec) { s.StepUp = true }),
-			[]string{"registry: demo.admin.reveal-password: ", "StepUp"}},
+		{"StepUp on a reveal action", with(reveal, func(s *ActionSpec) { s.StepUp = true }), nil},
 		{"StepUp with BreakGlass", with(breakGlass, func(s *ActionSpec) { s.StepUp = true }),
 			[]string{"registry: demo.user.create: ", "StepUp"}},
 		{"UndoStepUp with Reveal", with(reveal, func(s *ActionSpec) { s.UndoStepUp = true }),

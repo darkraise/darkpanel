@@ -21,6 +21,12 @@ func (d *Dispatcher) Reveal(ctx context.Context, p core.Principal, hostID string
 	return d.reveal(ctx, p, hostID, a, input, false)
 }
 
+// TakeOutput takes a completed top-level composite's output once. Composites
+// run on the controller, so only the controller engine holds one.
+func (d *Dispatcher) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
+	return d.cfg.Engine.TakeOutput(ctx, p, changeID)
+}
+
 // ReadInternal runs an Internal read (spec 1.7) the way Reveal runs a reveal
 // action; only the controller itself calls it, and every other action is
 // action.unknown.

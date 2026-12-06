@@ -92,6 +92,9 @@ type compositeRow struct {
 	Direction                               string
 	Cursor                                  int
 	StepsDeadline                           time.Time
+	// ErrCode is the change's error code: every unwind after a failure
+	// records one first, so an unwind without it is an undo.
+	ErrCode string
 }
 
 // stepRow is one row of core_composite_steps.
@@ -120,9 +123,9 @@ func loadComposite(ctx context.Context, q queryer, id string) (compositeRow, []s
 	var deadline string
 	err := q.QueryRowContext(ctx,
 		`SELECT ch.action, ch.version, ch.plan_id, ch.actor, ch.state, ch.recovery_owner,
-		 co.direction, co.cursor, co.steps_deadline
+		 co.direction, co.cursor, co.steps_deadline, coalesce(ch.error_code, '')
 		 FROM core_changes ch JOIN core_composites co ON co.change_id = ch.id WHERE ch.id = ?`, id).
-		Scan(&c.Action, &c.Version, &c.PlanID, &c.Actor, &c.State, &c.Owner, &c.Direction, &c.Cursor, &deadline)
+		Scan(&c.Action, &c.Version, &c.PlanID, &c.Actor, &c.State, &c.Owner, &c.Direction, &c.Cursor, &deadline, &c.ErrCode)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return c, nil, errcode.New(errcode.ChangeNotFound, fmt.Sprintf("no composite %s", id))
@@ -1036,7 +1039,7 @@ func (e *Engine) completeComposite(ctx context.Context, c compositeRow, steps []
 			&core.ChangeError{Code: string(errcode.Internal), Message: "the composite's output could not be built"})
 	}
 	_, err = e.transition(ctx, c.ID, transition{
-		from: c.State, to: core.StateCompleted, output: e.cfg.Redact(def.OutputType, out), owner: newOwner(""),
+		from: c.State, to: core.StateCompleted, output: e.cfg.Redact(def.OutputType, out), private: out, owner: newOwner(""),
 		release: true, phase: phaseApply, result: resultOK, actor: c.Actor,
 	})
 	if err != nil {

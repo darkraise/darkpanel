@@ -313,8 +313,9 @@ func TestCompositeRecoveryRunsAtStart(t *testing.T) {
 	const id = "01COMPOSITE00000000000000X"
 	if _, err := s.controllerDB.Writer().ExecContext(context.Background(),
 		`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by, actor, state,
-		 input_json, recovery_owner, created_at, updated_at)
-		 VALUES (?, ?, '', 'cfx.deploy.add', 1, 'composite', '', 'local:root@h', 'undoing', '{}', 'composite', ?, ?)`,
+		 input_json, recovery_owner, error_code, error_message, created_at, updated_at)
+		 VALUES (?, ?, '', 'cfx.deploy.add', 1, 'composite', '', 'local:root@h', 'undoing', '{}', 'composite',
+		 'core.child_failed', 'step b failed', ?, ?)`,
 		id, plan.PlanID, at, at); err != nil {
 		t.Fatal(err)
 	}

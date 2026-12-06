@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"testing"
 
@@ -172,5 +173,117 @@ func TestPurgeClearsSecretsOfChangesThatCanNoLongerBeUndone(t *testing.T) {
 	}
 	if secrets(2) != 1 {
 		t.Error("the purge cleared the secret of an effect that is not made")
+	}
+}
+
+// ctkModule has one composite whose output carries a secret field.
+type ctkModule struct{}
+
+var refCtkAdd = core.ActionRef{Name: "ctk.kit.add", Version: 1}
+
+type ctkOut struct {
+	Name     string `json:"name"`
+	Password string `json:"password" secret:"true"`
+}
+
+type ctkComposer struct{}
+
+func (ctkComposer) Steps(context.Context, core.Env, cfxIn) ([]core.Step, error) {
+	return []core.Step{cstStep("a", refCstAdd, `{"name":"${input.name}-a","value":"1"}`)}, nil
+}
+
+func (ctkComposer) Output(_ context.Context, _ core.Env, in cfxIn, _ map[string]json.RawMessage) (ctkOut, error) {
+	return ctkOut{Name: in.Name, Password: "pw-" + in.Name}, nil
+}
+
+func (ctkModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "ctk", Version: 1, Actions: []core.ActionDef{
+		core.DefineComposite(core.ActionSpec{Name: refCtkAdd.Name, Version: 1, Unwind: core.UnwindReverse}, ctkComposer{}),
+	}}
+}
+
+func TestTopLevelCompositeOutputTaken(t *testing.T) {
+	f := newCfxFixture(t, ctkModule{})
+	ctx := context.Background()
+	stored := func(db interface{ Read() *sql.DB }, id string) bool {
+		t.Helper()
+		var n int
+		if err := db.Read().QueryRow(`SELECT count(*) FROM core_changes WHERE id = ? AND private_output_ct IS NOT NULL`, id).
+			Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	other := core.Principal{Actor: "user:other", UserID: "other", Scope: core.ScopeAdmin, Source: "test"}
+
+	release := make(chan struct{})
+	f.host.mu.Lock()
+	f.host.onApply = func(name string) {
+		if name == "slow-a" {
+			<-release
+		}
+	}
+	f.host.mu.Unlock()
+	slow := f.applyC(refCtkAdd, `{"name":"slow"}`, core.ApplyOptions{})
+	if _, err := f.ctrl.TakeOutput(ctx, cfxRoot, slow.ID); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("take while applying: %v, want %s", err, errcode.ChangeNotFound)
+	}
+	close(release)
+	slow = f.await(slow.ID, core.StateCompleted)
+	if out, err := f.ctrl.TakeOutput(ctx, cfxRoot, slow.ID); err != nil || string(out) != `{"name":"slow","password":"pw-slow"}` {
+		t.Errorf("take once completed = %s, %v", out, err)
+	}
+
+	v := f.await(f.applyC(refCtkAdd, `{"name":"k"}`, core.ApplyOptions{}).ID, core.StateCompleted)
+	if string(v.Output) != `{"name":"k","password":"[redacted]"}` {
+		t.Errorf("recorded output %s, want the password redacted", v.Output)
+	}
+	if !stored(f.ctrlDB, v.ID) {
+		t.Fatal("the composite stored no private output")
+	}
+	if _, err := f.ctrl.TakeOutput(ctx, other, v.ID); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("take by another principal: %v, want %s", err, errcode.ChangeNotFound)
+	}
+	out, err := f.ctrl.TakeOutput(ctx, cfxRoot, v.ID)
+	if err != nil || string(out) != `{"name":"k","password":"pw-k"}` {
+		t.Errorf("take = %s, %v; want the unredacted output", out, err)
+	}
+	if stored(f.ctrlDB, v.ID) {
+		t.Error("the taken output is still stored")
+	}
+	if _, err := f.ctrl.TakeOutput(ctx, cfxRoot, v.ID); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("a second take: %v, want %s", err, errcode.ChangeNotFound)
+	}
+	if _, err := f.ctrl.TakeOutput(ctx, cfxRoot, "NOPE"); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("take of an unknown change: %v, want %s", err, errcode.ChangeNotFound)
+	}
+
+	old := f.await(f.applyC(refCtkAdd, `{"name":"old"}`, core.ApplyOptions{}).ID, core.StateCompleted)
+	f.ctrlClock.Advance(PrivateOutputTTL)
+	if err := f.ctrl.Purge(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ctrl.TakeOutput(ctx, cfxRoot, old.ID); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("take after the purge: %v, want %s", err, errcode.ChangeNotFound)
+	}
+
+	plain := f.await(f.applyC(refCfxAdd, `{"name":"plain"}`, core.ApplyOptions{}).ID, core.StateCompleted)
+	if stored(f.ctrlDB, plain.ID) {
+		t.Error("a composite output without secret fields was stored")
+	}
+
+	pl, err := f.agent.Plan(ctx, cfxRoot, refCstAdd, json.RawMessage(`{"name":"top","value":"1"}`), core.PlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, err := f.agent.Apply(ctx, cfxRoot, pl.PlanID, core.ApplyOptions{})
+	if err != nil || top.State != core.StateCompleted {
+		t.Fatalf("top-level add: %+v, %v", top, err)
+	}
+	if stored(f.agentDB, top.ID) {
+		t.Error("a top-level change that is no composite stored its output")
+	}
+	if _, err := f.agent.TakeOutput(ctx, cfxRoot, top.ID); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("take of a top-level change: %v, want %s", err, errcode.ChangeNotFound)
 	}
 }

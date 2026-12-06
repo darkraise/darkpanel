@@ -133,18 +133,22 @@ func refuseRetired(ctx context.Context, q queryer, planID string) error {
 // storePrivate keeps a step's unredacted output sealed when redaction hid
 // something in it, so its composite can take the secret once, from the
 // apply answer or a private lookup (spec 1.3, Child results, including
-// secrets). It runs in the transaction that records the change's result; a
-// top-level change, and an output without secret fields, store nothing.
+// secrets). A top-level composite keeps its output the same way, because
+// its apply answers before it completes; the principal that applied it
+// takes it once through TakeOutput. It runs in the transaction that records
+// the change's result; any other top-level change, and an output without
+// secret fields, store nothing.
 func (e *Engine) storePrivate(ctx context.Context, tx *sql.Tx, now time.Time, changeID string, redacted, raw json.RawMessage) error {
 	if len(raw) == 0 {
 		return nil
 	}
 	var parent sql.NullString
-	if err := tx.QueryRowContext(ctx, "SELECT parent_change_id FROM core_changes WHERE id = ?", changeID).
-		Scan(&parent); err != nil {
+	var class string
+	if err := tx.QueryRowContext(ctx, "SELECT parent_change_id, class FROM core_changes WHERE id = ?", changeID).
+		Scan(&parent, &class); err != nil {
 		return err
 	}
-	if parent.String == "" {
+	if parent.String == "" && class != string(core.ClassComposite) {
 		return nil
 	}
 	a, err := canonicalJSON(redacted)
@@ -165,6 +169,63 @@ func (e *Engine) storePrivate(ctx context.Context, tx *sql.Tx, now time.Time, ch
 	_, err = tx.ExecContext(ctx, "UPDATE core_changes SET private_output_ct = ?, private_output_at = ? WHERE id = ?",
 		ct, formatTime(now), changeID)
 	return err
+}
+
+// TakeOutput returns the unredacted output of a completed top-level
+// composite once, to the principal whose actor applied it, and clears it in
+// the same transaction, which journals the take as a reveal is journaled,
+// without the value. Every other case answers change_not_found, so it tells
+// nothing about another principal's changes.
+func (e *Engine) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := e.cfg.Base.DB.Write(ctx, func(tx *sql.Tx) error {
+		var action, actor, state string
+		var version int
+		var parent sql.NullString
+		var ct []byte
+		err := tx.QueryRowContext(ctx, `SELECT action, version, actor, state, parent_change_id, private_output_ct
+			FROM core_changes WHERE id = ?`, changeID).Scan(&action, &version, &actor, &state, &parent, &ct)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return errNoOutput(changeID)
+		case err != nil:
+			return err
+		case ct == nil || parent.String != "" || state != core.StateCompleted || p.Actor == "" || actor != p.Actor:
+			return errNoOutput(changeID)
+		}
+		raw, err := e.cfg.Base.Sealer.Open(privateOutputAD(changeID), ct)
+		if err != nil {
+			return fmt.Errorf("lifecycle: open the private output of %s: %w", changeID, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE core_changes SET private_output_ct = NULL, private_output_at = NULL WHERE id = ?", changeID); err != nil {
+			return err
+		}
+		audit, err := json.Marshal(revealAudit{Identity: "output of change " + changeID})
+		if err != nil {
+			return err
+		}
+		if err := e.cfg.Journal.Append(ctx, tx, core.JournalEntry{
+			At: e.cfg.Base.Clock.Now(), Actor: p.Actor, Action: action, Version: version, Phase: phaseReveal, ChangeID: changeID,
+			Input: audit, Result: resultOK, Source: p.Source,
+		}); err != nil {
+			return err
+		}
+		out = raw
+		return nil
+	})
+	var coded *errcode.Error
+	switch {
+	case errors.As(err, &coded):
+		return nil, err
+	case err != nil:
+		return nil, fmt.Errorf("lifecycle: take the output of %s: %w", changeID, err)
+	}
+	return out, nil
+}
+
+func errNoOutput(changeID string) error {
+	return errcode.New(errcode.ChangeNotFound, fmt.Sprintf("no output to take for change %s", changeID))
 }
 
 // AckPrivate clears a change's private output once its composite has

@@ -615,7 +615,18 @@ func (e *Engine) Change(ctx context.Context, changeID string) (core.ChangeView, 
 	if err != nil {
 		return v, fmt.Errorf("lifecycle: read change: %w", err)
 	}
+	e.markCompositeUndo(&v)
 	return v, nil
+}
+
+// markCompositeUndo sets v.CompositeUndo from v's registered action.
+func (e *Engine) markCompositeUndo(v *core.ChangeView) {
+	if v.Class != core.ClassComposite {
+		return
+	}
+	if def, ok := e.cfg.Registry.Action(core.ActionRef{Name: v.Action, Version: v.Version}); ok {
+		v.CompositeUndo = def.Spec.CompositeUndo
+	}
 }
 
 // Changes lists changes newest first. Before is a change id: only older
@@ -657,6 +668,7 @@ func (e *Engine) Changes(ctx context.Context, f core.ChangeFilter) ([]core.Chang
 		if err != nil {
 			return nil, fmt.Errorf("lifecycle: list changes: %w", err)
 		}
+		e.markCompositeUndo(&v)
 		out = append(out, v)
 	}
 	return out, rows.Err()

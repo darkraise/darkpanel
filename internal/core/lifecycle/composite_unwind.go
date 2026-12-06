@@ -103,9 +103,13 @@ func (e *Engine) unwindBlocker(ctx context.Context, c compositeRow, steps []step
 // any other step is marked undoing before its child is looked up.
 func (e *Engine) unwindStep(ctx context.Context, c compositeRow, steps []stepRow) error {
 	if c.Cursor < 0 {
+		phase, result := phaseApply, resultError
+		if c.ErrCode == "" {
+			phase, result = phaseUndo, resultOK
+		}
 		_, err := e.transition(ctx, c.ID, transition{
 			from: c.State, to: core.StateReverted, owner: newOwner(""), release: true,
-			phase: phaseApply, result: resultError, actor: c.Actor,
+			phase: phase, result: result, actor: c.Actor,
 		})
 		if err != nil {
 			return err

@@ -29,6 +29,7 @@ type FakeDispatcher struct {
 	ResolveFunc      func(ctx context.Context, p core.Principal, changeID string, seq int, req core.ResolveRequest) (core.EffectView, error)
 	StepsFunc        func(ctx context.Context, p core.Principal, changeID string) ([]core.StepView, error)
 	RevealFunc       func(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error)
+	TakeOutputFunc   func(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error)
 	OpenStreamFunc   func(ctx context.Context, p core.Principal, hostID, module, name string, params url.Values) (io.ReadCloser, error)
 	OpenChannelFunc  func(ctx context.Context, p core.Principal, hostID, module, name string, params url.Values) (io.ReadWriteCloser, error)
 	FileFunc         func(ctx context.Context, p core.Principal, hostID string, req core.FileRequest) (core.FileAnswer, error)
@@ -168,6 +169,14 @@ func (f *FakeDispatcher) Reveal(ctx context.Context, p core.Principal, hostID st
 		return nil, notConfigured("FakeDispatcher", "Reveal")
 	}
 	return f.RevealFunc(ctx, p, hostID, a, input)
+}
+
+// TakeOutput calls TakeOutputFunc.
+func (f *FakeDispatcher) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
+	if f.TakeOutputFunc == nil {
+		return nil, notConfigured("FakeDispatcher", "TakeOutput")
+	}
+	return f.TakeOutputFunc(ctx, p, changeID)
 }
 
 // Steps calls StepsFunc.

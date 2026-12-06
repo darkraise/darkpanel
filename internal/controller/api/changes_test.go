@@ -302,6 +302,7 @@ func TestOpenAPIDocumentsChangeOperations(t *testing.T) {
 		"/api/v1/changes/{id}/effects/{seq}/observe": "get",
 		"/api/v1/changes/{id}/effects/{seq}/resolve": "post",
 		"/api/v1/changes/{id}/steps":                 "get",
+		"/api/v1/changes/{id}/output":                "post",
 	} {
 		if _, ok := d.Paths[path][method]; !ok {
 			t.Errorf("the document lacks %s %s", method, path)

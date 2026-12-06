@@ -90,6 +90,7 @@ type changeResponse struct {
 	RepairedBy     *string         `json:"repairedBy"`
 	RepairOutcome  *string         `json:"repairOutcome"`
 	Override       json.RawMessage `json:"override"`
+	CompositeUndo  bool            `json:"compositeUndo,omitempty"`
 }
 
 type changesResponse struct {
@@ -144,7 +145,7 @@ func toChange(v core.ChangeView) changeResponse {
 		State: v.State, Actor: v.Actor, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, RevertDeadline: v.RevertDeadline,
 		Output: orNull(v.Output), CompensatedBy: nullable(v.CompensatedBy), ParentChangeID: nullable(v.ParentChangeID),
 		Owner: nullable(v.Owner), RepairedBy: nullable(v.RepairedBy), RepairOutcome: nullable(v.RepairOutcome),
-		Override: orNull(v.Override)}
+		Override: orNull(v.Override), CompositeUndo: v.CompositeUndo}
 	if v.Error != nil {
 		c.Error = &changeError{Code: v.Error.Code, Message: v.Error.Message, Cause: v.Error.Cause}
 	}

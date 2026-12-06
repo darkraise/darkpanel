@@ -123,10 +123,14 @@ func (e *Engine) inverseCall(ctx context.Context, env core.Env, def core.ActionD
 // first (spec 1.2, Undo of a change). It answers the change in undoing as
 // soon as the claim is committed and runs the undo on its own goroutine; a
 // change already reverted is answered as it is. call is set only when a
-// composite undoes its own step.
+// composite undoes its own step. A completed composite whose action sets
+// CompositeUndo is undone by undoComposite.
 func (e *Engine) Undo(ctx context.Context, p core.Principal, changeID string, call *core.CallContext) (core.ChangeView, error) {
 	if err := e.admit(ctx); err != nil {
 		return core.ChangeView{}, err
+	}
+	if v, ok, err := e.undoComposite(ctx, p, changeID, call); ok {
+		return v, err
 	}
 	if err := e.taskUndoCheck(ctx, changeID); err != nil {
 		return core.ChangeView{}, err

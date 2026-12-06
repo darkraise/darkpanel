@@ -430,7 +430,10 @@ type ActionSpec struct {
 	LongRunning       bool          // apply answers once the intent is persisted
 	Task              bool          // the host sequences run in transient units; set by DefineTask
 	Unwind            Unwind        // composite only
-	Guards            []GuardSpec   // the guards the action's plan may report; the input type then embeds Guarded
+	// CompositeUndo lets a completed reverse composite be undone: the
+	// engine unwinds its steps newest first, as after a failed step.
+	CompositeUndo bool
+	Guards        []GuardSpec // the guards the action's plan may report; the input type then embeds Guarded
 	// Refreshes marks an agent read whose handler may write its module's
 	// own tables, a cache it refreshes (M12 spec 1.5). It declares MinScope
 	// operate or admin and an ApplyTimeout, which is its budget in the
@@ -1171,13 +1174,14 @@ type ChangeView struct {
 	CreatedAt                                time.Time
 	UpdatedAt                                time.Time
 	RevertDeadline                           *time.Time
-	Output                                   json.RawMessage // secret fields present only in the apply response that created them
+	Output                                   json.RawMessage // secret fields present only in the apply response that created them, or for a top-level composite in its one TakeOutput
 	Error                                    *ChangeError
 	ParentChangeID                           string          // the composite this change is a step of
 	Owner                                    string          // the mechanism acting on the change; "" when none
 	RepairedBy                               string          // the repair change running under this change's locks
 	RepairOutcome                            string          // a repaired change: "restored" or "kept"
 	Override                                 json.RawMessage // what a revert's connectivity exception overwrote
+	CompositeUndo                            bool            // a composite whose action sets ActionSpec.CompositeUndo
 }
 
 // The change states (spec section 3).
@@ -1504,9 +1508,13 @@ type AgentStreams interface {
 	OpenStream(ctx context.Context, p Principal, module, name string, params url.Values) (io.ReadCloser, error)
 }
 
-// DispatcherReveal is the reveal path the API calls; it refuses Internal actions.
+// DispatcherReveal is the reveal path the API calls; it refuses Internal
+// actions. TakeOutput returns a completed top-level composite's unredacted
+// output once, to the principal that applied it, and answers
+// change_not_found in every other case.
 type DispatcherReveal interface {
 	Reveal(ctx context.Context, p Principal, hostID string, a ActionRef, input json.RawMessage) (json.RawMessage, error)
+	TakeOutput(ctx context.Context, p Principal, changeID string) (json.RawMessage, error)
 }
 
 // DispatcherStreams opens a module stream for the relay.

@@ -73,6 +73,7 @@ An action is a typed, versioned operation. Its name is `<module>.<noun>.<verb>`:
 | `ApplyTimeout`, `LongRunning` | One time budget for apply and verify (0 means 30 seconds), and whether apply answers once the intent is stored. |
 | `Refreshes` | A read that may write its own module's tables, such as a cache it refreshes. Its `ApplyTimeout` is its time budget. |
 | `Unwind` | A composite's failure direction, `core.UnwindReverse` or `core.UnwindForward`. |
+| `CompositeUndo` | Lets an operator undo a completed reverse composite: the engine undoes its steps newest first, as after a failed step, and the change ends `reverted`, or `needs_repair` when a step's undo is refused. |
 | `Guards` | The safety checks the plan may report. The input type then embeds `core.Guarded`. |
 | `Available` | The action's own availability check; the error text is the reason. |
 | `MinScope` | Raises the scope the class and side require, never lowers it. |
@@ -265,7 +266,7 @@ Classes and lifecycle:
 - A compensable action declares exactly one of an undo handler, `CompensatedBy` and `ForwardOnly`. A `ForwardOnly` action declares `Converges`. An undo handler needs a compensable action with at least one lock key.
 - A break-glass action is controller-side.
 - A revertible action is agent-side, takes at least one lock key and names `RepairedBy`; no other class names one. The repair action is registered, belongs to the same module and side, is compensable, irreversible or revertible, is not a task action, has no recovery handler, and takes only lock keys the revertible action holds.
-- A composite is controller-side, declares `Unwind` as reverse or forward, has `Steps` and `Output` handlers, holds exactly the lock key `composite:<module>`, and has no secret field in its input. No other class declares a `composite:*` lock key.
+- A composite is controller-side, declares `Unwind` as reverse or forward, has `Steps` and `Output` handlers, holds exactly the lock key `composite:<module>`, and has no secret field in its input. Only a reverse composite may declare `CompositeUndo`, and its steps are then never revertible. No other class declares a `composite:*` lock key.
 - A read action takes no locks.
 - An `ApplyTimeout` above 45 seconds requires `LongRunning`, except on a refreshing read.
 - A refreshing read is an agent-side read action, neither a reveal nor an internal read, and declares `MinScope` operate or admin and an `ApplyTimeout`.
@@ -278,6 +279,7 @@ Guards, scope and reveal:
 - `MinScope` is read, operate or admin and is not below the scope the class and side need.
 - `AnyHostScope` is for a controller-side read with `HostData` none, neither a reveal nor an internal read, that declares `MinScope` operate or admin.
 - `Internal` and `Reveal` are for read actions, and an action is never both. Each has a reveal handler and no read handler, and a reveal action also declares `MinScope` admin. No other action has a reveal handler.
+- `StepUp` makes a session hold a step-up window before it plans, applies or reveals the action, and an API token can never hold one. `UndoStepUp` asks for the window before an undo and is for compensable actions only. A reveal action may declare `StepUp` but never `UndoStepUp`, and a break-glass action declares neither.
 
 Owned paths, units and migrations:
 

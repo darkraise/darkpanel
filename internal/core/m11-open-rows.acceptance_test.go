@@ -77,7 +77,6 @@ func TestA4_RegistryRefusesStepUpCombinations(t *testing.T) {
 		control  core.ActionDef // the same action without the flag: must build
 		violator core.ActionDef // with the flag: must be refused
 	}{
-		{"StepUp with Reveal", reveal(nil), reveal(stepUp)},
 		{"UndoStepUp with Reveal", reveal(nil), reveal(undoStepUp)},
 		{"StepUp with BreakGlass", breakGlass(nil), breakGlass(stepUp)},
 		{"UndoStepUp with BreakGlass", breakGlass(nil), breakGlass(undoStepUp)},
@@ -92,6 +91,12 @@ func TestA4_RegistryRefusesStepUpCombinations(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("StepUp on a reveal action builds", func(t *testing.T) {
+		if err := qaBuild(reveal(stepUp)); err != nil {
+			t.Errorf("a reveal action with StepUp was refused: %v", err)
+		}
+	})
 
 	t.Run("StepUp and UndoStepUp on a compensable action build", func(t *testing.T) {
 		if err := qaBuild(qaCompensable("qa.item.pin", func(s *core.ActionSpec) { s.StepUp, s.UndoStepUp = true, true })); err != nil {

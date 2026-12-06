@@ -220,6 +220,9 @@ func (e *Engine) compositeSteps(ctx context.Context, p core.Principal, def core.
 		case core.ClassComposite, core.ClassIrreversible:
 			return nil, bug("step %s: a step is never %s", st.ID, cdef.Spec.Class)
 		case core.ClassRevertible:
+			if def.Spec.CompositeUndo {
+				return nil, bug("step %s: %s is revertible, which a composite with CompositeUndo never has", st.ID, st.Action)
+			}
 			if revertible >= 0 {
 				return nil, bug("step %s: a composite has at most one revertible step", st.ID)
 			}

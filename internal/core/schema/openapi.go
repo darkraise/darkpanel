@@ -60,6 +60,7 @@ type (
 		RepairedBy     *string          `json:"repairedBy" jsonschema:"nullable"`
 		RepairOutcome  *string          `json:"repairOutcome" jsonschema:"nullable"`
 		Override       json.RawMessage  `json:"override"`
+		CompositeUndo  bool             `json:"compositeUndo,omitempty"`
 	}
 	applyWire struct {
 		PlanID                string `json:"planId"`

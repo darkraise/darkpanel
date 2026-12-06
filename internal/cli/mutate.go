@@ -220,9 +220,10 @@ func (a *app) applyAndShow(cmd *cobra.Command, calls actionCalls, input any, sec
 // or on the agent socket. apply returns the change and its JSON; a zero
 // confirmTimeout leaves the server's default.
 type actionCalls struct {
-	// undoable is true for a compensable action that still asks for its
-	// confirmation phrase (TypedConfirmation): the prompt then does not say
-	// the change cannot be undone.
+	// undoable is true for a compensable action, or a composite with
+	// CompositeUndo, that still asks for its confirmation phrase
+	// (TypedConfirmation): the prompt then does not say the change cannot be
+	// undone.
 	undoable bool
 	plan     func(ctx context.Context, input any) (planWire, error)
 	apply    func(ctx context.Context, planID, confirmation string, confirmNow bool, confirmTimeout time.Duration) (changeWire, json.RawMessage, error)
@@ -232,7 +233,7 @@ type actionCalls struct {
 // agent-side action.
 func apiCalls(c *client, def core.ActionDef, host string) actionCalls {
 	return actionCalls{
-		undoable: def.Spec.Class == core.ClassCompensable,
+		undoable: def.Spec.Class == core.ClassCompensable || def.Spec.CompositeUndo,
 		plan: func(ctx context.Context, input any) (planWire, error) {
 			var plan planWire
 			err := c.do(ctx, http.MethodPost, actionPath(def, host, "plan"), map[string]any{"input": input}, &plan)

@@ -154,6 +154,7 @@ func TestRoutes(t *testing.T) {
 		{Method: "GET", Path: "/api/v1/changes/{id}/effects/{seq}/observe"},
 		{Method: "POST", Path: "/api/v1/changes/{id}/effects/{seq}/resolve"},
 		{Method: "GET", Path: "/api/v1/changes/{id}/steps"},
+		{Method: "POST", Path: "/api/v1/changes/{id}/output"},
 		{Method: "GET", Path: "/healthz", Public: true},
 		{Method: "GET", Path: "/api/v1/openapi.json"},
 		{Method: "GET", Path: "/api/v1/controller/listeners"},

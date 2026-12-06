@@ -666,6 +666,8 @@ func checkLifecycle(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: a composite action declares Unwind reverse or forward", ref)
 	case s.Class == ClassComposite && (!slices.Equal(s.LockKeys, []string{compositeKey}) || s.LockKeysFor != nil || len(s.LockKeyPrefixes) > 0):
 		return fmt.Errorf("action %s: a composite action holds exactly the lock key %s", ref, compositeKey)
+	case s.CompositeUndo && (s.Class != ClassComposite || s.Unwind != UnwindReverse):
+		return fmt.Errorf("action %s: CompositeUndo is allowed only on a reverse composite", ref)
 	case s.Class == ClassComposite && hasSecretField(a.InputType, map[reflect.Type]bool{}):
 		return fmt.Errorf("action %s: a composite action's input has no secret field", ref)
 	case s.Class != ClassComposite && slices.ContainsFunc(s.LockKeys, func(k string) bool { return strings.HasPrefix(k, "composite:") }):
@@ -710,8 +712,8 @@ func checkAction(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: unknown side %q", ref, s.Side)
 	case s.BreakGlass && s.Side != SideController:
 		return fmt.Errorf("action %s: break-glass actions are controller-side", ref)
-	case (s.StepUp || s.UndoStepUp) && s.Reveal:
-		return fmt.Errorf("registry: %s: a reveal action takes neither StepUp nor UndoStepUp", s.Name)
+	case s.UndoStepUp && s.Reveal:
+		return fmt.Errorf("registry: %s: a reveal action takes no UndoStepUp", s.Name)
 	case (s.StepUp || s.UndoStepUp) && s.BreakGlass:
 		return fmt.Errorf("registry: %s: a break-glass action takes neither StepUp nor UndoStepUp", s.Name)
 	case s.UndoStepUp && s.Class != ClassCompensable:

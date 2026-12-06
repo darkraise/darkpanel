@@ -73,6 +73,8 @@ func (s *Server) networkRoutes() []route {
 			handler: s.handleResolve},
 		{method: http.MethodGet, path: "/api/v1/changes/{id}/steps", summary: "List a composite change's steps",
 			handler: s.handleSteps},
+		{method: http.MethodPost, path: "/api/v1/changes/{id}/output", summary: "Take a completed composite's full output once, as the principal that applied it",
+			handler: s.handleChangeOutput},
 		{method: http.MethodGet, path: healthzPath, summary: "Health; with credentials also version, commit and schema version",
 			public: true, handler: s.handleHealthz},
 		{method: http.MethodGet, path: "/api/v1/openapi.json", summary: "This OpenAPI document", handler: s.handleOpenAPI},

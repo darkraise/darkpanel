@@ -38,6 +38,9 @@ func (s *Server) revealHandler(side core.Side) http.HandlerFunc {
 		if err == nil {
 			err = authorizeReveal(c.principal, def.Spec)
 		}
+		if err == nil && def.Spec.StepUp {
+			err = s.requireElevated(r.Context(), c)
+		}
 		var in inputRequest
 		if err == nil {
 			err = decodeBody(w, r, &in)
