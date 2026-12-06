@@ -27,8 +27,9 @@ releases with automatic rollback.
   [Docker](docs/user/modules/docker.md), which it can also install,
   [Tailscale](docs/user/modules/tailscale.md) and its
   [tailnet](docs/user/modules/tailnet.md), [DERP](docs/user/modules/derp.md)
-  relays, and exposure through [Nginx Proxy Manager](docs/user/modules/npm.md)
-  or [Cloudflare tunnels](docs/user/modules/cloudflare.md).
+  relays, exposure through [Nginx Proxy Manager](docs/user/modules/npm.md)
+  or [Cloudflare tunnels](docs/user/modules/cloudflare.md), and fleet-wide
+  [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP.
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
   with unit file text and Darkpanel's own service logs shown to admins only;
