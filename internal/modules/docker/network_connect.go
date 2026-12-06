@@ -66,8 +66,8 @@ func (k dk) endpointResolve(ctx context.Context, container, network string) (end
 		return endpointTarget{}, err
 	}
 	// Any container no module owns may join or leave the data network,
-	// though a module owns it.
-	if n.Name != compose.DataNetwork {
+	// though the databases module owns it.
+	if !isDataNetwork(n) {
 		if err := refuseOwned("network", n.Name, n.Labels); err != nil {
 			return endpointTarget{}, err
 		}
@@ -81,6 +81,12 @@ func (k dk) endpointResolve(ctx context.Context, container, network string) (end
 		}
 	}
 	return t, nil
+}
+
+// isDataNetwork reports whether n is the databases module's darkpanel-data
+// network, the one owned network other containers may join.
+func isDataNetwork(n dockerapi.Network) bool {
+	return n.Name == compose.DataNetwork && ownerOf(n.Labels) == "databases"
 }
 
 // endpointPlan is the outcome of planning a change to t's endpoint. Its hash
@@ -240,13 +246,27 @@ func (h connectHandler) check(ctx context.Context, in ConnectInput) (endpointTar
 		return endpointTarget{}, nil, core.Definite(errcode.New(errcode.InvalidInput,
 			"container "+t.name+" is already connected to network "+t.network.Name))
 	}
+	// An alias or a static address on the data network could take a
+	// database container's name or address from the containers that reach
+	// it there.
+	if isDataNetwork(t.network) && (len(in.Aliases) > 0 || in.IPv4 != "" || in.IPv6 != "") {
+		return endpointTarget{}, nil, core.Definite(errcode.New(errcode.InvalidInput,
+			"network "+t.network.Name+" takes no aliases or static addresses"))
+	}
 	return t, endpointSettings(in.Aliases, ipam), nil
 }
 
-func (h connectHandler) Plan(ctx context.Context, _ core.Env, in ConnectInput) (core.PlanOutcome, error) {
+func (h connectHandler) Plan(ctx context.Context, env core.Env, in ConnectInput) (core.PlanOutcome, error) {
 	t, settings, err := h.check(ctx, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
+	}
+	// Joining the data network reaches every database on the host, which a
+	// Compose project may do only through an admin's action.
+	if isDataNetwork(t.network) {
+		if err := core.RequireScope(env, core.ScopeAdmin); err != nil {
+			return core.PlanOutcome{}, core.Definite(err)
+		}
 	}
 	diff := []core.DiffLine{{Op: "+", Text: "container " + t.name + " joins network " + t.network.Name}}
 	if settings != nil {

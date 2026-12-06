@@ -614,14 +614,29 @@ func TestEPVerify(t *testing.T) {
 	}
 }
 
-// TestConnectDataNetwork: any container no module owns may join or leave
-// the darkpanel-data network, which a module owns; an owned container may
-// not, and the network itself still cannot be removed.
+// TestConnectDataNetwork: an admin may connect any container no module owns
+// to the databases module's darkpanel-data network, without aliases or
+// static addresses, and anyone who may disconnect may take it off; an owned
+// container may not join, a darkpanel-data network of another module stays
+// refused, and the network itself still cannot be removed.
 func TestConnectDataNetwork(t *testing.T) {
 	data := dkNetwork(compose.DataNetwork, func(n *dockerapi.Network) { n.Labels = map[string]string{core.LabelModule: "databases"} })
 	web := dkContainer("web", dkRunning)
 	f := newEPFixture(t, web, data)
-	cv, err := f.apply("docker.network.connect", epInput(data.ID, "web", ""))
+	ctx := context.Background()
+	admin := core.Principal{Actor: "user:a1", UserID: "a1", Scope: core.ScopeAdmin, Source: "203.0.113.7"}
+	connect := core.ActionRef{Name: "docker.network.connect", Version: 1}
+	_, err := f.plan(connect.Name, epInput(data.ID, "web", ""))
+	epWantRefusal(t, err, errcode.Forbidden, "", "admin")
+	for _, extra := range []string{`"aliases":["darkpanel-db-pg1"]`, `"ipv4":"172.30.0.9"`, `"ipv6":"fd00::9"`} {
+		_, err := f.eng.Plan(ctx, admin, connect, json.RawMessage(epInput(data.ID, "web", extra)), core.PlanOptions{})
+		epWantRefusal(t, err, errcode.InvalidInput, "", "takes no aliases or static addresses")
+	}
+	pv, err := f.eng.Plan(ctx, admin, connect, json.RawMessage(epInput(data.ID, "web", "")), core.PlanOptions{})
+	if err != nil {
+		t.Fatalf("an admin's plan to connect web to darkpanel-data: %v", err)
+	}
+	cv, err := f.eng.Apply(ctx, admin, pv.PlanID, core.ApplyOptions{})
 	if err != nil || cv.State != core.StateCompleted {
 		t.Fatalf("connect web to darkpanel-data = %+v, %v; want a completed change", cv, err)
 	}
@@ -629,6 +644,9 @@ func TestConnectDataNetwork(t *testing.T) {
 	if err != nil || cv.State != core.StateCompleted {
 		t.Fatalf("disconnect web from darkpanel-data = %+v, %v; want a completed change", cv, err)
 	}
+	foreign := dkNetwork(compose.DataNetwork, func(n *dockerapi.Network) { n.Labels = map[string]string{core.LabelModule: "npm"} })
+	_, err = newEPFixture(t, web, foreign).eng.Plan(ctx, admin, connect, json.RawMessage(epInput(foreign.ID, "web", "")), core.PlanOptions{})
+	epWantRefusal(t, err, errcode.DockerOwned, "", "network darkpanel-data belongs to module npm")
 	owned := dkContainer("npm-app", dkRunning, dkLabels(map[string]string{core.LabelModule: "npm"}))
 	for _, action := range []string{"docker.network.connect", "docker.network.disconnect"} {
 		f := newEPFixture(t, owned, data)
