@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
@@ -286,4 +289,161 @@ func TestTopLevelCompositeOutputTaken(t *testing.T) {
 	if _, err := f.agent.TakeOutput(ctx, cfxRoot, top.ID); errcode.From(err).Code != errcode.ChangeNotFound {
 		t.Errorf("take of a top-level change: %v, want %s", err, errcode.ChangeNotFound)
 	}
+}
+
+var refLroPlain = core.ActionRef{Name: "lro.item.plain", Version: 1}
+
+type lroOut struct {
+	Resource string `json:"resource"`
+}
+
+// lroPlain is jfx.item.slow with an output that has no secret field.
+type lroPlain struct{ jUndoer }
+
+func (p lroPlain) Apply(ctx context.Context, env core.Env, in jIn) (lroOut, error) {
+	out, err := p.jUndoer.Apply(ctx, env, in)
+	return lroOut{Resource: out.Resource}, err
+}
+
+func (p lroPlain) Verify(ctx context.Context, env core.Env, in jIn, _ lroOut) error {
+	return p.jUndoer.Verify(ctx, env, in, jOut{})
+}
+
+type lroModule struct{ store *jstore }
+
+func (m lroModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "lro", Version: 1, Actions: []core.ActionDef{
+		core.DefineMutating(core.ActionSpec{
+			Name: refLroPlain.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
+			LockKeys: []string{"lro"}, LongRunning: true,
+		}, lroPlain{jUndoer{jMutator{jObserver{m.store}, core.EffectModify}}}),
+	}}
+}
+
+func wantNoOutput(t *testing.T, eng *Engine, p core.Principal, changeID, when string) {
+	t.Helper()
+	if out, err := eng.TakeOutput(context.Background(), p, changeID); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("take %s = %s, %v; want %s", when, out, err, errcode.ChangeNotFound)
+	}
+}
+
+func TestTopLevelLongRunningOutputTaken(t *testing.T) {
+	ctx := context.Background()
+	h, s := &fixHost{items: map[string]string{}}, newJStore()
+	reg, err := core.NewRegistry(fixModule{h}, jfxModule{s, jfxOptions{}}, lroModule{s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{
+		t: t, host: h, reg: reg, path: filepath.Join(t.TempDir(), "agent.db"),
+		clock: coretest.NewFakeClock(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)),
+	}
+	f.open()
+	slow := func(input string) core.ChangeView {
+		t.Helper()
+		v := f.apply(alice, f.plan(alice, refJSlow, input).PlanID, core.ApplyOptions{})
+		if v.State != core.StateApplying || v.Output != nil {
+			t.Fatalf("apply answered %+v, want the applying change with no output", v)
+		}
+		return v
+	}
+
+	v := slow(`{"name":"a","value":"1","local":true,"hangApply":true}`)
+	s.waitEntered(t, "a")
+	wantNoOutput(t, f.eng, alice, v.ID, "while applying")
+	s.open("a")
+	done := f.waitState(v.ID, core.StateCompleted)
+	if string(done.Output) != `{"resource":"jfx.item:a","token":"[redacted]"}` {
+		t.Errorf("recorded output %s, want the token redacted", done.Output)
+	}
+	if !f.privateStored(v.ID) {
+		t.Fatal("the long-running change stored no private output")
+	}
+	wantNoOutput(t, f.eng, bob, v.ID, "by another principal")
+	wantNoOutput(t, f.eng, core.Principal{Scope: core.ScopeAdmin}, v.ID, "by a principal without an actor")
+	out, err := f.eng.TakeOutput(ctx, alice, v.ID)
+	if err != nil || string(out) != `{"resource":"jfx.item:a","token":"tok-a"}` {
+		t.Errorf("take = %s, %v; want the unredacted output", out, err)
+	}
+	if f.privateStored(v.ID) {
+		t.Error("the taken output is still stored")
+	}
+	last := f.lastEntry()
+	if last.Phase != phaseReveal || last.ChangeID != v.ID || last.Actor != alice.Actor || last.Action != refJSlow.Name {
+		t.Errorf("the take journaled %+v, want a reveal entry of the change by alice", last)
+	}
+	for _, e := range f.rvJournal() {
+		if b, err := json.Marshal(e); err != nil || strings.Contains(string(b), "tok-a") {
+			t.Errorf("journal entry %s (%v) holds the token", b, err)
+		}
+	}
+	wantNoOutput(t, f.eng, alice, v.ID, "a second time")
+
+	failed := slow(`{"name":"b","value":"1","local":true,"failBeforeCall":true}`)
+	f.waitState(failed.ID, core.StateFailed)
+	if f.privateStored(failed.ID) {
+		t.Error("a failed change stored a private output")
+	}
+	wantNoOutput(t, f.eng, alice, failed.ID, "of a failed change")
+
+	old := slow(`{"name":"c","value":"1","local":true}`)
+	f.waitState(old.ID, core.StateCompleted)
+	if !f.privateStored(old.ID) {
+		t.Fatal("the long-running change stored no private output")
+	}
+	f.clock.Advance(PrivateOutputTTL)
+	if err := f.eng.Purge(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantNoOutput(t, f.eng, alice, old.ID, "after the purge")
+
+	sync := f.apply(alice, f.plan(alice, refJModify, `{"name":"d","value":"1","local":true}`).PlanID, core.ApplyOptions{})
+	if sync.State != core.StateCompleted || string(sync.Output) != `{"resource":"jfx.item:d","token":"tok-d"}` {
+		t.Fatalf("synchronous apply = %s with %s, want completed with its output", sync.State, sync.Output)
+	}
+	if f.privateStored(sync.ID) {
+		t.Error("a change whose action is not LongRunning stored its output")
+	}
+	wantNoOutput(t, f.eng, alice, sync.ID, "of a synchronous change")
+
+	plain := f.apply(alice, f.plan(alice, refLroPlain, `{"name":"e","value":"1","local":true}`).PlanID, core.ApplyOptions{})
+	if got := f.waitState(plain.ID, core.StateCompleted); string(got.Output) != `{"resource":"jfx.item:e"}` {
+		t.Errorf("plain output = %s", got.Output)
+	}
+	if f.privateStored(plain.ID) {
+		t.Error("a long-running output without secret fields was stored")
+	}
+	wantNoOutput(t, f.eng, alice, plain.ID, "of an output without secrets")
+
+	t.Run("task action", taskOutputTaken)
+}
+
+func taskOutputTaken(t *testing.T) {
+	f := newTaskFixture(t)
+	v := f.taskApplyStart(refTskInstall, `{"name":"a","value":"1"}`)
+	name := TaskUnitName(v.ID, core.TaskOpApply, 1)
+	f.taskArmed()
+	f.taskPoll(func() {
+		f.units.set(name, true)
+		f.taskRowTo(v.ID, core.TaskOpApply, 1, taskRowRunning, "", "", "")
+	})
+	f.taskArmed()
+	wantNoOutput(t, f.eng, alice, v.ID, "while the task unit runs")
+	f.taskPoll(func() {
+		f.tsk.set("a", "1")
+		f.taskRowTo(v.ID, core.TaskOpApply, 1, taskRowSucceeded, `{"value":"1","token":"tok-a"}`, "", "")
+		f.units.set(name, false)
+	})
+	if done := f.taskUntil(v.ID, core.StateCompleted); string(done.Output) != `{"token":"[redacted]","value":"1"}` {
+		t.Errorf("recorded output %s, want the token redacted", done.Output)
+	}
+	if !f.privateStored(v.ID) {
+		t.Fatal("the task change stored no private output")
+	}
+	wantNoOutput(t, f.eng, bob, v.ID, "by another principal")
+	out, err := f.eng.TakeOutput(context.Background(), alice, v.ID)
+	if err != nil || string(out) != `{"value":"1","token":"tok-a"}` {
+		t.Errorf("take = %s, %v; want the task's unredacted output", out, err)
+	}
+	wantNoOutput(t, f.eng, alice, v.ID, "a second time")
 }

@@ -59,6 +59,7 @@ const (
 	opEnabled      = "enabled"
 	opAvailability = "availability"
 	opReveal       = "reveal"
+	opTakeOutput   = "take-output"
 	opStreams      = "streams"
 	opStream       = "stream"
 	opChannel      = "channel"
@@ -140,6 +141,7 @@ func (h *handler) routes(controller bool) *http.ServeMux {
 		mux.HandleFunc("GET "+prefix+"modules/{id}/availability", h.handleAvailability)
 		mux.HandleFunc("POST "+prefix+"changes/{id}/effects/{seq}/resolve", h.handleResolve)
 		mux.HandleFunc("POST "+prefix+"changes/{id}/private-output/ack", h.handleAckPrivate)
+		mux.HandleFunc("POST "+prefix+"changes/{id}/output", h.handleTakeOutput)
 		mux.HandleFunc("GET "+prefix+"plans/{id}", h.handleLookup)
 		mux.HandleFunc("POST "+prefix+"plans/{id}/retire", h.handleRetire)
 		mux.HandleFunc("PUT "+prefix+"modules/{id}/enabled", h.handleEnabled)
@@ -302,6 +304,25 @@ func (h *handler) handleReveal(w http.ResponseWriter, r *http.Request) {
 	var out json.RawMessage
 	if err == nil {
 		out, err = h.cfg.Agent.Reveal(r.Context(), p, ref, input, internal)
+	}
+	if err != nil {
+		h.writeProblem(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	h.writeRaw(w, out)
+}
+
+// handleTakeOutput takes the unredacted output the agent kept for a
+// completed top-level change of a LongRunning action and answers it as it
+// is, once, for the principal that applied the change. Only the
+// controller's session serves the route; the agent socket has no form of
+// it.
+func (h *handler) handleTakeOutput(w http.ResponseWriter, r *http.Request) {
+	p, err := h.actor(r, opTakeOutput, "")
+	var out json.RawMessage
+	if err == nil {
+		out, err = h.cfg.Agent.TakeOutput(r.Context(), p, r.PathValue("id"))
 	}
 	if err != nil {
 		h.writeProblem(w, err)

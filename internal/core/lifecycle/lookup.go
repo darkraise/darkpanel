@@ -13,7 +13,8 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
-// PrivateOutputTTL is how long a step's unacknowledged private output is
+// PrivateOutputTTL is how long a step's unacknowledged private output, and
+// the untaken output of a top-level composite or LongRunning change, is
 // kept (spec 1.3, Child results, including secrets).
 const PrivateOutputTTL = 24 * time.Hour
 
@@ -133,23 +134,29 @@ func refuseRetired(ctx context.Context, q queryer, planID string) error {
 // storePrivate keeps a step's unredacted output sealed when redaction hid
 // something in it, so its composite can take the secret once, from the
 // apply answer or a private lookup (spec 1.3, Child results, including
-// secrets). A top-level composite keeps its output the same way, because
-// its apply answers before it completes; the principal that applied it
-// takes it once through TakeOutput. It runs in the transaction that records
-// the change's result; any other top-level change, and an output without
-// secret fields, store nothing.
+// secrets). A top-level composite and a top-level change of a LongRunning
+// action keep their output the same way, because their apply answers
+// before they complete; the principal that applied one takes it once
+// through TakeOutput. It runs in the transaction that records the change's
+// result; any other top-level change, and an output without secret fields,
+// store nothing. A synchronous action that answered applying at SyncAnswer
+// is not covered: its secret output fields are lost.
 func (e *Engine) storePrivate(ctx context.Context, tx *sql.Tx, now time.Time, changeID string, redacted, raw json.RawMessage) error {
 	if len(raw) == 0 {
 		return nil
 	}
 	var parent sql.NullString
-	var class string
-	if err := tx.QueryRowContext(ctx, "SELECT parent_change_id, class FROM core_changes WHERE id = ?", changeID).
-		Scan(&parent, &class); err != nil {
+	var class, action string
+	var version int
+	if err := tx.QueryRowContext(ctx, "SELECT parent_change_id, class, action, version FROM core_changes WHERE id = ?", changeID).
+		Scan(&parent, &class, &action, &version); err != nil {
 		return err
 	}
 	if parent.String == "" && class != string(core.ClassComposite) {
-		return nil
+		def, ok := e.cfg.Registry.Action(core.ActionRef{Name: action, Version: version})
+		if !ok || !def.Spec.LongRunning {
+			return nil
+		}
 	}
 	a, err := canonicalJSON(redacted)
 	if err != nil {
@@ -171,11 +178,12 @@ func (e *Engine) storePrivate(ctx context.Context, tx *sql.Tx, now time.Time, ch
 	return err
 }
 
-// TakeOutput returns the unredacted output of a completed top-level
-// composite once, to the principal whose actor applied it, and clears it in
-// the same transaction, which journals the take as a reveal is journaled,
-// without the value. Every other case answers change_not_found, so it tells
-// nothing about another principal's changes.
+// TakeOutput returns the unredacted output of a completed top-level change
+// that storePrivate kept (a composite, or a change of a LongRunning action)
+// once, to the principal whose actor applied it, and clears it in the same
+// transaction, which journals the take as a reveal is journaled, without
+// the value. Every other case answers change_not_found, so it tells nothing
+// about another principal's changes.
 func (e *Engine) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
 	var out json.RawMessage
 	err := e.cfg.Base.DB.Write(ctx, func(tx *sql.Tx) error {

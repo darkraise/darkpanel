@@ -497,7 +497,7 @@ func (e *Engine) verifyStored(ctx context.Context, changeID string) string {
 }
 
 // Purge deletes expired plans that never became a change, clears private
-// outputs no composite acknowledged within PrivateOutputTTL, and clears the
+// outputs nobody acknowledged or took within PrivateOutputTTL, and clears the
 // sealed secret of every made effect whose undo window has closed (spec
 // 1.2, 1.3); a step whose composite is terminal is cleared by AckPrivate's
 // final acknowledgement instead. It runs every 10 minutes, more often than

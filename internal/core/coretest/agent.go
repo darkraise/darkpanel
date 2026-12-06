@@ -42,6 +42,7 @@ type FakeAgent struct {
 	SetModuleEnabledFunc func(ctx context.Context, moduleID string, enabled bool) error
 	AvailabilityFunc     func(ctx context.Context, moduleID string) (core.ModuleAvailability, error)
 	RevealFunc           func(ctx context.Context, p core.Principal, a core.ActionRef, input json.RawMessage, internal bool) (json.RawMessage, error)
+	TakeOutputFunc       func(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error)
 	StreamsFunc          func(ctx context.Context) ([]core.StreamInfo, error)
 	OpenStreamFunc       func(ctx context.Context, p core.Principal, module, name string, params url.Values) (io.ReadCloser, error)
 }
@@ -230,6 +231,14 @@ func (f *FakeAgent) Availability(ctx context.Context, moduleID string) (core.Mod
 		return core.ModuleAvailability{}, notConfigured("FakeAgent", "Availability")
 	}
 	return f.AvailabilityFunc(ctx, moduleID)
+}
+
+// TakeOutput calls TakeOutputFunc.
+func (f *FakeAgent) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
+	if f.TakeOutputFunc == nil {
+		return nil, notConfigured("FakeAgent", "TakeOutput")
+	}
+	return f.TakeOutputFunc(ctx, p, changeID)
 }
 
 // Reveal calls RevealFunc.

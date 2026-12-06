@@ -22,3 +22,11 @@ func (r *Runtime) Reveal(ctx context.Context, p core.Principal, a core.ActionRef
 	}
 	return r.engine.Reveal(ctx, p, a, input)
 }
+
+// TakeOutput takes the unredacted output the engine kept for a completed
+// top-level change of a LongRunning action, once, for the principal that
+// applied it. It asks nothing of the change's module, so an output can be
+// taken after its module was disabled.
+func (r *Runtime) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
+	return r.engine.TakeOutput(ctx, p, changeID)
+}

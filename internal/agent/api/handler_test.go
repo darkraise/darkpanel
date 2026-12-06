@@ -573,6 +573,7 @@ func TestSocketServesNoChangeOps(t *testing.T) {
 		{"GET", "/agent/v1/plans/p1", nil},
 		{"POST", "/agent/v1/plans/p1/retire", nil},
 		{"POST", "/agent/v1/changes/c1/private-output/ack", nil},
+		{"POST", "/agent/v1/changes/c1/output", nil},
 		{"PUT", "/agent/v1/modules/demo/enabled", []byte(`{"enabled":false}`)},
 		{"GET", "/agent/v1/streams", nil},
 		{"GET", "/agent/v1/streams/sm/logs", nil},
@@ -722,6 +723,66 @@ func TestRevealRoute(t *testing.T) {
 	want := []revealCall{{testPrincipal, ref, `{"host": "h1"}`, false}, {testPrincipal, ref, `{"host": "h1"}`, true}}
 	if !reflect.DeepEqual(calls, want) {
 		t.Errorf("the agent got\n%+v\nwant\n%+v", calls, want)
+	}
+}
+
+func TestTakeOutputRoute(t *testing.T) {
+	type takeCall struct {
+		p  core.Principal
+		id string
+	}
+	var calls []takeCall
+	fake := &coretest.FakeAgent{
+		TakeOutputFunc: func(_ context.Context, p core.Principal, id string) (json.RawMessage, error) {
+			calls = append(calls, takeCall{p, id})
+			if id == "gone" {
+				return nil, errcode.New(errcode.ChangeNotFound, "no output to take for change gone")
+			}
+			return json.RawMessage(`{"password": "s3cret"}`), nil
+		},
+	}
+	h := NewHandler(Config{Agent: fake, Log: discardLog()})
+	hdr := http.Header{wire.HeaderPrincipal: {principalHeader(t, testPrincipal)}}
+	rec := call(t, h, "POST", "/agent/v1/changes/c1/output", hdr, nil)
+	if rec.Code != 200 || rec.Body.String() != `{"password": "s3cret"}` || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("take answered %d %s, Cache-Control %q", rec.Code, rec.Body, rec.Header().Get("Cache-Control"))
+	}
+	wantProblem(t, call(t, h, "POST", "/agent/v1/changes/gone/output", hdr, nil), 404, errcode.ChangeNotFound)
+	wantProblem(t, call(t, h, "POST", "/agent/v1/changes/c1/output", nil, nil), 422, errcode.InvalidInput)
+	if want := []takeCall{{testPrincipal, "c1"}, {testPrincipal, "gone"}}; !reflect.DeepEqual(calls, want) {
+		t.Errorf("the agent got\n%+v\nwant\n%+v", calls, want)
+	}
+
+	var enrolled atomic.Bool
+	enrolled.Store(true)
+	sock := NewSocketHandler(Config{Agent: fake, Log: discardLog()}, SocketConfig{Identity: func() (string, bool) { return "h1", enrolled.Load() }})
+	wantProblem(t, call(t, sock, "POST", "/agent/v1/changes/c1/output", hdr, nil), 404, errcode.NotFound)
+	if len(calls) != 2 {
+		t.Errorf("the agent socket reached TakeOutput: %+v", calls)
+	}
+
+	ctx := context.Background()
+	c := tcpClient(t, h, &ControllerHello{Version: "0.2.1", ControllerID: "C1"})
+	out, err := c.TakeOutput(ctx, testPrincipal, "c1")
+	if err != nil || string(out) != `{"password": "s3cret"}` {
+		t.Errorf("Client.TakeOutput = %s, %v", out, err)
+	}
+	if _, err := c.TakeOutput(ctx, testPrincipal, "gone"); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("Client.TakeOutput of a change with nothing to take: %v, want %s", err, errcode.ChangeNotFound)
+	}
+	if want := (takeCall{testPrincipal, "c1"}); len(calls) != 4 || !reflect.DeepEqual(calls[2], want) {
+		t.Errorf("the client's take reached the agent as %+v, want %+v", calls, want)
+	}
+
+	// An agent of the previous minor has no such route.
+	previous := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", problemContentType)
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"type":"about:blank","title":"Not found","status":404,"detail":"no agent API route POST /agent/v1/changes/c1/output","code":"not_found"}`)
+	})
+	old := tcpClient(t, previous, &ControllerHello{Version: "0.2.1", ControllerID: "C1"})
+	if _, err := old.TakeOutput(ctx, testPrincipal, "c1"); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("Client.TakeOutput against an agent without the route: %v, want %s", err, errcode.ChangeNotFound)
 	}
 }
 

@@ -5,11 +5,13 @@ import (
 	"net/http"
 )
 
-// handleChangeOutput serves POST /api/v1/changes/{id}/output: a completed
-// top-level composite's unredacted output, once, to the principal that
-// applied it. A composite answers its apply before it completes, so this is
-// where a secret its output carries, such as a recovery kit's password,
-// reaches its caller. Every other case is change_not_found.
+// handleChangeOutput serves POST /api/v1/changes/{id}/output: the
+// unredacted output of a completed top-level composite or LongRunning
+// change, once, to the principal that applied it. Both answer their apply
+// before they complete, so this is where a secret the output carries, such
+// as a recovery kit's password or a new database password, reaches its
+// caller. It asks for no step-up of its own: the value is new and only its
+// applier can take it. Every other case is change_not_found.
 func (s *Server) handleChangeOutput(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c, _ := callerFrom(r.Context())

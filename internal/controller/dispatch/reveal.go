@@ -21,10 +21,21 @@ func (d *Dispatcher) Reveal(ctx context.Context, p core.Principal, hostID string
 	return d.reveal(ctx, p, hostID, a, input, false)
 }
 
-// TakeOutput takes a completed top-level composite's output once. Composites
-// run on the controller, so only the controller engine holds one.
+// TakeOutput takes a completed top-level change's kept output once: a
+// composite's, or a controller-side LongRunning change's, from the
+// controller engine, else an agent's LongRunning change's from the host
+// that Change would ask. The agent's answer comes back unchanged, and an
+// offline host keeps the value for a later take.
 func (d *Dispatcher) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
-	return d.cfg.Engine.TakeOutput(ctx, p, changeID)
+	out, err := d.cfg.Engine.TakeOutput(ctx, p, changeID)
+	if !isChangeNotFound(err) {
+		return out, err
+	}
+	_, c, err := d.owner(ctx, changeID)
+	if err != nil {
+		return nil, err
+	}
+	return c.TakeOutput(ctx, p, changeID)
 }
 
 // ReadInternal runs an Internal read (spec 1.7) the way Reveal runs a reveal

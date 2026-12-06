@@ -1174,7 +1174,7 @@ type ChangeView struct {
 	CreatedAt                                time.Time
 	UpdatedAt                                time.Time
 	RevertDeadline                           *time.Time
-	Output                                   json.RawMessage // secret fields present only in the apply response that created them, or for a top-level composite in its one TakeOutput
+	Output                                   json.RawMessage // secret fields present only in the apply response that created them, or for a top-level composite or LongRunning change in its one TakeOutput
 	Error                                    *ChangeError
 	ParentChangeID                           string          // the composite this change is a step of
 	Owner                                    string          // the mechanism acting on the change; "" when none
@@ -1498,8 +1498,12 @@ type AgentAvailability interface {
 }
 
 // AgentReveal runs a reveal action, or with internal an Internal read.
+// TakeOutput returns the unredacted output the agent kept for a completed
+// top-level change of a LongRunning action once, to the principal that
+// applied it, and answers change_not_found in every other case.
 type AgentReveal interface {
 	Reveal(ctx context.Context, p Principal, a ActionRef, input json.RawMessage, internal bool) (json.RawMessage, error)
+	TakeOutput(ctx context.Context, p Principal, changeID string) (json.RawMessage, error)
 }
 
 // AgentStreams lists and opens module streams.
@@ -1509,9 +1513,10 @@ type AgentStreams interface {
 }
 
 // DispatcherReveal is the reveal path the API calls; it refuses Internal
-// actions. TakeOutput returns a completed top-level composite's unredacted
-// output once, to the principal that applied it, and answers
-// change_not_found in every other case.
+// actions. TakeOutput returns the unredacted output of a completed
+// top-level composite, or of a completed top-level change of a LongRunning
+// action on the host that ran it, once, to the principal that applied it,
+// and answers change_not_found in every other case.
 type DispatcherReveal interface {
 	Reveal(ctx context.Context, p Principal, hostID string, a ActionRef, input json.RawMessage) (json.RawMessage, error)
 	TakeOutput(ctx context.Context, p Principal, changeID string) (json.RawMessage, error)

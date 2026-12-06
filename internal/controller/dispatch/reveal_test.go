@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
@@ -246,5 +248,119 @@ func TestDispatcherReadInternal(t *testing.T) {
 	}
 	if len(a.recorded()) != 1 {
 		t.Errorf("the agent got %q, want only the internal read", a.recorded())
+	}
+}
+
+var refTkoIssue = core.ActionRef{Name: "tko.key.issue", Version: 1}
+
+type tkoOut struct {
+	Key string `json:"key" secret:"true"`
+}
+
+type tkoIssue struct{}
+
+func (tkoIssue) Plan(_ context.Context, _ core.Env, in drvIn) (core.PlanOutcome, error) {
+	return core.PlanOutcome{Diff: []core.DiffLine{{Op: "+", Text: in.Name}}, StateHash: "tko"}, nil
+}
+
+func (tkoIssue) Apply(_ context.Context, _ core.Env, in drvIn) (tkoOut, error) {
+	return tkoOut{Key: "k-" + in.Name}, nil
+}
+
+func (tkoIssue) Verify(context.Context, core.Env, drvIn, tkoOut) error { return nil }
+
+// tkoModule has one controller-side LongRunning action with a secret
+// output, which the controller engine keeps for its one take.
+type tkoModule struct{}
+
+func (tkoModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "tko", Version: 1, DefaultEnabled: true, Actions: []core.ActionDef{
+		core.DefineMutating(core.ActionSpec{
+			Name: refTkoIssue.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideController,
+			CompensatedBy: refTkoIssue.Name, LongRunning: true,
+		}, tkoIssue{}),
+	}}
+}
+
+func TestTakeOutputOwnerHost(t *testing.T) {
+	ctx := context.Background()
+	h := newHarnessWith(t, tkoModule{})
+	type take struct {
+		p  core.Principal
+		id string
+	}
+	var mu sync.Mutex
+	var takes []take
+	gone := errcode.New(errcode.ChangeNotFound, "no output to take for change 01TAKEN")
+	h.clients.Add(testHost, &coretest.FakeAgent{
+		HelloFunc: h.rt.Hello,
+		TakeOutputFunc: func(_ context.Context, p core.Principal, id string) (json.RawMessage, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			takes = append(takes, take{p, id})
+			if id == "01TAKEN" {
+				return nil, gone
+			}
+			return json.RawMessage(`{"password":"pw-1"}`), nil
+		},
+	})
+	d, err := New(h.config(&coretest.MemAudit{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := func(changeID, hostID string) {
+		t.Helper()
+		if _, err := h.db.Writer().Exec(`INSERT INTO core_change_index (change_id, host_id, action, version, created_at)
+			VALUES (?, ?, 'kv.item.set', 1, '2026-10-17T12:00:00.000000000Z')`, changeID, hostID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pl := h.plan(d, "", refTkoIssue, `{"name":"n"}`)
+	v, err := d.Apply(ctx, alice, "", refTkoIssue, pl.PlanID, core.ApplyOptions{})
+	if err != nil || v.State != core.StateApplying {
+		t.Fatalf("Apply = %+v, %v; want the applying change", v, err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); v.State != core.StateCompleted; {
+		if time.Now().After(deadline) {
+			t.Fatalf("change %s is %s, want completed", v.ID, v.State)
+		}
+		time.Sleep(time.Millisecond)
+		if v, err = d.Change(ctx, alice, v.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if string(v.Output) != `{"key":"[redacted]"}` {
+		t.Errorf("recorded output %s, want the key redacted", v.Output)
+	}
+	if out, err := d.TakeOutput(ctx, alice, v.ID); err != nil || string(out) != `{"key":"k-n"}` {
+		t.Errorf("take of a controller change = %s, %v", out, err)
+	}
+	if len(takes) != 0 {
+		t.Errorf("a take the controller engine served asked an agent: %+v", takes)
+	}
+
+	index("01AGENT", testHost)
+	if out, err := d.TakeOutput(ctx, alice, "01AGENT"); err != nil || string(out) != `{"password":"pw-1"}` {
+		t.Errorf("take of an agent change = %s, %v", out, err)
+	}
+	if want := []take{{alice, "01AGENT"}}; !reflect.DeepEqual(takes, want) {
+		t.Errorf("the agent got %+v, want %+v", takes, want)
+	}
+
+	index("01TAKEN", testHost)
+	if _, err := d.TakeOutput(ctx, alice, "01TAKEN"); !errors.Is(err, gone) {
+		t.Errorf("an agent's change.not_found came back as %v", err)
+	}
+
+	if _, err := h.db.Writer().Exec(
+		"INSERT INTO core_hosts (id, name, is_local, created_at) VALUES ('h9', 'away', 0, '2026-10-17T00:00:00Z')"); err != nil {
+		t.Fatal(err)
+	}
+	index("01AWAY", "h9")
+	_, err = d.TakeOutput(ctx, alice, "01AWAY")
+	_ = wantCode(t, err, errcode.HostOffline)
+	if len(takes) != 2 {
+		t.Errorf("takes = %+v, want the two on %s", takes, testHost)
 	}
 }

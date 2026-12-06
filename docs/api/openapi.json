@@ -35474,7 +35474,7 @@
             "token": []
           }
         ],
-        "summary": "Take a completed composite's full output once, as the principal that applied it"
+        "summary": "Take a completed composite or long-running change's full output once, as the principal that applied it"
       }
     },
     "/api/v1/changes/{id}/release": {

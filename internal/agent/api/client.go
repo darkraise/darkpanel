@@ -237,6 +237,23 @@ func (c *Client) Reveal(ctx context.Context, p core.Principal, a core.ActionRef,
 	return rawOutput(out), nil
 }
 
+// TakeOutput takes the unredacted output the agent kept for a completed
+// top-level change of a LongRunning action, once. An agent of the previous
+// minor has no such route and answers not_found, which reads as nothing to
+// take.
+func (c *Client) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := c.do(ctx, request{method: http.MethodPost, path: changeOpPath(changeID, "output"), principal: &p}, &out)
+	var coded *errcode.Error
+	if errors.As(err, &coded) && coded.Code == errcode.NotFound {
+		return nil, errcode.New(errcode.ChangeNotFound, "no output to take for change "+changeID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return rawOutput(out), nil
+}
+
 // Resource reads a resource named "<module>.<resource>".
 func (c *Client) Resource(ctx context.Context, p core.Principal, name string) (json.RawMessage, error) {
 	module, resource, ok := strings.Cut(name, ".")
