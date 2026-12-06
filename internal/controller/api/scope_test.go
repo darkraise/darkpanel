@@ -381,3 +381,39 @@ func TestRefreshingReadRoute(t *testing.T) {
 		t.Errorf("the dispatcher saw %v, want %v", *reached, want)
 	}
 }
+
+// A principal limited to some hosts sees its own composite past its
+// controller steps, while every step on a host still needs a host it sees.
+func TestOwnCompositeControllerSteps(t *testing.T) {
+	h := newHarness(t)
+	h1Only := core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin}}
+	owner := core.Principal{Actor: "user:u1", UserID: "u1", Access: h1Only}
+	other := core.Principal{Actor: "user:u2", UserID: "u2", Access: h1Only}
+	steps := map[string][]core.StepView{
+		"c1": {{ID: "secret", Host: ""}, {ID: "attach", Host: "h1"}, {ID: "store", Host: ""}},
+		"c2": {{ID: "secret", Host: ""}, {ID: "attach", Host: "h2"}},
+		"c3": {{ID: "secret", Host: ""}},
+	}
+	h.disp.StepsFunc = func(_ context.Context, _ core.Principal, id string) ([]core.StepView, error) {
+		return steps[id], nil
+	}
+	view := func(id string) core.ChangeView {
+		return core.ChangeView{ID: id, Action: "demo.item.add", Version: 1, Class: core.ClassComposite, Actor: "user:u1",
+			State: core.StateCompleted}
+	}
+	ctx := context.Background()
+	for _, c := range []struct {
+		id   string
+		p    core.Principal
+		want bool
+	}{
+		{"c1", owner, true},
+		{"c1", other, false},
+		{"c2", owner, false},
+		{"c3", owner, false},
+	} {
+		if got := h.srv.changeVisible(ctx, c.p, view(c.id)); got != c.want {
+			t.Errorf("%s seen by %s: %v, want %v", c.id, c.p.Actor, got, c.want)
+		}
+	}
+}

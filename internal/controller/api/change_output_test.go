@@ -32,7 +32,7 @@ func TestChangeOutputRoute(t *testing.T) {
 		return json.RawMessage(`{"password":"s3cret"}`), nil
 	}
 	session, csrf := h.login()
-	tok := h.token(core.ScopeRead)
+	tok := h.token(core.ScopeAdmin)
 	for _, c := range []struct {
 		name string
 		req  *http.Request
@@ -49,6 +49,8 @@ func TestChangeOutputRoute(t *testing.T) {
 		http.StatusNotFound, errcode.ChangeNotFound)
 	wantProblem(t, "an unknown change", h.serve(withToken(request("POST", "/api/v1/changes/missing/output", ""), tok)),
 		http.StatusNotFound, errcode.ChangeNotFound)
+	wantProblem(t, "a read token", h.serve(withToken(request("POST", "/api/v1/changes/c3/output", ""), h.token(core.ScopeRead))),
+		http.StatusForbidden, errcode.Forbidden)
 	if want := []string{"user c1", "token c2", "token c2"}; !slices.Equal(takes, want) {
 		t.Errorf("takes %q, want %q", takes, want)
 	}

@@ -21,6 +21,10 @@ func (s *Server) handleChangeOutput(w http.ResponseWriter, r *http.Request) {
 	if err == nil && !s.networkVisible(v) {
 		err = errHiddenChange(id)
 	}
+	// The actor's scope may have dropped since the apply.
+	if err == nil {
+		err = s.authorizeChange(c.principal, v)
+	}
 	var out json.RawMessage
 	if err == nil {
 		out, err = s.cfg.Dispatcher.TakeOutput(r.Context(), c.principal, v.ID)

@@ -195,9 +195,12 @@ func jsonPointer(doc any, ptr string) (any, bool) {
 
 // changeVisible reports whether p may see change v: the network shows it,
 // and its host is visible to p. A host-less change is visible to a fleet
-// principal, and to any other when it is p's own or a composite whose every
-// step is on a host p sees; core.ChangeFilter.Rows is the same rule as a
-// query.
+// principal, and to any other when it is p's own or a composite with a step
+// on a host and every step on a host p sees. A controller step hides a
+// composite only from those who did not apply it, so an admin of some hosts
+// can follow and undo a composite they ran. core.ChangeFilter.Rows is the
+// same rule as a query, except that it still hides a composite with a
+// controller step.
 func (s *Server) changeVisible(ctx context.Context, p core.Principal, v core.ChangeView) bool {
 	if !s.networkVisible(v) {
 		return false
@@ -216,15 +219,17 @@ func (s *Server) changeVisible(ctx context.Context, p core.Principal, v core.Cha
 		}
 		return false
 	}
-	if len(steps) == 0 {
-		return false
-	}
+	own, hosted := slices.Contains(ownActors(p), v.Actor), false
 	for _, st := range steps {
-		if st.Host == "" || !a.Sees(st.Host) {
+		switch {
+		case st.Host == "" && own:
+		case st.Host == "" || !a.Sees(st.Host):
 			return false
+		default:
+			hosted = true
 		}
 	}
-	return true
+	return hosted
 }
 
 // ownActors are the actors of p's own changes: its own and its user's.
