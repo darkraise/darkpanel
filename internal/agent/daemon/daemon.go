@@ -30,6 +30,12 @@ import (
 // cannot be a real host id, which is an upper-case ULID.
 const UnenrolledHostID = "unenrolled"
 
+// BackupsPokePath is the agent socket route a backup run posts to when it
+// has written its record. The agent keeps no copy of the backups module's
+// reads, which read the agent database each time, so the poke has nothing
+// to refresh and only answers.
+const BackupsPokePath = "/agent/v1/backups/poke"
+
 // CredentialPoll is how often an agent without credentials looks for the
 // generation an enrollment writes.
 const CredentialPoll = 5 * time.Second
@@ -223,6 +229,11 @@ func (d *daemon) reopen(ctx context.Context, id identity) error {
 
 // ServeHTTP serves the agent socket.
 func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == BackupsPokePath {
+		d.log.Debug("daemon: a backup run recorded its outcome")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	d.sock.ServeHTTP(w, r)

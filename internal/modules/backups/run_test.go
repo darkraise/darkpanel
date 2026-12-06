@@ -1,0 +1,531 @@
+package backups
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/agent/runtime"
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+const (
+	runHost     = "01JHOSTAAAAAAAAAAAAAAAAAAA"
+	appdataPath = "/var/lib/docker/volumes/appdata/_data"
+	snapshotA   = "4f1c2d3e4f1c2d3e4f1c2d3e4f1c2d3e4f1c2d3e4f1c2d3e4f1c2d3e4f1c2d3e"
+)
+
+// pipeFake is the runner of a run: Pipe answers restic backup through
+// backup, which writes restic's stdout; Run is never expected.
+type pipeFake struct {
+	mu     sync.Mutex
+	calls  []core.Cmd
+	backup func(cmd core.Cmd, stdout io.Writer) error
+}
+
+func (f *pipeFake) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, cmd)
+	f.mu.Unlock()
+	return core.CmdResult{}, errors.New("pipeFake: unexpected Run")
+}
+
+func (f *pipeFake) Stream(context.Context, string, []string, func([]byte) error) error {
+	return errors.New("pipeFake: Stream")
+}
+
+func (f *pipeFake) Pipe(_ context.Context, cmd core.Cmd, _ io.Reader, stdout io.Writer) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, cmd)
+	f.mu.Unlock()
+	if f.backup == nil {
+		return nil
+	}
+	return f.backup(cmd, stdout)
+}
+
+// summaryOK writes a status line and restic's summary for snapshotA.
+func summaryOK(_ core.Cmd, stdout io.Writer) error {
+	_, err := io.WriteString(stdout, `{"message_type":"status","percent_done":0.5}`+"\n"+
+		`{"message_type":"summary","files_new":3,"files_changed":1,"files_unmodified":10,"total_files_processed":14,`+
+		`"data_added":2048,"snapshot_id":"`+snapshotA+`"}`+"\n")
+	return err
+}
+
+// toolsFake ensures restic at the pinned path and records each Prune with
+// whether the host lock was held then.
+type toolsFake struct {
+	held   *bool
+	prunes []string
+}
+
+func (t *toolsFake) Ensure(context.Context, string) (string, error) {
+	return platform.ResticPath(), nil
+}
+
+func (t *toolsFake) Prune(name, keep string) error {
+	t.prunes = append(t.prunes, name+" "+keep+" held="+map[bool]string{true: "yes", false: "no"}[*t.held])
+	return nil
+}
+
+// runRig is a plan rig whose repository D1 holds real sealed secrets, with
+// a fake Docker that has volume appdata.
+type runRig struct {
+	*planRig
+	pipe  *pipeFake
+	tools *toolsFake
+	clock *coretest.FakeClock
+	held  bool
+	locks int
+	deps  RunDeps
+}
+
+func newRunRig(t *testing.T) *runRig {
+	t.Helper()
+	pr := newPlanRig(t)
+	r := &runRig{planRig: pr, pipe: &pipeFake{backup: summaryOK}, clock: coretest.NewFakeClock(agentT0)}
+	r.tools = &toolsFake{held: &r.held}
+	ctx := context.Background()
+	s := coretest.Sealer{}
+	pw, err := s.Seal(passwordAD("D1"), []byte(repoPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := s.Seal(secretAD("D1"), []byte(repoSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := json.Marshal(s3Target())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pr.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE backups_repos SET target_json = ?, password_ct = ?, secret_ct = ? WHERE destination_id = 'D1'`,
+			string(target), pw, sec)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.deps = RunDeps{DB: pr.db, Sealer: s, Exec: r.pipe, Docker: dockerapi.New(fakeDockerSocket(t)), Tools: r.tools, Clock: r.clock,
+		HostID: runHost, HostName: "web-1",
+		Lock: func(context.Context, time.Duration) (func(), error) {
+			r.held = true
+			r.locks++
+			return func() { r.held = false }, nil
+		},
+	}
+	old := policyDenied
+	policyDenied = func() bool { return false }
+	t.Cleanup(func() { policyDenied = old })
+	return r
+}
+
+// fakeDockerSocket serves volume appdata on a Unix socket.
+func fakeDockerSocket(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "dk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"Version":"29.9.1","ApiVersion":"1.49","MinAPIVersion":"1.44"}`)
+	})
+	mux.HandleFunc("GET /v1.49/volumes/appdata", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"Name":"appdata","Driver":"local","Mountpoint":"`+appdataPath+`"}`)
+	})
+	sock := filepath.Join(dir, "d.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(mux)
+	_ = srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return sock
+}
+
+func (r *runRig) runs(slug string) []string {
+	r.t.Helper()
+	rows, err := r.db.Read().Query(`SELECT id FROM backups_runs WHERE plan = ? ORDER BY id`, slug)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			r.t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (r *runRig) runList(in RunListInput) RunList {
+	r.t.Helper()
+	raw, err := json.Marshal(in)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	out, err := r.engine.Read(context.Background(), operator, core.ActionRef{Name: ID + ".run.list", Version: 1}, raw)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var l RunList
+	if err := json.Unmarshal(out, &l); err != nil {
+		r.t.Fatal(err)
+	}
+	return l
+}
+
+func (r *runRig) setFlag(on bool) {
+	r.t.Helper()
+	v := map[bool]string{true: "1", false: "0"}[on]
+	if err := r.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO core_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+			runtime.MetaModuleEnabledPrefix+ID, v)
+		return err
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// values are the values of each name option in args, in order.
+func values(args []string, name string) []string {
+	var out []string
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == name {
+			out = append(out, args[i+1])
+		}
+	}
+	return out
+}
+
+// operands are the arguments of a restic backup call that are no option or
+// option value.
+func operands(args []string) []string {
+	valued := map[string]bool{"--tag": true, "--host": true, "--retry-lock": true, "--exclude": true, "--repo": true, "--cache-dir": true, "-o": true}
+	var out []string
+	for i := 1; i < len(args); i++ {
+		switch {
+		case valued[args[i]]:
+			i++
+		case strings.HasPrefix(args[i], "-"):
+		default:
+			out = append(out, args[i])
+		}
+	}
+	return out
+}
+
+func TestRunFilesSnapshot(t *testing.T) {
+	r := newRunRig(t)
+	in := validPlan("a")
+	in.Sources = Sources{Paths: []string{"/srv", "/"}, Volumes: []VolumeSource{{Name: "appdata"}}}
+	in.Excludes = []string{"*.tmp", "/srv/cache"}
+	r.apply("create", in)
+	r.clock.Advance(time.Minute)
+
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.pipe.calls) != 1 {
+		t.Fatalf("restic calls %+v, want one backup", r.pipe.calls)
+	}
+	c := r.pipe.calls[0]
+	if c.Path != platform.ResticPath() || c.Args[0] != "backup" || !slices.Contains(c.Args, "--json") {
+		t.Errorf("call %s %q, want restic backup --json", c.Path, c.Args)
+	}
+	if got := operands(c.Args); !slices.Equal(got, []string{"/srv", "/", appdataPath}) {
+		t.Errorf("backup targets %q, want /srv, / and the volume's mount point", got)
+	}
+	if got := values(c.Args, "--tag"); !slices.Equal(got, []string{"darkpanel,plan:a,kind:files"}) {
+		t.Errorf("tags %q", got)
+	}
+	if got := values(c.Args, "--host"); !slices.Equal(got, []string{runHost}) {
+		t.Errorf("--host %q, want the host id", got)
+	}
+	wantEx := []string{"*.tmp", "/srv/cache", "/proc", "/sys", "/dev", "/run", "/etc/darkpanel", "/var/lib/darkpanel",
+		"/var/cache/darkpanel-restic", "/var/lib/darkpanel-data/restores"}
+	if got := values(c.Args, "--exclude"); !slices.Equal(got, wantEx) {
+		t.Errorf("excludes %q, want %q", got, wantEx)
+	}
+	if c.Env["RESTIC_PASSWORD"] != repoPassword || c.Env["AWS_SECRET_ACCESS_KEY"] != repoSecret {
+		t.Errorf("restic environment %v lacks the repository's secrets", c.Env)
+	}
+	// The production allowlist takes the vector: the runner refuses before
+	// it starts anything, and this host has no pinned restic to start.
+	if err := platform.NewRunner(platform.ProductionRules()).Pipe(context.Background(), c, nil, io.Discard); err == nil ||
+		strings.Contains(err.Error(), "not allowed") || strings.Contains(err.Error(), "allowlist") {
+		t.Errorf("the production runner on %q: %v, want only the missing program", c.Args, err)
+	}
+	want := SnapshotRun{ID: snapshotA, Kind: "files", Source: "/srv, /, volume appdata", Files: 14, BytesAdded: 2048, State: RunSucceeded}
+	if rec.State != RunSucceeded || len(rec.Snapshots) != 1 || rec.Snapshots[0] != want {
+		t.Errorf("record %+v, want succeeded with %+v", rec, want)
+	}
+	if rec.Start != "2026-12-06T12:01:00Z" || rec.End != rec.Start || rec.ID == "" {
+		t.Errorf("record times %s to %s, id %q", rec.Start, rec.End, rec.ID)
+	}
+	if r.locks != 1 || r.held {
+		t.Errorf("the host lock was taken %d times and held after the run: %v", r.locks, r.held)
+	}
+	l := r.runList(RunListInput{})
+	if len(l.Runs) != 1 || l.Runs[0].ID != rec.ID || l.Runs[0].Snapshots[0] != want {
+		t.Errorf("run.list %+v, want the record", l.Runs)
+	}
+}
+
+func TestRunRefusesLinkedSource(t *testing.T) {
+	r := newRunRig(t)
+	in := validPlan("a")
+	in.Sources = Sources{Paths: []string{"/srv", "/opt/keys"}}
+	r.apply("create", in)
+	old := evalSymlinks
+	evalSymlinks = func(p string) (string, error) {
+		if p == "/opt/keys" {
+			return "/etc/darkpanel/keys", nil
+		}
+		return p, nil
+	}
+	t.Cleanup(func() { evalSymlinks = old })
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := operands(r.pipe.calls[0].Args); !slices.Equal(got, []string{"/srv"}) {
+		t.Errorf("backup targets %q, want /srv alone", got)
+	}
+	if rec.State != RunPartial || len(rec.Snapshots) != 2 || rec.Snapshots[0].ErrorCode != string(errcode.BackupsSourceRefused) ||
+		rec.ErrorCode != string(errcode.BackupsSourceRefused) {
+		t.Errorf("record %+v, want partial with /opt/keys refused", rec)
+	}
+}
+
+func TestRunSkippedWhenBusy(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	var waited time.Duration
+	r.deps.Lock = func(_ context.Context, wait time.Duration) (func(), error) {
+		waited = wait
+		r.clock.Advance(wait + time.Second)
+		return nil, errcode.New(errcode.BackupsBusy, "held")
+	}
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waited != time.Hour {
+		t.Errorf("waited at most %s for the lock, want 1 h", waited)
+	}
+	if rec.State != RunSkipped || rec.ErrorCode != string(errcode.BackupsBusy) || len(rec.Snapshots) != 0 {
+		t.Errorf("record %+v, want skipped with %s", rec, errcode.BackupsBusy)
+	}
+	if rec.Start != "2026-12-06T12:00:00Z" || rec.End != "2026-12-06T13:00:01Z" {
+		t.Errorf("record times %s to %s", rec.Start, rec.End)
+	}
+	if len(r.pipe.calls) != 0 || len(r.tools.prunes) != 0 {
+		t.Errorf("a skipped run ran %+v and pruned %q", r.pipe.calls, r.tools.prunes)
+	}
+	if len(r.runs("a")) != 1 {
+		t.Errorf("runs %q, want the skipped one recorded", r.runs("a"))
+	}
+}
+
+func TestRunRefusedWhenModuleOff(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		flag   bool
+		denied bool
+	}{{"flag off", false, false}, {"denied by policy", true, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRunRig(t)
+			r.apply("create", validPlan("a"))
+			r.setFlag(c.flag)
+			policyDenied = func() bool { return c.denied }
+			_, err := Run(context.Background(), r.deps, "a")
+			if errcode.From(err).Code != errcode.ModuleUnavailable {
+				t.Errorf("Run: %v, want %s", err, errcode.ModuleUnavailable)
+			}
+			if len(r.pipe.calls) != 0 || r.locks != 0 || len(r.runs("a")) != 0 {
+				t.Errorf("an off module ran %+v, took the lock %d times and recorded %q", r.pipe.calls, r.locks, r.runs("a"))
+			}
+			if l := r.runList(RunListInput{}); l.Module != "off" {
+				t.Errorf("run.list module %q, want off", l.Module)
+			}
+		})
+	}
+}
+
+func TestRunFailureRedacted(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	r.pipe.backup = func(core.Cmd, io.Writer) error {
+		return &platform.StreamExit{Path: platform.ResticPath(), Code: 1,
+			Stderr: "Fatal: unable to open repository with password " + repoPassword + " and key " + repoSecret + " " + strings.Repeat("x", 400)}
+	}
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != RunFailed || len(rec.Snapshots) != 1 || rec.Snapshots[0].State != RunFailed {
+		t.Fatalf("record %+v, want failed", rec)
+	}
+	if !strings.Contains(rec.Cause, "[redacted]") || len(rec.Cause) > 300 {
+		t.Errorf("cause %q (%d bytes), want [redacted] and at most 300 bytes", rec.Cause, len(rec.Cause))
+	}
+	raw, err := json.Marshal(r.runList(RunListInput{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{repoPassword, repoSecret} {
+		if strings.Contains(string(raw), s) {
+			t.Errorf("the stored record holds a secret: %s", raw)
+		}
+	}
+}
+
+func TestHostLockExclusive(t *testing.T) {
+	old := HostLockPath
+	HostLockPath = filepath.Join(t.TempDir(), "backup.lock")
+	t.Cleanup(func() { HostLockPath = old })
+	ctx := context.Background()
+	release, err := HostLock(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan error, 1)
+	go func() {
+		r2, err := HostLock(ctx, time.Hour)
+		if err == nil {
+			r2()
+		}
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		t.Fatalf("a second HostLock returned %v while the first was held", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-got:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second HostLock did not return after the release")
+	}
+	release, err = HostLock(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := HostLock(ctx, 50*time.Millisecond); errcode.From(err).Code != errcode.BackupsBusy {
+		t.Errorf("HostLock while held with a 50 ms wait: %v, want %s", err, errcode.BackupsBusy)
+	}
+}
+
+func TestRunListShape(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	r.apply("create", validPlan("b"))
+	r.apply("disable", SlugInput{Slug: "b"})
+	run := func(slug string, ok bool) RunRecord {
+		t.Helper()
+		r.clock.Advance(time.Hour)
+		r.pipe.backup = summaryOK
+		if !ok {
+			r.pipe.backup = func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: "Fatal: boom"} }
+		}
+		rec, err := Run(context.Background(), r.deps, slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	first, success, last := run("a", false), run("a", true), run("b", false)
+
+	l := r.runList(RunListInput{Since: first.ID})
+	if len(l.Runs) != 2 || l.Runs[0].ID != success.ID || l.Runs[1].ID != last.ID || l.Cursor != last.ID || l.Module != "on" {
+		t.Errorf("run.list since the first run: %+v", l)
+	}
+	if l := r.runList(RunListInput{Since: last.ID}); len(l.Runs) != 0 || l.Cursor != last.ID {
+		t.Errorf("run.list since the last run: %+v, want no runs and the same cursor", l)
+	}
+	if l := r.runList(RunListInput{Plan: "a", State: RunFailed}); len(l.Runs) != 1 || l.Runs[0].ID != first.ID {
+		t.Errorf("run.list of a's failures: %+v", l.Runs)
+	}
+	want := []RunPlanInfo{
+		{Slug: "a", Created: "2026-12-06T12:00:00Z", Enabled: true, TimeoutSeconds: 21600, LastSuccess: success.Start},
+		{Slug: "b", Created: "2026-12-06T12:00:00Z", Enabled: false, TimeoutSeconds: 21600},
+	}
+	if !slices.Equal(l.Plans, want) || success.Start != "2026-12-06T14:00:00Z" {
+		t.Errorf("plans %+v, want %+v", l.Plans, want)
+	}
+	raw, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"runs"`, `"cursor"`, `"module"`, `"plans"`, `"lastSuccess"`, `"nextDue"`, `"timeout"`, `"created"`,
+		`"snapshots"`, `"start"`, `"end"`, `"state"`} {
+		if !strings.Contains(string(raw), key) {
+			t.Errorf("run.list answer lacks %s: %s", key, raw)
+		}
+	}
+	r.setFlag(false)
+	if l := r.runList(RunListInput{}); l.Module != "off" || len(l.Runs) != 3 {
+		t.Errorf("run.list with the flag off: module %q, %d runs", l.Module, len(l.Runs))
+	}
+}
+
+func TestRunKeepsLast200(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	var first string
+	for i := range 201 {
+		rec, err := Run(context.Background(), r.deps, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = rec.ID
+		}
+	}
+	ids := r.runs("a")
+	if len(ids) != 200 || slices.Contains(ids, first) {
+		t.Errorf("%d runs kept, the first kept %v; want 200 without the first", len(ids), slices.Contains(ids, first))
+	}
+}
+
+func TestRunPrunesOldTools(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	if _, err := Run(context.Background(), r.deps, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"restic " + resticVersion() + " held=yes"}; !slices.Equal(r.tools.prunes, want) {
+		t.Errorf("prunes %q, want %q", r.tools.prunes, want)
+	}
+}

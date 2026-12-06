@@ -1,0 +1,684 @@
+package backups
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/oklog/ulid/v2"
+	"golang.org/x/sys/unix"
+
+	"github.com/darkraise/darkpanel/internal/agent/runtime"
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// HostLockPath is the host's backup lock: runs and restores on one host
+// never overlap. Tests point it at a temporary file.
+var HostLockPath = "/run/darkpanel-backup.lock"
+
+// HostLockWait is how long a run waits for the host lock before it is
+// recorded skipped.
+const HostLockWait = time.Hour
+
+// keepRuns is how many run records each plan keeps.
+const keepRuns = 200
+
+// maxCause is the longest cause a run record holds, in bytes.
+const maxCause = 300
+
+// The run states and snapshot states of a run record.
+const (
+	RunSucceeded = "succeeded"
+	RunPartial   = "partial"
+	RunFailed    = "failed"
+	RunSkipped   = "skipped"
+)
+
+// fixedExcludes are excluded from every files snapshot, whatever the plan's
+// sources: the refused roots, so a source of / or one reached through a
+// mount never copies Darkpanel's keys or databases, and the module's own
+// cache and restored copies.
+var fixedExcludes = append(append([]string{}, RefusedRoots...), CacheDir, RestoresDir)
+
+// HostLock takes the host's backup lock, an flock on HostLockPath, waiting
+// at most wait; a lock still held then answers backups.busy. release frees
+// it.
+func HostLock(ctx context.Context, wait time.Duration) (release func(), err error) {
+	fd, err := unix.Open(HostLockPath, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("backups: open %s: %w", HostLockPath, err)
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			return func() { _ = unix.Close(fd) }, nil
+		}
+		if !errors.Is(err, unix.EWOULDBLOCK) {
+			_ = unix.Close(fd)
+			return nil, fmt.Errorf("backups: lock %s: %w", HostLockPath, err)
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			_ = unix.Close(fd)
+			return nil, errcode.New(errcode.BackupsBusy, fmt.Sprintf("another backup or restore held this host's backup lock for %s", wait))
+		}
+		t := time.NewTimer(min(left, 100*time.Millisecond))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			_ = unix.Close(fd)
+			return nil, fmt.Errorf("backups: wait for %s: %w", HostLockPath, ctx.Err())
+		case <-t.C:
+		}
+	}
+}
+
+// RunDeps is what a run reaches: the agent database and its sealer, the
+// runner, Docker, the pinned tools, the clock, this host's id (restic's
+// --host) and name, and the host lock.
+type RunDeps struct {
+	DB       *store.DB
+	Sealer   core.Sealer
+	Exec     core.Runner
+	Docker   *dockerapi.Client
+	Tools    core.ToolEnsurer
+	Clock    core.Clock
+	HostID   string
+	HostName string
+	Lock     func(ctx context.Context, wait time.Duration) (release func(), err error)
+}
+
+// RunRecord is one run of a plan. Times are RFC 3339 in UTC.
+type RunRecord struct {
+	ID        string        `json:"id"`
+	Plan      string        `json:"plan"`
+	Start     string        `json:"start"`
+	End       string        `json:"end"`
+	State     string        `json:"state" jsonschema:"enum=succeeded,enum=partial,enum=failed,enum=skipped"`
+	Snapshots []SnapshotRun `json:"snapshots"`
+	ErrorCode string        `json:"errorCode,omitempty"`
+	Cause     string        `json:"cause,omitempty" jsonschema_description:"Why the run failed, secrets redacted, at most 300 bytes."`
+	NextDue   string        `json:"nextDue,omitempty"`
+}
+
+// SnapshotRun is one snapshot a run took, or one source it could not take.
+type SnapshotRun struct {
+	ID         string `json:"id,omitempty"`
+	Kind       string `json:"kind" jsonschema:"enum=files,enum=volume,enum=db"`
+	Source     string `json:"source"`
+	Files      int64  `json:"files"`
+	BytesAdded int64  `json:"bytesAdded"`
+	State      string `json:"state" jsonschema:"enum=succeeded,enum=partial,enum=failed"`
+	ErrorCode  string `json:"errorCode,omitempty"`
+	Cause      string `json:"cause,omitempty"`
+}
+
+// policyDenied reports whether the host's policy file turns the module off.
+// An unreadable policy file denies what the runtime denies then: every
+// module the file may deny.
+var policyDenied = func() bool {
+	p, err := runtime.ReadPolicy(runtime.PolicyPath, 0)
+	if err != nil {
+		return slices.Contains(runtime.PolicyModules, ID)
+	}
+	return p.Denied(ID)
+}
+
+// moduleOn reports whether the module is on in the agent's own state: its
+// enabled flag (on by default) and the policy file.
+func moduleOn(ctx context.Context, q querier) (bool, error) {
+	var v string
+	err := q.QueryRowContext(ctx, `SELECT value FROM core_meta WHERE key = ?`, runtime.MetaModuleEnabledPrefix+ID).Scan(&v)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return false, fmt.Errorf("backups: read the module's flag: %w", err)
+	case v != "1":
+		return false, nil
+	}
+	return !policyDenied(), nil
+}
+
+// The ids of run records sort in the order they were written, so a reader's
+// cursor never passes a record written later.
+var (
+	idMu      sync.Mutex
+	idEntropy = ulid.Monotonic(rand.Reader, 0)
+)
+
+func newRunID(now time.Time) string {
+	idMu.Lock()
+	defer idMu.Unlock()
+	return ulid.MustNew(ulid.Timestamp(now), idEntropy).String()
+}
+
+// Run runs plan slug once: it takes the host lock, ensures restic, takes the
+// files snapshot and writes the run record, keeping the plan's last 200.
+// It refuses a plan whose module is off with module.unavailable, writing
+// nothing. A run that cannot take the lock within an hour is recorded
+// skipped; a failed run is recorded failed and returns no error.
+func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
+	if !slugPattern.MatchString(slug) {
+		return RunRecord{}, errcode.New(errcode.InvalidInput, fmt.Sprintf("plan %q: use lower case letters, digits and hyphens, at most 40", slug))
+	}
+	on, err := moduleOn(ctx, d.DB.Read())
+	if err != nil {
+		return RunRecord{}, err
+	}
+	if !on {
+		return RunRecord{}, errcode.New(errcode.ModuleUnavailable, "module backups is off on this host; plan "+slug+" did not run")
+	}
+	p, err := loadPlan(ctx, d.DB.Read(), slug)
+	if err != nil {
+		return RunRecord{}, err
+	}
+	if p == nil {
+		return RunRecord{}, errcode.New(errcode.NotFound, "there is no plan "+slug)
+	}
+	start := d.Clock.Now()
+	rec := RunRecord{Plan: slug, Snapshots: []SnapshotRun{}}
+	release, err := d.Lock(ctx, HostLockWait)
+	if err != nil {
+		rec.State = RunSkipped
+		if errcode.From(err).Code != errcode.BackupsBusy {
+			rec.State = RunFailed
+		}
+		rec.ErrorCode, rec.Cause = failure(err, nil)
+		return d.record(ctx, rec, start)
+	}
+	defer release()
+	r := runner{d: d, plan: p}
+	r.run(ctx)
+	rec.Snapshots, rec.State, rec.ErrorCode, rec.Cause = r.snaps, r.state(), r.code, r.cause
+	return d.record(ctx, rec, start)
+}
+
+// Finish is the run unit's ExecStopPost: it puts back what a run of plan
+// slug left changed on the host. A run that stops containers lists them in
+// a stop-state file for it; no run stops containers yet, so there is
+// nothing to put back.
+func Finish(_ context.Context, _ RunDeps, slug string) error {
+	if !slugPattern.MatchString(slug) {
+		return errcode.New(errcode.InvalidInput, fmt.Sprintf("plan %q: use lower case letters, digits and hyphens, at most 40", slug))
+	}
+	return nil
+}
+
+// runner is one run in progress under the host lock.
+type runner struct {
+	d     RunDeps
+	plan  *planRecord
+	rc    resticCtx
+	snaps []SnapshotRun
+	// code and cause are the run's own failure, before any snapshot.
+	code, cause string
+}
+
+func (r *runner) fail(err error) {
+	r.code, r.cause = failure(err, r.secrets())
+}
+
+func (r *runner) run(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(r.plan.TimeoutSeconds)*time.Second)
+	defer cancel()
+	if r.d.HostID == "" {
+		r.fail(errcode.New(errcode.Internal, "this agent is not enrolled, so it has no host id to tag snapshots with"))
+		return
+	}
+	repo, err := loadRepo(ctx, r.d.DB.Read(), r.plan.Repo)
+	if err != nil {
+		r.fail(err)
+		return
+	}
+	password, secret, err := opened(core.Env{Sealer: r.d.Sealer}, repo)
+	if err != nil {
+		r.fail(err)
+		return
+	}
+	bin, err := r.d.Tools.Ensure(ctx, "restic")
+	if err != nil {
+		r.fail(err)
+		return
+	}
+	// Other versions are removed only under the host lock, which every
+	// restic call of a run or restore holds; one left behind on a failure
+	// goes at the next run.
+	if p, ok := r.d.Tools.(interface{ Prune(name, keep string) error }); ok {
+		_ = p.Prune("restic", resticVersion())
+	}
+	r.rc = resticCtxFor(r.d.Exec, bin, repo.Target, repo.Location, password, secret)
+	r.files(ctx)
+}
+
+// files takes the "files" snapshot: every path source and every volume
+// without the stop setting, in one restic backup.
+func (r *runner) files(ctx context.Context) {
+	var targets, names []string
+	for _, p := range r.plan.Sources.Paths {
+		// The plan refused these roots by name; a symbolic link created
+		// since could lead a source into one.
+		if resolved, err := evalSymlinks(p); err == nil && resolved != p && refusedSource(resolved) {
+			r.snaps = append(r.snaps, SnapshotRun{Kind: "files", Source: p, State: RunFailed,
+				ErrorCode: string(errcode.BackupsSourceRefused), Cause: p + " leads to " + resolved + ", which no backup may read"})
+			continue
+		}
+		targets, names = append(targets, p), append(names, p)
+	}
+	for _, v := range r.plan.Sources.Volumes {
+		if v.StopContainers {
+			continue
+		}
+		mount, err := r.mountpoint(ctx, v.Name)
+		if err != nil {
+			code, cause := failure(err, r.secrets())
+			r.snaps = append(r.snaps, SnapshotRun{Kind: "files", Source: "volume " + v.Name, State: RunFailed, ErrorCode: code, Cause: cause})
+			continue
+		}
+		targets, names = append(targets, mount), append(names, "volume "+v.Name)
+	}
+	if len(targets) == 0 {
+		return
+	}
+	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",kind:files", "--host", r.d.HostID, "--retry-lock", "30m"}
+	for _, x := range append(append([]string{}, r.plan.Excludes...), fixedExcludes...) {
+		args = append(args, "--exclude", x)
+	}
+	snap := SnapshotRun{Kind: "files", Source: strings.Join(names, ", ")}
+	var out summaryWriter
+	err := resticPipe(ctx, r.rc, nil, &out, append(args, targets...)...)
+	sum, ok := out.summary()
+	switch {
+	case err == nil && ok:
+		snap.State = RunSucceeded
+	case ok && exitCode(err) == resticIncomplete:
+		// restic saved the snapshot without the files it could not read.
+		snap.State = RunPartial
+		snap.ErrorCode, snap.Cause = failure(err, r.secrets())
+	case err == nil:
+		snap.State = RunFailed
+		snap.ErrorCode, snap.Cause = string(errcode.Internal), "restic ended without a summary"
+	default:
+		snap.State = RunFailed
+		snap.ErrorCode, snap.Cause = failure(err, r.secrets())
+	}
+	if ok {
+		snap.ID, snap.Files, snap.BytesAdded = sum.SnapshotID, sum.TotalFilesProcessed, sum.DataAdded
+	}
+	r.snaps = append(r.snaps, snap)
+}
+
+// Seams for tests.
+var evalSymlinks = filepath.EvalSymlinks
+
+func (r *runner) mountpoint(ctx context.Context, name string) (string, error) {
+	if r.d.Docker == nil {
+		return "", errcode.New(errcode.ModuleUnavailable, "this host has no Docker to read volume "+name+" from")
+	}
+	v, err := r.d.Docker.InspectVolume(ctx, name)
+	if dockerapi.IsNotFound(err) {
+		return "", errcode.New(errcode.NotFound, "there is no Docker volume "+name)
+	}
+	if err != nil {
+		return "", err
+	}
+	if v.Mountpoint == "" || !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) != v.Mountpoint {
+		return "", fmt.Errorf("docker volume %s has no usable mount point (%q)", name, v.Mountpoint)
+	}
+	return v.Mountpoint, nil
+}
+
+// state is the run's state from its snapshots: succeeded when every one
+// succeeded, failed when none did (or the run failed before any), partial
+// otherwise.
+func (r *runner) state() string {
+	if r.code != "" {
+		return RunFailed
+	}
+	ok, bad := 0, 0
+	for _, s := range r.snaps {
+		if s.State == RunSucceeded {
+			ok++
+		} else {
+			bad++
+		}
+		if s.State == RunPartial {
+			ok++
+		}
+	}
+	switch {
+	case bad == 0:
+		return RunSucceeded
+	case ok == 0:
+		return RunFailed
+	default:
+		return RunPartial
+	}
+}
+
+// secrets are the values no record may hold: every secret restic is given.
+func (r *runner) secrets() []string {
+	var out []string
+	for _, v := range r.rc.env {
+		out = append(out, v)
+	}
+	if r.rc.key != "" {
+		out = append(out, r.rc.key)
+	}
+	return out
+}
+
+// record writes rec, ended now, and trims the plan's records to the last
+// 200, in one transaction. A cancelled run is still recorded.
+func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time) (RunRecord, error) {
+	end := d.Clock.Now()
+	rec.ID, rec.Start, rec.End = newRunID(end), stamp(start), stamp(end)
+	if rec.State != RunSucceeded && rec.ErrorCode == "" {
+		for _, s := range rec.Snapshots {
+			if s.State != RunSucceeded {
+				rec.ErrorCode, rec.Cause = s.ErrorCode, s.Cause
+				break
+			}
+		}
+	}
+	snaps, err := json.Marshal(rec.Snapshots)
+	if err != nil {
+		return rec, fmt.Errorf("backups: record run of %s: %w", rec.Plan, err)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	err = d.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json, error_code,
+			cause, next_due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, rec.ID, rec.Plan, start.UTC().Format(timeFormat),
+			end.UTC().Format(timeFormat), rec.State, string(snaps), rec.ErrorCode, rec.Cause, rec.NextDue); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM backups_runs WHERE plan = ? AND id NOT IN
+			(SELECT id FROM backups_runs WHERE plan = ? ORDER BY id DESC LIMIT ?)`, rec.Plan, rec.Plan, keepRuns)
+		return err
+	})
+	if err != nil {
+		return rec, fmt.Errorf("backups: record run of %s: %w", rec.Plan, err)
+	}
+	return rec, nil
+}
+
+// restic's exit code for a snapshot saved without some unreadable files.
+const resticIncomplete = 3
+
+func exitCode(err error) int {
+	var s *platform.StreamExit
+	if errors.As(err, &s) {
+		return s.Code
+	}
+	var x *resticExit
+	if errors.As(err, &x) {
+		return x.Code
+	}
+	return -1
+}
+
+// failure is the error code and cause a record holds for err: restic's
+// last message for a restic exit, err's message otherwise, every secret
+// replaced by [redacted], at most 300 bytes.
+func failure(err error, secrets []string) (code, cause string) {
+	var text string
+	var s *platform.StreamExit
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return string(errcode.DeadlineExceeded), "the run took longer than its plan's timeout"
+	case errors.As(err, &s):
+		text = lastMessage(s.Stderr)
+		code = resticCode(&resticExit{Code: s.Code, Stderr: s.Stderr})
+	default:
+		var x *resticExit
+		if errors.As(err, &x) {
+			text, code = lastMessage(x.Stderr), resticCode(x)
+		} else {
+			e := errcode.From(err)
+			text, code = e.Detail, string(e.Code)
+			if text == "" {
+				text = err.Error()
+			}
+		}
+	}
+	return code, clip(redact(text, secrets))
+}
+
+// resticCode classes a restic exit.
+func resticCode(x *resticExit) string {
+	switch {
+	case wrongPassword(x):
+		return string(errcode.BackupsWrongPassword)
+	case noRepository(x):
+		return string(errcode.NotFound)
+	case strings.Contains(strings.ToLower(x.Stderr), "no space left on device"):
+		return string(errcode.BackupsNoSpace)
+	}
+	return string(errcode.Internal)
+}
+
+// lastMessage is the last line of restic's stderr that says something: a
+// JSON error message's text, or the line itself.
+func lastMessage(stderr string) string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		var m struct {
+			Type  string `json:"message_type"`
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+			Item string `json:"item"`
+		}
+		if json.Unmarshal([]byte(line), &m) == nil && m.Type == "error" {
+			if m.Item != "" {
+				return m.Item + ": " + m.Error.Message
+			}
+			return m.Error.Message
+		}
+		return line
+	}
+	return "restic failed without a message"
+}
+
+func redact(s string, secrets []string) string {
+	for _, v := range secrets {
+		if v != "" {
+			s = strings.ReplaceAll(s, v, "[redacted]")
+		}
+	}
+	return s
+}
+
+// clip cuts s to at most maxCause bytes on a character boundary.
+func clip(s string) string {
+	if len(s) <= maxCause {
+		return s
+	}
+	s = s[:maxCause]
+	for !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+// resticSummary is the summary message of restic backup --json.
+type resticSummary struct {
+	Type                string `json:"message_type"`
+	SnapshotID          string `json:"snapshot_id"`
+	TotalFilesProcessed int64  `json:"total_files_processed"`
+	DataAdded           int64  `json:"data_added"`
+}
+
+// summaryWriter takes restic backup's JSON lines as they come and keeps
+// the summary; status lines are dropped, so a long run holds no output.
+type summaryWriter struct {
+	line []byte
+	sum  *resticSummary
+}
+
+func (w *summaryWriter) Write(b []byte) (int, error) {
+	n := len(b)
+	for len(b) > 0 {
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			if len(w.line)+len(b) <= 64<<10 {
+				w.line = append(w.line, b...)
+			}
+			break
+		}
+		w.take(append(w.line, b[:i]...))
+		w.line, b = w.line[:0], b[i+1:]
+	}
+	return n, nil
+}
+
+func (w *summaryWriter) take(line []byte) {
+	if !bytes.Contains(line, []byte(`"summary"`)) {
+		return
+	}
+	var s resticSummary
+	if json.Unmarshal(line, &s) == nil && s.Type == "summary" && s.SnapshotID != "" {
+		w.sum = &s
+	}
+}
+
+func (w *summaryWriter) summary() (resticSummary, bool) {
+	if len(w.line) > 0 {
+		w.take(w.line)
+		w.line = w.line[:0]
+	}
+	if w.sum == nil {
+		return resticSummary{}, false
+	}
+	return *w.sum, true
+}
+
+var _ io.Writer = (*summaryWriter)(nil)
+
+// RunListInput filters backups.run.list.
+type RunListInput struct {
+	Plan  string `json:"plan,omitempty" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,39}$" jsonschema_description:"Only this plan's runs."`
+	State string `json:"state,omitempty" jsonschema:"enum=succeeded,enum=partial,enum=failed,enum=skipped" jsonschema_description:"Only runs that ended in this state."`
+	Since string `json:"since,omitempty" jsonschema:"maxLength=26" jsonschema_description:"Only runs recorded after this run id: the cursor of an earlier answer."`
+}
+
+// RunList is the answer of backups.run.list.
+type RunList struct {
+	Runs   []RunRecord   `json:"runs"`
+	Cursor string        `json:"cursor" jsonschema_description:"The id of the last run recorded; pass it as since to read only newer runs."`
+	Module string        `json:"module" jsonschema:"enum=on,enum=off"`
+	Plans  []RunPlanInfo `json:"plans"`
+}
+
+// RunPlanInfo is what the controller needs of a plan to tell when it is
+// overdue. Times are RFC 3339 in UTC, "" when there is none.
+type RunPlanInfo struct {
+	Slug           string `json:"slug"`
+	Created        string `json:"created"`
+	Enabled        bool   `json:"enabled"`
+	TimeoutSeconds int    `json:"timeout"`
+	LastSuccess    string `json:"lastSuccess"`
+	NextDue        string `json:"nextDue"`
+}
+
+type runList struct{}
+
+func runListAction() core.ActionDef {
+	return core.DefineRead[RunListInput, RunList](core.ActionSpec{
+		Name: ID + ".run.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
+		Summary: "List this host's backup runs, oldest first, with each plan's last success.",
+	}, runList{})
+}
+
+func parseStamp(s string) (string, error) {
+	if s == "" {
+		return "", nil
+	}
+	t, err := time.Parse(timeFormat, s)
+	if err != nil {
+		return "", err
+	}
+	return stamp(t), nil
+}
+
+func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList, error) {
+	q := env.DB.Read()
+	on, err := moduleOn(ctx, q)
+	if err != nil {
+		return RunList{}, err
+	}
+	out := RunList{Runs: []RunRecord{}, Plans: []RunPlanInfo{}, Cursor: in.Since, Module: "off"}
+	if on {
+		out.Module = "on"
+	}
+	rows, err := q.QueryContext(ctx, `SELECT id, plan, started_at, ended_at, state, snapshots_json, error_code, cause, next_due
+		FROM backups_runs WHERE (? = '' OR plan = ?) AND (? = '' OR state = ?) AND id > ? ORDER BY id`,
+		in.Plan, in.Plan, in.State, in.State, in.Since)
+	if err != nil {
+		return RunList{}, fmt.Errorf("backups: read the runs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var rec RunRecord
+		var start, end, snaps string
+		if err := rows.Scan(&rec.ID, &rec.Plan, &start, &end, &rec.State, &snaps, &rec.ErrorCode, &rec.Cause, &rec.NextDue); err != nil {
+			return RunList{}, fmt.Errorf("backups: read the runs: %w", err)
+		}
+		if rec.Start, err = parseStamp(start); err == nil {
+			rec.End, err = parseStamp(end)
+		}
+		if err == nil {
+			err = json.Unmarshal([]byte(snaps), &rec.Snapshots)
+		}
+		if err != nil {
+			return RunList{}, fmt.Errorf("backups: read run %s: %w", rec.ID, err)
+		}
+		out.Runs = append(out.Runs, rec)
+		out.Cursor = rec.ID
+	}
+	if err := rows.Err(); err != nil {
+		return RunList{}, fmt.Errorf("backups: read the runs: %w", err)
+	}
+	prows, err := q.QueryContext(ctx, `SELECT p.slug, p.created_at, p.enabled, p.timeout_s,
+		COALESCE((SELECT MAX(r.started_at) FROM backups_runs r WHERE r.plan = p.slug AND r.state = 'succeeded'), '')
+		FROM backups_plans p ORDER BY p.slug`)
+	if err != nil {
+		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
+	}
+	defer func() { _ = prows.Close() }()
+	for prows.Next() {
+		var p RunPlanInfo
+		var created, success string
+		if err := prows.Scan(&p.Slug, &created, &p.Enabled, &p.TimeoutSeconds, &success); err != nil {
+			return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
+		}
+		if p.Created, err = parseStamp(created); err == nil {
+			p.LastSuccess, err = parseStamp(success)
+		}
+		if err != nil {
+			return RunList{}, fmt.Errorf("backups: read plan %s: %w", p.Slug, err)
+		}
+		out.Plans = append(out.Plans, p)
+	}
+	return out, prows.Err()
+}

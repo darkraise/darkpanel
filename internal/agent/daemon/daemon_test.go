@@ -10,6 +10,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -501,5 +503,16 @@ func TestRunDeletesTheOldGenerationAfterAHandshake(t *testing.T) {
 	if err := ctrl.db.Read().QueryRow(`SELECT revoked_at IS NOT NULL FROM core_agent_certs WHERE serial = ?`,
 		transport.SerialText(old.Cert.SerialNumber)).Scan(&revoked); err != nil || !revoked {
 		t.Errorf("the old serial is not revoked after the handshake: %v", err)
+	}
+}
+
+// TestBackupsPoke: the daemon answers a backup run's poke itself, without
+// the runtime.
+func TestBackupsPoke(t *testing.T) {
+	d := &daemon{log: slog.New(slog.DiscardHandler)}
+	w := httptest.NewRecorder()
+	d.ServeHTTP(w, httptest.NewRequest(http.MethodPost, BackupsPokePath, nil))
+	if w.Code != http.StatusNoContent {
+		t.Errorf("POST %s answered %d, want 204", BackupsPokePath, w.Code)
 	}
 }

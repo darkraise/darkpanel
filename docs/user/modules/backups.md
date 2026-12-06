@@ -70,6 +70,24 @@ up a run missed while the host was off. Deleting a plan removes its units and
 leaves its snapshots in the repository. While the module is off on a host,
 every plan timer is stopped; turning it on starts again the ones that ran.
 
+## Runs
+
+A run takes the host's backup lock first, so runs and restores on one host
+never overlap; a run that waits an hour for it is recorded `skipped`. It
+backs up the paths and the volumes without "Stop containers while reading"
+in one snapshot tagged `darkpanel`, `plan:<plan>` and `kind:files`, with the
+host's id as restic's host, so renaming the host never splits retention.
+Every run leaves out `/proc`, `/sys`, `/dev`, `/run`, `/etc/darkpanel`,
+`/var/lib/darkpanel`, `/var/cache/darkpanel-restic` and
+`/var/lib/darkpanel-data/restores`, and a source path that a symbolic link
+leads into one of the refused paths fails with `backups.source_refused`.
+
+Each run is recorded `succeeded`, `partial` (some sources failed),
+`failed` or `skipped`, with its snapshots, the files and bytes each added,
+and for a failure an error code and a cause of at most 300 bytes with every
+secret replaced by `[redacted]`. The last 200 runs of each plan are kept. A
+run refuses to start while the module is off on the host.
+
 ## Actions
 
 | Name | Kind | Minimum scope | What it does |
@@ -88,6 +106,7 @@ every plan timer is stopped; turning it on starts again the ones that ran.
 | `backups.plan.enable`, `backups.plan.disable` | Compensable | `admin` on the host | Starts or stops a plan's timer; each is the other's undo. |
 | `backups.plan.run` | Compensable, never undone | `operate` on the host | Runs a plan now; refused with `backups.running` while it runs. |
 | `backups.plan.list` | Read | `read` on the host | Lists the plans: schedule in words, next run, last run's state and whether one runs now. |
+| `backups.run.list` | Read | `read` on the host | Lists the runs, oldest first, by plan, state and after a cursor, with each plan's last success and whether the module is on. |
 
 Destination changes run on the controller. A later destination change ends
 the undo of an earlier one.

@@ -1,0 +1,206 @@
+{
+  "name": "backups.run.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RunListInput",
+    "$defs": {
+      "RunListInput": {
+        "properties": {
+          "plan": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "Only this plan's runs."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed",
+              "skipped"
+            ],
+            "description": "Only runs that ended in this state."
+          },
+          "since": {
+            "type": "string",
+            "maxLength": 26,
+            "description": "Only runs recorded after this run id: the cursor of an earlier answer."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RunList",
+    "$defs": {
+      "RunList": {
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/$defs/RunRecord"
+            },
+            "type": "array"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "The id of the last run recorded; pass it as since to read only newer runs."
+          },
+          "module": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off"
+            ]
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/$defs/RunPlanInfo"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "cursor",
+          "module",
+          "plans"
+        ]
+      },
+      "RunPlanInfo": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "timeout": {
+            "type": "integer"
+          },
+          "lastSuccess": {
+            "type": "string"
+          },
+          "nextDue": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "created",
+          "enabled",
+          "timeout",
+          "lastSuccess",
+          "nextDue"
+        ]
+      },
+      "RunRecord": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed",
+              "skipped"
+            ]
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/$defs/SnapshotRun"
+            },
+            "type": "array"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string",
+            "description": "Why the run failed, secrets redacted, at most 300 bytes."
+          },
+          "nextDue": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "plan",
+          "start",
+          "end",
+          "state",
+          "snapshots"
+        ]
+      },
+      "SnapshotRun": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "files",
+              "volume",
+              "db"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "bytesAdded": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed"
+            ]
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "source",
+          "files",
+          "bytesAdded",
+          "state"
+        ]
+      }
+    }
+  }
+}

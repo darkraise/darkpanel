@@ -3091,6 +3091,199 @@
         ],
         "type": "object"
       },
+      "backups.run.list.v1.input": {
+        "$ref": "#/components/schemas/backups.run.list.v1.input.RunListInput"
+      },
+      "backups.run.list.v1.input.RunListInput": {
+        "additionalProperties": false,
+        "properties": {
+          "plan": {
+            "description": "Only this plan's runs.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "since": {
+            "description": "Only runs recorded after this run id: the cursor of an earlier answer.",
+            "maxLength": 26,
+            "type": "string"
+          },
+          "state": {
+            "description": "Only runs that ended in this state.",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "backups.run.list.v1.output": {
+        "$ref": "#/components/schemas/backups.run.list.v1.output.RunList"
+      },
+      "backups.run.list.v1.output.RunList": {
+        "properties": {
+          "cursor": {
+            "description": "The id of the last run recorded; pass it as since to read only newer runs.",
+            "type": "string"
+          },
+          "module": {
+            "enum": [
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/backups.run.list.v1.output.RunPlanInfo"
+            },
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/backups.run.list.v1.output.RunRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "cursor",
+          "module",
+          "plans"
+        ],
+        "type": "object"
+      },
+      "backups.run.list.v1.output.RunPlanInfo": {
+        "properties": {
+          "created": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "lastSuccess": {
+            "type": "string"
+          },
+          "nextDue": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "created",
+          "enabled",
+          "timeout",
+          "lastSuccess",
+          "nextDue"
+        ],
+        "type": "object"
+      },
+      "backups.run.list.v1.output.RunRecord": {
+        "properties": {
+          "cause": {
+            "description": "Why the run failed, secrets redacted, at most 300 bytes.",
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "nextDue": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/backups.run.list.v1.output.SnapshotRun"
+            },
+            "type": "array"
+          },
+          "start": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "plan",
+          "start",
+          "end",
+          "state",
+          "snapshots"
+        ],
+        "type": "object"
+      },
+      "backups.run.list.v1.output.SnapshotRun": {
+        "properties": {
+          "bytesAdded": {
+            "type": "integer"
+          },
+          "cause": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "files",
+              "volume",
+              "db"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "files",
+          "bytesAdded",
+          "state"
+        ],
+        "type": "object"
+      },
       "cloudflare.account.connect.v1.input": {
         "$ref": "#/components/schemas/cloudflare.account.connect.v1.input.ConnectInput"
       },
@@ -36501,6 +36694,72 @@
           }
         ],
         "summary": "Show a repository's recovery kit: its location, password, restic version and restore command."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.run.list/v1/read": {
+      "post": {
+        "operationId": "backups.run.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.run.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.run.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List this host's backup runs, oldest first, with each plan's last success."
       }
     },
     "/api/v1/hosts/{host}/actions/cloudflare.connector.list/v1/read": {

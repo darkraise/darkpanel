@@ -788,3 +788,57 @@ Returned in the `output` field of the change that apply returns.
 | `hostId` | string | yes |  |
 | `location` | string | yes |  |
 | `new` | boolean | yes |  |
+
+## backups.run.list v1
+
+List this host's backup runs, oldest first, with each plan's last success.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/backups.run.list/v1/read` |
+
+Minimum scope: `read`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `plan` | string | no | Only this plan's runs. |
+| `since` | string | no | Only runs recorded after this run id: the cursor of an earlier answer. |
+| `state` | string | no | Only runs that ended in this state. Values: succeeded, partial, failed, skipped. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string | yes | The id of the last run recorded; pass it as since to read only newer runs. |
+| `module` | string | yes | Values: on, off. |
+| `plans` | array of object | yes |  |
+| `plans[].created` | string | yes |  |
+| `plans[].enabled` | boolean | yes |  |
+| `plans[].lastSuccess` | string | yes |  |
+| `plans[].nextDue` | string | yes |  |
+| `plans[].slug` | string | yes |  |
+| `plans[].timeout` | integer | yes |  |
+| `runs` | array of object | yes |  |
+| `runs[].cause` | string | no | Why the run failed, secrets redacted, at most 300 bytes. |
+| `runs[].end` | string | yes |  |
+| `runs[].errorCode` | string | no |  |
+| `runs[].id` | string | yes |  |
+| `runs[].nextDue` | string | no |  |
+| `runs[].plan` | string | yes |  |
+| `runs[].snapshots` | array of object | yes |  |
+| `runs[].snapshots[].bytesAdded` | integer | yes |  |
+| `runs[].snapshots[].cause` | string | no |  |
+| `runs[].snapshots[].errorCode` | string | no |  |
+| `runs[].snapshots[].files` | integer | yes |  |
+| `runs[].snapshots[].id` | string | no |  |
+| `runs[].snapshots[].kind` | string | yes | Values: files, volume, db. |
+| `runs[].snapshots[].source` | string | yes |  |
+| `runs[].snapshots[].state` | string | yes | Values: succeeded, partial, failed. |
+| `runs[].start` | string | yes |  |
+| `runs[].state` | string | yes | Values: succeeded, partial, failed, skipped. |

@@ -77,7 +77,7 @@ func (m module) Manifest() core.Manifest {
 		ID:             ID,
 		Version:        1,
 		DefaultEnabled: true,
-		Actions:        slices.Concat(controller.Actions(), repoActions(), probeActions(), m.planActions()),
+		Actions:        slices.Concat(controller.Actions(), repoActions(), probeActions(), m.planActions(), []core.ActionDef{runListAction()}),
 		Migrations: map[core.Side]fs.FS{
 			core.SideAgent:      migrations("agent"),
 			core.SideController: migrations("controller"),

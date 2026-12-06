@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/install"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/transport"
@@ -510,5 +512,54 @@ func TestW10CsAgentRunCancelledStartup(t *testing.T) {
 				t.Errorf("the daemon ran %d times and the systemd seam closed %d times; want %d and %d", len(s.runs), s.systemd.closed, wantRuns, wantClosed)
 			}
 		})
+	}
+}
+
+func TestAgentBackupCommand(t *testing.T) {
+	fakeAgent(t, 1000)
+	oldRun, oldFinish, oldPoke := backupRun, backupFinish, backupPoke
+	t.Cleanup(func() { backupRun, backupFinish, backupPoke = oldRun, oldFinish, oldPoke })
+	var calls []string
+	state := backups.RunSucceeded
+	backupRun = func(_ context.Context, d backups.RunDeps, slug string) (backups.RunRecord, error) {
+		if d.DB == nil || d.Sealer == nil || d.Exec == nil || d.Tools == nil || d.Clock == nil || d.Lock == nil {
+			t.Errorf("RunDeps %+v lacks the database, sealer, runner, tools, clock or lock", d)
+		} else if _, err := d.Sealer.Seal("x", []byte("y")); err != nil {
+			t.Errorf("the run's sealer: %v", err)
+		}
+		calls = append(calls, "run "+slug)
+		return backups.RunRecord{Plan: slug, State: state, ErrorCode: "internal", Cause: "boom"}, nil
+	}
+	backupFinish = func(_ context.Context, _ backups.RunDeps, slug string) error {
+		calls = append(calls, "finish "+slug)
+		return nil
+	}
+	backupPoke = func(_ context.Context, socket string) error {
+		calls = append(calls, "poke")
+		if socket == "" {
+			t.Error("the poke has no socket")
+		}
+		return errors.New("the agent is down")
+	}
+
+	if out, code := runArgs("agent", "backup", "run", "--dev", "Bad_Slug"); code != cli.ExitUsage || len(calls) != 0 {
+		t.Errorf("backup run Bad_Slug: exit %d, calls %q: %s; want 2 and nothing run", code, calls, out)
+	}
+	if out, code := runArgs("agent", "backup", "run", "--dev", "nightly"); code != cli.ExitOK {
+		t.Errorf("backup run nightly with a failed poke: exit %d: %s", code, out)
+	}
+	if want := []string{"run nightly", "poke"}; !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+	calls, state = nil, backups.RunFailed
+	if out, code := runArgs("agent", "backup", "run", "--dev", "nightly"); code != cli.ExitError || !strings.Contains(out, "boom") {
+		t.Errorf("backup run of a failed run: exit %d: %s; want 1 with the cause", code, out)
+	}
+	calls = nil
+	if out, code := runArgs("agent", "backup", "finish", "--dev", "nightly"); code != cli.ExitOK || !slices.Equal(calls, []string{"finish nightly"}) {
+		t.Errorf("backup finish: exit %d, calls %q: %s", code, calls, out)
+	}
+	if out, code := runArgs("agent", "backup", "run", "nightly"); code != cli.ExitUsage {
+		t.Errorf("backup run without root: exit %d: %s, want 2", code, out)
 	}
 }
