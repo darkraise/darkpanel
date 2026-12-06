@@ -14,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/oklog/ulid/v2"
 )
 
 const (
@@ -31,6 +32,19 @@ const (
 	maxTimeout = 30 * 24 * time.Hour
 	// overdueKept is how long a sent backup.overdue row is kept.
 	overdueKept = 400 * 24 * time.Hour
+	// maxAhead is how far past the controller's clock a run id's time may
+	// lie: the id becomes the host's cursor, and one far ahead would hide
+	// the host's later runs for as long.
+	maxAhead = 24 * time.Hour
+	// maxEvents is how many notifications one host's answers may cause in
+	// eventWindow; the rest wait for the next window.
+	maxEvents   = 200
+	eventWindow = time.Hour
+	// sweepEvery is how often the rows of hosts that were revoked or
+	// removed are deleted.
+	sweepEvery = time.Hour
+	// unknownPlan is the subject of a failed run whose plan is no slug.
+	unknownPlan = "unknown"
 )
 
 var (
@@ -89,6 +103,30 @@ type watcher struct {
 	// tried again once it has been seen offline, so a failing push is not
 	// repeated every minute.
 	pushFailed map[string]bool
+	events     map[string]*eventBudget
+	swept      time.Time
+}
+
+// eventBudget counts the notifications a host caused since start.
+type eventBudget struct {
+	start time.Time
+	n     int
+}
+
+// allow takes one notification from hostID's budget and reports whether
+// there was one left.
+func (w *watcher) allow(hostID string) bool {
+	now := w.clock.Now()
+	b := w.events[hostID]
+	if b == nil || now.Sub(b.start) >= eventWindow {
+		b = &eventBudget{start: now}
+		w.events[hostID] = b
+	}
+	if b.n >= maxEvents {
+		return false
+	}
+	b.n++
+	return true
 }
 
 func newWatcher(deps ext.Deps) *watcher {
@@ -101,7 +139,7 @@ func newWatcher(deps ext.Deps) *watcher {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &watcher{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log,
-		hosts: map[string]hostView{}, pushFailed: map[string]bool{}}
+		hosts: map[string]hostView{}, pushFailed: map[string]bool{}, events: map[string]*eventBudget{}}
 }
 
 // run ticks every watchInterval until ctx ends; a failed tick is logged and
@@ -144,6 +182,13 @@ func (w *watcher) tick(ctx context.Context) error {
 	hosts, err := w.watched(ctx)
 	if err != nil {
 		return err
+	}
+	if now := w.clock.Now(); w.swept.IsZero() || now.Sub(w.swept) >= sweepEvery {
+		if err := w.sweep(ctx, hosts); err != nil {
+			w.log.Warn("backups: delete the rows of hosts that are gone", "error", err)
+		} else {
+			w.swept = now
+		}
 	}
 	// The reads run side by side, so a slow host delays no other.
 	results := make([]readResult, len(hosts))
@@ -188,7 +233,7 @@ func (w *watcher) tick(ctx context.Context) error {
 			w.log.Warn("backups: a host's backup runs answer is not understood", "host", h.id)
 			continue
 		}
-		ans, dropped, err := accepted(ans)
+		ans, dropped, err := accepted(ans, h.cursor, w.clock.Now())
 		if err != nil {
 			w.log.Warn("backups: a host's backup runs answer is refused", "host", h.id, "error", err)
 			continue
@@ -223,32 +268,37 @@ func (w *watcher) tick(ctx context.Context) error {
 	return w.overdue(ctx, hosts)
 }
 
-// accepted is ans with what the controller will store and act on: the
-// first maxRuns runs and maxPlans plans whose ids, slugs and times are well
-// formed, times rewritten in one form. dropped counts the entries left
-// out. A cut list of runs ends the cursor at its last run, so the next
-// read continues there.
-func accepted(ans runList) (out runList, dropped int, err error) {
+// accepted is ans with what the controller will store and act on. Its
+// runs must come in id order after since, none dated more than maxAhead
+// past now, or the answer is refused; the first maxRuns are taken, and the
+// cursor is the last one taken, never the host's own figure. A run whose
+// plan is no slug is kept under unknownPlan, so its failure is still
+// notified. Of the plans, the first maxPlans with a well-formed slug and
+// times are taken, the times rewritten in one form; dropped counts the
+// others.
+func accepted(ans runList, since string, now time.Time) (out runList, dropped int, err error) {
 	if ans.Module != "on" && ans.Module != "off" {
 		return runList{}, 0, fmt.Errorf("module %q", ans.Module)
 	}
-	if ans.Cursor != "" && !runID.MatchString(ans.Cursor) {
-		return runList{}, 0, fmt.Errorf("a cursor that is no run id")
-	}
-	out = runList{Cursor: ans.Cursor, Module: ans.Module, Plans: []planInfo{}}
-	for i, r := range ans.Runs {
-		if i == maxRuns {
-			out.Cursor = ans.Runs[i-1].ID
+	out = runList{Cursor: since, Module: ans.Module, Plans: []planInfo{}}
+	for _, r := range ans.Runs {
+		if len(out.Runs) == maxRuns {
 			break
 		}
-		if !runID.MatchString(r.ID) {
-			return runList{}, 0, fmt.Errorf("a run id that is none")
+		id, err := ulid.ParseStrict(r.ID)
+		switch {
+		case err != nil || !runID.MatchString(r.ID):
+			return runList{}, 0, errors.New("a run id that is none")
+		case r.ID <= out.Cursor:
+			return runList{}, 0, errors.New("runs that are not in order after the cursor")
+		case ulid.Time(id.Time()).After(now.Add(maxAhead)):
+			return runList{}, 0, errors.New("a run id dated in the future")
 		}
 		if !planSlug.MatchString(r.Plan) {
-			dropped++
-			continue
+			r.Plan = unknownPlan
 		}
 		out.Runs = append(out.Runs, r)
+		out.Cursor = r.ID
 	}
 	for _, p := range ans.Plans {
 		if len(out.Plans) == maxPlans {
@@ -275,6 +325,33 @@ func accepted(ans runList) (out runList, dropped int, err error) {
 		out.Plans = append(out.Plans, p)
 	}
 	return out, dropped, nil
+}
+
+// sweep deletes the stored rows of every host that is not among hosts: one
+// revoked or removed, so a host enrolled again starts with no cursor.
+func (w *watcher) sweep(ctx context.Context, hosts []watchedHost) error {
+	keep := map[string]bool{}
+	for _, h := range hosts {
+		keep[h.id] = true
+	}
+	for id := range w.hosts {
+		if !keep[id] {
+			delete(w.hosts, id)
+		}
+	}
+	const gone = ` WHERE host_id NOT IN (SELECT id FROM core_hosts WHERE state != 'revoked')`
+	var stale int
+	if err := w.deps.DB.Read().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM backups_run_cursor`+gone+`) +
+		(SELECT count(*) FROM backups_overdue_sent`+gone+`)`).Scan(&stale); err != nil || stale == 0 {
+		return err
+	}
+	return w.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_run_cursor`+gone); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM backups_overdue_sent`+gone)
+		return err
+	})
 }
 
 // load reads each host's last answer from controller.db.
@@ -321,7 +398,9 @@ func (w *watcher) watched(ctx context.Context) ([]watchedHost, error) {
 
 // record sends backup.failed for each failed or partial run of ans and
 // stores its cursor, module flag and plans in one transaction, so each
-// run is notified once.
+// run is notified once. When the host's notification budget runs out, the
+// cursor stops before the first run left unsent, which the next read
+// returns again.
 func (w *watcher) record(ctx context.Context, h watchedHost, ans runList) error {
 	plans := ans.Plans
 	if plans == nil {
@@ -331,15 +410,20 @@ func (w *watcher) record(ctx context.Context, h watchedHost, ans runList) error 
 	if err != nil {
 		return fmt.Errorf("backups: encode host %s's plans: %w", h.id, err)
 	}
-	cursor := ans.Cursor
-	if cursor < h.cursor {
-		cursor = h.cursor
+	cursor := h.cursor
+	var failed []runInfo
+	for _, r := range ans.Runs {
+		if r.State == "failed" || r.State == "partial" {
+			if !w.allow(h.id) {
+				w.log.Warn("backups: a host's failed runs wait for its notification budget", "host", h.id)
+				break
+			}
+			failed = append(failed, r)
+		}
+		cursor = r.ID
 	}
 	err = w.deps.DB.Write(ctx, func(tx *sql.Tx) error {
-		for _, r := range ans.Runs {
-			if r.ID <= h.cursor || (r.State != "failed" && r.State != "partial") {
-				continue
-			}
+		for _, r := range failed {
 			if err := w.notifier.Emit(ctx, tx, core.NotifyEvent{Kind: core.NotifyBackupFailed, HostID: h.id,
 				DedupeKey: core.NotifyBackupFailed + ":" + h.id + ":" + r.ID, Facts: &core.NotifyFacts{Subject: r.Plan}}); err != nil {
 				return err
@@ -425,6 +509,10 @@ func (w *watcher) sendOverdue(ctx context.Context, hostID, slug, key string) err
 			return nil
 		}
 	}
+	if !w.allow(hostID) {
+		// Not recorded as sent, so a later tick sends it.
+		return nil
+	}
 	err = w.deps.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_overdue_sent WHERE sent_at < ?`,
 			now.Add(-overdueKept).Format(time.RFC3339)); err != nil {
@@ -436,7 +524,13 @@ func (w *watcher) sendOverdue(ctx context.Context, hostID, slug, key string) err
 			return err
 		}
 		if rows >= maxPlans {
-			return fmt.Errorf("host %s already has %d overdue events on record", hostID, rows)
+			// The oldest row makes room, so a host that once reported many
+			// plans is still notified of the ones it has now.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM backups_overdue_sent WHERE rowid IN (
+				SELECT rowid FROM backups_overdue_sent WHERE host_id = ? AND plan != ? ORDER BY sent_at, plan LIMIT ?)`,
+				hostID, slug, rows-maxPlans+1); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_overdue_sent (host_id, plan, dedupe_key, sent_at) VALUES (?, ?, ?, ?)
 			ON CONFLICT (host_id, plan) DO UPDATE SET dedupe_key = excluded.dedupe_key, sent_at = excluded.sent_at`,

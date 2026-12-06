@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/oklog/ulid/v2"
 )
 
 // runsDispatch answers backups.run.list per host as the agent does, from
@@ -26,12 +28,13 @@ type runsDispatch struct {
 	inner   ext.Dispatcher
 	mu      sync.Mutex
 	answers map[string]backups.RunList
+	forged  map[string]backups.RunList // answered as they are, whatever was asked
 	offline map[string]bool
 	since   map[string][]string
 }
 
 func newRunsDispatch(inner ext.Dispatcher) *runsDispatch {
-	return &runsDispatch{inner: inner, answers: map[string]backups.RunList{}, offline: map[string]bool{},
+	return &runsDispatch{inner: inner, answers: map[string]backups.RunList{}, forged: map[string]backups.RunList{}, offline: map[string]bool{},
 		since: map[string][]string{}}
 }
 
@@ -61,6 +64,9 @@ func (d *runsDispatch) Read(_ context.Context, _ core.Principal, host string, a 
 		return nil, errcode.New(errcode.HostOffline, "host "+host+" is offline")
 	}
 	d.since[host] = append(d.since[host], q.Since)
+	if l, ok := d.forged[host]; ok {
+		return json.Marshal(l)
+	}
 	l := d.answers[host]
 	out := backups.RunList{Runs: []backups.RunRecord{}, Cursor: q.Since, Module: l.Module, Plans: l.Plans}
 	for _, r := range l.Runs {
@@ -346,6 +352,7 @@ func TestWatchBoundsHostAnswers(t *testing.T) {
 	tick := w.service()
 	w.tickAt(tick, day(9, 1))
 	want := []string{
+		"backup.failed backup.failed:h1:01JE0000000000000000000A00 unknown h1",
 		"backup.failed backup.failed:h1:01JE0000000000000000000B00 nightly h1",
 		"backup.overdue backup.overdue:h1:nightly:" + lastSuccess + " nightly h1",
 		"backup.overdue backup.overdue:h2:nightly:" + lastSuccess + " nightly h2",
@@ -374,13 +381,106 @@ func TestWatchBoundsHostAnswers(t *testing.T) {
 		t.Errorf("events 6 hours on %q, want %q", got, want)
 	}
 
-	// An answer whose cursor is no run id is refused whole.
-	w.disp.set("h1", backups.RunList{Module: "on", Runs: []backups.RunRecord{runRec("zzzz", "failed")}})
-	w.tickAt(tick, day(15, 3))
-	if got := w.notes.take(); len(got) != 0 {
-		t.Errorf("events from a refused answer: %q", got)
+	// An answer is refused whole when a run id is none, is dated far past
+	// the controller's clock, or does not follow the cursor: the cursor
+	// comes from the runs, never from the host's own figure.
+	const cursor = "01JE0000000000000000000B00"
+	ahead := ulid.MustNew(ulid.Timestamp(day(15, 3).Add(48*time.Hour)), bytes.NewReader(make([]byte, 10))).String()
+	for label, l := range map[string]backups.RunList{
+		"no run id":         {Module: "on", Runs: []backups.RunRecord{runRec("zzzz", "failed")}},
+		"a future run id":   {Module: "on", Runs: []backups.RunRecord{runRec(ahead, "failed")}},
+		"an old run":        {Module: "on", Runs: []backups.RunRecord{runRec("01JE0000000000000000000A00", "failed")}},
+		"runs out of order": {Module: "on", Runs: []backups.RunRecord{runRec("01JE0000000000000000000D00", "failed"), runRec("01JE0000000000000000000C00", "failed")}},
+		"a cursor alone":    {Module: "on", Cursor: "7ZZZZZZZZZZZZZZZZZZZZZZZZZ"},
+	} {
+		w.disp.mu.Lock()
+		w.disp.forged["h1"] = l
+		w.disp.mu.Unlock()
+		w.tickAt(tick, day(15, 3))
+		if got := w.notes.take(); len(got) != 0 {
+			t.Errorf("%s: events %q", label, got)
+		}
+		if c := w.cursor("h1"); c != cursor {
+			t.Errorf("%s: cursor %q, want it unchanged", label, c)
+		}
 	}
-	if c := w.cursor("h1"); c != "01JE0000000000000000000B00" {
-		t.Errorf("cursor after a refused answer %q", c)
+}
+
+// One host's answers cause at most 200 notifications an hour; the runs left
+// wait behind the cursor. The rows of a revoked host are deleted.
+func TestWatchBudgetAndSweep(t *testing.T) {
+	w := newWatchRig(t, "h1", "h2")
+	var runs []backups.RunRecord
+	for i := range 250 {
+		id := ulid.MustNew(ulid.Timestamp(t0.Add(-time.Hour)), bytes.NewReader([]byte{0, 0, 0, 0, 0, 0, 0, 0, byte(i >> 8), byte(i)}))
+		runs = append(runs, runRec(id.String(), "failed"))
+	}
+	w.disp.set("h1", backups.RunList{Module: "on", Runs: runs})
+	overdue := backups.RunPlanInfo{Slug: "nightly", Created: stamp(t0.Add(-72 * time.Hour)), Enabled: true, TimeoutSeconds: 3600,
+		NextDue: stamp(t0.Add(-48 * time.Hour))}
+	w.disp.set("h2", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{overdue}})
+	tick := w.service()
+	w.tickAt(tick, t0)
+	got := w.notes.take()
+	if len(got) != 201 || got[200] != "backup.overdue backup.overdue:h2:nightly:"+overdue.Created+" nightly h2" {
+		t.Fatalf("%d events, last %q: want 200 of h1's failed runs and h2's overdue plan", len(got), got[len(got)-1])
+	}
+	if c := w.cursor("h1"); c != runs[199].ID {
+		t.Errorf("cursor %q, want the 200th run %q", c, runs[199].ID)
+	}
+	w.tickAt(tick, t0.Add(time.Minute))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("%d events inside the hour, want none", len(got))
+	}
+	w.tickAt(tick, t0.Add(61*time.Minute))
+	if got := w.notes.take(); len(got) != 50 {
+		t.Errorf("%d events in the next hour, want the 50 runs left", len(got))
+	}
+	if c := w.cursor("h1"); c != runs[249].ID {
+		t.Errorf("cursor %q, want the last run", c)
+	}
+
+	// A host with 500 sent rows on record is still notified of a new plan:
+	// the oldest row makes room.
+	ctx := context.Background()
+	if err := w.env.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+			INSERT INTO backups_overdue_sent (host_id, plan, dedupe_key, sent_at)
+			SELECT 'h1', 'old-' || i, 'k' || i, printf('2026-01-01T00:%02d:%02dZ', i / 60, i % 60) FROM n`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.disp.set("h1", backups.RunList{Module: "on", Runs: runs, Plans: []backups.RunPlanInfo{overdue}})
+	w.tickAt(tick, t0.Add(62*time.Minute))
+	if got, want := w.notes.take(), []string{"backup.overdue backup.overdue:h1:nightly:" + overdue.Created + " nightly h1"}; !slices.Equal(got, want) {
+		t.Errorf("events with 500 rows on record %q, want %q", got, want)
+	}
+	var kept, oldest int
+	if err := w.env.db.Read().QueryRow(`SELECT count(*), count(*) FILTER (WHERE plan = 'old-1') FROM backups_overdue_sent
+		WHERE host_id = 'h1'`).Scan(&kept, &oldest); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 500 || oldest != 0 {
+		t.Errorf("h1 has %d rows, %d of them the oldest: want 500 without it", kept, oldest)
+	}
+
+	if err := w.env.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE core_hosts SET state = 'revoked' WHERE id = 'h2'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.tickAt(tick, t0.Add(3*time.Hour))
+	var rows int
+	if err := w.env.db.Read().QueryRow(`SELECT (SELECT count(*) FROM backups_run_cursor WHERE host_id = 'h2') +
+		(SELECT count(*) FROM backups_overdue_sent WHERE host_id = 'h2')`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Errorf("a revoked host keeps %d rows", rows)
+	}
+	if c := w.cursor("h1"); c != runs[249].ID {
+		t.Errorf("the sweep changed h1's cursor to %q", c)
 	}
 }
