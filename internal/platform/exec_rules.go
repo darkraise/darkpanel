@@ -192,9 +192,14 @@ func aptStagedDeb(deb string) bool {
 	return ok && dir == TailscaleDebDir+"/" && aptDebStemPattern.MatchString(stem)
 }
 
+// composeOrphanTrees are the trees whose Compose projects a module owns
+// whole, so up may remove the containers their files no longer declare.
+var composeOrphanTrees = []string{"/var/lib/darkpanel-data/stacks/", "/var/lib/darkpanel-data/databases/"}
+
 // execMatchDocker allows compose --project-directory <dir> -p <name>
 // (-f <file>)+ (--env-file <f>)* (--profile <p>)* <verb>, every path
-// absolute and clean.
+// absolute and clean; up --remove-orphans only for a directory in
+// composeOrphanTrees.
 func execMatchDocker(args []string) error {
 	if len(args) < 5 || args[0] != "compose" || args[1] != "--project-directory" || !execCleanAbs(args[2]) ||
 		args[3] != "-p" || args[4] == "" {
@@ -214,8 +219,11 @@ func execMatchDocker(args []string) error {
 	if files == 0 {
 		return errExecVector
 	}
-	return execOneOf(rest, []string{"up", "-d", "--no-build"}, []string{"down"}, []string{"pull"}, []string{"restart"},
-		[]string{"config", "--format", "json"})
+	verbs := [][]string{{"up", "-d", "--no-build"}, {"down"}, {"pull"}, {"restart"}, {"config", "--format", "json"}}
+	if slices.ContainsFunc(composeOrphanTrees, func(tree string) bool { return strings.HasPrefix(args[2], tree) }) {
+		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"})
+	}
+	return execOneOf(rest, verbs...)
 }
 
 // The programs of the users module's login accounts (M11 spec section 3).

@@ -116,6 +116,9 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (
 	if !ok {
 		return composeRun{}, composeUnavailable("project %s is not known on this host; start it once so that discovery records it", in.Project)
 	}
+	if owner := projectOwner(row.Directory); owner != "" {
+		return composeRun{}, refuse(errcode.DockerOwned, "project %s belongs to module %s", row.Name, owner)
+	}
 
 	if err := k.checkProjectPaths(row); err != nil {
 		return composeRun{}, err

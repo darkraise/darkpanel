@@ -1,7 +1,10 @@
 package docker
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -31,5 +34,29 @@ func TestEFOwner(t *testing.T) {
 	}
 	if !core.IsDefinite(err) {
 		t.Error("the refusal is not Definite")
+	}
+}
+
+// TestStacksTreeOwned: a project recorded with its working directory in the
+// stacks tree belongs to the stacks module, so no docker Compose action
+// runs on it, while the projects read still lists it.
+func TestStacksTreeOwned(t *testing.T) {
+	h := newDKHost(t)
+	dir := "/var/lib/darkpanel-data/stacks/shop/repo"
+	ccDiscover(t, h, "shop", dir, []string{dir + "/compose.yaml"}, nil)
+	k := h.dk()
+	for _, def := range []core.ActionDef{k.composeUp(), k.composeDown(), k.composePull(), k.composeRestart()} {
+		_, err := def.Handler.Plan(context.Background(), h.env(""), json.RawMessage(`{"project":"shop"}`))
+		ccRefused(t, err, errcode.DockerOwned, "project shop belongs to module stacks")
+	}
+	if len(h.cmds) != 0 {
+		t.Errorf("ran %d commands for a stacks project, want none", len(h.cmds))
+	}
+	list, err := k.projects(context.Background(), h.env(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list.Projects, func(p Project) bool { return p.Name == "shop" }) {
+		t.Errorf("projects %+v, want shop listed", list.Projects)
 	}
 }

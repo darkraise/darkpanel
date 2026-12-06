@@ -614,3 +614,36 @@ func TestCUContainersSkipOneRemovedAfterTheList(t *testing.T) {
 		t.Error("an Engine failure other than not found was ignored")
 	}
 }
+
+// TestComposeLockKeys: every Compose action holds compose:<project> beside
+// docker, so another module's change to the same project waits for it; a
+// container action computes no project key.
+func TestComposeLockKeys(t *testing.T) {
+	h := newDKHost(t)
+	k := h.dk()
+	for _, def := range []core.ActionDef{k.composeUp(), k.composeDown(), k.composePull(), k.composeRestart()} {
+		s := def.Spec
+		if s.LockKeysFor == nil || !slices.Equal(s.LockKeyPrefixes, []string{"compose:"}) || !slices.Equal(s.LockKeys, []string{"docker"}) {
+			t.Errorf("%s: LockKeysFor set %v, prefixes %v, static keys %v; want compose: computed beside docker",
+				s.Name, s.LockKeysFor != nil, s.LockKeyPrefixes, s.LockKeys)
+			continue
+		}
+		keys, err := s.LockKeysFor(json.RawMessage(`{"project":"web"}`))
+		if err != nil || !slices.Equal(keys, []string{"compose:web"}) {
+			t.Errorf("%s keys for web = %v, %v; want [compose:web]", s.Name, keys, err)
+		}
+		for _, bad := range []string{`{"project":""}`, `{"project":"Web/x"}`, `{}`, `[`} {
+			if keys, err := s.LockKeysFor(json.RawMessage(bad)); err == nil {
+				t.Errorf("%s keys for %s = %v, want an error", s.Name, bad, keys)
+			}
+		}
+	}
+	for _, def := range []core.ActionDef{k.containerStart(), k.containerStop(), k.containerRemove()} {
+		if s := def.Spec; s.LockKeysFor != nil || len(s.LockKeyPrefixes) != 0 {
+			t.Errorf("%s computes lock keys, want none", s.Name)
+		}
+	}
+	if _, err := core.NewRegistry(cuModule{k: k}); err != nil {
+		t.Fatalf("the registry refused the Compose actions: %v", err)
+	}
+}

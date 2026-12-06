@@ -1,9 +1,27 @@
 package docker
 
 import (
+	"path/filepath"
+	"strings"
+
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/paths"
 )
+
+// stacksTree holds the stacks module's projects. Their containers carry no
+// module label, since Compose writes their labels from the stack's own
+// files, so the project's recorded working directory says who owns it.
+var stacksTree = filepath.Join(paths.DataRoot, "stacks")
+
+// projectOwner returns the module that owns the Compose project recorded in
+// dir, "" when none does.
+func projectOwner(dir string) string {
+	if rel, err := filepath.Rel(stacksTree, filepath.Clean(dir)); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+		return "stacks"
+	}
+	return ""
+}
 
 // ownerOf returns the module that labelled an Engine object, "" when none did.
 func ownerOf(labels map[string]string) string { return labels[core.LabelModule] }

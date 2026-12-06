@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -44,8 +45,28 @@ func (k dk) composeRestart() core.ActionDef {
 func composeSpec(name, summary string, class core.Class, timeout time.Duration) core.ActionSpec {
 	return core.ActionSpec{
 		Name: name, Summary: summary, Version: 1, Class: class, Side: core.SideAgent,
-		LockKeys: []string{lockKey}, MinScope: core.ScopeAdmin, LongRunning: true, ApplyTimeout: timeout,
+		LockKeys: []string{lockKey}, LockKeysFor: composeLockKeys, LockKeyPrefixes: []string{composeKeyPrefix},
+		MinScope: core.ScopeAdmin, LongRunning: true, ApplyTimeout: timeout,
 	}
+}
+
+// composeKeyPrefix starts the lock key every change to one Compose project
+// holds, whichever module runs it, so a stack deploy, a database update and
+// a docker Compose action on the same project never overlap.
+const composeKeyPrefix = "compose:"
+
+// composeLockKeys is compose:<project> of a Compose action's input.
+func composeLockKeys(input json.RawMessage) ([]string, error) {
+	var in struct {
+		Project string `json:"project"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return nil, composeInvalid("", "input is not a Compose project")
+	}
+	if !composeProjectPattern.MatchString(in.Project) {
+		return nil, composeInvalid("/project", "project must be lowercase letters, digits, - and _, starting with a letter or digit")
+	}
+	return []string{composeKeyPrefix + in.Project}, nil
 }
 
 // composeVerb runs one Compose verb over a checked project. It has no undo

@@ -21,6 +21,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -611,4 +612,31 @@ func TestEPVerify(t *testing.T) {
 			t.Errorf("%s: disconnect verify = %v, want pass %v", tc.name, err, !tc.connected)
 		}
 	}
+}
+
+// TestConnectDataNetwork: any container no module owns may join or leave
+// the darkpanel-data network, which a module owns; an owned container may
+// not, and the network itself still cannot be removed.
+func TestConnectDataNetwork(t *testing.T) {
+	data := dkNetwork(compose.DataNetwork, func(n *dockerapi.Network) { n.Labels = map[string]string{core.LabelModule: "databases"} })
+	web := dkContainer("web", dkRunning)
+	f := newEPFixture(t, web, data)
+	cv, err := f.apply("docker.network.connect", epInput(data.ID, "web", ""))
+	if err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("connect web to darkpanel-data = %+v, %v; want a completed change", cv, err)
+	}
+	cv, err = f.apply("docker.network.disconnect", epInput(data.ID, "web", ""))
+	if err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("disconnect web from darkpanel-data = %+v, %v; want a completed change", cv, err)
+	}
+	owned := dkContainer("npm-app", dkRunning, dkLabels(map[string]string{core.LabelModule: "npm"}))
+	for _, action := range []string{"docker.network.connect", "docker.network.disconnect"} {
+		f := newEPFixture(t, owned, data)
+		_, err := f.plan(action, epInput(data.ID, "npm-app", ""))
+		epWantRefusal(t, err, errcode.DockerOwned, "", "container npm-app belongs to module npm")
+	}
+	h := newDKHost(t)
+	h.docker.putNetwork(data)
+	_, err = h.dk().networkRemove().Handler.Plan(context.Background(), h.env(""), json.RawMessage(`{"network":"`+data.ID+`"}`))
+	epWantRefusal(t, err, errcode.DockerOwned, "", "network darkpanel-data belongs to module databases")
 }

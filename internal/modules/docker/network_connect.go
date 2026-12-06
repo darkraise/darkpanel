@@ -13,6 +13,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -64,8 +65,12 @@ func (k dk) endpointResolve(ctx context.Context, container, network string) (end
 	if err := refuseOwned("container", t.name, c.Config.Labels); err != nil {
 		return endpointTarget{}, err
 	}
-	if err := refuseOwned("network", n.Name, n.Labels); err != nil {
-		return endpointTarget{}, err
+	// Any container no module owns may join or leave the data network,
+	// though a module owns it.
+	if n.Name != compose.DataNetwork {
+		if err := refuseOwned("network", n.Name, n.Labels); err != nil {
+			return endpointTarget{}, err
+		}
 	}
 	// Docker keys Networks by network name, which is not unique, so the
 	// endpoint is found by the network id it carries.

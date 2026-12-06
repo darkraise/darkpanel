@@ -311,3 +311,35 @@ func TestResticShapes(t *testing.T) {
 		}
 	}
 }
+
+// TestComposeRemoveOrphans: up --remove-orphans runs only for a project
+// directory in the stacks or databases tree, where the module owns every
+// container of the project.
+func TestComposeRemoveOrphans(t *testing.T) {
+	up := func(dir, project string, orphans bool) []string {
+		args := []string{"compose", "--project-directory", dir, "-p", project, "-f", dir + "/compose.yaml", "up", "-d", "--no-build"}
+		if orphans {
+			args = append(args, "--remove-orphans")
+		}
+		return args
+	}
+	for _, tc := range []struct {
+		dir     string
+		orphans bool
+		ok      bool
+	}{
+		{"/var/lib/darkpanel-data/stacks/shop/repo", true, true},
+		{"/var/lib/darkpanel-data/databases/pg1", true, true},
+		{"/srv/shop", true, false},
+		{"/var/lib/darkpanel-data/stacks", true, false},
+		{"/var/lib/darkpanel-data/restores/x", true, false},
+		{"/var/lib/darkpanel-data/stacksx/shop", true, false},
+		{"/srv/shop", false, true},
+		{"/var/lib/darkpanel-data/stacks/shop/repo", false, true},
+	} {
+		args := up(tc.dir, "shop", tc.orphans)
+		if got := execAllowed("/usr/bin/docker", args...); got != tc.ok {
+			t.Errorf("%q allowed = %v, want %v", args, got, tc.ok)
+		}
+	}
+}

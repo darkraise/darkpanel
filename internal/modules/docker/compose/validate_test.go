@@ -358,3 +358,35 @@ func TestW12aRefusalsQuoteNoResolvedValue(t *testing.T) {
 		})
 	}
 }
+
+// TestDataNetworkExternal: a project may join the darkpanel-data network,
+// which a module owns, only by declaring it external; declaring it any
+// other way, or naming another owned network, is refused as before.
+func TestDataNetworkExternal(t *testing.T) {
+	facts := cvFacts([]string{"nginx:1.27"}, map[string]string{"network " + DataNetwork: "databases", "network npm-net": "npm"})
+	external := func(c *Config) {
+		c.Networks[DataNetwork] = Object{Keys: []string{"external", "name"}, Name: DataNetwork, External: true}
+	}
+	if err := Validate("shop", cvConfig(external), facts); err != nil {
+		t.Fatalf("an external darkpanel-data declaration was refused: %v", err)
+	}
+	renamed := func(c *Config) {
+		c.Networks["data"] = Object{Keys: []string{"external", "name"}, Name: DataNetwork, External: true}
+	}
+	if err := Validate("shop", cvConfig(renamed), facts); err != nil {
+		t.Fatalf("an external declaration naming darkpanel-data under another key was refused: %v", err)
+	}
+	owned := func(c *Config) {
+		c.Networks[DataNetwork] = Object{Keys: []string{"name"}, Name: DataNetwork}
+	}
+	cvRefusal(t, Validate("shop", cvConfig(owned), facts), errcode.DockerOwned, "network darkpanel-data names a network of module databases")
+	other := func(c *Config) {
+		c.Networks["proxy"] = Object{Keys: []string{"external", "name"}, Name: "npm-net", External: true}
+	}
+	cvRefusal(t, Validate("shop", cvConfig(other), facts), errcode.DockerOwned, "network proxy names a network of module npm")
+	labelled := func(c *Config) {
+		c.Networks[DataNetwork] = Object{Keys: []string{"external", "labels", "name"}, Name: DataNetwork, External: true,
+			Labels: map[string]string{"darkpanel.module": "npm"}}
+	}
+	cvRefusal(t, Validate("shop", cvConfig(labelled), facts), errcode.DockerOwned, "network darkpanel-data sets the darkpanel.module label")
+}

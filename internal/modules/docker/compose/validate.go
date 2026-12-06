@@ -37,6 +37,10 @@ var (
 
 const ownerLabel = "darkpanel.module"
 
+// DataNetwork is the network a module owns that any project may join by
+// declaring it external, to reach the database containers on it.
+const DataNetwork = "darkpanel-data"
+
 // Facts are what Validate knows of the Engine. A nil ImagePresent finds no
 // image and a nil Owner finds no owner, so a zero Facts is valid.
 type Facts struct {
@@ -56,7 +60,8 @@ func (f Facts) owner(kind, name string) string {
 }
 
 // Validate refuses with *errcode.Error: docker.owned for a project named
-// darkpanel* or a configuration naming an owned container, network or volume;
+// darkpanel* or a configuration naming an owned container, network or volume
+// other than an external declaration of DataNetwork;
 // docker.compose_unavailable for a provider service, a key outside the
 // allowlists, or a service with a build member whose ImageName is not present.
 // The detail names the service, the object key or the member, never a
@@ -97,6 +102,9 @@ func Validate(project string, c Config, f Facts) error {
 			name := o.Name
 			if name == "" {
 				name = project + "_" + key
+			}
+			if g.kind == "network" && o.External && name == DataNetwork {
+				continue
 			}
 			if id := f.owner(g.kind, name); id != "" {
 				return refuse(errcode.DockerOwned, "%s %s names a %s of module %s", g.kind, key, g.kind, id)
