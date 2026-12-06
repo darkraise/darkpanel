@@ -79,8 +79,10 @@ in one snapshot tagged `darkpanel`, `plan:<plan>` and `kind:files`, with the
 host's id as restic's host, so renaming the host never splits retention.
 Every run leaves out `/proc`, `/sys`, `/dev`, `/run`, `/etc/darkpanel`,
 `/var/lib/darkpanel`, `/var/cache/darkpanel-restic` and
-`/var/lib/darkpanel-data/restores`, and a source path that a symbolic link
-leads into one of the refused paths fails with `backups.source_refused`.
+`/var/lib/darkpanel-data/restores`. restic reads each source with its
+symbolic links resolved, and a path or volume whose data lies in one of the
+refused paths, through a link or a bind, fails with
+`backups.source_refused`; the other sources are still backed up.
 
 Each run is recorded `succeeded`, `partial` (some sources failed),
 `failed` or `skipped`, with its snapshots, the files and bytes each added,

@@ -130,9 +130,10 @@ func newRunRig(t *testing.T) *runRig {
 			return func() { r.held = false }, nil
 		},
 	}
-	old := policyDenied
+	oldPolicy, oldEval := policyDenied, evalSymlinks
 	policyDenied = func() bool { return false }
-	t.Cleanup(func() { policyDenied = old })
+	evalSymlinks = func(p string) (string, error) { return p, nil }
+	t.Cleanup(func() { policyDenied, evalSymlinks = oldPolicy, oldEval })
 	return r
 }
 
@@ -150,6 +151,10 @@ func fakeDockerSocket(t *testing.T) string {
 	})
 	mux.HandleFunc("GET /v1.49/volumes/appdata", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"Name":"appdata","Driver":"local","Mountpoint":"`+appdataPath+`"}`)
+	})
+	mux.HandleFunc("GET /v1.49/volumes/keys", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"Name":"keys","Driver":"local","Mountpoint":"/var/lib/docker/volumes/keys/_data",`+
+			`"Options":{"type":"none","o":"bind","device":"/etc/darkpanel"}}`)
 	})
 	sock := filepath.Join(dir, "d.sock")
 	l, err := net.Listen("unix", sock)
@@ -302,20 +307,23 @@ func TestRunRefusesLinkedSource(t *testing.T) {
 	in := validPlan("a")
 	in.Sources = Sources{Paths: []string{"/srv", "/opt/keys"}}
 	r.apply("create", in)
-	old := evalSymlinks
 	evalSymlinks = func(p string) (string, error) {
-		if p == "/opt/keys" {
+		switch p {
+		case "/opt/keys":
 			return "/etc/darkpanel/keys", nil
+		case "/srv":
+			return "/data/srv", nil
 		}
 		return p, nil
 	}
-	t.Cleanup(func() { evalSymlinks = old })
 	rec, err := Run(context.Background(), r.deps, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := operands(r.pipe.calls[0].Args); !slices.Equal(got, []string{"/srv"}) {
-		t.Errorf("backup targets %q, want /srv alone", got)
+	// restic reads the resolved path, so the fixed excludes match what it
+	// walks.
+	if got := operands(r.pipe.calls[0].Args); !slices.Equal(got, []string{"/data/srv"}) {
+		t.Errorf("backup targets %q, want /data/srv alone", got)
 	}
 	if rec.State != RunPartial || len(rec.Snapshots) != 2 || rec.Snapshots[0].ErrorCode != string(errcode.BackupsSourceRefused) ||
 		rec.ErrorCode != string(errcode.BackupsSourceRefused) {
@@ -527,5 +535,87 @@ func TestRunPrunesOldTools(t *testing.T) {
 	}
 	if want := []string{"restic " + resticVersion() + " held=yes"}; !slices.Equal(r.tools.prunes, want) {
 		t.Errorf("prunes %q, want %q", r.tools.prunes, want)
+	}
+}
+
+func TestRunRefusesBoundVolume(t *testing.T) {
+	r := newRunRig(t)
+	rigVolumes["keys"] = true
+	t.Cleanup(func() { delete(rigVolumes, "keys") })
+	in := validPlan("a")
+	in.Sources.Volumes = []VolumeSource{{Name: "keys"}}
+	r.apply("create", in)
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := operands(r.pipe.calls[0].Args); !slices.Equal(got, []string{"/srv"}) {
+		t.Errorf("backup targets %q, want /srv alone", got)
+	}
+	if rec.State != RunPartial || rec.Snapshots[0].Source != "volume keys" || rec.Snapshots[0].ErrorCode != string(errcode.BackupsSourceRefused) {
+		t.Errorf("record %+v, want volume keys refused", rec)
+	}
+}
+
+// TestRunIDsFollowWrites: a run recorded after another, whatever the
+// clocks of their processes, sorts after it, so a reader holding the
+// earlier one's id as its cursor still reads it.
+func TestRunIDsFollowWrites(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	ahead, err := nextRunID(agentT0.Add(24*time.Hour), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO backups_runs (id, plan, started_at, ended_at, state) VALUES (?, 'a', ?, ?, 'succeeded')`,
+			ahead, agentT0.Format(timeFormat), agentT0.Format(timeFormat))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.ID <= ahead {
+		t.Errorf("run id %s does not sort after %s, recorded before it", rec.ID, ahead)
+	}
+	if l := r.runList(RunListInput{Since: ahead}); len(l.Runs) != 1 || l.Runs[0].ID != rec.ID {
+		t.Errorf("run.list since %s: %+v, want the later run", ahead, l.Runs)
+	}
+	const last, next = "01ZZZZZZZZZZZZZZZZZZZZZZZZ", "02000000000000000000000000"
+	if id, err := nextRunID(agentT0, last); err != nil || id != next {
+		t.Errorf("nextRunID after %s, later than the clock, = %s, %v; want %s", last, id, err, next)
+	}
+}
+
+// TestRunRechecksAfterLock: the module turned off or the plan deleted
+// during the wait for the lock runs nothing and records nothing.
+func TestRunRechecksAfterLock(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		code errcode.Code
+	}{{"module off", errcode.ModuleUnavailable}, {"plan deleted", errcode.NotFound}} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRunRig(t)
+			r.apply("create", validPlan("a"))
+			released := false
+			r.deps.Lock = func(context.Context, time.Duration) (func(), error) {
+				if c.code == errcode.ModuleUnavailable {
+					r.setFlag(false)
+				} else {
+					r.apply("delete", SlugInput{Slug: "a"})
+				}
+				return func() { released = true }, nil
+			}
+			_, err := Run(context.Background(), r.deps, "a")
+			if errcode.From(err).Code != c.code {
+				t.Errorf("Run: %v, want %s", err, c.code)
+			}
+			if len(r.pipe.calls) != 0 || len(r.runs("a")) != 0 || !released {
+				t.Errorf("ran %+v, recorded %q, released %v; want nothing run or recorded and the lock released", r.pipe.calls, r.runs("a"), released)
+			}
+		})
 	}
 }

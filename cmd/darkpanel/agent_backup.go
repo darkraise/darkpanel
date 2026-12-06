@@ -82,8 +82,11 @@ func newAgentBackupStepCmd(name, short string, step func(ctx context.Context, d 
 				return err
 			}
 			var hostID string
-			if c, err := daemon.LoadCredentials(p.AgentTLSDir); err == nil {
+			switch c, err := daemon.LoadCredentials(p.AgentTLSDir); {
+			case err == nil:
 				hostID = c.HostID()
+			case !errors.Is(err, daemon.ErrNotEnrolled):
+				log.Warn("backup: read the agent's credentials", "error", err)
 			}
 			hostName, _ := os.Hostname()
 			docker := dockerapi.New(dockerapi.DefaultSocket)

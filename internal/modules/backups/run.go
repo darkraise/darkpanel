@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -155,17 +155,34 @@ func moduleOn(ctx context.Context, q querier) (bool, error) {
 	return !policyDenied(), nil
 }
 
-// The ids of run records sort in the order they were written, so a reader's
-// cursor never passes a record written later.
-var (
-	idMu      sync.Mutex
-	idEntropy = ulid.Monotonic(rand.Reader, 0)
-)
-
-func newRunID(now time.Time) string {
-	idMu.Lock()
-	defer idMu.Unlock()
-	return ulid.MustNew(ulid.Timestamp(now), idEntropy).String()
+// nextRunID is the id of a run recorded at now when last is the greatest
+// id recorded so far: a ULID of now, or last plus one when that would not
+// sort after last. Runs record from their own processes, whose clocks may
+// step back, so only the write transaction, which every recorder holds in
+// turn, can keep ids in the order they were written; a reader's cursor then
+// never passes a record written later.
+func nextRunID(now time.Time, last string) (string, error) {
+	id, err := ulid.New(ulid.Timestamp(now), rand.Reader)
+	if err != nil {
+		return "", err
+	}
+	if last == "" {
+		return id.String(), nil
+	}
+	prev, err := ulid.ParseStrict(last)
+	if err != nil {
+		return "", fmt.Errorf("backups: the last run id %q: %w", last, err)
+	}
+	if id.Compare(prev) > 0 {
+		return id.String(), nil
+	}
+	for i := len(prev) - 1; i >= 0; i-- {
+		prev[i]++
+		if prev[i] != 0 {
+			break
+		}
+	}
+	return prev.String(), nil
 }
 
 // Run runs plan slug once: it takes the host lock, ensures restic, takes the
@@ -203,6 +220,19 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 		return d.record(ctx, rec, start)
 	}
 	defer release()
+	// The module or the plan may have changed during the wait.
+	if on, err = moduleOn(ctx, d.DB.Read()); err != nil {
+		return RunRecord{}, err
+	}
+	if !on {
+		return RunRecord{}, errcode.New(errcode.ModuleUnavailable, "module backups was turned off on this host; plan "+slug+" did not run")
+	}
+	if p, err = loadPlan(ctx, d.DB.Read(), slug); err != nil {
+		return RunRecord{}, err
+	}
+	if p == nil {
+		return RunRecord{}, errcode.New(errcode.NotFound, "plan "+slug+" was deleted; it did not run")
+	}
 	r := runner{d: d, plan: p}
 	r.run(ctx)
 	rec.Snapshots, rec.State, rec.ErrorCode, rec.Cause = r.snaps, r.state(), r.code, r.cause
@@ -271,14 +301,13 @@ func (r *runner) run(ctx context.Context) {
 func (r *runner) files(ctx context.Context) {
 	var targets, names []string
 	for _, p := range r.plan.Sources.Paths {
-		// The plan refused these roots by name; a symbolic link created
-		// since could lead a source into one.
-		if resolved, err := evalSymlinks(p); err == nil && resolved != p && refusedSource(resolved) {
-			r.snaps = append(r.snaps, SnapshotRun{Kind: "files", Source: p, State: RunFailed,
-				ErrorCode: string(errcode.BackupsSourceRefused), Cause: p + " leads to " + resolved + ", which no backup may read"})
+		target, err := allowedTarget(p)
+		if err != nil {
+			code, cause := failure(err, r.secrets())
+			r.snaps = append(r.snaps, SnapshotRun{Kind: "files", Source: p, State: RunFailed, ErrorCode: code, Cause: cause})
 			continue
 		}
-		targets, names = append(targets, p), append(names, p)
+		targets, names = append(targets, target), append(names, p)
 	}
 	for _, v := range r.plan.Sources.Volumes {
 		if v.StopContainers {
@@ -326,6 +355,24 @@ func (r *runner) files(ctx context.Context) {
 // Seams for tests.
 var evalSymlinks = filepath.EvalSymlinks
 
+// allowedTarget is the path restic reads for source p: p with every
+// symbolic link resolved, so the fixed excludes match what is walked. The
+// plan refused the refused roots by name; a link created since could lead
+// a source into one, and that source is refused.
+func allowedTarget(p string) (string, error) {
+	resolved, err := evalSymlinks(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", errcode.New(errcode.NotFound, p+" does not exist")
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", p, err)
+	}
+	if refusedSource(resolved) {
+		return "", errcode.New(errcode.BackupsSourceRefused, p+" leads to "+resolved+", which no backup may read")
+	}
+	return resolved, nil
+}
+
 func (r *runner) mountpoint(ctx context.Context, name string) (string, error) {
 	if r.d.Docker == nil {
 		return "", errcode.New(errcode.ModuleUnavailable, "this host has no Docker to read volume "+name+" from")
@@ -340,7 +387,14 @@ func (r *runner) mountpoint(ctx context.Context, name string) (string, error) {
 	if v.Mountpoint == "" || !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) != v.Mountpoint {
 		return "", fmt.Errorf("docker volume %s has no usable mount point (%q)", name, v.Mountpoint)
 	}
-	return v.Mountpoint, nil
+	// A local volume may bind any host directory; its data is that
+	// directory's, so it is held to the path sources' rule.
+	if dev := v.Options["device"]; dev != "" && filepath.IsAbs(dev) {
+		if _, err := allowedTarget(filepath.Clean(dev)); errcode.From(err).Code == errcode.BackupsSourceRefused {
+			return "", errcode.New(errcode.BackupsSourceRefused, "volume "+name+" binds "+dev+", which no backup may read")
+		}
+	}
+	return allowedTarget(v.Mountpoint)
 }
 
 // state is the run's state from its snapshots: succeeded when every one
@@ -387,7 +441,7 @@ func (r *runner) secrets() []string {
 // 200, in one transaction. A cancelled run is still recorded.
 func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time) (RunRecord, error) {
 	end := d.Clock.Now()
-	rec.ID, rec.Start, rec.End = newRunID(end), stamp(start), stamp(end)
+	rec.Start, rec.End = stamp(start), stamp(end)
 	if rec.State != RunSucceeded && rec.ErrorCode == "" {
 		for _, s := range rec.Snapshots {
 			if s.State != RunSucceeded {
@@ -403,12 +457,21 @@ func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time) (Ru
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	err = d.DB.Write(ctx, func(tx *sql.Tx) error {
+		var last string
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), '') FROM backups_runs`).Scan(&last); err != nil {
+			return err
+		}
+		id, err := nextRunID(end, last)
+		if err != nil {
+			return err
+		}
+		rec.ID = id
 		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json, error_code,
 			cause, next_due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, rec.ID, rec.Plan, start.UTC().Format(timeFormat),
 			end.UTC().Format(timeFormat), rec.State, string(snaps), rec.ErrorCode, rec.Cause, rec.NextDue); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM backups_runs WHERE plan = ? AND id NOT IN
+		_, err = tx.ExecContext(ctx, `DELETE FROM backups_runs WHERE plan = ? AND id NOT IN
 			(SELECT id FROM backups_runs WHERE plan = ? ORDER BY id DESC LIMIT ?)`, rec.Plan, rec.Plan, keepRuns)
 		return err
 	})
