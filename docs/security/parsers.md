@@ -29,7 +29,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `docker.envVars` | the environment of a container inspect document | `./internal/modules/docker` | `FuzzContainerDetail` | - |
 | `docker.redactArgs` | the command line of a container inspect document | `./internal/modules/docker` | `FuzzContainerDetail` | - |
 | `docker.redactLabels` | the labels of a container inspect document | `./internal/modules/docker` | `FuzzContainerDetail` | - |
-| `docker.parseAPIVersion` | the Docker Engine API version string | `./internal/modules/docker` | `FuzzParseAPIVersion` | - |
+| `engine.ParseAPIVersion` | the Docker Engine API version string | `./internal/modules/docker/engine` | `FuzzParseAPIVersion` | - |
 | `logfilter.(*Filter).Push` | container log bytes | `./internal/modules/docker/logfilter` | `FuzzFilterChunking` | - |
 | `logfilter.(*Filter).Flush` | container log bytes | `./internal/modules/docker/logfilter` | `FuzzFilterChunking` | - |
 | `model.ParseTuple` | `### tuple ###` lines of UFW rule files | `./internal/modules/firewall/model` | `FuzzParseTuple` | - |

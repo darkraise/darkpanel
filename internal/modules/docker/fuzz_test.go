@@ -2,7 +2,6 @@ package docker
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -115,29 +114,6 @@ func FuzzContainerDetail(f *testing.F) {
 		other, err := containerDetailOf(fz6Scrub(c))
 		if err != nil || !reflect.DeepEqual(d, other) {
 			fail("the answer depends on a redacted value")
-		}
-	})
-}
-
-// FuzzParseAPIVersion feeds an arbitrary string to parseAPIVersion: it never
-// panics, and when it parses, major and minor are non-negative and print and
-// parse back to the same pair (R74).
-func FuzzParseAPIVersion(f *testing.F) {
-	for _, s := range []string{
-		"1.44", "1.49", "1.43", "", "1", "1.", ".1", "1.-0", "+1.+2", "1.2.3", " 1.2", "99999999999999999999.1",
-	} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		v, ok := parseAPIVersion(s)
-		if !ok {
-			return
-		}
-		if v[0] < 0 || v[1] < 0 {
-			t.Fatalf("parseAPIVersion(%q) = %v", fz6Head(s), v)
-		}
-		if back, ok := parseAPIVersion(fmt.Sprintf("%d.%d", v[0], v[1])); !ok || back != v {
-			t.Fatalf("parseAPIVersion(%q) = %v does not parse back: %v, %v", fz6Head(s), v, back, ok)
 		}
 	})
 }
