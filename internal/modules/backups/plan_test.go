@@ -127,8 +127,10 @@ type planRig struct {
 	units   *fakeUnits
 	m       module
 	unitDir string
-	writer  *platform.Files
-	engine  *lifecycle.Engine
+	// stateDir is the rig's stop-state tree, in place of StateDir.
+	stateDir string
+	writer   *platform.Files
+	engine   *lifecycle.Engine
 }
 
 // The paths, volumes and instances the rig's host has.
@@ -150,7 +152,15 @@ func newPlanRig(t *testing.T) *planRig {
 		t.Fatal(err)
 	}
 	unitDir := t.TempDir()
-	r := &planRig{t: t, db: db, run: &fakeRunner{answer: calendarAnswer}, units: &fakeUnits{active: map[string]bool{}}, unitDir: unitDir}
+	r := &planRig{t: t, db: db, run: &fakeRunner{answer: calendarAnswer}, units: &fakeUnits{active: map[string]bool{}}, unitDir: unitDir,
+		stateDir: filepath.Join(t.TempDir(), "backups")}
+	oldTree := openStateTree
+	openStateTree = func() (core.TreeFiles, error) {
+		return platform.NewFiles(platform.FilesConfig{
+			Owned: map[string][]core.OwnedPath{ID: {{Path: r.stateDir, Kind: core.OwnedTree}}}, TestMode: true,
+		}).Tree(r.stateDir)
+	}
+	t.Cleanup(func() { openStateTree = oldTree })
 	dirInfo, err := os.Stat(unitDir)
 	if err != nil {
 		t.Fatal(err)

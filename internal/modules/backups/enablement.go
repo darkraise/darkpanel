@@ -17,8 +17,10 @@ var _ core.EnablementHook = module{}
 // were starting; on enables and starts exactly the marked timers again. The
 // runtime calls it on each flag change and at agent start. Disabling keeps
 // a reboot from starting a timer, a catch-up run included, before the
-// agent's start call.
+// agent's start call. Either way it first puts back what ended runs and
+// restores left changed (Reconcile), the agent's start trigger of spec 1.4.
 func (m module) OnEnabled(ctx context.Context, env core.Env, enabled bool) error {
+	reconcileNow(ctx, env)
 	slugs, err := planSlugs(ctx, env.DB.Read())
 	if err != nil {
 		return err

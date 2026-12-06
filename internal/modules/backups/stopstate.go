@@ -1,0 +1,443 @@
+package backups
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// How long a run waits for a Compose project's lock key, and how often it
+// asks again.
+const (
+	lockRetryFor   = 10 * time.Minute
+	lockRetryEvery = 5 * time.Second
+)
+
+// stopTimeout is how long a container has to stop before Docker kills it.
+const stopTimeout = 60 * time.Second
+
+// putBackTimeout bounds starting containers again, which happens even after
+// the run's own context ended.
+const putBackTimeout = 5 * time.Minute
+
+const composeProjectLabel = "com.docker.compose.project"
+
+// stopState is a stop-state file: the unit whose process wrote it and the
+// containers it stopped, which must be started again once that unit is
+// gone.
+type stopState struct {
+	Unit       string   `json:"unit"`
+	Containers []string `json:"containers"`
+}
+
+// The stop-state files a run and a restore write.
+var (
+	runStopFile     = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{0,39})\.stopped$`)
+	restoreStopFile = regexp.MustCompile(`^restore-[0-9A-Za-z-]{1,64}\.restore-stopped$`)
+)
+
+// Seams for tests.
+var (
+	openStateTree = func() (core.TreeFiles, error) {
+		return platform.NewFiles(platform.FilesConfig{
+			Owned: map[string][]core.OwnedPath{ID: {{Path: StateDir, Kind: core.OwnedTree}}},
+		}).Tree(StateDir)
+	}
+	newDocker        = func() *dockerapi.Client { return dockerapi.New(dockerapi.DefaultSocket) }
+	reconcileStopped = Reconcile
+)
+
+// runOwner is the owner of the lock rows a run of plan slug holds.
+func runOwner(slug string) string { return "backup-run:" + slug }
+
+// volumes takes one snapshot of each volume with the stop setting, its
+// running containers stopped while it is read.
+func (r *runner) volumes(ctx context.Context) {
+	for _, v := range r.plan.Sources.Volumes {
+		if v.StopContainers {
+			r.snaps = append(r.snaps, r.stoppedVolume(ctx, v.Name))
+		}
+	}
+}
+
+// stoppedVolume holds compose:<project> for every project whose containers
+// mount volume name, lists the running ones in the plan's stop-state file
+// before stopping any, stops them, takes the snapshot, then starts them
+// again, clears the file and releases the rows (spec 2.4 step 4).
+func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
+	source := "volume " + name
+	failed := func(err error) SnapshotRun {
+		code, cause := failure(err, r.secrets())
+		return SnapshotRun{Kind: "volume", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
+	}
+	target, err := r.mountpoint(ctx, name)
+	if err != nil {
+		return failed(err)
+	}
+	tree, err := openStateTree()
+	if err != nil {
+		return failed(err)
+	}
+	owner := runOwner(r.plan.Slug)
+	// Starting containers again and releasing the rows outlast the run's
+	// own context: a run past its timeout still puts the host back.
+	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), putBackTimeout)
+	defer cancel()
+	running, err := r.holdProjects(ctx, name, owner)
+	if err != nil {
+		// A row left behind is released by finish, the unit's ExecStopPost.
+		_ = lifecycle.ReleaseLockOwner(bg, r.d.DB, owner)
+		return failed(err)
+	}
+	file := r.plan.Slug + ".stopped"
+	st := stopState{Unit: serviceName(r.plan.Slug), Containers: running}
+	if len(running) > 0 {
+		if err := writeStopState(tree, file, st); err != nil {
+			_ = lifecycle.ReleaseLockOwner(bg, r.d.DB, owner)
+			return failed(err)
+		}
+	}
+	var snap SnapshotRun
+	for _, id := range running {
+		if _, err := r.d.Docker.StopContainer(ctx, id, stopTimeout); err != nil {
+			snap = failed(fmt.Errorf("stop container %s: %w", id, err))
+			break
+		}
+	}
+	if snap.State == "" {
+		snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []string{target})
+	}
+	if len(running) > 0 {
+		if err := putBack(bg, r.d, tree, file, st); err != nil {
+			// The file and the rows stay for finish, which tries again.
+			if snap.State == RunSucceeded {
+				snap.State = RunPartial
+			}
+			snap.ErrorCode, snap.Cause = failure(fmt.Errorf("the containers of volume %s did not start again: %w", name, err), r.secrets())
+			return snap
+		}
+	}
+	// A row left behind is released by finish, the unit's ExecStopPost.
+	_ = lifecycle.ReleaseLockOwner(bg, r.d.DB, owner)
+	return snap
+}
+
+// holdProjects takes compose:<project> as a lock row of owner for every
+// project whose containers mount volume name, and returns the running
+// containers that mount it, listed once the rows are held. A key another
+// owner holds is asked for again every 5 s; after 10 minutes the volume
+// fails with backups.busy. No row is held while it waits.
+func (r *runner) holdProjects(ctx context.Context, name, owner string) ([]string, error) {
+	deadline := r.d.Clock.Now().Add(lockRetryFor)
+	var held []string
+	for {
+		list, err := r.d.Docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"volume": {name}}})
+		if err != nil {
+			return nil, fmt.Errorf("list the containers that mount volume %s: %w", name, err)
+		}
+		keys := projectKeys(list)
+		if isSubset(keys, held) {
+			return runningIDs(list), nil
+		}
+		busy, err := holdKeys(ctx, r.d, keys, owner)
+		if err != nil {
+			return nil, err
+		}
+		if busy == "" {
+			// List again: a container of another project may have
+			// started mounting the volume meanwhile.
+			held = keys
+			continue
+		}
+		if err := lifecycle.ReleaseLockOwner(ctx, r.d.DB, owner); err != nil {
+			return nil, err
+		}
+		held = nil
+		if !r.d.Clock.Now().Before(deadline) {
+			return nil, errcode.New(errcode.BackupsBusy, fmt.Sprintf("%s was held by a change for 10 minutes, so volume %s was not read", busy, name))
+		}
+		if err := sleep(ctx, r.d.Clock, lockRetryEvery); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// holdKeys takes each key for owner and returns the first one another owner
+// holds, "" when owner holds them all.
+func holdKeys(ctx context.Context, d RunDeps, keys []string, owner string) (string, error) {
+	for _, k := range keys {
+		ok, err := lifecycle.HoldLockKey(ctx, d.DB, k, owner)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return k, nil
+		}
+	}
+	return "", nil
+}
+
+func isSubset(keys, of []string) bool {
+	for _, k := range keys {
+		if !slices.Contains(of, k) {
+			return false
+		}
+	}
+	return true
+}
+
+// projectKeys are the compose:<project> keys of the containers' projects,
+// sorted.
+func projectKeys(list []dockerapi.ContainerSummary) []string {
+	var keys []string
+	for _, c := range list {
+		if p := c.Labels[composeProjectLabel]; p != "" {
+			keys = append(keys, "compose:"+p)
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+func runningIDs(list []dockerapi.ContainerSummary) []string {
+	var ids []string
+	for _, c := range list {
+		if c.State == "running" {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
+}
+
+// sleep waits d on clock, or until ctx ends.
+func sleep(ctx context.Context, clock core.Clock, d time.Duration) error {
+	ch := make(chan struct{})
+	t := clock.AfterFunc(d, func() { close(ch) })
+	select {
+	case <-ctx.Done():
+		t.Stop()
+		return ctx.Err()
+	case <-ch:
+		return nil
+	}
+}
+
+func writeStopState(tree core.TreeFiles, name string, st stopState) error {
+	b, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	// WriteFile syncs the file and its directory before it returns.
+	if err := tree.WriteFile(name, b, 0o600); err != nil {
+		return fmt.Errorf("write stop-state file %s: %w", name, err)
+	}
+	return nil
+}
+
+// readStopState reads the stop-state file name; ok is false when there is
+// none.
+func readStopState(tree core.TreeFiles, name string) (st stopState, ok bool, err error) {
+	b, err := tree.ReadFile(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return stopState{}, false, nil
+	}
+	if err != nil {
+		return stopState{}, false, fmt.Errorf("read stop-state file %s: %w", name, err)
+	}
+	if err := json.Unmarshal(b, &st); err != nil {
+		return stopState{}, false, fmt.Errorf("read stop-state file %s: %w", name, err)
+	}
+	return st, true, nil
+}
+
+// putBack starts every container st lists and removes the file name. A
+// container that no longer exists needs no start. When one will not start,
+// the file is rewritten to list those left and an error names them.
+func putBack(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState) error {
+	var left []string
+	var errs []error
+	for _, id := range st.Containers {
+		if d.Docker == nil {
+			left = append(left, id)
+			continue
+		}
+		if _, err := d.Docker.StartContainer(ctx, id); err != nil && !dockerapi.IsNotFound(err) {
+			left = append(left, id)
+			errs = append(errs, fmt.Errorf("start container %s: %w", id, err))
+		}
+	}
+	if d.Docker == nil && len(left) > 0 {
+		errs = append(errs, errors.New("this host has no Docker to start containers "+strings.Join(left, ", ")+" with"))
+	}
+	if len(left) > 0 {
+		st.Containers = left
+		return errors.Join(append(errs, writeStopState(tree, name, st))...)
+	}
+	if err := tree.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove stop-state file %s: %w", name, err)
+	}
+	return nil
+}
+
+// Finish is the run unit's ExecStopPost: it starts the containers a run of
+// plan slug listed in its stop-state file, removes the file, and releases
+// every lock row the run holds, such as one held during a database dump,
+// which leaves no file. A container that will not start keeps the file and
+// the rows, for the agent's reconcile.
+func Finish(ctx context.Context, d RunDeps, slug string) error {
+	if !slugPattern.MatchString(slug) {
+		return errcode.New(errcode.InvalidInput, fmt.Sprintf("plan %q: use lower case letters, digits and hyphens, at most 40", slug))
+	}
+	tree, err := openStateTree()
+	if err != nil {
+		return err
+	}
+	name := slug + ".stopped"
+	st, ok, err := readStopState(tree, name)
+	if err != nil {
+		return err
+	}
+	if ok {
+		if err := putBack(ctx, d, tree, name, st); err != nil {
+			return fmt.Errorf("backups: finish plan %s: %w", slug, err)
+		}
+	}
+	return lifecycle.ReleaseLockOwner(ctx, d.DB, runOwner(slug))
+}
+
+// Reconcile puts back what an ended run or restore left changed: for each
+// stop-state file whose unit is inactive, it starts the listed containers
+// and removes the file; then it releases the lock rows of every
+// backup-run:<slug> owner whose unit darkpanel-backup-<slug>.service is
+// inactive and whose plan has no stop-state file left. A unit that is
+// still running is left alone, so a live snapshot never sees its
+// containers started. The agent runs it at start and on each
+// backups.run.list read. Every problem is returned; none stops the rest.
+func Reconcile(ctx context.Context, d RunDeps, units core.Units) error {
+	if units == nil {
+		return errors.New("backups: reconcile needs the module's units")
+	}
+	tree, err := openStateTree()
+	if err != nil {
+		return err
+	}
+	entries, err := tree.ReadDir(".")
+	if err != nil {
+		return fmt.Errorf("backups: read the stop-state files: %w", err)
+	}
+	ended := map[string]bool{}
+	inactive := func(unit string) (bool, error) {
+		if v, ok := ended[unit]; ok {
+			return v, nil
+		}
+		s, err := units.State(ctx, unit)
+		if err != nil {
+			return false, fmt.Errorf("backups: read unit %s: %w", unit, err)
+		}
+		v := (s.ActiveState == "inactive" || s.ActiveState == "failed") && (s.PendingJob == "" || s.PendingJob == "stop")
+		ended[unit] = v
+		return v, nil
+	}
+	var errs []error
+	left := map[string]bool{} // plans whose stop-state file remains
+	for _, e := range entries {
+		name := e.Name()
+		var slug string
+		if m := runStopFile.FindStringSubmatch(name); m != nil {
+			slug = m[1]
+		} else if !restoreStopFile.MatchString(name) {
+			continue
+		}
+		done, err := reconcileFile(ctx, d, tree, name, inactive)
+		errs = append(errs, err)
+		if !done && slug != "" {
+			left[slug] = true
+		}
+	}
+	owners, err := runOwners(ctx, d)
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	for _, slug := range owners {
+		if left[slug] {
+			continue
+		}
+		off, err := inactive(serviceName(slug))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if off {
+			errs = append(errs, lifecycle.ReleaseLockOwner(ctx, d.DB, runOwner(slug)))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// reconcileFile puts back the stop-state file name when the unit it names
+// is inactive; done reports that the file is gone.
+func reconcileFile(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, inactive func(string) (bool, error)) (done bool, err error) {
+	st, ok, err := readStopState(tree, name)
+	if err != nil || !ok {
+		return !ok && err == nil, err
+	}
+	if st.Unit == "" {
+		return false, fmt.Errorf("backups: stop-state file %s names no unit, so it is left in place", name)
+	}
+	off, err := inactive(st.Unit)
+	if err != nil || !off {
+		return false, err
+	}
+	if err := putBack(ctx, d, tree, name, st); err != nil {
+		return false, fmt.Errorf("backups: put back %s: %w", name, err)
+	}
+	return true, nil
+}
+
+// runOwners are the plans whose runs hold lock rows.
+func runOwners(ctx context.Context, d RunDeps) ([]string, error) {
+	rows, err := d.DB.Read().QueryContext(ctx, `SELECT DISTINCT owner FROM core_locks WHERE owner LIKE 'backup-run:%' ORDER BY owner`)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the runs' lock rows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var slugs []string
+	for rows.Next() {
+		var owner string
+		if err := rows.Scan(&owner); err != nil {
+			return nil, fmt.Errorf("backups: read the runs' lock rows: %w", err)
+		}
+		if slug := strings.TrimPrefix(owner, "backup-run:"); slugPattern.MatchString(slug) {
+			slugs = append(slugs, slug)
+		}
+	}
+	return slugs, rows.Err()
+}
+
+// reconcileNow runs Reconcile for the agent and logs what it could not put
+// back; it never fails its caller.
+func reconcileNow(ctx context.Context, env core.Env) {
+	docker := newDocker()
+	defer docker.Close()
+	d := RunDeps{DB: env.DB, Sealer: env.Sealer, Docker: docker, Clock: env.Clock}
+	log := env.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	if err := reconcileStopped(ctx, d, env.Units); err != nil {
+		log.Warn("backups: put back what ended backups left changed", "error", err)
+	}
+}

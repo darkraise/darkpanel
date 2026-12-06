@@ -186,7 +186,8 @@ func nextRunID(now time.Time, last string) (string, error) {
 }
 
 // Run runs plan slug once: it takes the host lock, ensures restic, takes the
-// files snapshot and writes the run record, keeping the plan's last 200.
+// files snapshot and one snapshot of each volume whose containers it stops,
+// and writes the run record, keeping the plan's last 200.
 // It refuses a plan whose module is off with module.unavailable, writing
 // nothing. A run that cannot take the lock within an hour is recorded
 // skipped; a failed run is recorded failed and returns no error.
@@ -239,17 +240,6 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 	return d.record(ctx, rec, start)
 }
 
-// Finish is the run unit's ExecStopPost: it puts back what a run of plan
-// slug left changed on the host. A run that stops containers lists them in
-// a stop-state file for it; no run stops containers yet, so there is
-// nothing to put back.
-func Finish(_ context.Context, _ RunDeps, slug string) error {
-	if !slugPattern.MatchString(slug) {
-		return errcode.New(errcode.InvalidInput, fmt.Sprintf("plan %q: use lower case letters, digits and hyphens, at most 40", slug))
-	}
-	return nil
-}
-
 // runner is one run in progress under the host lock.
 type runner struct {
 	d     RunDeps
@@ -294,6 +284,7 @@ func (r *runner) run(ctx context.Context) {
 	}
 	r.rc = resticCtxFor(r.d.Exec, bin, repo.Target, repo.Location, password, secret)
 	r.files(ctx)
+	r.volumes(ctx)
 }
 
 // files takes the "files" snapshot: every path source and every volume
@@ -324,11 +315,17 @@ func (r *runner) files(ctx context.Context) {
 	if len(targets) == 0 {
 		return
 	}
-	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",kind:files", "--host", r.d.HostID, "--retry-lock", "30m"}
+	r.snaps = append(r.snaps, r.snapshot(ctx, "files", "", strings.Join(names, ", "), targets))
+}
+
+// snapshot takes one restic backup of targets, tagged kind and the extra
+// tags (each with a leading comma), with the plan's and the fixed excludes.
+func (r *runner) snapshot(ctx context.Context, kind, tags, source string, targets []string) SnapshotRun {
+	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",kind:" + kind + tags, "--host", r.d.HostID, "--retry-lock", "30m"}
 	for _, x := range append(append([]string{}, r.plan.Excludes...), fixedExcludes...) {
 		args = append(args, "--exclude", x)
 	}
-	snap := SnapshotRun{Kind: "files", Source: strings.Join(names, ", ")}
+	snap := SnapshotRun{Kind: kind, Source: source}
 	var out summaryWriter
 	err := resticPipe(ctx, r.rc, nil, &out, append(args, targets...)...)
 	sum, ok := out.summary()
@@ -349,7 +346,7 @@ func (r *runner) files(ctx context.Context) {
 	if ok {
 		snap.ID, snap.Files, snap.BytesAdded = sum.SnapshotID, sum.TotalFilesProcessed, sum.DataAdded
 	}
-	r.snaps = append(r.snaps, snap)
+	return snap
 }
 
 // Seams for tests.
@@ -388,13 +385,22 @@ func (r *runner) mountpoint(ctx context.Context, name string) (string, error) {
 		return "", fmt.Errorf("docker volume %s has no usable mount point (%q)", name, v.Mountpoint)
 	}
 	// A local volume may bind any host directory; its data is that
-	// directory's, so it is held to the path sources' rule.
-	if dev := v.Options["device"]; dev != "" && filepath.IsAbs(dev) {
-		if _, err := allowedTarget(filepath.Clean(dev)); errcode.From(err).Code == errcode.BackupsSourceRefused {
+	// directory's, so it is held to the path sources' rule and read there,
+	// where the fixed excludes match what restic walks.
+	if dev := v.Options["device"]; dev != "" && filepath.IsAbs(dev) && bindOptions(v.Options["o"]) {
+		target, err := allowedTarget(filepath.Clean(dev))
+		if errcode.From(err).Code == errcode.BackupsSourceRefused {
 			return "", errcode.New(errcode.BackupsSourceRefused, "volume "+name+" binds "+dev+", which no backup may read")
 		}
+		return target, err
 	}
 	return allowedTarget(v.Mountpoint)
+}
+
+// bindOptions reports whether a local volume's mount options o make it a
+// bind of its device.
+func bindOptions(o string) bool {
+	return slices.ContainsFunc(strings.Split(o, ","), func(opt string) bool { return opt == "bind" || opt == "rbind" })
 }
 
 // state is the run's state from its snapshots: succeeded when every one
@@ -685,6 +691,8 @@ func parseStamp(s string) (string, error) {
 }
 
 func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList, error) {
+	// The controller's once-a-minute read is the agent's tick (spec 1.4).
+	reconcileNow(ctx, env)
 	q := env.DB.Read()
 	on, err := moduleOn(ctx, q)
 	if err != nil {

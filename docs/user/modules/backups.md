@@ -84,6 +84,19 @@ symbolic links resolved, and a path or volume whose data lies in one of the
 refused paths, through a link or a bind, fails with
 `backups.source_refused`; the other sources are still backed up.
 
+A volume with "Stop containers while reading" gets a snapshot of its own,
+tagged `kind:volume` and `volume:<name>`. The run first takes the lock key
+of each Compose project whose containers mount the volume, so no change runs
+on those projects meanwhile; a key a change holds is asked for again for 10
+minutes, after which that volume fails with `backups.busy`. The run lists the
+running containers in `/var/lib/darkpanel/backups/<plan>.stopped`, stops
+them (60 s each), takes the snapshot and starts them again. If the run is
+killed or a container will not start, the unit's stop step
+(`darkpanel agent backup finish <plan>`) starts the listed containers and
+frees the keys, and the agent does the same at start and on each read of
+the run list for a run whose unit has ended. A volume that binds a host
+directory is read at that directory.
+
 Each run is recorded `succeeded`, `partial` (some sources failed),
 `failed` or `skipped`, with its snapshots, the files and bytes each added,
 and for a failure an error code and a cause of at most 300 bytes with every
