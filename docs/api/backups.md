@@ -213,3 +213,217 @@ Returned in the `output` field of the change that apply returns.
 | `name` | string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
+
+## backups.repo.adopt v1
+
+Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/actions/backups.repo.adopt/v1/plan` |
+| apply | `POST /api/v1/actions/backups.repo.adopt/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `destination` | string | yes |  |
+| `hostId` | string | yes |  |
+| `password` | string | yes | Secret. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `destination` | string | yes |  |
+| `hostId` | string | yes |  |
+| `location` | string | yes |  |
+
+## backups.repo.attach v1
+
+Record a repository at a destination on this host, creating it with restic init unless it exists; a step of backups.repo.init.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.repo.attach/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.repo.attach/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `credentialsVersion` | integer | yes |  |
+| `destination` | string | yes |  |
+| `destinationName` | string | yes |  |
+| `existing` | boolean | no |  |
+| `location` | string | yes |  |
+| `password` | string | yes | Secret. |
+| `resticVersion` | string | no |  |
+| `secret` | string | yes | Secret. |
+| `target` | object | yes |  |
+| `target.accessKeyId` | string | no |  |
+| `target.basePath` | string | no |  |
+| `target.bucket` | string | no |  |
+| `target.endpoint` | string | no |  |
+| `target.host` | string | no |  |
+| `target.keyId` | string | no |  |
+| `target.kind` | string | yes | Values: s3, b2, sftp. |
+| `target.knownHosts` | string | no |  |
+| `target.port` | integer | no |  |
+| `target.prefix` | string | no |  |
+| `target.region` | string | no |  |
+| `target.user` | string | no |  |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `createdAt` | string (date-time) | yes |  |
+| `credentialsVersion` | integer | yes |  |
+| `destination` | string | yes |  |
+| `destinationName` | string | yes |  |
+| `kind` | string | yes |  |
+| `location` | string | yes |  |
+| `resticVersion` | string | yes |  |
+
+## backups.repo.forget v1
+
+Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.repo.forget/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.repo.forget/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `destination` | string | yes |  |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `createdAt` | string (date-time) | yes |  |
+| `credentialsVersion` | integer | yes |  |
+| `destination` | string | yes |  |
+| `destinationName` | string | yes |  |
+| `kind` | string | yes |  |
+| `location` | string | yes |  |
+| `resticVersion` | string | yes |  |
+
+## backups.repo.init v1
+
+Create a host's backup repository at a destination, or use the one there; the completed change's output is the recovery kit, taken once.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/actions/backups.repo.init/v1/plan` |
+| apply | `POST /api/v1/actions/backups.repo.init/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `destination` | string | yes |  |
+| `existing` | boolean | no |  |
+| `hostId` | string | yes |  |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `alsoNeeded` | string | yes |  |
+| `location` | string | yes |  |
+| `password` | string | yes | Secret. |
+| `resticVersion` | string | yes |  |
+| `restoreCommand` | string | yes |  |
+
+## backups.repo.reveal v1
+
+Show a repository's recovery kit: its location, password, restic version and restore command.
+
+| Operation | Request |
+|---|---|
+| reveal | `POST /api/v1/hosts/{host}/actions/backups.repo.reveal/v1/reveal` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `destination` | string | yes |  |
+
+### Output
+
+Returned in the `value` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `alsoNeeded` | string | yes |  |
+| `location` | string | yes |  |
+| `password` | string | yes | Secret. |
+| `resticVersion` | string | yes |  |
+| `restoreCommand` | string | yes |  |
+
+## backups.repo.store v1
+
+Hold a host repository's password on the controller once the host accepted it; a step of backups.repo.init only.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/actions/backups.repo.store/v1/plan` |
+| apply | `POST /api/v1/actions/backups.repo.store/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `credentialsVersion` | integer | yes |  |
+| `destination` | string | yes |  |
+| `hostId` | string | yes |  |
+| `location` | string | yes |  |
+| `password` | string | yes | Secret. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `destination` | string | yes |  |
+| `hostId` | string | yes |  |
+| `location` | string | yes |  |
+| `new` | boolean | yes |  |

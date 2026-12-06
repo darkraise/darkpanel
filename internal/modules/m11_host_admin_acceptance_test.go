@@ -119,10 +119,16 @@ func TestA101_RootGrantingUsersActionsNeedStepUp(t *testing.T) {
 }
 
 func TestA61_ListingAndStatNeedNoStepUp(t *testing.T) {
+	// The M12 spec (section 0) puts these data-service actions under step-up.
+	m12 := map[string]bool{
+		"backups.repo.reveal": true, "backups.repo.adopt": true, "backups.restore.inplace": true,
+		"databases.user.create": true, "databases.user.password.reset": true, "databases.superuser.reveal": true,
+		"stacks.stack.secrets.set": true, "stacks.stack.key.rotate": true, "stacks.stack.trust": true,
+	}
 	for _, m := range modules.All() {
 		for _, a := range m.Manifest().Actions {
-			if a.Spec.StepUp && !strings.HasPrefix(a.Spec.Name, "users.") && !strings.HasPrefix(a.Spec.Name, "jobs.") {
-				t.Errorf("%s requires step-up outside the users and jobs actions of spec 1.1", a.Spec.Name)
+			if a.Spec.StepUp && !strings.HasPrefix(a.Spec.Name, "users.") && !strings.HasPrefix(a.Spec.Name, "jobs.") && !m12[a.Spec.Name] {
+				t.Errorf("%s requires step-up outside the users and jobs actions of spec 1.1 and the M12 ones", a.Spec.Name)
 			}
 		}
 	}

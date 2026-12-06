@@ -1,0 +1,167 @@
+package backups
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/platform"
+)
+
+// sshPath is the ssh client restic's sftp backend runs.
+const sshPath = "/usr/bin/ssh"
+
+// agentRuntimeDir holds the 0700 directories of SFTP files for calls that
+// run outside a unit with its own runtime directory.
+const agentRuntimeDir = "/run/darkpanel-agent"
+
+// Seams for tests.
+var (
+	statSSH     = os.Stat
+	runtimeBase = func() string {
+		// systemd sets RUNTIME_DIRECTORY for a unit with RuntimeDirectory=:
+		// the backup run unit and a task unit. Several are colon-separated.
+		if d, _, _ := strings.Cut(os.Getenv("RUNTIME_DIRECTORY"), ":"); d != "" {
+			return d
+		}
+		return agentRuntimeDir
+	}
+)
+
+// resticCtx is one repository as restic reaches it: the pinned binary, the
+// recorded location, the secret environment, and for an sftp location the
+// target and private key written to files for each call.
+type resticCtx struct {
+	exec     core.Runner
+	bin      string
+	location string
+	env      map[string]string
+	sftp     *controller.Target
+	key      string
+}
+
+// newResticCtx ensures the pinned restic and builds the context for the
+// repository at location of the destination t, with the repository password
+// and the destination's secret (S3 secret key, B2 application key or SFTP
+// private key).
+func newResticCtx(ctx context.Context, env core.Env, t controller.Target, location, password, secret string) (resticCtx, error) {
+	if env.Tools == nil {
+		return resticCtx{}, errors.New("backups: no tool installer")
+	}
+	bin, err := env.Tools.Ensure(ctx, "restic")
+	if err != nil {
+		return resticCtx{}, err
+	}
+	return resticCtxFor(env.Exec, bin, t, location, password, secret), nil
+}
+
+func resticCtxFor(exec core.Runner, bin string, t controller.Target, location, password, secret string) resticCtx {
+	rc := resticCtx{exec: exec, bin: bin, location: location, env: map[string]string{"RESTIC_PASSWORD": password}}
+	switch t.Kind {
+	case controller.KindS3, controller.KindB2:
+		rc.env["AWS_ACCESS_KEY_ID"] = t.AccessKey()
+		rc.env["AWS_SECRET_ACCESS_KEY"] = secret
+	case controller.KindSFTP:
+		tt := t
+		rc.sftp, rc.key = &tt, secret
+	}
+	return rc
+}
+
+// resticExit is a restic call that exited non-zero; Stderr is redacted of
+// every secret environment value by the runner.
+type resticExit struct {
+	Code   int
+	Stderr string
+}
+
+func (e *resticExit) Error() string {
+	return fmt.Sprintf("restic exited %d: %s", e.Code, strings.TrimSpace(e.Stderr))
+}
+
+// restic's exit codes for a missing repository and a wrong password
+// (restic 0.17 and later).
+const (
+	resticNoRepo        = 10
+	resticWrongPassword = 12
+)
+
+// noRepository reports whether err says no repository is at the location.
+func noRepository(err error) bool {
+	var x *resticExit
+	return errors.As(err, &x) && (x.Code == resticNoRepo ||
+		strings.Contains(x.Stderr, "Is there a repository at the following location?") ||
+		strings.Contains(x.Stderr, "repository does not exist"))
+}
+
+// wrongPassword reports whether err says the password opens no key.
+func wrongPassword(err error) bool {
+	var x *resticExit
+	return errors.As(err, &x) && (x.Code == resticWrongPassword || strings.Contains(x.Stderr, "wrong password or no key found"))
+}
+
+// resticRun runs restic with args and the repository's global options and
+// answers its stdout; a non-zero exit is a *resticExit.
+func resticRun(ctx context.Context, rc resticCtx, args ...string) ([]byte, error) {
+	var out []byte
+	err := rc.with(func(full []string) error {
+		res, err := rc.exec.Run(ctx, core.Cmd{Path: rc.bin, Args: full, Env: rc.env})
+		if err != nil {
+			return err
+		}
+		if res.ExitCode != 0 {
+			return &resticExit{Code: res.ExitCode, Stderr: string(res.Stderr)}
+		}
+		out = res.Stdout
+		return nil
+	}, args)
+	return out, err
+}
+
+// resticPipe runs restic with args, streaming stdin and stdout.
+func resticPipe(ctx context.Context, rc resticCtx, stdin io.Reader, stdout io.Writer, args ...string) error {
+	return rc.with(func(full []string) error {
+		return rc.exec.Pipe(ctx, core.Cmd{Path: rc.bin, Args: full, Env: rc.env}, stdin, stdout)
+	}, args)
+}
+
+// with calls run with args followed by the global options. For an sftp
+// location it first writes the key and known_hosts files, 0600 in a new
+// 0700 directory, and removes them when run returns.
+func (rc resticCtx) with(run func(full []string) error, args []string) error {
+	full := append(append([]string{}, args...), "--repo", rc.location, "--cache-dir", platform.ResticCacheDir)
+	if rc.sftp == nil {
+		return run(full)
+	}
+	if _, err := statSSH(sshPath); err != nil {
+		return errcode.New(errcode.BackupsSSHMissing, "this host has no "+sshPath+", which SFTP destinations need")
+	}
+	dir, err := os.MkdirTemp(runtimeBase(), "backups-sftp-")
+	if err != nil {
+		return fmt.Errorf("backups: make the SFTP file directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its search bit; only root reads it
+		return fmt.Errorf("backups: make the SFTP file directory: %w", err)
+	}
+	key, known := filepath.Join(dir, "key"), filepath.Join(dir, "known_hosts")
+	if err := os.WriteFile(key, []byte(rc.key), 0o600); err != nil {
+		return fmt.Errorf("backups: write the SFTP key: %w", err)
+	}
+	if err := os.WriteFile(known, []byte(rc.sftp.KnownHosts+"\n"), 0o600); err != nil {
+		return fmt.Errorf("backups: write the SFTP known_hosts: %w", err)
+	}
+	t := rc.sftp
+	command := "sftp.command=ssh -F /dev/null " + t.User + "@" + t.Host + " -p " + strconv.Itoa(t.Port) +
+		" -i " + key + " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + known +
+		" -s sftp"
+	return run(append(full, "-o", command))
+}

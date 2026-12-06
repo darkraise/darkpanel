@@ -1,0 +1,598 @@
+package controller_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/core/schema"
+	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/platform"
+)
+
+const repoHost = "h1"
+
+// resticRunner answers restic calls by subcommand ("cat config", "init")
+// and records each call's subcommand.
+type resticRunner struct {
+	mu      sync.Mutex
+	answers map[string]core.CmdResult
+	calls   []string
+	envs    []map[string]string
+	args    [][]string
+}
+
+func (r *resticRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sub := cmd.Args[0]
+	if sub == "cat" {
+		sub += " " + cmd.Args[1]
+	}
+	r.calls = append(r.calls, sub)
+	r.envs = append(r.envs, cmd.Env)
+	r.args = append(r.args, cmd.Args)
+	return r.answers[sub], nil
+}
+
+func (r *resticRunner) Stream(context.Context, string, []string, func([]byte) error) error {
+	return errors.New("resticRunner: Stream")
+}
+
+func (r *resticRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("resticRunner: Pipe")
+}
+
+func (r *resticRunner) set(answers map[string]core.CmdResult) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.answers, r.calls, r.envs, r.args = answers, nil, nil, nil
+}
+
+func (r *resticRunner) ran() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.calls)
+}
+
+type pinnedTools struct{}
+
+func (pinnedTools) Ensure(context.Context, string) (string, error) {
+	return "/var/lib/darkpanel/tools/restic-x", nil
+}
+
+var (
+	noRepo   = core.CmdResult{ExitCode: 10, Stderr: []byte("Is there a repository at the following location?")}
+	wrongPwd = core.CmdResult{ExitCode: 12, Stderr: []byte("Fatal: wrong password or no key found")}
+	opened   = core.CmdResult{Stdout: []byte("{}")}
+)
+
+// kids are the controller engine's children: host "" is the controller
+// engine, repoHost the agent engine.
+type kids struct {
+	reg         *core.Registry
+	ctrl, agent *lifecycle.Engine
+}
+
+func (k kids) on(host string) *lifecycle.Engine {
+	if host == "" {
+		return k.ctrl
+	}
+	return k.agent
+}
+
+func (k kids) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+	return k.on(host).Plan(ctx, p, a, in, o)
+}
+
+func (k kids) Apply(ctx context.Context, p core.Principal, host string, _ core.ActionRef, planID string, o core.ApplyOptions) (core.ChangeView, error) {
+	return k.on(host).Apply(ctx, p, planID, o)
+}
+
+func (k kids) Read(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+	if def, ok := k.reg.Action(a); ok && def.Spec.Internal {
+		return k.on(host).ReadInternal(ctx, p, a, in)
+	}
+	return k.on(host).Read(ctx, p, a, in)
+}
+
+func (k kids) owner(ctx context.Context, changeID string) *lifecycle.Engine {
+	if _, err := k.ctrl.Change(ctx, changeID); err == nil {
+		return k.ctrl
+	}
+	return k.agent
+}
+
+func (k kids) Confirm(ctx context.Context, p core.Principal, id string) (core.ChangeView, error) {
+	return k.owner(ctx, id).Confirm(ctx, p, id)
+}
+
+func (k kids) Revert(ctx context.Context, p core.Principal, id string) (core.ChangeView, error) {
+	return k.owner(ctx, id).Revert(ctx, p, id)
+}
+
+func (k kids) Undo(ctx context.Context, p core.Principal, host, id string, call *core.CallContext) (core.ChangeView, error) {
+	return k.on(host).Undo(ctx, p, id, call)
+}
+
+func (k kids) Release(ctx context.Context, p core.Principal, host, id, reason string, call *core.CallContext) (core.ReleaseResult, error) {
+	return k.on(host).Release(ctx, p, id, reason, call)
+}
+
+func (k kids) Lookup(ctx context.Context, host, planID string, private bool) (core.PlanLookup, error) {
+	return k.on(host).Lookup(ctx, planID, private)
+}
+
+func (k kids) Retire(ctx context.Context, host, planID string) (core.PlanLookup, error) {
+	return k.on(host).Retire(ctx, planID)
+}
+
+func (k kids) AckPrivate(ctx context.Context, host, id string, final bool) error {
+	return k.on(host).AckPrivate(ctx, id, final)
+}
+
+// hostDispatch is the dispatcher backups.repo.adopt reaches the host with;
+// it serves only internal reads, recording each one.
+type hostDispatch struct {
+	agent *lifecycle.Engine
+	mu    sync.Mutex
+	reads []string
+}
+
+func (d *hostDispatch) ReadInternal(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+	d.mu.Lock()
+	d.reads = append(d.reads, host+" "+a.Name)
+	d.mu.Unlock()
+	return d.agent.ReadInternal(ctx, p, a, in)
+}
+
+func (d *hostDispatch) Read(context.Context, core.Principal, string, core.ActionRef, json.RawMessage) (json.RawMessage, error) {
+	return nil, errors.New("hostDispatch: Read")
+}
+
+func (d *hostDispatch) Plan(context.Context, core.Principal, string, core.ActionRef, json.RawMessage, core.PlanOptions) (core.PlanView, error) {
+	return core.PlanView{}, errors.New("hostDispatch: Plan")
+}
+
+func (d *hostDispatch) Apply(context.Context, core.Principal, string, core.ActionRef, string, core.ApplyOptions) (core.ChangeView, error) {
+	return core.ChangeView{}, errors.New("hostDispatch: Apply")
+}
+
+// repoRig is a controller and an agent engine over the backups module,
+// the agent's restic answered by run.
+type repoRig struct {
+	t            *testing.T
+	env          *env
+	agentDB      *store.DB
+	agentJournal *coretest.MemJournal
+	clock        *coretest.FakeClock
+	ctrl, agent  *lifecycle.Engine
+	run          *resticRunner
+	disp         *hostDispatch
+	destination  string
+}
+
+func newRepoRig(t *testing.T) *repoRig {
+	t.Helper()
+	ctx := context.Background()
+	e := newEnv(t)
+	r := &repoRig{t: t, env: e, run: &resticRunner{}, agentJournal: &coretest.MemJournal{}, clock: coretest.NewFakeClock(t0)}
+	if err := e.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO core_hosts (id, name, created_at) VALUES (?, 'web-1', ?)`, repoHost, t0.Format(time.RFC3339))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	in := controller.DestinationInput{Name: "offsite", Kind: controller.KindS3, S3: &controller.S3Input{
+		Endpoint: "https://minio:9000", Bucket: "b", Prefix: "p", AccessKeyID: "AKIA1", SecretKey: secret}}
+	d, _ := e.run("create", in)
+	r.destination = d.ID
+
+	m := backups.Module()
+	r.agentDB, _ = store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"))
+	t.Cleanup(func() { _ = r.agentDB.Close() })
+	set, err := store.CoreMigrations(store.SideAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, r.agentDB, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: "test",
+		BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: t0},
+		set, []store.MigrationSet{{Module: backups.ID, FS: m.Manifest().Migrations[core.SideAgent]}}); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := core.NewRegistry(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.agent, err = lifecycle.New(lifecycle.Config{
+		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: r.agentJournal, Redact: schema.Redact,
+		Base: core.Env{HostID: repoHost, DB: r.agentDB, Exec: r.run, Tools: pinnedTools{}, Sealer: coretest.Sealer{},
+			Clock: coretest.NewFakeClock(t0), Log: slog.New(slog.DiscardHandler)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.agent.Close)
+	r.ctrl, err = lifecycle.New(lifecycle.Config{
+		Side: core.SideController, Registry: reg, Validator: schema.NewValidator(), Journal: e.audit, Redact: schema.Redact,
+		Base: core.Env{DB: e.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.DiscardHandler)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.ctrl.Close)
+	r.ctrl.SetChildren(kids{reg: reg, ctrl: r.ctrl, agent: r.agent})
+	if err := r.ctrl.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.disp = &hostDispatch{agent: r.agent}
+	controller.UseDispatcher(r.disp)
+	t.Cleanup(func() { controller.UseDispatcher(nil) })
+	return r
+}
+
+func repoRef(name string) core.ActionRef {
+	return core.ActionRef{Name: "backups.repo." + name, Version: 1}
+}
+
+func (r *repoRig) plan(p core.Principal, name string, in any) (core.PlanView, error) {
+	r.t.Helper()
+	raw, err := json.Marshal(in)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return r.ctrl.Plan(context.Background(), p, repoRef(name), raw, core.PlanOptions{})
+}
+
+// apply plans and applies name as p and waits until the change is done.
+func (r *repoRig) apply(p core.Principal, name string, in any) (core.PlanView, core.ChangeView, error) {
+	r.t.Helper()
+	pv, err := r.plan(p, name, in)
+	if err != nil {
+		return pv, core.ChangeView{}, err
+	}
+	cv, err := r.ctrl.Apply(context.Background(), p, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+	if err != nil {
+		return pv, cv, err
+	}
+	return pv, r.await(cv.ID), nil
+}
+
+// await advances the controller clock until change id leaves applying,
+// undoing and pending states.
+func (r *repoRig) await(id string) core.ChangeView {
+	r.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		v, err := r.ctrl.Change(context.Background(), id)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if v.State != core.StateApplying && v.State != core.StateUndoing {
+			return v
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("change %s is still %s", id, v.State)
+		}
+		if r.clock.Pending() > 0 {
+			r.clock.Advance(lifecycle.ChildPoll)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (r *repoRig) init(existing bool) (core.PlanView, core.ChangeView) {
+	r.t.Helper()
+	pv, cv, err := r.apply(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination, Existing: existing})
+	if err != nil {
+		r.t.Fatalf("init: %v", err)
+	}
+	return pv, cv
+}
+
+// held is the password the controller holds for the rig's repository.
+func (r *repoRig) held() (string, bool) {
+	r.t.Helper()
+	var ct []byte
+	err := r.env.db.Read().QueryRow(`SELECT password_ct FROM backups_repo_passwords WHERE host_id = ? AND destination_id = ?`,
+		repoHost, r.destination).Scan(&ct)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false
+	}
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	pw, err := (coretest.Sealer{}).Open("backups_repo_passwords.password_ct."+repoHost+"."+r.destination, ct)
+	if err != nil {
+		r.t.Fatalf("the held password does not open: %v", err)
+	}
+	return string(pw), true
+}
+
+func (r *repoRig) agentRows() int {
+	r.t.Helper()
+	var n int
+	if err := r.agentDB.Read().QueryRow(`SELECT count(*) FROM backups_repos`).Scan(&n); err != nil {
+		r.t.Fatal(err)
+	}
+	return n
+}
+
+// leaks fails the test when any record the rig keeps holds one of values:
+// the plans, changes and steps of both sides, the journals and audit rows.
+func (r *repoRig) leaks(values ...string) {
+	r.t.Helper()
+	var records []string
+	for _, db := range []*store.DB{r.env.db, r.agentDB} {
+		for _, q := range []string{
+			`SELECT diff_json || ' ' || guards_json FROM core_plans`,
+			`SELECT coalesce(input_json, '') || ' ' || coalesce(output_json, '') || ' ' || coalesce(error_message, '') FROM core_changes`,
+		} {
+			rows, err := db.Read().Query(q)
+			if err != nil {
+				r.t.Fatalf("%s: %v", q, err)
+			}
+			for rows.Next() {
+				var s string
+				if err := rows.Scan(&s); err != nil {
+					r.t.Fatal(err)
+				}
+				records = append(records, s)
+			}
+			_ = rows.Close()
+		}
+	}
+	for _, e := range r.agentJournal.Entries() {
+		b, _ := json.Marshal(e)
+		records = append(records, string(b))
+	}
+	audit, _, err := r.env.audit.List(context.Background(), core.AuditQuery{Limit: 500})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, e := range audit {
+		b, _ := json.Marshal(e)
+		records = append(records, string(b))
+	}
+	for _, rec := range records {
+		for _, v := range values {
+			if v != "" && strings.Contains(rec, v) {
+				r.t.Errorf("a record holds a secret: %s", rec)
+			}
+		}
+	}
+}
+
+var base64url43 = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+func TestRepoInitLocation(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	const location = "s3:https://minio:9000/b/p/web-1"
+	version := platform.ToolPins["restic"].Version
+	pv, cv := r.init(false)
+	diff, _ := json.Marshal(pv.Diff)
+	if !strings.Contains(string(diff), location) || !strings.Contains(string(diff), `\"resticVersion\":\"`+version+`\"`) {
+		t.Errorf("plan diff %s: want the location %s and restic %s", diff, location, version)
+	}
+	if !strings.Contains(string(diff), `${steps.secret.output.password}`) || !strings.Contains(string(diff), `${steps.secret.output.secret}`) {
+		t.Errorf("plan diff %s: want the host step's password and secret as references to the secret step", diff)
+	}
+	if cv.State != core.StateCompleted {
+		t.Fatalf("init: %s, error %+v", cv.State, cv.Error)
+	}
+	pw, ok := r.held()
+	if !ok || !base64url43.MatchString(pw) {
+		t.Fatalf("held password %q, %v; want 43 base64url characters", pw, ok)
+	}
+	if got := r.run.ran(); !slices.Equal(got, []string{"cat config", "init"}) {
+		t.Errorf("restic ran %v, want cat config then init", got)
+	}
+	var recorded controller.Kit
+	if err := json.Unmarshal(cv.Output, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	if recorded.Password != "[redacted]" || recorded.Location != location {
+		t.Errorf("recorded output %s: want the location and the password redacted", cv.Output)
+	}
+
+	other := core.Principal{Actor: "user:u2", UserID: "u2", Scope: core.ScopeAdmin, Source: "203.0.113.8",
+		Access: core.Access{Admin: true, Fleet: true}}
+	ctx := context.Background()
+	if _, err := r.ctrl.TakeOutput(ctx, other, cv.ID); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("take by another admin: %v, want %s", err, errcode.ChangeNotFound)
+	}
+	raw, err := r.ctrl.TakeOutput(ctx, admin, cv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kit controller.Kit
+	if err := json.Unmarshal(raw, &kit); err != nil {
+		t.Fatal(err)
+	}
+	want := controller.Kit{Location: location, Password: pw, ResticVersion: version,
+		RestoreCommand: "RESTIC_PASSWORD=<password> restic -r " + location + " restore latest --target /restore",
+		AlsoNeeded:     "the access key AKIA1 and its secret key for https://minio:9000"}
+	if kit != want {
+		t.Errorf("kit %+v\nwant %+v", kit, want)
+	}
+	if _, err := r.ctrl.TakeOutput(ctx, admin, cv.ID); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("a second take: %v, want %s", err, errcode.ChangeNotFound)
+	}
+	r.leaks(pw, secret)
+}
+
+func TestRepoInitUndoKeepsThePassword(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	_, cv := r.init(false)
+	pw, _ := r.held()
+	r.run.set(map[string]core.CmdResult{})
+	if _, err := r.ctrl.Undo(context.Background(), admin, cv.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := r.await(cv.ID); v.State != core.StateReverted {
+		t.Fatalf("undo: %s, error %+v", v.State, v.Error)
+	}
+	if r.agentRows() != 0 {
+		t.Error("the undo left the host's repository record")
+	}
+	if got := r.run.ran(); len(got) != 0 {
+		t.Errorf("the undo ran restic %v; remote data stays", got)
+	}
+	if got, ok := r.held(); !ok || got != pw {
+		t.Error("the undo did not keep the controller's password")
+	}
+
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	_, cv = r.init(true)
+	if cv.State != core.StateCompleted || r.agentRows() != 1 {
+		t.Fatalf("re-attach: %s, error %+v, %d host rows", cv.State, cv.Error, r.agentRows())
+	}
+	if got := r.run.ran(); !slices.Equal(got, []string{"cat config"}) || r.run.envs[0]["RESTIC_PASSWORD"] != pw {
+		t.Errorf("re-attach ran %v; want cat config alone with the held password", got)
+	}
+	raw, err := r.ctrl.TakeOutput(context.Background(), admin, cv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), pw) {
+		t.Errorf("the re-attach's kit %s carries the held password, which only backups.repo.reveal returns", raw)
+	}
+}
+
+func TestRepoInitExistingFailsAndStoresNothing(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	_, cv := r.init(false)
+	if cv.State == core.StateCompleted || cv.Error == nil || !strings.Contains(cv.Error.Message, string(errcode.BackupsRepoExists)) {
+		t.Fatalf("init over a repository: %s, error %+v; want %s", cv.State, cv.Error, errcode.BackupsRepoExists)
+	}
+	if _, ok := r.held(); ok || r.agentRows() != 0 {
+		t.Error("a failed init stored a password or a host row")
+	}
+}
+
+func TestRepoAdoptStepUp(t *testing.T) {
+	r := newRepoRig(t)
+	def, ok := r.ctrlAction("adopt")
+	if !ok || !def.Spec.StepUp || def.Spec.Class != core.ClassCompensable || !def.Spec.ForwardOnly || !def.Spec.Converges ||
+		def.Spec.MinScope != core.ScopeAdmin || def.Spec.Side != core.SideController {
+		t.Fatalf("backups.repo.adopt spec %+v: want a controller-side compensable, forward-only admin action with StepUp", def.Spec)
+	}
+	const pasted = "pasted-0123456789abcdefghijklmnopqrstuvwxyzAB"
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	_, cv, err := r.apply(admin, "adopt", controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: pasted})
+	if err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %+v, %v", cv, err)
+	}
+	if got, ok := r.held(); !ok || got != pasted {
+		t.Errorf("held %q, %v; want the pasted password", got, ok)
+	}
+	if r.agentRows() != 0 {
+		t.Error("adopt wrote a host row")
+	}
+	if want := []string{repoHost + " backups.repo.check"}; !slices.Equal(r.disp.reads, want) {
+		t.Errorf("adopt read %v on the host, want %v", r.disp.reads, want)
+	}
+
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	_, cv = r.init(true)
+	if cv.State != core.StateCompleted || r.agentRows() != 1 {
+		t.Fatalf("init with the existing repository: %s, error %+v", cv.State, cv.Error)
+	}
+	raw, err := r.ctrl.TakeOutput(context.Background(), admin, cv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kit controller.Kit
+	if err := json.Unmarshal(raw, &kit); err != nil || kit.Password != "" || kit.Location == "" {
+		t.Errorf("kit %s, %v; want the location without the password the controller already held", raw, err)
+	}
+	r.leaks(pasted, secret)
+}
+
+func (r *repoRig) ctrlAction(name string) (core.ActionDef, bool) {
+	for _, d := range backups.Module().Manifest().Actions {
+		if d.Spec.Name == "backups.repo."+name {
+			return d, true
+		}
+	}
+	return core.ActionDef{}, false
+}
+
+func TestRepoAdoptWrongPasswordStoresNothing(t *testing.T) {
+	r := newRepoRig(t)
+	in := controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: "wrong-password"}
+	r.run.set(map[string]core.CmdResult{"cat config": wrongPwd})
+	_, cv, err := r.apply(admin, "adopt", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cv.State == core.StateCompleted || cv.Error == nil || cv.Error.Code != string(errcode.BackupsWrongPassword) {
+		t.Errorf("adopt with a wrong password: %s, error %+v; want %s", cv.State, cv.Error, errcode.BackupsWrongPassword)
+	}
+	if _, ok := r.held(); ok || r.agentRows() != 0 {
+		t.Error("a wrong password was stored")
+	}
+
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	_, cv = r.init(false)
+	pw, ok := r.held()
+	if cv.State != core.StateCompleted || !ok {
+		t.Fatalf("init: %s, %+v", cv.State, cv.Error)
+	}
+	r.disp.reads = nil
+	_, err = r.plan(admin, "adopt", controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: "another"})
+	wantField(t, "adopt while a password is held", err, "/password")
+	if got, _ := r.held(); got != pw || len(r.disp.reads) != 0 {
+		t.Errorf("the held password changed to %q or the host was asked %v", got, r.disp.reads)
+	}
+
+	// A right paste is held only after the host's check: the check runs
+	// first and a failing one leaves no row (above); here the host row of
+	// the init is forgotten and the controller's row removed to start over.
+	if err := r.env.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM backups_repo_passwords`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	if _, cv, err := r.apply(admin, "adopt", controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: pw}); err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt with the right password: %+v, %v", cv, err)
+	}
+	if got := r.run.ran(); !slices.Equal(got, []string{"cat config"}) || r.run.envs[0]["RESTIC_PASSWORD"] != pw ||
+		strings.Contains(strings.Join(r.run.args[0], " "), pw) {
+		t.Errorf("adopt's check ran %v: want cat config with the password only in the environment", got)
+	}
+	if got, ok := r.held(); !ok || got != pw {
+		t.Error("the right paste was not held")
+	}
+}
+
+func TestRepoStoreOnlyAsInitStep(t *testing.T) {
+	r := newRepoRig(t)
+	_, err := r.plan(admin, "store", controller.StoreInput{HostID: repoHost, Destination: r.destination,
+		Location: "s3:https://minio:9000/b/p/web-1", CredentialsVersion: 1, Password: "planted"})
+	wantCode(t, "store outside init", err, errcode.Forbidden)
+	if _, err := r.ctrl.Read(context.Background(), admin, repoRef("secret"),
+		json.RawMessage(`{"hostId":"`+repoHost+`","destination":"`+r.destination+`"}`)); errcode.From(err).Code != errcode.ActionUnknown {
+		t.Errorf("backups.repo.secret through the public read: %v, want %s", err, errcode.ActionUnknown)
+	}
+}

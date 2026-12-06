@@ -1,0 +1,59 @@
+{
+  "name": "backups.repo.reveal",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RepoInput",
+    "$defs": {
+      "RepoInput": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Kit",
+    "$defs": {
+      "Kit": {
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "x-secret": true
+          },
+          "resticVersion": {
+            "type": "string"
+          },
+          "restoreCommand": {
+            "type": "string"
+          },
+          "alsoNeeded": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "location",
+          "password",
+          "resticVersion",
+          "restoreCommand",
+          "alsoNeeded"
+        ]
+      }
+    }
+  }
+}

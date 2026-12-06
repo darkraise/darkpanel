@@ -1,0 +1,468 @@
+package backups
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/platform"
+)
+
+// LockKey is the lock key of every repository and plan change on a host.
+const LockKey = ID
+
+const (
+	timeFormat       = "2006-01-02T15:04:05.000000000Z"
+	repoEffectPrefix = ID + ".repo:"
+	attachTimeout    = 15 * time.Minute
+)
+
+// hostNamePattern is a host name as a repository location's last segment.
+var hostNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+
+// AttachInput is the input of backups.repo.attach, a step of
+// backups.repo.init: the controller's secret step fills Password and Secret.
+type AttachInput struct {
+	Destination        string            `json:"destination"`
+	DestinationName    string            `json:"destinationName"`
+	Target             controller.Target `json:"target"`
+	Location           string            `json:"location"`
+	CredentialsVersion int               `json:"credentialsVersion" jsonschema:"minimum=1"`
+	Existing           bool              `json:"existing,omitempty"`
+	// ResticVersion is the restic version the init's plan named; a host
+	// pinning another one refuses, so the recovery kit names the version
+	// that made the repository.
+	ResticVersion string `json:"resticVersion,omitempty"`
+	Password      string `json:"password" secret:"true"`
+	Secret        string `json:"secret" secret:"true"`
+}
+
+// Repo is a repository of this host as reads and attach answer it; it never
+// holds a secret.
+type Repo struct {
+	Destination        string    `json:"destination"`
+	DestinationName    string    `json:"destinationName"`
+	Kind               string    `json:"kind"`
+	Location           string    `json:"location"`
+	CredentialsVersion int       `json:"credentialsVersion"`
+	ResticVersion      string    `json:"resticVersion"`
+	CreatedAt          time.Time `json:"createdAt"`
+}
+
+// CheckInput is the input of backups.repo.check.
+type CheckInput struct {
+	Destination string            `json:"destination"`
+	Target      controller.Target `json:"target"`
+	Location    string            `json:"location"`
+	Password    string            `json:"password" secret:"true"`
+	Secrets     string            `json:"secrets" secret:"true"`
+}
+
+// CheckResult is the answer of backups.repo.check.
+type CheckResult struct {
+	Location string `json:"location"`
+}
+
+// RepoInput names a repository of this host by its destination.
+type RepoInput struct {
+	Destination string `json:"destination"`
+}
+
+func resticVersion() string { return platform.ToolPins["restic"].Version }
+
+func passwordAD(dest string) string { return "backups_repos.password_ct." + dest }
+func secretAD(dest string) string   { return "backups_repos.secret_ct." + dest }
+
+// repoRow is a stored repository.
+type repoRow struct {
+	Destination, DestinationName, Location string
+	Target                                 controller.Target
+	CredentialsVersion                     int
+	PasswordCT, SecretCT                   []byte
+	CreatedAt                              time.Time
+}
+
+func (r repoRow) view() Repo {
+	return Repo{Destination: r.Destination, DestinationName: r.DestinationName, Kind: r.Target.Kind, Location: r.Location,
+		CredentialsVersion: r.CredentialsVersion, ResticVersion: resticVersion(), CreatedAt: r.CreatedAt}
+}
+
+// hostName is the host name the repository was created under: its
+// location's last segment.
+func (r repoRow) hostName() string { return path.Base(r.Location) }
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func loadRepo(ctx context.Context, q querier, dest string) (repoRow, error) {
+	var r repoRow
+	var target, created string
+	err := q.QueryRowContext(ctx, `SELECT destination_id, destination_name, location, target_json, credentials_version,
+		password_ct, secret_ct, created_at FROM backups_repos WHERE destination_id = ?`, dest).
+		Scan(&r.Destination, &r.DestinationName, &r.Location, &target, &r.CredentialsVersion, &r.PasswordCT, &r.SecretCT, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return repoRow{}, errcode.New(errcode.NotFound, "this host has no repository at destination "+dest)
+	}
+	if err != nil {
+		return repoRow{}, fmt.Errorf("backups: read repository %s: %w", dest, err)
+	}
+	if err := json.Unmarshal([]byte(target), &r.Target); err != nil {
+		return repoRow{}, fmt.Errorf("backups: read repository %s: %w", dest, err)
+	}
+	if r.CreatedAt, err = time.Parse(timeFormat, created); err != nil {
+		return repoRow{}, fmt.Errorf("backups: read repository %s: %w", dest, err)
+	}
+	return r, nil
+}
+
+// planUsers are the plans that back up into the repository at dest.
+func planUsers(ctx context.Context, q querier, dest string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT slug FROM backups_plans WHERE repo = ? ORDER BY slug`, dest)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the plans of repository %s: %w", dest, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var slugs []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		slugs = append(slugs, s)
+	}
+	return slugs, rows.Err()
+}
+
+func repoInUse(dest string, plans []string) error {
+	return errcode.New(errcode.BackupsRepoInUse,
+		fmt.Sprintf("the repository at destination %s is used by the plans %s", dest, strings.Join(plans, ", ")))
+}
+
+// checkTarget refuses a location that is not the target's location for a
+// host name.
+func checkTarget(t controller.Target, location string) error {
+	if err := t.Check(); err != nil {
+		return err
+	}
+	base := t.Base()
+	if base == "" || !strings.HasPrefix(location, base+"/") || !hostNamePattern.MatchString(strings.TrimPrefix(location, base+"/")) {
+		return errcode.New(errcode.InvalidInput, "the location is not a host's repository at the destination")
+	}
+	return nil
+}
+
+func repoActions() []core.ActionDef {
+	return []core.ActionDef{
+		core.DefineMutating[AttachInput, Repo](core.ActionSpec{
+			Name: ID + ".repo.attach", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			LockKeys: []string{LockKey}, ApplyTimeout: attachTimeout, LongRunning: true,
+			Summary: "Record a repository at a destination on this host, creating it with restic init unless it exists; a step of backups.repo.init.",
+		}, repoAttach{}),
+		core.DefineInternalRead[CheckInput, CheckResult](core.ActionSpec{
+			Name: ID + ".repo.check", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			Summary: "Check that a password opens the repository at a location, with restic cat config; writes nothing.",
+		}, repoCheck),
+		core.DefineMutating[RepoInput, Repo](core.ActionSpec{
+			Name: ID + ".repo.forget", Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			LockKeys: []string{LockKey},
+			Summary:  "Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted.",
+		}, repoForget{}),
+		core.DefineReveal[RepoInput, controller.Kit](core.ActionSpec{
+			Name: ID + ".repo.reveal", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, StepUp: true,
+			Summary: "Show a repository's recovery kit: its location, password, restic version and restore command.",
+		}, repoReveal),
+	}
+}
+
+// opened are a stored repository's secrets.
+func opened(env core.Env, r repoRow) (password, secret string, err error) {
+	pw, err := env.Sealer.Open(passwordAD(r.Destination), r.PasswordCT)
+	if err != nil {
+		return "", "", fmt.Errorf("backups: open the password of repository %s: %w", r.Destination, err)
+	}
+	s, err := env.Sealer.Open(secretAD(r.Destination), r.SecretCT)
+	if err != nil {
+		return "", "", fmt.Errorf("backups: open the secret of repository %s: %w", r.Destination, err)
+	}
+	return string(pw), string(s), nil
+}
+
+type repoAttach struct{}
+
+func (in AttachInput) check() error {
+	var fs []errcode.FieldError
+	if in.Destination == "" {
+		fs = append(fs, errcode.FieldError{Path: "/destination", Message: "is required"})
+	}
+	if checkTarget(in.Target, in.Location) != nil {
+		fs = append(fs, errcode.FieldError{Path: "/location", Message: "is not a host's repository at the destination"})
+	}
+	if in.Password == "" {
+		fs = append(fs, errcode.FieldError{Path: "/password", Message: "is required"})
+	}
+	if in.Secret == "" {
+		fs = append(fs, errcode.FieldError{Path: "/secret", Message: "is required"})
+	}
+	if len(fs) > 0 {
+		return &errcode.Error{Code: errcode.InvalidInput, Detail: "the repository input is invalid", Fields: fs}
+	}
+	return nil
+}
+
+func (repoAttach) Plan(ctx context.Context, env core.Env, in AttachInput) (core.PlanOutcome, error) {
+	if err := in.check(); err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if _, err := loadRepo(ctx, env.DB.Read(), in.Destination); err == nil {
+		return core.PlanOutcome{}, errcode.New(errcode.BackupsRepoExists, "this host already has a repository at "+in.DestinationName)
+	} else if errcode.From(err).Code != errcode.NotFound {
+		return core.PlanOutcome{}, err
+	}
+	how := "create it with restic init (restic " + resticVersion() + ")"
+	if in.Existing {
+		how = "use the existing repository there, opened with the held password"
+	}
+	return core.PlanOutcome{
+		Diff: []core.DiffLine{
+			{Op: "+", Text: "repository " + in.Location + " at " + in.DestinationName + ": " + how},
+			{Op: " ", Text: "undone by forgetting the repository; its data stays at the destination"},
+		},
+		Guards: []core.Guard{}, StateHash: "no repository at " + in.Destination,
+	}, nil
+}
+
+func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo, error) {
+	if err := in.check(); err != nil {
+		return Repo{}, core.Definite(err)
+	}
+	if in.ResticVersion != "" && in.ResticVersion != resticVersion() {
+		return Repo{}, core.Definite(errcode.New(errcode.PlanStateChanged,
+			"this host pins restic "+resticVersion()+", not the planned "+in.ResticVersion))
+	}
+	rc, err := newResticCtx(ctx, env, in.Target, in.Location, in.Password, in.Secret)
+	if err != nil {
+		return Repo{}, err
+	}
+	_, err = resticRun(ctx, rc, "cat", "config")
+	switch {
+	case in.Existing && err == nil:
+	case in.Existing && wrongPassword(err):
+		return Repo{}, core.Definite(errcode.New(errcode.BackupsWrongPassword, "the password does not open the repository at "+in.Location))
+	case in.Existing && noRepository(err):
+		return Repo{}, core.Definite(errcode.New(errcode.NotFound, "no repository at "+in.Location))
+	case err == nil || wrongPassword(err):
+		return Repo{}, core.Definite(errcode.New(errcode.BackupsRepoExists, "a repository already exists at "+in.Location))
+	case noRepository(err):
+		if _, err := resticRun(ctx, rc, "init"); err != nil {
+			return Repo{}, err
+		}
+	default:
+		return Repo{}, err
+	}
+	r := repoRow{Destination: in.Destination, DestinationName: in.DestinationName, Location: in.Location, Target: in.Target,
+		CredentialsVersion: in.CredentialsVersion, CreatedAt: env.Clock.Now().UTC()}
+	if r.PasswordCT, err = env.Sealer.Seal(passwordAD(r.Destination), []byte(in.Password)); err != nil {
+		return Repo{}, fmt.Errorf("backups: seal the repository password: %w", err)
+	}
+	if r.SecretCT, err = env.Sealer.Seal(secretAD(r.Destination), []byte(in.Secret)); err != nil {
+		return Repo{}, fmt.Errorf("backups: seal the destination secret: %w", err)
+	}
+	if err := storeRepo(ctx, env, r); err != nil {
+		return Repo{}, err
+	}
+	return r.view(), nil
+}
+
+func (repoAttach) Verify(ctx context.Context, env core.Env, in AttachInput, _ Repo) error {
+	r, err := loadRepo(ctx, env.DB.Read(), in.Destination)
+	if err != nil {
+		return err
+	}
+	if r.Location != in.Location {
+		return fmt.Errorf("backups: repository %s records %s, not %s", in.Destination, r.Location, in.Location)
+	}
+	return nil
+}
+
+func (repoAttach) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
+	dest := strings.TrimPrefix(e.Resource, repoEffectPrefix)
+	obs := core.Observation{Resource: e.Resource, Matches: 1, Exclusive: true}
+	r, err := loadRepo(ctx, env.DB.Read(), dest)
+	switch {
+	case errcode.From(err).Code == errcode.NotFound:
+		obs.Current = repoDoc(nil)
+	case err != nil:
+		return core.Observation{}, err
+	default:
+		obs.Current = repoDoc(&r)
+	}
+	return obs, nil
+}
+
+// Inverse forgets the attached repository, as backups.repo.forget does.
+func (repoAttach) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	dest := strings.TrimPrefix(e.Resource, repoEffectPrefix)
+	return core.InverseResult{}, env.DB.Write(ctx, func(tx *sql.Tx) error { return deleteRepo(ctx, tx, dest) })
+}
+
+// repoDoc is a repository's effect state: its record without secrets.
+func repoDoc(r *repoRow) core.StateDoc {
+	if r == nil {
+		return core.StateDoc{State: json.RawMessage("null")}
+	}
+	b, _ := json.Marshal(map[string]any{"location": r.Location, "credentialsVersion": r.CredentialsVersion}) // always marshals
+	return core.StateDoc{State: b}
+}
+
+// storeRepo records the effect of attaching r and stores it.
+func storeRepo(ctx context.Context, env core.Env, r repoRow) error {
+	after := repoDoc(&r)
+	resource := repoEffectPrefix + r.Destination
+	seq, err := env.Effects.Intend(ctx, core.Effect{
+		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true,
+		Before: repoDoc(nil), After: &after,
+	}, nil)
+	if err != nil {
+		return err
+	}
+	target, err := json.Marshal(r.Target)
+	if err != nil {
+		return fmt.Errorf("backups: encode the repository target: %w", err)
+	}
+	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := loadRepo(ctx, tx, r.Destination); err == nil {
+			return core.Definite(errcode.New(errcode.PlanStateChanged, "a repository at "+r.DestinationName+" appeared meanwhile"))
+		} else if errcode.From(err).Code != errcode.NotFound {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO backups_repos (destination_id, destination_name, location, target_json,
+			credentials_version, password_ct, secret_ct, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.Destination, r.DestinationName, r.Location, string(target), r.CredentialsVersion, r.PasswordCT, r.SecretCT,
+			r.CreatedAt.Format(timeFormat))
+		if err != nil {
+			return fmt.Errorf("backups: store the repository: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		if core.IsDefinite(err) {
+			if serr := env.Effects.Skipped(ctx, seq); serr != nil {
+				return errors.Join(err, serr)
+			}
+		}
+		return err
+	}
+	return env.Effects.Made(ctx, seq, resource, after)
+}
+
+// deleteRepo removes the record and secrets of the repository at dest,
+// refused while a plan uses it; a missing record is already forgotten.
+func deleteRepo(ctx context.Context, tx *sql.Tx, dest string) error {
+	plans, err := planUsers(ctx, tx, dest)
+	if err != nil {
+		return err
+	}
+	if len(plans) > 0 {
+		return core.Definite(repoInUse(dest, plans))
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM backups_repos WHERE destination_id = ?`, dest); err != nil {
+		return fmt.Errorf("backups: forget repository %s: %w", dest, err)
+	}
+	return nil
+}
+
+func repoCheck(ctx context.Context, env core.Env, in CheckInput) (core.Revealed[CheckResult], error) {
+	if err := checkTarget(in.Target, in.Location); err != nil {
+		return core.Revealed[CheckResult]{}, err
+	}
+	if in.Password == "" || in.Secrets == "" {
+		return core.Revealed[CheckResult]{}, errcode.New(errcode.InvalidInput, "the password and the destination's secret are required")
+	}
+	rc, err := newResticCtx(ctx, env, in.Target, in.Location, in.Password, in.Secrets)
+	if err != nil {
+		return core.Revealed[CheckResult]{}, err
+	}
+	_, err = resticRun(ctx, rc, "cat", "config")
+	switch {
+	case err == nil:
+	case wrongPassword(err):
+		return core.Revealed[CheckResult]{}, errcode.New(errcode.BackupsWrongPassword, "the password does not open the repository at "+in.Location)
+	case noRepository(err):
+		return core.Revealed[CheckResult]{}, errcode.New(errcode.NotFound, "no repository at "+in.Location)
+	default:
+		return core.Revealed[CheckResult]{}, err
+	}
+	return core.Revealed[CheckResult]{Identity: "password check of the repository " + in.Location,
+		Value: CheckResult{Location: in.Location}}, nil
+}
+
+type repoForget struct{}
+
+func (repoForget) Plan(ctx context.Context, env core.Env, in RepoInput) (core.PlanOutcome, error) {
+	r, err := loadRepo(ctx, env.DB.Read(), in.Destination)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	plans, err := planUsers(ctx, env.DB.Read(), in.Destination)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if len(plans) > 0 {
+		return core.PlanOutcome{}, repoInUse(in.Destination, plans)
+	}
+	return core.PlanOutcome{
+		Diff: []core.DiffLine{
+			{Op: "-", Text: "Darkpanel's record and secrets of the repository " + r.Location},
+			{Op: " ", Text: "the repository's data at " + r.DestinationName + " is never deleted"},
+		},
+		Guards: []core.Guard{}, StateHash: "repository " + r.Location, Confirmation: r.hostName(),
+	}, nil
+}
+
+func (repoForget) Apply(ctx context.Context, env core.Env, in RepoInput) (Repo, error) {
+	var out Repo
+	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		r, err := loadRepo(ctx, tx, in.Destination)
+		if err != nil {
+			return core.Definite(err)
+		}
+		out = r.view()
+		return deleteRepo(ctx, tx, in.Destination)
+	})
+	return out, err
+}
+
+func (repoForget) Verify(ctx context.Context, env core.Env, in RepoInput, _ Repo) error {
+	_, err := loadRepo(ctx, env.DB.Read(), in.Destination)
+	switch {
+	case errcode.From(err).Code == errcode.NotFound:
+		return nil
+	case err != nil:
+		return err
+	}
+	return fmt.Errorf("backups: repository %s is still recorded", in.Destination)
+}
+
+func repoReveal(ctx context.Context, env core.Env, in RepoInput) (core.Revealed[controller.Kit], error) {
+	r, err := loadRepo(ctx, env.DB.Read(), in.Destination)
+	if err != nil {
+		return core.Revealed[controller.Kit]{}, err
+	}
+	pw, _, err := opened(env, r)
+	if err != nil {
+		return core.Revealed[controller.Kit]{}, err
+	}
+	return core.Revealed[controller.Kit]{Identity: "recovery kit of the repository " + r.Location,
+		Value: controller.KitOf(r.Target, r.Location, pw, resticVersion())}, nil
+}

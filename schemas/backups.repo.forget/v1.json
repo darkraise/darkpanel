@@ -1,0 +1,67 @@
+{
+  "name": "backups.repo.forget",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RepoInput",
+    "$defs": {
+      "RepoInput": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Repo",
+    "$defs": {
+      "Repo": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "resticVersion": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination",
+          "destinationName",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "resticVersion",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

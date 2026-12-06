@@ -1,0 +1,66 @@
+{
+  "name": "backups.repo.init",
+  "version": 1,
+  "class": "composite",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/InitInput",
+    "$defs": {
+      "InitInput": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "existing": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId",
+          "destination"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Kit",
+    "$defs": {
+      "Kit": {
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "x-secret": true
+          },
+          "resticVersion": {
+            "type": "string"
+          },
+          "restoreCommand": {
+            "type": "string"
+          },
+          "alsoNeeded": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "location",
+          "password",
+          "resticVersion",
+          "restoreCommand",
+          "alsoNeeded"
+        ]
+      }
+    }
+  }
+}

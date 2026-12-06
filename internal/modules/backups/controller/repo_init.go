@@ -1,0 +1,485 @@
+package controller
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/platform"
+)
+
+// The repository actions the controller runs: backups.repo.init with its
+// controller steps backups.repo.secret and backups.repo.store, and
+// backups.repo.adopt. The host step backups.repo.attach and the host read
+// backups.repo.check are declared by the agent side (internal/modules/backups).
+
+// RepoLockKey is the controller lock key of the repository actions.
+const RepoLockKey = moduleID
+
+const (
+	adoptTimeout  = 5 * time.Minute
+	passwordBytes = 32
+)
+
+var (
+	refInit   = core.ActionRef{Name: moduleID + ".repo.init", Version: 1}
+	refSecret = core.ActionRef{Name: moduleID + ".repo.secret", Version: 1}
+	refStore  = core.ActionRef{Name: moduleID + ".repo.store", Version: 1}
+	refAttach = core.ActionRef{Name: moduleID + ".repo.attach", Version: 1}
+	refCheck  = core.ActionRef{Name: moduleID + ".repo.check", Version: 1}
+)
+
+// repoHostPattern is a host name a repository location can end in; the
+// agent checks the same rule.
+var repoHostPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`) })
+
+// dispatch is the controller's dispatcher, through which backups.repo.adopt
+// checks a pasted password on the host. The module's controller
+// contribution sets it: modules.All builds a new module value on every
+// call, so the registry's actions and the contribution share no instance.
+var dispatch struct {
+	sync.Mutex
+	d ext.Dispatcher
+}
+
+// UseDispatcher sets the dispatcher backups.repo.adopt calls.
+func UseDispatcher(d ext.Dispatcher) {
+	dispatch.Lock()
+	defer dispatch.Unlock()
+	dispatch.d = d
+}
+
+func dispatcher() (ext.Dispatcher, error) {
+	dispatch.Lock()
+	defer dispatch.Unlock()
+	if dispatch.d == nil {
+		return nil, errors.New("backups: the controller dispatcher is not set")
+	}
+	return dispatch.d, nil
+}
+
+// InitInput is the input of backups.repo.init.
+type InitInput struct {
+	HostID      string `json:"hostId"`
+	Destination string `json:"destination"`
+	// Existing uses the repository already at the host's location, opened
+	// with the password the controller holds, instead of creating one.
+	Existing bool `json:"existing,omitempty"`
+}
+
+// AdoptInput is the input of backups.repo.adopt: a recovery kit's password.
+type AdoptInput struct {
+	HostID      string `json:"hostId"`
+	Destination string `json:"destination"`
+	Password    string `json:"password" secret:"true"`
+}
+
+// RepoRef names a host's repository at a destination.
+type RepoRef struct {
+	HostID      string `json:"hostId"`
+	Destination string `json:"destination"`
+	Location    string `json:"location"`
+}
+
+// Stored is the output of backups.repo.store. New says the step held a
+// password the controller did not hold before.
+type Stored struct {
+	RepoRef
+	New bool `json:"new"`
+}
+
+// SecretInput is the input of backups.repo.secret.
+type SecretInput struct {
+	HostID      string `json:"hostId"`
+	Destination string `json:"destination"`
+}
+
+// RepoSecrets are what a host needs to open its repository: the
+// repository password and the destination's secret.
+type RepoSecrets struct {
+	Password string `json:"password" secret:"true"`
+	Secret   string `json:"secret" secret:"true"`
+}
+
+// StoreInput is the input of backups.repo.store.
+type StoreInput struct {
+	HostID             string `json:"hostId"`
+	Destination        string `json:"destination"`
+	Location           string `json:"location"`
+	CredentialsVersion int    `json:"credentialsVersion" jsonschema:"minimum=1"`
+	Password           string `json:"password" secret:"true"`
+}
+
+func repoInitActions() []core.ActionDef {
+	return []core.ActionDef{
+		core.DefineComposite[InitInput, Kit](core.ActionSpec{
+			Name: refInit.Name, Version: 1, Unwind: core.UnwindReverse, CompositeUndo: true, MinScope: core.ScopeAdmin,
+			Summary: "Create a host's backup repository at a destination, or use the one there; the completed change's output is the recovery kit, taken once.",
+		}, initComposer{}),
+		core.DefineInternalRead[SecretInput, RepoSecrets](core.ActionSpec{
+			Name: refSecret.Name, Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin,
+			Summary: "Read the repository password the controller holds for a host and destination, or a new one, and the destination's secret.",
+		}, repoSecret),
+		core.DefineMutating[StoreInput, Stored](core.ActionSpec{
+			Name: refStore.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideController, MinScope: core.ScopeAdmin,
+			LockKeys: []string{RepoLockKey},
+			Summary:  "Hold a host repository's password on the controller once the host accepted it; a step of backups.repo.init only.",
+		}, repoStore{}),
+		core.DefineMutating[AdoptInput, RepoRef](core.ActionSpec{
+			Name: moduleID + ".repo.adopt", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
+			MinScope: core.ScopeAdmin, StepUp: true, ForwardOnly: true, Converges: true, LockKeys: []string{RepoLockKey},
+			ApplyTimeout: adoptTimeout, LongRunning: true,
+			Summary: "Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository.",
+		}, repoAdopt{}),
+	}
+}
+
+// hostRepo is a host's repository at a destination as the controller
+// computes it: the destination and the location under the host's name.
+type hostRepo struct {
+	dest     row
+	hostName string
+	location string
+}
+
+func loadHostRepo(ctx context.Context, q querier, hostID, destID string) (hostRepo, error) {
+	if hostID == "" {
+		return hostRepo{}, invalid("/hostId", "is required")
+	}
+	d, err := load(ctx, q, destID)
+	if err != nil {
+		return hostRepo{}, err
+	}
+	var name string
+	err = q.QueryRowContext(ctx, `SELECT name FROM core_hosts WHERE id = ?`, hostID).Scan(&name)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return hostRepo{}, errcode.New(errcode.NotFound, "no host "+hostID)
+	case err != nil:
+		return hostRepo{}, fmt.Errorf("backups: read host %s: %w", hostID, err)
+	case !repoHostPattern().MatchString(name):
+		return hostRepo{}, errcode.New(errcode.InvalidInput, "the host name "+name+" cannot end a repository location")
+	}
+	return hostRepo{dest: d, hostName: name, location: d.target().Location(name)}, nil
+}
+
+func passwordAD(hostID, destID string) string {
+	return "backups_repo_passwords.password_ct." + hostID + "." + destID
+}
+
+// heldPassword is the repository password the controller holds for the
+// host and destination, if any.
+func heldPassword(ctx context.Context, q querier, sealer core.Sealer, hostID, destID string) (string, bool, error) {
+	var ct []byte
+	err := q.QueryRowContext(ctx, `SELECT password_ct FROM backups_repo_passwords WHERE host_id = ? AND destination_id = ?`,
+		hostID, destID).Scan(&ct)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("backups: read the repository password of %s at %s: %w", hostID, destID, err)
+	}
+	pw, err := sealer.Open(passwordAD(hostID, destID), ct)
+	if err != nil {
+		return "", false, fmt.Errorf("backups: open the repository password of %s at %s: %w", hostID, destID, err)
+	}
+	return string(pw), true, nil
+}
+
+// holdPassword stores password for the host and destination and says
+// whether the controller did not hold one before. The same password
+// already held changes nothing but a higher pushed version; a different
+// one answers plan.state_changed.
+func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, destID, password string, pushed int) (bool, error) {
+	held, ok, err := heldPassword(ctx, tx, sealer, hostID, destID)
+	switch {
+	case err != nil:
+		return false, err
+	case ok && held != password:
+		return false, core.Definite(errcode.New(errcode.PlanStateChanged,
+			"the controller came to hold another password for this repository meanwhile"))
+	case ok:
+		_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET pushed_version = max(pushed_version, ?)
+			WHERE host_id = ? AND destination_id = ?`, pushed, hostID, destID)
+		return false, err
+	}
+	ct, err := sealer.Seal(passwordAD(hostID, destID), []byte(password))
+	if err != nil {
+		return false, fmt.Errorf("backups: seal the repository password: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version)
+		VALUES (?, ?, ?, ?)`, hostID, destID, ct, pushed)
+	if err != nil {
+		return false, fmt.Errorf("backups: store the repository password: %w", err)
+	}
+	return true, nil
+}
+
+// destinationSecret is the secret a host needs to reach destination r.
+func destinationSecret(sealer core.Sealer, r row) (string, error) {
+	s, err := open(sealer, r)
+	if err != nil {
+		return "", err
+	}
+	key := map[string]string{KindS3: SecretS3Key, KindB2: SecretB2Key, KindSFTP: SecretSSHKey}[r.Kind]
+	if s[key] == "" {
+		return "", fmt.Errorf("backups: destination %s holds no %s", r.ID, key)
+	}
+	return s[key], nil
+}
+
+// newPassword is a 32-byte random repository password, base64url.
+func newPassword() (string, error) {
+	b := make([]byte, passwordBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("backups: generate a repository password: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// initComposer runs backups.repo.init: the secret step reads the password
+// the controller holds or a new one, the host step attaches the repository,
+// and the store step holds the password only after the host accepted it,
+// so a failed init stores nothing and leaves backups.repo.adopt open.
+type initComposer struct{}
+
+func (initComposer) Steps(ctx context.Context, env core.Env, in InitInput) ([]core.Step, error) {
+	hr, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination)
+	if err != nil {
+		return nil, err
+	}
+	attach := map[string]any{
+		"destination": hr.dest.ID, "destinationName": hr.dest.Name, "target": hr.dest.target(), "location": hr.location,
+		"credentialsVersion": hr.dest.Version, "existing": in.Existing, "resticVersion": platform.ToolPins["restic"].Version,
+	}
+	store := map[string]any{"hostId": in.HostID, "destination": hr.dest.ID, "location": hr.location,
+		"credentialsVersion": hr.dest.Version}
+	// The engine reads "${" anywhere in a template as a reference, so a
+	// stored setting holding it could pull a secret into a field that is
+	// not secret.
+	for _, m := range []map[string]any{attach, store} {
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return nil, fmt.Errorf("backups: encode a step input: %w", err)
+		}
+		if strings.Contains(string(raw), "${") {
+			return nil, errcode.New(errcode.InvalidInput, "the destination's settings hold the text ${, which a step input cannot carry")
+		}
+	}
+	const password = "${steps.secret.output.password}" //nolint:gosec // G101: a reference to the secret step's output
+	attach["password"], attach["secret"] = password, "${steps.secret.output.secret}"
+	store["password"] = password
+	steps := []core.Step{
+		{ID: "secret", Action: refSecret, Input: nil},
+		{ID: "attach", Host: in.HostID, Action: refAttach, After: []string{"secret"}},
+		{ID: "store", Action: refStore, After: []string{"attach"}},
+	}
+	for i, m := range []map[string]any{{"hostId": in.HostID, "destination": hr.dest.ID}, attach, store} {
+		if steps[i].Input, err = json.Marshal(m); err != nil {
+			return nil, fmt.Errorf("backups: encode a step input: %w", err)
+		}
+	}
+	return steps, nil
+}
+
+// Output is the recovery kit. The step outputs it receives are redacted,
+// so the password comes from the controller's own sealed row, which the
+// store step wrote. An init that reused a password the controller already
+// held leaves it out: the output is taken without step-up, and reading a
+// held password again is backups.repo.reveal, which needs it.
+func (initComposer) Output(ctx context.Context, env core.Env, _ InitInput, steps map[string]json.RawMessage) (Kit, error) {
+	var stored Stored
+	if err := json.Unmarshal(steps["store"], &stored); err != nil {
+		return Kit{}, fmt.Errorf("backups: decode the init's store output: %w", err)
+	}
+	if stored.HostID == "" {
+		return Kit{}, fmt.Errorf("backups: the init's store output %s names no host", steps["store"])
+	}
+	var attached struct {
+		Location      string `json:"location"`
+		ResticVersion string `json:"resticVersion"`
+	}
+	if err := json.Unmarshal(steps["attach"], &attached); err != nil {
+		return Kit{}, fmt.Errorf("backups: decode the init's attach output: %w", err)
+	}
+	if attached.Location == "" {
+		return Kit{}, fmt.Errorf("backups: the init's attach output %s names no location", steps["attach"])
+	}
+	pw, ok, err := heldPassword(ctx, env.DB.Read(), env.Sealer, stored.HostID, stored.Destination)
+	if err != nil {
+		return Kit{}, err
+	}
+	if !ok {
+		return Kit{}, fmt.Errorf("backups: the controller holds no password for %s at %s", stored.HostID, stored.Destination)
+	}
+	d, err := load(ctx, env.DB.Read(), stored.Destination)
+	if err != nil {
+		return Kit{}, err
+	}
+	if !stored.New {
+		pw = ""
+	}
+	return KitOf(d.target(), attached.Location, pw, attached.ResticVersion), nil
+}
+
+func repoSecret(ctx context.Context, env core.Env, in SecretInput) (core.Revealed[RepoSecrets], error) {
+	hr, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination)
+	if err != nil {
+		return core.Revealed[RepoSecrets]{}, err
+	}
+	secret, err := destinationSecret(env.Sealer, hr.dest)
+	if err != nil {
+		return core.Revealed[RepoSecrets]{}, err
+	}
+	pw, ok, err := heldPassword(ctx, env.DB.Read(), env.Sealer, in.HostID, hr.dest.ID)
+	if err == nil && !ok {
+		pw, err = newPassword()
+	}
+	if err != nil {
+		return core.Revealed[RepoSecrets]{}, err
+	}
+	return core.Revealed[RepoSecrets]{Identity: "repository secrets of " + hr.location,
+		Value: RepoSecrets{Password: pw, Secret: secret}}, nil
+}
+
+// repoStore is backups.repo.store. It journals no effect: undoing an init
+// keeps the password, as backups.repo.forget does (spec 2.2), so a later
+// re-attach needs no paste, and undoing this step changes nothing.
+type repoStore struct{}
+
+func storeOutsideInit(env core.Env) error {
+	if env.Call.ParentAction != refInit.Name {
+		return errcode.New(errcode.Forbidden, refStore.Name+" runs only as a step of "+refInit.Name)
+	}
+	return nil
+}
+
+func (repoStore) Plan(ctx context.Context, env core.Env, in StoreInput) (core.PlanOutcome, error) {
+	if err := storeOutsideInit(env); err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if in.Password == "" {
+		return core.PlanOutcome{}, invalid("/password", "is required")
+	}
+	if _, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination); err != nil {
+		return core.PlanOutcome{}, err
+	}
+	return core.PlanOutcome{
+		Diff:   []core.DiffLine{{Op: "+", Text: "the controller holds the password of the repository " + in.Location}},
+		Guards: []core.Guard{}, StateHash: "repository password of " + in.HostID + " at " + in.Destination,
+	}, nil
+}
+
+func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored, error) {
+	if err := storeOutsideInit(env); err != nil {
+		return Stored{}, core.Definite(err)
+	}
+	var created bool
+	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		hr, err := loadHostRepo(ctx, tx, in.HostID, in.Destination)
+		if err != nil {
+			return core.Definite(err)
+		}
+		if !strings.HasPrefix(in.Location, hr.dest.location()+"/") {
+			return core.Definite(errcode.New(errcode.PlanStateChanged, "destination "+hr.dest.Name+" moved since the repository was planned"))
+		}
+		created, err = holdPassword(ctx, tx, env.Sealer, in.HostID, in.Destination, in.Password, in.CredentialsVersion)
+		return err
+	})
+	return Stored{RepoRef: RepoRef{HostID: in.HostID, Destination: in.Destination, Location: in.Location}, New: created}, err
+}
+
+func (repoStore) Verify(ctx context.Context, env core.Env, in StoreInput, _ Stored) error {
+	return verifyHeld(ctx, env, in.HostID, in.Destination, in.Password)
+}
+
+// Observe and Inverse are never called: the store journals no effect.
+func (repoStore) Observe(_ context.Context, _ core.Env, e core.Effect) (core.Observation, error) {
+	return core.Observation{Resource: e.Resource}, nil
+}
+
+func (repoStore) Inverse(context.Context, core.Env, core.Effect) (core.InverseResult, error) {
+	return core.InverseResult{}, nil
+}
+
+func verifyHeld(ctx context.Context, env core.Env, hostID, destID, password string) error {
+	held, ok, err := heldPassword(ctx, env.DB.Read(), env.Sealer, hostID, destID)
+	switch {
+	case err != nil:
+		return err
+	case !ok || held != password:
+		return fmt.Errorf("backups: the controller does not hold the password of %s at %s", hostID, destID)
+	}
+	return nil
+}
+
+// repoAdopt is backups.repo.adopt: the core refuses a secret field in a
+// composite's input, so the pasted password is checked on the host through
+// the dispatcher and held only when the host opened the repository with it.
+type repoAdopt struct{}
+
+func (repoAdopt) Plan(ctx context.Context, env core.Env, in AdoptInput) (core.PlanOutcome, error) {
+	hr, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if in.Password == "" {
+		return core.PlanOutcome{}, invalid("/password", "is required")
+	}
+	if _, ok, err := heldPassword(ctx, env.DB.Read(), env.Sealer, in.HostID, hr.dest.ID); err != nil {
+		return core.PlanOutcome{}, err
+	} else if ok {
+		return core.PlanOutcome{}, invalid("/password",
+			"the controller already holds this repository's password; use the existing repository without a paste")
+	}
+	return core.PlanOutcome{
+		Diff: []core.DiffLine{
+			{Op: " ", Text: "check the pasted password on " + hr.hostName + " with restic cat config at " + hr.location},
+			{Op: "+", Text: "the controller holds the pasted password of the repository " + hr.location},
+		},
+		Guards: []core.Guard{}, StateHash: "no repository password of " + in.HostID + " at " + hr.dest.ID,
+	}, nil
+}
+
+func (repoAdopt) Apply(ctx context.Context, env core.Env, in AdoptInput) (RepoRef, error) {
+	hr, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination)
+	if err != nil {
+		return RepoRef{}, core.Definite(err)
+	}
+	d, err := dispatcher()
+	if err != nil {
+		return RepoRef{}, core.Definite(err)
+	}
+	secret, err := destinationSecret(env.Sealer, hr.dest)
+	if err != nil {
+		return RepoRef{}, core.Definite(err)
+	}
+	check, err := json.Marshal(map[string]any{"destination": hr.dest.ID, "target": hr.dest.target(), "location": hr.location,
+		"password": in.Password, "secrets": secret})
+	if err != nil {
+		return RepoRef{}, core.Definite(fmt.Errorf("backups: encode the check: %w", err))
+	}
+	if _, err := d.ReadInternal(ctx, env.Principal, in.HostID, refCheck, check); err != nil {
+		return RepoRef{}, core.Definite(err)
+	}
+	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := holdPassword(ctx, tx, env.Sealer, in.HostID, hr.dest.ID, in.Password, 0)
+		return err
+	})
+	return RepoRef{HostID: in.HostID, Destination: hr.dest.ID, Location: hr.location}, err
+}
+
+func (repoAdopt) Verify(ctx context.Context, env core.Env, in AdoptInput, _ RepoRef) error {
+	return verifyHeld(ctx, env, in.HostID, in.Destination, in.Password)
+}

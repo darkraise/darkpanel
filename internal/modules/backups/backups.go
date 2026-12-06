@@ -29,8 +29,8 @@ const (
 //go:embed migrations
 var migrationsFS embed.FS
 
-func controllerMigrations() fs.FS {
-	sub, err := fs.Sub(migrationsFS, "migrations/controller")
+func migrations(side string) fs.FS {
+	sub, err := fs.Sub(migrationsFS, "migrations/"+side)
 	if err != nil {
 		// fs.Sub fails only for an invalid path, and this one is a constant.
 		panic(err)
@@ -45,15 +45,17 @@ var _ ext.Controller = module{}
 // Module returns the backups module.
 func Module() core.Module { return module{} }
 
-// Manifest declares the module: its trees, the controller's destination
-// actions and the controller migration.
+// Manifest declares the module: its trees, its actions and migrations.
 func (module) Manifest() core.Manifest {
 	return core.Manifest{
 		ID:             ID,
 		Version:        1,
 		DefaultEnabled: true,
-		Actions:        controller.Actions(),
-		Migrations:     map[core.Side]fs.FS{core.SideController: controllerMigrations()},
+		Actions:        append(controller.Actions(), repoActions()...),
+		Migrations: map[core.Side]fs.FS{
+			core.SideAgent:      migrations("agent"),
+			core.SideController: migrations("controller"),
+		},
 		OwnedPaths: []core.OwnedPath{
 			{Path: ToolsDir, Kind: core.OwnedTree},
 			{Path: CacheDir, Kind: core.OwnedTree},
@@ -63,5 +65,9 @@ func (module) Manifest() core.Manifest {
 	}
 }
 
-// Controller contributes nothing yet: the destinations are actions only.
-func (module) Controller(ext.Deps) ([]ext.Route, []ext.Service, error) { return nil, nil, nil }
+// Controller hands backups.repo.adopt the controller's dispatcher; it
+// contributes no route or service yet.
+func (module) Controller(deps ext.Deps) ([]ext.Route, []ext.Service, error) {
+	controller.UseDispatcher(deps.Dispatch)
+	return nil, nil, nil
+}

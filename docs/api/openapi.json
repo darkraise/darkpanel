@@ -63,6 +63,9 @@
               }
             ]
           },
+          "compositeUndo": {
+            "type": "boolean"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -1804,6 +1807,405 @@
           "basePath",
           "knownHosts",
           "publicKey"
+        ],
+        "type": "object"
+      },
+      "backups.repo.adopt.v1.input": {
+        "$ref": "#/components/schemas/backups.repo.adopt.v1.input.AdoptInput"
+      },
+      "backups.repo.adopt.v1.input.AdoptInput": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "required": [
+          "hostId",
+          "destination",
+          "password"
+        ],
+        "type": "object"
+      },
+      "backups.repo.adopt.v1.output": {
+        "$ref": "#/components/schemas/backups.repo.adopt.v1.output.RepoRef"
+      },
+      "backups.repo.adopt.v1.output.RepoRef": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "destination",
+          "location"
+        ],
+        "type": "object"
+      },
+      "backups.repo.attach.v1.input": {
+        "$ref": "#/components/schemas/backups.repo.attach.v1.input.AttachInput"
+      },
+      "backups.repo.attach.v1.input.AttachInput": {
+        "additionalProperties": false,
+        "properties": {
+          "credentialsVersion": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "existing": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "resticVersion": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "target": {
+            "$ref": "#/components/schemas/backups.repo.attach.v1.input.Target"
+          }
+        },
+        "required": [
+          "destination",
+          "destinationName",
+          "target",
+          "location",
+          "credentialsVersion",
+          "password",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "backups.repo.attach.v1.input.Target": {
+        "additionalProperties": false,
+        "properties": {
+          "accessKeyId": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "s3",
+              "b2",
+              "sftp"
+            ],
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "backups.repo.attach.v1.output": {
+        "$ref": "#/components/schemas/backups.repo.attach.v1.output.Repo"
+      },
+      "backups.repo.attach.v1.output.Repo": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "resticVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination",
+          "destinationName",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "resticVersion",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "backups.repo.forget.v1.input": {
+        "$ref": "#/components/schemas/backups.repo.forget.v1.input.RepoInput"
+      },
+      "backups.repo.forget.v1.input.RepoInput": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination"
+        ],
+        "type": "object"
+      },
+      "backups.repo.forget.v1.output": {
+        "$ref": "#/components/schemas/backups.repo.forget.v1.output.Repo"
+      },
+      "backups.repo.forget.v1.output.Repo": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "resticVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination",
+          "destinationName",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "resticVersion",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "backups.repo.init.v1.input": {
+        "$ref": "#/components/schemas/backups.repo.init.v1.input.InitInput"
+      },
+      "backups.repo.init.v1.input.InitInput": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "existing": {
+            "type": "boolean"
+          },
+          "hostId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "destination"
+        ],
+        "type": "object"
+      },
+      "backups.repo.init.v1.output": {
+        "$ref": "#/components/schemas/backups.repo.init.v1.output.Kit"
+      },
+      "backups.repo.init.v1.output.Kit": {
+        "properties": {
+          "alsoNeeded": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "x-secret": true
+          },
+          "resticVersion": {
+            "type": "string"
+          },
+          "restoreCommand": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "password",
+          "resticVersion",
+          "restoreCommand",
+          "alsoNeeded"
+        ],
+        "type": "object"
+      },
+      "backups.repo.reveal.v1.input": {
+        "$ref": "#/components/schemas/backups.repo.reveal.v1.input.RepoInput"
+      },
+      "backups.repo.reveal.v1.input.RepoInput": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination"
+        ],
+        "type": "object"
+      },
+      "backups.repo.reveal.v1.output": {
+        "$ref": "#/components/schemas/backups.repo.reveal.v1.output.Kit"
+      },
+      "backups.repo.reveal.v1.output.Kit": {
+        "properties": {
+          "alsoNeeded": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "x-secret": true
+          },
+          "resticVersion": {
+            "type": "string"
+          },
+          "restoreCommand": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "password",
+          "resticVersion",
+          "restoreCommand",
+          "alsoNeeded"
+        ],
+        "type": "object"
+      },
+      "backups.repo.store.v1.input": {
+        "$ref": "#/components/schemas/backups.repo.store.v1.input.StoreInput"
+      },
+      "backups.repo.store.v1.input.StoreInput": {
+        "additionalProperties": false,
+        "properties": {
+          "credentialsVersion": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "required": [
+          "hostId",
+          "destination",
+          "location",
+          "credentialsVersion",
+          "password"
+        ],
+        "type": "object"
+      },
+      "backups.repo.store.v1.output": {
+        "$ref": "#/components/schemas/backups.repo.store.v1.output.Stored"
+      },
+      "backups.repo.store.v1.output.Stored": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "new": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hostId",
+          "destination",
+          "location",
+          "new"
         ],
         "type": "object"
       },
@@ -25731,6 +26133,267 @@
         "summary": "Change a backup destination; omitted secrets are kept, and its location stays while a host repository uses it."
       }
     },
+    "/api/v1/actions/backups.repo.adopt/v1/apply": {
+      "post": {
+        "operationId": "backups.repo.adopt.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository."
+      }
+    },
+    "/api/v1/actions/backups.repo.adopt/v1/plan": {
+      "post": {
+        "operationId": "backups.repo.adopt.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.repo.adopt.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository."
+      }
+    },
+    "/api/v1/actions/backups.repo.init/v1/apply": {
+      "post": {
+        "operationId": "backups.repo.init.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a host's backup repository at a destination, or use the one there; the completed change's output is the recovery kit, taken once."
+      }
+    },
+    "/api/v1/actions/backups.repo.init/v1/plan": {
+      "post": {
+        "operationId": "backups.repo.init.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.repo.init.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a host's backup repository at a destination, or use the one there; the completed change's output is the recovery kit, taken once."
+      }
+    },
+    "/api/v1/actions/backups.repo.store/v1/apply": {
+      "post": {
+        "operationId": "backups.repo.store.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Hold a host repository's password on the controller once the host accepted it; a step of backups.repo.init only."
+      }
+    },
+    "/api/v1/actions/backups.repo.store/v1/plan": {
+      "post": {
+        "operationId": "backups.repo.store.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.repo.store.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Hold a host repository's password on the controller once the host accepted it; a step of backups.repo.init only."
+      }
+    },
     "/api/v1/actions/cloudflare.account.connect/v1/apply": {
       "post": {
         "operationId": "cloudflare.account.connect.v1.apply",
@@ -33485,6 +34148,37 @@
         "summary": "Resolve an unresolved effect"
       }
     },
+    "/api/v1/changes/{id}/output": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take a completed composite's full output once, as the principal that applied it"
+      }
+    },
     "/api/v1/changes/{id}/release": {
       "post": {
         "parameters": [
@@ -33708,6 +34402,286 @@
           }
         ],
         "summary": "Stream the controller's change, step, host and module events (server-sent events)"
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.repo.attach/v1/apply": {
+      "post": {
+        "operationId": "backups.repo.attach.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Record a repository at a destination on this host, creating it with restic init unless it exists; a step of backups.repo.init."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.repo.attach/v1/plan": {
+      "post": {
+        "operationId": "backups.repo.attach.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.repo.attach.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Record a repository at a destination on this host, creating it with restic init unless it exists; a step of backups.repo.init."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.repo.forget/v1/apply": {
+      "post": {
+        "operationId": "backups.repo.forget.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.repo.forget/v1/plan": {
+      "post": {
+        "operationId": "backups.repo.forget.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.repo.forget.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.repo.reveal/v1/reveal": {
+      "post": {
+        "operationId": "backups.repo.reveal.v1.reveal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.repo.reveal.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/components/schemas/backups.repo.reveal.v1.output"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a repository's recovery kit: its location, password, restic version and restore command."
       }
     },
     "/api/v1/hosts/{host}/actions/cloudflare.connector.list/v1/read": {

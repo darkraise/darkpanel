@@ -65,7 +65,7 @@ const (
 // init-time values count against the agent's RSS budget (TestFootprint).
 var (
 	namePattern     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$`) })
-	s3BucketPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`) })
+	s3BucketPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$`) })
 	b2BucketPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9-]{6,50}$`) })
 	prefixPattern   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`) })
 	s3RegionPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`) })
@@ -480,27 +480,14 @@ func inUse(name string, hosts []string) error {
 }
 
 // location is a destination's restic location, without a host's name.
-func (r row) location() string {
+func (r row) location() string { return r.target().Base() }
+
+// target is what a host needs to reach the destination.
+func (r row) target() Target {
 	f := r.Fields
-	join := func(base string) string {
-		if f.Prefix != "" {
-			return base + "/" + f.Prefix
-		}
-		return base
-	}
-	switch r.Kind {
-	case KindS3:
-		return join("s3:" + f.Endpoint + "/" + f.Bucket)
-	case KindB2:
-		return join("s3:https://s3." + f.Region + ".backblazeb2.com/" + f.Bucket)
-	case KindSFTP:
-		host := f.Host
-		if a, err := netip.ParseAddr(host); err == nil && a.Is6() {
-			host = "[" + host + "]"
-		}
-		return "sftp:" + f.User + "@" + host + ":" + f.BasePath
-	}
-	return ""
+	return Target{Kind: r.Kind, Endpoint: f.Endpoint, Bucket: f.Bucket, Prefix: f.Prefix, Region: f.Region,
+		AccessKeyID: f.AccessKeyID, KeyID: f.KeyID, Host: f.Host, Port: f.Port, User: f.User, BasePath: f.BasePath,
+		KnownHosts: f.KnownHosts}
 }
 
 func view(r row, hosts []string) Destination {
@@ -671,7 +658,7 @@ func describe(kind, name, location string) string {
 
 // Actions are the destination actions and reads, all controller-side.
 func Actions() []core.ActionDef {
-	return []core.ActionDef{
+	return append([]core.ActionDef{
 		core.DefineMutating[DestinationInput, Destination](core.ActionSpec{
 			Name: moduleID + ".destination.create", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
 			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
@@ -697,7 +684,7 @@ func Actions() []core.ActionDef {
 			MinScope: core.ScopeAdmin, AnyHostScope: true,
 			Summary: "List the backup destinations' ids, names and kinds, for an admin of any host to pick one.",
 		}, destinationNames{}),
-	}
+	}, repoInitActions()...)
 }
 
 type destinationCreate struct{}
