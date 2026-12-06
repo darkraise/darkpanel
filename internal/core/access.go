@@ -58,6 +58,20 @@ func (a Access) AllHosts(need Scope) bool {
 	return true
 }
 
+// AnyHost reports whether need is allowed on at least one host: a "*"
+// grant allowing it caps only the hosts in Ceil.
+func (a Access) AnyHost(need Scope) bool {
+	if a.Admin || a.All.Allows(need) {
+		return true
+	}
+	for id := range a.Hosts {
+		if a.On(id).Allows(need) {
+			return true
+		}
+	}
+	return false
+}
+
 // Sees reports whether a row tied to hostID may be shown: the host is inside
 // the grants, or, for a row tied to no host (""), the principal has fleet
 // access.

@@ -1161,3 +1161,30 @@ func TestRefreshesValidation(t *testing.T) {
 		t.Fatalf("NewRegistry refused agent refreshing reads with MinScope operate and admin: %v", err)
 	}
 }
+
+// AnyHostScope lowers "MinScope on every host" to "on one host", so only a
+// controller read of no host data that raises its scope may declare it.
+func TestAnyHostScopeValidation(t *testing.T) {
+	ctlRead := func(scope Scope, data HostData) ActionDef {
+		return DefineRead[echoIn, echoOut](ActionSpec{Name: "demo.item.names", Version: 1, Side: SideController,
+			MinScope: scope, HostData: data, AnyHostScope: true}, echo{})
+	}
+	for name, def := range map[string]ActionDef{
+		"an agent read":     func() ActionDef { d := readAction("demo.item.names"); d.Spec.AnyHostScope = true; return d }(),
+		"no MinScope":       ctlRead("", HostDataNone),
+		"MinScope read":     ctlRead(ScopeRead, HostDataNone),
+		"a fleet read":      ctlRead(ScopeAdmin, HostDataFleet),
+		"a filtered read":   ctlRead(ScopeAdmin, HostDataFiltered),
+		"a mutating action": regCompensable("demo.item.add", ActionSpec{ForwardOnly: true, Converges: true, AnyHostScope: true}, echo{}),
+	} {
+		_, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{def}})
+		if err == nil || !strings.Contains(err.Error(), "AnyHostScope is for a controller read of no host data") {
+			t.Errorf("%s: NewRegistry error = %v, want the AnyHostScope rule", name, err)
+		}
+	}
+	for _, scope := range []Scope{ScopeOperate, ScopeAdmin} {
+		if _, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{ctlRead(scope, HostDataNone)}}); err != nil {
+			t.Errorf("NewRegistry refused AnyHostScope with MinScope %s: %v", scope, err)
+		}
+	}
+}

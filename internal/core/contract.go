@@ -441,8 +441,12 @@ type ActionSpec struct {
 	// the reason. nil means available whenever the module is.
 	Available func(ctx context.Context, env Env) error
 	MinScope  Scope // raises the scope the class and side require; "" keeps it
-	Internal  bool  // dispatched only by the controller itself; read actions only
-	Reveal    bool  // returns one stored secret once; read actions only, with MinScope admin
+	// AnyHostScope makes a controller-side read of no host data need its
+	// MinScope on at least one host instead of on every host: such as the
+	// names a host admin who is a member picks from to act on that host.
+	AnyHostScope bool
+	Internal     bool // dispatched only by the controller itself; read actions only
+	Reveal       bool // returns one stored secret once; read actions only, with MinScope admin
 	// HostData classifies a controller-side read. A controller-side read
 	// without it is served only to fleet principals; internal reads are
 	// exempt.

@@ -279,6 +279,43 @@ func TestOwnTokenActions(t *testing.T) {
 	}
 }
 
+// TestAnyHostScope: an AnyHostScope read needs its MinScope on one host,
+// where any other MinScope read needs it on every host.
+func TestAnyHostScope(t *testing.T) {
+	def := func(anyHost bool) core.ActionDef {
+		return core.ActionDef{Spec: core.ActionSpec{Name: "demo.item.names", Version: 1, Class: core.ClassRead,
+			Side: core.SideController, MinScope: core.ScopeAdmin, HostData: core.HostDataNone, AnyHostScope: anyHost}}
+	}
+	oneHost := core.Principal{Actor: "user:m", UserID: "m",
+		Access: core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin, "h2": core.ScopeRead}}}
+	capped := core.Principal{Actor: "user:c", UserID: "c",
+		Access: core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin}, Ceil: map[string]core.Scope{"h1": core.ScopeRead}}}
+	viewer := core.Principal{Actor: "user:v", UserID: "v", Access: core.Access{Fleet: true, All: core.ScopeRead}}
+	operator := core.Principal{Actor: "user:o", UserID: "o", Access: core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeOperate}}}
+	cases := []struct {
+		name    string
+		p       core.Principal
+		anyHost bool
+		ok      bool
+	}{
+		{"admin of one host", oneHost, true, true},
+		{"admin of one host, every-host read", oneHost, false, false},
+		{"admin capped to read", capped, true, false},
+		{"fleet viewer", viewer, true, false},
+		{"operator", operator, true, false},
+		{"admin", core.Principal{Actor: "user:a", UserID: "a", Scope: core.ScopeAdmin}, true, true},
+	}
+	for _, c := range cases {
+		err := authorizeController(c.p, def(c.anyHost))
+		if c.ok && err != nil {
+			t.Errorf("%s: %v; want it allowed", c.name, err)
+		}
+		if !c.ok && errcode.From(err).Code != errcode.Forbidden {
+			t.Errorf("%s: %v; want auth.forbidden", c.name, err)
+		}
+	}
+}
+
 // TestOwnReadActionsDeclareNoMinScope: authorizeController returns for an
 // own read before its MinScope guard, so an own read that raised its scope
 // would be served to any user's read token.

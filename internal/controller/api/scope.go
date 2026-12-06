@@ -78,9 +78,10 @@ func authorizeController(p core.Principal, def core.ActionDef) error {
 	if ownReadActions[def.Ref()] && p.UserID != "" {
 		return nil
 	}
-	// A MinScope read needs that scope everywhere: the class rules alone would
-	// serve it to an admin's read token.
-	if !core.ScopeRead.Allows(need) && !access.AllHosts(need) {
+	// A MinScope read needs that scope everywhere, or on one host for an
+	// AnyHostScope read: the class rules alone would serve it to an admin's
+	// read token.
+	if !core.ScopeRead.Allows(need) && !access.AllHosts(need) && (!def.Spec.AnyHostScope || !access.AnyHost(need)) {
 		return errcode.New(errcode.Forbidden, fmt.Sprintf("this request needs the %s scope", need))
 	}
 	switch def.Spec.HostData {
