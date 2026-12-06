@@ -40,9 +40,6 @@ const (
 	// eventWindow; the rest wait for the next window.
 	maxEvents   = 200
 	eventWindow = time.Hour
-	// sweepEvery is how often the rows of hosts that were revoked or
-	// removed are deleted.
-	sweepEvery = time.Hour
 	// unknownPlan is the subject of a failed run whose plan is no slug.
 	unknownPlan = "unknown"
 )
@@ -104,7 +101,6 @@ type watcher struct {
 	// repeated every minute.
 	pushFailed map[string]bool
 	events     map[string]*eventBudget
-	swept      time.Time
 }
 
 // eventBudget counts the notifications a host caused since start.
@@ -183,12 +179,8 @@ func (w *watcher) tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if now := w.clock.Now(); w.swept.IsZero() || now.Sub(w.swept) >= sweepEvery {
-		if err := w.sweep(ctx, hosts); err != nil {
-			w.log.Warn("backups: delete the rows of hosts that are gone", "error", err)
-		} else {
-			w.swept = now
-		}
+	if err := w.sweep(ctx, hosts); err != nil {
+		w.log.Warn("backups: delete the rows of hosts that are gone", "error", err)
 	}
 	// The reads run side by side, so a slow host delays no other.
 	results := make([]readResult, len(hosts))
@@ -327,8 +319,9 @@ func accepted(ans runList, since string, now time.Time) (out runList, dropped in
 	return out, dropped, nil
 }
 
-// sweep deletes the stored rows of every host that is not among hosts: one
-// revoked or removed, so a host enrolled again starts with no cursor.
+// sweep forgets every host that is not among hosts: one revoked or
+// removed, so a host enrolled again under its id starts with no cursor.
+// It runs each tick and writes only when such a host has rows.
 func (w *watcher) sweep(ctx context.Context, hosts []watchedHost) error {
 	keep := map[string]bool{}
 	for _, h := range hosts {
@@ -337,6 +330,16 @@ func (w *watcher) sweep(ctx context.Context, hosts []watchedHost) error {
 	for id := range w.hosts {
 		if !keep[id] {
 			delete(w.hosts, id)
+		}
+	}
+	for id := range w.events {
+		if !keep[id] {
+			delete(w.events, id)
+		}
+	}
+	for id := range w.pushFailed {
+		if !keep[id] {
+			delete(w.pushFailed, id)
 		}
 	}
 	const gone = ` WHERE host_id NOT IN (SELECT id FROM core_hosts WHERE state != 'revoked')`

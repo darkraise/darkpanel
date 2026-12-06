@@ -407,7 +407,7 @@ func TestWatchBoundsHostAnswers(t *testing.T) {
 }
 
 // One host's answers cause at most 200 notifications an hour; the runs left
-// wait behind the cursor. The rows of a revoked host are deleted.
+// wait behind the cursor. The rows of a revoked host are deleted at once.
 func TestWatchBudgetAndSweep(t *testing.T) {
 	w := newWatchRig(t, "h1", "h2")
 	var runs []backups.RunRecord
@@ -471,7 +471,9 @@ func TestWatchBudgetAndSweep(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w.tickAt(tick, t0.Add(3*time.Hour))
+	// The very next tick forgets it, so no stale cursor waits for a host
+	// enrolled again under the same id.
+	w.tickAt(tick, t0.Add(63*time.Minute))
 	var rows int
 	if err := w.env.db.Read().QueryRow(`SELECT (SELECT count(*) FROM backups_run_cursor WHERE host_id = 'h2') +
 		(SELECT count(*) FROM backups_overdue_sent WHERE host_id = 'h2')`).Scan(&rows); err != nil {
