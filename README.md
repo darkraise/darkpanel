@@ -29,7 +29,8 @@ releases with automatic rollback.
   [tailnet](docs/user/modules/tailnet.md), [DERP](docs/user/modules/derp.md)
   relays, exposure through [Nginx Proxy Manager](docs/user/modules/npm.md)
   or [Cloudflare tunnels](docs/user/modules/cloudflare.md), and fleet-wide
-  [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP.
+  [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP,
+  with scheduled backup plans on each host.
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
   with unit file text and Darkpanel's own service logs shown to admins only;

@@ -1,0 +1,167 @@
+{
+  "name": "backups.plan.update",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/PlanInput",
+    "$defs": {
+      "PlanInput": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "The plan's name: lower case letters, digits and hyphens."
+          },
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination id of the host's repository the plan backs up into."
+          },
+          "sources": {
+            "$ref": "#/$defs/Sources"
+          },
+          "excludes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "description": "restic exclude patterns, at most 50."
+          },
+          "schedule": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "A systemd calendar expression; daily when omitted."
+          },
+          "randomDelaySeconds": {
+            "type": "integer",
+            "maximum": 21600,
+            "minimum": 0,
+            "description": "Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted."
+          },
+          "retention": {
+            "$ref": "#/$defs/Retention",
+            "description": "Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "maximum": 86400,
+            "minimum": 600,
+            "description": "How long a run may take, 10 minutes to 24 hours; 6 hours when omitted."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "slug",
+          "repo",
+          "sources"
+        ]
+      },
+      "Retention": {
+        "properties": {
+          "last": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "hourly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "daily": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "weekly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "monthly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "yearly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Sources": {
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Absolute, clean paths on the host."
+          },
+          "volumes": {
+            "items": {
+              "$ref": "#/$defs/VolumeSource"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Docker volumes, by name."
+          },
+          "instances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Managed database instances; every database of each is dumped."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "VolumeSource": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "stopContainers": {
+            "type": "boolean",
+            "description": "Stop the containers that mount the volume while it is read."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/PlanChanged",
+    "$defs": {
+      "PlanChanged": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug"
+        ]
+      }
+    }
+  }
+}

@@ -1886,6 +1886,618 @@
         ],
         "type": "object"
       },
+      "backups.plan.create.v1.input": {
+        "$ref": "#/components/schemas/backups.plan.create.v1.input.PlanInput"
+      },
+      "backups.plan.create.v1.input.PlanInput": {
+        "additionalProperties": false,
+        "properties": {
+          "excludes": {
+            "description": "restic exclude patterns, at most 50.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "randomDelaySeconds": {
+            "description": "Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted.",
+            "maximum": 21600,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "repo": {
+            "description": "The destination id of the host's repository the plan backs up into.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/backups.plan.create.v1.input.Retention",
+            "description": "Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted."
+          },
+          "schedule": {
+            "description": "A systemd calendar expression; daily when omitted.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "slug": {
+            "description": "The plan's name: lower case letters, digits and hyphens.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/backups.plan.create.v1.input.Sources"
+          },
+          "timeoutSeconds": {
+            "description": "How long a run may take, 10 minutes to 24 hours; 6 hours when omitted.",
+            "maximum": 86400,
+            "minimum": 600,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "repo",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "backups.plan.create.v1.input.Retention": {
+        "additionalProperties": false,
+        "properties": {
+          "daily": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hourly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "monthly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "weekly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "yearly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "backups.plan.create.v1.input.Sources": {
+        "additionalProperties": false,
+        "properties": {
+          "instances": {
+            "description": "Managed database instances; every database of each is dumped.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "paths": {
+            "description": "Absolute, clean paths on the host.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "volumes": {
+            "description": "Docker volumes, by name.",
+            "items": {
+              "$ref": "#/components/schemas/backups.plan.create.v1.input.VolumeSource"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "backups.plan.create.v1.input.VolumeSource": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "stopContainers": {
+            "description": "Stop the containers that mount the volume while it is read.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "backups.plan.create.v1.output": {
+        "$ref": "#/components/schemas/backups.plan.create.v1.output.PlanChanged"
+      },
+      "backups.plan.create.v1.output.PlanChanged": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.delete.v1.input": {
+        "$ref": "#/components/schemas/backups.plan.delete.v1.input.SlugInput"
+      },
+      "backups.plan.delete.v1.input.SlugInput": {
+        "additionalProperties": false,
+        "properties": {
+          "slug": {
+            "description": "The plan's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.delete.v1.output": {
+        "$ref": "#/components/schemas/backups.plan.delete.v1.output.PlanChanged"
+      },
+      "backups.plan.delete.v1.output.PlanChanged": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.disable.v1.input": {
+        "$ref": "#/components/schemas/backups.plan.disable.v1.input.SlugInput"
+      },
+      "backups.plan.disable.v1.input.SlugInput": {
+        "additionalProperties": false,
+        "properties": {
+          "slug": {
+            "description": "The plan's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.disable.v1.output": {
+        "$ref": "#/components/schemas/backups.plan.disable.v1.output.PlanChanged"
+      },
+      "backups.plan.disable.v1.output.PlanChanged": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.enable.v1.input": {
+        "$ref": "#/components/schemas/backups.plan.enable.v1.input.SlugInput"
+      },
+      "backups.plan.enable.v1.input.SlugInput": {
+        "additionalProperties": false,
+        "properties": {
+          "slug": {
+            "description": "The plan's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.enable.v1.output": {
+        "$ref": "#/components/schemas/backups.plan.enable.v1.output.PlanChanged"
+      },
+      "backups.plan.enable.v1.output.PlanChanged": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.list.v1.input": {
+        "$ref": "#/components/schemas/backups.plan.list.v1.input.NoInput"
+      },
+      "backups.plan.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "backups.plan.list.v1.output": {
+        "$ref": "#/components/schemas/backups.plan.list.v1.output.PlanList"
+      },
+      "backups.plan.list.v1.output.PlanList": {
+        "properties": {
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/backups.plan.list.v1.output.PlanView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "plans"
+        ],
+        "type": "object"
+      },
+      "backups.plan.list.v1.output.PlanView": {
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "excludes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lastRunAt": {
+            "type": "string"
+          },
+          "lastRunState": {
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "nextRun": {
+            "type": "string"
+          },
+          "randomDelaySeconds": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/backups.plan.list.v1.output.Retention"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "scheduleText": {
+            "description": "The schedule and its random delay in words.",
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/backups.plan.list.v1.output.Sources"
+          },
+          "timeoutSeconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "repo",
+          "sources",
+          "excludes",
+          "schedule",
+          "scheduleText",
+          "randomDelaySeconds",
+          "retention",
+          "timeoutSeconds",
+          "enabled",
+          "createdAt",
+          "running"
+        ],
+        "type": "object"
+      },
+      "backups.plan.list.v1.output.Retention": {
+        "properties": {
+          "daily": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hourly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "monthly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "weekly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "yearly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "backups.plan.list.v1.output.Sources": {
+        "properties": {
+          "instances": {
+            "description": "Managed database instances; every database of each is dumped.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "paths": {
+            "description": "Absolute, clean paths on the host.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "volumes": {
+            "description": "Docker volumes, by name.",
+            "items": {
+              "$ref": "#/components/schemas/backups.plan.list.v1.output.VolumeSource"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "backups.plan.list.v1.output.VolumeSource": {
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "stopContainers": {
+            "description": "Stop the containers that mount the volume while it is read.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "backups.plan.run.v1.input": {
+        "$ref": "#/components/schemas/backups.plan.run.v1.input.SlugInput"
+      },
+      "backups.plan.run.v1.input.SlugInput": {
+        "additionalProperties": false,
+        "properties": {
+          "slug": {
+            "description": "The plan's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.run.v1.output": {
+        "$ref": "#/components/schemas/backups.plan.run.v1.output.PlanChanged"
+      },
+      "backups.plan.run.v1.output.PlanChanged": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "backups.plan.update.v1.input": {
+        "$ref": "#/components/schemas/backups.plan.update.v1.input.PlanInput"
+      },
+      "backups.plan.update.v1.input.PlanInput": {
+        "additionalProperties": false,
+        "properties": {
+          "excludes": {
+            "description": "restic exclude patterns, at most 50.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "randomDelaySeconds": {
+            "description": "Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted.",
+            "maximum": 21600,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "repo": {
+            "description": "The destination id of the host's repository the plan backs up into.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/backups.plan.update.v1.input.Retention",
+            "description": "Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted."
+          },
+          "schedule": {
+            "description": "A systemd calendar expression; daily when omitted.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "slug": {
+            "description": "The plan's name: lower case letters, digits and hyphens.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/backups.plan.update.v1.input.Sources"
+          },
+          "timeoutSeconds": {
+            "description": "How long a run may take, 10 minutes to 24 hours; 6 hours when omitted.",
+            "maximum": 86400,
+            "minimum": 600,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "repo",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "backups.plan.update.v1.input.Retention": {
+        "additionalProperties": false,
+        "properties": {
+          "daily": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hourly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "monthly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "weekly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "yearly": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "backups.plan.update.v1.input.Sources": {
+        "additionalProperties": false,
+        "properties": {
+          "instances": {
+            "description": "Managed database instances; every database of each is dumped.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "paths": {
+            "description": "Absolute, clean paths on the host.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "volumes": {
+            "description": "Docker volumes, by name.",
+            "items": {
+              "$ref": "#/components/schemas/backups.plan.update.v1.input.VolumeSource"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "backups.plan.update.v1.input.VolumeSource": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "stopContainers": {
+            "description": "Stop the containers that mount the volume while it is read.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "backups.plan.update.v1.output": {
+        "$ref": "#/components/schemas/backups.plan.update.v1.output.PlanChanged"
+      },
+      "backups.plan.update.v1.output.PlanChanged": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
       "backups.repo.adopt.v1.input": {
         "$ref": "#/components/schemas/backups.repo.adopt.v1.input.AdoptInput"
       },
@@ -34728,6 +35340,714 @@
           }
         ],
         "summary": "Stream the controller's change, step, host and module events (server-sent events)"
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.create/v1/apply": {
+      "post": {
+        "operationId": "backups.plan.create.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a backup plan: its record, a service that runs it and a timer that starts it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.create/v1/plan": {
+      "post": {
+        "operationId": "backups.plan.create.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.plan.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a backup plan: its record, a service that runs it and a timer that starts it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.delete/v1/apply": {
+      "post": {
+        "operationId": "backups.plan.delete.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a backup plan and its units; its snapshots stay in the repository."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.delete/v1/plan": {
+      "post": {
+        "operationId": "backups.plan.delete.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.plan.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a backup plan and its units; its snapshots stay in the repository."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.disable/v1/apply": {
+      "post": {
+        "operationId": "backups.plan.disable.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Stop a backup plan's timer and keep it off at boot."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.disable/v1/plan": {
+      "post": {
+        "operationId": "backups.plan.disable.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.plan.disable.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Stop a backup plan's timer and keep it off at boot."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.enable/v1/apply": {
+      "post": {
+        "operationId": "backups.plan.enable.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Start a backup plan's timer and start it at boot."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.enable/v1/plan": {
+      "post": {
+        "operationId": "backups.plan.enable.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.plan.enable.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Start a backup plan's timer and start it at boot."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.list/v1/read": {
+      "post": {
+        "operationId": "backups.plan.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.plan.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.plan.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List this host's backup plans: schedule, next run, last run and whether one runs now."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.run/v1/apply": {
+      "post": {
+        "operationId": "backups.plan.run.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Run a backup plan now."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.run/v1/plan": {
+      "post": {
+        "operationId": "backups.plan.run.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.plan.run.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Run a backup plan now."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.update/v1/apply": {
+      "post": {
+        "operationId": "backups.plan.update.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a backup plan's sources, schedule, retention or limits."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.plan.update/v1/plan": {
+      "post": {
+        "operationId": "backups.plan.update.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.plan.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a backup plan's sources, schedule, retention or limits."
       }
     },
     "/api/v1/hosts/{host}/actions/backups.repo.attach/v1/apply": {

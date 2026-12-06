@@ -5,13 +5,17 @@
 package backups
 
 import (
+	"context"
 	"embed"
 	"io/fs"
+	"os"
+	"slices"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/paths"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // ID is the module id.
@@ -38,20 +42,42 @@ func migrations(side string) fs.FS {
 	return sub
 }
 
-type module struct{}
+// deps is what the module reaches outside core.Env; tests replace it.
+type deps struct {
+	unitDir  string // core.UnitSetDir
+	binary   string // the darkpanel binary the plan units run
+	readFile func(name string) ([]byte, error)
+	stat     func(name string) (fs.FileInfo, error)
+	volume   func(ctx context.Context, name string) (bool, error)
+	instance func(ctx context.Context, env core.Env, name string) (bool, error)
+}
+
+type module struct{ d deps }
 
 var _ ext.Controller = module{}
 
 // Module returns the backups module.
-func Module() core.Module { return module{} }
+func Module() core.Module {
+	return module{d: deps{unitDir: core.UnitSetDir, binary: paths.Production().Binary(), readFile: os.ReadFile, stat: os.Stat,
+		volume: dockerVolume, instance: noInstances}}
+}
+
+// dockerVolume reports whether the Docker volume name exists.
+func dockerVolume(ctx context.Context, name string) (bool, error) {
+	_, err := dockerapi.New(dockerapi.DefaultSocket).InspectVolume(ctx, name)
+	if dockerapi.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
 
 // Manifest declares the module: its trees, its actions and migrations.
-func (module) Manifest() core.Manifest {
+func (m module) Manifest() core.Manifest {
 	return core.Manifest{
 		ID:             ID,
 		Version:        1,
 		DefaultEnabled: true,
-		Actions:        append(append(controller.Actions(), repoActions()...), probeActions()...),
+		Actions:        slices.Concat(controller.Actions(), repoActions(), probeActions(), m.planActions()),
 		Migrations: map[core.Side]fs.FS{
 			core.SideAgent:      migrations("agent"),
 			core.SideController: migrations("controller"),
@@ -61,6 +87,7 @@ func (module) Manifest() core.Manifest {
 			{Path: CacheDir, Kind: core.OwnedTree},
 			{Path: StateDir, Kind: core.OwnedTree},
 			{Path: RestoresDir, Kind: core.OwnedTree, Keep: true},
+			{Path: core.UnitSetDir, Kind: core.OwnedUnitSet, Pattern: UnitPattern},
 		},
 	}
 }

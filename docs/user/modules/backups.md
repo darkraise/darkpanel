@@ -44,6 +44,32 @@ While a host repository uses a destination, its kind, endpoint, bucket,
 prefix, region, host, port and base path stay as they are, and it cannot be
 deleted; its credentials stay editable.
 
+## Plans
+
+A plan backs up sources on one host into one of its repositories on a
+schedule. Its settings:
+
+- **Sources:** absolute paths, Docker volumes by name (each with "Stop
+  containers while reading", off by default) and managed database
+  instances. A path equal to or below `/proc`, `/sys`, `/dev`, `/run`,
+  `/etc/darkpanel` or `/var/lib/darkpanel` is refused with
+  `backups.source_refused`; the check is by path component, so
+  `/var/lib/darkpanel-data` is allowed.
+- **Excludes:** up to 50 restic exclude patterns.
+- **Schedule:** a systemd calendar expression, `daily` by default, checked
+  as scheduled jobs are, and a random delay of up to 6 hours, 1 hour by
+  default.
+- **Retention:** snapshots to keep per period (last, hourly, daily, weekly,
+  monthly, yearly); daily 7, weekly 4 and monthly 6 by default.
+- **Timeout:** 10 minutes to 24 hours, 6 hours by default.
+
+Each plan is two systemd units: `darkpanel-backup-<plan>.service`, which runs
+`darkpanel agent backup run <plan>` at low CPU and I/O priority, and
+`darkpanel-backup-<plan>.timer`, which starts it on the schedule and catches
+up a run missed while the host was off. Deleting a plan removes its units and
+leaves its snapshots in the repository. While the module is off on a host,
+every plan timer is stopped; turning it on starts again the ones that ran.
+
 ## Actions
 
 | Name | Kind | Minimum scope | What it does |
@@ -56,6 +82,12 @@ deleted; its credentials stay editable.
 | `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
 | `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. |
 | `backups.repo.credentials` | Compensable, never undone | `admin` on the host | Replaces the credentials a host's repository uses with a newer version; the controller applies it. |
+| `backups.plan.create` | Compensable | `admin` on the host | Adds a plan and its units and starts its timer. The undo deletes it. |
+| `backups.plan.update` | Compensable | `admin` on the host | Changes a plan. The undo restores the previous settings and units. |
+| `backups.plan.delete` | Compensable | `admin` on the host | Deletes a plan and its units; refused while it runs. Its snapshots stay. The undo puts it back. |
+| `backups.plan.enable`, `backups.plan.disable` | Compensable | `admin` on the host | Starts or stops a plan's timer; each is the other's undo. |
+| `backups.plan.run` | Compensable, never undone | `operate` on the host | Runs a plan now; refused with `backups.running` while it runs. |
+| `backups.plan.list` | Read | `read` on the host | Lists the plans: schedule in words, next run, last run's state and whether one runs now. |
 
 Destination changes run on the controller. A later destination change ends
 the undo of an earlier one.

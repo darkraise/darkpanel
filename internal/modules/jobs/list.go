@@ -273,6 +273,12 @@ func (scheduleChecker) Read(ctx context.Context, env core.Env, in ScheduleInput)
 	return ScheduleCheck{Next: next}, nil
 }
 
+// CheckSchedule is checkSchedule for another module's schedule field: the
+// next three runs of expr, or its refusal at /schedule.
+func CheckSchedule(ctx context.Context, env core.Env, expr string) ([]string, error) {
+	return checkSchedule(ctx, env, expr)
+}
+
 // checkSchedule asks systemd-analyze for the next three runs of expr; an
 // expression it cannot parse is refused with its message.
 func checkSchedule(ctx context.Context, env core.Env, expr string) ([]string, error) {

@@ -246,6 +246,254 @@ Returned in the `output` field of the change that apply returns.
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
 
+## backups.plan.create v1
+
+Create a backup plan: its record, a service that runs it and a timer that starts it.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.plan.create/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.plan.create/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `excludes` | array of string | no | restic exclude patterns, at most 50. |
+| `randomDelaySeconds` | integer | no | Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted. |
+| `repo` | string | yes | The destination id of the host's repository the plan backs up into. |
+| `retention` | object | no | Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted. |
+| `retention.daily` | integer | no |  |
+| `retention.hourly` | integer | no |  |
+| `retention.last` | integer | no |  |
+| `retention.monthly` | integer | no |  |
+| `retention.weekly` | integer | no |  |
+| `retention.yearly` | integer | no |  |
+| `schedule` | string | no | A systemd calendar expression; daily when omitted. |
+| `slug` | string | yes | The plan's name: lower case letters, digits and hyphens. |
+| `sources` | object | yes |  |
+| `sources.instances` | array of string | no | Managed database instances; every database of each is dumped. |
+| `sources.paths` | array of string | no | Absolute, clean paths on the host. |
+| `sources.volumes` | array of object | no | Docker volumes, by name. |
+| `sources.volumes[].name` | string | yes |  |
+| `sources.volumes[].stopContainers` | boolean | no | Stop the containers that mount the volume while it is read. |
+| `timeoutSeconds` | integer | no | How long a run may take, 10 minutes to 24 hours; 6 hours when omitted. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes |  |
+
+## backups.plan.delete v1
+
+Delete a backup plan and its units; its snapshots stay in the repository.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.plan.delete/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.plan.delete/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes | The plan's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes |  |
+
+## backups.plan.disable v1
+
+Stop a backup plan's timer and keep it off at boot.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.plan.disable/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.plan.disable/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes | The plan's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes |  |
+
+## backups.plan.enable v1
+
+Start a backup plan's timer and start it at boot.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.plan.enable/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.plan.enable/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes | The plan's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes |  |
+
+## backups.plan.list v1
+
+List this host's backup plans: schedule, next run, last run and whether one runs now.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/backups.plan.list/v1/read` |
+
+Minimum scope: `read`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `plans` | array of object | yes |  |
+| `plans[].createdAt` | string | yes |  |
+| `plans[].enabled` | boolean | yes |  |
+| `plans[].excludes` | array of string | yes |  |
+| `plans[].lastRunAt` | string | no |  |
+| `plans[].lastRunState` | string | no | Values: succeeded, partial, failed, skipped. |
+| `plans[].nextRun` | string | no |  |
+| `plans[].randomDelaySeconds` | integer | yes |  |
+| `plans[].repo` | string | yes |  |
+| `plans[].retention` | object | yes |  |
+| `plans[].retention.daily` | integer | no |  |
+| `plans[].retention.hourly` | integer | no |  |
+| `plans[].retention.last` | integer | no |  |
+| `plans[].retention.monthly` | integer | no |  |
+| `plans[].retention.weekly` | integer | no |  |
+| `plans[].retention.yearly` | integer | no |  |
+| `plans[].running` | boolean | yes |  |
+| `plans[].schedule` | string | yes |  |
+| `plans[].scheduleText` | string | yes | The schedule and its random delay in words. |
+| `plans[].slug` | string | yes |  |
+| `plans[].sources` | object | yes |  |
+| `plans[].sources.instances` | array of string | no | Managed database instances; every database of each is dumped. |
+| `plans[].sources.paths` | array of string | no | Absolute, clean paths on the host. |
+| `plans[].sources.volumes` | array of object | no | Docker volumes, by name. |
+| `plans[].sources.volumes[].name` | string | yes |  |
+| `plans[].sources.volumes[].stopContainers` | boolean | no | Stop the containers that mount the volume while it is read. |
+| `plans[].timeoutSeconds` | integer | yes |  |
+
+## backups.plan.run v1
+
+Run a backup plan now.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.plan.run/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.plan.run/v1/apply` |
+
+Minimum scope: `operate`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes | The plan's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes |  |
+
+## backups.plan.update v1
+
+Change a backup plan's sources, schedule, retention or limits.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.plan.update/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.plan.update/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `excludes` | array of string | no | restic exclude patterns, at most 50. |
+| `randomDelaySeconds` | integer | no | Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted. |
+| `repo` | string | yes | The destination id of the host's repository the plan backs up into. |
+| `retention` | object | no | Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted. |
+| `retention.daily` | integer | no |  |
+| `retention.hourly` | integer | no |  |
+| `retention.last` | integer | no |  |
+| `retention.monthly` | integer | no |  |
+| `retention.weekly` | integer | no |  |
+| `retention.yearly` | integer | no |  |
+| `schedule` | string | no | A systemd calendar expression; daily when omitted. |
+| `slug` | string | yes | The plan's name: lower case letters, digits and hyphens. |
+| `sources` | object | yes |  |
+| `sources.instances` | array of string | no | Managed database instances; every database of each is dumped. |
+| `sources.paths` | array of string | no | Absolute, clean paths on the host. |
+| `sources.volumes` | array of object | no | Docker volumes, by name. |
+| `sources.volumes[].name` | string | yes |  |
+| `sources.volumes[].stopContainers` | boolean | no | Stop the containers that mount the volume while it is read. |
+| `timeoutSeconds` | integer | no | How long a run may take, 10 minutes to 24 hours; 6 hours when omitted. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes |  |
+
 ## backups.repo.adopt v1
 
 Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository.
