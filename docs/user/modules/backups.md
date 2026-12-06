@@ -94,8 +94,14 @@ them (60 s each), takes the snapshot and starts them again. If the run is
 killed or a container will not start, the unit's stop step
 (`darkpanel agent backup finish <plan>`) starts the listed containers and
 frees the keys, and the agent does the same at start and on each read of
-the run list for a run whose unit has ended. A volume that binds a host
-directory is read at that directory.
+the run list for a run whose unit has ended. While containers an earlier
+volume or run stopped will not start again, the plan's other stop-marked
+volumes are not read.
+
+A volume that binds a host directory is read at that directory. A volume
+Docker mounts from a device or a network share is refused with
+`backups.source_refused`, since it is mounted only while a container uses it;
+back up its files with a path source instead.
 
 Each run is recorded `succeeded`, `partial` (some sources failed),
 `failed` or `skipped`, with its snapshots, the files and bytes each added,

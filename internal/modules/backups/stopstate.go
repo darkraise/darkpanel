@@ -96,17 +96,27 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	// own context: a run past its timeout still puts the host back.
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), putBackTimeout)
 	defer cancel()
+	file := r.plan.Slug + ".stopped"
+	// The plan's file still lists containers an earlier volume or run could
+	// not start: put them back first, and while that fails stop nothing
+	// more, so the file and the rows that guard them are never overwritten
+	// or released.
+	if left, ok, err := readStopState(tree, file); err != nil {
+		return failed(err)
+	} else if ok {
+		if err := putBack(bg, r.d, tree, file, left); err != nil {
+			return failed(fmt.Errorf("containers stopped earlier for plan %s did not start again, so volume %s was not read: %w", r.plan.Slug, name, err))
+		}
+	}
 	running, err := r.holdProjects(ctx, name, owner)
 	if err != nil {
-		// A row left behind is released by finish, the unit's ExecStopPost.
-		_ = lifecycle.ReleaseLockOwner(bg, r.d.DB, owner)
+		r.release(bg, owner)
 		return failed(err)
 	}
-	file := r.plan.Slug + ".stopped"
 	st := stopState{Unit: serviceName(r.plan.Slug), Containers: running}
 	if len(running) > 0 {
 		if err := writeStopState(tree, file, st); err != nil {
-			_ = lifecycle.ReleaseLockOwner(bg, r.d.DB, owner)
+			r.release(bg, owner)
 			return failed(err)
 		}
 	}
@@ -123,16 +133,27 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	if len(running) > 0 {
 		if err := putBack(bg, r.d, tree, file, st); err != nil {
 			// The file and the rows stay for finish, which tries again.
+			code, cause := failure(fmt.Errorf("the containers of volume %s did not start again: %w", name, err), r.secrets())
 			if snap.State == RunSucceeded {
-				snap.State = RunPartial
+				snap.State, snap.ErrorCode, snap.Cause = RunPartial, code, cause
+			} else {
+				// Keep the snapshot's own failure first.
+				snap.Cause = clip(snap.Cause + "; " + cause)
 			}
-			snap.ErrorCode, snap.Cause = failure(fmt.Errorf("the containers of volume %s did not start again: %w", name, err), r.secrets())
 			return snap
 		}
 	}
-	// A row left behind is released by finish, the unit's ExecStopPost.
-	_ = lifecycle.ReleaseLockOwner(bg, r.d.DB, owner)
+	r.release(bg, owner)
 	return snap
+}
+
+// release frees the rows of owner. One left behind is released by finish,
+// the unit's ExecStopPost, or by the agent's reconcile, so a failure here
+// is logged and the run goes on.
+func (r *runner) release(ctx context.Context, owner string) {
+	if err := lifecycle.ReleaseLockOwner(ctx, r.d.DB, owner); err != nil {
+		slog.Warn("backups: release the run's lock rows", "owner", owner, "error", err)
+	}
 }
 
 // holdProjects takes compose:<project> as a lock row of owner for every

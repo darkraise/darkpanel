@@ -2,6 +2,7 @@ package backups
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -387,12 +388,22 @@ func (r *runner) mountpoint(ctx context.Context, name string) (string, error) {
 	// A local volume may bind any host directory; its data is that
 	// directory's, so it is held to the path sources' rule and read there,
 	// where the fixed excludes match what restic walks.
-	if dev := v.Options["device"]; dev != "" && filepath.IsAbs(dev) && bindOptions(v.Options["o"]) {
+	dev := v.Options["device"]
+	if bindOptions(v.Options["o"]) {
+		if !filepath.IsAbs(dev) {
+			return "", fmt.Errorf("docker volume %s binds %q, which is not an absolute path", name, dev)
+		}
 		target, err := allowedTarget(filepath.Clean(dev))
 		if errcode.From(err).Code == errcode.BackupsSourceRefused {
 			return "", errcode.New(errcode.BackupsSourceRefused, "volume "+name+" binds "+dev+", which no backup may read")
 		}
 		return target, err
+	}
+	// Any other mount (a device, NFS, tmpfs) is mounted by Docker only while
+	// a running container uses it, so its mount point may be an empty
+	// directory: backing it up would record nothing as a success.
+	if v.Options["type"] != "" || dev != "" {
+		return "", errcode.New(errcode.BackupsSourceRefused, fmt.Sprintf("volume %s is a %s mount, which Docker mounts only while a container uses it; back up its files with a path source instead", name, cmp.Or(v.Options["type"], "device")))
 	}
 	return allowedTarget(v.Mountpoint)
 }

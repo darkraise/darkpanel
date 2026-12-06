@@ -80,6 +80,7 @@ func (r *runRig) useStopDocker() *stopDocker {
 	d := &stopDocker{failStart: map[string]bool{}}
 	volumes := map[string]string{
 		"pgdata":   `{"Name":"pgdata","Driver":"local","Mountpoint":"` + pgdataPath + `"}`,
+		"cache":    `{"Name":"cache","Driver":"local","Mountpoint":"/var/lib/docker/volumes/cache/_data"}`,
 		"appdata":  `{"Name":"appdata","Driver":"local","Mountpoint":"` + appdataPath + `"}`,
 		"rootbind": `{"Name":"rootbind","Driver":"local","Mountpoint":"/var/lib/docker/volumes/rootbind/_data","Options":{"type":"none","o":"bind","device":"/"}}`,
 		"disk":     `{"Name":"disk","Driver":"local","Mountpoint":"/var/lib/docker/volumes/disk/_data","Options":{"type":"ext4","device":"/dev/sdb1"}}`,
@@ -102,7 +103,11 @@ func (r *runRig) useStopDocker() *stopDocker {
 		if err := json.Unmarshal([]byte(req.URL.Query().Get("filters")), &f); err != nil || req.URL.Query().Get("all") != "1" {
 			r.t.Errorf("container list %s, want every container filtered by volume", req.URL.RawQuery)
 		}
-		if !slices.Equal(f["volume"], []string{"pgdata"}) {
+		switch {
+		case slices.Equal(f["volume"], []string{"cache"}):
+			_, _ = io.WriteString(w, `[{"Id":"c5","State":"running","Labels":{"com.docker.compose.project":"web"}}]`)
+			return
+		case !slices.Equal(f["volume"], []string{"pgdata"}):
 			_, _ = io.WriteString(w, `[]`)
 			return
 		}
@@ -140,11 +145,11 @@ func (r *runRig) useStopDocker() *stopDocker {
 		d.add("restic " + strings.Join(values(cmd.Args, "--tag"), " "))
 		return summaryOK(cmd, stdout)
 	}
-	for _, v := range []string{"pgdata", "rootbind", "disk"} {
+	for _, v := range []string{"pgdata", "cache", "rootbind", "disk"} {
 		rigVolumes[v] = true
 	}
 	r.t.Cleanup(func() {
-		for _, v := range []string{"pgdata", "rootbind", "disk"} {
+		for _, v := range []string{"pgdata", "cache", "rootbind", "disk"} {
 			delete(rigVolumes, v)
 		}
 	})
@@ -285,6 +290,16 @@ func TestStopMarkedVolumeFailure(t *testing.T) {
 	if rec.State != RunFailed || len(s) != 1 || s[0].Kind != "volume" || s[0].State != RunFailed || !strings.Contains(s[0].Cause, "connection reset") {
 		t.Errorf("record %+v, want the volume snapshot failed", rec)
 	}
+
+	// A start failing after restic failed keeps restic's cause first.
+	d.failStart["c1"] = true
+	rec, err = Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := rec.Snapshots[0].Cause; !strings.HasPrefix(c, "Fatal: unable to save snapshot") || !strings.Contains(c, "c1") {
+		t.Errorf("cause %q, want restic's failure then the start failure", c)
+	}
 }
 
 // TestStopMarkedVolumeNotStarted: a container that will not start again
@@ -308,6 +323,52 @@ func TestStopMarkedVolumeNotStarted(t *testing.T) {
 	s := rec.Snapshots
 	if rec.State != RunPartial || len(s) != 1 || s[0].ID != snapshotA || s[0].State != RunPartial || !strings.Contains(s[0].Cause, "c2") {
 		t.Errorf("record %+v, want the snapshot saved and partial, naming c2", rec)
+	}
+}
+
+// TestStopMarkedVolumesShareFile: a container the first volume could not
+// start keeps the plan's file and rows; the next volume tries it again and,
+// while it still fails, stops nothing and overwrites nothing.
+func TestStopMarkedVolumesShareFile(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	d.failStart["c2"] = true
+	in := stopPlan("a")
+	in.Sources.Volumes = append(in.Sources.Volumes, VolumeSource{Name: "cache", StopContainers: true})
+	r.apply("create", in)
+
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"stop c1 t=60", "stop c2 t=60", "restic darkpanel,plan:a,kind:volume,volume:pgdata", "start c1", "start c2", "start c2"}
+	if got := d.take(); !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
+	}
+	if st, ok := r.stopFile("a.stopped"); !ok || !slices.Equal(st.Containers, []string{"c2"}) {
+		t.Errorf("stop-state file %+v (%v), want c2 still listed", st, ok)
+	}
+	if got := r.lockRows(); !slices.Equal(got, []string{"compose:shop backup-run:a"}) {
+		t.Errorf("lock rows %q, want compose:shop kept", got)
+	}
+	s := rec.Snapshots
+	if len(s) != 2 || s[1].Source != "volume cache" || s[1].State != RunFailed || !strings.Contains(s[1].Cause, "c2") {
+		t.Errorf("record %+v, want volume cache failed naming c2", rec)
+	}
+
+	// The next run first starts what the last one left.
+	delete(d.failStart, "c2")
+	if _, err := Run(context.Background(), r.deps, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.take(); len(got) == 0 || got[0] != "start c2" {
+		t.Errorf("events %q, want c2 started first", got)
+	}
+	if _, ok := r.stopFile("a.stopped"); ok {
+		t.Error("the stop-state file is still there")
+	}
+	if got := r.lockRows(); len(got) != 0 {
+		t.Errorf("lock rows %q, want none", got)
 	}
 }
 
@@ -513,7 +574,8 @@ func TestReconcileTriggers(t *testing.T) {
 
 // TestRunBacksUpBindDevice: a volume that binds a host directory is read
 // at that directory, so the fixed excludes match what restic walks; a
-// volume on its own device is read at its mount point.
+// volume on its own device, mounted only while a container uses it, is
+// refused rather than read empty.
 func TestRunBacksUpBindDevice(t *testing.T) {
 	r := newRunRig(t)
 	r.useStopDocker()
@@ -526,13 +588,14 @@ func TestRunBacksUpBindDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := r.pipe.calls[0]
-	if got := operands(c.Args); !slices.Equal(got, []string{"/", "/var/lib/docker/volumes/disk/_data"}) {
-		t.Errorf("backup targets %q, want / and the disk volume's mount point", got)
+	if got := operands(c.Args); !slices.Equal(got, []string{"/"}) {
+		t.Errorf("backup targets %q, want /", got)
 	}
 	if !slices.Contains(values(c.Args, "--exclude"), "/etc/darkpanel") {
 		t.Errorf("excludes %q lack the fixed ones", values(c.Args, "--exclude"))
 	}
-	if rec.State != RunSucceeded {
-		t.Errorf("record %+v, want succeeded", rec)
+	s := rec.Snapshots
+	if rec.State != RunPartial || len(s) != 2 || s[0].Source != "volume disk" || s[0].ErrorCode != string(errcode.BackupsSourceRefused) {
+		t.Errorf("record %+v, want partial with volume disk refused", rec)
 	}
 }
