@@ -1,0 +1,1168 @@
+// Package controller is the backups module's controller half: the fleet's
+// backup destinations (M12 spec 2.1), whose credentials the controller
+// seals and hands to the hosts that keep repositories there.
+package controller
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"maps"
+	"net/netip"
+	"net/url"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/oklog/ulid/v2"
+	"golang.org/x/crypto/ssh"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+)
+
+const moduleID = "backups"
+
+// LockKey is the lock key of every destination change.
+const LockKey = moduleID + ":destinations"
+
+const timeFormat = "2006-01-02T15:04:05.000000000Z"
+
+// The destination kinds.
+const (
+	KindS3   = "s3"
+	KindB2   = "b2"
+	KindSFTP = "sftp"
+)
+
+// The keys of a destination's sealed secrets.
+const (
+	SecretS3Key  = "secretKey"
+	SecretB2Key  = "applicationKey"
+	SecretSSHKey = "privateKey"
+)
+
+const (
+	defaultSFTPPort = 22
+	maxSecretBytes  = 512
+	maxPrefix       = 256
+	maxBasePath     = 1024
+	keyComment      = "darkpanel-backup"
+)
+
+// Built on first use: every agent links this controller-only package, and
+// init-time values count against the agent's RSS budget (TestFootprint).
+var (
+	namePattern     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$`) })
+	s3BucketPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`) })
+	b2BucketPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9-]{6,50}$`) })
+	prefixPattern   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`) })
+	s3RegionPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`) })
+	b2RegionPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z]{2}-[a-z]+-[0-9]{3}$`) })
+	s3KeyIDPattern  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9._+/=-]{1,128}$`) })
+	b2KeyIDPattern  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`) })
+	sftpHostPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`) })
+	sftpUserPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`) })
+	basePathPattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^/[A-Za-z0-9._/-]*$`) })
+)
+
+// fields is fields_json: a destination's settings that are not secret.
+// Kind, Endpoint, Bucket, Prefix, Region, Host, Port and BasePath say where
+// its repositories are, and stay while a host repository uses it.
+type fields struct {
+	Endpoint    string `json:"endpoint,omitempty"`
+	Bucket      string `json:"bucket,omitempty"`
+	Prefix      string `json:"prefix,omitempty"`
+	Region      string `json:"region,omitempty"`
+	AccessKeyID string `json:"accessKeyId,omitempty"`
+	KeyID       string `json:"keyId,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	User        string `json:"user,omitempty"`
+	BasePath    string `json:"basePath,omitempty"`
+	KnownHosts  string `json:"knownHosts,omitempty"`
+}
+
+// sameLocation reports whether a and b, of kinds ka and kb, name one
+// location.
+func sameLocation(ka string, a fields, kb string, b fields) bool {
+	return ka == kb && a.Endpoint == b.Endpoint && a.Bucket == b.Bucket && a.Prefix == b.Prefix &&
+		a.Region == b.Region && a.Host == b.Host && a.Port == b.Port && a.BasePath == b.BasePath
+}
+
+// row is a stored destination.
+type row struct {
+	ID, Name, Kind string
+	Fields         fields
+	SecretCT       []byte
+	SecretsTag     string
+	Version        int
+	PublicKey      string
+	CreatedAt      time.Time
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func errNotFound(id string) error {
+	return errcode.New(errcode.NotFound, "no backup destination "+id)
+}
+
+func refusal(fs []errcode.FieldError) error {
+	return &errcode.Error{Code: errcode.InvalidInput, Detail: "the destination settings are invalid", Fields: fs}
+}
+
+func invalid(path, msg string) error {
+	return refusal([]errcode.FieldError{{Path: path, Message: msg}})
+}
+
+// checkSecret is the message refusing a secret value, or "".
+func checkSecret(s string) string {
+	switch {
+	case len(s) > maxSecretBytes:
+		return fmt.Sprintf("is at most %d bytes", maxSecretBytes)
+	case strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
+		return "holds no space or control character"
+	}
+	return ""
+}
+
+// endpoint is s, an https URL of a host and optional port, without a
+// trailing slash; ok is false for anything else.
+func endpoint(s string) (string, bool) {
+	if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return "", false
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Contains(s, "#") || (u.Path != "" && u.Path != "/") {
+		return "", false
+	}
+	return "https://" + u.Host, true
+}
+
+func checkPrefix(p string) bool {
+	if p == "" {
+		return true
+	}
+	if len(p) > maxPrefix || !prefixPattern().MatchString(p) {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func sftpHost(h string) bool {
+	if a, err := netip.ParseAddr(h); err == nil {
+		return a.Zone() == ""
+	}
+	return sftpHostPattern().MatchString(h)
+}
+
+// knownHostsLine checks line as one known_hosts entry for host on port and
+// returns it trimmed.
+func knownHostsLine(line, host string, port int) (string, string) {
+	line = strings.TrimSpace(line)
+	if line == "" || strings.ContainsAny(line, "\r\n") {
+		return "", "is one known_hosts line"
+	}
+	marker, hosts, _, _, rest, err := ssh.ParseKnownHosts([]byte(line))
+	switch {
+	case err != nil, len(strings.TrimSpace(string(rest))) > 0:
+		return "", "is a known_hosts line: the host, the key type and the base64 key"
+	case marker != "":
+		return "", "is a plain known_hosts line, without " + marker
+	}
+	want := host
+	if port != defaultSFTPPort {
+		want = "[" + host + "]:" + strconv.Itoa(port)
+	}
+	for _, h := range hosts {
+		if strings.EqualFold(h, want) {
+			return line, ""
+		}
+	}
+	return "", "names the host as " + want
+}
+
+// definition is what create and update both take.
+type definition struct {
+	Name, Kind string
+	S3         *S3Input
+	B2         *B2Input
+	SFTP       *SFTPInput
+}
+
+// build checks d and returns its fields and secrets. prev holds the stored
+// secrets an update keeps when it gives none; nil on create and when the
+// kind changes.
+func build(d definition, prev map[string]string) (fields, map[string]string, []errcode.FieldError) {
+	var fs []errcode.FieldError
+	add := func(path, msg string) { fs = append(fs, errcode.FieldError{Path: path, Message: msg}) }
+	given := map[string]bool{KindS3: d.S3 != nil, KindB2: d.B2 != nil, KindSFTP: d.SFTP != nil}
+	for _, k := range []string{KindS3, KindB2, KindSFTP} {
+		switch {
+		case k == d.Kind && !given[k]:
+			add("/"+k, "the "+k+" settings are required")
+		case k != d.Kind && given[k]:
+			add("/"+k, "a "+d.Kind+" destination takes no "+k+" settings")
+		}
+	}
+	if len(fs) > 0 {
+		return fields{}, nil, fs
+	}
+	// secret is the value given, or the stored one an update keeps.
+	secret := func(at, key, v string) string {
+		if v == "" {
+			if v = prev[key]; v == "" {
+				add(at, "is required")
+			}
+			return v
+		}
+		if msg := checkSecret(v); msg != "" {
+			add(at, msg)
+		}
+		return v
+	}
+	var f fields
+	s := map[string]string{}
+	switch d.Kind {
+	case KindS3:
+		in := d.S3
+		ep, ok := endpoint(in.Endpoint)
+		if !ok {
+			add("/s3/endpoint", "is an https URL of a host and optional port, with no path, user, query or fragment")
+		}
+		if !s3BucketPattern().MatchString(in.Bucket) {
+			add("/s3/bucket", "is 3 to 63 lower case letters, digits, dots or hyphens")
+		}
+		if !checkPrefix(in.Prefix) {
+			add("/s3/prefix", "is up to 256 characters of path segments of letters, digits, dots, underscores or hyphens")
+		}
+		if in.Region != "" && !s3RegionPattern().MatchString(in.Region) {
+			add("/s3/region", "is up to 32 lower case letters, digits or hyphens")
+		}
+		if !s3KeyIDPattern().MatchString(in.AccessKeyID) {
+			add("/s3/accessKeyId", "is 1 to 128 letters, digits or . _ + / = -")
+		}
+		s[SecretS3Key] = secret("/s3/secretKey", SecretS3Key, in.SecretKey)
+		f = fields{Endpoint: ep, Bucket: in.Bucket, Prefix: in.Prefix, Region: in.Region, AccessKeyID: in.AccessKeyID}
+	case KindB2:
+		in := d.B2
+		if !b2BucketPattern().MatchString(in.Bucket) {
+			add("/b2/bucket", "is 6 to 50 letters, digits or hyphens")
+		}
+		if !checkPrefix(in.Prefix) {
+			add("/b2/prefix", "is up to 256 characters of path segments of letters, digits, dots, underscores or hyphens")
+		}
+		if !b2RegionPattern().MatchString(in.Region) {
+			add("/b2/region", "is the bucket's region, such as us-west-004")
+		}
+		if !b2KeyIDPattern().MatchString(in.KeyID) {
+			add("/b2/keyId", "is 1 to 64 letters or digits")
+		}
+		s[SecretB2Key] = secret("/b2/applicationKey", SecretB2Key, in.ApplicationKey)
+		f = fields{Bucket: in.Bucket, Prefix: in.Prefix, Region: in.Region, KeyID: in.KeyID}
+	case KindSFTP:
+		in := d.SFTP
+		port := in.Port
+		if port == 0 {
+			port = defaultSFTPPort
+		}
+		if !sftpHost(in.Host) {
+			add("/sftp/host", "is a host name of letters, digits, dots or hyphens, or an IP address")
+		}
+		if port < 1 || port > 65535 {
+			add("/sftp/port", "is 1 to 65535")
+		}
+		if !sftpUserPattern().MatchString(in.User) {
+			add("/sftp/user", "is 1 to 32 lower case letters, digits, underscores or hyphens, starting with a letter or underscore")
+		}
+		if len(in.BasePath) > maxBasePath || !basePathPattern().MatchString(in.BasePath) || path.Clean(in.BasePath) != in.BasePath {
+			add("/sftp/basePath", "is an absolute, clean path of letters, digits, dots, underscores, hyphens or slashes")
+		}
+		line, msg := knownHostsLine(in.KnownHosts, in.Host, port)
+		if msg != "" {
+			add("/sftp/knownHosts", msg)
+		}
+		if k := prev[SecretSSHKey]; k != "" {
+			s[SecretSSHKey] = k
+		}
+		f = fields{Host: in.Host, Port: port, User: in.User, BasePath: in.BasePath, KnownHosts: line}
+	}
+	return f, s, fs
+}
+
+// checkName refuses a name another destination than id has.
+func checkName(ctx context.Context, q querier, id, name string) ([]errcode.FieldError, error) {
+	if !namePattern().MatchString(name) {
+		return []errcode.FieldError{{Path: "/name",
+			Message: "is 1 to 48 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit"}}, nil
+	}
+	var n int
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM backups_destinations WHERE name = ? COLLATE NOCASE AND id <> ?`,
+		name, id).Scan(&n); err != nil {
+		return nil, fmt.Errorf("backups: check the destination name: %w", err)
+	}
+	if n > 0 {
+		return []errcode.FieldError{{Path: "/name", Message: "another destination already has this name"}}, nil
+	}
+	return nil, nil
+}
+
+// check checks d for destination id ("" on create) and returns its fields
+// and secrets.
+func check(ctx context.Context, q querier, id string, d definition, prev map[string]string) (fields, map[string]string, error) {
+	fs, err := checkName(ctx, q, id, d.Name)
+	if err != nil {
+		return fields{}, nil, err
+	}
+	f, s, more := build(d, prev)
+	if fs = append(fs, more...); len(fs) > 0 {
+		return fields{}, nil, refusal(fs)
+	}
+	return f, s, nil
+}
+
+// keyPair is a new ed25519 key pair: the OpenSSH private key and the
+// authorized_keys line of its public key.
+func keyPair() (private, public string, err error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", fmt.Errorf("backups: generate a key pair: %w", err)
+	}
+	block, err := ssh.MarshalPrivateKey(priv, keyComment)
+	if err != nil {
+		return "", "", fmt.Errorf("backups: encode the private key: %w", err)
+	}
+	sp, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		return "", "", fmt.Errorf("backups: encode the public key: %w", err)
+	}
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))) + " " + keyComment
+	return string(pem.EncodeToMemory(block)), line, nil
+}
+
+func newTag() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("backups: secrets tag: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func sealAD(id string) string { return "backups_destinations.secret_ct." + id }
+
+func seal(env core.Env, id string, s map[string]string) ([]byte, error) {
+	plain, err := json.Marshal(s)
+	if err != nil {
+		return nil, fmt.Errorf("backups: encode the destination secrets: %w", err)
+	}
+	ct, err := env.Sealer.Seal(sealAD(id), plain)
+	if err != nil {
+		return nil, fmt.Errorf("backups: seal the destination secrets: %w", err)
+	}
+	return ct, nil
+}
+
+func open(sealer core.Sealer, r row) (map[string]string, error) {
+	plain, err := sealer.Open(sealAD(r.ID), r.SecretCT)
+	if err != nil {
+		return nil, fmt.Errorf("backups: open the secrets of destination %s: %w", r.ID, err)
+	}
+	s := map[string]string{}
+	if err := json.Unmarshal(plain, &s); err != nil {
+		return nil, fmt.Errorf("backups: read the secrets of destination %s: %w", r.ID, err)
+	}
+	return s, nil
+}
+
+// Secrets opens destination id's sealed secrets, keyed by the Secret
+// constants, for a step that sends them to a host.
+func Secrets(ctx context.Context, q querier, sealer core.Sealer, id string) (map[string]string, error) {
+	r, err := load(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+	return open(sealer, r)
+}
+
+const rowColumns = `id, name, kind, fields_json, secret_ct, secrets_tag, credentials_version, public_key, created_at`
+
+func loadRows(ctx context.Context, q querier, id string) ([]row, error) {
+	query := `SELECT ` + rowColumns + ` FROM backups_destinations`
+	var args []any
+	if id != "" {
+		query += ` WHERE id = ?`
+		args = append(args, id)
+	}
+	rows, err := q.QueryContext(ctx, query+` ORDER BY name COLLATE NOCASE, id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read destinations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []row
+	for rows.Next() {
+		var r row
+		var f, created string
+		if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &f, &r.SecretCT, &r.SecretsTag, &r.Version, &r.PublicKey, &created); err != nil {
+			return nil, fmt.Errorf("backups: read destinations: %w", err)
+		}
+		if err := json.Unmarshal([]byte(f), &r.Fields); err != nil {
+			return nil, fmt.Errorf("backups: destination %s fields: %w", r.ID, err)
+		}
+		if r.CreatedAt, err = time.Parse(timeFormat, created); err != nil {
+			return nil, fmt.Errorf("backups: destination %s created_at: %w", r.ID, err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func load(ctx context.Context, q querier, id string) (row, error) {
+	rows, err := loadRows(ctx, q, id)
+	if err != nil {
+		return row{}, err
+	}
+	if len(rows) == 0 {
+		return row{}, errNotFound(id)
+	}
+	return rows[0], nil
+}
+
+// users names the hosts whose repositories use destination id: each
+// host's name, or its id once the host is gone.
+func users(ctx context.Context, q querier, id string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT coalesce(h.name, p.host_id) FROM backups_repo_passwords p
+		LEFT JOIN core_hosts h ON h.id = p.host_id WHERE p.destination_id = ? ORDER BY 1 COLLATE NOCASE`, id)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+func inUse(name string, hosts []string) error {
+	return errcode.New(errcode.BackupsDestinationInUse,
+		fmt.Sprintf("destination %s holds the repositories of %s", name, strings.Join(hosts, ", ")))
+}
+
+// location is a destination's restic location, without a host's name.
+func (r row) location() string {
+	f := r.Fields
+	join := func(base string) string {
+		if f.Prefix != "" {
+			return base + "/" + f.Prefix
+		}
+		return base
+	}
+	switch r.Kind {
+	case KindS3:
+		return join("s3:" + f.Endpoint + "/" + f.Bucket)
+	case KindB2:
+		return join("s3:https://s3." + f.Region + ".backblazeb2.com/" + f.Bucket)
+	case KindSFTP:
+		host := f.Host
+		if a, err := netip.ParseAddr(host); err == nil && a.Is6() {
+			host = "[" + host + "]"
+		}
+		return "sftp:" + f.User + "@" + host + ":" + f.BasePath
+	}
+	return ""
+}
+
+func view(r row, hosts []string) Destination {
+	d := Destination{ID: r.ID, Name: r.Name, Kind: r.Kind, Location: r.location(), CredentialsVersion: r.Version,
+		Hosts: hosts, CreatedAt: r.CreatedAt}
+	if d.Hosts == nil {
+		d.Hosts = []string{}
+	}
+	f := r.Fields
+	// A destination never lacks its secret: create requires it and update
+	// keeps it.
+	switch r.Kind {
+	case KindS3:
+		d.S3 = &S3View{Endpoint: f.Endpoint, Bucket: f.Bucket, Prefix: f.Prefix, Region: f.Region, AccessKeyID: f.AccessKeyID,
+			SecretKeyStored: true}
+	case KindB2:
+		d.B2 = &B2View{Bucket: f.Bucket, Prefix: f.Prefix, Region: f.Region, KeyID: f.KeyID, ApplicationKeyStored: true}
+	case KindSFTP:
+		d.SFTP = &SFTPView{Host: f.Host, Port: f.Port, User: f.User, BasePath: f.BasePath, KnownHosts: f.KnownHosts,
+			PublicKey: r.PublicKey}
+	}
+	return d
+}
+
+func destinationView(ctx context.Context, q querier, id string) (Destination, error) {
+	r, err := load(ctx, q, id)
+	if err != nil {
+		return Destination{}, err
+	}
+	hosts, err := users(ctx, q, id)
+	if err != nil {
+		return Destination{}, err
+	}
+	return view(r, hosts), nil
+}
+
+// rowHash is a stored destination's state hash; the secrets count by their
+// tag.
+func rowHash(r row) string {
+	b, _ := json.Marshal(r.Fields) // fields always marshal
+	var sb strings.Builder
+	for _, part := range []string{r.ID, r.Name, r.Kind, string(b), r.SecretsTag, strconv.Itoa(r.Version), r.PublicKey} {
+		fmt.Fprintf(&sb, "%d:%s;", len(part), part)
+	}
+	sum := sha256.Sum256([]byte(sb.String()))
+	return hex.EncodeToString(sum[:])
+}
+
+func writeRow(ctx context.Context, tx *sql.Tx, r row) error {
+	f, err := json.Marshal(r.Fields)
+	if err != nil {
+		return fmt.Errorf("backups: encode the destination settings: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO backups_destinations (`+rowColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET name = excluded.name, kind = excluded.kind, fields_json = excluded.fields_json,
+		secret_ct = excluded.secret_ct, secrets_tag = excluded.secrets_tag,
+		credentials_version = excluded.credentials_version, public_key = excluded.public_key`,
+		r.ID, r.Name, r.Kind, string(f), r.SecretCT, r.SecretsTag, r.Version, r.PublicKey, r.CreatedAt.UTC().Format(timeFormat))
+	if err != nil {
+		return fmt.Errorf("backups: store the destination: %w", err)
+	}
+	return nil
+}
+
+// The effect of a destination change: its whole record but the secrets,
+// which count by their tag and travel as the effect's sealed secret. The
+// credentials version is Version: an undo raises it rather than restore it.
+const effectPrefix = moduleID + ".destination:"
+
+type stateDoc struct {
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Fields     fields `json:"fields"`
+	SecretsTag string `json:"secretsTag"`
+	PublicKey  string `json:"publicKey,omitempty"`
+}
+
+func doc(r *row) core.StateDoc {
+	if r == nil {
+		return core.StateDoc{State: json.RawMessage("null")}
+	}
+	b, _ := json.Marshal(stateDoc{Name: r.Name, Kind: r.Kind, Fields: r.Fields, SecretsTag: r.SecretsTag, PublicKey: r.PublicKey}) // always marshals
+	v, _ := json.Marshal(map[string]int{"credentialsVersion": r.Version})                                                          // always marshals
+	return core.StateDoc{State: b, Version: v}
+}
+
+// write records the effect of moving destination id from now to want,
+// stores want in one transaction that still finds now, and marks the effect
+// made. prev, when not nil, are now's secrets, which an undo puts back.
+func write(ctx context.Context, env core.Env, now, want *row, prev map[string]string) error {
+	id := want.ID
+	var secret []byte
+	if prev != nil {
+		var err error
+		if secret, err = json.Marshal(prev); err != nil {
+			return fmt.Errorf("backups: encode the previous secrets: %w", err)
+		}
+	}
+	after := doc(want)
+	seq, err := env.Effects.Intend(ctx, core.Effect{
+		Kind: core.EffectModify, Resource: effectPrefix + id, Local: true, InverseLocal: true,
+		Before: doc(now), After: &after,
+	}, secret)
+	if err != nil {
+		return err
+	}
+	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
+		var hash string
+		if cur, err := load(ctx, tx, id); err == nil {
+			hash = rowHash(cur)
+		} else if errcode.From(err).Code != errcode.NotFound {
+			return err
+		}
+		if now == nil && hash != "" || now != nil && hash != rowHash(*now) {
+			return core.Definite(errcode.New(errcode.PlanStateChanged, "destination "+id+" changed since it was read"))
+		}
+		if fs, err := checkName(ctx, tx, id, want.Name); err != nil {
+			return err
+		} else if len(fs) > 0 {
+			return core.Definite(refusal(fs))
+		}
+		return writeRow(ctx, tx, *want)
+	})
+	if err != nil {
+		if core.IsDefinite(err) {
+			if serr := env.Effects.Skipped(ctx, seq); serr != nil {
+				return errors.Join(err, serr)
+			}
+		}
+		return err
+	}
+	return env.Effects.Made(ctx, seq, effectPrefix+id, after)
+}
+
+// sealed fills r's secrets: s sealed under a new tag, or the stored ones of
+// was when s holds the same values.
+func sealed(env core.Env, r *row, s, prev map[string]string, was *row) error {
+	if was != nil && maps.Equal(s, prev) {
+		r.SecretCT, r.SecretsTag = was.SecretCT, was.SecretsTag
+		return nil
+	}
+	tag, err := newTag()
+	if err != nil {
+		return err
+	}
+	ct, err := seal(env, r.ID, s)
+	if err != nil {
+		return err
+	}
+	r.SecretCT, r.SecretsTag = ct, tag
+	return nil
+}
+
+func describe(kind, name, location string) string {
+	return fmt.Sprintf("%s destination %s: %s", kind, name, location)
+}
+
+// Actions are the destination actions and reads, all controller-side.
+func Actions() []core.ActionDef {
+	return []core.ActionDef{
+		core.DefineMutating[DestinationInput, Destination](core.ActionSpec{
+			Name: moduleID + ".destination.create", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
+			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
+			Summary: "Add a fleet backup destination: an S3 or B2 bucket, or an SFTP server; its secrets are write-only.",
+		}, destinationCreate{}),
+		core.DefineMutating[DestinationUpdateInput, Destination](core.ActionSpec{
+			Name: moduleID + ".destination.update", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
+			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
+			Summary: "Change a backup destination; omitted secrets are kept, and its location stays while a host repository uses it.",
+		}, destinationUpdate{}),
+		core.DefineMutating[IDInput, Destination](core.ActionSpec{
+			Name: moduleID + ".destination.delete", Version: 1, Class: core.ClassIrreversible, Side: core.SideController,
+			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
+			Summary: "Delete a backup destination no host repository uses; the confirmation phrase is its name.",
+		}, destinationDelete{}),
+		core.DefineRead[NoInput, DestinationList](core.ActionSpec{
+			Name: moduleID + ".destination.list", Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin,
+			HostData: core.HostDataFleet,
+			Summary:  "List the backup destinations with their locations and the hosts using them; secrets are never returned.",
+		}, destinationList{}),
+		core.DefineRead[NoInput, DestinationNames](core.ActionSpec{
+			Name: moduleID + ".destination.names", Version: 1, Side: core.SideController, HostData: core.HostDataNone,
+			MinScope: core.ScopeAdmin, AnyHostScope: true,
+			Summary: "List the backup destinations' ids, names and kinds, for an admin of any host to pick one.",
+		}, destinationNames{}),
+	}
+}
+
+type destinationCreate struct{}
+
+func (in DestinationInput) definition() definition {
+	return definition(in)
+}
+
+func (destinationCreate) Plan(ctx context.Context, env core.Env, in DestinationInput) (core.PlanOutcome, error) {
+	f, _, err := check(ctx, env.DB.Read(), "", in.definition(), nil)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	diff := []core.DiffLine{{Op: "+", Text: describe(in.Kind, in.Name, row{Kind: in.Kind, Fields: f}.location())}}
+	if in.Kind == KindSFTP {
+		diff = append(diff, core.DiffLine{Op: "+", Text: "a new ed25519 key pair; add its public key to the server's authorized_keys"})
+	}
+	diff = append(diff, core.DiffLine{Op: " ", Text: "undone by deleting the destination"})
+	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: "no destination " + strings.ToLower(in.Name)}, nil
+}
+
+func (destinationCreate) Apply(ctx context.Context, env core.Env, in DestinationInput) (Destination, error) {
+	f, s, err := check(ctx, env.DB.Read(), "", in.definition(), nil)
+	if err != nil {
+		return Destination{}, core.Definite(err)
+	}
+	now := env.Clock.Now()
+	id, err := ulid.New(ulid.Timestamp(now), rand.Reader)
+	if err != nil {
+		return Destination{}, fmt.Errorf("backups: destination id: %w", err)
+	}
+	r := row{ID: id.String(), Name: in.Name, Kind: in.Kind, Fields: f, Version: 1, CreatedAt: now}
+	if in.Kind == KindSFTP {
+		if s[SecretSSHKey], r.PublicKey, err = keyPair(); err != nil {
+			return Destination{}, err
+		}
+	}
+	if err := sealed(env, &r, s, nil, nil); err != nil {
+		return Destination{}, err
+	}
+	if err := write(ctx, env, nil, &r, nil); err != nil {
+		return Destination{}, err
+	}
+	return destinationView(ctx, env.DB.Read(), r.ID)
+}
+
+func (destinationCreate) Verify(ctx context.Context, env core.Env, in DestinationInput, out Destination) error {
+	r, err := load(ctx, env.DB.Read(), out.ID)
+	if err != nil {
+		return err
+	}
+	if r.Name != in.Name || r.Kind != in.Kind {
+		return fmt.Errorf("backups: destination %s does not hold the created settings", out.ID)
+	}
+	return nil
+}
+
+func (destinationCreate) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
+	return observe(ctx, env, e)
+}
+
+func (destinationCreate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	return core.InverseResult{}, inverse(ctx, env, e)
+}
+
+type destinationUpdate struct{}
+
+func (in DestinationUpdateInput) definition() definition {
+	return definition{Name: in.Name, Kind: in.Kind, S3: in.S3, B2: in.B2, SFTP: in.SFTP}
+}
+
+// change is an update's move of destination r to want; prev are r's
+// secrets.
+type change struct {
+	r, want row
+	prev, s map[string]string
+	hosts   []string
+}
+
+func (destinationUpdate) plan(ctx context.Context, env core.Env, in DestinationUpdateInput) (change, error) {
+	q := env.DB.Read()
+	r, err := load(ctx, q, in.ID)
+	if err != nil {
+		return change{}, err
+	}
+	prev, err := open(env.Sealer, r)
+	if err != nil {
+		return change{}, err
+	}
+	keep := prev
+	if in.Kind != r.Kind {
+		keep = nil
+	}
+	f, s, err := check(ctx, q, r.ID, in.definition(), keep)
+	if err != nil {
+		return change{}, err
+	}
+	if in.NewKeyPair && in.Kind != KindSFTP {
+		return change{}, invalid("/newKeyPair", "only an sftp destination has a key pair")
+	}
+	hosts, err := users(ctx, q, r.ID)
+	if err != nil {
+		return change{}, err
+	}
+	if len(hosts) > 0 && !sameLocation(r.Kind, r.Fields, in.Kind, f) {
+		return change{}, inUse(r.Name, hosts)
+	}
+	want := r
+	want.Name, want.Kind, want.Fields, want.Version = in.Name, in.Kind, f, r.Version+1
+	if in.Kind != KindSFTP {
+		want.PublicKey = ""
+	}
+	return change{r: r, want: want, prev: prev, s: s, hosts: hosts}, nil
+}
+
+func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in DestinationUpdateInput) (core.PlanOutcome, error) {
+	c, err := h.plan(ctx, env, in)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	diff := []core.DiffLine{
+		{Op: "-", Text: describe(c.r.Kind, c.r.Name, c.r.location())},
+		{Op: "+", Text: describe(c.want.Kind, c.want.Name, c.want.location())},
+		{Op: " ", Text: fmt.Sprintf("credentials version %d to %d", c.r.Version, c.want.Version)},
+	}
+	if in.Kind == KindSFTP && (in.NewKeyPair || c.s[SecretSSHKey] == "") {
+		diff = append(diff, core.DiffLine{Op: "+", Text: "a new ed25519 key pair; add its public key to the server's authorized_keys"})
+	}
+	if len(c.hosts) > 0 {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "used by " + strings.Join(c.hosts, ", ")})
+	}
+	diff = append(diff, core.DiffLine{Op: " ",
+		Text: "undone by restoring the previous settings and secrets as a new credentials version"})
+	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: rowHash(c.r)}, nil
+}
+
+func (h destinationUpdate) Apply(ctx context.Context, env core.Env, in DestinationUpdateInput) (Destination, error) {
+	c, err := h.plan(ctx, env, in)
+	if err != nil {
+		return Destination{}, core.Definite(err)
+	}
+	if in.Kind == KindSFTP && (in.NewKeyPair || c.s[SecretSSHKey] == "") {
+		if c.s[SecretSSHKey], c.want.PublicKey, err = keyPair(); err != nil {
+			return Destination{}, err
+		}
+	}
+	if err := sealed(env, &c.want, c.s, c.prev, &c.r); err != nil {
+		return Destination{}, err
+	}
+	if err := write(ctx, env, &c.r, &c.want, c.prev); err != nil {
+		return Destination{}, err
+	}
+	return destinationView(ctx, env.DB.Read(), c.r.ID)
+}
+
+func (destinationUpdate) Verify(ctx context.Context, env core.Env, in DestinationUpdateInput, out Destination) error {
+	r, err := load(ctx, env.DB.Read(), in.ID)
+	if err != nil {
+		return err
+	}
+	if r.Name != in.Name || r.Kind != in.Kind || r.Version < out.CredentialsVersion {
+		return fmt.Errorf("backups: destination %s does not hold the updated settings", in.ID)
+	}
+	return nil
+}
+
+func (destinationUpdate) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
+	return observe(ctx, env, e)
+}
+
+func (destinationUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	return core.InverseResult{}, inverse(ctx, env, e)
+}
+
+func observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
+	id := strings.TrimPrefix(e.Resource, effectPrefix)
+	obs := core.Observation{Resource: e.Resource, Matches: 1, Exclusive: true}
+	r, err := load(ctx, env.DB.Read(), id)
+	switch {
+	case errcode.From(err).Code == errcode.NotFound:
+		obs.Current = doc(nil)
+	case err != nil:
+		return core.Observation{}, err
+	default:
+		obs.Current = doc(&r)
+	}
+	return obs, nil
+}
+
+// inverse puts the destination an effect names back in its Before state:
+// it deletes a created one, or restores an updated one's record and
+// secrets as a new credentials version. Neither moves a location a host
+// repository uses.
+func inverse(ctx context.Context, env core.Env, e core.Effect) error {
+	id := strings.TrimPrefix(e.Resource, effectPrefix)
+	var was *stateDoc
+	if string(e.Before.State) != "null" {
+		was = &stateDoc{}
+		if err := json.Unmarshal(e.Before.State, was); err != nil {
+			return core.Definite(fmt.Errorf("backups: read the effect's prior state: %w", err))
+		}
+	}
+	var prev map[string]string
+	if was != nil {
+		plain, err := env.Effects.Secret(ctx, e.Seq)
+		if err != nil {
+			return core.Definite(fmt.Errorf("backups: read the effect's prior secrets: %w", err))
+		}
+		if err := json.Unmarshal(plain, &prev); err != nil {
+			return core.Definite(fmt.Errorf("backups: read the effect's prior secrets: %w", err))
+		}
+	}
+	return env.DB.Write(ctx, func(tx *sql.Tx) error {
+		r, err := load(ctx, tx, id)
+		if err != nil {
+			return core.Definite(err)
+		}
+		hosts, err := users(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if was == nil {
+			if len(hosts) > 0 {
+				return core.Definite(inUse(r.Name, hosts))
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM backups_destinations WHERE id = ?`, id); err != nil {
+				return fmt.Errorf("backups: delete the destination: %w", err)
+			}
+			return nil
+		}
+		if len(hosts) > 0 && !sameLocation(r.Kind, r.Fields, was.Kind, was.Fields) {
+			return core.Definite(inUse(r.Name, hosts))
+		}
+		if fs, err := checkName(ctx, tx, id, was.Name); err != nil {
+			return err
+		} else if len(fs) > 0 {
+			return core.Definite(refusal(fs))
+		}
+		ct, err := seal(env, id, prev)
+		if err != nil {
+			return err
+		}
+		r.Name, r.Kind, r.Fields, r.PublicKey = was.Name, was.Kind, was.Fields, was.PublicKey
+		r.SecretCT, r.SecretsTag, r.Version = ct, was.SecretsTag, r.Version+1
+		return writeRow(ctx, tx, r)
+	})
+}
+
+type destinationDelete struct{}
+
+func (destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (core.PlanOutcome, error) {
+	q := env.DB.Read()
+	r, err := load(ctx, q, in.ID)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	hosts, err := users(ctx, q, r.ID)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if len(hosts) > 0 {
+		return core.PlanOutcome{}, inUse(r.Name, hosts)
+	}
+	return core.PlanOutcome{
+		Diff: []core.DiffLine{
+			{Op: "-", Text: describe(r.Kind, r.Name, r.location())},
+			{Op: " ", Text: "repositories already at this location are not touched"},
+		},
+		Guards: []core.Guard{}, StateHash: rowHash(r), Confirmation: r.Name,
+	}, nil
+}
+
+func (destinationDelete) Apply(ctx context.Context, env core.Env, in IDInput) (Destination, error) {
+	var out Destination
+	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		r, err := load(ctx, tx, in.ID)
+		if err != nil {
+			return core.Definite(err)
+		}
+		hosts, err := users(ctx, tx, r.ID)
+		if err != nil {
+			return err
+		}
+		if len(hosts) > 0 {
+			return core.Definite(inUse(r.Name, hosts))
+		}
+		out = view(r, hosts)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_destinations WHERE id = ?`, r.ID); err != nil {
+			return fmt.Errorf("backups: delete the destination: %w", err)
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (destinationDelete) Verify(ctx context.Context, env core.Env, in IDInput, _ Destination) error {
+	_, err := load(ctx, env.DB.Read(), in.ID)
+	switch {
+	case errcode.From(err).Code == errcode.NotFound:
+		return nil
+	case err != nil:
+		return err
+	}
+	return fmt.Errorf("backups: destination %s still exists", in.ID)
+}
+
+// fleetAdmin refuses a caller below admin on the whole fleet; the route
+// checks it too, and destinations hold every host's credentials.
+func fleetAdmin(p core.Principal) error {
+	a := p.HostAccess()
+	if !a.Fleet || !a.AllHosts(core.ScopeAdmin) {
+		return errcode.New(errcode.Forbidden, "backup destinations need the admin scope on the whole fleet")
+	}
+	return nil
+}
+
+// hostAdmin refuses a caller who is admin of no host; the route checks it
+// too.
+func hostAdmin(p core.Principal) error {
+	if !p.HostAccess().AnyHost(core.ScopeAdmin) {
+		return errcode.New(errcode.Forbidden, "backup destination names need the admin scope on a host")
+	}
+	return nil
+}
+
+type destinationList struct{}
+
+func (destinationList) Read(ctx context.Context, env core.Env, _ NoInput) (DestinationList, error) {
+	if err := fleetAdmin(env.Principal); err != nil {
+		return DestinationList{}, err
+	}
+	q := env.DB.Read()
+	rows, err := loadRows(ctx, q, "")
+	if err != nil {
+		return DestinationList{}, err
+	}
+	out := DestinationList{Destinations: make([]Destination, 0, len(rows))}
+	for _, r := range rows {
+		hosts, err := users(ctx, q, r.ID)
+		if err != nil {
+			return DestinationList{}, err
+		}
+		out.Destinations = append(out.Destinations, view(r, hosts))
+	}
+	return out, nil
+}
+
+type destinationNames struct{}
+
+func (destinationNames) Read(ctx context.Context, env core.Env, _ NoInput) (DestinationNames, error) {
+	if err := hostAdmin(env.Principal); err != nil {
+		return DestinationNames{}, err
+	}
+	rows, err := loadRows(ctx, env.DB.Read(), "")
+	if err != nil {
+		return DestinationNames{}, err
+	}
+	out := DestinationNames{Destinations: make([]DestinationName, 0, len(rows))}
+	for _, r := range rows {
+		out.Destinations = append(out.Destinations, DestinationName{ID: r.ID, Name: r.Name, Kind: r.Kind, CredentialsVersion: r.Version})
+	}
+	return out, nil
+}
+
+// S3Input is an s3 destination's settings.
+type S3Input struct {
+	Endpoint    string `json:"endpoint" jsonschema:"minLength=1" jsonschema_description:"The S3 endpoint, an https URL of a host and optional port."`
+	Bucket      string `json:"bucket" jsonschema:"minLength=1" jsonschema_description:"The bucket: 3 to 63 lower case letters, digits, dots or hyphens."`
+	Prefix      string `json:"prefix,omitempty" jsonschema_description:"A path inside the bucket; the host repositories lie below it."`
+	Region      string `json:"region,omitempty" jsonschema_description:"The bucket's region, when the provider needs one."`
+	AccessKeyID string `json:"accessKeyId" jsonschema:"minLength=1" jsonschema_description:"The access key id."`
+	SecretKey   string `json:"secretKey,omitempty" secret:"true" jsonschema_description:"The secret access key; write-only, required on create, and an update keeps a stored one it omits."`
+}
+
+// B2Input is a b2 destination's settings, used through Backblaze's
+// S3-compatible endpoint of the bucket's region.
+type B2Input struct {
+	Bucket         string `json:"bucket" jsonschema:"minLength=1" jsonschema_description:"The bucket: 6 to 50 letters, digits or hyphens."`
+	Prefix         string `json:"prefix,omitempty" jsonschema_description:"A path inside the bucket; the host repositories lie below it."`
+	Region         string `json:"region" jsonschema:"minLength=1" jsonschema_description:"The bucket's region, such as us-west-004."`
+	KeyID          string `json:"keyId" jsonschema:"minLength=1" jsonschema_description:"The application key's id."`
+	ApplicationKey string `json:"applicationKey,omitempty" secret:"true" jsonschema_description:"The application key; write-only, required on create, and an update keeps a stored one it omits."`
+}
+
+// SFTPInput is an sftp destination's settings. Darkpanel makes its key
+// pair.
+type SFTPInput struct {
+	Host       string `json:"host" jsonschema:"minLength=1" jsonschema_description:"The server's host name or IP address."`
+	Port       int    `json:"port,omitempty" jsonschema:"minimum=1,maximum=65535" jsonschema_description:"The SSH port; 22 when omitted."`
+	User       string `json:"user" jsonschema:"minLength=1" jsonschema_description:"The user to sign in as."`
+	BasePath   string `json:"basePath" jsonschema:"minLength=1" jsonschema_description:"An absolute, clean path; the host repositories lie below it."`
+	KnownHosts string `json:"knownHosts" jsonschema:"minLength=1" jsonschema_description:"The server's known_hosts line, naming the host (as [host]:port off port 22)."`
+}
+
+// DestinationInput is the input of backups.destination.create/v1: the
+// settings object named by kind and no other.
+type DestinationInput struct {
+	Name string     `json:"name" jsonschema:"pattern=^[A-Za-z0-9][A-Za-z0-9 ._-]{0\\,47}$" jsonschema_description:"The name: 1 to 48 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit."`
+	Kind string     `json:"kind" jsonschema:"enum=s3,enum=b2,enum=sftp" jsonschema_description:"The destination kind."`
+	S3   *S3Input   `json:"s3,omitempty" jsonschema_description:"The settings of an s3 destination."`
+	B2   *B2Input   `json:"b2,omitempty" jsonschema_description:"The settings of a b2 destination."`
+	SFTP *SFTPInput `json:"sftp,omitempty" jsonschema_description:"The settings of an sftp destination."`
+}
+
+// DestinationUpdateInput is the input of backups.destination.update/v1. It
+// replaces the destination's settings, except a secret it omits; the kind
+// and location stay while a host repository uses the destination. Every
+// update raises the credentials version.
+type DestinationUpdateInput struct {
+	ID         string     `json:"id" jsonschema:"minLength=1" jsonschema_description:"The destination's id."`
+	Name       string     `json:"name" jsonschema:"pattern=^[A-Za-z0-9][A-Za-z0-9 ._-]{0\\,47}$" jsonschema_description:"The name, as backups.destination.create takes it."`
+	Kind       string     `json:"kind" jsonschema:"enum=s3,enum=b2,enum=sftp" jsonschema_description:"The destination kind."`
+	S3         *S3Input   `json:"s3,omitempty" jsonschema_description:"The settings of an s3 destination."`
+	B2         *B2Input   `json:"b2,omitempty" jsonschema_description:"The settings of a b2 destination."`
+	SFTP       *SFTPInput `json:"sftp,omitempty" jsonschema_description:"The settings of an sftp destination."`
+	NewKeyPair bool       `json:"newKeyPair,omitempty" jsonschema_description:"Make a new key pair for an sftp destination; its public key replaces the old one on the server."`
+}
+
+// IDInput is the input of backups.destination.delete/v1.
+type IDInput struct {
+	ID string `json:"id" jsonschema:"minLength=1" jsonschema_description:"The destination's id."`
+}
+
+// NoInput is the input of the destination reads.
+type NoInput struct{}
+
+// S3View is an s3 destination's settings as reads show them.
+type S3View struct {
+	Endpoint        string `json:"endpoint"`
+	Bucket          string `json:"bucket"`
+	Prefix          string `json:"prefix"`
+	Region          string `json:"region"`
+	AccessKeyID     string `json:"accessKeyId"`
+	SecretKeyStored bool   `json:"secretKeyStored"`
+}
+
+// B2View is a b2 destination's settings as reads show them.
+type B2View struct {
+	Bucket               string `json:"bucket"`
+	Prefix               string `json:"prefix"`
+	Region               string `json:"region"`
+	KeyID                string `json:"keyId"`
+	ApplicationKeyStored bool   `json:"applicationKeyStored"`
+}
+
+// SFTPView is an sftp destination's settings as reads show them, with the
+// public key to add to the server's authorized_keys.
+type SFTPView struct {
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	User       string `json:"user"`
+	BasePath   string `json:"basePath"`
+	KnownHosts string `json:"knownHosts"`
+	PublicKey  string `json:"publicKey"`
+}
+
+// Destination is a backup destination as reads and changes answer it.
+type Destination struct {
+	ID                 string    `json:"id"`
+	Name               string    `json:"name"`
+	Kind               string    `json:"kind"`
+	Location           string    `json:"location"`
+	CredentialsVersion int       `json:"credentialsVersion"`
+	Hosts              []string  `json:"hosts"`
+	CreatedAt          time.Time `json:"createdAt"`
+	S3                 *S3View   `json:"s3,omitempty" jsonschema:"nullable"`
+	B2                 *B2View   `json:"b2,omitempty" jsonschema:"nullable"`
+	SFTP               *SFTPView `json:"sftp,omitempty" jsonschema:"nullable"`
+}
+
+// DestinationList is the output of backups.destination.list/v1.
+type DestinationList struct {
+	Destinations []Destination `json:"destinations"`
+}
+
+// DestinationName is one destination in backups.destination.names/v1.
+type DestinationName struct {
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Kind               string `json:"kind"`
+	CredentialsVersion int    `json:"credentialsVersion"`
+}
+
+// DestinationNames is the output of backups.destination.names/v1.
+type DestinationNames struct {
+	Destinations []DestinationName `json:"destinations"`
+}

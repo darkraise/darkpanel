@@ -58,6 +58,8 @@ Each module has a page of its own:
   host, for admins, after an authenticator code.
 - [jobs](modules/jobs.md) runs commands on a schedule through systemd timers.
 - [tuning](modules/tuning.md) sets kernel parameters and manages a swap file.
+- [backups](modules/backups.md) keeps restic backups at fleet-wide
+  destinations: S3, Backblaze B2 or an SFTP server.
 
 ## When something goes wrong
 

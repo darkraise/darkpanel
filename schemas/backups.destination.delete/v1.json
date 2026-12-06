@@ -1,0 +1,191 @@
+{
+  "name": "backups.destination.delete",
+  "version": 1,
+  "class": "irreversible",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/IDInput",
+    "$defs": {
+      "IDInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination's id."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Destination",
+    "$defs": {
+      "B2View": {
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "applicationKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "prefix",
+          "region",
+          "keyId",
+          "applicationKeyStored"
+        ]
+      },
+      "Destination": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/S3View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b2": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/B2View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sftp": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/SFTPView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "hosts",
+          "createdAt"
+        ]
+      },
+      "S3View": {
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "accessKeyId": {
+            "type": "string"
+          },
+          "secretKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "endpoint",
+          "bucket",
+          "prefix",
+          "region",
+          "accessKeyId",
+          "secretKeyStored"
+        ]
+      },
+      "SFTPView": {
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "user",
+          "basePath",
+          "knownHosts",
+          "publicKey"
+        ]
+      }
+    }
+  }
+}

@@ -182,6 +182,19 @@ const (
 	ToolsDownloadFailed   Code = "tools.download_failed"
 )
 
+// Action-level codes of the backups module.
+const (
+	BackupsSSHMissing       Code = "backups.ssh_missing"
+	BackupsRepoExists       Code = "backups.repo_exists"
+	BackupsRepoInUse        Code = "backups.repo_in_use"
+	BackupsWrongPassword    Code = "backups.wrong_password"
+	BackupsRunning          Code = "backups.running"
+	BackupsBusy             Code = "backups.busy"
+	BackupsNoSpace          Code = "backups.no_space"
+	BackupsDestinationInUse Code = "backups.destination_in_use"
+	BackupsSourceRefused    Code = "backups.source_refused"
+)
+
 type info struct {
 	status int
 	title  string
@@ -322,6 +335,15 @@ var registry = map[Code]info{
 	SystemAptFailed:                  {http.StatusInternalServerError, "Package operation failed"},
 	ToolsChecksumMismatch:            {http.StatusBadGateway, "Downloaded tool does not match its pin"},
 	ToolsDownloadFailed:              {http.StatusBadGateway, "Tool download failed"},
+	BackupsSSHMissing:                {http.StatusConflict, "SSH client missing"},
+	BackupsRepoExists:                {http.StatusConflict, "Repository already exists"},
+	BackupsRepoInUse:                 {http.StatusConflict, "Repository in use"},
+	BackupsWrongPassword:             {http.StatusConflict, "Wrong repository password"},
+	BackupsRunning:                   {http.StatusConflict, "Backup already running"},
+	BackupsBusy:                      {http.StatusConflict, "Backups busy"},
+	BackupsNoSpace:                   {http.StatusInsufficientStorage, "Not enough space"},
+	BackupsDestinationInUse:          {http.StatusConflict, "Destination in use"},
+	BackupsSourceRefused:             {http.StatusUnprocessableEntity, "Backup source refused"},
 }
 
 // Known reports whether c is in the registry.

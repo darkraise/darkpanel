@@ -4,6 +4,7 @@ package modules
 
 import (
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare"
 	"github.com/darkraise/darkpanel/internal/modules/console"
 	"github.com/darkraise/darkpanel/internal/modules/derp"
@@ -45,6 +46,7 @@ func All() []core.Module {
 		fail2ban.Module(),
 		console.Module(),
 		jobs.Module(),
+		backups.Module(),
 	}
 	return append(others, tuning.Module(others...))
 }

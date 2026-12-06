@@ -1,0 +1,61 @@
+{
+  "name": "backups.destination.names",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DestinationNames",
+    "$defs": {
+      "DestinationName": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "credentialsVersion"
+        ]
+      },
+      "DestinationNames": {
+        "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/$defs/DestinationName"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destinations"
+        ]
+      }
+    }
+  }
+}

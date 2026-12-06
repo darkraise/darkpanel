@@ -760,6 +760,1053 @@
         ],
         "type": "object"
       },
+      "backups.destination.create.v1.input": {
+        "$ref": "#/components/schemas/backups.destination.create.v1.input.DestinationInput"
+      },
+      "backups.destination.create.v1.input.B2Input": {
+        "additionalProperties": false,
+        "properties": {
+          "applicationKey": {
+            "description": "The application key; write-only, required on create, and an update keeps a stored one it omits.",
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "bucket": {
+            "description": "The bucket: 6 to 50 letters, digits or hyphens.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "keyId": {
+            "description": "The application key's id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "prefix": {
+            "description": "A path inside the bucket; the host repositories lie below it.",
+            "type": "string"
+          },
+          "region": {
+            "description": "The bucket's region, such as us-west-004.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "region",
+          "keyId"
+        ],
+        "type": "object"
+      },
+      "backups.destination.create.v1.input.DestinationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "b2": {
+            "$ref": "#/components/schemas/backups.destination.create.v1.input.B2Input",
+            "description": "The settings of a b2 destination."
+          },
+          "kind": {
+            "description": "The destination kind.",
+            "enum": [
+              "s3",
+              "b2",
+              "sftp"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The name: 1 to 48 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$",
+            "type": "string"
+          },
+          "s3": {
+            "$ref": "#/components/schemas/backups.destination.create.v1.input.S3Input",
+            "description": "The settings of an s3 destination."
+          },
+          "sftp": {
+            "$ref": "#/components/schemas/backups.destination.create.v1.input.SFTPInput",
+            "description": "The settings of an sftp destination."
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "backups.destination.create.v1.input.S3Input": {
+        "additionalProperties": false,
+        "properties": {
+          "accessKeyId": {
+            "description": "The access key id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "bucket": {
+            "description": "The bucket: 3 to 63 lower case letters, digits, dots or hyphens.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "The S3 endpoint, an https URL of a host and optional port.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "prefix": {
+            "description": "A path inside the bucket; the host repositories lie below it.",
+            "type": "string"
+          },
+          "region": {
+            "description": "The bucket's region, when the provider needs one.",
+            "type": "string"
+          },
+          "secretKey": {
+            "description": "The secret access key; write-only, required on create, and an update keeps a stored one it omits.",
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "required": [
+          "endpoint",
+          "bucket",
+          "accessKeyId"
+        ],
+        "type": "object"
+      },
+      "backups.destination.create.v1.input.SFTPInput": {
+        "additionalProperties": false,
+        "properties": {
+          "basePath": {
+            "description": "An absolute, clean path; the host repositories lie below it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "host": {
+            "description": "The server's host name or IP address.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "knownHosts": {
+            "description": "The server's known_hosts line, naming the host (as [host]:port off port 22).",
+            "minLength": 1,
+            "type": "string"
+          },
+          "port": {
+            "description": "The SSH port; 22 when omitted.",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "user": {
+            "description": "The user to sign in as.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "user",
+          "basePath",
+          "knownHosts"
+        ],
+        "type": "object"
+      },
+      "backups.destination.create.v1.output": {
+        "$ref": "#/components/schemas/backups.destination.create.v1.output.Destination"
+      },
+      "backups.destination.create.v1.output.B2View": {
+        "properties": {
+          "applicationKeyStored": {
+            "type": "boolean"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "prefix",
+          "region",
+          "keyId",
+          "applicationKeyStored"
+        ],
+        "type": "object"
+      },
+      "backups.destination.create.v1.output.Destination": {
+        "properties": {
+          "b2": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.create.v1.output.B2View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.create.v1.output.S3View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sftp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.create.v1.output.SFTPView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "hosts",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "backups.destination.create.v1.output.S3View": {
+        "properties": {
+          "accessKeyId": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "secretKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "endpoint",
+          "bucket",
+          "prefix",
+          "region",
+          "accessKeyId",
+          "secretKeyStored"
+        ],
+        "type": "object"
+      },
+      "backups.destination.create.v1.output.SFTPView": {
+        "properties": {
+          "basePath": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "user",
+          "basePath",
+          "knownHosts",
+          "publicKey"
+        ],
+        "type": "object"
+      },
+      "backups.destination.delete.v1.input": {
+        "$ref": "#/components/schemas/backups.destination.delete.v1.input.IDInput"
+      },
+      "backups.destination.delete.v1.input.IDInput": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The destination's id.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "backups.destination.delete.v1.output": {
+        "$ref": "#/components/schemas/backups.destination.delete.v1.output.Destination"
+      },
+      "backups.destination.delete.v1.output.B2View": {
+        "properties": {
+          "applicationKeyStored": {
+            "type": "boolean"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "prefix",
+          "region",
+          "keyId",
+          "applicationKeyStored"
+        ],
+        "type": "object"
+      },
+      "backups.destination.delete.v1.output.Destination": {
+        "properties": {
+          "b2": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.delete.v1.output.B2View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.delete.v1.output.S3View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sftp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.delete.v1.output.SFTPView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "hosts",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "backups.destination.delete.v1.output.S3View": {
+        "properties": {
+          "accessKeyId": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "secretKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "endpoint",
+          "bucket",
+          "prefix",
+          "region",
+          "accessKeyId",
+          "secretKeyStored"
+        ],
+        "type": "object"
+      },
+      "backups.destination.delete.v1.output.SFTPView": {
+        "properties": {
+          "basePath": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "user",
+          "basePath",
+          "knownHosts",
+          "publicKey"
+        ],
+        "type": "object"
+      },
+      "backups.destination.list.v1.input": {
+        "$ref": "#/components/schemas/backups.destination.list.v1.input.NoInput"
+      },
+      "backups.destination.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "backups.destination.list.v1.output": {
+        "$ref": "#/components/schemas/backups.destination.list.v1.output.DestinationList"
+      },
+      "backups.destination.list.v1.output.B2View": {
+        "properties": {
+          "applicationKeyStored": {
+            "type": "boolean"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "prefix",
+          "region",
+          "keyId",
+          "applicationKeyStored"
+        ],
+        "type": "object"
+      },
+      "backups.destination.list.v1.output.Destination": {
+        "properties": {
+          "b2": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.list.v1.output.B2View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.list.v1.output.S3View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sftp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.list.v1.output.SFTPView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "hosts",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "backups.destination.list.v1.output.DestinationList": {
+        "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/backups.destination.list.v1.output.Destination"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "destinations"
+        ],
+        "type": "object"
+      },
+      "backups.destination.list.v1.output.S3View": {
+        "properties": {
+          "accessKeyId": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "secretKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "endpoint",
+          "bucket",
+          "prefix",
+          "region",
+          "accessKeyId",
+          "secretKeyStored"
+        ],
+        "type": "object"
+      },
+      "backups.destination.list.v1.output.SFTPView": {
+        "properties": {
+          "basePath": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "user",
+          "basePath",
+          "knownHosts",
+          "publicKey"
+        ],
+        "type": "object"
+      },
+      "backups.destination.names.v1.input": {
+        "$ref": "#/components/schemas/backups.destination.names.v1.input.NoInput"
+      },
+      "backups.destination.names.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "backups.destination.names.v1.output": {
+        "$ref": "#/components/schemas/backups.destination.names.v1.output.DestinationNames"
+      },
+      "backups.destination.names.v1.output.DestinationName": {
+        "properties": {
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "credentialsVersion"
+        ],
+        "type": "object"
+      },
+      "backups.destination.names.v1.output.DestinationNames": {
+        "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/backups.destination.names.v1.output.DestinationName"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "destinations"
+        ],
+        "type": "object"
+      },
+      "backups.destination.update.v1.input": {
+        "$ref": "#/components/schemas/backups.destination.update.v1.input.DestinationUpdateInput"
+      },
+      "backups.destination.update.v1.input.B2Input": {
+        "additionalProperties": false,
+        "properties": {
+          "applicationKey": {
+            "description": "The application key; write-only, required on create, and an update keeps a stored one it omits.",
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "bucket": {
+            "description": "The bucket: 6 to 50 letters, digits or hyphens.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "keyId": {
+            "description": "The application key's id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "prefix": {
+            "description": "A path inside the bucket; the host repositories lie below it.",
+            "type": "string"
+          },
+          "region": {
+            "description": "The bucket's region, such as us-west-004.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "region",
+          "keyId"
+        ],
+        "type": "object"
+      },
+      "backups.destination.update.v1.input.DestinationUpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "b2": {
+            "$ref": "#/components/schemas/backups.destination.update.v1.input.B2Input",
+            "description": "The settings of a b2 destination."
+          },
+          "id": {
+            "description": "The destination's id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "description": "The destination kind.",
+            "enum": [
+              "s3",
+              "b2",
+              "sftp"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The name, as backups.destination.create takes it.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$",
+            "type": "string"
+          },
+          "newKeyPair": {
+            "description": "Make a new key pair for an sftp destination; its public key replaces the old one on the server.",
+            "type": "boolean"
+          },
+          "s3": {
+            "$ref": "#/components/schemas/backups.destination.update.v1.input.S3Input",
+            "description": "The settings of an s3 destination."
+          },
+          "sftp": {
+            "$ref": "#/components/schemas/backups.destination.update.v1.input.SFTPInput",
+            "description": "The settings of an sftp destination."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "backups.destination.update.v1.input.S3Input": {
+        "additionalProperties": false,
+        "properties": {
+          "accessKeyId": {
+            "description": "The access key id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "bucket": {
+            "description": "The bucket: 3 to 63 lower case letters, digits, dots or hyphens.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "The S3 endpoint, an https URL of a host and optional port.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "prefix": {
+            "description": "A path inside the bucket; the host repositories lie below it.",
+            "type": "string"
+          },
+          "region": {
+            "description": "The bucket's region, when the provider needs one.",
+            "type": "string"
+          },
+          "secretKey": {
+            "description": "The secret access key; write-only, required on create, and an update keeps a stored one it omits.",
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "required": [
+          "endpoint",
+          "bucket",
+          "accessKeyId"
+        ],
+        "type": "object"
+      },
+      "backups.destination.update.v1.input.SFTPInput": {
+        "additionalProperties": false,
+        "properties": {
+          "basePath": {
+            "description": "An absolute, clean path; the host repositories lie below it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "host": {
+            "description": "The server's host name or IP address.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "knownHosts": {
+            "description": "The server's known_hosts line, naming the host (as [host]:port off port 22).",
+            "minLength": 1,
+            "type": "string"
+          },
+          "port": {
+            "description": "The SSH port; 22 when omitted.",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "user": {
+            "description": "The user to sign in as.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "user",
+          "basePath",
+          "knownHosts"
+        ],
+        "type": "object"
+      },
+      "backups.destination.update.v1.output": {
+        "$ref": "#/components/schemas/backups.destination.update.v1.output.Destination"
+      },
+      "backups.destination.update.v1.output.B2View": {
+        "properties": {
+          "applicationKeyStored": {
+            "type": "boolean"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket",
+          "prefix",
+          "region",
+          "keyId",
+          "applicationKeyStored"
+        ],
+        "type": "object"
+      },
+      "backups.destination.update.v1.output.Destination": {
+        "properties": {
+          "b2": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.update.v1.output.B2View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.update.v1.output.S3View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sftp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/backups.destination.update.v1.output.SFTPView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "hosts",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "backups.destination.update.v1.output.S3View": {
+        "properties": {
+          "accessKeyId": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "secretKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "endpoint",
+          "bucket",
+          "prefix",
+          "region",
+          "accessKeyId",
+          "secretKeyStored"
+        ],
+        "type": "object"
+      },
+      "backups.destination.update.v1.output.SFTPView": {
+        "properties": {
+          "basePath": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "user",
+          "basePath",
+          "knownHosts",
+          "publicKey"
+        ],
+        "type": "object"
+      },
       "cloudflare.account.connect.v1.input": {
         "$ref": "#/components/schemas/cloudflare.account.connect.v1.input.ConnectInput"
       },
@@ -24309,6 +25356,379 @@
           }
         ],
         "summary": "Turn Tailscale sign-in on or off."
+      }
+    },
+    "/api/v1/actions/backups.destination.create/v1/apply": {
+      "post": {
+        "operationId": "backups.destination.create.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a fleet backup destination: an S3 or B2 bucket, or an SFTP server; its secrets are write-only."
+      }
+    },
+    "/api/v1/actions/backups.destination.create/v1/plan": {
+      "post": {
+        "operationId": "backups.destination.create.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.destination.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a fleet backup destination: an S3 or B2 bucket, or an SFTP server; its secrets are write-only."
+      }
+    },
+    "/api/v1/actions/backups.destination.delete/v1/apply": {
+      "post": {
+        "operationId": "backups.destination.delete.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a backup destination no host repository uses; the confirmation phrase is its name."
+      }
+    },
+    "/api/v1/actions/backups.destination.delete/v1/plan": {
+      "post": {
+        "operationId": "backups.destination.delete.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.destination.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a backup destination no host repository uses; the confirmation phrase is its name."
+      }
+    },
+    "/api/v1/actions/backups.destination.list/v1/read": {
+      "post": {
+        "operationId": "backups.destination.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.destination.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.destination.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the backup destinations with their locations and the hosts using them; secrets are never returned."
+      }
+    },
+    "/api/v1/actions/backups.destination.names/v1/read": {
+      "post": {
+        "operationId": "backups.destination.names.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.destination.names.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.destination.names.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the backup destinations' ids, names and kinds, for an admin of any host to pick one."
+      }
+    },
+    "/api/v1/actions/backups.destination.update/v1/apply": {
+      "post": {
+        "operationId": "backups.destination.update.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while a host repository uses it."
+      }
+    },
+    "/api/v1/actions/backups.destination.update/v1/plan": {
+      "post": {
+        "operationId": "backups.destination.update.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.destination.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while a host repository uses it."
       }
     },
     "/api/v1/actions/cloudflare.account.connect/v1/apply": {

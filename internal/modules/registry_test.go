@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -412,14 +413,32 @@ func TestW12cDeployPublicCommandIsV2(t *testing.T) {
 }
 
 // TestRegistry shows that the registry holds the six M11 host-administration
-// modules, with console and jobs off until an admin turns them on.
+// modules, with console and jobs off until an admin turns them on, and the
+// M12 backups module on, with its trees: restored copies kept at uninstall.
 func TestRegistry(t *testing.T) {
 	enabled := map[string]bool{}
+	trees := map[string]map[string]bool{}
 	for _, m := range built(t).Modules() {
 		enabled[m.ID] = m.DefaultEnabled
+		for _, op := range m.OwnedPaths {
+			if op.Kind == core.OwnedTree {
+				if trees[m.ID] == nil {
+					trees[m.ID] = map[string]bool{}
+				}
+				trees[m.ID][op.Path] = op.Keep
+			}
+		}
+	}
+	wantTrees := map[string]bool{
+		"/var/lib/darkpanel/tools": false, "/var/cache/darkpanel-restic": false, "/var/lib/darkpanel/backups": false,
+		"/var/lib/darkpanel-data/restores": true,
+	}
+	if !maps.Equal(trees["backups"], wantTrees) {
+		t.Errorf("module backups declares the trees %v (path: keep), want %v", trees["backups"], wantTrees)
 	}
 	for id, want := range map[string]bool{
 		"services": true, "users": true, "fail2ban": true, "tuning": true, "console": false, "jobs": false,
+		"backups": true,
 	} {
 		got, ok := enabled[id]
 		switch {
