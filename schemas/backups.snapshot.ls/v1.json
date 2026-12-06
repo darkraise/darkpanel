@@ -1,0 +1,96 @@
+{
+  "name": "backups.snapshot.ls",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SnapshotLsInput",
+    "$defs": {
+      "SnapshotLsInput": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination id of the host's repository."
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8,64}$",
+            "description": "The snapshot's id."
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The directory to list, absolute; / when empty."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 8192,
+            "description": "The cursor of the page before."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repo",
+          "snapshot"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SnapshotLs",
+    "$defs": {
+      "SnapshotEntry": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "file, dir, symlink or another of restic's node types."
+          },
+          "size": {
+            "type": "integer"
+          },
+          "mtime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "size",
+          "mtime"
+        ]
+      },
+      "SnapshotLs": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/$defs/SnapshotEntry"
+            },
+            "type": "array"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pass it to read the next page; absent on the last one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "entries"
+        ]
+      }
+    }
+  }
+}

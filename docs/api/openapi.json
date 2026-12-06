@@ -3284,6 +3284,173 @@
         ],
         "type": "object"
       },
+      "backups.snapshot.list.v1.input": {
+        "$ref": "#/components/schemas/backups.snapshot.list.v1.input.SnapshotListInput"
+      },
+      "backups.snapshot.list.v1.input.SnapshotListInput": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The cursor of the page before; empty for the newest snapshots.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "repo": {
+            "description": "The destination id of the host's repository.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "type": "object"
+      },
+      "backups.snapshot.list.v1.output": {
+        "$ref": "#/components/schemas/backups.snapshot.list.v1.output.SnapshotList"
+      },
+      "backups.snapshot.list.v1.output.Snapshot": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "files",
+              "volume",
+              "db"
+            ],
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "preRestoreOf": {
+            "type": "string"
+          },
+          "size": {
+            "description": "The bytes the snapshot holds.",
+            "type": "integer"
+          },
+          "source": {
+            "description": "What was backed up: paths and volumes, a volume, or instance/database.",
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "time",
+          "kind",
+          "source",
+          "size"
+        ],
+        "type": "object"
+      },
+      "backups.snapshot.list.v1.output.SnapshotList": {
+        "properties": {
+          "cursor": {
+            "description": "Pass it to read the next page; absent on the last one.",
+            "type": "string"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/backups.snapshot.list.v1.output.Snapshot"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "snapshots"
+        ],
+        "type": "object"
+      },
+      "backups.snapshot.ls.v1.input": {
+        "$ref": "#/components/schemas/backups.snapshot.ls.v1.input.SnapshotLsInput"
+      },
+      "backups.snapshot.ls.v1.input.SnapshotLsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The cursor of the page before.",
+            "maxLength": 8192,
+            "type": "string"
+          },
+          "path": {
+            "description": "The directory to list, absolute; / when empty.",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "repo": {
+            "description": "The destination id of the host's repository.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The snapshot's id.",
+            "pattern": "^[0-9a-f]{8,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "backups.snapshot.ls.v1.output": {
+        "$ref": "#/components/schemas/backups.snapshot.ls.v1.output.SnapshotLs"
+      },
+      "backups.snapshot.ls.v1.output.SnapshotEntry": {
+        "properties": {
+          "mtime": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "type": {
+            "description": "file, dir, symlink or another of restic's node types.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "size",
+          "mtime"
+        ],
+        "type": "object"
+      },
+      "backups.snapshot.ls.v1.output.SnapshotLs": {
+        "properties": {
+          "cursor": {
+            "description": "Pass it to read the next page; absent on the last one.",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/backups.snapshot.ls.v1.output.SnapshotEntry"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "entries"
+        ],
+        "type": "object"
+      },
       "cloudflare.account.connect.v1.input": {
         "$ref": "#/components/schemas/cloudflare.account.connect.v1.input.ConnectInput"
       },
@@ -36760,6 +36927,138 @@
           }
         ],
         "summary": "List this host's backup runs, oldest first, with each plan's last success."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.snapshot.list/v1/read": {
+      "post": {
+        "operationId": "backups.snapshot.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.snapshot.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.snapshot.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List a repository's snapshots, newest first, 200 a page."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.snapshot.ls/v1/read": {
+      "post": {
+        "operationId": "backups.snapshot.ls.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.snapshot.ls.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.snapshot.ls.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List one directory of a snapshot, 2000 entries a page."
       }
     },
     "/api/v1/hosts/{host}/actions/cloudflare.connector.list/v1/read": {

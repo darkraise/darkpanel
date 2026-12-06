@@ -1,0 +1,97 @@
+{
+  "name": "backups.snapshot.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SnapshotListInput",
+    "$defs": {
+      "SnapshotListInput": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination id of the host's repository."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "The cursor of the page before; empty for the newest snapshots."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repo"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SnapshotList",
+    "$defs": {
+      "Snapshot": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "files",
+              "volume",
+              "db"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "What was backed up: paths and volumes, a volume, or instance/database."
+          },
+          "size": {
+            "type": "integer",
+            "description": "The bytes the snapshot holds."
+          },
+          "preRestoreOf": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "time",
+          "kind",
+          "source",
+          "size"
+        ]
+      },
+      "SnapshotList": {
+        "properties": {
+          "snapshots": {
+            "items": {
+              "$ref": "#/$defs/Snapshot"
+            },
+            "type": "array"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pass it to read the next page; absent on the last one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshots"
+        ]
+      }
+    }
+  }
+}

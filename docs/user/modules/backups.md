@@ -120,6 +120,18 @@ success and a new gap. A disabled plan, or a plan on a host with the module
 off, is never overdue. When a host comes back online, the controller also
 sends it destination credentials that changed while it was away.
 
+## Snapshots
+
+The snapshot list of a repository shows what restic holds for this host,
+newest first: when each snapshot was taken, the plan that took it, whether
+it holds files, a volume or a database, its source and its size. A snapshot
+a restore took of its target before overwriting it is marked with the plan
+it belongs to. A database snapshot is listed only when a run recorded it as
+succeeded, so a dump that was cut short is never offered. Browsing a
+snapshot lists one directory at a time. Both reads ask restic without
+locking the repository, so they work while a backup runs, and give up after
+2 minutes.
+
 ## Actions
 
 | Name | Kind | Minimum scope | What it does |
@@ -139,6 +151,8 @@ sends it destination credentials that changed while it was away.
 | `backups.plan.run` | Compensable, never undone | `operate` on the host | Runs a plan now; refused with `backups.running` while it runs. |
 | `backups.plan.list` | Read | `read` on the host | Lists the plans: schedule in words, next run, last run's state and whether one runs now. |
 | `backups.run.list` | Read | `read` on the host | Lists the runs, oldest first, by plan, state and after a cursor, with each plan's last success and whether the module is on. |
+| `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source and size. |
+| `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
 
 Destination changes run on the controller. A later destination change ends
 the undo of an earlier one.

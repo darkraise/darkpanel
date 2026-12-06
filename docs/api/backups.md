@@ -842,3 +842,73 @@ Returned in the `output` field of the response.
 | `runs[].snapshots[].state` | string | yes | Values: succeeded, partial, failed. |
 | `runs[].start` | string | yes |  |
 | `runs[].state` | string | yes | Values: succeeded, partial, failed, skipped. |
+
+## backups.snapshot.list v1
+
+List a repository's snapshots, newest first, 200 a page.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/backups.snapshot.list/v1/read` |
+
+Minimum scope: `read`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string | no | The cursor of the page before; empty for the newest snapshots. |
+| `repo` | string | yes | The destination id of the host's repository. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string | no | Pass it to read the next page; absent on the last one. |
+| `snapshots` | array of object | yes |  |
+| `snapshots[].id` | string | yes |  |
+| `snapshots[].kind` | string | yes | Values: files, volume, db. |
+| `snapshots[].plan` | string | no |  |
+| `snapshots[].preRestoreOf` | string | no |  |
+| `snapshots[].size` | integer | yes | The bytes the snapshot holds. |
+| `snapshots[].source` | string | yes | What was backed up: paths and volumes, a volume, or instance/database. |
+| `snapshots[].time` | string (date-time) | yes |  |
+
+## backups.snapshot.ls v1
+
+List one directory of a snapshot, 2000 entries a page.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/backups.snapshot.ls/v1/read` |
+
+Minimum scope: `read`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string | no | The cursor of the page before. |
+| `path` | string | no | The directory to list, absolute; / when empty. |
+| `repo` | string | yes | The destination id of the host's repository. |
+| `snapshot` | string | yes | The snapshot's id. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string | no | Pass it to read the next page; absent on the last one. |
+| `entries` | array of object | yes |  |
+| `entries[].mtime` | string (date-time) | yes |  |
+| `entries[].name` | string | yes |  |
+| `entries[].size` | integer | yes |  |
+| `entries[].type` | string | yes | file, dir, symlink or another of restic's node types. |
+| `path` | string | yes |  |
