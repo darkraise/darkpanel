@@ -455,3 +455,47 @@ func TestIngestStoresTheLifecyclePhasesAndResults(t *testing.T) {
 		t.Errorf("stored phase results = %v, want %v", results, want)
 	}
 }
+
+// recordingNotifier keeps every event it is given.
+type recordingNotifier struct{ events []core.NotifyEvent }
+
+func (r *recordingNotifier) Emit(_ context.Context, _ *sql.Tx, e core.NotifyEvent) error {
+	r.events = append(r.events, e)
+	return nil
+}
+
+// An automatic deploy or update that failed sends its own notification
+// (spec 1.7), so its apply error sends no change.failed; a failed revert
+// of one, which leaves it needing repair, still does, as does a person's.
+func TestNoChangeFailedForAutoActors(t *testing.T) {
+	_, db, _ := newTestStore(t)
+	ctx := context.Background()
+	failed := func(seq int64, change, actor, phase string) core.JournalEntry {
+		e := journalEntry(seq, t0)
+		e.ChangeID, e.Actor, e.Phase, e.Action, e.Result, e.ErrorCode = change, actor, phase, "stacks.stack.deploy", "error", "docker.compose_failed"
+		return e
+	}
+	entries := []core.JournalEntry{
+		failed(1, "c1", core.ActorAutoDeploy, "apply"),
+		failed(2, "c2", core.ActorAutoUpdate, "apply"),
+		failed(3, "c3", "user:u1", "apply"),
+		failed(4, "c4", core.ActorAutoUpdate, "apply"),
+		failed(5, "c4", core.ActorAutoUpdate, "revert"),
+	}
+	n := &recordingNotifier{}
+	if err := db.Write(ctx, func(tx *sql.Tx) error { return notifyEntries(ctx, tx, n, "h1", entries) }); err != nil {
+		t.Fatal(err)
+	}
+	type sent struct{ kind, key, state string }
+	var got []sent
+	for _, e := range n.events {
+		got = append(got, sent{e.Kind, e.DedupeKey, e.Facts.State})
+	}
+	want := []sent{
+		{core.NotifyChangeFailed, "change.failed:h1:c3", core.StateFailed},
+		{core.NotifyChangeFailed, "change.failed:h1:c4", core.StateNeedsRepair},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("emitted %+v, want %+v", got, want)
+	}
+}

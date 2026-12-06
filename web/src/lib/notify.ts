@@ -12,6 +12,9 @@ export const EVENT_GROUPS: { id: string; label: string; kinds: string[] }[] = [
   { id: "changes", label: "Failed changes", kinds: ["change.failed", "change.auto_reverted"] },
   { id: "updates", label: "Failed rollouts and updates", kinds: ["rollout.failed", "update.rolled_back"] },
   { id: "delivery", label: "Failed deliveries", kinds: ["notify.delivery_failed"] },
+  { id: "backups", label: "Failed and overdue backups", kinds: ["backup.failed", "backup.overdue"] },
+  { id: "auto", label: "Failed automatic deploys and updates", kinds: ["stack.deploy_failed", "image.auto_update_failed"] },
+  { id: "images", label: "Image updates available", kinds: ["image.update_available"] },
 ]
 
 const SEVERITY_TEXT: Record<Severity, string> = { info: "Info and above", warning: "Warning and above", critical: "Critical" }

@@ -1065,13 +1065,33 @@ const (
 	NotifyUpdateRolledBack   = "update.rolled_back"
 	NotifyTest               = "notify.test"
 	NotifyDeliveryFailed     = "notify.delivery_failed"
+
+	// The data service kinds (M12 spec section 1.7). Their Facts carry a
+	// Subject: a backup plan's slug, a stack's name, an image reference,
+	// or the project an automatic update targets.
+	NotifyBackupFailed          = "backup.failed"
+	NotifyBackupOverdue         = "backup.overdue"
+	NotifyStackDeployFailed     = "stack.deploy_failed"
+	NotifyImageUpdateAvailable  = "image.update_available"
+	NotifyImageAutoUpdateFailed = "image.auto_update_failed"
 )
 
 // NotifyKinds lists every NotifyEvent kind.
 func NotifyKinds() []string {
 	return []string{NotifyAlertFiring, NotifyAlertResolved, NotifyChangeFailed, NotifyChangeAutoReverted,
-		NotifyRolloutFailed, NotifyUpdateRolledBack, NotifyTest, NotifyDeliveryFailed}
+		NotifyRolloutFailed, NotifyUpdateRolledBack, NotifyTest, NotifyDeliveryFailed,
+		NotifyBackupFailed, NotifyBackupOverdue, NotifyStackDeployFailed, NotifyImageUpdateAvailable,
+		NotifyImageAutoUpdateFailed}
 }
+
+// The system actors of the M12 controller services' changes. A failed
+// apply of an automatic deploy or update sends its own notification, so
+// the audit ingest sends no change.failed for it.
+const (
+	ActorAutoDeploy        = "system:auto-deploy"
+	ActorAutoUpdate        = "system:auto-update"
+	ActorBackupCredentials = "system:backup-credentials"
+)
 
 // NotifyEvent is one notification. Title and Body leave for third parties,
 // so they are fixed templates and never carry an error cause, an action
@@ -1086,10 +1106,12 @@ type NotifyEvent struct {
 
 // NotifyFacts are what a kind's template names: the change, action, state
 // and error code of a change event, the rollout and version of a rollout
-// event. They are never stored; only the text written from them is.
+// event, the subject of a data service event. They are never stored; only
+// the text written from them is.
 type NotifyFacts struct {
 	ChangeID, Action, State, ErrorCode string
 	RolloutID, Version                 string
+	Subject                            string
 }
 
 // Notifier records a notification in the transaction that writes its fact,

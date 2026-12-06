@@ -52,20 +52,44 @@ func truncate(s string, n int) string {
 // templateSeverity is each templated kind's severity when the caller names
 // none.
 var templateSeverity = map[string]string{
-	core.NotifyChangeFailed:       core.SeverityWarning,
-	core.NotifyChangeAutoReverted: core.SeverityWarning,
-	core.NotifyRolloutFailed:      core.SeverityCritical,
-	core.NotifyUpdateRolledBack:   core.SeverityCritical,
+	core.NotifyChangeFailed:          core.SeverityWarning,
+	core.NotifyChangeAutoReverted:    core.SeverityWarning,
+	core.NotifyRolloutFailed:         core.SeverityCritical,
+	core.NotifyUpdateRolledBack:      core.SeverityCritical,
+	core.NotifyBackupFailed:          core.SeverityCritical,
+	core.NotifyBackupOverdue:         core.SeverityWarning,
+	core.NotifyStackDeployFailed:     core.SeverityCritical,
+	core.NotifyImageUpdateAvailable:  core.SeverityInfo,
+	core.NotifyImageAutoUpdateFailed: core.SeverityCritical,
 }
+
+// subjectPatterns is what each data service kind's subject may be: a
+// backup plan slug, a stack name, an image reference, or the Compose
+// project, stack or database instance an automatic update targets. Every
+// other kind has no subject.
+var subjectPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
+	slug := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	return map[string]*regexp.Regexp{
+		core.NotifyBackupFailed:          slug,
+		core.NotifyBackupOverdue:         slug,
+		core.NotifyStackDeployFailed:     slug,
+		core.NotifyImageUpdateAvailable:  regexp.MustCompile(`^[a-z0-9][a-z0-9._/:@-]{0,254}$`),
+		core.NotifyImageAutoUpdateFailed: regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,254}$`),
+	}
+})
 
 // render writes e's title and body from its kind's fixed template, its
 // facts and its host's name, and its severity when e names none. A body
 // carries only the host name, the action name, the change or rollout id,
-// the state or version and the error code: never an error's message or
-// cause, an action's input or an output, since bodies leave for third
-// parties.
+// the state or version, the error code and a data service kind's subject:
+// never an error's message or cause, an action's input or an output, since
+// bodies leave for third parties. A subject outside its kind's pattern is
+// refused rather than written as "unknown", since it is the event's point.
 func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEvent, error) {
 	f := *e.Facts
+	if p, ok := subjectPatterns()[e.Kind]; ok && !p.MatchString(f.Subject) {
+		return e, fmt.Errorf("notify: a %s event's subject %q is refused", e.Kind, truncate(oneLine(f.Subject), 64))
+	}
 	for _, v := range []*string{&f.ChangeID, &f.Action, &f.State, &f.RolloutID, &f.Version} {
 		*v = fact(*v)
 	}
@@ -96,6 +120,21 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 	case core.NotifyUpdateRolledBack:
 		e.Title = "Update rolled back on " + host
 		e.Body = fmt.Sprintf("The update of %s to version %s in rollout %s was rolled back.", host, f.Version, f.RolloutID)
+	case core.NotifyBackupFailed:
+		e.Title = "Backup failed on " + host
+		e.Body = fmt.Sprintf("A run of backup plan %s on %s failed or saved only some of its sources.", f.Subject, host)
+	case core.NotifyBackupOverdue:
+		e.Title = "Backup overdue on " + host
+		e.Body = fmt.Sprintf("Backup plan %s on %s has no successful run since it was due.", f.Subject, host)
+	case core.NotifyStackDeployFailed:
+		e.Title = "Automatic deploy failed on " + host
+		e.Body = fmt.Sprintf("An automatic deploy failed for stack %s on %s.", f.Subject, host)
+	case core.NotifyImageUpdateAvailable:
+		e.Title = "Image update available on " + host
+		e.Body = fmt.Sprintf("A newer image is available for %s on %s.", f.Subject, host)
+	case core.NotifyImageAutoUpdateFailed:
+		e.Title = "Automatic update failed on " + host
+		e.Body = fmt.Sprintf("An automatic update failed for %s on %s.", f.Subject, host)
 	default:
 		return e, fmt.Errorf("notify: the %s kind has no template", e.Kind)
 	}

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -817,5 +818,63 @@ func TestStaleReadSendsNoDeliveryTwice(t *testing.T) {
 	x.o.wait()
 	if got := len(x.fake.callsOf(hook, ev)); got != 1 {
 		t.Errorf("%d sends, want 1: a stale read sent a settled delivery again", got)
+	}
+}
+
+// The data service kinds name only the host and a subject checked against
+// its kind's pattern (spec 1.7), and the automatic ones never claim a
+// rollback.
+func TestDataServiceTemplates(t *testing.T) {
+	x := newOutboxEnv(t)
+	x.exec(`INSERT INTO core_hosts (id, name, created_at) VALUES ('h1', 'web', ?)`, t0.Format(timeFormat))
+	ctx := context.Background()
+	rendered := func(kind, subject string) (core.NotifyEvent, error) {
+		var out core.NotifyEvent
+		err := x.db.Write(ctx, func(tx *sql.Tx) error {
+			var err error
+			out, err = render(ctx, tx, core.NotifyEvent{Kind: kind, HostID: "h1", Facts: &core.NotifyFacts{Subject: subject}})
+			return err
+		})
+		return out, err
+	}
+	cases := []struct{ kind, subject, severity, title, body string }{
+		{core.NotifyBackupFailed, "nightly", core.SeverityCritical, "Backup failed on web",
+			"A run of backup plan nightly on web failed or saved only some of its sources."},
+		{core.NotifyBackupOverdue, "nightly", core.SeverityWarning, "Backup overdue on web",
+			"Backup plan nightly on web has no successful run since it was due."},
+		{core.NotifyStackDeployFailed, "shop", core.SeverityCritical, "Automatic deploy failed on web",
+			"An automatic deploy failed for stack shop on web."},
+		{core.NotifyImageUpdateAvailable, "ghcr.io/acme/app:1.2@sha256:ab12", core.SeverityInfo, "Image update available on web",
+			"A newer image is available for ghcr.io/acme/app:1.2@sha256:ab12 on web."},
+		{core.NotifyImageAutoUpdateFailed, "darkpanel-db-pg1", core.SeverityCritical, "Automatic update failed on web",
+			"An automatic update failed for darkpanel-db-pg1 on web."},
+	}
+	for _, c := range cases {
+		t.Run(c.kind, func(t *testing.T) {
+			if !slices.Contains(core.NotifyKinds(), c.kind) {
+				t.Errorf("NotifyKinds() lacks %s", c.kind)
+			}
+			got, err := rendered(c.kind, c.subject)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Severity != c.severity || got.Title != c.title || got.Body != c.body {
+				t.Errorf("rendered %q / %q / %q, want %q / %q / %q", got.Severity, got.Title, got.Body, c.severity, c.title, c.body)
+			}
+			if strings.Contains(got.Body, "rolled back") {
+				t.Errorf("body %q claims a rollback", got.Body)
+			}
+			for _, bad := range []string{"<x>", strings.Repeat("a", 300), c.subject + "\nx", ""} {
+				if _, err := rendered(c.kind, bad); err == nil {
+					t.Errorf("subject %q was not refused", bad)
+				}
+			}
+		})
+	}
+	for kind, phrase := range map[string]string{core.NotifyStackDeployFailed: "An automatic deploy failed",
+		core.NotifyImageAutoUpdateFailed: "An automatic update failed"} {
+		if got, err := rendered(kind, "shop"); err != nil || !strings.Contains(got.Body, phrase) {
+			t.Errorf("%s body %q (%v) lacks %q", kind, got.Body, err, phrase)
+		}
 	}
 }

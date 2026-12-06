@@ -391,7 +391,9 @@ func (s *Store) advance(ctx context.Context, hostID, epoch string, entries []cor
 // that failed or overrode effects, which leaves the change needing repair
 // (the failed revert of a failed apply is journaled as a revert), is
 // change.failed too; a revert by the revert timer that succeeded, or a
-// revert-watchdog entry, is change.auto_reverted. Keys name the host, so an
+// revert-watchdog entry, is change.auto_reverted. The failed apply of an
+// automatic deploy or update sends none: its controller service sends
+// stack.deploy_failed or image.auto_update_failed. Keys name the host, so an
 // agent's change ids never meet another host's; a change's key is stored
 // once, so entries ingested again emit nothing.
 func notifyEntries(ctx context.Context, tx *sql.Tx, n core.Notifier, hostID string, entries []core.JournalEntry) error {
@@ -399,6 +401,8 @@ func notifyEntries(ctx context.Context, tx *sql.Tx, n core.Notifier, hostID stri
 		var kind, state string
 		switch {
 		case e.ChangeID == "":
+			continue
+		case e.Phase == "apply" && e.Result == "error" && (e.Actor == core.ActorAutoDeploy || e.Actor == core.ActorAutoUpdate):
 			continue
 		case e.Phase == "apply" && e.Result == "error":
 			kind, state = core.NotifyChangeFailed, core.StateFailed
