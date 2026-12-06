@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"regexp"
 	"slices"
 	"sync"
 	"testing"
@@ -89,13 +90,19 @@ func (d *runsDispatch) Apply(ctx context.Context, p core.Principal, host string,
 	return d.inner.Apply(ctx, p, host, a, planID, o)
 }
 
-// notes records the events the service emits.
+// notes records the events the service emits and, as the notify module
+// does, refuses a subject that is no plan slug.
 type notes struct {
 	mu     sync.Mutex
 	events []core.NotifyEvent
 }
 
+var slugLike = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
 func (n *notes) Emit(_ context.Context, _ *sql.Tx, e core.NotifyEvent) error {
+	if e.Facts == nil || !slugLike.MatchString(e.Facts.Subject) {
+		return errors.New("notes: the subject is refused")
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.events = append(n.events, e)
@@ -177,31 +184,31 @@ func TestBackupFailedOnce(t *testing.T) {
 	w := newWatchRig(t, "h1")
 	ctx := context.Background()
 	if err := w.env.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO backups_run_cursor (host_id, cursor) VALUES ('h1', '01JA')`)
+		_, err := tx.ExecContext(ctx, `INSERT INTO backups_run_cursor (host_id, cursor) VALUES ('h1', '01JE0000000000000000000A00')`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	w.disp.set("h1", backups.RunList{Module: "on", Runs: []backups.RunRecord{
-		runRec("01JA", "failed"), runRec("01JB", "failed"), runRec("01JC", "partial"), runRec("01JD", "succeeded"), runRec("01JE", "skipped")}})
+		runRec("01JE0000000000000000000A00", "failed"), runRec("01JE0000000000000000000B00", "failed"), runRec("01JE0000000000000000000C00", "partial"), runRec("01JE0000000000000000000D00", "succeeded"), runRec("01JE0000000000000000000E00", "skipped")}})
 	tick := w.service()
 	w.tickAt(tick, t0)
 	want := []string{
-		"backup.failed backup.failed:h1:01JB nightly h1",
-		"backup.failed backup.failed:h1:01JC nightly h1",
+		"backup.failed backup.failed:h1:01JE0000000000000000000B00 nightly h1",
+		"backup.failed backup.failed:h1:01JE0000000000000000000C00 nightly h1",
 	}
 	if got := w.notes.take(); !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
-	if c := w.cursor("h1"); c != "01JE" {
-		t.Errorf("cursor %q, want 01JE", c)
+	if c := w.cursor("h1"); c != "01JE0000000000000000000E00" {
+		t.Errorf("cursor %q, want 01JE0000000000000000000E00", c)
 	}
 	w.tickAt(tick, t0.Add(time.Minute))
 	if got := w.notes.take(); len(got) != 0 {
 		t.Errorf("a second tick emitted %q", got)
 	}
-	if got := w.disp.since["h1"]; !slices.Equal(got, []string{"01JA", "01JE"}) {
-		t.Errorf("reads since %q, want 01JA then 01JE", got)
+	if got := w.disp.since["h1"]; !slices.Equal(got, []string{"01JE0000000000000000000A00", "01JE0000000000000000000E00"}) {
+		t.Errorf("reads since %q, want 01JE0000000000000000000A00 then 01JE0000000000000000000E00", got)
 	}
 }
 
@@ -316,5 +323,64 @@ func TestPushOnReturn(t *testing.T) {
 	}
 	if got := r.credentialsChanges(repoHost); len(got) != 1 {
 		t.Errorf("a host no longer behind got %d more credentials changes", len(got)-1)
+	}
+}
+
+// A host's answer is another machine's word: a malformed part of it is left
+// out, stops nothing else, and cannot make the controller notify without end.
+func TestWatchBoundsHostAnswers(t *testing.T) {
+	w := newWatchRig(t, "h1", "h2")
+	created, lastSuccess := stamp(day(-22, 0)), stamp(day(-21, 0))
+	plan := func(slug string) backups.RunPlanInfo {
+		return backups.RunPlanInfo{Slug: slug, Created: created, Enabled: true, TimeoutSeconds: 3600,
+			LastSuccess: lastSuccess, NextDue: stamp(day(3, 0))}
+	}
+	badTime := plan("bad-time")
+	badTime.NextDue = "soon"
+	bad := runRec("01JE0000000000000000000A00", "failed")
+	bad.Plan = "Not A Slug"
+	w.disp.set("h1", backups.RunList{Module: "on",
+		Runs:  []backups.RunRecord{bad, runRec("01JE0000000000000000000B00", "failed")},
+		Plans: []backups.RunPlanInfo{plan("Not A Slug"), badTime, plan("nightly")}})
+	w.disp.set("h2", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{plan("nightly")}})
+	tick := w.service()
+	w.tickAt(tick, day(9, 1))
+	want := []string{
+		"backup.failed backup.failed:h1:01JE0000000000000000000B00 nightly h1",
+		"backup.overdue backup.overdue:h1:nightly:" + lastSuccess + " nightly h1",
+		"backup.overdue backup.overdue:h2:nightly:" + lastSuccess + " nightly h2",
+	}
+	if got := w.notes.take(); !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
+	}
+	if c := w.cursor("h1"); c != "01JE0000000000000000000B00" {
+		t.Errorf("cursor %q, want the last run's id", c)
+	}
+
+	// A host that reports a new success each minute, never one after the
+	// due time, gets one event per plan in 6 hours.
+	for m := 2; m <= 30; m++ {
+		p := plan("nightly")
+		p.LastSuccess = stamp(day(-21, m))
+		w.disp.set("h1", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{p}})
+		w.tickAt(tick, day(9, m))
+	}
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events for a host that changes its last success every minute: %q", got)
+	}
+	w.tickAt(tick, day(15, 2))
+	want = []string{"backup.overdue backup.overdue:h1:nightly:" + stamp(day(-21, 30)) + " nightly h1"}
+	if got := w.notes.take(); !slices.Equal(got, want) {
+		t.Errorf("events 6 hours on %q, want %q", got, want)
+	}
+
+	// An answer whose cursor is no run id is refused whole.
+	w.disp.set("h1", backups.RunList{Module: "on", Runs: []backups.RunRecord{runRec("zzzz", "failed")}})
+	w.tickAt(tick, day(15, 3))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events from a refused answer: %q", got)
+	}
+	if c := w.cursor("h1"); c != "01JE0000000000000000000B00" {
+		t.Errorf("cursor after a refused answer %q", c)
 	}
 }

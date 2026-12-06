@@ -46,8 +46,13 @@ CREATE TABLE backups_run_cursor (
     plans_json TEXT NOT NULL DEFAULT '[]'
 ) STRICT;
 
--- The dedupe keys of the backup.overdue events already sent.
+-- The last backup.overdue event sent for each plan of each host: its dedupe
+-- key and when it was sent. A plan's gap is notified once, and a host gets
+-- at most one event per plan within the shortest grace, whatever it reports.
 CREATE TABLE backups_overdue_sent (
-    dedupe_key TEXT PRIMARY KEY,
-    sent_at    TEXT NOT NULL
+    host_id    TEXT NOT NULL,
+    plan       TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    sent_at    TEXT NOT NULL,
+    PRIMARY KEY (host_id, plan)
 ) STRICT;

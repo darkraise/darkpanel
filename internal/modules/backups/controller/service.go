@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"sync"
 	"time"
 
@@ -22,19 +24,34 @@ const (
 	// minGrace is the least time past a plan's next due time before it is
 	// overdue (spec 2.4 step 8).
 	minGrace = 6 * time.Hour
+	// A host's answer is another machine's word: these bound what one
+	// answer makes the controller store and send.
+	maxPlans   = 500
+	maxRuns    = 1000
+	maxTimeout = 30 * 24 * time.Hour
+	// overdueKept is how long a sent backup.overdue row is kept.
+	overdueKept = 400 * 24 * time.Hour
+)
+
+var (
+	planSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	runID    = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 )
 
 var refRunList = core.ActionRef{Name: moduleID + ".run.list", Version: 1}
 
 var watchPrincipal = core.Principal{Actor: "system:" + moduleID + ".watch", Scope: core.ScopeRead}
 
+// runInfo is the part of a run record the service reads.
+type runInfo struct {
+	ID    string `json:"id"`
+	Plan  string `json:"plan"`
+	State string `json:"state"`
+}
+
 // runList is the part of backups.run.list's answer the service reads.
 type runList struct {
-	Runs []struct {
-		ID    string `json:"id"`
-		Plan  string `json:"plan"`
-		State string `json:"state"`
-	} `json:"runs"`
+	Runs   []runInfo  `json:"runs"`
 	Cursor string     `json:"cursor"`
 	Module string     `json:"module"`
 	Plans  []planInfo `json:"plans"`
@@ -167,9 +184,17 @@ func (w *watcher) tick(ctx context.Context) error {
 			continue
 		}
 		var ans runList
-		if err := json.Unmarshal(res.raw, &ans); err != nil || (ans.Module != "on" && ans.Module != "off") {
+		if err := json.Unmarshal(res.raw, &ans); err != nil {
 			w.log.Warn("backups: a host's backup runs answer is not understood", "host", h.id)
 			continue
+		}
+		ans, dropped, err := accepted(ans)
+		if err != nil {
+			w.log.Warn("backups: a host's backup runs answer is refused", "host", h.id, "error", err)
+			continue
+		}
+		if dropped > 0 {
+			w.log.Warn("backups: parts of a host's backup runs answer were left out", "host", h.id, "entries", dropped)
 		}
 		if err := w.record(ctx, h, ans); err != nil {
 			w.log.Warn("backups: record a host's backup runs", "host", h.id, "error", err)
@@ -196,6 +221,60 @@ func (w *watcher) tick(ctx context.Context) error {
 		}
 	}
 	return w.overdue(ctx, hosts)
+}
+
+// accepted is ans with what the controller will store and act on: the
+// first maxRuns runs and maxPlans plans whose ids, slugs and times are well
+// formed, times rewritten in one form. dropped counts the entries left
+// out. A cut list of runs ends the cursor at its last run, so the next
+// read continues there.
+func accepted(ans runList) (out runList, dropped int, err error) {
+	if ans.Module != "on" && ans.Module != "off" {
+		return runList{}, 0, fmt.Errorf("module %q", ans.Module)
+	}
+	if ans.Cursor != "" && !runID.MatchString(ans.Cursor) {
+		return runList{}, 0, fmt.Errorf("a cursor that is no run id")
+	}
+	out = runList{Cursor: ans.Cursor, Module: ans.Module, Plans: []planInfo{}}
+	for i, r := range ans.Runs {
+		if i == maxRuns {
+			out.Cursor = ans.Runs[i-1].ID
+			break
+		}
+		if !runID.MatchString(r.ID) {
+			return runList{}, 0, fmt.Errorf("a run id that is none")
+		}
+		if !planSlug.MatchString(r.Plan) {
+			dropped++
+			continue
+		}
+		out.Runs = append(out.Runs, r)
+	}
+	for _, p := range ans.Plans {
+		if len(out.Plans) == maxPlans {
+			dropped++
+			continue
+		}
+		ok := planSlug.MatchString(p.Slug)
+		for _, t := range []*string{&p.Created, &p.LastSuccess, &p.NextDue} {
+			if *t == "" {
+				continue
+			}
+			at, err := time.Parse(time.RFC3339, *t)
+			if err != nil {
+				ok = false
+				break
+			}
+			*t = at.UTC().Format(time.RFC3339)
+		}
+		if !ok {
+			dropped++
+			continue
+		}
+		p.Timeout = min(max(p.Timeout, 0), int(maxTimeout/time.Second))
+		out.Plans = append(out.Plans, p)
+	}
+	return out, dropped, nil
 }
 
 // load reads each host's last answer from controller.db.
@@ -295,8 +374,9 @@ func (w *watcher) overdue(ctx context.Context, hosts []watchedHost) error {
 				continue
 			}
 			key := core.NotifyBackupOverdue + ":" + h.id + ":" + p.Slug + ":" + base
-			if err := w.sendOverdue(ctx, h.id, p.Slug, key); err != nil {
-				return err
+			// One plan's failure leaves the other plans and hosts checked.
+			if err := w.sendOverdue(ctx, h.id, p.Slug, key); err != nil && ctx.Err() == nil {
+				w.log.Warn("backups: send an overdue notification", "host", h.id, "plan", p.Slug, "error", err)
 			}
 		}
 	}
@@ -325,22 +405,42 @@ func overdueSince(p planInfo) (base string, overdueAt time.Time, ok bool) {
 	return base, due.Add(grace), true
 }
 
+// sendOverdue sends key's event unless it is the last one sent for the
+// plan, or another was sent for the plan within minGrace: a new gap opens
+// at least that long after the success that ended the last one, so only a
+// host reporting a new success every minute is held back.
 func (w *watcher) sendOverdue(ctx context.Context, hostID, slug, key string) error {
-	var sent int
-	if err := w.deps.DB.Read().QueryRowContext(ctx, `SELECT count(*) FROM backups_overdue_sent WHERE dedupe_key = ?`,
-		key).Scan(&sent); err != nil {
-		return fmt.Errorf("backups: read the overdue events sent: %w", err)
-	}
-	if sent > 0 {
+	now := w.clock.Now().UTC()
+	var last, sentAt string
+	err := w.deps.DB.Read().QueryRowContext(ctx, `SELECT dedupe_key, sent_at FROM backups_overdue_sent
+		WHERE host_id = ? AND plan = ?`, hostID, slug).Scan(&last, &sentAt)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("backups: read the overdue event sent: %w", err)
+	case last == key:
 		return nil
+	default:
+		if at, err := time.Parse(time.RFC3339, sentAt); err == nil && now.Before(at.Add(minGrace)) {
+			return nil
+		}
 	}
-	err := w.deps.DB.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO backups_overdue_sent (dedupe_key, sent_at) VALUES (?, ?)
-			ON CONFLICT (dedupe_key) DO NOTHING`, key, w.clock.Now().UTC().Format(time.RFC3339))
-		if err != nil {
+	err = w.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_overdue_sent WHERE sent_at < ?`,
+			now.Add(-overdueKept).Format(time.RFC3339)); err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
+		var rows int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM backups_overdue_sent WHERE host_id = ? AND plan != ?`,
+			hostID, slug).Scan(&rows); err != nil {
+			return err
+		}
+		if rows >= maxPlans {
+			return fmt.Errorf("host %s already has %d overdue events on record", hostID, rows)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_overdue_sent (host_id, plan, dedupe_key, sent_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (host_id, plan) DO UPDATE SET dedupe_key = excluded.dedupe_key, sent_at = excluded.sent_at`,
+			hostID, slug, key, now.Format(time.RFC3339)); err != nil {
 			return err
 		}
 		return w.notifier.Emit(ctx, tx, core.NotifyEvent{Kind: core.NotifyBackupOverdue, HostID: hostID, DedupeKey: key,
