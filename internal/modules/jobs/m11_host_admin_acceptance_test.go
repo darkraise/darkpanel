@@ -3,6 +3,8 @@ package jobs_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -22,6 +24,10 @@ func (r runner) Run(_ context.Context, c core.Cmd) (core.CmdResult, error) {
 	return core.CmdResult{}, nil
 }
 func (runner) Stream(context.Context, string, []string, func([]byte) error) error { return nil }
+
+func (runner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("runner: Pipe is not faked")
+}
 
 var admin = core.Principal{Actor: "user:admin", UserID: "admin", Scope: core.ScopeAdmin, Source: "192.0.2.1"}
 

@@ -880,6 +880,10 @@ type Cmd struct {
 	Path  string
 	Args  []string
 	Stdin []byte
+	// Env sets environment variables the program's exec rule allows by name;
+	// any other name is refused with exec.env_refused. Values of the rule's
+	// secret names are redacted from every stderr text the runner returns.
+	Env map[string]string
 }
 
 // CmdResult is a finished program's output.
@@ -894,6 +898,9 @@ type Runner interface {
 	// Stream runs a program and hands each line of its stdout, at most
 	// 64 KiB, to onLine until it exits, onLine fails or ctx ends.
 	Stream(ctx context.Context, path string, args []string, onLine func(line []byte) error) error
+	// Pipe runs a program with stdin and stdout streamed as they flow; a
+	// non-zero exit is an error carrying the last 64 KiB of stderr.
+	Pipe(ctx context.Context, cmd Cmd, stdin io.Reader, stdout io.Writer) error
 }
 
 // FileWriter writes manifest-declared files and marked blocks, and the other

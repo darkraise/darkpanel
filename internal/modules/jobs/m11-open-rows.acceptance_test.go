@@ -275,6 +275,10 @@ func (qaCalendarRunner) Stream(context.Context, string, []string, func([]byte) e
 	return io.EOF
 }
 
+func (qaCalendarRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("qaCalendarRunner: Pipe is not faked")
+}
+
 func TestA25_ScheduleThatNeverRunsIsRefused(t *testing.T) {
 	r := newRig(t)
 	env := r.env(adminP)

@@ -3,7 +3,9 @@ package tuning
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -85,6 +87,10 @@ func (x runner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 
 func (runner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return fmt.Errorf("no streams")
+}
+
+func (runner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("runner: Pipe is not faked")
 }
 
 func (f files) ReplaceBlock(_ context.Context, module, path, blockID string, content []byte) error {

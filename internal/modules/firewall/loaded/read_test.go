@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -381,4 +382,8 @@ func TestW10SfToolVariantSkipsLeadingBlankLines(t *testing.T) {
 
 func (*ldRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("ldRunner: Stream is not faked")
+}
+
+func (*ldRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("ldRunner: Pipe is not faked")
 }

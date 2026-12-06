@@ -284,3 +284,7 @@ func (j *dkJournal) Secret(_ context.Context, seq int) ([]byte, error) {
 func (*dkHost) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("dkHost: Stream is not faked")
 }
+
+func (*dkHost) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("dkHost: Pipe is not faked")
+}

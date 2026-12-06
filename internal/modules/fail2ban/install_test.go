@@ -3,7 +3,9 @@ package fail2ban
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -125,6 +127,10 @@ func (x runner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 
 func (runner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return fmt.Errorf("no streams")
+}
+
+func (runner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("runner: Pipe is not faked")
 }
 
 // files is the rig's FileWriter: a write needs its directory.

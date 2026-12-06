@@ -3,7 +3,9 @@ package services_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +46,10 @@ func (f *arJournalctl) Stream(ctx context.Context, path string, args []string, o
 		return ctx.Err()
 	}
 	return nil
+}
+
+func (*arJournalctl) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("arJournalctl: Pipe is not faked")
 }
 
 func arEntry(i int, unit string) map[string]any {

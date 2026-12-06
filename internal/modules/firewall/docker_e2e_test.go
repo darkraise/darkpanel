@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -1128,4 +1129,8 @@ func TestW11a07RevertOfADockerDisableWithoutRowsRunsNoReload(t *testing.T) {
 
 func (w11a06Exec) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("w11a06Exec: Stream is not faked")
+}
+
+func (w11a06Exec) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("w11a06Exec: Pipe is not faked")
 }

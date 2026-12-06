@@ -211,8 +211,8 @@ func TestProductionRulesEnv(t *testing.T) {
 	r := NewRunner(ProductionRules())
 	for _, tt := range tests {
 		rule, err := r.matchRule(tt.path, tt.args)
-		if err != nil || !slices.Equal(rule.Env, tt.want) {
-			t.Errorf("%s %q Env = %q, %v; want %q", tt.path, tt.args, rule.Env, err, tt.want)
+		if err != nil || !slices.Equal(rule.FixedEnv, tt.want) {
+			t.Errorf("%s %q FixedEnv = %q, %v; want %q", tt.path, tt.args, rule.FixedEnv, err, tt.want)
 		}
 	}
 }

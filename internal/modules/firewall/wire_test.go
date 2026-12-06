@@ -3,6 +3,7 @@ package firewall
 import (
 	"context"
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -126,4 +127,8 @@ func TestProductionLockout(t *testing.T) {
 
 func (ayRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("ayRunner: Stream is not faked")
+}
+
+func (ayRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("ayRunner: Pipe is not faked")
 }

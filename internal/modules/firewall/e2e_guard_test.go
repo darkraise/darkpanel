@@ -439,3 +439,7 @@ func TestE2EOutOfSync(t *testing.T) {
 func (*e2eHost) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("e2eHost: Stream is not faked")
 }
+
+func (*e2eHost) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("e2eHost: Pipe is not faked")
+}

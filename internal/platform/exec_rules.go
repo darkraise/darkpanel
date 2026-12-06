@@ -94,16 +94,16 @@ func ProductionRules() []ExecRule {
 		{Path: "/usr/sbin/ufw", Match: execMatchUfw},
 		{Path: "/usr/sbin/iptables", Match: exactly([]string{"--version"})},
 		{Path: "/usr/sbin/ip6tables", Match: exactly([]string{"--version"})},
-		{Path: "/usr/bin/apt-get", Match: execMatchAptGet, Env: noninteractive},
+		{Path: "/usr/bin/apt-get", Match: execMatchAptGet, FixedEnv: noninteractive},
 		{Path: "/usr/bin/apt-mark", Match: exactly([]string{"hold", "tailscale"}, []string{"unhold", "tailscale"}, []string{"showhold"})},
-		{Path: "/usr/bin/dpkg", Match: exactly([]string{"--configure", "-a"}), Env: slices.Clone(noninteractive)},
+		{Path: "/usr/bin/dpkg", Match: exactly([]string{"--configure", "-a"}), FixedEnv: slices.Clone(noninteractive)},
 		{Path: "/usr/sbin/nft", Match: execMatchNft},
-		{Path: "/usr/bin/docker", Match: execMatchDocker, Env: []string{
+		{Path: "/usr/bin/docker", Match: execMatchDocker, FixedEnv: []string{
 			"DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config", "HOME=/var/lib/darkpanel/agent/docker-config",
 			"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
 		}},
 	}
-	rules = append(rules, ExecRule{Path: ResticPath(), Match: execMatchRestic})
+	rules = append(rules, ExecRule{Path: ResticPath(), Match: execMatchRestic, SecretEnv: resticSecretEnv})
 	rules = append(rules, systemRules()...)
 	for _, family := range []string{"iptables", "ip6tables"} {
 		for _, variant := range []string{"", "-legacy", "-nft"} {
@@ -332,6 +332,10 @@ func execMatchGpasswd(args []string) error {
 }
 
 func execCleanAbs(p string) bool { return filepath.IsAbs(p) && filepath.Clean(p) == p }
+
+// resticSecretEnv are the variables a restic call may set: the repository
+// password and the S3 and B2 credentials (spec 2.3).
+var resticSecretEnv = []string{"RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "B2_ACCOUNT_ID", "B2_ACCOUNT_KEY"}
 
 // ResticCacheDir is the cache every restic call uses.
 const ResticCacheDir = "/var/cache/darkpanel-restic"

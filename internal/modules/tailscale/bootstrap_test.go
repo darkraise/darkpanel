@@ -492,3 +492,7 @@ func TestJnProductionProvidersOverAFreshDatabase(t *testing.T) {
 func (jnRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("jnRunner: Stream is not faked")
 }
+
+func (jnRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("jnRunner: Pipe is not faked")
+}

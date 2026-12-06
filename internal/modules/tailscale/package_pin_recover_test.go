@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
@@ -407,4 +408,8 @@ func TestRbInverseFailures(t *testing.T) {
 
 func (rbRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("rbRunner: Stream is not faked")
+}
+
+func (rbRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("rbRunner: Pipe is not faked")
 }

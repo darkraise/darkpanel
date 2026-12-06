@@ -518,3 +518,7 @@ func deeEngineWith(t *testing.T, h *deeHost, exec core.Runner) *lifecycle.Engine
 func (*deeHost) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("deeHost: Stream is not faked")
 }
+
+func (*deeHost) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("deeHost: Pipe is not faked")
+}

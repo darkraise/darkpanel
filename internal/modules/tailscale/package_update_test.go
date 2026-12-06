@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
@@ -275,4 +276,8 @@ func TestPuVerify(t *testing.T) {
 
 func (puRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("puRunner: Stream is not faked")
+}
+
+func (puRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("puRunner: Pipe is not faked")
 }

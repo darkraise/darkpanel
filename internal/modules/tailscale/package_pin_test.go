@@ -1094,6 +1094,14 @@ func (*pnApt) Stream(context.Context, string, []string, func([]byte) error) erro
 	return errors.New("pnApt: Stream is not faked")
 }
 
+func (*pnApt) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("pnApt: Pipe is not faked")
+}
+
 func (*w10tpExec) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("w10tpExec: Stream is not faked")
+}
+
+func (*w10tpExec) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("w10tpExec: Pipe is not faked")
 }

@@ -436,3 +436,7 @@ var (
 func (*fakeHost) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("fakeHost: Stream is not faked")
 }
+
+func (*fakeHost) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("fakeHost: Pipe is not faked")
+}

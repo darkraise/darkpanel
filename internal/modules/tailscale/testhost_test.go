@@ -512,3 +512,7 @@ func (s *tsSession) answer(context.Context) (up, viaTailnet bool, err error) {
 func (*tsHost) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("tsHost: Stream is not faked")
 }
+
+func (*tsHost) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("tsHost: Pipe is not faked")
+}

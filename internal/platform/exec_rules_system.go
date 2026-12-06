@@ -159,10 +159,10 @@ func systemRules() []ExecRule {
 		return func(args []string) error { return execOneOf(args, vector) }
 	}
 	return []ExecRule{
-		{Path: "/usr/bin/apt-get", Match: execMatchSystemAptRun, Env: env(), KeepTail: true},
-		{Path: "/usr/bin/apt-get", Match: execMatchSystemAptSim, Env: env()},
-		{Path: "/usr/bin/dpkg", Match: exactly(SystemDpkgConfigure()), Env: env(), KeepTail: true},
-		{Path: "/usr/bin/dpkg", Match: exactly(SystemDpkgAudit()), Env: env()},
+		{Path: "/usr/bin/apt-get", Match: execMatchSystemAptRun, FixedEnv: env(), KeepTail: true},
+		{Path: "/usr/bin/apt-get", Match: execMatchSystemAptSim, FixedEnv: env()},
+		{Path: "/usr/bin/dpkg", Match: exactly(SystemDpkgConfigure()), FixedEnv: env(), KeepTail: true},
+		{Path: "/usr/bin/dpkg", Match: exactly(SystemDpkgAudit()), FixedEnv: env()},
 		{Path: "/usr/bin/dpkg-query", Match: exactly(SystemDpkgQuery())},
 		// pkgnames prints 3.46 MiB on a stock Ubuntu 22.04 image; a list cut
 		// short would refuse valid install names, so it fails over the cap.

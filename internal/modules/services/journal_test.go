@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"regexp"
 	"slices"
@@ -83,6 +84,10 @@ func (f *fakeJournal) Stream(ctx context.Context, path string, args []string, on
 		return &platform.StreamExit{Path: path, Code: 1}
 	}
 	return nil
+}
+
+func (*fakeJournal) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("fakeJournal: Pipe is not faked")
 }
 
 func (f *fakeJournal) lastStream() []string {

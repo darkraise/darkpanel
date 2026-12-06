@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
@@ -429,4 +430,8 @@ func TestUpInverseFailures(t *testing.T) {
 
 func (upRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("upRunner: Stream is not faked")
+}
+
+func (upRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("upRunner: Pipe is not faked")
 }

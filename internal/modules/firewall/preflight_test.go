@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -187,4 +188,8 @@ func TestUpstreamAtLeast(t *testing.T) {
 
 func (pfRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("pfRunner: Stream is not faked")
+}
+
+func (pfRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("pfRunner: Pipe is not faked")
 }

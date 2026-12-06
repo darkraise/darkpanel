@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -182,6 +183,10 @@ func (runner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 
 func (runner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("not here")
+}
+
+func (runner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("runner: Pipe is not faked")
 }
 
 // rig is a host for the module: its unit and scripts directories in a

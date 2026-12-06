@@ -801,3 +801,7 @@ func (p *shPurge) PurgeDir(path string) error {
 func (*sysHost) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("sysHost: Stream is not faked")
 }
+
+func (*sysHost) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("sysHost: Pipe is not faked")
+}

@@ -3,6 +3,8 @@ package fail2ban_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"io/fs"
 	"strings"
 	"sync"
@@ -42,6 +44,10 @@ func (r runner) Run(_ context.Context, c core.Cmd) (core.CmdResult, error) {
 	return core.CmdResult{Stdout: []byte(out)}, nil
 }
 func (runner) Stream(context.Context, string, []string, func([]byte) error) error { return nil }
+
+func (runner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("runner: Pipe is not faked")
+}
 
 type files struct {
 	core.FileWriter
@@ -132,6 +138,10 @@ func (r f2bRunner) Run(_ context.Context, c core.Cmd) (core.CmdResult, error) {
 	return core.CmdResult{}, nil
 }
 func (f2bRunner) Stream(context.Context, string, []string, func([]byte) error) error { return nil }
+
+func (f2bRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("f2bRunner: Pipe is not faked")
+}
 
 type installedUnits struct{ core.Units }
 

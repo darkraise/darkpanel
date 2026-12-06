@@ -60,6 +60,7 @@ const (
 const (
 	ChangeRevertFailed Code = "change.revert_failed"
 	ExecOutputTooLarge Code = "exec.output_too_large"
+	ExecEnvRefused     Code = "exec.env_refused"
 	FilesMarkersBad    Code = "files.markers_invalid"
 	JournalOverflow    Code = "journal.overflow"
 	ChildFailed        Code = "core.child_failed"
@@ -216,6 +217,7 @@ var registry = map[Code]info{
 	Unavailable:            {http.StatusServiceUnavailable, "Unavailable"},
 	ChangeRevertFailed:     {http.StatusInternalServerError, "Revert failed"},
 	ExecOutputTooLarge:     {http.StatusInternalServerError, "Command output too large"},
+	ExecEnvRefused:         {http.StatusInternalServerError, "Environment variable refused"},
 	FilesMarkersBad:        {http.StatusInternalServerError, "Invalid DARKPANEL markers"},
 	JournalOverflow:        {http.StatusInternalServerError, "Journal overflow"},
 	NeedsRepair:            {http.StatusConflict, "Change needs repair"},

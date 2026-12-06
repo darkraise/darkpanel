@@ -3,6 +3,7 @@ package loaded
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"strings"
 	"testing"
@@ -65,4 +66,8 @@ func FuzzToolVariant(f *testing.F) {
 
 func (fz7Runner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("fz7Runner: Stream is not faked")
+}
+
+func (fz7Runner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("fz7Runner: Pipe is not faked")
 }

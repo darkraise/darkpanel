@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -343,6 +344,10 @@ func (j *jr) Stream(_ context.Context, _ string, args []string, onLine func([]by
 	return nil
 }
 
+func (*jr) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("jr: Pipe is not faked")
+}
+
 func jline(i int, msg string) string {
 	b, _ := json.Marshal(map[string]string{"__CURSOR": "s=abc;i=" + string(rune('a'+i%26)) + "1", "__REALTIME_TIMESTAMP": "1700000000000000",
 		"PRIORITY": "6", "_SYSTEMD_UNIT": "a.service", "_PID": "1", "MESSAGE": msg})
@@ -462,6 +467,10 @@ func (f *followRunner) Stream(ctx context.Context, _ string, _ []string, onLine 
 			return err
 		}
 	}
+}
+
+func (*followRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("followRunner: Pipe is not faked")
 }
 
 func TestA29_FollowEmitsEntriesAndEndsJournalctlWhenTheReaderGoesAway(t *testing.T) {

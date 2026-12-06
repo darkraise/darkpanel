@@ -1351,3 +1351,7 @@ func (h *thHost) Tree(string) (core.TreeFiles, error)                           
 func (*thHost) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("thHost: Stream is not faked")
 }
+
+func (*thHost) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("thHost: Pipe is not faked")
+}

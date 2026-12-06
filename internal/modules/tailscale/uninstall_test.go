@@ -212,3 +212,7 @@ func TestUnRefusesAnOptionItDoesNotDeclare(t *testing.T) {
 func (unDeadlines) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("unDeadlines: Stream is not faked")
 }
+
+func (unDeadlines) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("unDeadlines: Pipe is not faked")
+}

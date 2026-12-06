@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,6 +35,10 @@ func (r *runner) Run(_ context.Context, c core.Cmd) (core.CmdResult, error) {
 }
 
 func (r *runner) Stream(context.Context, string, []string, func([]byte) error) error { return nil }
+
+func (*runner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("runner: Pipe is not faked")
+}
 
 type home struct{ data map[string][]byte }
 

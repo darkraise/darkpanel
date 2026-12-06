@@ -4,11 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"hash/crc32"
+	"io"
+	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -21,6 +27,13 @@ const (
 	helperArg     = "darkpanel-exec-helper"
 	helperForkArg = "darkpanel-exec-helper-fork"
 	helperTailArg = "darkpanel-exec-helper-tail"
+	// helperStderrArg writes 36 KiB of 'a' then 64 KiB of 'b' to stderr and
+	// exits 3; helperEnvArg prints RESTIC_PASSWORD and PLAIN_NAME to stderr
+	// and exits 1.
+	helperStderrArg = "darkpanel-exec-helper-stderr"
+	helperEnvArg    = "darkpanel-exec-helper-env"
+	// helperStdinArg reads stdin to its end, then prints "eof".
+	helperStdinArg = "darkpanel-exec-helper-stdin"
 )
 
 // TestExecHelperProcess is not a test: Run starts the test binary with
@@ -42,6 +55,20 @@ func TestExecHelperProcess(*testing.T) {
 		_, _ = os.Stdout.Write(bytes.Repeat([]byte("x"), 6<<20))
 		_, _ = os.Stdout.WriteString("END")
 		os.Exit(0)
+	}
+	if os.Args[len(os.Args)-1] == helperStderrArg {
+		_, _ = os.Stderr.Write(bytes.Repeat([]byte("a"), 36<<10))
+		_, _ = os.Stderr.Write(bytes.Repeat([]byte("b"), 64<<10))
+		os.Exit(3)
+	}
+	if os.Args[len(os.Args)-1] == helperStdinArg {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		_, _ = os.Stdout.WriteString("eof\n")
+		os.Exit(0)
+	}
+	if os.Args[len(os.Args)-1] == helperEnvArg {
+		_, _ = os.Stderr.WriteString("secret=" + os.Getenv("RESTIC_PASSWORD") + " plain=" + os.Getenv("PLAIN_NAME") + "\n")
+		os.Exit(1)
 	}
 	if os.Args[len(os.Args)-1] != helperArg {
 		return
@@ -150,7 +177,7 @@ func TestRunnerEnvironment(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := NewRunner([]ExecRule{{Path: "/usr/bin/env", Match: func([]string) error { return nil }, Env: tt.env}})
+			r := NewRunner([]ExecRule{{Path: "/usr/bin/env", Match: func([]string) error { return nil }, FixedEnv: tt.env}})
 			res, err := r.Run(context.Background(), core.Cmd{Path: "/usr/bin/env"})
 			if err != nil || string(res.Stdout) != tt.want {
 				t.Errorf("environment = %q, %v; want %q", res.Stdout, err, tt.want)
@@ -457,5 +484,201 @@ func TestStreamAllowlist(t *testing.T) {
 	err := r.Stream(context.Background(), "/usr/bin/env", nil, func([]byte) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "is not in the exec allowlist") {
 		t.Fatalf("err = %v, want the allowlist refusal", err)
+	}
+}
+
+// chunkReader yields size bytes in chunks; once waitAt bytes are out it waits
+// for first, so a Pipe that read all of stdin before writing stdout stalls.
+type chunkReader struct {
+	size, chunk, waitAt, sent int
+	first                     <-chan struct{}
+	waited, stalled           bool
+	next                      byte
+	sum                       uint32
+}
+
+func (r *chunkReader) Read(p []byte) (int, error) {
+	if r.sent >= r.size {
+		return 0, io.EOF
+	}
+	if r.sent >= r.waitAt && !r.waited {
+		r.waited = true
+		select {
+		case <-r.first:
+		case <-time.After(10 * time.Second):
+			r.stalled = true
+		}
+	}
+	n := min(len(p), r.chunk, r.size-r.sent)
+	for i := range n {
+		p[i] = r.next
+		r.next++
+	}
+	r.sum = crc32.Update(r.sum, crc32.IEEETable, p[:n])
+	r.sent += n
+	return n, nil
+}
+
+// firstWriter counts what it is given and closes first on its first write.
+type firstWriter struct {
+	first chan struct{}
+	once  sync.Once
+	n     int
+	sum   uint32
+}
+
+func (w *firstWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.first) })
+	w.n += len(p)
+	w.sum = crc32.Update(w.sum, crc32.IEEETable, p)
+	return len(p), nil
+}
+
+func TestPipeStreams(t *testing.T) {
+	r := NewRunner(execAny("/usr/bin/cat"))
+	first := make(chan struct{})
+	src := &chunkReader{size: 8 << 20, chunk: 64 << 10, waitAt: 1 << 20, first: first}
+	dst := &firstWriter{first: first}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := r.Pipe(ctx, core.Cmd{Path: "/usr/bin/cat"}, src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if src.stalled {
+		t.Error("stdout saw nothing before stdin ended: Pipe buffered the input")
+	}
+	if dst.n != src.size || dst.sum != src.sum {
+		t.Errorf("stdout got %d bytes (crc %08x), want %d (crc %08x)", dst.n, dst.sum, src.size, src.sum)
+	}
+}
+
+func TestPipeStderrTail(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRunner([]ExecRule{{Path: self, Match: func([]string) error { return nil }}})
+	cmd := core.Cmd{Path: self, Args: []string{"-test.run=^TestExecHelperProcess$", "--", helperStderrArg}}
+	err = r.Pipe(context.Background(), cmd, nil, io.Discard)
+	var exit *StreamExit
+	if !errors.As(err, &exit) || exit.Code != 3 {
+		t.Fatalf("Pipe = %v, want exit code 3", err)
+	}
+	if len(exit.Stderr) != 64<<10 || strings.Contains(exit.Stderr, "a") {
+		t.Errorf("stderr tail is %d bytes (holds 'a': %v), want the last 64 KiB", len(exit.Stderr), strings.Contains(exit.Stderr, "a"))
+	}
+}
+
+func TestSecretEnvRefused(t *testing.T) {
+	mark := filepath.Join(t.TempDir(), "started")
+	r := NewRunner([]ExecRule{{Path: "/usr/bin/touch", Match: func([]string) error { return nil }, Env: []string{"PLAIN_NAME"}, SecretEnv: []string{"RESTIC_PASSWORD"}}})
+	cmd := core.Cmd{Path: "/usr/bin/touch", Args: []string{mark}, Env: map[string]string{"FOO": "x"}}
+	_, runErr := r.Run(context.Background(), cmd)
+	pipeErr := r.Pipe(context.Background(), cmd, nil, io.Discard)
+	for name, err := range map[string]error{"Run": runErr, "Pipe": pipeErr} {
+		var coded *errcode.Error
+		if !errors.As(err, &coded) || coded.Code != errcode.ExecEnvRefused {
+			t.Errorf("%s: err = %v, want %s", name, err, errcode.ExecEnvRefused)
+		}
+	}
+	if _, err := os.Stat(mark); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the program ran despite the refused name (stat: %v)", err)
+	}
+}
+
+func TestSecretEnvRedacted(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret, plain = "s3cret-value-42", "plain-value-7"
+	r := NewRunner([]ExecRule{{Path: self, Match: func([]string) error { return nil }, Env: []string{"PLAIN_NAME"}, SecretEnv: []string{"RESTIC_PASSWORD"}}})
+	cmd := core.Cmd{
+		Path: self, Args: []string{"-test.run=^TestExecHelperProcess$", "--", helperEnvArg},
+		Env: map[string]string{"RESTIC_PASSWORD": secret, "PLAIN_NAME": plain},
+	}
+	res, err := r.Run(context.Background(), cmd)
+	if err != nil || res.ExitCode != 1 {
+		t.Fatalf("Run = %v, exit %d; want exit 1", err, res.ExitCode)
+	}
+	pipeErr := r.Pipe(context.Background(), cmd, nil, io.Discard)
+	var exit *StreamExit
+	if !errors.As(pipeErr, &exit) || exit.Code != 1 {
+		t.Fatalf("Pipe = %v, want exit code 1", pipeErr)
+	}
+	for name, text := range map[string]string{"Run stderr": string(res.Stderr), "Pipe error": pipeErr.Error()} {
+		if strings.Contains(text, secret) || !strings.Contains(text, "secret=[redacted]") || !strings.Contains(text, "plain="+plain) {
+			t.Errorf("%s = %q, want the secret value redacted and the plain value kept", name, text)
+		}
+	}
+}
+
+func TestSecretEnvRedactedAcrossTheTailCut(t *testing.T) {
+	secret := strings.Repeat("k", 40)
+	kept := &cappedBuffer{limit: 14, keepTail: true}
+	_, _ = kept.Write(bytes.Repeat([]byte("."), 1000))
+	_, _ = kept.Write([]byte(secret + "tail"))
+	got := string(redactTail(kept.buf.Bytes(), 14, kept.cut, []string{secret}))
+	if got != "tail" {
+		t.Errorf("redactTail = %q, want %q: the cut left a fragment of the secret", got, "tail")
+	}
+}
+
+// failingReader yields data once, then fails.
+type failingReader struct{ sent bool }
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if !r.sent {
+		r.sent = true
+		return copy(p, "partial dump\n"), nil
+	}
+	return 0, errors.New("dump failed")
+}
+
+func TestPipeInputErrorKillsTheProgram(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRunner([]ExecRule{{Path: self, Match: func([]string) error { return nil }}})
+	cmd := core.Cmd{Path: self, Args: []string{"-test.run=^TestExecHelperProcess$", "--", helperStdinArg}}
+	var out bytes.Buffer
+	err = r.Pipe(context.Background(), cmd, &failingReader{}, &out)
+	if err == nil || !strings.Contains(err.Error(), "dump failed") {
+		t.Errorf("Pipe = %v, want the input's error", err)
+	}
+	if strings.Contains(out.String(), "eof") {
+		t.Error("the program read the failed input's end as the end of its data")
+	}
+}
+
+func TestSecretEnvNotInheritedOrLogged(t *testing.T) {
+	t.Setenv("RESTIC_PASSWORD", "parent-leak")
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	const value = "child-only-9"
+	r := NewRunner([]ExecRule{{Path: "/usr/bin/env", Match: func([]string) error { return nil }, SecretEnv: []string{"RESTIC_PASSWORD"}}})
+	with := core.Cmd{Path: "/usr/bin/env", Env: map[string]string{"RESTIC_PASSWORD": value}}
+
+	res, err := r.Run(context.Background(), with)
+	if err != nil || !strings.Contains(string(res.Stdout), "RESTIC_PASSWORD="+value+"\n") {
+		t.Errorf("Run environment = %q, %v; want RESTIC_PASSWORD=%s", res.Stdout, err, value)
+	}
+	var piped bytes.Buffer
+	if err := r.Pipe(context.Background(), with, nil, &piped); err != nil || !strings.Contains(piped.String(), "RESTIC_PASSWORD="+value+"\n") {
+		t.Errorf("Pipe environment = %q, %v; want RESTIC_PASSWORD=%s", piped.String(), err, value)
+	}
+	res, err = r.Run(context.Background(), core.Cmd{Path: "/usr/bin/env"})
+	if err != nil || strings.Contains(string(res.Stdout), "RESTIC_PASSWORD") {
+		t.Errorf("environment without Env = %q, %v; want no RESTIC_PASSWORD from the agent", res.Stdout, err)
+	}
+	if _, err := r.Run(context.Background(), core.Cmd{Path: "/usr/bin/env", Env: map[string]string{"FOO": value}}); err == nil {
+		t.Error("a refused name ran")
+	}
+	if strings.Contains(logs.String(), value) || strings.Contains(logs.String(), "parent-leak") {
+		t.Errorf("the runner logged a secret value: %q", logs.String())
 	}
 }

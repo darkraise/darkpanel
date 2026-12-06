@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -457,4 +458,8 @@ func TestPiPackageInstallInverse(t *testing.T) {
 
 func (piRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("piRunner: Stream is not faked")
+}
+
+func (piRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("piRunner: Pipe is not faked")
 }

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -23,8 +25,9 @@ const maxOutput = 4 << 20
 // maxExecArg is the longest argument the runner passes on.
 const maxExecArg = 4096
 
-// environment is the base environment of every program; a rule adds its Env
-// and nothing is inherited from the agent's own (ADR 0009).
+// environment is the base environment of every program; a rule adds its
+// FixedEnv, a call the Env its rule allows, and nothing is inherited from the
+// agent's own (ADR 0009).
 var environment = []string{"PATH=" + fixedPath, "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
 
 // fixedPath is the PATH of every program the agent runs, the console's
@@ -37,7 +40,16 @@ var errOutputTooLarge = errors.New("output too large")
 type ExecRule struct {
 	Path  string                    // absolute, clean
 	Match func(args []string) error // nil error: the vector is allowed
-	Env   []string                  // KEY=VALUE pairs appended to the base environment; nothing else is inherited
+	// FixedEnv holds KEY=VALUE pairs appended to the base environment;
+	// nothing else is inherited.
+	FixedEnv []string
+	// Env names the variables a call may set through core.Cmd.Env; their
+	// values are left in the stderr the runner returns.
+	Env []string
+	// SecretEnv names the variables a call may set whose values are secrets:
+	// every stderr text the runner returns has each value replaced by
+	// [redacted]. A name in neither list is refused with exec.env_refused.
+	SecretEnv []string
 	// KeepTail keeps the last bytes of each stream, up to the rule's cap,
 	// instead of cancelling the program: a mutating apt or dpkg run killed
 	// for its output would leave dpkg interrupted.
@@ -80,7 +92,59 @@ func (r *Runner) match(path string, args []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(slices.Clone(environment), rule.Env...), nil
+	return append(slices.Clone(environment), rule.FixedEnv...), nil
+}
+
+// callEnv returns the environment of cmd under rule and the values of its
+// SecretEnv names. Its error names a refused variable, never a value.
+func callEnv(rule ExecRule, cmd core.Cmd) (env, secrets []string, err error) {
+	env = append(slices.Clone(environment), rule.FixedEnv...)
+	for _, name := range slices.Sorted(maps.Keys(cmd.Env)) {
+		value := cmd.Env[name]
+		switch {
+		case slices.Contains(rule.SecretEnv, name):
+			if value != "" {
+				secrets = append(secrets, value)
+			}
+		case slices.Contains(rule.Env, name):
+		default:
+			return nil, nil, errcode.New(errcode.ExecEnvRefused, fmt.Sprintf("%s: environment variable %s is not allowed", cmd.Path, name))
+		}
+		env = append(env, name+"="+value)
+	}
+	return env, secrets, nil
+}
+
+// redacted replaces a secret value in the stderr the runner returns.
+var redacted = []byte("[redacted]")
+
+// redactTail replaces each secret in a stream's kept bytes by [redacted] and
+// returns at most limit bytes. When cut, the buffer lost its head, which may
+// have split a secret: a leading run that ends any secret is dropped first,
+// so no fragment survives.
+func redactTail(buf []byte, limit int, cut bool, secrets []string) []byte {
+	if len(secrets) == 0 {
+		return buf
+	}
+	secrets = slices.Clone(secrets)
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	if cut {
+		for _, s := range secrets {
+			for k := len(s) - 1; k > 0; k-- {
+				if bytes.HasPrefix(buf, []byte(s[len(s)-k:])) {
+					buf = buf[k:]
+					break
+				}
+			}
+		}
+	}
+	for _, s := range secrets {
+		buf = bytes.ReplaceAll(buf, []byte(s), redacted)
+	}
+	if len(buf) > limit {
+		buf = buf[len(buf)-limit:]
+	}
+	return buf
 }
 
 // matchRule returns the first rule of path that allows args. Its errors name
@@ -114,6 +178,7 @@ type cappedBuffer struct {
 	limit    int
 	keepTail bool
 	over     bool
+	cut      bool // keepTail dropped bytes from the head
 	cancel   context.CancelCauseFunc
 }
 
@@ -121,9 +186,11 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	if c.keepTail {
 		n := len(p)
 		if n >= c.limit {
+			c.cut = c.cut || n > c.limit || c.buf.Len() > 0
 			c.buf.Reset()
 			p = p[n-c.limit:]
 		} else if drop := c.buf.Len() + n - c.limit; drop > 0 {
+			c.cut = true
 			c.buf.Next(drop)
 		}
 		c.buf.Write(p)
@@ -140,13 +207,17 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 // Run runs cmd. A non-zero exit is reported in the result's ExitCode, not as
 // an error; a refused path, a timeout or a failure to start is an error, and
 // more than the rule's cap (4 MiB by default) on either stream fails with
-// exec.output_too_large, unless the rule keeps the tail.
+// exec.output_too_large, unless the rule keeps the tail. A cmd.Env name the
+// rule does not allow fails with exec.env_refused before the program starts.
 func (r *Runner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	rule, err := r.matchRule(cmd.Path, cmd.Args)
 	if err != nil {
 		return core.CmdResult{}, err
 	}
-	env := append(slices.Clone(environment), rule.Env...)
+	env, secrets, err := callEnv(rule, cmd)
+	if err != nil {
+		return core.CmdResult{}, err
+	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, r.defaultTimeout)
@@ -180,7 +251,7 @@ func (r *Runner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) 
 	if stdout.over || stderr.over {
 		return core.CmdResult{}, errcode.New(errcode.ExecOutputTooLarge, fmt.Sprintf("%s wrote more than %d MiB", cmd.Path, limit>>20))
 	}
-	res := core.CmdResult{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes()}
+	res := core.CmdResult{Stdout: stdout.buf.Bytes(), Stderr: redactTail(stderr.buf.Bytes(), limit, stderr.cut, secrets)}
 	if c.ProcessState != nil {
 		res.ExitCode = c.ProcessState.ExitCode()
 	}
@@ -300,12 +371,112 @@ func (r *Runner) Stream(ctx context.Context, path string, args []string, onLine 
 	return nil
 }
 
-// StreamExit is Stream's error for a program that exited with a code other
-// than 0.
+// maxPipeStderr is how much of a piped program's stderr is kept for the
+// error of a non-zero exit.
+const maxPipeStderr = 64 << 10
+
+// Pipe runs an allowlisted program like Run, reading its stdin from stdin and
+// handing its stdout to stdout as they flow, neither held whole; cmd.Stdin is
+// not used. A nil stdin is empty. Pipe has no default timeout: it lasts until
+// the program exits or ctx ends, when the program's process group is killed.
+// An error reading stdin or writing stdout kills the program too, before its
+// stdin closes, and is returned. A non-zero exit is a *StreamExit carrying
+// the last 64 KiB of stderr, each SecretEnv value redacted.
+func (r *Runner) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
+	rule, err := r.matchRule(cmd.Path, cmd.Args)
+	if err != nil {
+		return err
+	}
+	env, secrets, err := callEnv(rule, cmd)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	c := exec.CommandContext(ctx, cmd.Path, cmd.Args...) //nolint:gosec // G204: an allowlisted absolute path and an argument vector, never a shell
+	c.Env = env
+	c.Dir = "/"
+	in := &pipeInput{cancel: cancel, started: make(chan struct{})}
+	if stdin != nil {
+		in.r = stdin
+		c.Stdin = in
+	}
+	if stdout != nil {
+		c.Stdout = &pipeOutput{w: stdout, cancel: cancel}
+	}
+	stderr := &cappedBuffer{limit: maxPipeStderr, keepTail: true}
+	c.Stderr = stderr
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	c.WaitDelay = time.Second
+
+	err = c.Start()
+	if err == nil {
+		in.pgid = c.Process.Pid
+	}
+	close(in.started)
+	if err != nil {
+		return fmt.Errorf("platform: run %s: %w", cmd.Path, err)
+	}
+	err = c.Wait()
+	var exitErr *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return fmt.Errorf("platform: %s: %w", cmd.Path, context.Cause(ctx))
+	case errors.As(err, &exitErr):
+		tail := redactTail(stderr.buf.Bytes(), maxPipeStderr, stderr.cut, secrets)
+		return &StreamExit{Path: cmd.Path, Code: exitErr.ExitCode(), Stderr: string(tail)}
+	case err != nil:
+		return fmt.Errorf("platform: run %s: %w", cmd.Path, err)
+	}
+	return nil
+}
+
+// pipeInput is Pipe's stdin. A read error other than EOF kills the program
+// before the error closes its stdin, so the program never takes a failed
+// input's end for the end of the data: restic would store a cut dump as a
+// complete snapshot.
+type pipeInput struct {
+	r       io.Reader
+	cancel  context.CancelCauseFunc
+	started chan struct{} // closed once pgid is set or the start failed
+	pgid    int
+}
+
+func (p *pipeInput) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if err != nil && !errors.Is(err, io.EOF) {
+		p.cancel(err)
+		<-p.started
+		if p.pgid > 0 {
+			_ = syscall.Kill(-p.pgid, syscall.SIGKILL)
+		}
+	}
+	return n, err
+}
+
+// pipeOutput is Pipe's stdout; a write error ends the run with that error as
+// its cause.
+type pipeOutput struct {
+	w      io.Writer
+	cancel context.CancelCauseFunc
+}
+
+func (p *pipeOutput) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	if err != nil {
+		p.cancel(err)
+	}
+	return n, err
+}
+
+// StreamExit is the error of Stream and Pipe for a program that exited with
+// a code other than 0.
 type StreamExit struct {
 	Path   string
 	Code   int
-	Stderr string // the last 4 KiB, trimmed
+	Stderr string // Stream: the last 4 KiB, trimmed; Pipe: the last 64 KiB, secrets redacted
 }
 
 func (e *StreamExit) Error() string {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -378,4 +379,8 @@ func (j *ijTailnet) Join(_ context.Context, authKey string) error {
 
 func (*fakeRunner) Stream(context.Context, string, []string, func([]byte) error) error {
 	return errors.New("fakeRunner: Stream is not faked")
+}
+
+func (*fakeRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("fakeRunner: Pipe is not faked")
 }
