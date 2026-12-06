@@ -233,5 +233,8 @@ func Services(deps ext.Deps) []ext.Service {
 	if deps.Log == nil {
 		deps.Log = slog.New(slog.DiscardHandler)
 	}
-	return []ext.Service{{Name: moduleID + ".credentials", Run: pusher{deps: deps}.run}}
+	return []ext.Service{
+		{Name: moduleID + ".credentials", Run: pusher{deps: deps}.run},
+		{Name: moduleID + ".watch", Run: newWatcher(deps).run},
+	}
 }

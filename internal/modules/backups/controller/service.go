@@ -1,0 +1,353 @@
+package controller
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
+)
+
+const (
+	// watchInterval is how often backups.watch reads every host.
+	watchInterval = time.Minute
+	// watchTimeout bounds one host's read, as the metrics poller's does.
+	watchTimeout = 20 * time.Second
+	// minGrace is the least time past a plan's next due time before it is
+	// overdue (spec 2.4 step 8).
+	minGrace = 6 * time.Hour
+)
+
+var refRunList = core.ActionRef{Name: moduleID + ".run.list", Version: 1}
+
+var watchPrincipal = core.Principal{Actor: "system:" + moduleID + ".watch", Scope: core.ScopeRead}
+
+// runList is the part of backups.run.list's answer the service reads.
+type runList struct {
+	Runs []struct {
+		ID    string `json:"id"`
+		Plan  string `json:"plan"`
+		State string `json:"state"`
+	} `json:"runs"`
+	Cursor string     `json:"cursor"`
+	Module string     `json:"module"`
+	Plans  []planInfo `json:"plans"`
+}
+
+// planInfo is what a host reported of a plan to tell when it is overdue;
+// times are RFC 3339 in UTC, "" when there is none.
+type planInfo struct {
+	Slug        string `json:"slug"`
+	Created     string `json:"created"`
+	Enabled     bool   `json:"enabled"`
+	Timeout     int    `json:"timeout"`
+	LastSuccess string `json:"lastSuccess"`
+	NextDue     string `json:"nextDue"`
+}
+
+// hostView is a host's last answer.
+type hostView struct {
+	module string
+	plans  []planInfo
+}
+
+// watcher is the service backups.watch (spec 1.8): once a minute it reads
+// each online host's new run records and sends backup.failed for a failed
+// or partial one, sends backup.overdue from every host's last answer,
+// online or not, and pushes pending credentials to a host that is online.
+type watcher struct {
+	deps     ext.Deps
+	clock    core.Clock
+	notifier core.Notifier
+	log      *slog.Logger
+	loaded   bool
+	hosts    map[string]hostView
+	// pushFailed marks a host whose push failed while it was online; it is
+	// tried again once it has been seen offline, so a failing push is not
+	// repeated every minute.
+	pushFailed map[string]bool
+}
+
+func newWatcher(deps ext.Deps) *watcher {
+	clock := deps.Clock
+	if clock == nil {
+		clock = core.SystemClock{}
+	}
+	log := deps.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &watcher{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log,
+		hosts: map[string]hostView{}, pushFailed: map[string]bool{}}
+}
+
+// run ticks every watchInterval until ctx ends; a failed tick is logged and
+// the next one starts on time.
+func (w *watcher) run(ctx context.Context) error {
+	for {
+		if err := w.tick(ctx); err != nil && ctx.Err() == nil {
+			w.log.Warn("backups: watch the hosts' backups", "error", err)
+		}
+		fired := make(chan struct{})
+		t := w.clock.AfterFunc(watchInterval, func() { close(fired) })
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil
+		case <-fired:
+		}
+	}
+}
+
+// watchedHost is a host that is not revoked.
+type watchedHost struct {
+	id      string
+	enabled bool // its backups module flag; no row is the default, on
+	cursor  string
+}
+
+type readResult struct {
+	raw json.RawMessage
+	err error
+}
+
+func (w *watcher) tick(ctx context.Context) error {
+	if !w.loaded {
+		if err := w.load(ctx); err != nil {
+			return err
+		}
+		w.loaded = true
+	}
+	hosts, err := w.watched(ctx)
+	if err != nil {
+		return err
+	}
+	// The reads run side by side, so a slow host delays no other.
+	results := make([]readResult, len(hosts))
+	var wg sync.WaitGroup
+	for i, h := range hosts {
+		if !h.enabled {
+			continue
+		}
+		wg.Go(func() {
+			in, _ := json.Marshal(map[string]string{"since": h.cursor})
+			rctx, cancel := context.WithTimeout(ctx, watchTimeout)
+			defer cancel()
+			results[i].raw, results[i].err = w.deps.Dispatch.Read(rctx, watchPrincipal, h.id, refRunList, in)
+		})
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return nil
+	}
+	var behind map[string]bool
+	for i, h := range hosts {
+		if !h.enabled {
+			if v, ok := w.hosts[h.id]; ok && v.module == "off" {
+				continue
+			}
+			if err := w.record(ctx, h, runList{Cursor: h.cursor, Module: "off", Plans: w.hosts[h.id].plans}); err != nil {
+				w.log.Warn("backups: record a host's answer", "host", h.id, "error", err)
+			}
+			continue
+		}
+		res := results[i]
+		if res.err != nil {
+			if errcode.From(res.err).Code == errcode.HostOffline {
+				delete(w.pushFailed, h.id)
+			} else {
+				w.log.Warn("backups: read a host's backup runs", "host", h.id, "error", res.err)
+			}
+			continue
+		}
+		var ans runList
+		if err := json.Unmarshal(res.raw, &ans); err != nil || (ans.Module != "on" && ans.Module != "off") {
+			w.log.Warn("backups: a host's backup runs answer is not understood", "host", h.id)
+			continue
+		}
+		if err := w.record(ctx, h, ans); err != nil {
+			w.log.Warn("backups: record a host's backup runs", "host", h.id, "error", err)
+		}
+		if behind == nil {
+			list, err := hostsBehind(ctx, w.deps.DB)
+			if err != nil {
+				w.log.Warn("backups: read the hosts behind on credentials", "error", err)
+			}
+			behind = map[string]bool{}
+			for _, id := range list {
+				behind[id] = true
+			}
+		}
+		if behind[h.id] && !w.pushFailed[h.id] {
+			err := PushCredentials(ctx, w.deps, h.id)
+			switch {
+			case err == nil:
+			case errcode.From(err).Code == errcode.HostOffline:
+			default:
+				w.pushFailed[h.id] = true
+				w.log.Warn("backups: push credentials", "host", h.id, "error", err)
+			}
+		}
+	}
+	return w.overdue(ctx, hosts)
+}
+
+// load reads each host's last answer from controller.db.
+func (w *watcher) load(ctx context.Context) error {
+	rows, err := w.deps.DB.Read().QueryContext(ctx, `SELECT host_id, module, plans_json FROM backups_run_cursor`)
+	if err != nil {
+		return fmt.Errorf("backups: read the hosts' last answers: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, module, plans string
+		if err := rows.Scan(&id, &module, &plans); err != nil {
+			return fmt.Errorf("backups: read the hosts' last answers: %w", err)
+		}
+		v := hostView{module: module}
+		if err := json.Unmarshal([]byte(plans), &v.plans); err != nil {
+			return fmt.Errorf("backups: read host %s's last answer: %w", id, err)
+		}
+		w.hosts[id] = v
+	}
+	return rows.Err()
+}
+
+func (w *watcher) watched(ctx context.Context) ([]watchedHost, error) {
+	rows, err := w.deps.DB.Read().QueryContext(ctx, `SELECT h.id, coalesce(s.enabled, 1), coalesce(c.cursor, '')
+		FROM core_hosts h
+		LEFT JOIN core_module_state s ON s.host_id = h.id AND s.module_id = ?
+		LEFT JOIN backups_run_cursor c ON c.host_id = h.id
+		WHERE h.state != 'revoked' ORDER BY h.id`, moduleID)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the hosts to watch: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []watchedHost
+	for rows.Next() {
+		var h watchedHost
+		if err := rows.Scan(&h.id, &h.enabled, &h.cursor); err != nil {
+			return nil, fmt.Errorf("backups: read the hosts to watch: %w", err)
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// record sends backup.failed for each failed or partial run of ans and
+// stores its cursor, module flag and plans in one transaction, so each
+// run is notified once.
+func (w *watcher) record(ctx context.Context, h watchedHost, ans runList) error {
+	plans := ans.Plans
+	if plans == nil {
+		plans = []planInfo{}
+	}
+	raw, err := json.Marshal(plans)
+	if err != nil {
+		return fmt.Errorf("backups: encode host %s's plans: %w", h.id, err)
+	}
+	cursor := ans.Cursor
+	if cursor < h.cursor {
+		cursor = h.cursor
+	}
+	err = w.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		for _, r := range ans.Runs {
+			if r.ID <= h.cursor || (r.State != "failed" && r.State != "partial") {
+				continue
+			}
+			if err := w.notifier.Emit(ctx, tx, core.NotifyEvent{Kind: core.NotifyBackupFailed, HostID: h.id,
+				DedupeKey: core.NotifyBackupFailed + ":" + h.id + ":" + r.ID, Facts: &core.NotifyFacts{Subject: r.Plan}}); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO backups_run_cursor (host_id, cursor, module, plans_json) VALUES (?, ?, ?, ?)
+			ON CONFLICT (host_id) DO UPDATE SET cursor = excluded.cursor, module = excluded.module, plans_json = excluded.plans_json`,
+			h.id, cursor, ans.Module, string(raw))
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("backups: record host %s's runs: %w", h.id, err)
+	}
+	w.hosts[h.id] = hostView{module: ans.Module, plans: plans}
+	return nil
+}
+
+// overdue sends backup.overdue, once per gap, for each enabled plan on a
+// host with the module on whose next due time plus the grace has passed
+// with no newer success, from the host's last answer whether or not the
+// host is online now (spec 2.4 step 8).
+func (w *watcher) overdue(ctx context.Context, hosts []watchedHost) error {
+	now := w.clock.Now()
+	for _, h := range hosts {
+		v := w.hosts[h.id]
+		if !h.enabled || v.module != "on" {
+			continue
+		}
+		for _, p := range v.plans {
+			base, due, ok := overdueSince(p)
+			if !ok || !now.After(due) {
+				continue
+			}
+			key := core.NotifyBackupOverdue + ":" + h.id + ":" + p.Slug + ":" + base
+			if err := w.sendOverdue(ctx, h.id, p.Slug, key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// overdueSince is the success a plan's gap counts from (its creation when
+// it never succeeded) and the time the gap becomes overdue; ok is false
+// for a disabled plan and one with no next due time.
+func overdueSince(p planInfo) (base string, overdueAt time.Time, ok bool) {
+	if !p.Enabled || p.NextDue == "" {
+		return "", time.Time{}, false
+	}
+	base = p.LastSuccess
+	if base == "" {
+		base = p.Created
+	}
+	due, err := time.Parse(time.RFC3339, p.NextDue)
+	if err != nil || base == "" {
+		return "", time.Time{}, false
+	}
+	if last, err := time.Parse(time.RFC3339, p.LastSuccess); err == nil && !last.Before(due) {
+		return "", time.Time{}, false
+	}
+	grace := max(minGrace, time.Duration(p.Timeout)*time.Second+time.Hour)
+	return base, due.Add(grace), true
+}
+
+func (w *watcher) sendOverdue(ctx context.Context, hostID, slug, key string) error {
+	var sent int
+	if err := w.deps.DB.Read().QueryRowContext(ctx, `SELECT count(*) FROM backups_overdue_sent WHERE dedupe_key = ?`,
+		key).Scan(&sent); err != nil {
+		return fmt.Errorf("backups: read the overdue events sent: %w", err)
+	}
+	if sent > 0 {
+		return nil
+	}
+	err := w.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO backups_overdue_sent (dedupe_key, sent_at) VALUES (?, ?)
+			ON CONFLICT (dedupe_key) DO NOTHING`, key, w.clock.Now().UTC().Format(time.RFC3339))
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		return w.notifier.Emit(ctx, tx, core.NotifyEvent{Kind: core.NotifyBackupOverdue, HostID: hostID, DedupeKey: key,
+			Facts: &core.NotifyFacts{Subject: slug}})
+	})
+	if err != nil {
+		return fmt.Errorf("backups: send %s: %w", key, err)
+	}
+	return nil
+}

@@ -35,10 +35,15 @@ CREATE TABLE backups_repo_passwords (
 ) STRICT;
 CREATE INDEX backups_repo_passwords_destination ON backups_repo_passwords (destination_id);
 
--- The last run record id the controller service has read from each host.
+-- What the controller service last read from each host: the last run
+-- record id, whether the module was on, and the plans' overdue facts
+-- (backups.run.list's plans), so a host that is offline after a
+-- controller restart is still checked for overdue plans.
 CREATE TABLE backups_run_cursor (
-    host_id TEXT PRIMARY KEY,
-    cursor  TEXT NOT NULL
+    host_id    TEXT PRIMARY KEY,
+    cursor     TEXT NOT NULL,
+    module     TEXT NOT NULL DEFAULT 'on' CHECK (module IN ('on', 'off')),
+    plans_json TEXT NOT NULL DEFAULT '[]'
 ) STRICT;
 
 -- The dedupe keys of the backup.overdue events already sent.

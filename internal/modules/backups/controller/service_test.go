@@ -1,0 +1,320 @@
+package controller_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+)
+
+// runsDispatch answers backups.run.list per host as the agent does, from
+// the runs and plans a test set, and hands plans and applies to inner.
+type runsDispatch struct {
+	inner   ext.Dispatcher
+	mu      sync.Mutex
+	answers map[string]backups.RunList
+	offline map[string]bool
+	since   map[string][]string
+}
+
+func newRunsDispatch(inner ext.Dispatcher) *runsDispatch {
+	return &runsDispatch{inner: inner, answers: map[string]backups.RunList{}, offline: map[string]bool{},
+		since: map[string][]string{}}
+}
+
+func (d *runsDispatch) set(host string, l backups.RunList) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.answers[host] = l
+}
+
+func (d *runsDispatch) setOffline(host string, off bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.offline[host] = off
+}
+
+func (d *runsDispatch) Read(_ context.Context, _ core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+	if a.Name != "backups.run.list" {
+		return nil, errors.New("runsDispatch: read " + a.Name)
+	}
+	var q backups.RunListInput
+	if err := json.Unmarshal(in, &q); err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.offline[host] {
+		return nil, errcode.New(errcode.HostOffline, "host "+host+" is offline")
+	}
+	d.since[host] = append(d.since[host], q.Since)
+	l := d.answers[host]
+	out := backups.RunList{Runs: []backups.RunRecord{}, Cursor: q.Since, Module: l.Module, Plans: l.Plans}
+	for _, r := range l.Runs {
+		if r.ID > q.Since {
+			out.Runs = append(out.Runs, r)
+			out.Cursor = r.ID
+		}
+	}
+	return json.Marshal(out)
+}
+
+func (d *runsDispatch) ReadInternal(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+	return d.inner.ReadInternal(ctx, p, host, a, in)
+}
+
+func (d *runsDispatch) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+	if d.inner == nil {
+		return core.PlanView{}, errors.New("runsDispatch: plan")
+	}
+	return d.inner.Plan(ctx, p, host, a, in, o)
+}
+
+func (d *runsDispatch) Apply(ctx context.Context, p core.Principal, host string, a core.ActionRef, planID string, o core.ApplyOptions) (core.ChangeView, error) {
+	if d.inner == nil {
+		return core.ChangeView{}, errors.New("runsDispatch: apply")
+	}
+	return d.inner.Apply(ctx, p, host, a, planID, o)
+}
+
+// notes records the events the service emits.
+type notes struct {
+	mu     sync.Mutex
+	events []core.NotifyEvent
+}
+
+func (n *notes) Emit(_ context.Context, _ *sql.Tx, e core.NotifyEvent) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.events = append(n.events, e)
+	return nil
+}
+
+// take returns the events since the last take as "kind key subject host".
+func (n *notes) take() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []string
+	for _, e := range n.events {
+		subject := ""
+		if e.Facts != nil {
+			subject = e.Facts.Subject
+		}
+		out = append(out, e.Kind+" "+e.DedupeKey+" "+subject+" "+e.HostID)
+	}
+	n.events = nil
+	slices.Sort(out)
+	return out
+}
+
+type watchRig struct {
+	t     *testing.T
+	env   *env
+	disp  *runsDispatch
+	notes *notes
+	clock *coretest.FakeClock
+}
+
+func newWatchRig(t *testing.T, hosts ...string) *watchRig {
+	t.Helper()
+	w := &watchRig{t: t, env: newEnv(t), disp: newRunsDispatch(nil), notes: &notes{}, clock: coretest.NewFakeClock(t0)}
+	ctx := context.Background()
+	for _, h := range hosts {
+		if err := w.env.db.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO core_hosts (id, name, created_at, state) VALUES (?, ?, ?, 'enrolled')`,
+				h, "name-"+h, t0.Format(time.RFC3339))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w
+}
+
+// service builds a fresh backups.watch tick, as a controller start does.
+func (w *watchRig) service() func(context.Context) error {
+	return controller.NewWatchTick(ext.Deps{DB: w.env.db, Clock: w.clock, Log: slog.New(slog.DiscardHandler),
+		Dispatch: w.disp, Notifier: w.notes})
+}
+
+// tickAt moves the clock to at and ticks once.
+func (w *watchRig) tickAt(tick func(context.Context) error, at time.Time) {
+	w.t.Helper()
+	if d := at.Sub(w.clock.Now()); d > 0 {
+		w.clock.Advance(d)
+	}
+	if err := tick(context.Background()); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *watchRig) cursor(host string) string {
+	w.t.Helper()
+	var c string
+	if err := w.env.db.Read().QueryRow(`SELECT cursor FROM backups_run_cursor WHERE host_id = ?`, host).Scan(&c); err != nil {
+		w.t.Fatal(err)
+	}
+	return c
+}
+
+func runRec(id, state string) backups.RunRecord {
+	return backups.RunRecord{ID: id, Plan: "nightly", State: state, Snapshots: []backups.SnapshotRun{}}
+}
+
+func TestBackupFailedOnce(t *testing.T) {
+	w := newWatchRig(t, "h1")
+	ctx := context.Background()
+	if err := w.env.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO backups_run_cursor (host_id, cursor) VALUES ('h1', '01JA')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.disp.set("h1", backups.RunList{Module: "on", Runs: []backups.RunRecord{
+		runRec("01JA", "failed"), runRec("01JB", "failed"), runRec("01JC", "partial"), runRec("01JD", "succeeded"), runRec("01JE", "skipped")}})
+	tick := w.service()
+	w.tickAt(tick, t0)
+	want := []string{
+		"backup.failed backup.failed:h1:01JB nightly h1",
+		"backup.failed backup.failed:h1:01JC nightly h1",
+	}
+	if got := w.notes.take(); !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
+	}
+	if c := w.cursor("h1"); c != "01JE" {
+		t.Errorf("cursor %q, want 01JE", c)
+	}
+	w.tickAt(tick, t0.Add(time.Minute))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("a second tick emitted %q", got)
+	}
+	if got := w.disp.since["h1"]; !slices.Equal(got, []string{"01JA", "01JE"}) {
+		t.Errorf("reads since %q, want 01JA then 01JE", got)
+	}
+}
+
+// day is 2026-12-07, a Monday.
+func day(hour, minute int) time.Time { return time.Date(2026, 12, 7, hour, minute, 0, 0, time.UTC) }
+
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func TestOverdue(t *testing.T) {
+	w := newWatchRig(t, "h1", "h2", "h3")
+	created := stamp(day(-22, 0)) // 2026-12-06 02:00
+	lastSuccess := stamp(day(-21, 0))
+	nightly := backups.RunPlanInfo{Slug: "nightly", Created: created, Enabled: true, TimeoutSeconds: 6 * 3600,
+		LastSuccess: lastSuccess, NextDue: stamp(day(3, 0))}
+	fresh := backups.RunPlanInfo{Slug: "fresh", Created: created, Enabled: true, TimeoutSeconds: 6 * 3600, NextDue: stamp(day(3, 0))}
+	paused := backups.RunPlanInfo{Slug: "paused", Created: created, Enabled: false, TimeoutSeconds: 3600, NextDue: stamp(day(3, 0))}
+	w.disp.set("h1", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{fresh, nightly, paused}})
+	w.disp.set("h2", backups.RunList{Module: "off", Plans: []backups.RunPlanInfo{nightly}})
+	w.disp.set("h3", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{nightly}})
+
+	w.tickAt(w.service(), day(9, 59))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events at 09:59, inside the 7 h grace: %q", got)
+	}
+
+	// The controller restarts while h3 is offline: its last answer still counts.
+	w.disp.setOffline("h3", true)
+	tick := w.service()
+	w.tickAt(tick, day(10, 1))
+	want := []string{
+		"backup.overdue backup.overdue:h1:fresh:" + created + " fresh h1",
+		"backup.overdue backup.overdue:h1:nightly:" + lastSuccess + " nightly h1",
+		"backup.overdue backup.overdue:h3:nightly:" + lastSuccess + " nightly h3",
+	}
+	if got := w.notes.take(); !slices.Equal(got, want) {
+		t.Errorf("events at 10:01 %q, want %q", got, want)
+	}
+	w.tickAt(tick, day(10, 30))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events on a later tick: %q", got)
+	}
+	w.tickAt(w.service(), day(10, 31))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events on a later tick after a restart: %q", got)
+	}
+
+	newer := nightly
+	newer.LastSuccess, newer.NextDue = stamp(day(10, 40)), stamp(day(27, 0))
+	w.disp.set("h1", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{fresh, newer, paused}})
+	w.tickAt(tick, day(11, 0))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events after a newer success: %q", got)
+	}
+}
+
+func TestOverdueIrregularCalendar(t *testing.T) {
+	w := newWatchRig(t, "h1")
+	// Mon,Thu 03:00: the success on Monday makes Thursday 03:00 next.
+	plan := backups.RunPlanInfo{Slug: "mon-thu", Created: stamp(day(-48, 0)), Enabled: true, TimeoutSeconds: 3600,
+		LastSuccess: stamp(day(3, 5)), NextDue: stamp(day(3+72, 0))}
+	w.disp.set("h1", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{plan}})
+	tick := w.service()
+	w.tickAt(tick, day(48+12, 0)) // Wednesday 12:00
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events on Wednesday: %q", got)
+	}
+	w.tickAt(tick, day(72+9, 1)) // Thursday 09:01, past 03:00 and the 6 h grace
+	want := []string{"backup.overdue backup.overdue:h1:mon-thu:" + plan.LastSuccess + " mon-thu h1"}
+	if got := w.notes.take(); !slices.Equal(got, want) {
+		t.Errorf("events on Thursday %q, want %q", got, want)
+	}
+}
+
+func TestPushOnReturn(t *testing.T) {
+	r := newRepoRig(t)
+	ctx := context.Background()
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	if _, cv := r.init(false); cv.State != core.StateCompleted {
+		t.Fatalf("init: %+v", cv)
+	}
+	if err := r.env.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE backups_destinations SET credentials_version = 2 WHERE id = ?`, r.destination)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	disp := newRunsDispatch(r.disp)
+	disp.set(repoHost, backups.RunList{Module: "on"})
+	disp.setOffline(repoHost, true)
+	r.disp.setOffline(repoHost, true)
+	tick := controller.NewWatchTick(ext.Deps{DB: r.env.db, Sealer: coretest.Sealer{}, Clock: r.clock,
+		Log: slog.New(slog.DiscardHandler), Dispatch: disp})
+	if err := tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.credentialsChanges(repoHost); len(got) != 0 {
+		t.Fatalf("an offline host got credentials changes by %v", got)
+	}
+	disp.setOffline(repoHost, false)
+	r.disp.setOffline(repoHost, false)
+	if err := tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.credentialsChanges(repoHost); !slices.Equal(got, []string{core.ActorBackupCredentials}) {
+		t.Errorf("credentials changes by %v, want one by %s", got, core.ActorBackupCredentials)
+	}
+	if v := r.pushedVersion(repoHost); v != 2 || agentVersion(t, r.agentDBs[repoHost], r.destination) != 2 {
+		t.Errorf("pushed version %d, want 2", v)
+	}
+	if err := tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.credentialsChanges(repoHost); len(got) != 1 {
+		t.Errorf("a host no longer behind got %d more credentials changes", len(got)-1)
+	}
+}

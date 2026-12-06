@@ -109,6 +109,17 @@ and for a failure an error code and a cause of at most 300 bytes with every
 secret replaced by `[redacted]`. The last 200 runs of each plan are kept. A
 run refuses to start while the module is off on the host.
 
+The controller reads each online host's new runs once a minute and sends a
+`backup.failed` notification (critical) for each run that ended `failed` or
+`partial`. It sends one `backup.overdue` notification (warning) when a plan
+has had no success by its next due time plus a grace of 6 hours, or of the
+plan's timeout plus 1 hour when that is longer; a plan that never succeeded
+counts from its creation. A host that went offline keeps being checked from
+its last answer. The next notification for that plan comes only after a new
+success and a new gap. A disabled plan, or a plan on a host with the module
+off, is never overdue. When a host comes back online, the controller also
+sends it destination credentials that changed while it was away.
+
 ## Actions
 
 | Name | Kind | Minimum scope | What it does |
