@@ -1,0 +1,132 @@
+{
+  "name": "backups.repo.credentials",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/CredentialsInput",
+    "$defs": {
+      "CredentialsInput": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/$defs/Target"
+          },
+          "credentialsVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "secret": {
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination",
+          "target",
+          "credentialsVersion",
+          "secret"
+        ]
+      },
+      "Target": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "b2",
+              "sftp"
+            ]
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "accessKeyId": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Repo",
+    "$defs": {
+      "Repo": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "resticVersion": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination",
+          "destinationName",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "resticVersion",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

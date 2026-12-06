@@ -474,6 +474,42 @@ func users(ctx context.Context, q querier, id string) ([]string, error) {
 	return out, rows.Err()
 }
 
+// outOfDate names the hosts holding an older credentials version of
+// destination r than the controller, as users names them.
+func outOfDate(ctx context.Context, q querier, r row) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT coalesce(h.name, p.host_id) FROM backups_repo_passwords p
+		LEFT JOIN core_hosts h ON h.id = p.host_id WHERE p.destination_id = ? AND p.pushed_version < ?
+		ORDER BY 1 COLLATE NOCASE`, r.ID, r.Version)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the hosts behind on destination %s: %w", r.ID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("backups: read the hosts behind on destination %s: %w", r.ID, err)
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+// listed is r as the reads and changes answer it.
+func listed(ctx context.Context, q querier, r row) (Destination, error) {
+	hosts, err := users(ctx, q, r.ID)
+	if err != nil {
+		return Destination{}, err
+	}
+	behind, err := outOfDate(ctx, q, r)
+	if err != nil {
+		return Destination{}, err
+	}
+	d := view(r, hosts)
+	d.OutOfDate = behind
+	return d, nil
+}
+
 func inUse(name string, hosts []string) error {
 	return errcode.New(errcode.BackupsDestinationInUse,
 		fmt.Sprintf("destination %s holds the repositories of %s", name, strings.Join(hosts, ", ")))
@@ -492,7 +528,7 @@ func (r row) target() Target {
 
 func view(r row, hosts []string) Destination {
 	d := Destination{ID: r.ID, Name: r.Name, Kind: r.Kind, Location: r.location(), CredentialsVersion: r.Version,
-		Hosts: hosts, CreatedAt: r.CreatedAt}
+		Hosts: hosts, OutOfDate: []string{}, CreatedAt: r.CreatedAt}
 	if d.Hosts == nil {
 		d.Hosts = []string{}
 	}
@@ -517,11 +553,7 @@ func destinationView(ctx context.Context, q querier, id string) (Destination, er
 	if err != nil {
 		return Destination{}, err
 	}
-	hosts, err := users(ctx, q, id)
-	if err != nil {
-		return Destination{}, err
-	}
-	return view(r, hosts), nil
+	return listed(ctx, q, r)
 }
 
 // rowHash is a stored destination's state hash; the secrets count by their
@@ -684,7 +716,7 @@ func Actions() []core.ActionDef {
 			MinScope: core.ScopeAdmin, AnyHostScope: true,
 			Summary: "List the backup destinations' ids, names and kinds, for an admin of any host to pick one.",
 		}, destinationNames{}),
-	}, repoInitActions()...)
+	}, append(repoInitActions(), credentialsActions()...)...)
 }
 
 type destinationCreate struct{}
@@ -837,6 +869,7 @@ func (h destinationUpdate) Apply(ctx context.Context, env core.Env, in Destinati
 	if err := write(ctx, env, &c.r, &c.want, c.prev); err != nil {
 		return Destination{}, err
 	}
+	credentialsChanged()
 	return destinationView(ctx, env.DB.Read(), c.r.ID)
 }
 
@@ -856,7 +889,11 @@ func (destinationUpdate) Observe(ctx context.Context, env core.Env, e core.Effec
 }
 
 func (destinationUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
-	return core.InverseResult{}, inverse(ctx, env, e)
+	if err := inverse(ctx, env, e); err != nil {
+		return core.InverseResult{}, err
+	}
+	credentialsChanged()
+	return core.InverseResult{}, nil
 }
 
 func observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
@@ -1023,11 +1060,11 @@ func (destinationList) Read(ctx context.Context, env core.Env, _ NoInput) (Desti
 	}
 	out := DestinationList{Destinations: make([]Destination, 0, len(rows))}
 	for _, r := range rows {
-		hosts, err := users(ctx, q, r.ID)
+		d, err := listed(ctx, q, r)
 		if err != nil {
 			return DestinationList{}, err
 		}
-		out.Destinations = append(out.Destinations, view(r, hosts))
+		out.Destinations = append(out.Destinations, d)
 	}
 	return out, nil
 }
@@ -1142,6 +1179,8 @@ type SFTPView struct {
 }
 
 // Destination is a backup destination as reads and changes answer it.
+// OutOfDate names the hosts in Hosts the controller has not yet delivered
+// CredentialsVersion to: "Credentials out of date".
 type Destination struct {
 	ID                 string    `json:"id"`
 	Name               string    `json:"name"`
@@ -1149,6 +1188,7 @@ type Destination struct {
 	Location           string    `json:"location"`
 	CredentialsVersion int       `json:"credentialsVersion"`
 	Hosts              []string  `json:"hosts"`
+	OutOfDate          []string  `json:"outOfDate"`
 	CreatedAt          time.Time `json:"createdAt"`
 	S3                 *S3View   `json:"s3,omitempty" jsonschema:"nullable"`
 	B2                 *B2View   `json:"b2,omitempty" jsonschema:"nullable"`

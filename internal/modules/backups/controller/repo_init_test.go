@@ -84,17 +84,18 @@ var (
 )
 
 // kids are the controller engine's children: host "" is the controller
-// engine, repoHost the agent engine.
+// engine, every other host its agent engine.
 type kids struct {
-	reg         *core.Registry
-	ctrl, agent *lifecycle.Engine
+	reg    *core.Registry
+	ctrl   *lifecycle.Engine
+	agents map[string]*lifecycle.Engine
 }
 
 func (k kids) on(host string) *lifecycle.Engine {
 	if host == "" {
 		return k.ctrl
 	}
-	return k.agent
+	return k.agents[host]
 }
 
 func (k kids) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
@@ -116,7 +117,12 @@ func (k kids) owner(ctx context.Context, changeID string) *lifecycle.Engine {
 	if _, err := k.ctrl.Change(ctx, changeID); err == nil {
 		return k.ctrl
 	}
-	return k.agent
+	for _, a := range k.agents {
+		if _, err := a.Change(ctx, changeID); err == nil {
+			return a
+		}
+	}
+	return k.ctrl
 }
 
 func (k kids) Confirm(ctx context.Context, p core.Principal, id string) (core.ChangeView, error) {
@@ -147,31 +153,64 @@ func (k kids) AckPrivate(ctx context.Context, host, id string, final bool) error
 	return k.on(host).AckPrivate(ctx, id, final)
 }
 
-// hostDispatch is the dispatcher backups.repo.adopt reaches the host with;
-// it serves only internal reads, recording each one.
+// hostDispatch is the dispatcher the controller's backups code reaches
+// hosts with: internal reads, recorded, and plans and applies on the
+// agent engines; a host marked offline answers host.offline.
 type hostDispatch struct {
-	agent *lifecycle.Engine
-	mu    sync.Mutex
-	reads []string
+	agents  map[string]*lifecycle.Engine
+	mu      sync.Mutex
+	reads   []string
+	offline map[string]bool
+}
+
+func (d *hostDispatch) agent(host string) (*lifecycle.Engine, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.offline[host] {
+		return nil, errcode.New(errcode.HostOffline, "host "+host+" is offline")
+	}
+	a, ok := d.agents[host]
+	if !ok {
+		return nil, errcode.New(errcode.NotFound, "no host "+host)
+	}
+	return a, nil
+}
+
+func (d *hostDispatch) setOffline(host string, off bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.offline[host] = off
 }
 
 func (d *hostDispatch) ReadInternal(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
 	d.mu.Lock()
 	d.reads = append(d.reads, host+" "+a.Name)
 	d.mu.Unlock()
-	return d.agent.ReadInternal(ctx, p, a, in)
+	e, err := d.agent(host)
+	if err != nil {
+		return nil, err
+	}
+	return e.ReadInternal(ctx, p, a, in)
 }
 
 func (d *hostDispatch) Read(context.Context, core.Principal, string, core.ActionRef, json.RawMessage) (json.RawMessage, error) {
 	return nil, errors.New("hostDispatch: Read")
 }
 
-func (d *hostDispatch) Plan(context.Context, core.Principal, string, core.ActionRef, json.RawMessage, core.PlanOptions) (core.PlanView, error) {
-	return core.PlanView{}, errors.New("hostDispatch: Plan")
+func (d *hostDispatch) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+	e, err := d.agent(host)
+	if err != nil {
+		return core.PlanView{}, err
+	}
+	return e.Plan(ctx, p, a, in, o)
 }
 
-func (d *hostDispatch) Apply(context.Context, core.Principal, string, core.ActionRef, string, core.ApplyOptions) (core.ChangeView, error) {
-	return core.ChangeView{}, errors.New("hostDispatch: Apply")
+func (d *hostDispatch) Apply(ctx context.Context, p core.Principal, host string, _ core.ActionRef, planID string, o core.ApplyOptions) (core.ChangeView, error) {
+	e, err := d.agent(host)
+	if err != nil {
+		return core.ChangeView{}, err
+	}
+	return e.Apply(ctx, p, planID, o)
 }
 
 // repoRig is a controller and an agent engine over the backups module,
@@ -185,6 +224,9 @@ type repoRig struct {
 	ctrl, agent  *lifecycle.Engine
 	run          *resticRunner
 	disp         *hostDispatch
+	reg          *core.Registry
+	agents       map[string]*lifecycle.Engine
+	agentDBs     map[string]*store.DB
 	destination  string
 }
 
@@ -204,47 +246,62 @@ func newRepoRig(t *testing.T) *repoRig {
 	d, _ := e.run("create", in)
 	r.destination = d.ID
 
-	m := backups.Module()
-	r.agentDB, _ = store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"))
-	t.Cleanup(func() { _ = r.agentDB.Close() })
-	set, err := store.CoreMigrations(store.SideAgent)
+	var err error
+	r.reg, err = core.NewRegistry(backups.Module())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Migrate(ctx, r.agentDB, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: "test",
-		BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: t0},
-		set, []store.MigrationSet{{Module: backups.ID, FS: m.Manifest().Migrations[core.SideAgent]}}); err != nil {
-		t.Fatal(err)
-	}
-	reg, err := core.NewRegistry(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.agent, err = lifecycle.New(lifecycle.Config{
-		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: r.agentJournal, Redact: schema.Redact,
-		Base: core.Env{HostID: repoHost, DB: r.agentDB, Exec: r.run, Tools: pinnedTools{}, Sealer: coretest.Sealer{},
-			Clock: coretest.NewFakeClock(t0), Log: slog.New(slog.DiscardHandler)},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(r.agent.Close)
+	r.agents, r.agentDBs = map[string]*lifecycle.Engine{}, map[string]*store.DB{}
+	r.agent, r.agentDB = r.addAgent(repoHost, r.agentJournal)
 	r.ctrl, err = lifecycle.New(lifecycle.Config{
-		Side: core.SideController, Registry: reg, Validator: schema.NewValidator(), Journal: e.audit, Redact: schema.Redact,
+		Side: core.SideController, Registry: r.reg, Validator: schema.NewValidator(), Journal: e.audit, Redact: schema.Redact,
 		Base: core.Env{DB: e.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.DiscardHandler)},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(r.ctrl.Close)
-	r.ctrl.SetChildren(kids{reg: reg, ctrl: r.ctrl, agent: r.agent})
+	r.ctrl.SetChildren(kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents})
 	if err := r.ctrl.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r.disp = &hostDispatch{agent: r.agent}
+	r.disp = &hostDispatch{agents: r.agents, offline: map[string]bool{}}
 	controller.UseDispatcher(r.disp)
 	t.Cleanup(func() { controller.UseDispatcher(nil) })
 	return r
+}
+
+// addAgent starts the agent engine of host id, its restic answered by the
+// rig's runner.
+func (r *repoRig) addAgent(id string, journal *coretest.MemJournal) (*lifecycle.Engine, *store.DB) {
+	t := r.t
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	set, err := store.CoreMigrations(store.SideAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, db, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: "test",
+		BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: t0},
+		set, []store.MigrationSet{{Module: backups.ID, FS: backups.Module().Manifest().Migrations[core.SideAgent]}}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := lifecycle.New(lifecycle.Config{
+		Side: core.SideAgent, Registry: r.reg, Validator: schema.NewValidator(), Journal: journal, Redact: schema.Redact,
+		Base: core.Env{HostID: id, DB: db, Exec: r.run, Tools: pinnedTools{}, Sealer: coretest.Sealer{},
+			Clock: coretest.NewFakeClock(t0), Log: slog.New(slog.DiscardHandler)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	r.agents[id], r.agentDBs[id] = a, db
+	return a, db
 }
 
 func repoRef(name string) core.ActionRef {

@@ -51,7 +51,7 @@ func (module) Manifest() core.Manifest {
 		ID:             ID,
 		Version:        1,
 		DefaultEnabled: true,
-		Actions:        append(controller.Actions(), repoActions()...),
+		Actions:        append(append(controller.Actions(), repoActions()...), probeActions()...),
 		Migrations: map[core.Side]fs.FS{
 			core.SideAgent:      migrations("agent"),
 			core.SideController: migrations("controller"),
@@ -65,9 +65,8 @@ func (module) Manifest() core.Manifest {
 	}
 }
 
-// Controller hands backups.repo.adopt the controller's dispatcher; it
-// contributes no route or service yet.
+// Controller hands the repository actions and the destination test the
+// controller's dispatcher and runs the credentials pusher.
 func (module) Controller(deps ext.Deps) ([]ext.Route, []ext.Service, error) {
-	controller.UseDispatcher(deps.Dispatch)
-	return nil, nil, nil
+	return nil, controller.Services(deps), nil
 }

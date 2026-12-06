@@ -224,6 +224,12 @@
             },
             "type": "array"
           },
+          "outOfDate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -267,6 +273,7 @@
           "location",
           "credentialsVersion",
           "hosts",
+          "outOfDate",
           "createdAt"
         ]
       },

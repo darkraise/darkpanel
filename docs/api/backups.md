@@ -55,6 +55,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
+| `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
 
@@ -91,6 +92,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
+| `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
 
@@ -125,6 +127,7 @@ Returned in the `output` field of the response.
 | `destinations[].kind` | string | yes |  |
 | `destinations[].location` | string | yes |  |
 | `destinations[].name` | string | yes |  |
+| `destinations[].outOfDate` | array of string | yes |  |
 | `destinations[].s3` | object or null | no |  |
 | `destinations[].sftp` | object or null | no |  |
 
@@ -155,6 +158,34 @@ Returned in the `output` field of the response.
 | `destinations[].id` | string | yes |  |
 | `destinations[].kind` | string | yes |  |
 | `destinations[].name` | string | yes |  |
+
+## backups.destination.test v1
+
+Check from a host that restic reaches a backup destination with its credentials; changes nothing.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/actions/backups.destination.test/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `destination` | string | yes | The destination's id. |
+| `hostId` | string | yes | The host restic reaches the destination from. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `detail` | string | no | restic's message when the destination is not reachable, at most 300 bytes. |
+| `result` | string | yes | reachable \| unauthorised \| host_key_mismatch \| unreachable. Values: reachable, unauthorised, host_key_mismatch, unreachable. |
 
 ## backups.destination.update v1
 
@@ -211,6 +242,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
+| `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
 
@@ -269,6 +301,54 @@ Sent in the `input` field of the request body.
 | `location` | string | yes |  |
 | `password` | string | yes | Secret. |
 | `resticVersion` | string | no |  |
+| `secret` | string | yes | Secret. |
+| `target` | object | yes |  |
+| `target.accessKeyId` | string | no |  |
+| `target.basePath` | string | no |  |
+| `target.bucket` | string | no |  |
+| `target.endpoint` | string | no |  |
+| `target.host` | string | no |  |
+| `target.keyId` | string | no |  |
+| `target.kind` | string | yes | Values: s3, b2, sftp. |
+| `target.knownHosts` | string | no |  |
+| `target.port` | integer | no |  |
+| `target.prefix` | string | no |  |
+| `target.region` | string | no |  |
+| `target.user` | string | no |  |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `createdAt` | string (date-time) | yes |  |
+| `credentialsVersion` | integer | yes |  |
+| `destination` | string | yes |  |
+| `destinationName` | string | yes |  |
+| `kind` | string | yes |  |
+| `location` | string | yes |  |
+| `resticVersion` | string | yes |  |
+
+## backups.repo.credentials v1
+
+Replace the destination credentials a repository on this host uses with a newer version; never undone.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.repo.credentials/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.repo.credentials/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `credentialsVersion` | integer | yes |  |
+| `destination` | string | yes |  |
 | `secret` | string | yes | Secret. |
 | `target` | object | yes |  |
 | `target.accessKeyId` | string | no |  |
@@ -363,6 +443,39 @@ Returned in the `output` field of the change that apply returns.
 | `password` | string | yes | Secret. |
 | `resticVersion` | string | yes |  |
 | `restoreCommand` | string | yes |  |
+
+## backups.repo.list v1
+
+List this host's backup repositories; their locations only for an admin of the host.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/backups.repo.list/v1/read` |
+
+Minimum scope: `read`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `repos` | array of object | yes |  |
+| `repos[].createdAt` | string (date-time) | yes |  |
+| `repos[].credentialsVersion` | integer | yes |  |
+| `repos[].destination` | string | yes |  |
+| `repos[].destinationName` | string | yes |  |
+| `repos[].kind` | string | yes |  |
+| `repos[].lastCheck` | string (date-time) or null | no |  |
+| `repos[].location` | string | no |  |
+| `repos[].size` | integer | yes |  |
+| `repos[].snapshots` | integer | yes |  |
 
 ## backups.repo.reveal v1
 

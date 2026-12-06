@@ -182,6 +182,15 @@ func repoActions() []core.ActionDef {
 			Name: ID + ".repo.reveal", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, StepUp: true,
 			Summary: "Show a repository's recovery kit: its location, password, restic version and restore command.",
 		}, repoReveal),
+		core.DefineMutating[CredentialsInput, Repo](core.ActionSpec{
+			Name: ID + ".repo.credentials", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			ForwardOnly: true, Converges: true, LockKeys: []string{LockKey},
+			Summary: "Replace the destination credentials a repository on this host uses with a newer version; never undone.",
+		}, repoCredentials{}),
+		core.DefineRead[controller.NoInput, RepoList](core.ActionSpec{
+			Name: ID + ".repo.list", Version: 1, Side: core.SideAgent, MinScope: core.ScopeRead,
+			Summary: "List this host's backup repositories; their locations only for an admin of the host.",
+		}, repoList{}),
 	}
 }
 
@@ -482,4 +491,196 @@ func repoReveal(ctx context.Context, env core.Env, in RepoInput) (core.Revealed[
 	}
 	return core.Revealed[controller.Kit]{Identity: "recovery kit of the repository " + r.Location,
 		Value: controller.KitOf(r.Target, r.Location, pw, resticVersion())}, nil
+}
+
+// CredentialsInput is the input of backups.repo.credentials: a
+// destination's current settings and secret, which the controller pushes
+// after the destination changed.
+type CredentialsInput struct {
+	Destination        string            `json:"destination"`
+	Target             controller.Target `json:"target"`
+	CredentialsVersion int               `json:"credentialsVersion" jsonschema:"minimum=1"`
+	Secret             string            `json:"secret" secret:"true"`
+}
+
+// sameLocation reports whether a and b name one place: the settings that
+// stay fixed while a repository uses a destination. An sftp user is not
+// one of them, though the recorded location names it.
+func sameLocation(a, b controller.Target) bool {
+	return a.Kind == b.Kind && a.Endpoint == b.Endpoint && a.Bucket == b.Bucket && a.Prefix == b.Prefix &&
+		a.Region == b.Region && a.Host == b.Host && a.Port == b.Port && a.BasePath == b.BasePath
+}
+
+// repoCredentials is backups.repo.credentials. It journals no effect: it is
+// never reversed, so no undo puts old credentials back under a new
+// version, and applying it again converges.
+type repoCredentials struct{}
+
+// credentialsFor checks in against the stored repository r and says
+// whether r already holds exactly these credentials.
+func credentialsFor(env core.Env, r repoRow, in CredentialsInput) (bool, error) {
+	if in.Secret == "" {
+		return false, errcode.New(errcode.InvalidInput, "the destination's secret is required")
+	}
+	if err := in.Target.Check(); err != nil {
+		return false, err
+	}
+	if !sameLocation(in.Target, r.Target) {
+		return false, errcode.New(errcode.PlanStateChanged, "the destination's location is no longer "+path.Dir(r.Location))
+	}
+	if in.CredentialsVersion < r.CredentialsVersion {
+		return false, errcode.New(errcode.PlanStateChanged,
+			fmt.Sprintf("this host holds credentials version %d, newer than %d", r.CredentialsVersion, in.CredentialsVersion))
+	}
+	if in.CredentialsVersion > r.CredentialsVersion || in.Target != r.Target {
+		return false, nil
+	}
+	_, secret, err := opened(env, r)
+	return err == nil && secret == in.Secret, err
+}
+
+// credentialsByOthers refuses a push by anyone but the controller's
+// pusher: a caller-chosen secret at a high version would refuse every
+// later real push.
+func credentialsByOthers(env core.Env) error {
+	if env.Principal.Actor != core.ActorBackupCredentials {
+		return errcode.New(errcode.Forbidden, ID+".repo.credentials is applied only by "+core.ActorBackupCredentials)
+	}
+	return nil
+}
+
+func (repoCredentials) Plan(ctx context.Context, env core.Env, in CredentialsInput) (core.PlanOutcome, error) {
+	if err := credentialsByOthers(env); err != nil {
+		return core.PlanOutcome{}, err
+	}
+	r, err := loadRepo(ctx, env.DB.Read(), in.Destination)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	same, err := credentialsFor(env, r, in)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	diff := []core.DiffLine{}
+	if !same {
+		diff = append(diff,
+			core.DiffLine{Op: "-", Text: fmt.Sprintf("credentials version %d of %s for the repository %s", r.CredentialsVersion, r.DestinationName, r.Location)},
+			core.DiffLine{Op: "+", Text: fmt.Sprintf("credentials version %d of %s", in.CredentialsVersion, r.DestinationName)})
+	}
+	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{},
+		StateHash: fmt.Sprintf("repository %s credentials %d", r.Location, r.CredentialsVersion)}, nil
+}
+
+func (repoCredentials) Apply(ctx context.Context, env core.Env, in CredentialsInput) (Repo, error) {
+	if err := credentialsByOthers(env); err != nil {
+		return Repo{}, core.Definite(err)
+	}
+	ct, err := env.Sealer.Seal(secretAD(in.Destination), []byte(in.Secret))
+	if err != nil {
+		return Repo{}, fmt.Errorf("backups: seal the destination secret: %w", err)
+	}
+	target, err := json.Marshal(in.Target)
+	if err != nil {
+		return Repo{}, fmt.Errorf("backups: encode the repository target: %w", err)
+	}
+	var out Repo
+	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
+		r, err := loadRepo(ctx, tx, in.Destination)
+		if err != nil {
+			return core.Definite(err)
+		}
+		if _, err := credentialsFor(env, r, in); err != nil {
+			return core.Definite(err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE backups_repos SET target_json = ?, credentials_version = ?, secret_ct = ?
+			WHERE destination_id = ?`, string(target), in.CredentialsVersion, ct, in.Destination); err != nil {
+			return fmt.Errorf("backups: store the credentials of repository %s: %w", in.Destination, err)
+		}
+		r.Target, r.CredentialsVersion = in.Target, in.CredentialsVersion
+		out = r.view()
+		return nil
+	})
+	return out, err
+}
+
+// Verify accepts a newer version pushed meanwhile.
+func (repoCredentials) Verify(ctx context.Context, env core.Env, in CredentialsInput, _ Repo) error {
+	r, err := loadRepo(ctx, env.DB.Read(), in.Destination)
+	if err != nil {
+		return err
+	}
+	if r.CredentialsVersion > in.CredentialsVersion {
+		return nil
+	}
+	same, err := credentialsFor(env, r, in)
+	if err != nil {
+		return err
+	}
+	if !same {
+		return fmt.Errorf("backups: repository %s does not hold credentials version %d", in.Destination, in.CredentialsVersion)
+	}
+	return nil
+}
+
+// RepoListEntry is one repository in backups.repo.list/v1.
+type RepoListEntry struct {
+	Destination     string `json:"destination"`
+	DestinationName string `json:"destinationName"`
+	Kind            string `json:"kind"`
+	// Location is returned to an admin of the host only.
+	Location string `json:"location,omitempty"`
+	// CredentialsVersion is the destination credentials version this host
+	// holds; the destination's own is in backups.destination.names.
+	CredentialsVersion int        `json:"credentialsVersion"`
+	Size               int64      `json:"size"`
+	Snapshots          int        `json:"snapshots"`
+	LastCheck          *time.Time `json:"lastCheck,omitempty" jsonschema:"nullable"`
+	CreatedAt          time.Time  `json:"createdAt"`
+}
+
+// RepoList is the output of backups.repo.list/v1.
+type RepoList struct {
+	Repos []RepoListEntry `json:"repos"`
+}
+
+type repoList struct{}
+
+func (repoList) Read(ctx context.Context, env core.Env, _ controller.NoInput) (RepoList, error) {
+	admin := env.Principal.HostAccess().On(env.HostID).Allows(core.ScopeAdmin)
+	rows, err := env.DB.Read().QueryContext(ctx, `SELECT destination_id, destination_name, location, target_json,
+		credentials_version, size_bytes, snapshot_count, last_check, created_at FROM backups_repos
+		ORDER BY destination_name COLLATE NOCASE, destination_id`)
+	if err != nil {
+		return RepoList{}, fmt.Errorf("backups: read the repositories: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := RepoList{Repos: []RepoListEntry{}}
+	for rows.Next() {
+		var e RepoListEntry
+		var target, lastCheck, created string
+		if err := rows.Scan(&e.Destination, &e.DestinationName, &e.Location, &target, &e.CredentialsVersion, &e.Size,
+			&e.Snapshots, &lastCheck, &created); err != nil {
+			return RepoList{}, fmt.Errorf("backups: read the repositories: %w", err)
+		}
+		var t controller.Target
+		if err := json.Unmarshal([]byte(target), &t); err != nil {
+			return RepoList{}, fmt.Errorf("backups: read repository %s: %w", e.Destination, err)
+		}
+		e.Kind = t.Kind
+		if !admin {
+			e.Location = ""
+		}
+		if e.CreatedAt, err = time.Parse(timeFormat, created); err != nil {
+			return RepoList{}, fmt.Errorf("backups: read repository %s: %w", e.Destination, err)
+		}
+		if lastCheck != "" {
+			at, err := time.Parse(timeFormat, lastCheck)
+			if err != nil {
+				return RepoList{}, fmt.Errorf("backups: read repository %s: %w", e.Destination, err)
+			}
+			e.LastCheck = &at
+		}
+		out.Repos = append(out.Repos, e)
+	}
+	return out, rows.Err()
 }

@@ -2,6 +2,8 @@ package backups
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -11,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
@@ -93,7 +97,14 @@ func attachInput(existing bool) AttachInput {
 		CredentialsVersion: 1, Existing: existing, Password: repoPassword, Secret: repoSecret}
 }
 
-func (r *agentRig) apply(name string, in any) (core.ChangeView, error) {
+// plan plans backups.repo.<name> as the rig's admin.
+func (r *agentRig) plan(name string, in any) (core.PlanView, error) {
+	r.t.Helper()
+	pv, _, err := r.planCall(name, in)
+	return pv, err
+}
+
+func (r *agentRig) planCall(name string, in any) (core.PlanView, *core.CallContext, error) {
 	r.t.Helper()
 	raw, err := json.Marshal(in)
 	if err != nil {
@@ -105,11 +116,26 @@ func (r *agentRig) apply(name string, in any) (core.ChangeView, error) {
 		r.inits++
 		call = &core.CallContext{ParentChangeID: fmt.Sprintf("init-%d", r.inits), ParentAction: ID + ".repo.init", StepID: "attach"}
 	}
-	pv, err := r.engine.Plan(context.Background(), agentAdmin, ref, raw, core.PlanOptions{Call: call})
+	pv, err := r.engine.Plan(context.Background(), rigPrincipal(name), ref, raw, core.PlanOptions{Call: call})
+	return pv, call, err
+}
+
+// rigPrincipal applies backups.repo.<name>: the controller's pusher for
+// credentials, the rig's admin otherwise.
+func rigPrincipal(name string) core.Principal {
+	if name == "credentials" {
+		return core.Principal{Actor: core.ActorBackupCredentials, Scope: core.ScopeAdmin}
+	}
+	return agentAdmin
+}
+
+func (r *agentRig) apply(name string, in any) (core.ChangeView, error) {
+	r.t.Helper()
+	pv, call, err := r.planCall(name, in)
 	if err != nil {
 		return core.ChangeView{}, err
 	}
-	cv, err := r.engine.Apply(context.Background(), agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation, Call: call})
+	cv, err := r.engine.Apply(context.Background(), rigPrincipal(name), pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation, Call: call})
 	// A LongRunning change answers while it is still applying.
 	for deadline := time.Now().Add(10 * time.Second); err == nil && cv.State == core.StateApplying && time.Now().Before(deadline); {
 		time.Sleep(5 * time.Millisecond)
@@ -348,5 +374,155 @@ func TestRepoRevealAndForget(t *testing.T) {
 	}
 	if r.rows() != 0 {
 		t.Errorf("after forget %d rows remain", r.rows())
+	}
+}
+
+func TestRepoCredentialsForwardOnly(t *testing.T) {
+	r := newAgentRig(t)
+	def, ok := r.engineAction("credentials")
+	if !ok {
+		t.Fatal("backups.repo.credentials is not registered")
+	}
+	if s := def.Spec; s.Class != core.ClassCompensable || !s.ForwardOnly || !s.Converges || s.Side != core.SideAgent ||
+		s.MinScope != core.ScopeAdmin || !slices.Equal(s.LockKeys, []string{LockKey}) || s.LongRunning || def.Handler.Inverse != nil {
+		t.Fatalf("spec %+v, inverse %v: want an agent compensable, ForwardOnly, Converges action at admin, lock backups, no undo",
+			s, def.Handler.Inverse != nil)
+	}
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": noRepo})
+	if _, err := r.apply("attach", attachInput(false)); err != nil {
+		t.Fatal(err)
+	}
+	const newSecret = "NEW-s3cret-key"
+	target := s3Target()
+	target.AccessKeyID = "AKIA2"
+	in := CredentialsInput{Destination: "D1", Target: target, CredentialsVersion: 2, Secret: newSecret}
+	raw, err := json.Marshal(CredentialsInput{Destination: "D1", Target: target, CredentialsVersion: 99, Secret: "forged"}) //nolint:gosec // G117: a test input
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.engine.Plan(context.Background(), agentAdmin, core.ActionRef{Name: ID + ".repo.credentials", Version: 1}, raw,
+		core.PlanOptions{}); errcode.From(err).Code != errcode.Forbidden {
+		t.Errorf("a push by an admin: %v, want %s", err, errcode.Forbidden)
+	}
+	if row, _ := loadRepo(context.Background(), r.db.Read(), "D1"); row.CredentialsVersion != 1 {
+		t.Errorf("a refused push left version %d, want 1", row.CredentialsVersion)
+	}
+	var ids []string
+	for i := range 2 {
+		cv, err := r.apply("credentials", in)
+		if err != nil {
+			t.Fatalf("apply %d: %v", i+1, err)
+		}
+		ids = append(ids, cv.ID)
+		row, err := loadRepo(context.Background(), r.db.Read(), "D1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pw, sec, err := opened(core.Env{Sealer: coretest.Sealer{}}, row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.CredentialsVersion != 2 || sec != newSecret || pw != repoPassword || row.Target.AccessKeyID != "AKIA2" ||
+			row.Location != attachInput(false).Location {
+			t.Errorf("apply %d: version %d, secret %q, password %q, key id %q, location %s; want version 2, the new secret and key id, the same password and location",
+				i+1, row.CredentialsVersion, sec, pw, row.Target.AccessKeyID, row.Location)
+		}
+	}
+	if pv, err := r.plan("credentials", in); err != nil || len(pv.Diff) != 0 {
+		t.Errorf("plan once applied: diff %+v, %v; want an empty diff", pv.Diff, err)
+	}
+	if _, err := r.engine.Undo(context.Background(), agentAdmin, ids[0], nil); err == nil {
+		t.Error("undo of backups.repo.credentials succeeded; it offers none")
+	}
+	stale := in
+	stale.CredentialsVersion = 1
+	if _, err := r.apply("credentials", stale); errcode.From(err).Code != errcode.PlanStateChanged {
+		t.Errorf("an older version: %v, want %s", err, errcode.PlanStateChanged)
+	}
+	moved := in
+	moved.CredentialsVersion = 3
+	moved.Target.Bucket = "other"
+	if _, err := r.apply("credentials", moved); err == nil {
+		t.Error("credentials for a moved location were accepted")
+	}
+	if row, _ := loadRepo(context.Background(), r.db.Read(), "D1"); row.CredentialsVersion != 2 {
+		t.Errorf("refused pushes left version %d, want 2", row.CredentialsVersion)
+	}
+	for _, e := range r.journal.Entries() {
+		if b, _ := json.Marshal(e); strings.Contains(string(b), newSecret) {
+			t.Errorf("journal entry holds the secret: %s", b)
+		}
+	}
+}
+
+func TestRepoListScopes(t *testing.T) {
+	r := newAgentRig(t)
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": noRepo})
+	if _, err := r.apply("attach", attachInput(false)); err != nil {
+		t.Fatal(err)
+	}
+	ref := core.ActionRef{Name: ID + ".repo.list", Version: 1}
+	if def, ok := r.engineAction("list"); !ok || def.Spec.MinScope != core.ScopeRead {
+		t.Fatalf("backups.repo.list registered %v: want a read at read scope", ok)
+	}
+	on := func(s core.Scope) core.Principal {
+		return core.Principal{Actor: "user:u2", UserID: "u2", Source: "test", Access: core.Access{Hosts: map[string]core.Scope{"h1": s}}}
+	}
+	location := attachInput(false).Location
+	for _, c := range []struct {
+		name     string
+		p        core.Principal
+		location string
+	}{
+		{"admin", agentAdmin, location},
+		{"host admin", on(core.ScopeAdmin), location},
+		{"operator", on(core.ScopeOperate), ""},
+		{"viewer", on(core.ScopeRead), ""},
+	} {
+		out, err := r.engine.Read(context.Background(), c.p, ref, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		var list RepoList
+		if err := json.Unmarshal(out, &list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Repos) != 1 {
+			t.Fatalf("%s: %s, want one repository", c.name, out)
+		}
+		got := list.Repos[0]
+		if got.Location != c.location || got.DestinationName != "offsite" || got.Kind != controller.KindS3 ||
+			got.CredentialsVersion != 1 || got.Destination != "D1" {
+			t.Errorf("%s: %+v; want location %q, the destination's name and kind, credentials version 1", c.name, got, c.location)
+		}
+		if c.location == "" && strings.Contains(string(out), "minio") {
+			t.Errorf("%s: the answer names the destination's endpoint: %s", c.name, out)
+		}
+	}
+}
+
+func TestCredentialsKeepLocation(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := controller.Target{Kind: controller.KindSFTP, Host: "sftp.example", Port: 22, User: "backup", BasePath: "/srv/b",
+		KnownHosts: "sftp.example " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))}
+	r := repoRow{Destination: "D1", Target: old, Location: old.Location("web-1"), CredentialsVersion: 1}
+	user := old
+	user.User = "restic"
+	if _, err := credentialsFor(core.Env{Sealer: coretest.Sealer{}}, r, CredentialsInput{Destination: "D1", Target: user,
+		CredentialsVersion: 2, Secret: "k"}); err != nil {
+		t.Errorf("a new sftp user: %v, want accepted", err)
+	}
+	moved := old
+	moved.BasePath = "/srv/other"
+	if _, err := credentialsFor(core.Env{Sealer: coretest.Sealer{}}, r, CredentialsInput{Destination: "D1", Target: moved,
+		CredentialsVersion: 2, Secret: "k"}); errcode.From(err).Code != errcode.PlanStateChanged {
+		t.Errorf("a new sftp base path: %v, want %s", err, errcode.PlanStateChanged)
 	}
 }

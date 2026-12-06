@@ -983,6 +983,12 @@
           "name": {
             "type": "string"
           },
+          "outOfDate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "s3": {
             "oneOf": [
               {
@@ -1011,6 +1017,7 @@
           "location",
           "credentialsVersion",
           "hosts",
+          "outOfDate",
           "createdAt"
         ],
         "type": "object"
@@ -1161,6 +1168,12 @@
           "name": {
             "type": "string"
           },
+          "outOfDate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "s3": {
             "oneOf": [
               {
@@ -1189,6 +1202,7 @@
           "location",
           "credentialsVersion",
           "hosts",
+          "outOfDate",
           "createdAt"
         ],
         "type": "object"
@@ -1330,6 +1344,12 @@
           "name": {
             "type": "string"
           },
+          "outOfDate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "s3": {
             "oneOf": [
               {
@@ -1358,6 +1378,7 @@
           "location",
           "credentialsVersion",
           "hosts",
+          "outOfDate",
           "createdAt"
         ],
         "type": "object"
@@ -1483,6 +1504,54 @@
         },
         "required": [
           "destinations"
+        ],
+        "type": "object"
+      },
+      "backups.destination.test.v1.input": {
+        "$ref": "#/components/schemas/backups.destination.test.v1.input.DestinationTestInput"
+      },
+      "backups.destination.test.v1.input.DestinationTestInput": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "description": "The destination's id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host restic reaches the destination from.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination",
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "backups.destination.test.v1.output": {
+        "$ref": "#/components/schemas/backups.destination.test.v1.output.ProbeResult"
+      },
+      "backups.destination.test.v1.output.ProbeResult": {
+        "properties": {
+          "detail": {
+            "description": "restic's message when the destination is not reachable, at most 300 bytes.",
+            "type": "string"
+          },
+          "result": {
+            "description": "reachable | unauthorised | host_key_mismatch | unreachable.",
+            "enum": [
+              "reachable",
+              "unauthorised",
+              "host_key_mismatch",
+              "unreachable"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
         ],
         "type": "object"
       },
@@ -1716,6 +1785,12 @@
           "name": {
             "type": "string"
           },
+          "outOfDate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "s3": {
             "oneOf": [
               {
@@ -1744,6 +1819,7 @@
           "location",
           "credentialsVersion",
           "hosts",
+          "outOfDate",
           "createdAt"
         ],
         "type": "object"
@@ -1996,6 +2072,125 @@
         ],
         "type": "object"
       },
+      "backups.repo.credentials.v1.input": {
+        "$ref": "#/components/schemas/backups.repo.credentials.v1.input.CredentialsInput"
+      },
+      "backups.repo.credentials.v1.input.CredentialsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "credentialsVersion": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "target": {
+            "$ref": "#/components/schemas/backups.repo.credentials.v1.input.Target"
+          }
+        },
+        "required": [
+          "destination",
+          "target",
+          "credentialsVersion",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "backups.repo.credentials.v1.input.Target": {
+        "additionalProperties": false,
+        "properties": {
+          "accessKeyId": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "s3",
+              "b2",
+              "sftp"
+            ],
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "backups.repo.credentials.v1.output": {
+        "$ref": "#/components/schemas/backups.repo.credentials.v1.output.Repo"
+      },
+      "backups.repo.credentials.v1.output.Repo": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "resticVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination",
+          "destinationName",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "resticVersion",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "backups.repo.forget.v1.input": {
         "$ref": "#/components/schemas/backups.repo.forget.v1.input.RepoInput"
       },
@@ -2100,6 +2295,81 @@
           "resticVersion",
           "restoreCommand",
           "alsoNeeded"
+        ],
+        "type": "object"
+      },
+      "backups.repo.list.v1.input": {
+        "$ref": "#/components/schemas/backups.repo.list.v1.input.NoInput"
+      },
+      "backups.repo.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "backups.repo.list.v1.output": {
+        "$ref": "#/components/schemas/backups.repo.list.v1.output.RepoList"
+      },
+      "backups.repo.list.v1.output.RepoList": {
+        "properties": {
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/backups.repo.list.v1.output.RepoListEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "repos"
+        ],
+        "type": "object"
+      },
+      "backups.repo.list.v1.output.RepoListEntry": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lastCheck": {
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "snapshots": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "destination",
+          "destinationName",
+          "kind",
+          "credentialsVersion",
+          "size",
+          "snapshots",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -26046,6 +26316,62 @@
         "summary": "List the backup destinations' ids, names and kinds, for an admin of any host to pick one."
       }
     },
+    "/api/v1/actions/backups.destination.test/v1/read": {
+      "post": {
+        "operationId": "backups.destination.test.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.destination.test.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.destination.test.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check from a host that restic reaches a backup destination with its credentials; changes nothing."
+      }
+    },
     "/api/v1/actions/backups.destination.update/v1/apply": {
       "post": {
         "operationId": "backups.destination.update.v1.apply",
@@ -34511,6 +34837,113 @@
         "summary": "Record a repository at a destination on this host, creating it with restic init unless it exists; a step of backups.repo.init."
       }
     },
+    "/api/v1/hosts/{host}/actions/backups.repo.credentials/v1/apply": {
+      "post": {
+        "operationId": "backups.repo.credentials.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace the destination credentials a repository on this host uses with a newer version; never undone."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.repo.credentials/v1/plan": {
+      "post": {
+        "operationId": "backups.repo.credentials.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.repo.credentials.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace the destination credentials a repository on this host uses with a newer version; never undone."
+      }
+    },
     "/api/v1/hosts/{host}/actions/backups.repo.forget/v1/apply": {
       "post": {
         "operationId": "backups.repo.forget.v1.apply",
@@ -34616,6 +35049,72 @@
           }
         ],
         "summary": "Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.repo.list/v1/read": {
+      "post": {
+        "operationId": "backups.repo.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.repo.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.repo.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List this host's backup repositories; their locations only for an admin of the host."
       }
     },
     "/api/v1/hosts/{host}/actions/backups.repo.reveal/v1/reveal": {

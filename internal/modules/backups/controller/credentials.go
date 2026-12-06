@@ -1,0 +1,237 @@
+package controller
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/core/store"
+)
+
+// The answers of backups.destination.test.
+const (
+	ProbeReachable       = "reachable"
+	ProbeUnauthorised    = "unauthorised"
+	ProbeHostKeyMismatch = "host_key_mismatch"
+	ProbeUnreachable     = "unreachable"
+)
+
+var (
+	refProbe       = core.ActionRef{Name: moduleID + ".destination.probe", Version: 1}
+	refCredentials = core.ActionRef{Name: moduleID + ".repo.credentials", Version: 1}
+)
+
+// credentialsPrincipal applies the credentials pushes.
+var credentialsPrincipal = core.Principal{Actor: core.ActorBackupCredentials, Scope: core.ScopeAdmin}
+
+// DestinationTestInput is the input of backups.destination.test/v1.
+type DestinationTestInput struct {
+	Destination string `json:"destination" jsonschema:"minLength=1" jsonschema_description:"The destination's id."`
+	HostID      string `json:"hostId" jsonschema:"minLength=1" jsonschema_description:"The host restic reaches the destination from."`
+}
+
+// ProbeResult is the answer of backups.destination.test/v1 and of the
+// agent's probe behind it.
+type ProbeResult struct {
+	Result string `json:"result" jsonschema:"enum=reachable,enum=unauthorised,enum=host_key_mismatch,enum=unreachable" jsonschema_description:"reachable | unauthorised | host_key_mismatch | unreachable."`
+	Detail string `json:"detail,omitempty" jsonschema_description:"restic's message when the destination is not reachable, at most 300 bytes."`
+}
+
+func credentialsActions() []core.ActionDef {
+	return []core.ActionDef{
+		core.DefineRead[DestinationTestInput, ProbeResult](core.ActionSpec{
+			Name: moduleID + ".destination.test", Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin,
+			HostData: core.HostDataFleet,
+			Summary:  "Check from a host that restic reaches a backup destination with its credentials; changes nothing.",
+		}, destinationTest{}),
+	}
+}
+
+type destinationTest struct{}
+
+func (destinationTest) Read(ctx context.Context, env core.Env, in DestinationTestInput) (ProbeResult, error) {
+	if err := fleetAdmin(env.Principal); err != nil {
+		return ProbeResult{}, err
+	}
+	if in.HostID == "" {
+		return ProbeResult{}, invalid("/hostId", "is required")
+	}
+	r, err := load(ctx, env.DB.Read(), in.Destination)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	secret, err := destinationSecret(env.Sealer, r)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	d, err := dispatcher()
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	probe, err := json.Marshal(map[string]any{"target": r.target(), "secret": secret})
+	if err != nil {
+		return ProbeResult{}, fmt.Errorf("backups: encode the probe: %w", err)
+	}
+	raw, err := d.ReadInternal(ctx, env.Principal, in.HostID, refProbe, probe)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	var out ProbeResult
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ProbeResult{}, fmt.Errorf("backups: decode the probe answer: %w", err)
+	}
+	return out, nil
+}
+
+// pushSignal wakes the credentials pusher after a destination's
+// credentials version rose.
+var pushSignal = make(chan struct{}, 1)
+
+func credentialsChanged() {
+	select {
+	case pushSignal <- struct{}{}:
+	default:
+	}
+}
+
+// pusher is the service backups.credentials: woken after a destination
+// update or its undo, it pushes the new credentials to every host behind;
+// an offline host stays behind until PushCredentials reaches it.
+type pusher struct{ deps ext.Deps }
+
+func (p pusher) run(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-pushSignal:
+			hosts, err := hostsBehind(ctx, p.deps.DB)
+			if err != nil {
+				p.deps.Log.Error("backups: read the hosts behind on credentials", "error", err)
+				continue
+			}
+			for _, h := range hosts {
+				err := PushCredentials(ctx, p.deps, h)
+				switch {
+				case err == nil, errcode.From(err).Code == errcode.HostOffline:
+				default:
+					p.deps.Log.Warn("backups: push credentials", "host", h, "error", err)
+				}
+			}
+		}
+	}
+}
+
+// hostsBehind are the hosts holding an older credentials version of a
+// destination than the controller.
+func hostsBehind(ctx context.Context, db *store.DB) ([]string, error) {
+	rows, err := db.Read().QueryContext(ctx, `SELECT DISTINCT p.host_id FROM backups_repo_passwords p
+		JOIN backups_destinations d ON d.id = p.destination_id
+		WHERE p.pushed_version < d.credentials_version ORDER BY 1`)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the hosts behind on credentials: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, fmt.Errorf("backups: read the hosts behind on credentials: %w", err)
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// PushCredentials applies backups.repo.credentials on host hostID, as
+// system:backup-credentials, for every destination whose credentials the
+// host holds an older version of, and records the version each push
+// delivered. An offline host answers host.offline and stays behind.
+func PushCredentials(ctx context.Context, deps ext.Deps, hostID string) error {
+	rows, err := deps.DB.Read().QueryContext(ctx, `SELECT p.destination_id FROM backups_repo_passwords p
+		JOIN backups_destinations d ON d.id = p.destination_id
+		WHERE p.host_id = ? AND p.pushed_version < d.credentials_version ORDER BY 1`, hostID)
+	if err != nil {
+		return fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
+	}
+	var dests []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
+		}
+		dests = append(dests, id)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
+	}
+	var errs []error
+	for _, id := range dests {
+		err := pushOne(ctx, deps, hostID, id)
+		if errcode.From(err).Code == errcode.HostOffline {
+			return err
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func pushOne(ctx context.Context, deps ext.Deps, hostID, destID string) error {
+	r, err := load(ctx, deps.DB.Read(), destID)
+	if err != nil {
+		return err
+	}
+	secret, err := destinationSecret(deps.Sealer, r)
+	if err != nil {
+		return err
+	}
+	in, err := json.Marshal(map[string]any{"destination": r.ID, "target": r.target(), "credentialsVersion": r.Version,
+		"secret": secret})
+	if err != nil {
+		return fmt.Errorf("backups: encode the credentials push: %w", err)
+	}
+	// A host that forgot the repository holds no copy of the credentials,
+	// so it is not behind; a later re-attach sends the current version.
+	pv, err := deps.Dispatch.Plan(ctx, credentialsPrincipal, hostID, refCredentials, in, core.PlanOptions{})
+	switch {
+	case errcode.From(err).Code == errcode.NotFound:
+	case err != nil:
+		return err
+	default:
+		cv, err := deps.Dispatch.Apply(ctx, credentialsPrincipal, hostID, refCredentials, pv.PlanID, core.ApplyOptions{})
+		if err != nil {
+			return err
+		}
+		if cv.State != core.StateCompleted {
+			return fmt.Errorf("backups: the credentials push %s to %s ended %s", cv.ID, hostID, cv.State)
+		}
+	}
+	return deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET pushed_version = max(pushed_version, ?)
+			WHERE host_id = ? AND destination_id = ?`, r.Version, hostID, destID)
+		if err != nil {
+			return fmt.Errorf("backups: record the credentials version of %s: %w", hostID, err)
+		}
+		return nil
+	})
+}
+
+// Services are the backups controller services and set the dispatcher the
+// repository actions and the destination test use.
+func Services(deps ext.Deps) []ext.Service {
+	UseDispatcher(deps.Dispatch)
+	if deps.Log == nil {
+		deps.Log = slog.New(slog.DiscardHandler)
+	}
+	return []ext.Service{{Name: moduleID + ".credentials", Run: pusher{deps: deps}.run}}
+}
