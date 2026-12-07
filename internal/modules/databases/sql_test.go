@@ -63,8 +63,9 @@ func TestGrantStatements(t *testing.T) {
 		{grantScript(EngineMySQL, AccessOwner, "_a_b_", "u_1").text, "GRANT ALL PRIVILEGES ON `\\_a\\_b\\_`.* TO 'u_1'@'%';\n"},
 		{grantScript(EngineMySQL, AccessOwner, "shop", "u").text, "GRANT ALL PRIVILEGES ON `shop`.* TO 'u'@'%';\n"},
 		{createDatabaseScript(EngineMySQL, "app_db").text, "CREATE DATABASE IF NOT EXISTS `app_db`;\n"},
-		{dropDatabaseScript(EngineMySQL, "app_db", []string{"u", "v_w"}).text, "DROP DATABASE `app_db`;\n" +
-			"REVOKE ALL PRIVILEGES ON `app\\_db`.* FROM 'u'@'%';\nREVOKE ALL PRIVILEGES ON `app\\_db`.* FROM 'v_w'@'%';\n"},
+		{dropDatabaseScript(EngineMySQL, "app_db", []string{"u", "v_w"}, []string{"old"}).text, "DROP DATABASE `app_db`;\n" +
+			"REVOKE ALL PRIVILEGES ON `app\\_db`.* FROM 'u'@'%';\nREVOKE ALL PRIVILEGES ON `app\\_db`.* FROM 'v_w'@'%';\n" +
+			"REVOKE ALL PRIVILEGES ON `app_db`.* FROM 'old'@'%';\n"},
 		{createUserScript(EngineMySQL, "u", "'pw'", "app_db", AccessReadOnly).text,
 			"CREATE USER 'u'@'%' IDENTIFIED BY 'pw';\nGRANT SELECT, SHOW VIEW ON `app\\_db`.* TO 'u'@'%';\n"},
 	} {

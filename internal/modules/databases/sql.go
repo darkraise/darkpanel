@@ -116,8 +116,10 @@ func createDatabaseScript(engine, db string) script {
 
 // dropDatabaseScript drops db. MySQL keeps the grants on a dropped
 // database, which a later database of the same name would inherit, so the
-// grantees lose theirs.
-func dropDatabaseScript(engine, db string, grantees []string) script {
+// grantees lose theirs. A REVOKE names the database as its grant is stored:
+// escaped for grantees, and as written for wildcards, the users whose grant
+// was made outside Darkpanel with the name unescaped.
+func dropDatabaseScript(engine, db string, grantees, wildcards []string) script {
 	if engine == EnginePostgres {
 		return script{text: pgDropDatabase, vars: map[string]string{"db": db}}
 	}
@@ -125,6 +127,9 @@ func dropDatabaseScript(engine, db string, grantees []string) script {
 	b.WriteString("DROP DATABASE " + mysqlIdent(db) + ";\n")
 	for _, user := range grantees {
 		b.WriteString("REVOKE ALL PRIVILEGES ON " + mysqlGrantDB(db) + ".* FROM " + mysqlUser(user) + ";\n")
+	}
+	for _, user := range wildcards {
+		b.WriteString("REVOKE ALL PRIVILEGES ON " + mysqlIdent(db) + ".* FROM " + mysqlUser(user) + ";\n")
 	}
 	return script{text: b.String()}
 }
@@ -185,6 +190,11 @@ type facts struct {
 	Grants []string `json:"grants"`
 	// Grantees are the MySQL users that hold a grant on the database alone.
 	Grantees []string `json:"grantees"`
+	// Wildcards are the MySQL users whose grant is stored under the
+	// database's name as written. With an underscore in it that is a
+	// pattern, which covers the database and every other name it matches;
+	// without one it is the grant Grantees already lists.
+	Wildcards []string `json:"wildcards"`
 }
 
 // factsScript asks for facts about user and db; either may be empty.
@@ -195,7 +205,8 @@ func factsScript(engine, user, db string) script {
 	return script{text: "SELECT HEX(CAST(JSON_OBJECT(\n" +
 		"  'user', (SELECT COUNT(*) FROM mysql.user WHERE user = '" + user + "' AND host = '%'),\n" +
 		"  'database', (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '" + db + "'),\n" +
-		"  'grantees', (SELECT COALESCE(JSON_ARRAYAGG(user), JSON_ARRAY()) FROM mysql.db WHERE host = '%' AND db = " + mysqlStoredDB(db) + ")) AS CHAR));\n"}
+		"  'grantees', (SELECT COALESCE(JSON_ARRAYAGG(user), JSON_ARRAY()) FROM mysql.db WHERE host = '%' AND db = " + mysqlStoredDB(db) + "),\n" +
+		"  'wildcards', (SELECT COALESCE(JSON_ARRAYAGG(user), JSON_ARRAY()) FROM mysql.db WHERE host = '%' AND db = '" + db + "')) AS CHAR));\n"}
 }
 
 // parseFacts reads a facts answer; MySQL prints it in hexadecimal, as the

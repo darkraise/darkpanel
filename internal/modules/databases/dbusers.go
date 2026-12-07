@@ -66,7 +66,7 @@ type UserRef struct {
 }
 
 // UserSecret is the output of databases.user.create and
-// databases.user.password.reset. The password is stored nowhere and
+// databases.user.reset-password. The password is stored nowhere and
 // reaches the caller once.
 type UserSecret struct {
 	Name     string `json:"name"`
@@ -236,33 +236,46 @@ func (h databaseCreate) Verify(ctx context.Context, env core.Env, in DatabaseInp
 
 type databaseDrop struct{ m module }
 
-// check returns the instance and the MySQL users whose grant on the
-// database goes with it. A grantee Darkpanel could not have named is left
-// alone.
-func (h databaseDrop) check(ctx context.Context, env core.Env, in DatabaseInput) (Instance, []string, error) {
+// dropTarget is a database to drop with the MySQL users whose grant on its
+// name goes with it: grantees hold it in the escaped form Darkpanel writes,
+// wildcards in the unescaped form of a grant made by hand.
+type dropTarget struct {
+	inst                Instance
+	grantees, wildcards []string
+}
+
+// check returns what the drop acts on. A grantee Darkpanel could not have
+// named is left alone.
+func (h databaseDrop) check(ctx context.Context, env core.Env, in DatabaseInput) (dropTarget, error) {
 	r, err := h.m.recorded(ctx, env, in.Name)
 	if err != nil {
-		return Instance{}, nil, err
+		return dropTarget{}, err
 	}
 	switch {
 	case !identPattern.MatchString(in.Database):
-		return Instance{}, nil, invalid("/database", identHelp)
+		return dropTarget{}, invalid("/database", identHelp)
 	case slices.Contains(reservedDatabases[r.Engine], in.Database), r.Engine == EnginePostgres && strings.HasPrefix(in.Database, "pg_"):
-		return Instance{}, nil, refuse(errcode.DatabasesSystemDatabase, "%s is a database %s needs to run; it cannot be dropped", in.Database, r.Engine)
+		return dropTarget{}, refuse(errcode.DatabasesSystemDatabase, "%s is a database %s needs to run; it cannot be dropped", in.Database, r.Engine)
 	}
 	inst, f, err := h.m.ask(ctx, env, r, "", in.Database)
 	if err != nil {
-		return Instance{}, nil, err
+		return dropTarget{}, err
 	}
 	if f.Database == 0 {
-		return Instance{}, nil, refuse(errcode.NotFound, "instance %s has no database %s", in.Name, in.Database)
+		return dropTarget{}, refuse(errcode.NotFound, "instance %s has no database %s", in.Name, in.Database)
 	}
-	grantees := slices.DeleteFunc(slices.Sorted(slices.Values(f.Grantees)), func(u string) bool { return checkUser(r.Engine, u) != nil })
-	return inst, grantees, nil
+	named := func(users []string) []string {
+		return slices.DeleteFunc(slices.Sorted(slices.Values(users)), func(u string) bool { return checkUser(r.Engine, u) != nil })
+	}
+	t := dropTarget{inst: inst, grantees: named(f.Grantees)}
+	if strings.Contains(in.Database, "_") {
+		t.wildcards = named(f.Wildcards)
+	}
+	return t, nil
 }
 
 func (h databaseDrop) Plan(ctx context.Context, env core.Env, in DatabaseInput) (core.PlanOutcome, error) {
-	_, grantees, err := h.check(ctx, env, in)
+	t, err := h.check(ctx, env, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -271,26 +284,30 @@ func (h databaseDrop) Plan(ctx context.Context, env core.Env, in DatabaseInput) 
 		return core.PlanOutcome{}, core.Definite(err)
 	}
 	diff := []core.DiffLine{{Op: "-", Text: "database " + in.Database + " of instance " + in.Name + " and everything in it; it cannot be restored"}}
-	if len(grantees) > 0 {
-		diff = append(diff, core.DiffLine{Op: "-", Text: "the grants on it of " + strings.Join(grantees, ", ")})
+	if len(t.grantees) > 0 {
+		diff = append(diff, core.DiffLine{Op: "-", Text: "the grants on it of " + strings.Join(t.grantees, ", ")})
+	}
+	if len(t.wildcards) > 0 {
+		diff = append(diff, core.DiffLine{Op: "-", Text: "the grants on the pattern " + in.Database + " of " + strings.Join(t.wildcards, ", ") +
+			"; MySQL reads each _ in it as any character, so they also cover other databases"})
 	}
 	diff = append(diff, dumpLine(dumped))
-	return core.PlanOutcome{Diff: diff, StateHash: stateHash(in.Name, in.Database, dumped, grantees), Confirmation: in.Database}, nil
+	return core.PlanOutcome{Diff: diff, StateHash: stateHash(in.Name, in.Database, dumped, t.grantees, t.wildcards), Confirmation: in.Database}, nil
 }
 
 func (h databaseDrop) Apply(ctx context.Context, env core.Env, in DatabaseInput) (DatabaseRef, error) {
-	inst, grantees, err := h.check(ctx, env, in)
+	t, err := h.check(ctx, env, in)
 	if err != nil {
 		return DatabaseRef{}, err
 	}
-	if _, err := run(ctx, h.m.d.docker, inst, dropDatabaseScript(inst.Engine, in.Database, grantees)); err != nil {
+	if _, err := run(ctx, h.m.d.docker, t.inst, dropDatabaseScript(t.inst.Engine, in.Database, t.grantees, t.wildcards)); err != nil {
 		return DatabaseRef{}, err
 	}
 	return DatabaseRef(in), nil
 }
 
 func (h databaseDrop) Verify(ctx context.Context, env core.Env, in DatabaseInput, _ DatabaseRef) error {
-	switch _, _, err := h.check(ctx, env, in); {
+	switch _, err := h.check(ctx, env, in); {
 	case errcode.From(err).Code == errcode.NotFound:
 		return nil
 	case err != nil:

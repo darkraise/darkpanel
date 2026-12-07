@@ -437,10 +437,26 @@ func TestDatabaseCreateNoUndo(t *testing.T) {
 	}
 
 	// MySQL keeps a dropped database's grants, so the drop revokes them.
-	r.answers(facts{Database: 1, Grantees: []string{"shop_owner", "odd name", "root"}}, facts{})
+	r.answers(facts{Database: 1, Grantees: []string{"shop_owner", "odd name", "root"}, Wildcards: []string{"shop_owner"}}, facts{})
 	r.completed(refDatabaseDrop, DatabaseInput{Name: "my1", Database: "shop"}, "shop")
 	if got, want := r.changes(), []string{": DROP DATABASE `shop`;\nREVOKE ALL PRIVILEGES ON `shop`.* FROM 'shop_owner'@'%';\n"}; !slices.Equal(got, want) {
 		t.Errorf("the MySQL database.drop ran %q, want %q", got, want)
+	}
+
+	// A grant made by hand under the unescaped name is a pattern MySQL stores
+	// as written; the plan names it and the drop revokes it in that form.
+	r.answers(facts{Database: 1, Grantees: []string{"app_rw"}, Wildcards: []string{"legacy", "x'y"}}, facts{})
+	pv, err = r.planOf(refDatabaseDrop, DatabaseInput{Name: "my1", Database: "app_db"})
+	if err != nil || !hasLine(pv.Diff, "-", "the grants on it of app_rw") || !hasLine(pv.Diff, "-", "the pattern app_db of legacy", "other databases") {
+		t.Fatalf("drop plan = %+v, %v; want the grantee and the wildcard grant", pv.Diff, err)
+	}
+	r.completed(refDatabaseDrop, DatabaseInput{Name: "my1", Database: "app_db"}, "app_db")
+	if got, want := r.changes(), []string{": DROP DATABASE `app_db`;\nREVOKE ALL PRIVILEGES ON `app\\_db`.* FROM 'app_rw'@'%';\n" +
+		"REVOKE ALL PRIVILEGES ON `app_db`.* FROM 'legacy'@'%';\n"}; !slices.Equal(got, want) {
+		t.Errorf("the MySQL drop of app_db ran %q, want %q", got, want)
+	}
+	if q := r.docker.execs[0].Stdin; !strings.Contains(q, `db = 'app\\_db'`) || !strings.Contains(q, "db = 'app_db'") {
+		t.Errorf("the question asks for one stored form only: %s", q)
 	}
 
 	// A stopped instance answers nothing.
