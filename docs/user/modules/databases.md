@@ -120,6 +120,11 @@ wrote. When the previous image is no longer on the host, for example after
 an image prune, the undo is refused with `docker.image_gone` and changes
 nothing.
 
+Image tags are host-wide. An update's pull and its rollback's re-tag move
+the tag, such as `postgres:16`, for every Compose project on the host that
+names it. Another project that was not updated picks up the moved tag at
+its next recreation.
+
 The plan warns when no successful dump of the instance is younger than 24
 hours.
 

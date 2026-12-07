@@ -496,6 +496,45 @@ func TestInstanceUpdate(t *testing.T) {
 		}
 	})
 
+	// A rollback that could not start answers Definite for itself: it changed
+	// nothing. The failed update did: the container runs the new image.
+	t.Run("a rollback that changes nothing does not make the failed update Definite", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			prepare func(r *rig, im *fakeImages)
+		}{
+			{"the previous image was pruned", func(_ *rig, im *fakeImages) {
+				im.mu.Lock()
+				delete(im.known, pgFirst)
+				im.mu.Unlock()
+			}},
+			{"the previous image could not be looked up", func(r *rig, _ *fakeImages) {
+				onUp := r.docker.onUp
+				r.docker.onUp = func(project string, c *dockerapi.ContainerJSON) {
+					onUp(project, c)
+					if c.Image == pgNext {
+						r.docker.images = nil
+					}
+				}
+			}},
+		} {
+			r, _, j, err := failing(t, 0, 40*time.Millisecond, tc.prepare)
+			e := errcode.From(err)
+			if core.IsDefinite(err) {
+				t.Errorf("%s: the failed update's error %v is Definite although the container was recreated", tc.name, err)
+			}
+			if !strings.Contains(e.Detail, "unhealthy") || !strings.Contains(e.Detail, "rollback failed") {
+				t.Errorf("%s: err = %v, want the failed wait and the failed rollback", tc.name, err)
+			}
+			if got := j.only(t); got.State != core.EffectIntended {
+				t.Errorf("%s: effect state = %s, want %s", tc.name, got.State, core.EffectIntended)
+			}
+			if got := r.docker.container("darkpanel-db-pg1").Image; got != pgNext {
+				t.Errorf("%s: the container runs %s, want %s left by the failed update", tc.name, got, pgNext)
+			}
+		}
+	})
+
 	t.Run("refusals change nothing", func(t *testing.T) {
 		r, _, j, env := updateRig(t)
 		h := updateHandler{m: r.m}

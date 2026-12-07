@@ -192,6 +192,26 @@ func updateDetail(name string, err error) (errcode.Code, string) {
 	}
 }
 
+// failed rolls back an update that failed with cause after the container
+// may have been recreated, and returns the task's error. The error is built
+// from the causes' codes and details and never wraps them: a rollback that
+// could not start is Definite for itself, having changed nothing, while the
+// update it follows did change the host.
+func (h updateHandler) failed(ctx context.Context, env core.Env, name string, seq int, rec update.Record, cause error) error {
+	code, detail := updateDetail(name, cause)
+	if rerr := h.restore(ctx, env, name, rec); rerr != nil {
+		_, why := updateDetail(name, rerr)
+		env.Log.Error("databases: an update failed and its rollback failed", "instance", name, "update", cause, "rollback", rerr)
+		return errcode.New(code, detail+"; the rollback failed too, so the instance may still run the new image: "+why+
+			"; undo this change, or check the instance on the host")
+	}
+	env.Log.Warn("databases: an update failed and was rolled back", "instance", name, "update", cause)
+	if serr := env.Effects.Skipped(context.WithoutCancel(ctx), seq); serr != nil {
+		return fmt.Errorf("databases: journal the rolled back update of %s: %w", name, serr)
+	}
+	return errcode.New(code, detail+"; the previous image was restored and the instance runs it again")
+}
+
 // Task records the image the container runs, pulls the major tag, recreates
 // the container and waits for it. A failure after the record is rolled
 // back here, before the error is returned: the effect is skipped only when
@@ -218,17 +238,7 @@ func (h updateHandler) Task(ctx context.Context, env core.Env, in UpdateInput) (
 		return Updated{}, err
 	}
 	if err := update.PullUp(ctx, d, p, h.m.d.healthWait); err != nil {
-		code, detail := updateDetail(in.Name, err)
-		if rerr := h.restore(ctx, env, in.Name, rec); rerr != nil {
-			_, why := updateDetail(in.Name, rerr)
-			env.Log.Error("databases: an update failed and its rollback failed", "instance", in.Name, "update", err, "rollback", rerr)
-			return Updated{}, errcode.Wrap(code, errors.Join(err, rerr), detail+"; the rollback failed too: "+why+
-				"; undo this change, or check the instance on the host")
-		}
-		if serr := env.Effects.Skipped(context.WithoutCancel(ctx), seq); serr != nil {
-			return Updated{}, errors.Join(err, serr)
-		}
-		return Updated{}, errcode.Wrap(code, err, detail+"; the previous image was restored and the instance runs it again")
+		return Updated{}, h.failed(ctx, env, in.Name, seq, rec, err)
 	}
 	now, err := update.Capture(ctx, d, p)
 	if err != nil {
