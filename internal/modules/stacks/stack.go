@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -319,6 +321,18 @@ func (m module) nameFree(ctx context.Context, env core.Env, name string) error {
 	}
 	if n > 0 {
 		return taken("stack " + name + " exists")
+	}
+	// The tree outlives an uninstall, so a directory of this name may hold
+	// an earlier stack's data and .env. Create would write over its .env,
+	// and what it removes when it fails would take the data along. Lstat
+	// reads the entry itself, a link included, and makes nothing.
+	dir := filepath.Join(m.d.treeDir, name)
+	switch _, err := os.Lstat(dir); {
+	case err == nil:
+		return refuse(errcode.StacksNameTaken, "the name %s is taken: %s exists, left by an earlier stack or put there by hand, "+
+			"and a new stack would take over what it holds. Move or remove it, or choose another name", name, dir)
+	case !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("stacks: look for %s: %w", dir, err)
 	}
 	// docker_projects is the docker module's table of the Compose projects
 	// it ran. An agent runs every module's migrations, so it is there.

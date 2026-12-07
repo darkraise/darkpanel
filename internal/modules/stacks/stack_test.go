@@ -471,6 +471,110 @@ func TestCreateNameTaken(t *testing.T) {
 	}
 }
 
+// TestCreateOverKeptDirectory shows that create never takes over a
+// directory the tree already holds: an uninstall keeps the tree, so an
+// earlier stack's data and .env may be there.
+func TestCreateOverKeptDirectory(t *testing.T) {
+	for name, leave := range map[string]func(t *testing.T, dir string){
+		"an earlier stack's data and .env": func(t *testing.T, dir string) {
+			if err := os.MkdirAll(filepath.Join(dir, "data", "db"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			for rel, text := range map[string]string{"data/db/rows": "kept", ".env": "TOKEN='kept'\n"} {
+				if err := os.WriteFile(filepath.Join(dir, rel), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+		"an empty directory": func(t *testing.T, dir string) {
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a symlink": func(t *testing.T, dir string) {
+			if err := os.MkdirAll(filepath.Dir(dir), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(t.TempDir(), dir); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			dir := filepath.Join(r.treeDir, "shop")
+			leave(t, dir)
+			before := snapshot(t, dir)
+			_, err := r.plan(refCreate, shopHTTPS)
+			wantRefusal(t, err, errcode.StacksNameTaken, "")
+			if msg := err.Error(); !strings.Contains(msg, dir) || strings.Contains(msg, "rows") {
+				t.Errorf("refusal %q, want the directory named and nothing it holds", msg)
+			}
+			if r.row("shop") != nil {
+				t.Error("the refused create left a record")
+			}
+			if after := snapshot(t, dir); !slices.Equal(after, before) {
+				t.Errorf("the refused create changed the directory: %q, was %q", after, before)
+			}
+		})
+	}
+
+	// A directory that appears between the plan and the apply is not taken
+	// over either, and the apply's cleanup leaves it alone.
+	r := newRig(t)
+	pv, err := r.plan(refCreate, shopHTTPS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(r.treeDir, "shop")
+	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "data", "rows"), []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, dir)
+	v, err := r.engine.Apply(context.Background(), rigAdmin, pv.PlanID, core.ApplyOptions{})
+	if err == nil {
+		v = r.settled(v.ID, core.StateApplying)
+		if v.State == core.StateCompleted {
+			t.Fatalf("the apply over a directory that appeared completed")
+		}
+	}
+	if after := snapshot(t, dir); !slices.Equal(after, before) || r.row("shop") != nil {
+		t.Errorf("the apply changed the directory (%q, was %q) or left a record", after, before)
+	}
+}
+
+// snapshot lists dir's entries, each with its content or link target,
+// without following a link at dir itself.
+func snapshot(t *testing.T, dir string) []string {
+	t.Helper()
+	if target, err := os.Readlink(dir); err == nil {
+		return []string{"-> " + target}
+	}
+	var out []string
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		line := strings.TrimPrefix(p, dir)
+		if !d.IsDir() {
+			b, err := os.ReadFile(p) //nolint:gosec // G304: the test's temporary tree
+			if err != nil {
+				return err
+			}
+			line += "=" + string(b)
+		}
+		out = append(out, line)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func TestUnavailableWithoutDocker(t *testing.T) {
 	r := newRig(t)
 	r.docker.versionErr = fmt.Errorf("%w: dial unix /var/run/docker.sock: %w", dockerapi.ErrUnavailable, os.ErrNotExist)

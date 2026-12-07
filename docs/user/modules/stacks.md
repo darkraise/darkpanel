@@ -86,7 +86,7 @@ subdirectory or Compose files clears them as an edit does.
 
 | Code | What it means |
 |---|---|
-| `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. |
+| `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first. |
 | `stacks.url_refused` | The repository is not an `https://` or SSH URL, or it carries credentials. |
 | `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone. Delete the stack instead. |
 
