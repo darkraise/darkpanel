@@ -424,11 +424,34 @@ type globalsExecs struct {
 	inputs []string
 	envs   [][]string
 	exit   map[int]int
+	// stderr is what an exec, by its number, prints in place of MySQL's
+	// error line.
+	stderr map[int]string
 }
 
 func (g *globalsExecs) run(ec dockerapi.ExecCreate, stdin string) (string, int, string) {
 	g.cmds, g.inputs, g.envs = append(g.cmds, ec.Cmd), append(g.inputs, stdin), append(g.envs, ec.Env)
-	return "", g.exit[len(g.cmds)-1], "ERROR 1396 (HY000): boom s3cretPW"
+	n := len(g.cmds) - 1
+	if text, ok := g.stderr[n]; ok {
+		return "", g.exit[n], text
+	}
+	return "", g.exit[n], "ERROR 1396 (HY000): boom s3cretPW"
+}
+
+// cancelledLoad is an instance whose globals load ends the caller's context.
+type cancelledLoad struct {
+	cancel context.CancelFunc
+	live   []bool
+}
+
+func (c *cancelledLoad) ExecAttach(ctx context.Context, _ string, _ dockerapi.ExecCreate, stdin io.Reader, _ io.Writer) (int, []byte, error) {
+	_, _ = io.ReadAll(stdin)
+	c.live = append(c.live, ctx.Err() == nil)
+	if len(c.live) == 1 {
+		c.cancel()
+		return 0, nil, context.Canceled
+	}
+	return 0, nil, nil
 }
 
 func TestRestoreGlobals(t *testing.T) {
@@ -491,6 +514,43 @@ func TestRestoreGlobals(t *testing.T) {
 		}
 		if len(g.cmds) != 1 || !strings.HasPrefix(g.inputs[0], "ALTER USER 'root'@'localhost'") {
 			t.Errorf("execs %q read %q, want only the password", g.cmds, g.inputs)
+		}
+	})
+
+	exists := "ERROR:  role \"app\" already exists\nERROR:  role \"postgres\" already exists\nERROR:  tablespace \"fast\" already exists\n"
+
+	t.Run("postgres roles and tablespaces that exist are no failure", func(t *testing.T) {
+		g := &globalsExecs{stderr: map[int]string{0: exists}}
+		if err := RestoreGlobals(ctx, execFunc(g.run), pg, []byte("CREATE ROLE app;\n")); err != nil {
+			t.Fatalf("err %v, want none for roles that exist", err)
+		}
+	})
+
+	t.Run("another postgres error fails the load though psql exits 0", func(t *testing.T) {
+		g := &globalsExecs{stderr: map[int]string{0: exists + "ERROR:  role \"ghost\" does not exist s3cretPW\n" +
+			"LINE 1: ALTER ROLE ghost PASSWORD 'SCRAM-SHA-256$x'\nERROR:  permission denied\n"}}
+		err := RestoreGlobals(ctx, execFunc(g.run), pg, []byte("ALTER ROLE ghost PASSWORD 'SCRAM-SHA-256$x';\n"))
+		e := errcode.From(err)
+		if err == nil || e.Code != errcode.Unavailable || !strings.Contains(e.Detail, `role "ghost" does not exist`) || !strings.Contains(e.Detail, "1 more") {
+			t.Fatalf("err %v, want unavailable that names the ghost line and one more", err)
+		}
+		if strings.Contains(e.Detail, "SCRAM") || strings.Contains(e.Detail, "LINE") || strings.Contains(e.Detail, "s3cretPW") || strings.Contains(e.Detail, "already exists") {
+			t.Errorf("detail %q holds the statement's text, the password or an expected error", e.Detail)
+		}
+		if len(g.cmds) != 2 || !strings.Contains(g.inputs[1], "ALTER ROLE postgres PASSWORD") {
+			t.Errorf("execs %q, want the password set back after the failed load", g.cmds)
+		}
+	})
+
+	t.Run("the password is set back though the load ended the context", func(t *testing.T) {
+		cctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		c := &cancelledLoad{cancel: cancel}
+		if err := RestoreGlobals(cctx, c, pg, []byte("CREATE ROLE app;\n")); err == nil {
+			t.Fatal("no error for a load that was cancelled")
+		}
+		if !slices.Equal(c.live, []bool{true, true}) {
+			t.Errorf("contexts live at the execs: %v, want the reset on one that has not ended", c.live)
 		}
 	})
 

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -288,12 +289,50 @@ func CheckDatabaseName(engine, path, name string) error {
 	return checkIdent(engine, path, name, reservedDatabases[engine])
 }
 
+const (
+	// superResetTimeout bounds setting the superuser's password back.
+	superResetTimeout = time.Minute
+	// maxErrorLine cuts an engine's error line in a message.
+	maxErrorLine = 300
+)
+
+// pgExpectedError is what psql prints for a role or tablespace of the
+// globals file that the instance already has.
+var pgExpectedError = regexp.MustCompile(`^ERROR:\s+(role|tablespace) ".*" already exists$`)
+
+// pgGlobalsErrors is the failure of a PostgreSQL globals load that psql
+// ended with exit 0: any error but one for a role or tablespace that
+// exists. It names the first such ERROR: line alone; the LINE that follows
+// one echoes the statement, which may hold a role's password hash.
+func pgGlobalsErrors(inst Instance, stderr []byte) error {
+	var failed []string
+	for line := range strings.Lines(string(stderr)) {
+		line = strings.TrimRight(line, "\r\n")
+		if strings.HasPrefix(line, "ERROR:") && !pgExpectedError.MatchString(line) {
+			failed = append(failed, line)
+		}
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	first := redact([]byte(failed[0]), []string{inst.SuperPassword})
+	if len(first) > maxErrorLine {
+		first = strings.ToValidUTF8(first[:maxErrorLine], "")
+	}
+	detail := fmt.Sprintf("some users and grants of %s did not load (the other statements ran): %s", inst.Container, first)
+	if more := len(failed) - 1; more > 0 {
+		detail += fmt.Sprintf(" and %d more", more)
+	}
+	return errcode.New(errcode.Unavailable, detail)
+}
+
 // RestoreGlobals runs the statements GlobalsDump wrote in inst, then sets
 // the superuser's password to inst.SuperPassword, the one Darkpanel holds,
 // whether or not they ran to their end. PostgreSQL's file makes each role
 // and then alters it, the superuser and its password too, so psql runs it
-// without ON_ERROR_STOP: a role that exists only reports an error. MySQL's
-// file leaves root out; mysql stops at its first error.
+// without ON_ERROR_STOP: a role that exists only reports an error, and any
+// other error fails the load once every statement ran. MySQL's file leaves
+// root out; mysql stops at its first error.
 func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) error {
 	lit, err := sqlSecret(inst.SuperPassword)
 	if err != nil {
@@ -323,9 +362,15 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 		case code != 0:
 			loadErr = errcode.New(errcode.Unavailable, fmt.Sprintf("the users and grants did not load in %s: %s exited %d: %s",
 				inst.Container, ec.Cmd[0], code, redact(tail, []string{inst.SuperPassword})))
+		case inst.Engine == EnginePostgres:
+			loadErr = pgGlobalsErrors(inst, tail)
 		}
 	}
-	if _, err := run(ctx, api, inst, reset, inst.SuperPassword); err != nil {
+	// The load may have given the superuser the file's password, also when
+	// the caller's context ended under it.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), superResetTimeout)
+	defer cancel()
+	if _, err := run(rctx, api, inst, reset, inst.SuperPassword); err != nil {
 		why := errcode.From(err).Detail
 		if why == "" {
 			why = err.Error()

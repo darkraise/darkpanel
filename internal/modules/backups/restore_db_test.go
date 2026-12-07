@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -223,6 +224,26 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		}
 	})
 
+	t.Run("a load that ends before its input names the engine's error", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) { r.inst.earlyExit = true })
+		_, err := r.failed(in)
+		msg := err.Error()
+		if !strings.Contains(msg, "ERROR 1064 (42000) at line 3") || !strings.Contains(msg, "partly restored") || strings.Contains(msg, dumpSuperPassword) {
+			t.Errorf("error %q, want the engine's own line without the password", msg)
+		}
+	})
+
+	t.Run("the plan says whose rights the dump runs with", func(t *testing.T) {
+		r, in := start(t, nil)
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "superuser") }) {
+			t.Errorf("the plan %+v does not say that the dump's statements run as the superuser", pv.Diff)
+		}
+	})
+
 	t.Run("a pre-restore dump that fails restores nothing", func(t *testing.T) {
 		r, in := start(t, func(r *dbRig) { r.inst.fail["shop"] = 1 })
 		cv, err := r.failed(in)
@@ -358,6 +379,10 @@ func TestRestoreIntoNewName(t *testing.T) {
 			}
 			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "shop is not touched") }) {
 				t.Errorf("the plan %+v does not say that the original database is left alone", pv.Diff)
+			}
+			access := map[string]string{"pg1": "closed to every user", "my1": "match its name"}[c.instance]
+			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, access) }) {
+				t.Errorf("the plan %+v does not say who has access to the new database (%q)", pv.Diff, access)
 			}
 			cv, out := r.restored(in)
 			if got, want := r.programs(), []string{"create-database", c.load}; !slices.Equal(got, want) {
@@ -525,6 +550,19 @@ func TestRestoreGlobals(t *testing.T) {
 		}
 	})
 
+	t.Run("a postgres statement that fails fails the restore", func(t *testing.T) {
+		r := newDBRig(t)
+		r.dumpSnapshot("pg1", "", "/pg1/globals.sql", true)
+		r.inst.tails = map[string]string{"file /pg1/globals.sql": "ERROR:  role \"app\" already exists\nERROR:  role \"ghost\" does not exist\n"}
+		cv, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "globals"})
+		if msg := err.Error(); !strings.Contains(msg, `role "ghost" does not exist`) || !strings.Contains(msg, preRestoreID) {
+			t.Errorf("error %q, want the statement's error and the pre-restore dump", msg)
+		}
+		if got := r.row(cv.ID); !strings.HasSuffix(got, " failed") {
+			t.Errorf("record %q, want it failed", got)
+		}
+	})
+
 	t.Run("a password that is not set back fails the restore", func(t *testing.T) {
 		r := newDBRig(t)
 		r.dumpSnapshot("my1", "", "/my1/globals.sql", true)
@@ -564,5 +602,35 @@ func TestCopyRefusesUnnamedDump(t *testing.T) {
 	r.addRuns("nightly", agentT0.Add(-2*time.Hour), 1, snapID(0))
 	if _, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)}); err != nil {
 		t.Fatalf("a copy of a dump a run names as succeeded: %v", err)
+	}
+}
+
+// A pre-restore dump of an instance's users and grants has no db: tag and
+// no run record: the list names it as a run names a globals snapshot.
+func TestSnapshotListPreRestoreGlobals(t *testing.T) {
+	r := newSnapRig(t)
+	ctx := context.Background()
+	raw, err := json.Marshal([]map[string]any{
+		resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "pre-restore", "restore-of:nightly", "kind:db", "instance:main"),
+		resticSnap(1, agentT0.Add(-2*time.Hour), "darkpanel", "pre-restore", "restore-of:nightly", "kind:db", "instance:main", "db:shop"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.fake.out = func(core.Cmd) (string, error) { return string(raw) + "\n", nil }
+	if err := r.db.Write(ctx, func(tx *sql.Tx) error {
+		for i, target := range []string{"main globals", "main/shop"} {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO backups_restores (id, change_id, kind, snapshot, target, pre_restore_snapshot, created_at)
+				VALUES (?, ?, 'globals', ?, ?, ?, ?)`, target, target, snapID(9), target, snapID(i), agentT0.Format(timeFormat)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list := r.list("").Snapshots
+	if len(list) != 2 || list[0].Source != "main globals" || list[1].Source != "main/shop" || list[0].PreRestoreOf != "nightly" {
+		t.Errorf("listed %+v, want the globals dump as \"main globals\" and the database's as main/shop", list)
 	}
 }

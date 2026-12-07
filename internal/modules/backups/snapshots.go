@@ -310,6 +310,10 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 		switch s.Kind {
 		case "db":
 			s.Source = tagValue(rs.Tags, "instance:") + "/" + tagValue(rs.Tags, "db:")
+			if tagValue(rs.Tags, "db:") == "" {
+				// An instance's users and grants, as a run record names them.
+				s.Source = tagValue(rs.Tags, "instance:") + " globals"
+			}
 		case "volume":
 			s.Source = "volume " + tagValue(rs.Tags, "volume:")
 		default:

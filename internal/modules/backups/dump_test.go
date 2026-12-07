@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -45,6 +46,11 @@ type dumpFake struct {
 	failOn   string
 	down     error
 	cutIsEOF bool
+	// earlyExit makes a load command end before it read its input, as one
+	// that fails on its first statements does; tails prints a statement's
+	// stderr, by a text its input holds, though it exits 0.
+	earlyExit bool
+	tails     map[string]string
 }
 
 // loads reports whether cmd is a command that loads a dump.
@@ -55,6 +61,12 @@ func loads(cmd []string) bool {
 func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
 	var in []byte
 	var inErr error
+	f.mu.Lock()
+	early := f.earlyExit && loads(ec.Cmd)
+	f.mu.Unlock()
+	if early {
+		return 0, []byte("ERROR 1064 (42000) at line 3: syntax error near " + dumpSuperPassword + "\n"), errors.New("dockerapi: exec attach: stdin: write: broken pipe")
+	}
 	if stdin != nil {
 		in, inErr = io.ReadAll(stdin)
 	}
@@ -72,6 +84,8 @@ func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.
 		return 0, nil, inErr
 	case loads(ec.Cmd):
 		return f.fail["load"], []byte("ERROR: relation boom " + dumpSuperPassword + "\n"), nil
+	case f.tail(string(in)) != "":
+		return 0, []byte(f.tail(string(in))), nil
 	case failOn != "" && strings.Contains(string(in), failOn):
 		return 1, []byte("ERROR: statement boom " + dumpSuperPassword + "\n"), nil
 	}
@@ -98,6 +112,17 @@ func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.
 		_, _ = io.WriteString(stdout, "globals of "+container)
 	}
 	return 0, nil, nil
+}
+
+func (f *dumpFake) tail(in string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for on, text := range f.tails {
+		if strings.Contains(in, on) {
+			return text
+		}
+	}
+	return ""
 }
 
 func (f *dumpFake) ran(program string) []dumpExec {

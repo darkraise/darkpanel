@@ -228,8 +228,11 @@ the pre-restore snapshot fails or misses files, nothing is restored.
   pre-restore dump. With a new name, the restore creates a database of that
   name and loads the dump into it, leaving the original untouched and
   taking no pre-restore dump; the name must be one no database of the
-  instance has. A database the restore creates is granted to no user:
-  grant it afterwards. The restore holds the instance's lock, so no update
+  instance has. A PostgreSQL database the restore creates is closed to
+  every user until you grant it; in MySQL, users whose grants name the
+  database or match its name have access to it at once, so check its
+  grants afterwards. The statements of a dump run in the instance with its
+  superuser's rights. The restore holds the instance's lock, so no update
   or other change of the instance runs meanwhile. It fails when restic
   cannot read the whole dump or the load reports an error.
 - **Users and grants (globals):** the users, roles and grants a run stored
@@ -239,7 +242,8 @@ the pre-restore snapshot fails or misses files, nothing is restored.
   from it. MySQL creates the accounts it lacks and gives the snapshot's
   grants; an account that exists keeps its password. Users and grants that
   the snapshot does not hold stay. The superuser's password stays the one
-  Darkpanel holds.
+  Darkpanel holds. A PostgreSQL role that exists only reports an error; any
+  other statement that fails fails the restore, after the rest ran.
 
 Only a database dump that a backup run of this host recorded as complete,
 or that a restore took as its pre-restore dump, can be restored, in place

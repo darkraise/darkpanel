@@ -120,9 +120,10 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 			line("~", "the accounts of %s are made in instance %s where it lacks them, and each gets the snapshot's grants; an account that exists keeps its password", from, n)
 		}
 		line(" ", "users and grants that the snapshot does not hold stay as they are")
-		line(" ", "the superuser keeps the password Darkpanel holds")
+		line(" ", "the statements run in the instance with its superuser's rights, and the superuser keeps the password Darkpanel holds")
 		return diff, true, "globals", nil
 	}
+	line(" ", "the statements of the dump run in instance %s with its superuser's rights", n)
 	exists := slices.Contains(names, t.db)
 	switch {
 	case in.NewName != "" && exists:
@@ -140,7 +141,11 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 		}
 		line("+", "database %s, which instance %s does not have, is created and loaded from %s", t.db, n, from)
 	}
-	line(" ", "a restore gives no user access to a database it creates: grant it afterwards")
+	if t.inst.Engine == databases.EnginePostgres {
+		line(" ", "the database it creates is closed to every user until you grant it")
+	} else {
+		line(" ", "MySQL users whose grants name database %s or match its name have access to it at once; check its grants afterwards", t.db)
+	}
 	return diff, false, "missing", nil
 }
 
@@ -243,6 +248,11 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 	switch {
 	case code != 0:
 		parts = append(parts, fmt.Sprintf("%s in %s exited %d: %s", cmd.Cmd[0], t.inst.Container, code, clip(redact(lastLine(tail), secrets))))
+	case loadErr != nil && len(parts) == 0 && len(strings.TrimSpace(string(tail))) > 0:
+		// A command that ends before its input does breaks the stream; what
+		// it printed says why.
+		parts = append(parts, fmt.Sprintf("%s in %s ended before it took the whole dump: %s", cmd.Cmd[0], t.inst.Container,
+			clip(redact(lastLine(tail), secrets))))
 	case loadErr != nil && len(parts) == 0:
 		// A dump that failed also ends the command's input with an error,
 		// which says nothing more.
