@@ -203,6 +203,13 @@ const (
 	DatabasesNameUnsupported Code = "databases.name_unsupported"
 )
 
+// Action-level codes of the stacks module.
+const (
+	StacksNameTaken   Code = "stacks.name_taken"
+	StacksURLRefused  Code = "stacks.url_refused"
+	StacksUndoRefused Code = "stacks.undo_refused"
+)
+
 // DockerImageGone refuses an update's rollback or undo whose recorded image
 // is no longer on the host.
 const DockerImageGone Code = "docker.image_gone"
@@ -360,6 +367,9 @@ var registry = map[Code]info{
 	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},
 	DatabasesSystemDatabase:          {http.StatusUnprocessableEntity, "System database"},
 	DatabasesNameUnsupported:         {http.StatusUnprocessableEntity, "Name not supported"},
+	StacksNameTaken:                  {http.StatusConflict, "Stack name taken"},
+	StacksURLRefused:                 {http.StatusUnprocessableEntity, "Repository URL refused"},
+	StacksUndoRefused:                {http.StatusConflict, "Undo refused"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 }
 

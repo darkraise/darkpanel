@@ -1,0 +1,112 @@
+// Package stacks is the Compose stacks module (M12 spec section 4): Compose
+// projects deployed from a Git repository, each with its checkout, its data
+// directory and its .env file in one directory of the module's tree.
+package stacks
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"io/fs"
+	"os"
+	"strings"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/paths"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// ID is the module id.
+const ID = "stacks"
+
+// TreeDir holds one directory for each stack. It is the operator's data,
+// which uninstall leaves in place.
+const TreeDir = paths.DataRoot + "/stacks"
+
+//go:embed migrations
+var migrationsFS embed.FS
+
+func migrations(side string) fs.FS {
+	sub, err := fs.Sub(migrationsFS, "migrations/"+side)
+	if err != nil {
+		// fs.Sub fails only for an invalid path, and this one is a constant.
+		panic(err)
+	}
+	return sub
+}
+
+// dockerAPI is the part of the Docker Engine API the module calls;
+// *dockerapi.Client has it.
+type dockerAPI interface {
+	engine.API
+	ListContainers(ctx context.Context, opts dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error)
+	ListVolumes(ctx context.Context, filters dockerapi.Filters) ([]dockerapi.Volume, error)
+	ListNetworks(ctx context.Context, filters dockerapi.Filters) ([]dockerapi.Network, error)
+}
+
+// deps is what the module reaches outside core.Env; tests replace it.
+type deps struct {
+	docker  dockerAPI
+	treeDir string
+	// gitInstalled reports whether platform.GitPath is on the host.
+	gitInstalled func() (bool, error)
+	// keyPair makes a deploy key: the OpenSSH private key and the
+	// authorized_keys line of its public half.
+	keyPair func(comment string) (private, public string, err error)
+}
+
+type module struct{ d deps }
+
+// Module returns the stacks module.
+func Module() core.Module {
+	return module{d: deps{
+		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, gitInstalled: gitInstalled, keyPair: keyPair,
+	}}
+}
+
+func gitInstalled() (bool, error) {
+	switch _, err := os.Stat(platform.GitPath); {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
+// Manifest declares the module: its tree, its actions and migrations. It is
+// available on a host whose Docker Engine answers (spec 0).
+func (m module) Manifest() core.Manifest {
+	return core.Manifest{
+		ID:             ID,
+		Version:        1,
+		DefaultEnabled: true,
+		Actions:        m.stackActions(),
+		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
+		Migrations:     map[core.Side]fs.FS{core.SideAgent: migrations("agent")},
+		OwnedPaths:     []core.OwnedPath{{Path: TreeDir, Kind: core.OwnedTree, Keep: true}},
+	}
+}
+
+// dockerCheck is the module's preflight: the docker module's Engine check,
+// reported as what the operator has to do.
+func (m module) dockerCheck(ctx context.Context, env core.Env) error {
+	err := engine.Check(ctx, m.d.docker, env.Clock)
+	if err == nil {
+		return nil
+	}
+	return errors.New("Install Docker to use stacks: " + strings.TrimPrefix(err.Error(), "docker: "))
+}
+
+// available refuses an action on a host whose Docker Engine stopped
+// answering since the last preflight.
+func (m module) available(ctx context.Context, env core.Env) error {
+	if err := m.dockerCheck(ctx, env); err != nil {
+		return core.Definite(errcode.New(errcode.ModuleUnavailable, err.Error()))
+	}
+	return nil
+}

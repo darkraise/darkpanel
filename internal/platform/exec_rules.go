@@ -74,6 +74,13 @@ func AptRemoveTailscale() []string {
 	return []string{"remove", "-o", aptLockTimeout, "-y", "tailscale"}
 }
 
+// GitPath is the git the stacks module runs. GitPackages is what
+// stacks.stack.create installs when it is missing, through SystemAptRun.
+const GitPath = "/usr/bin/git"
+
+// GitPackages is the distribution's git package.
+var GitPackages = []string{"git"}
+
 // ProductionRules is the complete exec allowlist of the agent binary (spec
 // 1.8); nothing else may run. Which caller may run a vector is a code rule,
 // not a runner rule, and systemd stays on D-Bus (ADR 0012).

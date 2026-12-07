@@ -38,7 +38,9 @@ releases with automatic rollback.
   [database](docs/user/modules/databases.md) instances in containers that
   you create, start, stop, update and remove from the panel, with their
   databases, users and grants; a failed image update restores the previous
-  image.
+  image. A [stack](docs/user/modules/stacks.md) records a Compose project
+  that lives in a Git repository, with its checkout, data directory and
+  deploy key on the host.
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
   with unit file text and Darkpanel's own service logs shown to admins only;

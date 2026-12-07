@@ -23161,6 +23161,269 @@
         ],
         "type": "object"
       },
+      "stacks.stack.create.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.create.v1.input.CreateInput"
+      },
+      "stacks.stack.create.v1.input.CreateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "auth": {
+            "description": "How the repository is read: none, token (an HTTPS user and token) or key (a deploy key the host generates); none when omitted.",
+            "enum": [
+              "none",
+              "token",
+              "key"
+            ],
+            "type": "string"
+          },
+          "autoDeploy": {
+            "description": "Deploy new commits of the branch as they are fetched.",
+            "type": "boolean"
+          },
+          "branch": {
+            "description": "The branch to deploy; main when omitted.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "composeFiles": {
+            "description": "One to four Compose files, relative to the subdirectory; compose.yaml when omitted.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
+          "healthWaitMinutes": {
+            "description": "How long a deploy waits for its containers to be healthy, 1 to 30 minutes; 3 when omitted.",
+            "type": "integer"
+          },
+          "knownHosts": {
+            "description": "The SSH server's known_hosts line; without it the first fetch trusts the key the server shows.",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "name": {
+            "description": "The stack's name, which is its Compose project name: lower case letters, digits and hyphens.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "pollMinutes": {
+            "description": "How often the repository is fetched, 5 to 1440 minutes; 15 when omitted.",
+            "type": "integer"
+          },
+          "profiles": {
+            "description": "The Compose profiles to turn on.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "repository": {
+            "description": "The repository: https://host/path, ssh://user@host[:port]/path or user@host:path, without credentials.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "subdirectory": {
+            "description": "The directory of the repository the Compose files are in; its root when omitted.",
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "repository"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.create.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.create.v1.output.CreateOutput"
+      },
+      "stacks.stack.create.v1.output.CreateOutput": {
+        "properties": {
+          "publicKey": {
+            "description": "The deploy key's public half, to add to the repository's deploy keys; empty unless auth is key.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "stacks.stack.edit.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.edit.v1.input.EditInput"
+      },
+      "stacks.stack.edit.v1.input.EditInput": {
+        "additionalProperties": false,
+        "properties": {
+          "auth": {
+            "description": "none, token or key.",
+            "type": "string"
+          },
+          "autoDeploy": {
+            "description": "Deploy new commits of the branch as they are fetched.",
+            "type": "boolean"
+          },
+          "branch": {
+            "description": "The branch to deploy; changing it clears the stack's trust.",
+            "type": "string"
+          },
+          "composeFiles": {
+            "description": "One to four Compose files; changing them clears the stack's trust.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "healthWaitMinutes": {
+            "description": "How long a deploy waits for its containers, 1 to 30 minutes.",
+            "type": "integer"
+          },
+          "knownHosts": {
+            "description": "The SSH server's known_hosts line; empty trusts the key the server shows on the first fetch.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The stack to change.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "pollMinutes": {
+            "description": "How often the repository is fetched, 5 to 1440 minutes.",
+            "type": "integer"
+          },
+          "profiles": {
+            "description": "The Compose profiles to turn on.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "repository": {
+            "description": "The repository; changing it clears the stack's trust and its HTTPS user and token.",
+            "type": "string"
+          },
+          "subdirectory": {
+            "description": "The directory of the Compose files; changing it clears the stack's trust.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.edit.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.edit.v1.output.EditOutput"
+      },
+      "stacks.stack.edit.v1.output.EditOutput": {
+        "properties": {
+          "cleared": {
+            "description": "What the change took away: trust, credentials.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cleared"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.list.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.list.v1.input.NoInput"
+      },
+      "stacks.stack.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "stacks.stack.list.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.list.v1.output.StackList"
+      },
+      "stacks.stack.list.v1.output.StackList": {
+        "properties": {
+          "stacks": {
+            "items": {
+              "$ref": "#/components/schemas/stacks.stack.list.v1.output.StackRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "stacks"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.list.v1.output.StackRow": {
+        "properties": {
+          "auth": {
+            "type": "string"
+          },
+          "autoDeploy": {
+            "type": "boolean"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "composeFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "healthWaitMinutes": {
+            "type": "integer"
+          },
+          "hostKey": {
+            "description": "How an SSH repository's host key is trusted: pinned, or on first use.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pollMinutes": {
+            "type": "integer"
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "publicKey": {
+            "description": "The deploy key's public half.",
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "subdirectory": {
+            "type": "string"
+          },
+          "trusted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "repository",
+          "branch",
+          "subdirectory",
+          "composeFiles",
+          "profiles",
+          "auth",
+          "pollMinutes",
+          "healthWaitMinutes",
+          "autoDeploy",
+          "trusted",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "system.autoupdates.output": {
         "$ref": "#/components/schemas/system.autoupdates.output.AutoUpdates"
       },
@@ -49932,6 +50195,286 @@
           }
         ],
         "summary": "Stop a service, socket or timer."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.create/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.create.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Record a stack and create its directories and, for deploy-key auth, its key; nothing is cloned. Installs git when the host has none."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.create/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.create.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Record a stack and create its directories and, for deploy-key auth, its key; nothing is cloned. Installs git when the host has none."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.edit/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.edit.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a stack's repository, branch, files and settings; the next fetch and deploy use them. A new repository, branch, subdirectory or file list clears the stack's trust."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.edit/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.edit.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.edit.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a stack's repository, branch, files and settings; the next fetch and deploy use them. A new repository, branch, subdirectory or file list clears the stack's trust."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.list/v1/read": {
+      "post": {
+        "operationId": "stacks.stack.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/stacks.stack.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List this host's stacks with their repository, branch and settings."
       }
     },
     "/api/v1/hosts/{host}/actions/system.autoupdates.set/v1/apply": {

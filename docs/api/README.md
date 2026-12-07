@@ -139,4 +139,5 @@ This reference is generated from the action schemas. `openapi.json` is the OpenA
 - [jobs](jobs.md)
 - [backups](backups.md)
 - [databases](databases.md)
+- [stacks](stacks.md)
 - [tuning](tuning.md)

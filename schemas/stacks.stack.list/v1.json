@@ -1,0 +1,107 @@
+{
+  "name": "stacks.stack.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/StackList",
+    "$defs": {
+      "StackList": {
+        "properties": {
+          "stacks": {
+            "items": {
+              "$ref": "#/$defs/StackRow"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stacks"
+        ]
+      },
+      "StackRow": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "subdirectory": {
+            "type": "string"
+          },
+          "composeFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "auth": {
+            "type": "string"
+          },
+          "pollMinutes": {
+            "type": "integer"
+          },
+          "healthWaitMinutes": {
+            "type": "integer"
+          },
+          "autoDeploy": {
+            "type": "boolean"
+          },
+          "trusted": {
+            "type": "boolean"
+          },
+          "publicKey": {
+            "type": "string",
+            "description": "The deploy key's public half."
+          },
+          "hostKey": {
+            "type": "string",
+            "description": "How an SSH repository's host key is trusted: pinned, or on first use."
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "repository",
+          "branch",
+          "subdirectory",
+          "composeFiles",
+          "profiles",
+          "auth",
+          "pollMinutes",
+          "healthWaitMinutes",
+          "autoDeploy",
+          "trusted",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

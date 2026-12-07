@@ -1,0 +1,94 @@
+{
+  "name": "stacks.stack.edit",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/EditInput",
+    "$defs": {
+      "EditInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "The stack to change."
+          },
+          "repository": {
+            "type": "string",
+            "description": "The repository; changing it clears the stack's trust and its HTTPS user and token."
+          },
+          "branch": {
+            "type": "string",
+            "description": "The branch to deploy; changing it clears the stack's trust."
+          },
+          "subdirectory": {
+            "type": "string",
+            "description": "The directory of the Compose files; changing it clears the stack's trust."
+          },
+          "composeFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "One to four Compose files; changing them clears the stack's trust."
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The Compose profiles to turn on."
+          },
+          "auth": {
+            "type": "string",
+            "description": "none, token or key."
+          },
+          "knownHosts": {
+            "type": "string",
+            "description": "The SSH server's known_hosts line; empty trusts the key the server shows on the first fetch."
+          },
+          "pollMinutes": {
+            "type": "integer",
+            "description": "How often the repository is fetched, 5 to 1440 minutes."
+          },
+          "healthWaitMinutes": {
+            "type": "integer",
+            "description": "How long a deploy waits for its containers, 1 to 30 minutes."
+          },
+          "autoDeploy": {
+            "type": "boolean",
+            "description": "Deploy new commits of the branch as they are fetched."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/EditOutput",
+    "$defs": {
+      "EditOutput": {
+        "properties": {
+          "cleared": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "What the change took away: trust, credentials."
+          }
+        },
+        "type": "object",
+        "required": [
+          "cleared"
+        ]
+      }
+    }
+  }
+}

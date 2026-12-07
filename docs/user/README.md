@@ -62,6 +62,8 @@ Each module has a page of its own:
   destinations: S3, Backblaze B2 or an SFTP server.
 - [databases](modules/databases.md) runs PostgreSQL and MySQL instances in
   containers, each with its data in a named volume.
+- [stacks](modules/stacks.md) keeps Compose projects deployed from a Git
+  repository, each with its checkout, data directory and `.env` file.
 
 ## When something goes wrong
 
