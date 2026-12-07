@@ -414,7 +414,8 @@ func TestW12cDeployPublicCommandIsV2(t *testing.T) {
 
 // TestRegistry shows that the registry holds the six M11 host-administration
 // modules, with console and jobs off until an admin turns them on, and the
-// M12 backups module on, with its trees: restored copies kept at uninstall.
+// M12 backups and databases modules on, with their trees: restored copies
+// and database instance files kept at uninstall.
 func TestRegistry(t *testing.T) {
 	enabled := map[string]bool{}
 	trees := map[string]map[string]bool{}
@@ -436,9 +437,12 @@ func TestRegistry(t *testing.T) {
 	if !maps.Equal(trees["backups"], wantTrees) {
 		t.Errorf("module backups declares the trees %v (path: keep), want %v", trees["backups"], wantTrees)
 	}
+	if want := map[string]bool{"/var/lib/darkpanel-data/databases": true}; !maps.Equal(trees["databases"], want) {
+		t.Errorf("module databases declares the trees %v (path: keep), want %v", trees["databases"], want)
+	}
 	for id, want := range map[string]bool{
 		"services": true, "users": true, "fail2ban": true, "tuning": true, "console": false, "jobs": false,
-		"backups": true,
+		"backups": true, "databases": true,
 	} {
 		got, ok := enabled[id]
 		switch {
@@ -533,6 +537,7 @@ func TestShippedUndoStepUp(t *testing.T) {
 		"jobs.job.create": true, "jobs.job.update": true, "jobs.job.delete": true,
 		"users.sudo.remove": true, "users.key.remove": true, "users.user.create": true,
 		"jobs.job.enable": false, "services.unit.start": false,
+		"databases.instance.create": true,
 	} {
 		def, ok := reg.Action(core.ActionRef{Name: name, Version: 1})
 		if !ok {

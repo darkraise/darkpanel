@@ -138,4 +138,5 @@ This reference is generated from the action schemas. `openapi.json` is the OpenA
 - [fail2ban](fail2ban.md)
 - [jobs](jobs.md)
 - [backups](backups.md)
+- [databases](databases.md)
 - [tuning](tuning.md)

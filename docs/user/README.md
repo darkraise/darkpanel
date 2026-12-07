@@ -60,6 +60,8 @@ Each module has a page of its own:
 - [tuning](modules/tuning.md) sets kernel parameters and manages a swap file.
 - [backups](modules/backups.md) keeps restic backups at fleet-wide
   destinations: S3, Backblaze B2 or an SFTP server.
+- [databases](modules/databases.md) runs PostgreSQL and MySQL instances in
+  containers, each with its data in a named volume.
 
 ## When something goes wrong
 

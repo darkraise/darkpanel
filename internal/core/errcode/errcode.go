@@ -195,6 +195,11 @@ const (
 	BackupsSourceRefused    Code = "backups.source_refused"
 )
 
+// Action-level codes of the databases module.
+const (
+	DatabasesVolumeExists Code = "databases.volume_exists"
+)
+
 type info struct {
 	status int
 	title  string
@@ -344,6 +349,7 @@ var registry = map[Code]info{
 	BackupsNoSpace:                   {http.StatusInsufficientStorage, "Not enough space"},
 	BackupsDestinationInUse:          {http.StatusConflict, "Destination in use"},
 	BackupsSourceRefused:             {http.StatusUnprocessableEntity, "Backup source refused"},
+	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
 }
 
 // Known reports whether c is in the registry.

@@ -1,0 +1,125 @@
+// Package databases is the managed database module (M12 spec section 3):
+// PostgreSQL and MySQL instances, each one Compose project the module
+// generates, with its data in a named volume.
+package databases
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"io"
+	"io/fs"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/paths"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// ID is the module id.
+const ID = "databases"
+
+// TreeDir holds one directory of generated files for each instance. It is
+// the operator's data, which uninstall leaves in place.
+const TreeDir = paths.DataRoot + "/databases"
+
+// healthWait is how long a started instance may take to report healthy.
+const healthWait = 3 * time.Minute
+
+//go:embed migrations
+var migrationsFS embed.FS
+
+func migrations(side string) fs.FS {
+	sub, err := fs.Sub(migrationsFS, "migrations/"+side)
+	if err != nil {
+		// fs.Sub fails only for an invalid path, and this one is a constant.
+		panic(err)
+	}
+	return sub
+}
+
+// Execer runs a command in a container with its input and output attached;
+// *dockerapi.Client is one.
+type Execer interface {
+	ExecAttach(ctx context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (exitCode int, stderrTail []byte, err error)
+}
+
+// dockerAPI is the part of the Docker Engine API the module calls;
+// *dockerapi.Client has it.
+type dockerAPI interface {
+	engine.API
+	Execer
+	InspectVolume(ctx context.Context, name string) (dockerapi.Volume, error)
+	InspectNetwork(ctx context.Context, id string) (dockerapi.Network, error)
+	CreateNetwork(ctx context.Context, n dockerapi.NetworkCreate) (string, error)
+	InspectContainer(ctx context.Context, id string) (dockerapi.ContainerJSON, error)
+}
+
+// deps is what the module reaches outside core.Env; tests replace it.
+type deps struct {
+	docker   dockerAPI
+	treeDir  string
+	portFree func(port int) bool
+	// healthWait bounds the wait for a started instance, polled every
+	// healthPoll.
+	healthWait, healthPoll time.Duration
+	password               func() (string, error)
+}
+
+type module struct{ d deps }
+
+// Module returns the databases module.
+func Module() core.Module {
+	return module{d: deps{
+		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, portFree: portFree,
+		healthWait: healthWait, healthPoll: 2 * time.Second, password: newPassword,
+	}}
+}
+
+// portFree reports whether nothing listens on a loopback TCP port now.
+func portFree(port int) bool {
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
+}
+
+// Manifest declares the module: its tree, its actions and migrations. It is
+// available on a host whose Docker Engine answers (spec 3).
+func (m module) Manifest() core.Manifest {
+	return core.Manifest{
+		ID:             ID,
+		Version:        1,
+		DefaultEnabled: true,
+		Actions:        m.instanceActions(),
+		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
+		Migrations:     map[core.Side]fs.FS{core.SideAgent: migrations("agent")},
+		OwnedPaths:     []core.OwnedPath{{Path: TreeDir, Kind: core.OwnedTree, Keep: true}},
+	}
+}
+
+// dockerCheck is the module's preflight: the docker module's Engine check,
+// reported as what the operator has to do.
+func (m module) dockerCheck(ctx context.Context, env core.Env) error {
+	err := engine.Check(ctx, m.d.docker, env.Clock)
+	if err == nil {
+		return nil
+	}
+	return errors.New("Install Docker to use databases: " + strings.TrimPrefix(err.Error(), "docker: "))
+}
+
+// available refuses an action on a host whose Docker Engine stopped
+// answering since the last preflight.
+func (m module) available(ctx context.Context, env core.Env) error {
+	if err := m.dockerCheck(ctx, env); err != nil {
+		return core.Definite(errcode.New(errcode.ModuleUnavailable, err.Error()))
+	}
+	return nil
+}

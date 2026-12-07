@@ -7,6 +7,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare"
 	"github.com/darkraise/darkpanel/internal/modules/console"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/modules/derp"
 	"github.com/darkraise/darkpanel/internal/modules/docker"
 	"github.com/darkraise/darkpanel/internal/modules/fail2ban"
@@ -47,6 +48,7 @@ func All() []core.Module {
 		console.Module(),
 		jobs.Module(),
 		backups.Module(),
+		databases.Module(),
 	}
 	return append(others, tuning.Module(others...))
 }
