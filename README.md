@@ -31,7 +31,8 @@ releases with automatic rollback.
   or [Cloudflare tunnels](docs/user/modules/cloudflare.md), and fleet-wide
   [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP,
   with scheduled backup plans on each host that also dump managed
-  databases, and managed PostgreSQL and MySQL
+  databases, apply their retention and check the repository weekly, and
+  managed PostgreSQL and MySQL
   [database](docs/user/modules/databases.md) instances in containers that
   you create, start, stop, update and remove from the panel, with their
   databases, users and grants; a failed image update restores the previous

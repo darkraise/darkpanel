@@ -181,7 +181,7 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 		{"my1/shop", "my1/shop.sql", "darkpanel,plan:a,kind:db,instance:my1,db:shop", "dump of shop"},
 		{"my1 globals", "my1/globals.sql", "darkpanel,plan:a,kind:db,instance:my1", ""},
 	}
-	if rec.State != RunSucceeded || len(rec.Snapshots) != len(want) || len(r.pipe.inputs) != len(want) || len(r.pipe.calls) != len(want) {
+	if rec.State != RunSucceeded || len(rec.Snapshots) != len(want) || len(r.pipe.inputs) != len(want) || len(r.pipe.ran("backup")) != len(want) {
 		t.Fatalf("record %+v with %d restic inputs in %d calls, want %d succeeded snapshots", rec, len(r.pipe.inputs), len(r.pipe.calls), len(want))
 	}
 	for i, w := range want {
@@ -198,7 +198,7 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 			t.Errorf("restic call for %s is %q, want backup --stdin of %s tagged %s", w.source, args, w.file, w.tags)
 		}
 	}
-	allowedByRules(t, r.pipe.calls)
+	allowedByRules(t, r.pipe.ran("backup"))
 
 	// The instance's key is a lock row of the run while its databases are
 	// dumped, and of nothing afterwards.
@@ -239,9 +239,12 @@ func TestDumpFailureForgets(t *testing.T) {
 	d.fail["logs"] = 1
 	r.apply("create", instancePlan("a", "pg1"))
 	r.numberSnapshots()
+	// The forgets by id; retention's own forget names none.
 	var forgets []core.Cmd
 	r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
-		forgets = append(forgets, cmd)
+		if cmd.Args[0] == "forget" && len(operands(cmd.Args)) > 0 {
+			forgets = append(forgets, cmd)
+		}
 		return core.CmdResult{}, nil
 	}
 
@@ -319,8 +322,8 @@ func TestDumpResticFailure(t *testing.T) {
 		}
 	}
 	// restic wrote no snapshot, so there is none to forget.
-	for _, c := range r.pipe.calls {
-		if c.Args[0] == "forget" {
+	for _, c := range r.pipe.ran("forget") {
+		if len(operands(c.Args)) > 0 {
 			t.Errorf("unexpected restic %q", c.Args)
 		}
 	}
@@ -364,8 +367,8 @@ func TestUnsupportedName(t *testing.T) {
 	if dumps := d.ran("pg_dump"); len(dumps) != 1 || dumps[0].cmd[len(dumps[0].cmd)-1] != "--dbname=shop" {
 		t.Errorf("pg_dump ran as %+v, want shop alone", dumps)
 	}
-	if len(r.pipe.calls) != 2 {
-		t.Errorf("restic ran %d times, want twice: shop and the globals", len(r.pipe.calls))
+	if n := len(r.pipe.ran("backup")); n != 2 {
+		t.Errorf("restic backup ran %d times, want twice: shop and the globals", n)
 	}
 	if times := r.dumpTimes(); len(times) != 0 {
 		t.Errorf("recorded dumps %v, want none: one database was not dumped", times)
@@ -417,8 +420,8 @@ wait:
 	if res.rec.State != RunFailed || len(s) != 1 || s[0].Kind != "db" || s[0].Source != "pg1" || s[0].ErrorCode != string(errcode.BackupsBusy) {
 		t.Errorf("record %+v, want pg1 failed busy", res.rec)
 	}
-	if len(d.execs) != 0 || len(r.pipe.calls) != 0 {
-		t.Errorf("%d execs and %d restic calls while a change held the instance, want none", len(d.execs), len(r.pipe.calls))
+	if len(d.execs) != 0 || len(r.pipe.ran("backup")) != 0 {
+		t.Errorf("%d execs and %d restic backups while a change held the instance, want none", len(d.execs), len(r.pipe.ran("backup")))
 	}
 	if got := r.lockRows(); !slices.Equal(got, []string{"compose:darkpanel-db-pg1 " + change}) {
 		t.Errorf("lock rows %q, want only the change's", got)

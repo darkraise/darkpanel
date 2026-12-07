@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -191,13 +192,24 @@ const maxCalendarLen = 256
 // calendar expression expr.
 func CalendarArgs(expr string) []string { return []string{"calendar", "--iterations=3", "--", expr} }
 
-// execMatchCalendar allows CalendarArgs of one non-empty expression of at
-// most 256 bytes without a control character.
+// NextElapseArgs asks systemd-analyze for the first elapse of the calendar
+// expression expr after base.
+func NextElapseArgs(base time.Time, expr string) []string {
+	return []string{"calendar", "--iterations=1", "--base-time=@" + strconv.FormatInt(base.Unix(), 10), "--", expr}
+}
+
+var calendarBaseTime = regexp.MustCompile(`^--base-time=@[0-9]{1,12}$`)
+
+// execMatchCalendar allows CalendarArgs and NextElapseArgs of one non-empty
+// expression of at most 256 bytes without a control character.
 func execMatchCalendar(args []string) error {
-	if len(args) != 4 || args[0] != "calendar" || args[1] != "--iterations=3" || args[2] != "--" {
+	switch {
+	case len(args) == 4 && args[0] == "calendar" && args[1] == "--iterations=3" && args[2] == "--":
+	case len(args) == 5 && args[0] == "calendar" && args[1] == "--iterations=1" && calendarBaseTime.MatchString(args[2]) && args[3] == "--":
+	default:
 		return errExecVector
 	}
-	expr := args[3]
+	expr := args[len(args)-1]
 	if expr == "" || len(expr) > maxCalendarLen || strings.ContainsFunc(expr, unicode.IsControl) {
 		return errExecVector
 	}

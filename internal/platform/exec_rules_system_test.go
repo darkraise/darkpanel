@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSystemAptVectors(t *testing.T) {
@@ -337,6 +338,39 @@ func TestCalendarRule(t *testing.T) {
 		CalendarArgs(""), CalendarArgs(strings.Repeat("x", 257)), {"calendar", "daily"}, {"calendar", "--iterations=3", "daily"},
 		{"calendar", "--iterations=1000", "--", "daily"}, {"security"}, {"verify", "/etc/systemd/system/x.service"},
 		{"calendar", "--iterations=3", "--", "daily", "weekly"},
+	} {
+		if _, err := r.match(SystemdAnalyzePath, v); err == nil {
+			t.Errorf("%v allowed", v)
+		}
+	}
+}
+
+// TestNextElapseRule allows systemd-analyze calendar of one expression from
+// a base time given in whole seconds, one iteration only.
+func TestNextElapseRule(t *testing.T) {
+	r := NewRunner(ProductionRules())
+	base := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	got := NextElapseArgs(base, "daily")
+	if want := []string{"calendar", "--iterations=1", "--base-time=@1796558400", "--", "daily"}; !slices.Equal(got, want) {
+		t.Fatalf("NextElapseArgs %q, want %q", got, want)
+	}
+	for _, v := range [][]string{got, NextElapseArgs(base, "Mon,Thu 03:00"), CalendarArgs("daily")} {
+		if _, err := r.match(SystemdAnalyzePath, v); err != nil {
+			t.Errorf("%v refused: %v", v, err)
+		}
+	}
+	for _, v := range [][]string{
+		{"calendar", "--iterations=1", "--base-time=@soon", "--", "daily"},
+		{"calendar", "--iterations=1", "--base-time=@", "--", "daily"},
+		{"calendar", "--iterations=1", "--base-time=1796558400", "--", "daily"},
+		{"calendar", "--iterations=1", "--base-time=@1796558400 --user", "--", "daily"},
+		{"calendar", "--iterations=1", "--base-time=@1796558400", "--", "daily", "weekly"},
+		{"calendar", "--iterations=3", "--base-time=@1796558400", "--", "daily"},
+		{"calendar", "--iterations=2", "--base-time=@1796558400", "--", "daily"},
+		{"calendar", "--iterations=1", "--", "daily"},
+		{"calendar", "--iterations=1", "--base-time=@1796558400", "daily"},
+		NextElapseArgs(base, ""), NextElapseArgs(base, strings.Repeat("x", 257)), NextElapseArgs(base, "daily\nweekly"),
+		NextElapseArgs(time.Unix(-5, 0), "daily"),
 	} {
 		if _, err := r.match(SystemdAnalyzePath, v); err == nil {
 			t.Errorf("%v allowed", v)

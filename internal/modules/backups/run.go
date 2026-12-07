@@ -193,8 +193,9 @@ func nextRunID(now time.Time, last string) (string, error) {
 
 // Run runs plan slug once: it takes the host lock, ensures restic, takes the
 // files snapshot, one snapshot of each volume whose containers it stops and
-// one of each database and the globals of every instance, and writes the
-// run record, keeping the plan's last 200.
+// one of each database and the globals of every instance, applies the
+// plan's retention, and writes the run record with the plan's next due
+// time, keeping the plan's last 200.
 // It refuses a plan whose module is off with module.unavailable, writing
 // nothing. A run that cannot take the lock within an hour is recorded
 // skipped; a failed run is recorded failed and returns no error.
@@ -225,7 +226,7 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 			rec.State = RunFailed
 		}
 		rec.ErrorCode, rec.Cause = failure(err, nil)
-		return d.record(ctx, rec, start, nil)
+		return d.record(ctx, p, rec, start, nil)
 	}
 	defer release()
 	// The module or the plan may have changed during the wait.
@@ -244,7 +245,10 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 	r := runner{d: d, plan: p, dumped: map[string]time.Time{}}
 	r.run(ctx)
 	rec.Snapshots, rec.State, rec.ErrorCode, rec.Cause = r.snaps, r.state(), r.code, r.cause
-	return d.record(ctx, rec, start, r.dumped)
+	if rec.ErrorCode == "" && !slices.ContainsFunc(r.snaps, func(s SnapshotRun) bool { return s.State != RunSucceeded }) {
+		rec.ErrorCode, rec.Cause = r.keepCode, r.keepCause
+	}
+	return d.record(ctx, p, rec, start, r.dumped)
 }
 
 // runner is one run in progress under the host lock.
@@ -255,6 +259,8 @@ type runner struct {
 	snaps []SnapshotRun
 	// code and cause are the run's own failure, before any snapshot.
 	code, cause string
+	// keepCode and keepCause are why retention or the check failed.
+	keepCode, keepCause string
 	// dumped are the instances dumped whole, with when each dump began.
 	dumped map[string]time.Time
 }
@@ -295,6 +301,10 @@ func (r *runner) run(ctx context.Context) {
 	r.files(ctx)
 	r.volumes(ctx)
 	r.instances(ctx)
+	if err := r.retain(ctx); err != nil {
+		r.keepCode, r.keepCause = failure(err, r.secrets())
+		slog.Warn("backups: retention", "plan", r.plan.Slug, "code", r.keepCode, "cause", r.keepCause)
+	}
 }
 
 // files takes the "files" snapshot: every path source and every volume
@@ -425,7 +435,7 @@ func bindOptions(o string) bool {
 
 // state is the run's state from its snapshots: succeeded when every one
 // succeeded, failed when none did (or the run failed before any), partial
-// otherwise.
+// otherwise, and partial at best when retention or the check failed.
 func (r *runner) state() string {
 	if r.code != "" {
 		return RunFailed
@@ -442,9 +452,9 @@ func (r *runner) state() string {
 		}
 	}
 	switch {
-	case bad == 0:
+	case bad == 0 && r.keepCode == "":
 		return RunSucceeded
-	case ok == 0:
+	case ok == 0 && bad > 0:
 		return RunFailed
 	default:
 		return RunPartial
@@ -463,11 +473,12 @@ func (r *runner) secrets() []string {
 	return out
 }
 
-// record writes rec, ended now, with the dump time of each instance in
-// dumped, and trims the plan's records to the last 200, in one transaction:
+// record writes rec, ended now, with plan p's next due time and the dump
+// time of each instance in dumped, and trims the plan's records to the last
+// 200, in one transaction:
 // an instance counts as dumped only once the record that makes its
 // snapshots restorable is written. A cancelled run is still recorded.
-func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time, dumped map[string]time.Time) (RunRecord, error) {
+func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start time.Time, dumped map[string]time.Time) (RunRecord, error) {
 	end := d.Clock.Now()
 	rec.Start, rec.End = stamp(start), stamp(end)
 	if rec.State != RunSucceeded && rec.ErrorCode == "" {
@@ -484,6 +495,7 @@ func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time, dum
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	rec.NextDue = d.nextDueAfter(ctx, p, start, rec.State == RunSucceeded)
 	dumped = d.stillRecorded(ctx, dumped)
 	err = d.DB.Write(ctx, func(tx *sql.Tx) error {
 		var last string
@@ -781,7 +793,8 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 		return RunList{}, fmt.Errorf("backups: read the runs: %w", err)
 	}
 	prows, err := q.QueryContext(ctx, `SELECT p.slug, p.created_at, p.enabled, p.timeout_s,
-		COALESCE((SELECT MAX(r.started_at) FROM backups_runs r WHERE r.plan = p.slug AND r.state = 'succeeded'), '')
+		COALESCE((SELECT MAX(r.started_at) FROM backups_runs r WHERE r.plan = p.slug AND r.state = 'succeeded'), ''),
+		COALESCE((SELECT r.next_due FROM backups_runs r WHERE r.plan = p.slug ORDER BY r.id DESC LIMIT 1), '')
 		FROM backups_plans p ORDER BY p.slug`)
 	if err != nil {
 		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
@@ -790,7 +803,7 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	for prows.Next() {
 		var p RunPlanInfo
 		var created, success string
-		if err := prows.Scan(&p.Slug, &created, &p.Enabled, &p.TimeoutSeconds, &success); err != nil {
+		if err := prows.Scan(&p.Slug, &created, &p.Enabled, &p.TimeoutSeconds, &success, &p.NextDue); err != nil {
 			return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 		}
 		if p.Created, err = parseStamp(created); err == nil {

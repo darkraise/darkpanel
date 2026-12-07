@@ -128,6 +128,17 @@ and for a failure an error code and a cause of at most 300 bytes with every
 secret replaced by `[redacted]`. The last 200 runs of each plan are kept. A
 run refuses to start while the module is off on the host.
 
+After its snapshots a run applies the plan's retention to the repository.
+restic forgets the plan's snapshots beyond the keep rules, counted for each
+source by itself, and removes their data (a prune) at most once in 7 days.
+The run then forgets a database snapshot that a dump cut short left behind,
+forgets the snapshots that restores took of their targets once they are 30
+days old, and checks the repository's structure, without reading the data
+back, at most once in 7 days. When one of these steps fails, the run ends
+`partial` with that error and the rest waits for the next run. Each run
+record also holds when the plan is next due: the first time on its schedule
+after the plan's last success, plus the random delay.
+
 The controller reads each online host's new runs once a minute and sends a
 `backup.failed` notification (critical) for each run that ended `failed` or
 `partial`. It sends one `backup.overdue` notification (warning) when a plan
@@ -146,7 +157,11 @@ newest first: when each snapshot was taken, the plan that took it, whether
 it holds files, a volume or a database, its source and its size. A snapshot
 a restore took of its target before overwriting it is marked with the plan
 it belongs to. A database snapshot is listed only when a run recorded it as
-succeeded, so a dump that was cut short is never offered. Browsing a
+succeeded, so a dump that was cut short is never offered. A database
+snapshot whose run is no longer among the plan's last 200 recorded runs, or
+that was taken before the repository was attached again, is kept by the
+plan's retention but not listed; restore it with restic and the recovery
+kit. Browsing a
 snapshot lists one directory at a time. Both reads ask restic without
 locking the repository, so they work while a backup runs, and give up after
 2 minutes.

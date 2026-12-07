@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,14 +34,18 @@ const (
 )
 
 // pipeFake is the runner of a run: Pipe answers restic backup through
-// backup, which writes restic's stdout, after reading its input to the end;
-// Run is answered by run and refused without one.
+// backup, which writes restic's stdout, after reading its input to the end,
+// and restic snapshots through list, which lists nothing when nil. Run
+// answers systemd-analyze through elapse, the next 03:00 UTC when nil, and
+// restic through run, which succeeds when nil.
 type pipeFake struct {
 	mu     sync.Mutex
 	calls  []core.Cmd
 	backup func(cmd core.Cmd, stdout io.Writer) error
 	inputs []pipeInput
 	run    func(cmd core.Cmd) (core.CmdResult, error)
+	list   func(cmd core.Cmd) (string, error)
+	elapse func(cmd core.Cmd) (core.CmdResult, error)
 }
 
 // pipeInput is what a Pipe call read from its input and the error that
@@ -54,10 +60,43 @@ func (f *pipeFake) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) 
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
 	f.mu.Unlock()
-	if f.run != nil {
+	switch {
+	case cmd.Path == platform.SystemdAnalyzePath && f.elapse != nil:
+		return f.elapse(cmd)
+	case cmd.Path == platform.SystemdAnalyzePath:
+		return elapseAt0300(cmd)
+	case f.run != nil:
 		return f.run(cmd)
 	}
-	return core.CmdResult{}, errors.New("pipeFake: unexpected Run")
+	return core.CmdResult{}, nil
+}
+
+// elapseAt0300 answers platform.NextElapseArgs as a UTC host does for a
+// schedule that elapses daily at 03:00.
+func elapseAt0300(cmd core.Cmd) (core.CmdResult, error) {
+	secs, err := strconv.ParseInt(strings.TrimPrefix(cmd.Args[2], "--base-time=@"), 10, 64)
+	if err != nil || len(cmd.Args) != 5 {
+		return core.CmdResult{}, fmt.Errorf("unexpected systemd-analyze %q", cmd.Args)
+	}
+	base := time.Unix(secs, 0).UTC()
+	next := time.Date(base.Year(), base.Month(), base.Day(), 3, 0, 0, 0, time.UTC)
+	if !next.After(base) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return core.CmdResult{Stdout: []byte("  Original form: daily\n    Next elapse: " + next.Format("Mon 2006-01-02 15:04:05 UTC") + "\n")}, nil
+}
+
+// ran are the restic calls of subcommand sub, in order.
+func (f *pipeFake) ran(sub string) []core.Cmd {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []core.Cmd
+	for _, c := range f.calls {
+		if c.Path == platform.ResticPath() && c.Args[0] == sub {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (f *pipeFake) Stream(context.Context, string, []string, func([]byte) error) error {
@@ -76,6 +115,17 @@ func (f *pipeFake) Pipe(_ context.Context, cmd core.Cmd, stdin io.Reader, stdout
 		f.inputs = append(f.inputs, in)
 	}
 	f.mu.Unlock()
+	if cmd.Args[0] == "snapshots" {
+		out := "[]"
+		if f.list != nil {
+			var err error
+			if out, err = f.list(cmd); err != nil {
+				return err
+			}
+		}
+		_, err := io.WriteString(stdout, out)
+		return err
+	}
 	if f.backup == nil {
 		return nil
 	}
@@ -253,7 +303,8 @@ func values(args []string, name string) []string {
 // option value.
 func operands(args []string) []string {
 	valued := map[string]bool{"--tag": true, "--host": true, "--retry-lock": true, "--exclude": true, "--repo": true, "--cache-dir": true, "-o": true,
-		"--stdin-filename": true}
+		"--stdin-filename": true, "--group-by": true, "--keep-last": true, "--keep-hourly": true, "--keep-daily": true, "--keep-weekly": true,
+		"--keep-monthly": true, "--keep-yearly": true}
 	var out []string
 	for i := 1; i < len(args); i++ {
 		switch {
@@ -279,7 +330,7 @@ func TestRunFilesSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.pipe.calls) != 1 {
+	if len(r.pipe.ran("backup")) != 1 {
 		t.Fatalf("restic calls %+v, want one backup", r.pipe.calls)
 	}
 	c := r.pipe.calls[0]
@@ -376,7 +427,7 @@ func TestRunSkippedWhenBusy(t *testing.T) {
 	if rec.Start != "2026-12-06T12:00:00Z" || rec.End != "2026-12-06T13:00:01Z" {
 		t.Errorf("record times %s to %s", rec.Start, rec.End)
 	}
-	if len(r.pipe.calls) != 0 || len(r.tools.prunes) != 0 {
+	if slices.ContainsFunc(r.pipe.calls, func(c core.Cmd) bool { return c.Path == platform.ResticPath() }) || len(r.tools.prunes) != 0 {
 		t.Errorf("a skipped run ran %+v and pruned %q", r.pipe.calls, r.tools.prunes)
 	}
 	if len(r.runs("a")) != 1 {
@@ -509,8 +560,8 @@ func TestRunListShape(t *testing.T) {
 		t.Errorf("run.list of a's failures: %+v", l.Runs)
 	}
 	want := []RunPlanInfo{
-		{Slug: "a", Created: "2026-12-06T12:00:00Z", Enabled: true, TimeoutSeconds: 21600, LastSuccess: success.Start},
-		{Slug: "b", Created: "2026-12-06T12:00:00Z", Enabled: false, TimeoutSeconds: 21600},
+		{Slug: "a", Created: "2026-12-06T12:00:00Z", Enabled: true, TimeoutSeconds: 21600, LastSuccess: success.Start, NextDue: "2026-12-07T04:00:00Z"},
+		{Slug: "b", Created: "2026-12-06T12:00:00Z", Enabled: false, TimeoutSeconds: 21600, NextDue: "2026-12-07T04:00:00Z"},
 	}
 	if !slices.Equal(l.Plans, want) || success.Start != "2026-12-06T14:00:00Z" {
 		t.Errorf("plans %+v, want %+v", l.Plans, want)
