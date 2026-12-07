@@ -342,13 +342,13 @@ func (h instanceGet) Read(ctx context.Context, env core.Env, in NameInput) (Inst
 	}
 	inst, err := row.instance(env)
 	if err != nil {
-		return InstanceDetail{}, errcode.New(errcode.Unavailable, err.Error())
+		return InstanceDetail{}, unanswered(env, in.Name, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, detailTimeout)
 	defer cancel()
 	answer, err := execSQL(ctx, h.m.d.docker, inst, "", detailStatements[row.Engine], nil)
 	if err != nil {
-		return InstanceDetail{}, err
+		return InstanceDetail{}, unanswered(env, in.Name, err)
 	}
 	e, _ := engineOf(row.Engine)
 	out := InstanceDetail{Name: in.Name, Engine: row.Engine, Host: container, Port: e.port}
@@ -357,6 +357,16 @@ func (h instanceGet) Read(ctx context.Context, env core.Env, in NameInput) (Inst
 			fmt.Sprintf("instance %s did not answer the list of its databases and users: %v", in.Name, err))
 	}
 	return out, nil
+}
+
+// unanswered is why instance name gave no detail. The engine's own words,
+// and why a password could not be opened, go to the host's admins only.
+func unanswered(env core.Env, name string, err error) error {
+	detail := "instance " + name + " did not answer the list of its databases and users"
+	if core.RequireScope(env, core.ScopeAdmin) == nil {
+		detail += ": " + detailOf(err)
+	}
+	return errcode.New(errcode.Unavailable, detail)
 }
 
 // parseDetail reads a detail statement's answer and refuses one that is cut

@@ -292,3 +292,26 @@ func TestInstanceGet(t *testing.T) {
 		t.Errorf("get of a stopped instance: %v, want %s saying it is not running", err, errcode.Unavailable)
 	}
 }
+
+// The engine's own words reach a host admin and nobody else.
+func TestInstanceGetHidesEngineWords(t *testing.T) {
+	r := newRig(t)
+	if done := r.create(pg1); done.State != core.StateCompleted {
+		t.Fatalf("create ended %s: %+v", done.State, done.Error)
+	}
+	r.docker.edit(func() { r.docker.execExit, r.docker.execStderr = 1, "ERROR: relation boom" })
+	in, _ := json.Marshal(NameInput{Name: "pg1"})
+	for _, c := range []struct {
+		p    core.Principal
+		told bool
+	}{{rigViewer, false}, {core.Principal{Actor: "user:u4", UserID: "u4", Scope: core.ScopeOperate, Source: "test"}, false}, {rigAdmin, true}} {
+		_, err := r.engine.Read(context.Background(), c.p, refGet, in)
+		e := errcode.From(err)
+		if err == nil || e.Code != errcode.Unavailable || !strings.Contains(e.Detail, "did not answer") {
+			t.Fatalf("get as %s: %v, want %s", c.p.Scope, err, errcode.Unavailable)
+		}
+		if got := strings.Contains(e.Detail, "boom") || strings.Contains(e.Detail, "exit status"); got != c.told {
+			t.Errorf("get as %s told the engine's words is %t, want %t: %s", c.p.Scope, got, c.told, e.Detail)
+		}
+	}
+}
