@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -125,12 +126,19 @@ func (in RestoreCopyInput) check() error {
 		switch {
 		case !strings.HasPrefix(p, "/") || path.Clean(p) != p || len(p) > maxLsPath || hasControl(p):
 			return invalid(at, "the path must be absolute, with no . or .. segment")
+		case strings.ContainsAny(p, resticPatternChars):
+			return invalid(at, p+" holds *, ?, [ or \\, which restic reads as a pattern; choose the directory that holds it")
 		case slices.Contains(in.Paths[:i], p):
 			return invalid(at, p+" is chosen twice")
 		}
 	}
 	return nil
 }
+
+// resticPatternChars make restic read a restore's --include value as a
+// pattern, where its ls reads the same value as a literal path: a chosen
+// path holding one would be sized as one thing and restored as another.
+const resticPatternChars = `*?[\`
 
 func shortID(id string) string { return id[:min(len(id), 8)] }
 
@@ -264,7 +272,9 @@ func findSnapshot(ctx context.Context, rc resticCtx, secrets []string, id string
 
 // restoreSize is how many bytes a restore of in writes. restic 0.20.0's
 // stats sizes a whole snapshot only, so chosen paths are sized by the files
-// a recursive listing of them names.
+// a recursive listing of them names. restic lists nothing for a path the
+// snapshot does not hold and restores nothing for it, both with exit 0, so
+// a chosen path that no listed node names is refused.
 func restoreSize(ctx context.Context, rc resticCtx, secrets []string, in RestoreCopyInput) (int64, error) {
 	if len(in.Paths) == 0 {
 		out := &cappedOutput{limit: maxStatsOutput}
@@ -280,6 +290,7 @@ func restoreSize(ctx context.Context, rc resticCtx, secrets []string, in Restore
 		return *st.TotalSize, nil
 	}
 	var total int64
+	held := make([]bool, len(in.Paths))
 	out := &lineOutput{line: func(line []byte) error {
 		if len(bytes.TrimSpace(line)) == 0 {
 			return nil
@@ -288,7 +299,16 @@ func restoreSize(ctx context.Context, rc resticCtx, secrets []string, in Restore
 		if err := json.Unmarshal(line, &n); err != nil {
 			return errors.New("backups: restic's listing is not understood")
 		}
-		if (n.StructType == "node" || n.MessageType == "node") && n.Type == "file" && n.Size > 0 {
+		if n.StructType != "node" && n.MessageType != "node" {
+			return nil
+		}
+		if i := slices.Index(in.Paths, n.Path); i >= 0 {
+			held[i] = true
+		}
+		if n.Type == "file" && n.Size > 0 {
+			if n.Size > math.MaxInt64-total {
+				return errors.New("backups: the chosen paths are larger than a size can hold")
+			}
 			total += n.Size
 		}
 		return nil
@@ -299,6 +319,9 @@ func restoreSize(ctx context.Context, rc resticCtx, secrets []string, in Restore
 	}
 	if err := out.end(); err != nil {
 		return 0, err
+	}
+	if i := slices.Index(held, false); i >= 0 {
+		return 0, invalid(fmt.Sprintf("/paths/%d", i), "snapshot "+shortID(in.Snapshot)+" does not hold "+in.Paths[i])
 	}
 	return total, nil
 }

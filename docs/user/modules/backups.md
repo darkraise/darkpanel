@@ -184,6 +184,11 @@ anything, the restore asks restic how large the copy is and fails with
 `backups.no_space` when that is more than the free space under the restores
 directory less 1 GiB.
 
+A path you choose must be in the snapshot, and its name must hold none of
+`*`, `?`, `[` and `\`, which restic reads as a pattern: choose the directory
+that holds such a file instead. A restore of any other choice is refused,
+having changed nothing.
+
 Restored copies are listed with their snapshot, path, size and time. Undoing
 the restore deletes the copy; so does deleting it later, which asks for the
 restore's id as its confirmation phrase. Uninstalling Darkpanel leaves the

@@ -389,8 +389,10 @@ var (
 	resticNoLock    = resticFlag{}
 	resticTags      = resticFlag{value: resticTagList, repeat: true}
 	resticHostFlag  = resticFlag{value: resticHost.MatchString}
-	resticIncludes  = resticFlag{value: execCleanAbs, repeat: true}
-	resticKeep      = resticFlag{value: resticKeepCount.MatchString}
+	// restic reads an --include value as a pattern, so one holding a
+	// pattern character names more than the one path its caller checked.
+	resticIncludes = resticFlag{value: func(v string) bool { return execCleanAbs(v) && !strings.ContainsAny(v, `*?[\`) }, repeat: true}
+	resticKeep     = resticFlag{value: resticKeepCount.MatchString}
 )
 
 // resticCommands are the subcommands of spec 2.3, each with its own

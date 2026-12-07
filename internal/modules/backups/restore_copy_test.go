@@ -431,6 +431,10 @@ func TestRestoreCopyRefusals(t *testing.T) {
 			"a climbing path":                  {Repo: "D1", Snapshot: id, Paths: []string{"/srv/../etc"}},
 			"a path with a control character":  {Repo: "D1", Snapshot: id, Paths: []string{"/srv/a\nb"}},
 			"the same path twice":              {Repo: "D1", Snapshot: id, Paths: []string{"/srv", "/srv"}},
+			"a path with a star":               {Repo: "D1", Snapshot: id, Paths: []string{"/srv/*"}},
+			"a path with a question mark":      {Repo: "D1", Snapshot: id, Paths: []string{"/srv/a?"}},
+			"a path with a bracket":            {Repo: "D1", Snapshot: id, Paths: []string{"/srv/[a]"}},
+			"a path with a backslash":          {Repo: "D1", Snapshot: id, Paths: []string{`/srv/a\b`}},
 		} {
 			if _, err := r.planRestore("copy", in); errcode.From(err).Code != errcode.InvalidInput {
 				t.Errorf("%s: %v, want %s", name, err, errcode.InvalidInput)
@@ -449,6 +453,33 @@ func TestRestoreCopyRefusals(t *testing.T) {
 		cv, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: id})
 		if errcode.From(err).Code != errcode.NotFound || cv.State != core.StateFailed {
 			t.Errorf("change %s, %v; want failed with %s", cv.State, err, errcode.NotFound)
+		}
+		r.untouched(cv.ID)
+	})
+	// restic lists nothing for a path the snapshot does not hold and exits 0,
+	// and a restore of it writes nothing.
+	t.Run("a chosen path the snapshot does not hold", func(t *testing.T) {
+		r := newRestoreRig(t, time.Hour)
+		r.fake.listing = `{"struct_type":"snapshot","id":"` + id + `"}` + "\n" +
+			`{"name":"a","type":"dir","path":"/srv/a","size":4096,"struct_type":"node"}` + "\n" +
+			`{"name":"one","type":"file","path":"/srv/a/one","size":10,"struct_type":"node"}` + "\n"
+		cv, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: id, Paths: []string{"/srv/a", "/srv/b"}})
+		if errcode.From(err).Code != errcode.InvalidInput || cv.State != core.StateFailed || !strings.Contains(fmt.Sprint(err), "/srv/b") {
+			t.Errorf("change %s, %v; want failed with %s naming /srv/b", cv.State, err, errcode.InvalidInput)
+		}
+		r.untouched(cv.ID)
+	})
+	// Wrapped around, these three sizes sum to 8 bytes.
+	t.Run("sizes that sum past what a size holds", func(t *testing.T) {
+		r := newRestoreRig(t, time.Hour)
+		r.free = 1 << 62
+		r.fake.listing = `{"name":"a","type":"dir","path":"/srv/a","size":4096,"struct_type":"node"}` + "\n" +
+			`{"name":"one","type":"file","path":"/srv/a/one","size":9223372036854775807,"struct_type":"node"}` + "\n" +
+			`{"name":"two","type":"file","path":"/srv/a/two","size":9223372036854775807,"struct_type":"node"}` + "\n" +
+			`{"name":"ten","type":"file","path":"/srv/a/ten","size":10,"struct_type":"node"}` + "\n"
+		cv, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: id, Paths: []string{"/srv/a"}})
+		if err == nil || cv.State != core.StateFailed {
+			t.Errorf("change %s, %v; want failed: the sizes cannot be summed", cv.State, err)
 		}
 		r.untouched(cv.ID)
 	})
