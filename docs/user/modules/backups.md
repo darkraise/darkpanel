@@ -208,7 +208,9 @@ the pre-restore snapshot fails or misses files, nothing is restored.
   does not hold stay as they are. A path in or below `/proc`, `/sys`,
   `/dev`, `/run`, `/etc/darkpanel` or `/var/lib/darkpanel` is refused with
   `backups.source_refused`, and so is a path below a symbolic link on the
-  host, which restic would replace by a directory.
+  host, which restic would replace by a directory. A path above one of
+  those directories, such as `/etc`, is restored only when the snapshot
+  holds nothing in them, which is so for every snapshot a backup plan took.
 - **Volume:** the snapshot of a volume read with "Stop containers while
   reading" replaces the volume's contents: files that the snapshot does not
   hold are deleted. The running containers that use the volume are stopped

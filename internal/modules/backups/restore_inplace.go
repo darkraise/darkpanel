@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -143,7 +144,9 @@ func (h restoreInplace) target(ctx context.Context, docker *dockerapi.Client, sn
 		}
 	case restoreKindVolume:
 		t.volume = tagValue(snap.Tags, "volume:")
-		if t.volume == "" || len(snap.Paths) != 1 || !filepath.IsAbs(snap.Paths[0]) || filepath.Clean(snap.Paths[0]) != snap.Paths[0] {
+		// The name comes from the repository and goes to Docker and into a
+		// restic tag list, where a comma would start another tag.
+		if !volumePattern.MatchString(t.volume) || len(snap.Paths) != 1 || !filepath.IsAbs(snap.Paths[0]) || filepath.Clean(snap.Paths[0]) != snap.Paths[0] {
 			return t, invalid("/snapshot", "snapshot "+short+" is not understood as a volume's")
 		}
 		t.recorded = snap.Paths[0]
@@ -404,8 +407,17 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 			return RestoredInplace{}, core.Definite(err)
 		}
 	}
+	if err := r.refusedInSnapshot(ctx); err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
 	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: slices.Clone(r.t.paths)}
-	if len(existing) > 0 {
+	pre, begun, err := r.earlier(ctx)
+	switch {
+	case err != nil:
+		return RestoredInplace{}, core.Definite(err)
+	case begun:
+		out.PreRestoreSnapshot = pre
+	case len(existing) > 0:
 		if out.PreRestoreSnapshot, err = preRestore(ctx, r.rc, r.secrets, r.env.HostID, r.t.slug, "kind:files", existing); err != nil {
 			return RestoredInplace{}, err
 		}
@@ -415,6 +427,62 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 		args = append(args, "--include", p)
 	}
 	return out, r.restore(ctx, out, "/", size, args)
+}
+
+// earlier reports whether an earlier attempt of this change began to
+// overwrite its targets, and the pre-restore snapshot it recorded. That
+// snapshot holds the targets as they were before the change; one taken now
+// would hold them half-restored, so a later attempt takes none and keeps
+// the recorded one.
+func (r inplaceRun) earlier(ctx context.Context) (pre string, begun bool, err error) {
+	err = r.env.DB.Read().QueryRowContext(ctx,
+		`SELECT pre_restore_snapshot FROM backups_restores WHERE id = ? AND kind != '`+restoreKindCopy+`'`, r.env.ChangeID).Scan(&pre)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("backups: read restore %s: %w", r.env.ChangeID, err)
+	}
+	return pre, true, nil
+}
+
+// refusedInSnapshot refuses a snapshot that holds anything in a refused
+// root below a target. Every Darkpanel run excludes the refused roots, so
+// only a snapshot that something else wrote to the repository holds one,
+// and restoring it would overwrite Darkpanel's or the system's own state.
+func (r inplaceRun) refusedInSnapshot(ctx context.Context) error {
+	for _, root := range RefusedRoots {
+		if !slices.ContainsFunc(r.t.paths, func(p string) bool { return p == "/" || strings.HasPrefix(root, p+"/") }) {
+			continue
+		}
+		held := false
+		out := &lineOutput{line: func(line []byte) error {
+			var n resticNode
+			if len(bytes.TrimSpace(line)) == 0 {
+				return nil
+			}
+			if err := json.Unmarshal(line, &n); err != nil {
+				return errors.New("backups: restic's listing is not understood")
+			}
+			if (n.StructType == "node" || n.MessageType == "node") && (n.Path == root || strings.HasPrefix(n.Path, root+"/")) {
+				held = true
+			}
+			return nil
+		}}
+		// restic lists nothing, and exits 0, for a path the snapshot lacks.
+		if err := resticPipe(ctx, r.rc, nil, out, "ls", "--no-lock", "--json", r.snap.ID, root); err != nil {
+			return restoreFailure("look for "+root+" in the snapshot", err, r.secrets)
+		}
+		if err := out.end(); err != nil {
+			return err
+		}
+		if held {
+			return errcode.New(errcode.BackupsSourceRefused, fmt.Sprintf(
+				"snapshot %s holds %s, which no restore in place may overwrite; choose paths outside it or restore a copy",
+				shortID(r.snap.ID), root))
+		}
+	}
+	return nil
 }
 
 // volume stops the volume's running containers, listed in the restore's
@@ -481,9 +549,14 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			return errcode.New(errcode.BackupsBusy, fmt.Sprintf(
 				"containers that use volume %s started while the restore stopped the others, so nothing was restored: %s", t.volume, strings.Join(now, ", ")))
 		}
-		pre, err := preRestore(ctx, r.rc, r.secrets, env.HostID, t.slug, "kind:volume,volume:"+t.volume, []string{t.mount})
+		pre, begun, err := r.earlier(ctx)
 		if err != nil {
 			return err
+		}
+		if !begun {
+			if pre, err = preRestore(ctx, r.rc, r.secrets, env.HostID, t.slug, "kind:volume,volume:"+t.volume, []string{t.mount}); err != nil {
+				return err
+			}
 		}
 		out.PreRestoreSnapshot = pre
 		return r.restore(ctx, out, t.mount, 0, []string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"})

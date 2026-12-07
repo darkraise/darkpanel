@@ -338,6 +338,97 @@ func TestInplaceFiles(t *testing.T) {
 		}
 	})
 
+	// Only something other than a Darkpanel run writes a snapshot that holds
+	// a refused root, which every run excludes.
+	t.Run("a refused root inside a target", func(t *testing.T) {
+		etc := `{"name":"etc","type":"dir","path":"/etc","size":4096,"struct_type":"node"}` + "\n"
+		in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/etc"}}
+
+		r := newInplaceRig(t)
+		r.fake.listing = etc
+		r.on["/etc"] = "dir"
+		r.restored(in)
+		var looked [][]string
+		for _, c := range r.fake.ran("ls") {
+			if !slices.Contains(c.Args, "--recursive") {
+				looked = append(looked, resticArgs(c))
+			}
+		}
+		if want := []string{"ls", "--no-lock", "--json", id, "/etc/darkpanel"}; len(looked) != 1 || !slices.Equal(looked[0], want) {
+			t.Errorf("the snapshot was searched by %q, want one call of %q", looked, want)
+		}
+		allowedByRules(t, r.fake.calls)
+
+		r = newInplaceRig(t)
+		r.fake.listing = etc + `{"name":"agent.key","type":"file","path":"/etc/darkpanel/agent.key","size":32,"struct_type":"node"}` + "\n"
+		r.on["/etc"] = "dir"
+		cv, err := r.act("inplace", in)
+		if cv.State != core.StateFailed || errcode.From(err).Code != errcode.BackupsSourceRefused || !strings.Contains(fmt.Sprint(err), "/etc/darkpanel") {
+			t.Errorf("change %s, %v; want failed with %s naming /etc/darkpanel", cv.State, err, errcode.BackupsSourceRefused)
+		}
+		if got := r.changing(); len(got) != 0 || r.row(cv.ID) != "" {
+			t.Errorf("restic ran %q and the restore is recorded as %q, want nothing", got, r.row(cv.ID))
+		}
+
+		// A whole snapshot of / is searched for every refused root.
+		r = newInplaceRig(t)
+		r.fake.snap["paths"] = []string{"/"}
+		r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"})
+		var roots []string
+		for _, c := range r.fake.ran("ls") {
+			args := resticArgs(c)
+			roots = append(roots, args[len(args)-1])
+		}
+		if !slices.Equal(roots, RefusedRoots) {
+			t.Errorf("a whole snapshot of / was searched for %q, want %q", roots, RefusedRoots)
+		}
+	})
+
+	t.Run("a later attempt keeps the first pre-restore snapshot", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.fake.listing = inplaceListing
+		r.on["/srv/a"] = "dir"
+		ctx := context.Background()
+		first := strings.Repeat("cd", 32)
+		pv, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/a"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The task waits for the host lock while the record of an attempt
+		// that was cut off during its restore is put in place.
+		release, err := HostLock(ctx, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cv, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+		if err == nil {
+			err = r.db.Write(ctx, func(tx *sql.Tx) error {
+				_, err := tx.Exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, path, pre_restore_snapshot, outcome, created_at)
+					VALUES (?, ?, 'files', ?, '/', '["/srv/a"]', ?, 'running', ?)`, cv.ID, cv.ID, id, first, agentT0.Format(timeFormat))
+				return err
+			})
+		}
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+		var out RestoredInplace
+		if err := json.Unmarshal(done.Output, &out); err != nil || done.State != core.StateCompleted {
+			t.Fatalf("change %s with output %s: %v, %+v", done.State, done.Output, err, done.Error)
+		}
+		if n := len(r.fake.ran("backup")); n != 0 || out.PreRestoreSnapshot != first {
+			t.Errorf("%d new pre-restore snapshots and the result names %s; want none, and %s: a new one would hold a half-restored target",
+				n, out.PreRestoreSnapshot, first)
+		}
+		if got, want := r.row(cv.ID), `files / ["/srv/a"] `+first+" succeeded"; got != want {
+			t.Errorf("the restore's record %q, want %q", got, want)
+		}
+		if n := len(r.fake.ran("restore")); n != 1 {
+			t.Errorf("restic restore ran %d times, want once", n)
+		}
+	})
+
 	t.Run("a restore that fails names the way back", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.fake.listing = inplaceListing
@@ -564,6 +655,10 @@ func TestInplaceGuards(t *testing.T) {
 	blog := `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}},` +
 		`{"Id":"c4","State":"running","Labels":{"com.docker.compose.project":"blog"}}]`
 
+	// The controller refuses the plan and the apply of a StepUp action to a
+	// session outside its 15-minute window and to every API token, before
+	// anything reaches the host: TestBackupsRestoreInplaceStepUp in
+	// internal/controller/api drives this action through that gate.
 	t.Run("declaration", func(t *testing.T) {
 		reg, err := core.NewRegistry(Module())
 		if err != nil {
@@ -668,8 +763,9 @@ func TestInplaceGuards(t *testing.T) {
 			"a files snapshot restored as a volume": {in, []string{"darkpanel", "plan:nightly", "kind:files"}, errcode.InvalidInput},
 			"a volume snapshot restored as files": {RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"},
 				[]string{"darkpanel", "plan:nightly", "kind:volume", "volume:pgdata"}, errcode.InvalidInput},
-			"a snapshot of no plan": {in, []string{"darkpanel", "kind:volume", "volume:pgdata"}, errcode.InvalidInput},
-			"a volume Docker lacks": {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:gone"}, errcode.NotFound},
+			"a snapshot of no plan":             {in, []string{"darkpanel", "kind:volume", "volume:pgdata"}, errcode.InvalidInput},
+			"a volume tag that names no volume": {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:pg,plan:x"}, errcode.InvalidInput},
+			"a volume Docker lacks":             {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:gone"}, errcode.NotFound},
 			// With --delete, a restore onto / would remove what backups leave out.
 			"a volume bound to the host": {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:rootbind"}, errcode.BackupsSourceRefused},
 			"a volume on a device":       {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:disk"}, errcode.BackupsSourceRefused},
