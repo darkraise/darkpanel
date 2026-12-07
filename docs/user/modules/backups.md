@@ -194,6 +194,36 @@ the restore deletes the copy; so does deleting it later, which asks for the
 restore's id as its confirmation phrase. Uninstalling Darkpanel leaves the
 copies in place.
 
+## Restoring in place
+
+A restore in place overwrites what a snapshot was taken of. It cannot be
+undone, so it asks for a fresh authenticator code and for the backup plan's
+name as its confirmation phrase, and it first takes a pre-restore snapshot
+of what it is about to overwrite. The result names that snapshot; restore it
+in place to go back. A run forgets pre-restore snapshots after 30 days. When
+the pre-restore snapshot fails or misses files, nothing is restored.
+
+- **Files:** the paths you choose, or every path of the snapshot, are
+  written back where they were. Files and directories that the snapshot
+  does not hold stay as they are. A path in or below `/proc`, `/sys`,
+  `/dev`, `/run`, `/etc/darkpanel` or `/var/lib/darkpanel` is refused with
+  `backups.source_refused`, and so is a path below a symbolic link on the
+  host, which restic would replace by a directory.
+- **Volume:** the snapshot of a volume read with "Stop containers while
+  reading" replaces the volume's contents: files that the snapshot does not
+  hold are deleted. The running containers that use the volume are stopped
+  for the restore and started again afterwards, also when the restore
+  fails. The restore holds the lock of each Compose project that uses the
+  volume; when another project has begun to use it since the plan, the
+  restore fails with `plan.state_changed`, having changed nothing. A volume
+  that is a host directory holding Darkpanel's or the system's state is
+  refused.
+
+A restore that fails part-way says so and names the pre-restore snapshot:
+the files it had reached are restored, the rest are as they were. Like a
+restore of a copy it takes the host's backup lock and runs in its own unit
+for at most 24 hours.
+
 ## Actions
 
 | Name | Kind | Minimum scope | What it does |
@@ -216,6 +246,7 @@ copies in place.
 | `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source and size. |
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
 | `backups.restore.copy` | Compensable | `admin` on the host | Restores a snapshot, or chosen paths of it, into a new directory under `/var/lib/darkpanel-data/restores`. The undo deletes the copy. |
+| `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a files or volume snapshot over what it was taken of, after a pre-restore snapshot. The confirmation phrase is the plan's name. |
 | `backups.restore.delete` | Irreversible | `admin` on the host | Deletes a restored copy. The confirmation phrase is the restore's id. |
 | `backups.restore.list` | Read | `read` on the host | Lists the restored copies on the host: id, snapshot, chosen paths, path, size and time. |
 

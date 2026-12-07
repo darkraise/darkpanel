@@ -1,0 +1,713 @@
+package backups
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// inplaceRig is a restore rig whose host has the Docker daemon of
+// stopDocker, a runtime directory for each task unit, and only the paths in
+// on: "dir", "file" or "link" each.
+type inplaceRig struct {
+	*restoreRig
+	docker *stopDocker
+	on     map[string]string
+	// links are where the paths that are links lead.
+	links map[string]string
+}
+
+func newInplaceRig(t *testing.T) *inplaceRig {
+	t.Helper()
+	r := &inplaceRig{restoreRig: newRestoreRig(t, time.Hour), on: map[string]string{}, links: map[string]string{}}
+	r.docker = r.useStopDocker()
+	r.fake.event = r.docker.add
+	t.Setenv("RUNTIME_DIRECTORY", "")
+	r.tasks.runtime = t.TempDir()
+
+	dir := t.TempDir()
+	file, link := filepath.Join(dir, "f"), filepath.Join(dir, "l")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	infos := map[string]fs.FileInfo{}
+	for kind, p := range map[string]string{"dir": dir, "file": file, "link": link} {
+		info, err := os.Lstat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		infos[kind] = info
+	}
+	oldDocker, oldLstat, oldEval := newDocker, lstatPath, evalSymlinks
+	newDocker = func() *dockerapi.Client { return dockerapi.New(r.docker.sock) }
+	lstatPath = func(p string) (fs.FileInfo, error) {
+		if kind, ok := r.on[p]; ok {
+			return infos[kind], nil
+		}
+		if p == "/" {
+			return infos["dir"], nil
+		}
+		for known := range r.on {
+			if strings.HasPrefix(known, p+"/") {
+				return infos["dir"], nil
+			}
+		}
+		return nil, &fs.PathError{Op: "lstat", Path: p, Err: fs.ErrNotExist}
+	}
+	evalSymlinks = func(p string) (string, error) {
+		for from, to := range r.links {
+			if p == from || strings.HasPrefix(p, from+"/") {
+				return to + strings.TrimPrefix(p, from), nil
+			}
+		}
+		return p, nil
+	}
+	t.Cleanup(func() { newDocker, lstatPath, evalSymlinks = oldDocker, oldLstat, oldEval })
+	return r
+}
+
+// volumeSnapshot makes the rig's snapshot one of volume pgdata, read at
+// mount.
+func (r *inplaceRig) volumeSnapshot(mount string) {
+	r.fake.snap = resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "kind:volume", "volume:pgdata")
+	r.fake.snap["paths"] = []string{mount}
+}
+
+// restored applies backups.restore.inplace and returns its change and
+// output.
+func (r *inplaceRig) restored(in RestoreInplaceInput) (core.ChangeView, RestoredInplace) {
+	r.t.Helper()
+	cv, err := r.act("inplace", in)
+	if err != nil || cv.State != core.StateCompleted {
+		r.t.Fatalf("backups.restore.inplace: %s, %v", cv.State, err)
+	}
+	var out RestoredInplace
+	if err := json.Unmarshal(cv.Output, &out); err != nil {
+		r.t.Fatalf("output %s: %v", cv.Output, err)
+	}
+	return cv, out
+}
+
+// changing are the restic calls that write to the repository or the host.
+func (r *inplaceRig) changing() []string {
+	var out []string
+	for _, sub := range []string{"backup", "restore"} {
+		for _, c := range r.fake.ran(sub) {
+			out = append(out, strings.Join(resticArgs(c), " "))
+		}
+	}
+	return out
+}
+
+// row is the record of restore id: "kind target paths pre-restore outcome".
+func (r *inplaceRig) row(id string) string {
+	r.t.Helper()
+	var kind, target, paths, pre, outcome string
+	err := r.db.Read().QueryRow(`SELECT kind, target, path, pre_restore_snapshot, outcome FROM backups_restores WHERE id = ?`, id).
+		Scan(&kind, &target, &paths, &pre, &outcome)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ""
+	}
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return strings.Join([]string{kind, target, paths, pre, outcome}, " ")
+}
+
+// stopFiles are the names of the stop-state files.
+func (r *inplaceRig) stopFiles() []string {
+	r.t.Helper()
+	entries, err := os.ReadDir(r.stateDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+const inplaceListing = `{"struct_type":"snapshot"}` + "\n" +
+	`{"name":"a","type":"dir","path":"/srv/a","size":4096,"struct_type":"node"}` + "\n" +
+	`{"name":"one","type":"file","path":"/srv/a/one","size":10,"struct_type":"node"}` + "\n" +
+	`{"name":"app","type":"file","path":"/etc/app","size":20,"struct_type":"node"}` + "\n"
+
+func TestInplaceFiles(t *testing.T) {
+	id := snapID(0)
+	preTags := "darkpanel,pre-restore,restore-of:nightly,kind:files"
+
+	t.Run("chosen paths", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.fake.listing = inplaceListing
+		r.on["/srv/a"] = "dir" // /etc/app is gone from the host
+		in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/a", "/etc/app"}}
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pv.Confirmation != "nightly" {
+			t.Errorf("the plan asks for the phrase %q, want the plan slug nightly", pv.Confirmation)
+		}
+		if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+			return strings.Contains(l.Text, "does not hold") && strings.Contains(l.Text, "stay")
+		}) {
+			t.Errorf("the plan %+v does not say that files absent from the snapshot stay", pv.Diff)
+		}
+		if got := r.changing(); len(got) != 0 {
+			t.Fatalf("planning ran %q", got)
+		}
+
+		cv, out := r.restored(in)
+		backups, restores := r.fake.ran("backup"), r.fake.ran("restore")
+		if len(backups) != 1 || len(restores) != 1 {
+			t.Fatalf("restic ran %q, want one backup and one restore", r.changing())
+		}
+		b := backups[0].Args
+		if tags := values(b, "--tag"); !slices.Equal(tags, []string{preTags}) || strings.Contains(strings.Join(b, " "), "plan:") {
+			t.Errorf("the pre-restore snapshot is tagged %q, want %q and no plan: tag", tags, preTags)
+		}
+		if got := operands(b); !slices.Equal(got, []string{"/srv/a"}) {
+			t.Errorf("the pre-restore snapshot reads %q, want the one target that exists, /srv/a", got)
+		}
+		if host, _ := optionValue(b, "--host"); host != "h1" {
+			t.Errorf("the pre-restore snapshot has --host %q, want this host's id", host)
+		}
+		if ex := values(b, "--exclude"); !slices.Equal(ex, fixedExcludes) {
+			t.Errorf("the pre-restore snapshot excludes %q, want the fixed excludes %q", ex, fixedExcludes)
+		}
+		want := []string{"restore", id, "--target", "/", "--include", "/srv/a", "--include", "/etc/app"}
+		if got := resticArgs(restores[0]); !slices.Equal(got, want) {
+			t.Errorf("restic %q, want %q", got, want)
+		}
+		if events := r.docker.take(); !slices.Equal(events, []string{"restic backup", "restic restore"}) {
+			t.Errorf("events %q, want the pre-restore snapshot before the restore, and no container touched", events)
+		}
+		// Three plans read the snapshot; the task runs snapshots, ls, backup
+		// and restore.
+		if n := len(r.fake.held); n != 7 || slices.Contains(r.fake.held[3:], false) || slices.Contains(r.fake.held[:3], true) {
+			t.Errorf("host lock held at the restic calls: %v, want only the task's four", r.fake.held)
+		}
+		allowedByRules(t, r.fake.calls)
+		wantOut := RestoredInplace{Snapshot: id, Kind: "files", Targets: in.Paths, PreRestoreSnapshot: preRestoreID}
+		if out.Snapshot != wantOut.Snapshot || out.Kind != "files" || !slices.Equal(out.Targets, in.Paths) || out.PreRestoreSnapshot != preRestoreID {
+			t.Errorf("output %+v, want %+v", out, wantOut)
+		}
+		if got, want := r.row(cv.ID), `files / ["/srv/a","/etc/app"] `+preRestoreID+" succeeded"; got != want {
+			t.Errorf("the restore's record %q, want %q", got, want)
+		}
+		if list := r.restores(); len(list) != 0 {
+			t.Errorf("backups.restore.list names a restore in place as a copy: %+v", list)
+		}
+	})
+
+	t.Run("a whole snapshot", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.on["/srv"], r.on["/etc/app"] = "dir", "file"
+		_, out := r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"})
+		want := []string{"backup --json --tag " + preTags, "restore " + id + " --target /"}
+		got := r.changing()
+		if len(got) != 2 || !strings.HasPrefix(got[0], want[0]) || !strings.HasSuffix(got[0], " /srv /etc/app") || got[1] != want[1] {
+			t.Errorf("restic ran %q, want a pre-restore snapshot of /srv and /etc/app, then %q", got, want[1])
+		}
+		if !slices.Equal(out.Targets, []string{"/srv", "/etc/app"}) {
+			t.Errorf("targets %q, want the snapshot's paths", out.Targets)
+		}
+		if len(r.fake.ran("ls"))+len(r.fake.ran("stats")) != 0 {
+			t.Error("a whole snapshot restored in place was sized, which nothing needs")
+		}
+		allowedByRules(t, r.fake.calls)
+	})
+
+	t.Run("nothing to overwrite", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.fake.listing = inplaceListing
+		cv, out := r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/a"}})
+		if got := r.changing(); len(got) != 1 || !strings.HasPrefix(got[0], "restore ") || out.PreRestoreSnapshot != "" {
+			t.Errorf("restic ran %q with pre-restore snapshot %q; want the restore alone, since no target exists", got, out.PreRestoreSnapshot)
+		}
+		if got, want := r.row(cv.ID), `files / ["/srv/a"]  succeeded`; got != want {
+			t.Errorf("the restore's record %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a file where the snapshot has a directory", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.fake.listing = inplaceListing
+		r.on["/srv"] = "file" // restic replaces it by the directory /srv
+		r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/a"}})
+		if b := r.fake.ran("backup"); len(b) != 1 || !slices.Equal(operands(b[0].Args), []string{"/srv"}) {
+			t.Errorf("pre-restore snapshots %q, want one of the file /srv that the restore replaces", r.changing())
+		}
+	})
+
+	t.Run("refused roots", func(t *testing.T) {
+		r := newInplaceRig(t)
+		for _, root := range RefusedRoots {
+			for _, p := range []string{root, root + "/x"} {
+				_, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/a", p}})
+				if errcode.From(err).Code != errcode.BackupsSourceRefused {
+					t.Errorf("a restore in place of %s: %v, want %s", p, err, errcode.BackupsSourceRefused)
+				}
+			}
+		}
+		if n := len(r.fake.calls); n != 0 {
+			t.Errorf("restic ran %d times for refused paths, want none", n)
+		}
+		// A whole snapshot restores every path it names.
+		r.fake.snap["paths"] = []string{"/srv", "/etc/darkpanel/keys"}
+		if _, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"}); errcode.From(err).Code != errcode.BackupsSourceRefused {
+			t.Errorf("a whole snapshot that names /etc/darkpanel/keys: %v, want %s", err, errcode.BackupsSourceRefused)
+		}
+		if got := r.changing(); len(got) != 0 {
+			t.Errorf("restic ran %q for refused paths", got)
+		}
+	})
+
+	t.Run("refusals in the task change nothing", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			prepare func(r *inplaceRig)
+			paths   []string
+			want    errcode.Code // "" for any failure
+			backups int
+		}{
+			"a path the snapshot does not hold": {func(r *inplaceRig) { r.on["/srv/b"] = "dir" }, []string{"/srv/a", "/srv/b"}, errcode.InvalidInput, 0},
+			"a path reached through a link": {func(r *inplaceRig) {
+				r.on["/srv"], r.on["/srv/a"], r.links["/srv"] = "link", "dir", "/mnt/data"
+			}, []string{"/srv/a"}, errcode.InvalidInput, 0},
+			"a pre-restore snapshot that failed": {func(r *inplaceRig) {
+				r.on["/srv/a"] = "dir"
+				r.fake.backup = func(core.Cmd, io.Writer) error {
+					return &platform.StreamExit{Code: 1, Stderr: "Fatal: unable to save snapshot: " + repoPassword + "\n"}
+				}
+			}, []string{"/srv/a"}, "", 1},
+			"a pre-restore snapshot that misses files": {func(r *inplaceRig) {
+				r.on["/srv/a"] = "dir"
+				r.fake.backup = func(c core.Cmd, w io.Writer) error {
+					_ = preRestoreSummary(c, w)
+					return &platform.StreamExit{Code: 3, Stderr: "Warning: at least one source file could not be read\n"}
+				}
+			}, []string{"/srv/a"}, "", 1},
+			"a pre-restore snapshot without a summary": {func(r *inplaceRig) {
+				r.on["/srv/a"] = "dir"
+				r.fake.backup = func(core.Cmd, io.Writer) error { return nil }
+			}, []string{"/srv/a"}, "", 1},
+		} {
+			t.Run(name, func(t *testing.T) {
+				r := newInplaceRig(t)
+				r.fake.listing = inplaceListing
+				tt.prepare(r)
+				cv, err := r.act("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: tt.paths})
+				// The plan already refuses what it can see on the host.
+				if (cv.State != core.StateFailed && cv.State != "") || err == nil || (tt.want != "" && errcode.From(err).Code != tt.want) {
+					t.Errorf("change %q, %v; want refused or failed with %q", cv.State, err, tt.want)
+				}
+				if n := len(r.fake.ran("backup")); n != tt.backups {
+					t.Errorf("restic backup ran %d times, want %d", n, tt.backups)
+				}
+				if strings.Contains(fmt.Sprint(err), repoPassword) {
+					t.Errorf("the error holds a secret: %v", err)
+				}
+				if n := len(r.fake.ran("restore")); n != 0 {
+					t.Errorf("restic restore ran %d times, want none", n)
+				}
+				if row := r.row(cv.ID); row != "" {
+					t.Errorf("a restore that overwrote nothing is recorded: %q", row)
+				}
+			})
+		}
+	})
+
+	t.Run("a restore that fails names the way back", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.fake.listing = inplaceListing
+		r.on["/srv/a"] = "dir"
+		r.fake.restore = func(core.Cmd) error {
+			return &platform.StreamExit{Code: 1, Stderr: "Fatal: write /srv/a/one: no space left on device\n"}
+		}
+		cv, err := r.act("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/a"}})
+		if cv.State != core.StateFailed || errcode.From(err).Code != errcode.BackupsNoSpace || !strings.Contains(fmt.Sprint(err), preRestoreID) {
+			t.Errorf("change %s, %v; want failed with %s and the pre-restore snapshot %s", cv.State, err, errcode.BackupsNoSpace, preRestoreID)
+		}
+		if got, want := r.row(cv.ID), `files / ["/srv/a"] `+preRestoreID+" failed"; got != want {
+			t.Errorf("the restore's record %q, want %q", got, want)
+		}
+	})
+}
+
+func TestInplaceVolume(t *testing.T) {
+	id := snapID(0)
+	in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "volume"}
+	preTags := "darkpanel,pre-restore,restore-of:nightly,kind:volume,volume:pgdata"
+
+	t.Run("stops, snapshots, restores and starts", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		var files, units []string
+		var containers [][]string
+		r.docker.onStop = func(string) {
+			names := r.stopFiles()
+			files = append(files, names...)
+			for _, name := range names {
+				st, _ := r.stopFile(name)
+				units, containers = append(units, st.Unit), append(containers, st.Containers)
+			}
+			if rows := r.lockRows(); !slices.ContainsFunc(rows, func(row string) bool { return strings.HasPrefix(row, "compose:shop ") }) {
+				t.Errorf("a container is stopped with lock rows %q, want compose:shop held", rows)
+			}
+		}
+		r.docker.onStart = func(id string) {
+			if len(r.stopFiles()) != 1 {
+				t.Errorf("starting %s after the stop-state file was cleared", id)
+			}
+		}
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pv.Confirmation != "nightly" || !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+			return strings.Contains(l.Text, "c1") && strings.Contains(l.Text, "c2") && !strings.Contains(l.Text, "c3")
+		}) {
+			t.Errorf("the plan asks for %q and says %+v; want the phrase nightly and the running containers c1 and c2", pv.Confirmation, pv.Diff)
+		}
+
+		cv, out := r.restored(in)
+		file := "restore-" + cv.ID + ".restore-stopped"
+		unit := lifecycle.TaskUnitName(cv.ID, core.TaskOpApply, 1)
+		if !slices.Equal(files, []string{file, file}) || !slices.Equal(units, []string{unit, unit}) ||
+			len(containers) != 2 || !slices.Equal(containers[0], []string{"c1", "c2"}) {
+			t.Errorf("at each stop the stop-state files were %q naming units %q and containers %q; want %s naming %s and c1, c2",
+				files, units, containers, file, unit)
+		}
+		wantEvents := []string{"stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"}
+		if got := r.docker.take(); !slices.Equal(got, wantEvents) {
+			t.Errorf("events %q, want %q", got, wantEvents)
+		}
+		b := r.fake.ran("backup")[0].Args
+		if tags := values(b, "--tag"); !slices.Equal(tags, []string{preTags}) || !slices.Equal(operands(b), []string{pgdataPath}) {
+			t.Errorf("the pre-restore snapshot %q, want tags %q of %s", b, preTags, pgdataPath)
+		}
+		want := []string{"restore", id + ":" + pgdataPath, "--target", pgdataPath, "--delete"}
+		if got := resticArgs(r.fake.ran("restore")[0]); !slices.Equal(got, want) {
+			t.Errorf("restic %q, want %q", got, want)
+		}
+		allowedByRules(t, r.fake.calls)
+		if left := r.stopFiles(); len(left) != 0 {
+			t.Errorf("stop-state files %q remain after the restore", left)
+		}
+		if out.PreRestoreSnapshot != preRestoreID || out.Kind != "volume" || !slices.Equal(out.Targets, []string{pgdataPath}) {
+			t.Errorf("output %+v, want the pre-restore snapshot %s and the mount point", out, preRestoreID)
+		}
+		if got, want := r.row(cv.ID), "volume "+pgdataPath+" [] "+preRestoreID+" succeeded"; got != want {
+			t.Errorf("the restore's record %q, want %q", got, want)
+		}
+		if rows := r.lockRows(); len(rows) != 0 {
+			t.Errorf("lock rows %q after the restore, want none", rows)
+		}
+	})
+
+	t.Run("a mount point that moved", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot("/mnt/old/pgdata/_data")
+		r.restored(in)
+		want := []string{"restore", id + ":/mnt/old/pgdata/_data", "--target", pgdataPath, "--delete"}
+		if got := resticArgs(r.fake.ran("restore")[0]); !slices.Equal(got, want) {
+			t.Errorf("restic %q, want the recorded mount point restored into the current one: %q", got, want)
+		}
+		if b := r.fake.ran("backup"); !slices.Equal(operands(b[0].Args), []string{pgdataPath}) {
+			t.Errorf("the pre-restore snapshot reads %q, want the current mount point", operands(b[0].Args))
+		}
+	})
+
+	t.Run("containers start again when a step fails", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			prepare    func(r *inplaceRig)
+			wantEvents []string
+			wantRow    string
+		}{
+			"the restore": {
+				func(r *inplaceRig) {
+					r.fake.restore = func(core.Cmd) error { return &platform.StreamExit{Code: 1, Stderr: "Fatal: pack is damaged\n"} }
+				},
+				[]string{"stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"},
+				"volume " + pgdataPath + " [] " + preRestoreID + " failed",
+			},
+			"the pre-restore snapshot": {
+				func(r *inplaceRig) {
+					r.fake.backup = func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: "Fatal: nope\n"} }
+				},
+				[]string{"stop c1 t=60", "stop c2 t=60", "restic backup", "start c1", "start c2"}, "",
+			},
+			"a stop": {
+				func(r *inplaceRig) { r.docker.failStop["c2"] = true },
+				[]string{"stop c1 t=60", "stop c2 t=60", "start c1", "start c2"}, "",
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				r := newInplaceRig(t)
+				r.volumeSnapshot(pgdataPath)
+				tt.prepare(r)
+				cv, err := r.act("inplace", in)
+				if cv.State != core.StateFailed || err == nil {
+					t.Errorf("change %s, %v; want failed", cv.State, err)
+				}
+				if got := r.docker.take(); !slices.Equal(got, tt.wantEvents) {
+					t.Errorf("events %q, want %q", got, tt.wantEvents)
+				}
+				if left := r.stopFiles(); len(left) != 0 {
+					t.Errorf("stop-state files %q remain though every container started", left)
+				}
+				if got := r.row(cv.ID); got != tt.wantRow {
+					t.Errorf("the restore's record %q, want %q", got, tt.wantRow)
+				}
+			})
+		}
+	})
+
+	t.Run("a container that will not start stays listed", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		r.docker.failStart["c1"] = true
+		cv, err := r.act("inplace", in)
+		if cv.State != core.StateFailed || err == nil || !strings.Contains(fmt.Sprint(err), "c1") || !strings.Contains(fmt.Sprint(err), preRestoreID) {
+			t.Errorf("change %s, %v; want failed, naming container c1 and the pre-restore snapshot", cv.State, err)
+		}
+		st, ok := r.stopFile("restore-" + cv.ID + ".restore-stopped")
+		if !ok || !slices.Equal(st.Containers, []string{"c1"}) || st.Unit != lifecycle.TaskUnitName(cv.ID, core.TaskOpApply, 1) {
+			t.Errorf("the stop-state file %+v (%v), want it to keep c1 for the agent's reconcile", st, ok)
+		}
+		if n := len(r.fake.ran("restore")); n != 1 {
+			t.Errorf("restic restore ran %d times, want once", n)
+		}
+	})
+
+	t.Run("a container that starts using the volume meanwhile", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		var lists atomic.Int32
+		r.docker.users = func() string {
+			// The plan, apply's plan and the task list c1; after the stop, c9 runs.
+			if lists.Add(1) <= 3 {
+				return `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
+			}
+			return `[{"Id":"c1","State":"exited","Labels":{"com.docker.compose.project":"shop"}},` +
+				`{"Id":"c9","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
+		}
+		cv, err := r.act("inplace", in)
+		if cv.State != core.StateFailed || !strings.Contains(fmt.Sprint(err), "c9") {
+			t.Errorf("change %s, %v; want failed, naming container c9", cv.State, err)
+		}
+		if got := r.docker.take(); !slices.Equal(got, []string{"stop c1 t=60", "start c1"}) {
+			t.Errorf("events %q, want c1 stopped and started with no restic call between", got)
+		}
+	})
+
+	t.Run("containers an earlier attempt left stopped are started first", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		ctx := context.Background()
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The task waits for the host lock while the file of an attempt that
+		// was cut off is put in place.
+		release, err := HostLock(ctx, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cv, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+		if err != nil {
+			release()
+			t.Fatal(err)
+		}
+		r.putStopFile("restore-"+cv.ID+".restore-stopped", `{"unit":"darkpanel-task-`+cv.ID+`-apply-0.service","containers":["c7"]}`)
+		release()
+		if done := r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+			t.Fatalf("change %s: %+v", done.State, done.Error)
+		}
+		want := []string{"start c7", "stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"}
+		if got := r.docker.take(); !slices.Equal(got, want) {
+			t.Errorf("events %q, want %q", got, want)
+		}
+		if left := r.stopFiles(); len(left) != 0 {
+			t.Errorf("stop-state files %q remain", left)
+		}
+	})
+}
+
+func TestInplaceGuards(t *testing.T) {
+	id := snapID(0)
+	in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "volume"}
+	ctx := context.Background()
+	shop := `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
+	blog := `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}},` +
+		`{"Id":"c4","State":"running","Labels":{"com.docker.compose.project":"blog"}}]`
+
+	t.Run("declaration", func(t *testing.T) {
+		reg, err := core.NewRegistry(Module())
+		if err != nil {
+			t.Fatal(err)
+		}
+		def, ok := reg.Action(restoreRef("inplace"))
+		if s := def.Spec; !ok || s.Class != core.ClassIrreversible || !s.StepUp || s.MinScope != core.ScopeAdmin || !s.Task || !s.LongRunning ||
+			s.Side != core.SideAgent || s.ApplyTimeout != 24*time.Hour || !slices.Equal(s.LockKeys, []string{"backups:restore"}) ||
+			!slices.Equal(s.LockKeyPrefixes, []string{"compose:"}) {
+			t.Errorf("backups.restore.inplace %+v (%v): want an irreversible admin task with step-up, 24 h, lock backups:restore and compose: keys", s, ok)
+		}
+	})
+
+	t.Run("no phrase, no restore", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, phrase := range []string{"", "restore", id} {
+			if _, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: phrase}); errcode.From(err).Code != errcode.PlanConfirmationNeeded {
+				t.Errorf("apply with the phrase %q: %v, want %s", phrase, err, errcode.PlanConfirmationNeeded)
+			}
+		}
+		if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 || len(r.stopFiles()) != 0 {
+			t.Errorf("without the phrase restic ran %q and Docker saw %q, want nothing", got, events)
+		}
+	})
+
+	t.Run("the planned keys name the volume's projects", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		r.docker.users = func() string { return blog }
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys string
+		if err := r.db.Read().QueryRow(`SELECT lock_keys FROM core_plans WHERE id = ?`, pv.PlanID).Scan(&keys); err != nil {
+			t.Fatal(err)
+		}
+		if keys != `["compose:blog","compose:shop"]` {
+			t.Errorf("the plan's lock keys %s, want compose:blog and compose:shop", keys)
+		}
+		// Another change holds one of them.
+		r.holdLock("compose:blog", "01JZZZZZZZZZZZZZZZZZZZZZZZ")
+		if _, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation}); errcode.From(err).Code != errcode.LockHeld {
+			t.Errorf("apply while compose:blog is held: %v, want %s", err, errcode.LockHeld)
+		}
+		if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 {
+			t.Errorf("restic ran %q and Docker saw %q, want nothing", got, events)
+		}
+	})
+
+	t.Run("a project that changed before the apply", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		answer := shop
+		r.docker.users = func() string { return answer }
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer = blog
+		if _, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation}); errcode.From(err).Code != errcode.PlanStateChanged {
+			t.Errorf("apply after project blog began using the volume: %v, want %s", err, errcode.PlanStateChanged)
+		}
+		if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 {
+			t.Errorf("restic ran %q and Docker saw %q, want nothing", got, events)
+		}
+	})
+
+	t.Run("a project that changed before the task", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		var lists atomic.Int32
+		r.docker.users = func() string {
+			if lists.Add(1) <= 2 { // the plan and apply's plan
+				return shop
+			}
+			return blog
+		}
+		cv, err := r.act("inplace", in)
+		if cv.State != core.StateFailed || errcode.From(err).Code != errcode.PlanStateChanged {
+			t.Errorf("change %s, %v; want failed with %s", cv.State, err, errcode.PlanStateChanged)
+		}
+		if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 || len(r.stopFiles()) != 0 {
+			t.Errorf("restic ran %q and Docker saw %q, want nothing: the task holds no key of project blog", got, events)
+		}
+	})
+
+	t.Run("refused inputs and snapshots", func(t *testing.T) {
+		r := newInplaceRig(t)
+		for name, tt := range map[string]struct {
+			in   RestoreInplaceInput
+			tags []string
+			want errcode.Code
+		}{
+			"paths for a volume": {RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "volume", Paths: []string{"/a"}},
+				[]string{"darkpanel", "plan:nightly", "kind:volume", "volume:pgdata"}, errcode.InvalidInput},
+			"a files snapshot restored as a volume": {in, []string{"darkpanel", "plan:nightly", "kind:files"}, errcode.InvalidInput},
+			"a volume snapshot restored as files": {RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"},
+				[]string{"darkpanel", "plan:nightly", "kind:volume", "volume:pgdata"}, errcode.InvalidInput},
+			"a snapshot of no plan": {in, []string{"darkpanel", "kind:volume", "volume:pgdata"}, errcode.InvalidInput},
+			"a volume Docker lacks": {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:gone"}, errcode.NotFound},
+			// With --delete, a restore onto / would remove what backups leave out.
+			"a volume bound to the host": {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:rootbind"}, errcode.BackupsSourceRefused},
+			"a volume on a device":       {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:disk"}, errcode.BackupsSourceRefused},
+			"a database until it is built": {RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database"},
+				[]string{"darkpanel", "plan:nightly", "kind:db", "instance:pg1", "db:shop"}, errcode.Internal},
+			"a pattern path": {RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/*"}},
+				[]string{"darkpanel", "plan:nightly", "kind:files"}, errcode.InvalidInput},
+		} {
+			r.fake.snap["tags"], r.fake.snap["paths"] = tt.tags, []string{pgdataPath}
+			if _, err := r.planRestore("inplace", tt.in); errcode.From(err).Code != tt.want {
+				t.Errorf("%s: %v, want %s", name, err, tt.want)
+			}
+		}
+		if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 {
+			t.Errorf("planning ran %q and Docker saw %q, want nothing", got, events)
+		}
+	})
+
+	t.Run("a pre-restore snapshot is restored under its plan's name", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.fake.snap = resticSnap(0, agentT0, "darkpanel", "pre-restore", "restore-of:nightly", "kind:volume", "volume:pgdata")
+		r.fake.snap["paths"] = []string{pgdataPath}
+		pv, err := r.planRestore("inplace", in)
+		if err != nil || pv.Confirmation != "nightly" {
+			t.Errorf("the plan of a pre-restore snapshot: phrase %q, %v; want nightly", pv.Confirmation, err)
+		}
+	})
+
+	t.Run("outside a task unit a volume is not touched", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		r.tasks.runtime = ""
+		cv, err := r.act("inplace", in)
+		if cv.State != core.StateFailed || err == nil {
+			t.Errorf("change %s, %v; want failed: the stop-state file must name the task's unit", cv.State, err)
+		}
+		if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 {
+			t.Errorf("restic ran %q and Docker saw %q, want nothing", got, events)
+		}
+	})
+}

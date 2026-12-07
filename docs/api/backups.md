@@ -855,6 +855,39 @@ Returned in the `output` field of the change that apply returns.
 | `size` | integer | yes | The bytes of the files restored, as restic counted them before the restore. |
 | `snapshot` | string | yes |  |
 
+## backups.restore.inplace v1
+
+Restore a snapshot over what it was taken of: files at their paths, or a Docker volume, whose containers are stopped meanwhile. A snapshot of the targets is taken first.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.restore.inplace/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.restore.inplace/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | string | yes | What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, or a database. Values: files, volume, database. |
+| `paths` | array of string | no | Kind files: the files and directories to restore, absolute; every path of the snapshot when empty. |
+| `repo` | string | yes | The destination id of the host's repository. |
+| `snapshot` | string | yes | The snapshot's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | string | yes | Values: files, volume, database. |
+| `preRestoreSnapshot` | string | no | The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed. |
+| `snapshot` | string | yes |  |
+| `targets` | array of string | yes | What was overwritten: the paths, or the volume's mount point. |
+
 ## backups.restore.list v1
 
 List the copies restored side by side that are still on this host.

@@ -89,6 +89,7 @@ func (m module) restoreActions() []core.ActionDef {
 			Name: ID + ".restore.list", Version: 1, Side: core.SideAgent, MinScope: core.ScopeRead,
 			Summary: "List the copies restored side by side that are still on this host.",
 		}, restoreList{}),
+		m.restoreInplaceAction(),
 	}
 }
 

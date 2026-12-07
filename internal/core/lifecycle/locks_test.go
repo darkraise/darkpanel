@@ -479,6 +479,12 @@ func TestComputedKeysStored(t *testing.T) {
 	if got := l.storedKeys("core_changes", id); !slices.Equal(got, computed) {
 		t.Errorf("change stored lock keys %v, want %v", got, computed)
 	}
+	if got, err := ChangeLockKeys(ctx, l.db, id); err != nil || !slices.Equal(got, computed) {
+		t.Errorf("ChangeLockKeys = %v, %v; want the computed keys %v without the static one", got, err, computed)
+	}
+	if _, err := ChangeLockKeys(ctx, l.db, "01JZZZZZZZZZZZZZZZZZZZZZZZ"); err == nil {
+		t.Error("ChangeLockKeys of a change that does not exist gave no error")
+	}
 	if got := l.lockRecorded(id); len(got) != len(all) {
 		t.Errorf("intent recorded epochs %v, want one for each of %v", got, all)
 	}

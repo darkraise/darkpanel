@@ -1,0 +1,589 @@
+package backups
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// The kinds of a restore in place, and the outcome of one that is under
+// way.
+const (
+	restoreKindFiles    = "files"
+	restoreKindVolume   = "volume"
+	restoreKindDatabase = "database"
+	restoreRunning      = "running"
+)
+
+// composeKeyPrefix starts the lock key of a Compose project.
+const composeKeyPrefix = "compose:"
+
+// lstatPath is a seam for tests.
+var lstatPath = os.Lstat
+
+// shown is code, or unavailable for internal: the engine logs an internal
+// error's detail and shows none, and a restore in place that failed must
+// tell the operator what it left behind and where the way back is.
+func shown(code errcode.Code) errcode.Code {
+	if code == errcode.Internal {
+		return errcode.Unavailable
+	}
+	return code
+}
+
+// RestoreInplaceInput is the input of backups.restore.inplace/v1.
+type RestoreInplaceInput struct {
+	Repo     string   `json:"repo" jsonschema:"minLength=1" jsonschema_description:"The destination id of the host's repository."`
+	Snapshot string   `json:"snapshot" jsonschema:"pattern=^[0-9a-f]{8\\,64}$" jsonschema_description:"The snapshot's id."`
+	Kind     string   `json:"kind" jsonschema:"enum=files,enum=volume,enum=database" jsonschema_description:"What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, or a database."`
+	Paths    []string `json:"paths,omitempty" jsonschema:"maxItems=100" jsonschema_description:"Kind files: the files and directories to restore, absolute; every path of the snapshot when empty."`
+}
+
+// RestoredInplace is the result of a restore in place.
+type RestoredInplace struct {
+	Snapshot string   `json:"snapshot"`
+	Kind     string   `json:"kind" jsonschema:"enum=files,enum=volume,enum=database"`
+	Targets  []string `json:"targets" jsonschema_description:"What was overwritten: the paths, or the volume's mount point."`
+	// PreRestoreSnapshot holds the targets as they were before the restore.
+	PreRestoreSnapshot string `json:"preRestoreSnapshot,omitempty" jsonschema_description:"The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed."`
+}
+
+func (m module) restoreInplaceAction() core.ActionDef {
+	return core.DefineTask[RestoreInplaceInput, RestoredInplace](core.ActionSpec{
+		Name: ID + ".restore.inplace", Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent,
+		Summary: "Restore a snapshot over what it was taken of: files at their paths, or a Docker volume, whose containers are " +
+			"stopped meanwhile. A snapshot of the targets is taken first.",
+		LockKeys: []string{RestoreLockKey}, LockKeyPrefixes: []string{composeKeyPrefix}, StepUp: true,
+		MinScope: core.ScopeAdmin, ApplyTimeout: restoreTimeout,
+	}, restoreInplace{m: m})
+}
+
+func (in RestoreInplaceInput) check() error {
+	if err := (RestoreCopyInput{Snapshot: in.Snapshot, Paths: in.Paths}).check(); err != nil {
+		return err
+	}
+	switch in.Kind {
+	case restoreKindFiles:
+		for i, p := range in.Paths {
+			if refusedSource(p) {
+				return fieldRefusal(errcode.BackupsSourceRefused, fmt.Sprintf("/paths/%d", i), p+" holds system or Darkpanel state and cannot be restored in place")
+			}
+		}
+	case restoreKindVolume:
+		if len(in.Paths) > 0 {
+			return invalid("/paths", "A volume is restored whole; choose no paths")
+		}
+	case restoreKindDatabase:
+		return errcode.New(errcode.Internal, "restoring a database in place is not available yet")
+	default:
+		return invalid("/kind", "Choose files, volume or database")
+	}
+	return nil
+}
+
+// inplaceTarget is what a restore in place overwrites, as the snapshot's
+// tags and, for a volume, Docker name it.
+type inplaceTarget struct {
+	// slug is the plan the snapshot belongs to: the phrase the apply
+	// repeats, and the restore-of: tag of the pre-restore snapshot.
+	slug string
+	// paths are what a files restore overwrites: the chosen paths, or the
+	// snapshot's.
+	paths []string
+	// volume is the volume's name, recorded its mount point when the
+	// snapshot was taken and mount its mount point now.
+	volume, recorded, mount string
+}
+
+// target reads what a restore of snap as in overwrites and refuses what no
+// restore in place may touch.
+func (h restoreInplace) target(ctx context.Context, docker *dockerapi.Client, snap resticSnapshot, in RestoreInplaceInput) (inplaceTarget, error) {
+	short := shortID(snap.ID)
+	t := inplaceTarget{slug: tagValue(snap.Tags, "plan:")}
+	if slices.Contains(snap.Tags, "pre-restore") {
+		t.slug = tagValue(snap.Tags, "restore-of:")
+	}
+	if !slugPattern.MatchString(t.slug) {
+		return t, invalid("/snapshot", "snapshot "+short+" names no backup plan, so it cannot be restored in place; restore a copy of it")
+	}
+	if kind := tagValue(snap.Tags, "kind:"); kind != in.Kind {
+		return t, invalid("/kind", fmt.Sprintf("snapshot %s is of kind %q, not %s", short, kind, in.Kind))
+	}
+	switch in.Kind {
+	case restoreKindFiles:
+		t.paths = in.Paths
+		if len(t.paths) == 0 {
+			t.paths = snap.Paths
+		}
+		if len(t.paths) == 0 {
+			return t, invalid("/snapshot", "snapshot "+short+" names no path")
+		}
+		for _, p := range t.paths {
+			switch {
+			case !filepath.IsAbs(p) || filepath.Clean(p) != p:
+				return t, invalid("/snapshot", fmt.Sprintf("snapshot %s names the path %q, which is not understood", short, p))
+			case refusedSource(p):
+				return t, errcode.New(errcode.BackupsSourceRefused, p+" holds system or Darkpanel state and cannot be restored in place")
+			}
+		}
+	case restoreKindVolume:
+		t.volume = tagValue(snap.Tags, "volume:")
+		if t.volume == "" || len(snap.Paths) != 1 || !filepath.IsAbs(snap.Paths[0]) || filepath.Clean(snap.Paths[0]) != snap.Paths[0] {
+			return t, invalid("/snapshot", "snapshot "+short+" is not understood as a volume's")
+		}
+		t.recorded = snap.Paths[0]
+		mount, err := (&runner{d: RunDeps{Docker: docker}}).mountpoint(ctx, t.volume)
+		if err != nil {
+			return t, err
+		}
+		// The restore deletes what the snapshot does not hold, and no
+		// snapshot holds the fixed excludes: a mount point above one of them
+		// would lose it.
+		for _, x := range fixedExcludes {
+			if mount == "/" || x == mount || strings.HasPrefix(x, mount+"/") {
+				return t, errcode.New(errcode.BackupsSourceRefused, fmt.Sprintf(
+					"volume %s is the host directory %s, which holds %s; restoring it in place would delete what backups leave out", t.volume, mount, x))
+			}
+		}
+		t.mount = mount
+	}
+	return t, nil
+}
+
+// volumeUsers are the compose:<project> keys of every project whose
+// containers mount volume name, and its running containers.
+func volumeUsers(ctx context.Context, docker *dockerapi.Client, name string) (keys, running []string, err error) {
+	list, err := docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"volume": {name}}})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list the containers that mount volume %s: %w", name, err)
+	}
+	return projectKeys(list), runningIDs(list), nil
+}
+
+// existingTargets are the paths the pre-restore snapshot reads: each target
+// that exists on the host and, for one that does not, a file that stands
+// where the snapshot has a directory above it, which restic replaces. A
+// target below a symbolic link is refused: restic's restore replaces the
+// link by a directory, hiding what the link leads to.
+func existingTargets(targets []string) ([]string, error) {
+	var out []string
+	for _, p := range targets {
+		at := p
+		var info fs.FileInfo
+		for {
+			var err error
+			if info, err = lstatPath(at); err == nil {
+				break
+			}
+			if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+				return nil, fmt.Errorf("backups: look at %s: %w", at, err)
+			}
+			if at == "/" {
+				return nil, fmt.Errorf("backups: look at /: %w", err)
+			}
+			at = filepath.Dir(at)
+		}
+		// The target itself may be a link, which restic restores as one.
+		above := at
+		if at == p {
+			above = filepath.Dir(p)
+		}
+		resolved, err := evalSymlinks(above)
+		if err != nil {
+			return nil, fmt.Errorf("backups: resolve %s: %w", above, err)
+		}
+		if resolved != above {
+			return nil, invalid("/paths", fmt.Sprintf(
+				"%s lies below a symbolic link on this host (%s leads to %s), which a restore in place would replace by a directory; restore a copy instead",
+				p, above, resolved))
+		}
+		if (at == p || !info.IsDir()) && !slices.Contains(out, at) {
+			out = append(out, at)
+		}
+	}
+	return out, nil
+}
+
+// preRestore takes the snapshot a restore in place can be restored back
+// from: targets as they are now, tagged pre-restore and restore-of:<slug>
+// with no plan: tag, so no plan's keep rules touch it and a run forgets it
+// after 30 days. Anything short of a complete snapshot is an error, since
+// the restore that follows overwrites what it should hold.
+func preRestore(ctx context.Context, rc resticCtx, secrets []string, hostID, slug, kindTags string, targets []string) (string, error) {
+	args := []string{"backup", "--json", "--tag", "darkpanel,pre-restore,restore-of:" + slug + "," + kindTags, "--host", hostID, "--retry-lock", "30m"}
+	for _, x := range fixedExcludes {
+		args = append(args, "--exclude", x)
+	}
+	var out summaryWriter
+	err := resticPipe(ctx, rc, nil, &out, append(args, targets...)...)
+	sum, ok := out.summary()
+	switch {
+	case err != nil && ok && exitCode(err) == resticIncomplete:
+		_, cause := failure(err, secrets)
+		return "", errcode.New(errcode.Unavailable, fmt.Sprintf(
+			"the pre-restore snapshot %s misses files restic could not read, so nothing was restored: %s", shortID(sum.SnapshotID), cause))
+	case err != nil:
+		e := errcode.From(restoreFailure("take the pre-restore snapshot, so nothing was restored", err, secrets))
+		return "", errcode.New(shown(e.Code), e.Detail)
+	case !ok || !snapshotIDPattern.MatchString(sum.SnapshotID):
+		return "", errcode.New(errcode.Unavailable, "restic ended the pre-restore snapshot without a summary, so nothing was restored")
+	}
+	return sum.SnapshotID, nil
+}
+
+type restoreInplace struct{ m module }
+
+// open is the repository of in as restic reaches it, and its secrets.
+func (h restoreInplace) open(ctx context.Context, env core.Env, in RestoreInplaceInput) (repoRow, resticCtx, []string, error) {
+	repo, err := loadRepo(ctx, env.DB.Read(), in.Repo)
+	if err != nil {
+		return repo, resticCtx{}, nil, err
+	}
+	password, secret, err := opened(env, repo)
+	if err != nil {
+		return repo, resticCtx{}, nil, err
+	}
+	rc, err := newResticCtx(ctx, env, repo.Target, repo.Location, password, secret)
+	return repo, rc, []string{password, secret, rc.env["AWS_ACCESS_KEY_ID"]}, err
+}
+
+// Plan reads the snapshot from the repository: its tags name the plan,
+// which is the phrase, and the volume, whose projects' keys the change
+// takes.
+func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplaceInput) (core.PlanOutcome, error) {
+	if err := in.check(); err != nil {
+		return core.PlanOutcome{}, err
+	}
+	repo, rc, secrets, err := h.open(ctx, env, in)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	rctx, cancel := context.WithTimeout(ctx, snapshotReadTimeout)
+	defer cancel()
+	snap, err := findSnapshot(rctx, rc, secrets, in.Snapshot)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	docker := newDocker()
+	defer docker.Close()
+	t, err := h.target(ctx, docker, snap, in)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	from := "snapshot " + shortID(snap.ID) + " of " + snap.Time.UTC().Format(time.RFC3339)
+	var diff []core.DiffLine
+	var keys, running []string
+	switch in.Kind {
+	case restoreKindFiles:
+		if _, err := existingTargets(t.paths); err != nil {
+			return core.PlanOutcome{}, err
+		}
+		for _, p := range t.paths {
+			diff = append(diff, core.DiffLine{Op: "~", Text: p + " is overwritten with its state in " + from})
+		}
+		diff = append(diff, core.DiffLine{Op: " ", Text: "files and directories that the snapshot does not hold stay as they are"})
+	case restoreKindVolume:
+		if keys, running, err = volumeUsers(ctx, docker, t.volume); err != nil {
+			return core.PlanOutcome{}, err
+		}
+		diff = append(diff, core.DiffLine{Op: "~", Text: fmt.Sprintf(
+			"volume %s (%s) becomes what %s holds; files that the snapshot does not hold are deleted", t.volume, t.mount, from)})
+		if len(running) > 0 {
+			diff = append(diff, core.DiffLine{Op: "~", Text: "the running containers that use the volume are stopped meanwhile and started again: " +
+				strings.Join(running, ", ")})
+		}
+	}
+	diff = append(diff, core.DiffLine{Op: "+", Text: "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from"})
+	busy, err := runningPlans(ctx, env)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	for _, slug := range busy {
+		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf(
+			"backup plan %s is running; the restore waits up to %s for it and fails when it has not ended by then", slug, h.m.d.lockWait)})
+	}
+	return core.PlanOutcome{
+		Diff: diff, Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
+		StateHash: digest("restore in place", repo.Location, snap.ID, in.Kind, strings.Join(in.Paths, "\n"), t.mount,
+			strings.Join(keys, "\n"), strings.Join(running, "\n")),
+	}, nil
+}
+
+// Task restores under the host's backup lock. Every refusal before a
+// container is stopped or the pre-restore snapshot is taken is Definite.
+func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplaceInput) (RestoredInplace, error) {
+	if err := in.check(); err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	if !restoreIDPattern.MatchString(env.ChangeID) {
+		return RestoredInplace{}, core.Definite(fmt.Errorf("backups: change id %q cannot name a restore", env.ChangeID))
+	}
+	if env.HostID == "" {
+		return RestoredInplace{}, core.Definite(errcode.New(errcode.Internal,
+			"this agent is not enrolled, so it has no host id to tag the pre-restore snapshot with"))
+	}
+	_, rc, secrets, err := h.open(ctx, env, in)
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	var unit string
+	if rc.sftp != nil || in.Kind == restoreKindVolume {
+		// The task unit's own runtime directory holds the SFTP key while the
+		// unit runs, and names the unit in the stop-state file.
+		dir, err := core.TaskRuntimeDir()
+		if err != nil {
+			return RestoredInplace{}, core.Definite(err)
+		}
+		unit = filepath.Base(dir) + ".service"
+		if rc.sftp != nil {
+			rc.runtime = dir
+		}
+	}
+	docker := newDocker()
+	defer docker.Close()
+	var out RestoredInplace
+	err = withHostLock(ctx, h.m.d.lockWait, func() error {
+		snap, err := findSnapshot(ctx, rc, secrets, in.Snapshot)
+		if err != nil {
+			return core.Definite(err)
+		}
+		t, err := h.target(ctx, docker, snap, in)
+		if err != nil {
+			return core.Definite(err)
+		}
+		run := inplaceRun{h: h, env: env, rc: rc, secrets: secrets, snap: snap, t: t, in: in}
+		if in.Kind == restoreKindVolume {
+			out, err = run.volume(ctx, docker, unit)
+		} else {
+			out, err = run.files(ctx)
+		}
+		return err
+	})
+	if err != nil {
+		return RestoredInplace{}, err
+	}
+	return out, nil
+}
+
+// inplaceRun is one restore in place under the host lock.
+type inplaceRun struct {
+	h       restoreInplace
+	env     core.Env
+	rc      resticCtx
+	secrets []string
+	snap    resticSnapshot
+	t       inplaceTarget
+	in      RestoreInplaceInput
+}
+
+func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
+	existing, err := existingTargets(r.t.paths)
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	var size int64
+	if len(r.in.Paths) > 0 {
+		// The listing that sizes the paths also refuses one the snapshot
+		// does not hold, which restic would restore as nothing.
+		if size, err = restoreSize(ctx, r.rc, r.secrets, RestoreCopyInput{Snapshot: r.snap.ID, Paths: r.in.Paths}); err != nil {
+			return RestoredInplace{}, core.Definite(err)
+		}
+	}
+	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: slices.Clone(r.t.paths)}
+	if len(existing) > 0 {
+		if out.PreRestoreSnapshot, err = preRestore(ctx, r.rc, r.secrets, r.env.HostID, r.t.slug, "kind:files", existing); err != nil {
+			return RestoredInplace{}, err
+		}
+	}
+	args := []string{"restore", r.snap.ID, "--target", "/"}
+	for _, p := range r.in.Paths {
+		args = append(args, "--include", p)
+	}
+	return out, r.restore(ctx, out, "/", size, args)
+}
+
+// volume stops the volume's running containers, listed in the restore's
+// stop-state file before the first stop, takes the pre-restore snapshot,
+// restores, and starts them again whatever happened in between. A container
+// that will not start stays in the file, for the agent's reconcile.
+func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit string) (RestoredInplace, error) {
+	env, t := r.env, r.t
+	tree, err := openStateTree()
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	d := RunDeps{DB: env.DB, Docker: docker, Clock: env.Clock}
+	file := "restore-" + env.ChangeID + ".restore-stopped"
+	// Starting containers again outlasts the task's own context.
+	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), putBackTimeout)
+	defer cancel()
+	// An earlier attempt of this change that was cut off left its containers
+	// in the file: they run again before this attempt lists and overwrites.
+	if left, ok, err := readStopState(tree, file); err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	} else if ok {
+		if err := putBack(bg, d, tree, file, left); err != nil {
+			return RestoredInplace{}, core.Definite(fmt.Errorf(
+				"backups: containers an earlier attempt of this restore stopped did not start again, so nothing was restored: %w", err))
+		}
+	}
+	keys, running, err := volumeUsers(ctx, docker, t.volume)
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	// The change holds the keys its plan resolved; a project that has begun
+	// to use the volume since is one whose key it does not hold.
+	stored, err := lifecycle.ChangeLockKeys(ctx, env.DB, env.ChangeID)
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	stored = slices.DeleteFunc(stored, func(k string) bool { return !strings.HasPrefix(k, composeKeyPrefix) })
+	if !slices.Equal(stored, keys) {
+		return RestoredInplace{}, core.Definite(errcode.New(errcode.PlanStateChanged, fmt.Sprintf(
+			"other Compose projects use volume %s than when the plan was made (then %s, now %s); plan again",
+			t.volume, projectNames(stored), projectNames(keys))))
+	}
+	st := stopState{Unit: unit, Containers: running}
+	if len(running) > 0 {
+		if err := writeStopState(tree, file, st); err != nil {
+			return RestoredInplace{}, core.Definite(err)
+		}
+	}
+	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: []string{t.mount}}
+	err = func() error {
+		for _, id := range running {
+			if _, err := docker.StopContainer(ctx, id, stopTimeout); err != nil {
+				return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s did not stop, so nothing was restored: %v", id, err))
+			}
+		}
+		// A container started since the list would write to the volume
+		// while restic replaces its files.
+		_, now, err := volumeUsers(ctx, docker, t.volume)
+		if err != nil {
+			return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not list the containers of volume %s again, so nothing was restored: %v", t.volume, err))
+		}
+		if len(now) > 0 {
+			return errcode.New(errcode.BackupsBusy, fmt.Sprintf(
+				"containers that use volume %s started while the restore stopped the others, so nothing was restored: %s", t.volume, strings.Join(now, ", ")))
+		}
+		pre, err := preRestore(ctx, r.rc, r.secrets, env.HostID, t.slug, "kind:volume,volume:"+t.volume, []string{t.mount})
+		if err != nil {
+			return err
+		}
+		out.PreRestoreSnapshot = pre
+		return r.restore(ctx, out, t.mount, 0, []string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"})
+	}()
+	if len(running) > 0 {
+		if backErr := putBack(bg, d, tree, file, st); backErr != nil {
+			msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
+			if out.PreRestoreSnapshot != "" {
+				msg += "; snapshot " + out.PreRestoreSnapshot + " holds the volume as it was before the restore"
+			}
+			if err != nil {
+				detail := errcode.From(err).Detail
+				if detail == "" {
+					detail = err.Error()
+				}
+				msg = detail + "; " + msg
+			}
+			return RestoredInplace{}, errcode.New(errcode.Unavailable, msg)
+		}
+	}
+	return out, err
+}
+
+// projectNames names the projects of compose: keys for a message.
+func projectNames(keys []string) string {
+	if len(keys) == 0 {
+		return "none"
+	}
+	names := make([]string, len(keys))
+	for i, k := range keys {
+		names[i] = strings.TrimPrefix(k, composeKeyPrefix)
+	}
+	return strings.Join(names, ", ")
+}
+
+// restore records the restore, with its pre-restore snapshot, before restic
+// overwrites the first byte, so a restore that is cut off still leaves the
+// way back on record; then runs restic and records how it ended.
+func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target string, size int64, args []string) error {
+	env := r.env
+	paths, err := json.Marshal(append([]string{}, r.in.Paths...))
+	if err != nil {
+		return fmt.Errorf("backups: encode the paths of restore %s: %w", env.ChangeID, err)
+	}
+	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO backups_restores (id, change_id, kind, snapshot, target, path, size_bytes,
+			pre_restore_snapshot, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			env.ChangeID, env.ChangeID, out.Kind, out.Snapshot, target, string(paths), size, out.PreRestoreSnapshot, restoreRunning,
+			env.Clock.Now().UTC().Truncate(time.Second).Format(timeFormat))
+		return err
+	}); err != nil {
+		return fmt.Errorf("backups: record restore %s, so nothing was restored: %w", env.ChangeID, err)
+	}
+	restoreErr := resticPipe(ctx, r.rc, nil, io.Discard, args...)
+	outcome := RunSucceeded
+	if restoreErr != nil {
+		outcome = RunFailed
+	}
+	// The outcome is recorded even when the task's context has ended.
+	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	recErr := env.DB.Write(bg, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(bg, `UPDATE backups_restores SET outcome = ? WHERE id = ?`, outcome, env.ChangeID)
+		return err
+	})
+	if restoreErr != nil {
+		e := errcode.From(restoreFailure("restore the snapshot", restoreErr, r.secrets))
+		msg := e.Detail + "; " + strings.Join(out.Targets, ", ") + " may be partly restored"
+		if out.PreRestoreSnapshot != "" {
+			msg += ", and snapshot " + out.PreRestoreSnapshot + " holds what was there before"
+		}
+		return errcode.New(shown(e.Code), msg)
+	}
+	if recErr != nil {
+		return fmt.Errorf("backups: record the outcome of restore %s: %w", env.ChangeID, recErr)
+	}
+	return nil
+}
+
+// Verify finds the restore by its change, so it also holds for recovery's
+// zero output; a volume's containers must have been started again.
+func (h restoreInplace) Verify(ctx context.Context, env core.Env, _ RestoreInplaceInput, _ RestoredInplace) error {
+	var outcome string
+	err := env.DB.Read().QueryRowContext(ctx, `SELECT outcome FROM backups_restores WHERE id = ? AND kind != '`+restoreKindCopy+`'`, env.ChangeID).Scan(&outcome)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("backups: restore %s is not recorded", env.ChangeID)
+	case err != nil:
+		return fmt.Errorf("backups: read restore %s: %w", env.ChangeID, err)
+	case outcome != RunSucceeded:
+		return fmt.Errorf("backups: restore %s is recorded as %s", env.ChangeID, outcome)
+	}
+	tree, err := openStateTree()
+	if err != nil {
+		return err
+	}
+	if _, left, err := readStopState(tree, "restore-"+env.ChangeID+".restore-stopped"); err != nil {
+		return err
+	} else if left {
+		return fmt.Errorf("backups: containers stopped for restore %s have not started again", env.ChangeID)
+	}
+	return nil
+}

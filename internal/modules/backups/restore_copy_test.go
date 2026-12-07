@@ -30,9 +30,11 @@ import (
 const gib = int64(1) << 30
 
 // restoreFake is the runner of a restore: Pipe answers restic snapshots
-// with snap, stats with size as the restore size, ls with listing, and
-// restore by writing srv/a.txt under the target and then running restore.
-// It records each call and whether the host's backup lock was held then.
+// with snap, stats with size as the restore size, ls with listing, backup
+// through backup (the summary of snapshot preRestoreID when nil), and
+// restore by writing srv/a.txt under a target below writeUnder and then
+// running restore. It records each call and whether the host's backup lock
+// was held then, and reports each backup and restore to event.
 type restoreFake struct {
 	mu      sync.Mutex
 	calls   []core.Cmd
@@ -40,7 +42,20 @@ type restoreFake struct {
 	snap    map[string]any
 	size    int64
 	listing string
+	backup  func(cmd core.Cmd, stdout io.Writer) error
 	restore func(cmd core.Cmd) error
+	event   func(string)
+	// writeUnder keeps a restore whose target is the host itself from
+	// writing anything.
+	writeUnder string
+}
+
+// preRestoreID is the snapshot restoreFake's backup takes.
+var preRestoreID = strings.Repeat("ab", 32)
+
+func preRestoreSummary(_ core.Cmd, stdout io.Writer) error {
+	_, err := io.WriteString(stdout, `{"message_type":"summary","total_files_processed":3,"data_added":64,"snapshot_id":"`+preRestoreID+`"}`+"\n")
+	return err
 }
 
 func (f *restoreFake) Run(context.Context, core.Cmd) (core.CmdResult, error) {
@@ -61,8 +76,11 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, stdou
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
 	f.held = append(f.held, held)
-	snap, size, listing, restore := f.snap, f.size, f.listing, f.restore
+	snap, size, listing, backup, restore, event := f.snap, f.size, f.listing, f.backup, f.restore, f.event
 	f.mu.Unlock()
+	if sub := cmd.Args[0]; event != nil && (sub == "backup" || sub == "restore") {
+		event("restic " + sub)
+	}
 	switch cmd.Args[0] {
 	case "snapshots":
 		list := []any{}
@@ -76,13 +94,20 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, stdou
 	case "ls":
 		_, err := io.WriteString(stdout, listing)
 		return err
+	case "backup":
+		if backup == nil {
+			backup = preRestoreSummary
+		}
+		return backup(cmd, stdout)
 	case "restore":
 		target, _ := optionValue(cmd.Args, "--target")
-		if err := os.MkdirAll(filepath.Join(target, "srv"), 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(target, "srv", "a.txt"), []byte("restored"), 0o600); err != nil {
-			return err
+		if f.writeUnder != "" && strings.HasPrefix(target, f.writeUnder+"/") {
+			if err := os.MkdirAll(filepath.Join(target, "srv"), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(target, "srv", "a.txt"), []byte("restored"), 0o600); err != nil {
+				return err
+			}
 		}
 		if restore != nil {
 			return restore(cmd)
@@ -111,6 +136,9 @@ func (f *restoreFake) ran(sub string) []core.Cmd {
 type taskUnits struct {
 	*fakeUnits
 	run func(changeID, op string, attempt int)
+	// runtime, when set, is where each unit gets its runtime directory, as
+	// systemd makes one under /run and names it in RUNTIME_DIRECTORY.
+	runtime string
 }
 
 func (u *taskUnits) StartTransientService(_ context.Context, name string, svc core.TransientService) error {
@@ -118,6 +146,13 @@ func (u *taskUnits) StartTransientService(_ context.Context, name string, svc co
 	u.set(name, true)
 	go func() {
 		defer u.set(name, false)
+		if u.runtime != "" {
+			dir := filepath.Join(u.runtime, svc.RuntimeDirectory)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return
+			}
+			_ = os.Setenv("RUNTIME_DIRECTORY", dir)
+		}
 		if attempt, err := strconv.Atoi(svc.ExecStart[5]); err == nil {
 			u.run(svc.ExecStart[3], svc.ExecStart[4], attempt)
 		}
@@ -145,7 +180,8 @@ func newRestoreRig(t *testing.T, lockWait time.Duration) *restoreRig {
 	t.Helper()
 	rr := newRunRig(t)
 	r := &restoreRig{runRig: rr, clock: coretest.NewFakeClock(agentT0), dir: filepath.Join(t.TempDir(), "restores"), free: 100 << 30}
-	r.fake = &restoreFake{snap: resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "kind:files"), size: 4096}
+	r.fake = &restoreFake{snap: resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "kind:files"), size: 4096,
+		writeUnder: r.dir}
 	oldLock := HostLockPath
 	HostLockPath = filepath.Join(t.TempDir(), "backup.lock")
 	t.Cleanup(func() { HostLockPath = oldLock })

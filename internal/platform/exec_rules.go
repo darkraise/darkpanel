@@ -478,6 +478,12 @@ var resticCommands = map[string]struct {
 			if !resticSnapshotID.MatchString(id) || hasSub && !execCleanAbs(sub) {
 				return errExecVector
 			}
+			// --delete removes what the snapshot does not hold from the
+			// target: only one directory of a snapshot restored into one
+			// directory may, never a whole snapshot or the host's root.
+			if _, del := given["--delete"]; del && (!hasSub || given["--target"][0] == "/") {
+				return errExecVector
+			}
 			return nil
 		},
 	},

@@ -3221,6 +3221,82 @@
         ],
         "type": "object"
       },
+      "backups.restore.inplace.v1.input": {
+        "$ref": "#/components/schemas/backups.restore.inplace.v1.input.RestoreInplaceInput"
+      },
+      "backups.restore.inplace.v1.input.RestoreInplaceInput": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, or a database.",
+            "enum": [
+              "files",
+              "volume",
+              "database"
+            ],
+            "type": "string"
+          },
+          "paths": {
+            "description": "Kind files: the files and directories to restore, absolute; every path of the snapshot when empty.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "repo": {
+            "description": "The destination id of the host's repository.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The snapshot's id.",
+            "pattern": "^[0-9a-f]{8,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "snapshot",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "backups.restore.inplace.v1.output": {
+        "$ref": "#/components/schemas/backups.restore.inplace.v1.output.RestoredInplace"
+      },
+      "backups.restore.inplace.v1.output.RestoredInplace": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "files",
+              "volume",
+              "database"
+            ],
+            "type": "string"
+          },
+          "preRestoreSnapshot": {
+            "description": "The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed.",
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "targets": {
+            "description": "What was overwritten: the paths, or the volume's mount point.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "snapshot",
+          "kind",
+          "targets"
+        ],
+        "type": "object"
+      },
       "backups.restore.list.v1.input": {
         "$ref": "#/components/schemas/backups.restore.list.v1.input.NoInput"
       },
@@ -38157,6 +38233,113 @@
           }
         ],
         "summary": "Delete a restored copy and its directory."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.restore.inplace/v1/apply": {
+      "post": {
+        "operationId": "backups.restore.inplace.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restore a snapshot over what it was taken of: files at their paths, or a Docker volume, whose containers are stopped meanwhile. A snapshot of the targets is taken first."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.restore.inplace/v1/plan": {
+      "post": {
+        "operationId": "backups.restore.inplace.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.restore.inplace.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restore a snapshot over what it was taken of: files at their paths, or a Docker volume, whose containers are stopped meanwhile. A snapshot of the targets is taken first."
       }
     },
     "/api/v1/hosts/{host}/actions/backups.restore.list/v1/read": {

@@ -1,0 +1,89 @@
+{
+  "name": "backups.restore.inplace",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RestoreInplaceInput",
+    "$defs": {
+      "RestoreInplaceInput": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination id of the host's repository."
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8,64}$",
+            "description": "The snapshot's id."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "files",
+              "volume",
+              "database"
+            ],
+            "description": "What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, or a database."
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Kind files: the files and directories to restore, absolute; every path of the snapshot when empty."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repo",
+          "snapshot",
+          "kind"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RestoredInplace",
+    "$defs": {
+      "RestoredInplace": {
+        "properties": {
+          "snapshot": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "files",
+              "volume",
+              "database"
+            ]
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "What was overwritten: the paths, or the volume's mount point."
+          },
+          "preRestoreSnapshot": {
+            "type": "string",
+            "description": "The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot",
+          "kind",
+          "targets"
+        ]
+      }
+    }
+  }
+}

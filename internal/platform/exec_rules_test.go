@@ -310,6 +310,8 @@ func TestResticShapes(t *testing.T) {
 		"restore include question": with(s3, "restore", id, "--target", "/srv", "--include", "/srv/a?"),
 		"restore include bracket":  with(s3, "restore", id, "--target", "/srv", "--include", "/srv/[a]"),
 		"restore include escape":   with(s3, "restore", id, "--target", "/srv", "--include", `/srv/a\b`),
+		"restore delete all":       with(s3, "restore", id, "--target", "/srv/data", "--delete"),
+		"restore delete onto root": with(s3, "restore", id+":/srv/data", "--target", "/", "--delete"),
 		"dump relative":            with(s3, "dump", id, "app.sql"),
 		"command option first":     with(s3, "--no-lock", "snapshots"),
 		"double dash":              with(s3, "backup", "--", "/etc"),

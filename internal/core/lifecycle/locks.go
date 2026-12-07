@@ -90,6 +90,14 @@ func changeLockKeys(ctx context.Context, q queryer, changeID string) ([]string, 
 	return readLockKeys(raw)
 }
 
+// ChangeLockKeys returns the computed lock keys stored with change
+// changeID, sorted: what its action's LockKeysFor and its plan's
+// PlanOutcome.LockKeys gave. An action whose Plan resolved keys from host
+// state compares them with the state its Apply or Task finds.
+func ChangeLockKeys(ctx context.Context, db *store.DB, changeID string) ([]string, error) {
+	return changeLockKeys(ctx, db.Read(), changeID)
+}
+
 // lockSet is the keys a change takes: its action's static keys and the
 // computed keys stored with its plan, sorted and without repeats.
 func lockSet(static, stored []string) []string {

@@ -34,8 +34,15 @@ type stopDocker struct {
 	mu        sync.Mutex
 	events    []string
 	failStart map[string]bool
-	onStop    func(id string)
-	onStart   func(id string)
+	failStop  map[string]bool
+	// stopped are the containers a stop left exited until a start.
+	stopped map[string]bool
+	onStop  func(id string)
+	onStart func(id string)
+	// users, when set, answers the list of the containers that mount
+	// pgdata in place of c1, c2 and c3.
+	users func() string
+	sock  string
 }
 
 func (d *stopDocker) add(e string) {
@@ -77,7 +84,7 @@ func serveDocker(t *testing.T, mux *http.ServeMux) string {
 // restic backup there by its tags.
 func (r *runRig) useStopDocker() *stopDocker {
 	r.t.Helper()
-	d := &stopDocker{failStart: map[string]bool{}}
+	d := &stopDocker{failStart: map[string]bool{}, failStop: map[string]bool{}, stopped: map[string]bool{}}
 	volumes := map[string]string{
 		"pgdata":   `{"Name":"pgdata","Driver":"local","Mountpoint":"` + pgdataPath + `"}`,
 		"cache":    `{"Name":"cache","Driver":"local","Mountpoint":"/var/lib/docker/volumes/cache/_data"}`,
@@ -110,9 +117,20 @@ func (r *runRig) useStopDocker() *stopDocker {
 		case !slices.Equal(f["volume"], []string{"pgdata"}):
 			_, _ = io.WriteString(w, `[]`)
 			return
+		case d.users != nil:
+			_, _ = io.WriteString(w, d.users())
+			return
 		}
-		_, _ = io.WriteString(w, `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}},`+
-			`{"Id":"c2","State":"running","Labels":{"com.docker.compose.project":"shop"}},`+
+		state := func(id string) string {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			if d.stopped[id] {
+				return "exited"
+			}
+			return "running"
+		}
+		_, _ = io.WriteString(w, `[{"Id":"c1","State":"`+state("c1")+`","Labels":{"com.docker.compose.project":"shop"}},`+
+			`{"Id":"c2","State":"`+state("c2")+`","Labels":{"com.docker.compose.project":"shop"}},`+
 			`{"Id":"c3","State":"exited","Labels":{"com.docker.compose.project":"shop"}}]`)
 	})
 	mux.HandleFunc("POST /v1.49/containers/{id}/stop", func(w http.ResponseWriter, req *http.Request) {
@@ -121,6 +139,14 @@ func (r *runRig) useStopDocker() *stopDocker {
 		if d.onStop != nil {
 			d.onStop(id)
 		}
+		if d.failStop[id] {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"cannot stop"}`)
+			return
+		}
+		d.mu.Lock()
+		d.stopped[id] = true
+		d.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /v1.49/containers/{id}/start", func(w http.ResponseWriter, req *http.Request) {
@@ -137,10 +163,14 @@ func (r *runRig) useStopDocker() *stopDocker {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"cannot start"}`)
 		default:
+			d.mu.Lock()
+			delete(d.stopped, id)
+			d.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
-	r.deps.Docker = dockerapi.New(serveDocker(r.t, mux))
+	d.sock = serveDocker(r.t, mux)
+	r.deps.Docker = dockerapi.New(d.sock)
 	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
 		d.add("restic " + strings.Join(values(cmd.Args, "--tag"), " "))
 		return summaryOK(cmd, stdout)
