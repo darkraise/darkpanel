@@ -228,8 +228,8 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		r, in := start(t, func(r *dbRig) { r.inst.earlyExit = true })
 		_, err := r.failed(in)
 		msg := err.Error()
-		if !strings.Contains(msg, "ERROR 1064 (42000) at line 3") || !strings.Contains(msg, "partly restored") || strings.Contains(msg, dumpSuperPassword) {
-			t.Errorf("error %q, want the engine's own line without the password", msg)
+		if !strings.Contains(msg, "ERROR 1064 (42000) at line 3 of [redacted]: syntax error near") || !strings.Contains(msg, "partly restored") || strings.Contains(msg, dumpSuperPassword) {
+			t.Errorf("error %q, want the engine's own line with the password redacted", msg)
 		}
 		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "noise") {
 			t.Errorf("error %q holds what the engine quoted of the dump, or a line that names no error", msg)
@@ -244,11 +244,11 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		})
 		_, err := r.failed(in)
 		msg := err.Error()
-		if !strings.Contains(msg, "exited 1") || !strings.Contains(msg, "pg_restore: error: COPY failed for table") || !strings.Contains(msg, "invalid input syntax") {
-			t.Errorf("error %q, want pg_restore's own error line", msg)
+		if !strings.Contains(msg, "exited 1") || !strings.Contains(msg, "pg_restore: error: COPY failed for table …") {
+			t.Errorf("error %q, want pg_restore's own error line up to what it quotes", msg)
 		}
-		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "CONTEXT") || strings.Contains(msg, "errors ignored") {
-			t.Errorf("error %q holds a row of the dump or a line that names no error", msg)
+		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "users") || strings.Contains(msg, "CONTEXT") || strings.Contains(msg, "errors ignored") {
+			t.Errorf("error %q holds a row of the dump, a name it quotes or a line that names no error", msg)
 		}
 	})
 
@@ -382,6 +382,30 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestEngineError(t *testing.T) {
+	for _, c := range []struct {
+		name, stderr string
+		secrets      []string
+		want         string
+		named        bool
+	}{
+		{name: "a quoted row", stderr: "ERROR:  invalid input syntax for type integer: \"row-hunter2\"\n", want: "ERROR:  invalid input syntax for type integer: …", named: true},
+		{name: "quotes escaped inside the excerpt", stderr: `ERROR 1064 (42000) at line 3: near 'a\'row-hunter2\'b' at line 1` + "\n", want: "ERROR 1064 (42000) at line 3: near …", named: true},
+		{name: "text after a closed quote", stderr: "pg_restore: error: could not execute query: ERROR:  relation `t` has row-hunter2\n", want: "pg_restore: error: could not execute query: ERROR:  relation …", named: true},
+		{name: "a secret that holds a quote", stderr: "ERROR: boom pa'ss-hunter2 here\n", secrets: []string{"pa'ss-hunter2"}, want: "ERROR: boom [redacted] here", named: true},
+		{name: "a secret before the quote", stderr: "ERROR: boom s3cret near 'x'\n", secrets: []string{"s3cret"}, want: "ERROR: boom [redacted] near …", named: true},
+		{name: "the first error line only", stderr: "mysql: [Warning] noise\nERROR 1: first\nERROR 2: second\n", want: "ERROR 1: first", named: true},
+		{name: "no error line", stderr: "CONTEXT:  COPY users, line 1: \"row-hunter2\"\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, named := engineError([]byte(c.stderr), c.secrets)
+			if got != c.want || named != c.named {
+				t.Errorf("engineError = %q, %v; want %q, %v", got, named, c.want, c.named)
+			}
+		})
+	}
 }
 
 func TestRestoreIntoNewName(t *testing.T) {

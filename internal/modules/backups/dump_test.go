@@ -67,7 +67,7 @@ func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.
 	early := f.earlyExit && loads(ec.Cmd)
 	f.mu.Unlock()
 	if early {
-		return 0, []byte("mysql: [Warning] noise\nERROR 1064 (42000) at line 3: syntax error near 'row hunter2 " + dumpSuperPassword + "' at line 1\n"),
+		return 0, []byte("mysql: [Warning] noise\nERROR 1064 (42000) at line 3 of " + dumpSuperPassword + ": syntax error near 'row hunter2' at line 1\n"),
 			errors.New("dockerapi: exec attach: stdin: write: broken pipe")
 	}
 	if stdin != nil {

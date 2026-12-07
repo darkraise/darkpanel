@@ -354,8 +354,9 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 		// fails would put in the container's log. The session ends on the
 		// reset itself: psql goes on with what it has read when the restore
 		// is cut off, and could run the file's ALTER ROLE of the superuser
-		// after the reset below.
-		input = io.MultiReader(strings.NewReader(pgUnlogged), input, strings.NewReader("\n"+reset.text))
+		// after the reset below. The file may set statement logging back on,
+		// so it is turned off again before the statement with the password.
+		input = io.MultiReader(strings.NewReader(pgUnlogged), input, strings.NewReader("\n"+pgUnlogged+reset.text))
 	case EngineMySQL:
 		ec = dockerapi.ExecCreate{Cmd: []string{"mysql", "--batch", "-u", "root"}, Env: []string{"MYSQL_PWD=" + inst.SuperPassword}, AttachStdin: true}
 	default:

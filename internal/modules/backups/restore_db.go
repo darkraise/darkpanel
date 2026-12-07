@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -268,25 +267,24 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 	return errcode.New(out, strings.Join(parts, "; "))
 }
 
-// quotedSpan is what an engine's error line quotes.
-var quotedSpan = regexp.MustCompile(`'[^']*'|"[^"]*"|` + "`[^`]*`")
-
 // engineError is the first line of a load command's stderr that names an
-// error, with what it quotes cut out. The quoted spans, and the lines
-// around it (CONTEXT, "Command was:"), can hold rows of the dump, and every
-// role that reads the host reads a change's error.
+// error, up to the first quote character of any kind. What an engine quotes,
+// and the lines around it (CONTEXT, "Command was:"), can hold rows of the
+// dump, and every role that reads the host reads a change's error. An
+// excerpt may itself hold quotes, escaped or not, so no closing quote is
+// looked for.
 func engineError(stderr []byte, secrets []string) (string, bool) {
 	for line := range strings.Lines(string(stderr)) {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "ERROR") && !strings.HasPrefix(line, "pg_restore: error:") {
 			continue
 		}
-		line = quotedSpan.ReplaceAllString(line, "…")
-		// A quote left over opens a span that the line does not close.
+		// Redacted before the cut: half a secret no longer matches it.
+		line = redact(line, secrets)
 		if i := strings.IndexAny(line, "'\"`"); i >= 0 {
 			line = line[:i] + "…"
 		}
-		return clip(redact(line, secrets)), true
+		return clip(line), true
 	}
 	return "", false
 }

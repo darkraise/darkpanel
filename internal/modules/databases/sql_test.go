@@ -474,8 +474,10 @@ func TestRestoreGlobals(t *testing.T) {
 		}
 		// The session sets the sealed password itself as its last statement:
 		// one that is cut loose from the restore still ends on it.
-		if !strings.Contains(g.inputs[0], file) || !strings.HasSuffix(g.inputs[0], "\nALTER ROLE postgres PASSWORD 's3cretPW';\n") {
-			t.Errorf("psql read %q, want the globals file and then the superuser's password", g.inputs[0])
+		// The file may have turned statement logging back on, so the session
+		// turns it off again before the statement that holds the password.
+		if !strings.Contains(g.inputs[0], file) || !strings.HasSuffix(g.inputs[0], "\n"+pgUnlogged+"ALTER ROLE postgres PASSWORD 's3cretPW';\n") {
+			t.Errorf("psql read %q, want the globals file, then logging turned off again and the superuser's password", g.inputs[0])
 		}
 		if !strings.Contains(g.inputs[1], "ALTER ROLE postgres PASSWORD 's3cretPW';") || !strings.Contains(strings.Join(g.cmds[1], " "), "ON_ERROR_STOP=1") {
 			t.Errorf("the second exec %q read %q, want the superuser's password set back, stopping at an error", g.cmds[1], g.inputs[1])
