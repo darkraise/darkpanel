@@ -388,3 +388,137 @@ func TestMySQLGlobalsDefaultRole(t *testing.T) {
 		t.Errorf("a default role clause that is no list of roles answered %q without an error", got)
 	}
 }
+
+func TestLoadCommands(t *testing.T) {
+	for _, db := range []string{"shop", "My.App-1", "-rf", "_x"} {
+		pg := LoadCmd(dumpPG, db)
+		if want := []string{"pg_restore", "--clean", "--if-exists", "-U", "postgres", "-d", db}; !slices.Equal(pg.Cmd, want) ||
+			pg.User != "postgres" || !pg.AttachStdin || len(pg.Env) != 0 {
+			t.Errorf("PostgreSQL load into %q is %+v, want %q as postgres reading its input", db, pg, want)
+		}
+		my := LoadCmd(dumpMy, db)
+		if want := []string{"mysql", "-uroot", "--database=" + db}; !slices.Equal(my.Cmd, want) ||
+			!slices.Equal(my.Env, []string{"MYSQL_PWD=s3cretPW"}) || !my.AttachStdin {
+			t.Errorf("MySQL load into %q is %+v, want %q with the password in the environment", db, my, want)
+		}
+		if strings.Contains(strings.Join(my.Cmd, " "), "s3cretPW") {
+			t.Errorf("MySQL load into %q names the password: %q", db, my.Cmd)
+		}
+	}
+	for name, engine := range map[string]string{"shop_copy": EnginePostgres, "_x": EngineMySQL} {
+		if err := CheckDatabaseName(engine, "/newName", name); err != nil {
+			t.Errorf("CheckDatabaseName(%s, %q) = %v, want it taken", engine, name, err)
+		}
+	}
+	for name, engine := range map[string]string{"postgres": EnginePostgres, "pg_x": EnginePostgres, "mysql": EngineMySQL, "Shop": EngineMySQL, "a-b": EnginePostgres} {
+		err := CheckDatabaseName(engine, "/newName", name)
+		if e := errcode.From(err); err == nil || e.Code != errcode.InvalidInput || len(e.Fields) != 1 || e.Fields[0].Path != "/newName" {
+			t.Errorf("CheckDatabaseName(%s, %q) = %v, want invalid_input at /newName", engine, name, err)
+		}
+	}
+}
+
+// globalsExecs records the execs of a RestoreGlobals call.
+type globalsExecs struct {
+	cmds   [][]string
+	inputs []string
+	envs   [][]string
+	exit   map[int]int
+}
+
+func (g *globalsExecs) run(ec dockerapi.ExecCreate, stdin string) (string, int, string) {
+	g.cmds, g.inputs, g.envs = append(g.cmds, ec.Cmd), append(g.inputs, stdin), append(g.envs, ec.Env)
+	return "", g.exit[len(g.cmds)-1], "ERROR 1396 (HY000): boom s3cretPW"
+}
+
+func TestRestoreGlobals(t *testing.T) {
+	ctx := context.Background()
+	pg := dumpPG
+	pg.SuperPassword = "s3cretPW"
+
+	t.Run("postgres", func(t *testing.T) {
+		g := &globalsExecs{}
+		file := "CREATE ROLE app;\nALTER ROLE postgres WITH SUPERUSER PASSWORD 'SCRAM-SHA-256$old';\n"
+		if err := RestoreGlobals(ctx, execFunc(g.run), pg, []byte(file)); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.cmds) != 2 {
+			t.Fatalf("execs %q, want the globals and then the password", g.cmds)
+		}
+		load := g.cmds[0]
+		if load[0] != "psql" || !slices.Contains(load, "postgres") || strings.Contains(strings.Join(load, " "), "ON_ERROR_STOP") {
+			t.Errorf("the globals run through %q, want psql as postgres without ON_ERROR_STOP", load)
+		}
+		if !strings.HasSuffix(g.inputs[0], file) {
+			t.Errorf("psql read %q, want the globals file", g.inputs[0])
+		}
+		if !strings.Contains(g.inputs[1], "ALTER ROLE postgres PASSWORD 's3cretPW';") || !strings.Contains(strings.Join(g.cmds[1], " "), "ON_ERROR_STOP=1") {
+			t.Errorf("the second exec %q read %q, want the superuser's password set back, stopping at an error", g.cmds[1], g.inputs[1])
+		}
+		for i, in := range g.inputs {
+			if !strings.HasPrefix(in, pgUnlogged) {
+				t.Errorf("exec %d does not turn statement logging off first: %q", i, in)
+			}
+			if strings.Contains(strings.Join(g.cmds[i], " "), "s3cretPW") {
+				t.Errorf("exec %d names the password in its command: %q", i, g.cmds[i])
+			}
+		}
+	})
+
+	t.Run("mysql", func(t *testing.T) {
+		g := &globalsExecs{}
+		file := "CREATE USER IF NOT EXISTS `app`@`%`;\nGRANT SELECT ON *.* TO `app`@`%`;\n"
+		if err := RestoreGlobals(ctx, execFunc(g.run), dumpMy, []byte(file)); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.cmds) != 2 || g.cmds[0][0] != "mysql" || g.inputs[0] != file {
+			t.Fatalf("execs %q read %q, want the globals through mysql and then the password", g.cmds, g.inputs)
+		}
+		if g.inputs[1] != "ALTER USER 'root'@'localhost' IDENTIFIED BY 's3cretPW';\n" {
+			t.Errorf("the second exec read %q, want root's password set back", g.inputs[1])
+		}
+		for i := range g.cmds {
+			if !slices.Equal(g.envs[i], []string{"MYSQL_PWD=s3cretPW"}) || strings.Contains(strings.Join(g.cmds[i], " "), "s3cretPW") {
+				t.Errorf("exec %d: %q with %q, want the password in the environment only", i, g.cmds[i], g.envs[i])
+			}
+		}
+	})
+
+	t.Run("an empty file still sets the password back", func(t *testing.T) {
+		g := &globalsExecs{}
+		if err := RestoreGlobals(ctx, execFunc(g.run), dumpMy, nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.cmds) != 1 || !strings.HasPrefix(g.inputs[0], "ALTER USER 'root'@'localhost'") {
+			t.Errorf("execs %q read %q, want only the password", g.cmds, g.inputs)
+		}
+	})
+
+	t.Run("a failed load is an error, and the password is still set back", func(t *testing.T) {
+		g := &globalsExecs{exit: map[int]int{0: 1}}
+		err := RestoreGlobals(ctx, execFunc(g.run), dumpMy, []byte("GRANT x;\n"))
+		if e := errcode.From(err); err == nil || e.Code != errcode.Unavailable || strings.Contains(err.Error(), "s3cretPW") {
+			t.Fatalf("err %v, want unavailable without the password", err)
+		}
+		if len(g.cmds) != 2 {
+			t.Errorf("execs %q, want the password set back after the failed load", g.cmds)
+		}
+	})
+
+	t.Run("a password that cannot be set back is an error", func(t *testing.T) {
+		g := &globalsExecs{exit: map[int]int{1: 1}}
+		err := RestoreGlobals(ctx, execFunc(g.run), dumpMy, []byte("GRANT x;\n"))
+		if err == nil || !strings.Contains(err.Error(), "password") || strings.Contains(err.Error(), "s3cretPW") {
+			t.Fatalf("err %v, want one that names the superuser's password and does not hold it", err)
+		}
+	})
+
+	t.Run("a password that is not letters and digits runs nothing", func(t *testing.T) {
+		g := &globalsExecs{}
+		odd := dumpMy
+		odd.SuperPassword = "a'b"
+		if err := RestoreGlobals(ctx, execFunc(g.run), odd, []byte("GRANT x;\n")); err == nil || len(g.cmds) != 0 {
+			t.Fatalf("err %v after %d execs, want a refusal before any", err, len(g.cmds))
+		}
+	})
+}

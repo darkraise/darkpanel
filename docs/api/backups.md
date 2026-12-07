@@ -857,7 +857,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## backups.restore.inplace v1
 
-Restore a snapshot over what it was taken of: files at their paths, or a Docker volume, whose containers are stopped meanwhile. A snapshot of the targets is taken first.
+Restore a snapshot over what it was taken of: files at their paths, a Docker volume, whose containers are stopped meanwhile, a database of a managed instance, or an instance's users and grants. A snapshot of the targets is taken first. A database's dump can instead be loaded into a new database.
 
 | Operation | Request |
 |---|---|
@@ -872,7 +872,8 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `kind` | string | yes | What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, or a database. Values: files, volume, database. |
+| `kind` | string | yes | What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, a database of a managed instance, or an instance's users and grants (globals). Values: files, volume, database, globals. |
+| `newName` | string | no | Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted. |
 | `paths` | array of string | no | Kind files: the files and directories to restore, absolute; every path of the snapshot when empty. |
 | `repo` | string | yes | The destination id of the host's repository. |
 | `snapshot` | string | yes | The snapshot's id. |
@@ -883,10 +884,10 @@ Returned in the `output` field of the change that apply returns.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `kind` | string | yes | Values: files, volume, database. |
-| `preRestoreSnapshot` | string | no | The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed. |
+| `kind` | string | yes | Values: files, volume, database, globals. |
+| `preRestoreSnapshot` | string | no | The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed and for a database loaded into a new name. |
 | `snapshot` | string | yes |  |
-| `targets` | array of string | yes | What was overwritten: the paths, or the volume's mount point. |
+| `targets` | array of string | yes | What was overwritten: the paths, the volume's mount point, \<instance\>/\<database\>, or \<instance\> globals. |
 
 ## backups.restore.list v1
 

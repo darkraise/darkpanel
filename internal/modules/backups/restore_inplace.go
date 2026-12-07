@@ -19,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -51,24 +52,26 @@ func shown(code errcode.Code) errcode.Code {
 type RestoreInplaceInput struct {
 	Repo     string   `json:"repo" jsonschema:"minLength=1" jsonschema_description:"The destination id of the host's repository."`
 	Snapshot string   `json:"snapshot" jsonschema:"pattern=^[0-9a-f]{8\\,64}$" jsonschema_description:"The snapshot's id."`
-	Kind     string   `json:"kind" jsonschema:"enum=files,enum=volume,enum=database" jsonschema_description:"What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, or a database."`
+	Kind     string   `json:"kind" jsonschema:"enum=files,enum=volume,enum=database,enum=globals" jsonschema_description:"What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, a database of a managed instance, or an instance's users and grants (globals)."`
 	Paths    []string `json:"paths,omitempty" jsonschema:"maxItems=100" jsonschema_description:"Kind files: the files and directories to restore, absolute; every path of the snapshot when empty."`
+	NewName  string   `json:"newName,omitempty" jsonschema:"pattern=^[a-z_][a-z0-9_]{0\\,62}$" jsonschema_description:"Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted."`
 }
 
 // RestoredInplace is the result of a restore in place.
 type RestoredInplace struct {
 	Snapshot string   `json:"snapshot"`
-	Kind     string   `json:"kind" jsonschema:"enum=files,enum=volume,enum=database"`
-	Targets  []string `json:"targets" jsonschema_description:"What was overwritten: the paths, or the volume's mount point."`
+	Kind     string   `json:"kind" jsonschema:"enum=files,enum=volume,enum=database,enum=globals"`
+	Targets  []string `json:"targets" jsonschema_description:"What was overwritten: the paths, the volume's mount point, <instance>/<database>, or <instance> globals."`
 	// PreRestoreSnapshot holds the targets as they were before the restore.
-	PreRestoreSnapshot string `json:"preRestoreSnapshot,omitempty" jsonschema_description:"The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed."`
+	PreRestoreSnapshot string `json:"preRestoreSnapshot,omitempty" jsonschema_description:"The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed and for a database loaded into a new name."`
 }
 
 func (m module) restoreInplaceAction() core.ActionDef {
 	return core.DefineTask[RestoreInplaceInput, RestoredInplace](core.ActionSpec{
 		Name: ID + ".restore.inplace", Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent,
-		Summary: "Restore a snapshot over what it was taken of: files at their paths, or a Docker volume, whose containers are " +
-			"stopped meanwhile. A snapshot of the targets is taken first.",
+		Summary: "Restore a snapshot over what it was taken of: files at their paths, a Docker volume, whose containers are " +
+			"stopped meanwhile, a database of a managed instance, or an instance's users and grants. A snapshot of the targets " +
+			"is taken first. A database's dump can instead be loaded into a new database.",
 		LockKeys: []string{RestoreLockKey}, LockKeyPrefixes: []string{composeKeyPrefix}, StepUp: true,
 		MinScope: core.ScopeAdmin, ApplyTimeout: restoreTimeout,
 	}, restoreInplace{m: m})
@@ -77,6 +80,9 @@ func (m module) restoreInplaceAction() core.ActionDef {
 func (in RestoreInplaceInput) check() error {
 	if err := (RestoreCopyInput{Snapshot: in.Snapshot, Paths: in.Paths}).check(); err != nil {
 		return err
+	}
+	if in.NewName != "" && in.Kind != restoreKindDatabase {
+		return invalid("/newName", "Only a database is restored into a new name")
 	}
 	switch in.Kind {
 	case restoreKindFiles:
@@ -89,10 +95,12 @@ func (in RestoreInplaceInput) check() error {
 		if len(in.Paths) > 0 {
 			return invalid("/paths", "A volume is restored whole; choose no paths")
 		}
-	case restoreKindDatabase:
-		return errcode.New(errcode.Internal, "restoring a database in place is not available yet")
+	case restoreKindDatabase, restoreKindGlobals:
+		if len(in.Paths) > 0 {
+			return invalid("/paths", "A database dump is loaded whole; choose no paths")
+		}
 	default:
-		return invalid("/kind", "Choose files, volume or database")
+		return invalid("/kind", "Choose files, volume, database or globals")
 	}
 	return nil
 }
@@ -109,11 +117,16 @@ type inplaceTarget struct {
 	// volume is the volume's name, recorded its mount point when the
 	// snapshot was taken and mount its mount point now.
 	volume, recorded, mount string
+	// inst is the instance a database or globals restore writes into,
+	// source the database the dump was taken of, db the one it is loaded
+	// into and file the dump's path in the snapshot.
+	inst             databases.Instance
+	source, db, file string
 }
 
 // target reads what a restore of snap as in overwrites and refuses what no
 // restore in place may touch.
-func (h restoreInplace) target(ctx context.Context, docker *dockerapi.Client, snap resticSnapshot, in RestoreInplaceInput) (inplaceTarget, error) {
+func (h restoreInplace) target(ctx context.Context, env core.Env, docker *dockerapi.Client, snap resticSnapshot, in RestoreInplaceInput) (inplaceTarget, error) {
 	short := shortID(snap.ID)
 	t := inplaceTarget{slug: tagValue(snap.Tags, "plan:")}
 	if slices.Contains(snap.Tags, "pre-restore") {
@@ -122,10 +135,16 @@ func (h restoreInplace) target(ctx context.Context, docker *dockerapi.Client, sn
 	if !slugPattern.MatchString(t.slug) {
 		return t, invalid("/snapshot", "snapshot "+short+" names no backup plan, so it cannot be restored in place; restore a copy of it")
 	}
-	if kind := tagValue(snap.Tags, "kind:"); kind != in.Kind {
+	want := in.Kind
+	if ofInstance(in.Kind) {
+		want = "db"
+	}
+	if kind := tagValue(snap.Tags, "kind:"); kind != want {
 		return t, invalid("/kind", fmt.Sprintf("snapshot %s is of kind %q, not %s", short, kind, in.Kind))
 	}
 	switch in.Kind {
+	case restoreKindDatabase, restoreKindGlobals:
+		return h.database(ctx, env, t, snap, in)
 	case restoreKindFiles:
 		t.paths = in.Paths
 		if len(t.paths) == 0 {
@@ -281,20 +300,26 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	}
 	rctx, cancel := context.WithTimeout(ctx, snapshotReadTimeout)
 	defer cancel()
-	snap, err := findSnapshot(rctx, rc, secrets, in.Snapshot)
+	snap, err := findSnapshot(rctx, env.DB.Read(), rc, secrets, in.Snapshot)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
 	docker := newDocker()
 	defer docker.Close()
-	t, err := h.target(ctx, docker, snap, in)
+	t, err := h.target(ctx, env, docker, snap, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
 	from := "snapshot " + shortID(snap.ID) + " of " + snap.Time.UTC().Format(time.RFC3339)
 	var diff []core.DiffLine
 	var keys, running []string
+	pre, state := true, ""
 	switch in.Kind {
+	case restoreKindDatabase, restoreKindGlobals:
+		keys = []string{composeKeyPrefix + t.inst.Container}
+		if diff, pre, state, err = planDatabase(ctx, instanceExecer(docker), t, in, from, secrets); err != nil {
+			return core.PlanOutcome{}, err
+		}
 	case restoreKindFiles:
 		if _, err := existingTargets(t.paths); err != nil {
 			return core.PlanOutcome{}, err
@@ -314,7 +339,9 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 				strings.Join(running, ", ")})
 		}
 	}
-	diff = append(diff, core.DiffLine{Op: "+", Text: "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from"})
+	if pre {
+		diff = append(diff, core.DiffLine{Op: "+", Text: "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from"})
+	}
 	busy, err := runningPlans(ctx, env)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -326,7 +353,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	return core.PlanOutcome{
 		Diff: diff, Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
 		StateHash: digest("restore in place", repo.Location, snap.ID, in.Kind, strings.Join(in.Paths, "\n"), t.mount,
-			strings.Join(keys, "\n"), strings.Join(running, "\n")),
+			strings.Join(keys, "\n"), strings.Join(running, "\n"), in.NewName, state),
 	}, nil
 }
 
@@ -364,18 +391,23 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 	defer docker.Close()
 	var out RestoredInplace
 	err = withHostLock(ctx, h.m.d.lockWait, func() error {
-		snap, err := findSnapshot(ctx, rc, secrets, in.Snapshot)
+		snap, err := findSnapshot(ctx, env.DB.Read(), rc, secrets, in.Snapshot)
 		if err != nil {
 			return core.Definite(err)
 		}
-		t, err := h.target(ctx, docker, snap, in)
+		t, err := h.target(ctx, env, docker, snap, in)
 		if err != nil {
 			return core.Definite(err)
 		}
 		run := inplaceRun{h: h, env: env, rc: rc, secrets: secrets, snap: snap, t: t, in: in}
-		if in.Kind == restoreKindVolume {
+		switch in.Kind {
+		case restoreKindVolume:
 			out, err = run.volume(ctx, docker, unit)
-		} else {
+		case restoreKindDatabase:
+			out, err = run.database(ctx, instanceExecer(docker))
+		case restoreKindGlobals:
+			out, err = run.globals(ctx, instanceExecer(docker))
+		default:
 			out, err = run.files(ctx)
 		}
 		return err
@@ -431,7 +463,17 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 	for _, p := range r.t.paths {
 		args = append(args, "--include", p)
 	}
-	return out, r.restore(ctx, out, "/", size, args)
+	return out, r.restore(ctx, out, "/", size, r.resticRestore(args))
+}
+
+// resticRestore is a restore that restic runs with args.
+func (r inplaceRun) resticRestore(args []string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := resticPipe(ctx, r.rc, nil, io.Discard, args...); err != nil {
+			return restoreFailure("restore the snapshot", err, r.secrets)
+		}
+		return nil
+	}
 }
 
 // earlier reports whether an earlier attempt of this change began to
@@ -572,7 +614,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			}
 		}
 		out.PreRestoreSnapshot = pre
-		return r.restore(ctx, out, t.mount, 0, []string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"})
+		return r.restore(ctx, out, t.mount, 0, r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"}))
 	}()
 	if len(running) > 0 {
 		if backErr := putBack(bg, d, tree, file, st); backErr != nil {
@@ -605,10 +647,10 @@ func projectNames(keys []string) string {
 	return strings.Join(names, ", ")
 }
 
-// restore records the restore, with its pre-restore snapshot, before restic
-// overwrites the first byte, so a restore that is cut off still leaves the
-// way back on record; then runs restic and records how it ended.
-func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target string, size int64, args []string) error {
+// restore records the restore, with its pre-restore snapshot, before
+// overwrite writes the first byte, so a restore that is cut off still leaves
+// the way back on record; then runs overwrite and records how it ended.
+func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target string, size int64, overwrite func(context.Context) error) error {
 	env := r.env
 	paths, err := json.Marshal(append([]string{}, r.in.Paths...))
 	if err != nil {
@@ -623,7 +665,7 @@ func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target str
 	}); err != nil {
 		return fmt.Errorf("backups: record restore %s, so nothing was restored: %w", env.ChangeID, err)
 	}
-	restoreErr := resticPipe(ctx, r.rc, nil, io.Discard, args...)
+	restoreErr := overwrite(ctx)
 	outcome := RunSucceeded
 	if restoreErr != nil {
 		outcome = RunFailed
@@ -636,8 +678,12 @@ func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target str
 		return err
 	})
 	if restoreErr != nil {
-		e := errcode.From(restoreFailure("restore the snapshot", restoreErr, r.secrets))
-		msg := e.Detail + "; " + strings.Join(out.Targets, ", ") + " may be partly restored"
+		e := errcode.From(restoreErr)
+		detail := e.Detail
+		if detail == "" {
+			detail = restoreErr.Error()
+		}
+		msg := detail + "; " + strings.Join(out.Targets, ", ") + " may be partly restored"
 		if out.PreRestoreSnapshot != "" {
 			msg += ", and snapshot " + out.PreRestoreSnapshot + " holds what was there before"
 		}

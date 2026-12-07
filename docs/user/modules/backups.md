@@ -220,6 +220,30 @@ the pre-restore snapshot fails or misses files, nothing is restored.
   restore fails with `plan.state_changed`, having changed nothing. A volume
   that is a host directory holding Darkpanel's or the system's state is
   refused.
+- **Database:** the dump of a database is loaded back into that database
+  of its instance, which must be running, after a pre-restore dump of the
+  database as it is. Tables and other objects of the dump replace those of
+  the same name; objects that the dump does not hold stay as they are. A
+  database the instance no longer has is created and loaded, with no
+  pre-restore dump. With a new name, the restore creates a database of that
+  name and loads the dump into it, leaving the original untouched and
+  taking no pre-restore dump; the name must be one no database of the
+  instance has. A database the restore creates is granted to no user:
+  grant it afterwards. The restore holds the instance's lock, so no update
+  or other change of the instance runs meanwhile. It fails when restic
+  cannot read the whole dump or the load reports an error.
+- **Users and grants (globals):** the users, roles and grants a run stored
+  beside an instance's databases are loaded back, after a pre-restore dump
+  of those the instance has now. PostgreSQL creates the roles it lacks and
+  gives each role of the snapshot its attributes, memberships and password
+  from it. MySQL creates the accounts it lacks and gives the snapshot's
+  grants; an account that exists keeps its password. Users and grants that
+  the snapshot does not hold stay. The superuser's password stays the one
+  Darkpanel holds.
+
+Only a database dump that a backup run of this host recorded as complete,
+or that a restore took as its pre-restore dump, can be restored, in place
+or as a copy.
 
 A restore that fails part-way says so and names the pre-restore snapshot:
 the files it had reached are restored, the rest are as they were. Like a
@@ -248,7 +272,7 @@ for at most 24 hours.
 | `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source and size. |
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
 | `backups.restore.copy` | Compensable | `admin` on the host | Restores a snapshot, or chosen paths of it, into a new directory under `/var/lib/darkpanel-data/restores`. The undo deletes the copy. |
-| `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a files or volume snapshot over what it was taken of, after a pre-restore snapshot. The confirmation phrase is the plan's name. |
+| `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a snapshot of files, a volume, a database or an instance's users and grants over what it was taken of, after a pre-restore snapshot, or loads a database's dump into a new database. The confirmation phrase is the plan's name. |
 | `backups.restore.delete` | Irreversible | `admin` on the host | Deletes a restored copy. The confirmation phrase is the restore's id. |
 | `backups.restore.list` | Read | `read` on the host | Lists the restored copies on the host: id, snapshot, chosen paths, path, size and time. |
 

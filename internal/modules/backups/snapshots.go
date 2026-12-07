@@ -252,12 +252,21 @@ func recorded(ctx context.Context, q querier) (runs map[string]SnapshotRun, preR
 	return runs, preRestore, pre.Err()
 }
 
+// offered reports whether lists and restores offer snapshot rs. restic also
+// keeps the snapshot of a dump that was cut short until a run forgets it,
+// so a database snapshot is offered only when a run record names it as
+// succeeded or a restore took it as its pre-restore dump (spec 2.4 step 5).
+func offered(rs resticSnapshot, runs map[string]SnapshotRun, preRestore map[string]bool) bool {
+	if tagValue(rs.Tags, "kind:") != "db" {
+		return true
+	}
+	run, named := runs[rs.ID]
+	return (named && run.State == RunSucceeded) || preRestore[rs.ID]
+}
+
 type snapshotList struct{}
 
-// Read lists the repository's Darkpanel snapshots. A database snapshot is
-// listed only when a run record names it as succeeded or a restore took it
-// as its pre-restore dump: restic also keeps the snapshot of a dump that
-// was cut short until the run forgets it (spec 2.4 step 5).
+// Read lists the repository's Darkpanel snapshots that are offered.
 func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput) (SnapshotList, error) {
 	var afterTime time.Time
 	var afterID string
@@ -294,12 +303,12 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 		if slices.Contains(rs.Tags, "pre-restore") {
 			s.Plan, s.PreRestoreOf = "", tagValue(rs.Tags, "restore-of:")
 		}
+		if !offered(rs, runs, preRestore) {
+			continue
+		}
 		run, named := runs[rs.ID]
 		switch s.Kind {
 		case "db":
-			if offered := (named && run.State == RunSucceeded) || preRestore[rs.ID]; !offered {
-				continue
-			}
 			s.Source = tagValue(rs.Tags, "instance:") + "/" + tagValue(rs.Tags, "db:")
 		case "volume":
 			s.Source = "volume " + tagValue(rs.Tags, "volume:")

@@ -25,26 +25,58 @@ const dumpSuperPassword = "sup3rSecretPW"
 type dumpExec struct {
 	container string
 	cmd, env  []string
+	// in is what a load command or a statement's client read.
+	in string
 }
 
 // dumpFake is the instance containers of a run: it answers the listing,
 // dump and globals commands and records each exec. A dump prints
-// "dump of <db>" and then exits with fail[db].
+// "dump of <db>" and then exits with fail[db]; a load command reads its
+// input and exits with fail["load"]; a statement that holds failOn exits 1;
+// down fails every exec, as an instance that is not running does; with
+// cutIsEOF an input that ends in an error reads as its end, which is what a
+// command in a container sees of a stream that was cut.
 type dumpFake struct {
-	mu     sync.Mutex
-	execs  []dumpExec
-	names  map[string][]string
-	fail   map[string]int
-	during func(db string)
+	mu       sync.Mutex
+	execs    []dumpExec
+	names    map[string][]string
+	fail     map[string]int
+	during   func(db string)
+	failOn   string
+	down     error
+	cutIsEOF bool
+}
+
+// loads reports whether cmd is a command that loads a dump.
+func loads(cmd []string) bool {
+	return cmd[0] == "pg_restore" || cmd[0] == "mysql" && slices.ContainsFunc(cmd, func(a string) bool { return strings.HasPrefix(a, "--database=") })
 }
 
 func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
+	var in []byte
+	var inErr error
+	if stdin != nil {
+		in, inErr = io.ReadAll(stdin)
+	}
 	f.mu.Lock()
-	f.execs = append(f.execs, dumpExec{container: container, cmd: ec.Cmd, env: ec.Env})
+	f.execs = append(f.execs, dumpExec{container: container, cmd: ec.Cmd, env: ec.Env, in: string(in)})
+	down, failOn := f.down, f.failOn
+	if f.cutIsEOF {
+		inErr = nil
+	}
 	f.mu.Unlock()
+	switch {
+	case down != nil:
+		return 0, nil, down
+	case inErr != nil:
+		return 0, nil, inErr
+	case loads(ec.Cmd):
+		return f.fail["load"], []byte("ERROR: relation boom " + dumpSuperPassword + "\n"), nil
+	case failOn != "" && strings.Contains(string(in), failOn):
+		return 1, []byte("ERROR: statement boom " + dumpSuperPassword + "\n"), nil
+	}
 	switch ec.Cmd[0] {
 	case "psql", "mysql":
-		in, _ := io.ReadAll(stdin)
 		if strings.Contains(string(in), "mysql.user") {
 			return 0, nil, nil
 		}

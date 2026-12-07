@@ -796,8 +796,6 @@ func TestInplaceGuards(t *testing.T) {
 			// With --delete, a restore onto / would remove what backups leave out.
 			"a volume bound to the host": {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:rootbind"}, errcode.BackupsSourceRefused},
 			"a volume on a device":       {in, []string{"darkpanel", "plan:nightly", "kind:volume", "volume:disk"}, errcode.BackupsSourceRefused},
-			"a database until it is built": {RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database"},
-				[]string{"darkpanel", "plan:nightly", "kind:db", "instance:pg1", "db:shop"}, errcode.Internal},
 			"a pattern path": {RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/*"}},
 				[]string{"darkpanel", "plan:nightly", "kind:files"}, errcode.InvalidInput},
 		} {

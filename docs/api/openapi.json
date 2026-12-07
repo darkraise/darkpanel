@@ -3228,12 +3228,18 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "description": "What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, or a database.",
+            "description": "What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, a database of a managed instance, or an instance's users and grants (globals).",
             "enum": [
               "files",
               "volume",
-              "database"
+              "database",
+              "globals"
             ],
+            "type": "string"
+          },
+          "newName": {
+            "description": "Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted.",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
             "type": "string"
           },
           "paths": {
@@ -3271,19 +3277,20 @@
             "enum": [
               "files",
               "volume",
-              "database"
+              "database",
+              "globals"
             ],
             "type": "string"
           },
           "preRestoreSnapshot": {
-            "description": "The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed.",
+            "description": "The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed and for a database loaded into a new name.",
             "type": "string"
           },
           "snapshot": {
             "type": "string"
           },
           "targets": {
-            "description": "What was overwritten: the paths, or the volume's mount point.",
+            "description": "What was overwritten: the paths, the volume's mount point, \u003cinstance\u003e/\u003cdatabase\u003e, or \u003cinstance\u003e globals.",
             "items": {
               "type": "string"
             },
@@ -38281,7 +38288,7 @@
             "token": []
           }
         ],
-        "summary": "Restore a snapshot over what it was taken of: files at their paths, or a Docker volume, whose containers are stopped meanwhile. A snapshot of the targets is taken first."
+        "summary": "Restore a snapshot over what it was taken of: files at their paths, a Docker volume, whose containers are stopped meanwhile, a database of a managed instance, or an instance's users and grants. A snapshot of the targets is taken first. A database's dump can instead be loaded into a new database."
       }
     },
     "/api/v1/hosts/{host}/actions/backups.restore.inplace/v1/plan": {
@@ -38339,7 +38346,7 @@
             "token": []
           }
         ],
-        "summary": "Restore a snapshot over what it was taken of: files at their paths, or a Docker volume, whose containers are stopped meanwhile. A snapshot of the targets is taken first."
+        "summary": "Restore a snapshot over what it was taken of: files at their paths, a Docker volume, whose containers are stopped meanwhile, a database of a managed instance, or an instance's users and grants. A snapshot of the targets is taken first. A database's dump can instead be loaded into a new database."
       }
     },
     "/api/v1/hosts/{host}/actions/backups.restore.list/v1/read": {

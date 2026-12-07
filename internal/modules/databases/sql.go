@@ -1,11 +1,13 @@
 package databases
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -264,6 +266,77 @@ func DumpCmd(inst Instance, db string) dockerapi.ExecCreate {
 		Cmd: []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", db},
 		Env: []string{"MYSQL_PWD=" + inst.SuperPassword},
 	}
+}
+
+// LoadCmd is the command that loads a dump DumpCmd wrote into database db
+// of inst from its input: each object of the dump replaces the one of its
+// name, and what the dump does not hold stays. db must be a DumpableName and
+// exist.
+func LoadCmd(inst Instance, db string) dockerapi.ExecCreate {
+	if inst.Engine == EnginePostgres {
+		return dockerapi.ExecCreate{Cmd: []string{"pg_restore", "--clean", "--if-exists", "-U", "postgres", "-d", db}, User: "postgres", AttachStdin: true}
+	}
+	return dockerapi.ExecCreate{
+		Cmd: []string{"mysql", "-uroot", "--database=" + db},
+		Env: []string{"MYSQL_PWD=" + inst.SuperPassword}, AttachStdin: true,
+	}
+}
+
+// CheckDatabaseName refuses name, at input path, as a database
+// CreateDatabase makes in an instance of engine.
+func CheckDatabaseName(engine, path, name string) error {
+	return checkIdent(engine, path, name, reservedDatabases[engine])
+}
+
+// RestoreGlobals runs the statements GlobalsDump wrote in inst, then sets
+// the superuser's password to inst.SuperPassword, the one Darkpanel holds,
+// whether or not they ran to their end. PostgreSQL's file makes each role
+// and then alters it, the superuser and its password too, so psql runs it
+// without ON_ERROR_STOP: a role that exists only reports an error. MySQL's
+// file leaves root out; mysql stops at its first error.
+func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) error {
+	lit, err := sqlSecret(inst.SuperPassword)
+	if err != nil {
+		return err
+	}
+	var ec dockerapi.ExecCreate
+	var input io.Reader = bytes.NewReader(sql)
+	reset := script{text: "ALTER USER 'root'@'localhost' IDENTIFIED BY " + lit + ";\n"}
+	switch inst.Engine {
+	case EnginePostgres:
+		ec = dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-U", "postgres", "-d", "postgres"}, User: "postgres", AttachStdin: true}
+		// The file holds each role's password hash, which a statement that
+		// fails would put in the container's log.
+		input = io.MultiReader(strings.NewReader(pgUnlogged), input)
+		reset = script{text: "ALTER ROLE postgres PASSWORD " + lit + ";\n"}
+	case EngineMySQL:
+		ec = dockerapi.ExecCreate{Cmd: []string{"mysql", "--batch", "-u", "root"}, Env: []string{"MYSQL_PWD=" + inst.SuperPassword}, AttachStdin: true}
+	default:
+		return fmt.Errorf("databases: instance %s has the unknown engine %q", inst.Name, inst.Engine)
+	}
+	var loadErr error
+	if len(sql) > 0 {
+		code, tail, err := api.ExecAttach(ctx, inst.Container, ec, input, io.Discard)
+		switch {
+		case err != nil:
+			loadErr = errcode.New(errcode.Unavailable, fmt.Sprintf("the users and grants did not load in %s: %v", inst.Container, err))
+		case code != 0:
+			loadErr = errcode.New(errcode.Unavailable, fmt.Sprintf("the users and grants did not load in %s: %s exited %d: %s",
+				inst.Container, ec.Cmd[0], code, redact(tail, []string{inst.SuperPassword})))
+		}
+	}
+	if _, err := run(ctx, api, inst, reset, inst.SuperPassword); err != nil {
+		why := errcode.From(err).Detail
+		if why == "" {
+			why = err.Error()
+		}
+		detail := "the superuser's password of " + inst.Name + " could not be set back to the one Darkpanel holds: " + why
+		if loadErr != nil {
+			detail = errcode.From(loadErr).Detail + "; " + detail
+		}
+		return errcode.New(errcode.Unavailable, detail)
+	}
+	return loadErr
 }
 
 // hexAnswer reads the lines of a statement that printed each value in

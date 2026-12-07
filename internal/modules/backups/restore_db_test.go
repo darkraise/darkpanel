@@ -1,0 +1,568 @@
+package backups
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// dbRig is an in-place rig whose host has the instances pg1 (PostgreSQL)
+// and my1 (MySQL) behind a dumpFake, each with the databases shop and
+// other. Creating a database is recorded among the fake's execs as
+// "create-database <name>".
+type dbRig struct {
+	*inplaceRig
+	inst      *dumpFake
+	createErr error
+}
+
+func newDBRig(t *testing.T) *dbRig {
+	t.Helper()
+	r := &dbRig{inplaceRig: newInplaceRig(t)}
+	r.inst = r.useDumps("pg1", databases.EnginePostgres, "my1", databases.EngineMySQL)
+	for _, c := range []string{"darkpanel-db-pg1", "darkpanel-db-my1"} {
+		r.inst.names[c] = []string{"other", "shop"}
+	}
+	oldExecer, oldCreate := instanceExecer, createDatabase
+	instanceExecer = func(*dockerapi.Client) databases.Execer { return r.inst }
+	createDatabase = func(_ context.Context, _ core.Env, inst databases.Instance, name string) error {
+		r.inst.mu.Lock()
+		defer r.inst.mu.Unlock()
+		r.inst.execs = append(r.inst.execs, dumpExec{container: inst.Container, cmd: []string{"create-database", name}})
+		return r.createErr
+	}
+	t.Cleanup(func() { instanceExecer, createDatabase = oldExecer, oldCreate })
+	return r
+}
+
+// dumpSnapshot makes the rig's snapshot the dump of file in instance, which
+// a run record names as succeeded when named; db is "" for the globals.
+func (r *dbRig) dumpSnapshot(instance, db, file string, named bool) {
+	r.t.Helper()
+	tags := []string{"darkpanel", "plan:nightly", "kind:db", "instance:" + instance}
+	if db != "" {
+		tags = append(tags, "db:"+db)
+	}
+	r.fake.snap = resticSnap(0, agentT0.Add(-time.Hour), tags...)
+	r.fake.snap["paths"] = []string{file}
+	if named {
+		r.addRuns("nightly", agentT0.Add(-2*time.Hour), 1, snapID(0))
+	}
+}
+
+// programs are the programs the instance's execs ran, in order, without
+// the statements that list databases or accounts.
+func (r *dbRig) programs() []string {
+	r.inst.mu.Lock()
+	defer r.inst.mu.Unlock()
+	var out []string
+	for _, e := range r.inst.execs {
+		if (e.cmd[0] == "psql" || e.cmd[0] == "mysql") && (strings.Contains(e.in, "SELECT") || strings.Contains(e.in, "SHOW")) {
+			continue
+		}
+		out = append(out, e.cmd[0])
+	}
+	return out
+}
+
+func (r *dbRig) ran(program string) []dumpExec { return r.inst.ran(program) }
+
+// failed applies backups.restore.inplace and returns the change that
+// failed and its error.
+func (r *dbRig) failed(in RestoreInplaceInput) (core.ChangeView, error) {
+	r.t.Helper()
+	cv, err := r.act("inplace", in)
+	if err == nil || cv.State == core.StateCompleted {
+		r.t.Fatalf("backups.restore.inplace %+v: %s, want a failure", in, cv.State)
+	}
+	return cv, err
+}
+
+type engineCase struct{ instance, container, ext, dump, load string }
+
+var engineCases = []engineCase{
+	{"pg1", "darkpanel-db-pg1", "pgdump", "pg_dump", "pg_restore"},
+	{"my1", "darkpanel-db-my1", "sql", "mysqldump", "mysql"},
+}
+
+func TestRestoreDatabaseInPlace(t *testing.T) {
+	id := snapID(0)
+	ctx := context.Background()
+
+	for _, c := range engineCases {
+		t.Run(c.instance, func(t *testing.T) {
+			r := newDBRig(t)
+			file := "/" + c.instance + "/shop." + c.ext
+			r.dumpSnapshot(c.instance, "shop", file, true)
+			in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database"}
+			pv, err := r.planRestore("inplace", in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pv.Confirmation != "nightly" {
+				t.Errorf("the plan asks for the phrase %q, want the plan slug nightly", pv.Confirmation)
+			}
+			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+				return strings.Contains(l.Text, "does not hold") && strings.Contains(l.Text, "stay")
+			}) {
+				t.Errorf("the plan %+v does not say that objects absent from the dump stay", pv.Diff)
+			}
+			if got := append(r.changing(), r.programs()...); len(got) != 0 || len(r.fake.ran("dump")) != 0 {
+				t.Fatalf("planning ran %q", got)
+			}
+
+			cv, out := r.restored(in)
+			keys, err := lifecycle.ChangeLockKeys(ctx, r.db, cv.ID)
+			if err != nil || !slices.Contains(keys, "compose:"+c.container) {
+				t.Errorf("the change holds %q (%v), want compose:%s among them", keys, err, c.container)
+			}
+			backups, dumps := r.fake.ran("backup"), r.fake.ran("dump")
+			if len(backups) != 1 || len(dumps) != 1 || len(r.fake.ran("restore")) != 0 {
+				t.Fatalf("restic ran %q and %d dumps, want one backup and one dump", r.changing(), len(dumps))
+			}
+			b := backups[0].Args
+			wantTags := "darkpanel,pre-restore,restore-of:nightly,kind:db,instance:" + c.instance + ",db:shop"
+			if tags := values(b, "--tag"); !slices.Equal(tags, []string{wantTags}) || strings.Contains(strings.Join(b, " "), "plan:") {
+				t.Errorf("the pre-restore dump is tagged %q, want %q and no plan: tag", tags, wantTags)
+			}
+			if name, _ := optionValue(b, "--stdin-filename"); name != file[1:] || !slices.Contains(b, "--stdin") {
+				t.Errorf("the pre-restore dump is stored as %q, want %q from restic's input", name, file[1:])
+			}
+			if host, _ := optionValue(b, "--host"); host != "h1" {
+				t.Errorf("the pre-restore dump has --host %q, want this host's id", host)
+			}
+			if !slices.Equal(r.fake.inputs, []string{"dump of shop"}) {
+				t.Errorf("restic stored %q, want what the dump command of shop printed", r.fake.inputs)
+			}
+			if got, want := resticArgs(dumps[0]), []string{"dump", id, file}; !slices.Equal(got, want) {
+				t.Errorf("restic %q, want %q", got, want)
+			}
+			inst, err := databases.LoadInstance(ctx, r.db, coretest.Sealer{}, c.instance)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := r.programs(), []string{c.dump, c.load}; !slices.Equal(got, want) {
+				t.Fatalf("the instance ran %q, want the pre-restore dump and then the load: %q", got, want)
+			}
+			loads := r.ran(c.load)
+			load := loads[len(loads)-1]
+			want := databases.LoadCmd(inst, "shop")
+			if !slices.Equal(load.cmd, want.Cmd) || !slices.Equal(load.env, want.Env) || load.container != c.container || load.in != "file "+file {
+				t.Errorf("the load is %+v, want %q in %s reading what restic dump printed", load, want.Cmd, c.container)
+			}
+			if n := len(r.fake.held); n < 3 || slices.Contains(r.fake.held[n-3:], false) {
+				t.Errorf("host lock held at the restic calls: %v, want it at the task's snapshots, backup and dump", r.fake.held)
+			}
+			allowedByRules(t, r.fake.calls)
+			if out.Snapshot != id || out.Kind != "database" || !slices.Equal(out.Targets, []string{c.instance + "/shop"}) || out.PreRestoreSnapshot != preRestoreID {
+				t.Errorf("output %+v, want the pre-restore dump %s of %s/shop", out, preRestoreID, c.instance)
+			}
+			if got, want := r.row(cv.ID), "database "+c.instance+"/shop [] "+preRestoreID+" succeeded"; got != want {
+				t.Errorf("record %q, want %q", got, want)
+			}
+		})
+	}
+
+	// start plans and applies a restore of pg1's shop; before changes the
+	// rig first.
+	start := func(t *testing.T, before func(r *dbRig)) (*dbRig, RestoreInplaceInput) {
+		r := newDBRig(t)
+		r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+		if before != nil {
+			before(r)
+		}
+		return r, RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database"}
+	}
+
+	t.Run("a load that fails fails the restore", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) { r.inst.fail["load"] = 3 })
+		cv, err := r.failed(in)
+		msg := err.Error()
+		if !strings.Contains(msg, "pg_restore") || !strings.Contains(msg, "exited 3") || !strings.Contains(msg, "partly restored") || !strings.Contains(msg, preRestoreID) {
+			t.Errorf("error %q, want the load's exit, what may be partly restored and the pre-restore dump", msg)
+		}
+		if strings.Contains(msg, dumpSuperPassword) {
+			t.Errorf("error %q holds the superuser password", msg)
+		}
+		if got, want := r.row(cv.ID), "database pg1/shop [] "+preRestoreID+" failed"; got != want {
+			t.Errorf("record %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a dump restic cuts short fails the restore though the load exits 0", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) {
+			// pg_restore exits 0 on the start of a dump (PostgreSQL 17).
+			r.inst.cutIsEOF = true
+			r.fake.dump = func(_ core.Cmd, stdout io.Writer) error {
+				_, _ = io.WriteString(stdout, "half a du")
+				return &platform.StreamExit{Code: 1, Stderr: "Fatal: pack file is damaged\n"}
+			}
+		})
+		cv, err := r.failed(in)
+		if msg := err.Error(); !strings.Contains(msg, "pack file is damaged") || !strings.Contains(msg, "partly restored") || !strings.Contains(msg, preRestoreID) {
+			t.Errorf("error %q, want restic's failure, what may be partly restored and the pre-restore dump", msg)
+		}
+		if got := r.row(cv.ID); !strings.HasSuffix(got, " failed") {
+			t.Errorf("record %q, want it failed", got)
+		}
+		if loads := r.ran("pg_restore"); len(loads) != 1 || loads[0].in != "half a du" {
+			t.Errorf("the load read %+v, want the half restic wrote", loads)
+		}
+	})
+
+	t.Run("a pre-restore dump that fails restores nothing", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) { r.inst.fail["shop"] = 1 })
+		cv, err := r.failed(in)
+		if msg := err.Error(); !strings.Contains(msg, "nothing was restored") || strings.Contains(msg, dumpSuperPassword) {
+			t.Errorf("error %q, want one that says nothing was restored, without the password", msg)
+		}
+		if len(r.fake.ran("dump")) != 0 || len(r.ran("pg_restore")) != 0 || r.row(cv.ID) != "" {
+			t.Errorf("restic dump ran %d times, the load %d times, record %q: want nothing after the failed dump",
+				len(r.fake.ran("dump")), len(r.ran("pg_restore")), r.row(cv.ID))
+		}
+	})
+
+	t.Run("a database the instance no longer has is created and loaded", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) { r.inst.names["darkpanel-db-pg1"] = []string{"other"} })
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return l.Op == "+" && strings.Contains(l.Text, "is created") }) {
+			t.Errorf("the plan %+v does not say that the database is created", pv.Diff)
+		}
+		cv, out := r.restored(in)
+		if got, want := r.programs(), []string{"create-database", "pg_restore"}; !slices.Equal(got, want) {
+			t.Errorf("the instance ran %q, want %q", got, want)
+		}
+		if len(r.fake.ran("backup")) != 0 || out.PreRestoreSnapshot != "" {
+			t.Errorf("a pre-restore dump %q was taken of a database that does not exist", out.PreRestoreSnapshot)
+		}
+		if got, want := r.row(cv.ID), "database pg1/shop []  succeeded"; got != want {
+			t.Errorf("record %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a later attempt keeps the first pre-restore dump", func(t *testing.T) {
+		r, in := start(t, nil)
+		first := strings.Repeat("cd", 32)
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, err := HostLock(ctx, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cv, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+		if err == nil {
+			err = r.db.Write(ctx, func(tx *sql.Tx) error {
+				_, err := tx.Exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, path, pre_restore_snapshot, outcome, created_at)
+					VALUES (?, ?, 'database', ?, 'pg1/shop', '[]', ?, 'running', ?)`, cv.ID, cv.ID, id, first, agentT0.Format(timeFormat))
+				return err
+			})
+		}
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done := r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+			t.Fatalf("change %s: %+v", done.State, done.Error)
+		}
+		if len(r.fake.ran("backup")) != 0 || !slices.Equal(r.programs(), []string{"pg_restore"}) {
+			t.Errorf("restic backup ran %d times and the instance ran %q, want only the load", len(r.fake.ran("backup")), r.programs())
+		}
+		if got, want := r.row(cv.ID), "database pg1/shop [] "+first+" succeeded"; got != want {
+			t.Errorf("record %q, want %q", got, want)
+		}
+	})
+
+	t.Run("refusals", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			before func(r *dbRig)
+			in     RestoreInplaceInput
+			code   errcode.Code
+			says   string
+		}{
+			"a dump no run names as succeeded": {
+				before: func(r *dbRig) { r.exec(`DELETE FROM backups_runs`) },
+				code:   errcode.NotFound, says: "no backup run",
+			},
+			"chosen paths": {in: RestoreInplaceInput{Paths: []string{"/srv/a"}}, code: errcode.InvalidInput, says: "whole"},
+			"the globals as a database": {
+				before: func(r *dbRig) { r.dumpSnapshot("pg1", "", "/pg1/globals.sql", false) },
+				code:   errcode.InvalidInput, says: "globals",
+			},
+			"an instance this host does not have": {
+				before: func(r *dbRig) { r.dumpSnapshot("gone", "shop", "/gone/shop.pgdump", false) },
+				code:   errcode.NotFound, says: "gone",
+			},
+			"a dump of the other engine": {
+				before: func(r *dbRig) { r.dumpSnapshot("pg1", "shop", "/pg1/shop.sql", false) },
+				code:   errcode.InvalidInput, says: "/pg1/shop.pgdump",
+			},
+			"a database name no dump command takes": {
+				before: func(r *dbRig) { r.dumpSnapshot("pg1", "a b", "/pg1/a b.pgdump", false) },
+				code:   errcode.InvalidInput, says: "not understood",
+			},
+			"an instance that does not answer": {
+				before: func(r *dbRig) { r.inst.down = errors.New("container darkpanel-db-pg1 is not running") },
+				code:   errcode.Unavailable, says: "not running",
+			},
+			"a files snapshot": {
+				before: func(r *dbRig) {
+					r.fake.snap = resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "kind:files")
+				},
+				code: errcode.InvalidInput, says: "kind",
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				r, in := start(t, tc.before)
+				in.Paths = tc.in.Paths
+				_, err := r.planRestore("inplace", in)
+				if e := errcode.From(err); err == nil || e.Code != tc.code || !strings.Contains(e.Detail, tc.says) {
+					t.Fatalf("plan error %v, want %s that says %q", err, tc.code, tc.says)
+				}
+				if got := append(r.changing(), r.programs()...); len(got) != 0 {
+					t.Errorf("the refused plan ran %q", got)
+				}
+			})
+		}
+	})
+}
+
+func TestRestoreIntoNewName(t *testing.T) {
+	id := snapID(0)
+	for _, c := range engineCases {
+		t.Run(c.instance, func(t *testing.T) {
+			r := newDBRig(t)
+			file := "/" + c.instance + "/shop." + c.ext
+			r.dumpSnapshot(c.instance, "shop", file, true)
+			in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database", NewName: "shop_copy"}
+			pv, err := r.planRestore("inplace", in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "shop is not touched") }) {
+				t.Errorf("the plan %+v does not say that the original database is left alone", pv.Diff)
+			}
+			cv, out := r.restored(in)
+			if got, want := r.programs(), []string{"create-database", c.load}; !slices.Equal(got, want) {
+				t.Fatalf("the instance ran %q, want %q", got, want)
+			}
+			if created := r.ran("create-database"); !slices.Equal(created[0].cmd, []string{"create-database", "shop_copy"}) || created[0].container != c.container {
+				t.Errorf("created %+v, want shop_copy in %s", created[0], c.container)
+			}
+			inst, err := databases.LoadInstance(context.Background(), r.db, coretest.Sealer{}, c.instance)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loads := r.ran(c.load)
+			if load := loads[len(loads)-1]; !slices.Equal(load.cmd, databases.LoadCmd(inst, "shop_copy").Cmd) || load.in != "file "+file {
+				t.Errorf("the load is %+v, want %q reading the dump", load, databases.LoadCmd(inst, "shop_copy").Cmd)
+			}
+			r.inst.mu.Lock()
+			for _, e := range r.inst.execs {
+				for _, a := range e.cmd {
+					if a == "shop" || strings.HasSuffix(a, "=shop") {
+						t.Errorf("%q names the original database", e.cmd)
+					}
+				}
+				if strings.Contains(e.in, "shop;") || strings.Contains(e.in, "`shop`") || strings.Contains(e.in, `"shop"`) {
+					t.Errorf("the statement %q names the original database", e.in)
+				}
+			}
+			r.inst.mu.Unlock()
+			if len(r.fake.ran("backup")) != 0 || out.PreRestoreSnapshot != "" {
+				t.Errorf("a pre-restore dump %q was taken for a restore into a new name", out.PreRestoreSnapshot)
+			}
+			if !slices.Equal(out.Targets, []string{c.instance + "/shop_copy"}) {
+				t.Errorf("targets %q, want the new database", out.Targets)
+			}
+			if got, want := r.row(cv.ID), "database "+c.instance+"/shop_copy []  succeeded"; got != want {
+				t.Errorf("record %q, want %q", got, want)
+			}
+		})
+	}
+
+	t.Run("a database that cannot be created loads nothing", func(t *testing.T) {
+		r := newDBRig(t)
+		r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+		r.createErr = errcode.New(errcode.Unavailable, "a statement in darkpanel-db-pg1 failed with exit status 3: permission denied")
+		_, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database", NewName: "shop_copy"})
+		if !strings.Contains(err.Error(), "permission denied") || len(r.ran("pg_restore")) != 0 || len(r.fake.ran("dump")) != 0 {
+			t.Errorf("error %v after %d loads, want the create's failure and no load", err, len(r.ran("pg_restore")))
+		}
+	})
+
+	t.Run("refusals", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			in   RestoreInplaceInput
+			says string
+		}{
+			"a name a database has":           {RestoreInplaceInput{Kind: "database", NewName: "other"}, "already has"},
+			"the name of the dumped database": {RestoreInplaceInput{Kind: "database", NewName: "shop"}, "in place"},
+			"a name the engine keeps":         {RestoreInplaceInput{Kind: "database", NewName: "pg_copy"}, "keeps for itself"},
+			"a name with a capital":           {RestoreInplaceInput{Kind: "database", NewName: "Shop2"}, ""},
+			"a new name for files":            {RestoreInplaceInput{Kind: "files", NewName: "shop_copy"}, "database"},
+			"a new name for the globals":      {RestoreInplaceInput{Kind: "globals", NewName: "shop_copy"}, "database"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				r := newDBRig(t)
+				r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+				tc.in.Repo, tc.in.Snapshot = "D1", id
+				_, err := r.planRestore("inplace", tc.in)
+				if e := errcode.From(err); err == nil || e.Code != errcode.InvalidInput || !strings.Contains(e.Detail+e.Error(), tc.says) {
+					t.Fatalf("plan error %v, want invalid_input that says %q", err, tc.says)
+				}
+				if got := append(r.changing(), r.programs()...); len(got) != 0 {
+					t.Errorf("the refused plan ran %q", got)
+				}
+			})
+		}
+	})
+}
+
+func TestRestoreGlobals(t *testing.T) {
+	id := snapID(0)
+	resets := map[string]string{
+		"pg1": "ALTER ROLE postgres PASSWORD '" + dumpSuperPassword + "';",
+		"my1": "ALTER USER 'root'@'localhost' IDENTIFIED BY '" + dumpSuperPassword + "';",
+	}
+	client := map[string]string{"pg1": "psql", "my1": "mysql"}
+
+	for _, c := range engineCases {
+		t.Run(c.instance, func(t *testing.T) {
+			r := newDBRig(t)
+			file := "/" + c.instance + "/globals.sql"
+			r.dumpSnapshot(c.instance, "", file, true)
+			in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "globals"}
+			pv, err := r.planRestore("inplace", in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pv.Confirmation != "nightly" || len(r.changing()) != 0 || len(r.programs()) != 0 {
+				t.Fatalf("the plan asks for %q and ran %q %q, want the plan slug and nothing run", pv.Confirmation, r.changing(), r.programs())
+			}
+			cv, out := r.restored(in)
+
+			backups := r.fake.ran("backup")
+			if len(backups) != 1 {
+				t.Fatalf("restic backup ran %d times, want the pre-restore dump of the users and grants", len(backups))
+			}
+			wantTags := "darkpanel,pre-restore,restore-of:nightly,kind:db,instance:" + c.instance
+			if tags := values(backups[0].Args, "--tag"); !slices.Equal(tags, []string{wantTags}) {
+				t.Errorf("the pre-restore dump is tagged %q, want %q", tags, wantTags)
+			}
+			if name, _ := optionValue(backups[0].Args, "--stdin-filename"); name != file[1:] {
+				t.Errorf("the pre-restore dump is stored as %q, want %q", name, file[1:])
+			}
+			if dumps := r.fake.ran("dump"); len(dumps) != 1 || !slices.Equal(resticArgs(dumps[0]), []string{"dump", id, file}) {
+				t.Errorf("restic dump ran %d times, want once for %s", len(dumps), file)
+			}
+
+			var load, reset *dumpExec
+			r.inst.mu.Lock()
+			for i, e := range r.inst.execs {
+				switch {
+				case strings.Contains(e.in, "file "+file):
+					load = &r.inst.execs[i]
+				case strings.Contains(e.in, resets[c.instance]):
+					if load == nil {
+						t.Errorf("the superuser's password was set before the globals ran")
+					}
+					reset = &r.inst.execs[i]
+				}
+			}
+			r.inst.mu.Unlock()
+			if load == nil || reset == nil {
+				t.Fatalf("the instance ran %q, want the globals file and then %q", r.programs(), resets[c.instance])
+			}
+			if load.cmd[0] != client[c.instance] || strings.Contains(strings.Join(load.cmd, " "), "ON_ERROR_STOP") || load.container != c.container {
+				t.Errorf("the globals ran through %q in %s, want %s without ON_ERROR_STOP in %s", load.cmd, load.container, client[c.instance], c.container)
+			}
+			for _, e := range []*dumpExec{load, reset} {
+				if strings.Contains(strings.Join(e.cmd, " "), dumpSuperPassword) {
+					t.Errorf("%q names the superuser password", e.cmd)
+				}
+			}
+			if out.Kind != "globals" || !slices.Equal(out.Targets, []string{c.instance + " globals"}) || out.PreRestoreSnapshot != preRestoreID {
+				t.Errorf("output %+v, want the globals of %s and the pre-restore dump", out, c.instance)
+			}
+			if got, want := r.row(cv.ID), "globals "+c.instance+" globals [] "+preRestoreID+" succeeded"; got != want {
+				t.Errorf("record %q, want %q", got, want)
+			}
+			if strings.Contains(string(cv.Output), dumpSuperPassword) {
+				t.Errorf("the change's output holds the superuser password: %s", cv.Output)
+			}
+			allowedByRules(t, r.fake.calls)
+		})
+	}
+
+	t.Run("a globals file restic cannot read runs no statement", func(t *testing.T) {
+		r := newDBRig(t)
+		r.dumpSnapshot("pg1", "", "/pg1/globals.sql", true)
+		r.fake.dump = func(_ core.Cmd, stdout io.Writer) error {
+			_, _ = io.WriteString(stdout, "CREATE ROLE half")
+			return &platform.StreamExit{Code: 1, Stderr: "Fatal: pack file is damaged\n"}
+		}
+		cv, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "globals"})
+		if !strings.Contains(err.Error(), "nothing was restored") || len(r.programs()) != 0 || len(r.fake.ran("backup")) != 0 || r.row(cv.ID) != "" {
+			t.Errorf("error %v, the instance ran %q, record %q: want nothing run or recorded", err, r.programs(), r.row(cv.ID))
+		}
+	})
+
+	t.Run("a password that is not set back fails the restore", func(t *testing.T) {
+		r := newDBRig(t)
+		r.dumpSnapshot("my1", "", "/my1/globals.sql", true)
+		r.inst.failOn = "ALTER USER 'root'"
+		cv, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "globals"})
+		if msg := err.Error(); !strings.Contains(msg, "password") || strings.Contains(msg, dumpSuperPassword) || !strings.Contains(msg, preRestoreID) {
+			t.Errorf("error %q, want one about the superuser's password, without it, naming the pre-restore dump", msg)
+		}
+		if got := r.row(cv.ID); !strings.HasSuffix(got, " failed") {
+			t.Errorf("record %q, want it failed", got)
+		}
+	})
+
+	t.Run("a database dump as the globals", func(t *testing.T) {
+		r := newDBRig(t)
+		r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+		_, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "globals"})
+		if e := errcode.From(err); err == nil || e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "database") {
+			t.Fatalf("plan error %v, want invalid_input that says the snapshot is a database's", err)
+		}
+	})
+}
+
+// A dump that no run record names as succeeded is no source of a copy
+// either: restic keeps the snapshot of a dump that was cut short until a
+// run forgets it.
+func TestCopyRefusesUnnamedDump(t *testing.T) {
+	r := newDBRig(t)
+	r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", false)
+	_, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)})
+	if e := errcode.From(err); err == nil || e.Code != errcode.NotFound || !strings.Contains(e.Detail, "no backup run") {
+		t.Fatalf("error %v, want not_found that says no backup run recorded the dump", err)
+	}
+	if len(r.fake.ran("restore")) != 0 {
+		t.Errorf("restic restore ran for a dump no run names")
+	}
+	r.addRuns("nightly", agentT0.Add(-2*time.Hour), 1, snapID(0))
+	if _, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)}); err != nil {
+		t.Fatalf("a copy of a dump a run names as succeeded: %v", err)
+	}
+}

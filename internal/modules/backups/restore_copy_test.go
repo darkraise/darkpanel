@@ -45,6 +45,10 @@ type restoreFake struct {
 	backup  func(cmd core.Cmd, stdout io.Writer) error
 	restore func(cmd core.Cmd) error
 	event   func(string)
+	// dump writes what restic dump prints ("file <path>" when nil), and
+	// inputs are what each backup --stdin read.
+	dump   func(cmd core.Cmd, stdout io.Writer) error
+	inputs []string
 	// writeUnder keeps a restore whose target is the host itself from
 	// writing anything.
 	writeUnder string
@@ -66,7 +70,7 @@ func (f *restoreFake) Stream(context.Context, string, []string, func([]byte) err
 	return errors.New("restoreFake: Stream")
 }
 
-func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, stdout io.Writer) error {
+func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
 	held := false
 	if release, err := HostLock(ctx, 0); err != nil {
 		held = true
@@ -76,7 +80,7 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, stdou
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
 	f.held = append(f.held, held)
-	snap, size, listing, backup, restore, event := f.snap, f.size, f.listing, f.backup, f.restore, f.event
+	snap, size, listing, backup, restore, event, dump := f.snap, f.size, f.listing, f.backup, f.restore, f.event, f.dump
 	f.mu.Unlock()
 	if sub := cmd.Args[0]; event != nil && (sub == "backup" || sub == "restore") {
 		event("restic " + sub)
@@ -95,10 +99,25 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, stdou
 		_, err := io.WriteString(stdout, listing)
 		return err
 	case "backup":
+		if slices.Contains(cmd.Args, "--stdin") {
+			in, err := io.ReadAll(stdin)
+			f.mu.Lock()
+			f.inputs = append(f.inputs, string(in))
+			f.mu.Unlock()
+			if err != nil {
+				return err
+			}
+		}
 		if backup == nil {
 			backup = preRestoreSummary
 		}
 		return backup(cmd, stdout)
+	case "dump":
+		if dump != nil {
+			return dump(cmd, stdout)
+		}
+		_, err := io.WriteString(stdout, "file "+cmd.Args[2])
+		return err
 	case "restore":
 		target, _ := optionValue(cmd.Args, "--target")
 		if f.writeUnder != "" && strings.HasPrefix(target, f.writeUnder+"/") {
@@ -399,6 +418,10 @@ func TestRestoreCopy(t *testing.T) {
 			r := newRestoreRig(t, time.Hour)
 			r.fake.snap["tags"], r.fake.snap["paths"] = tt.tags, tt.snapPaths
 			r.fake.listing = listing
+			if slices.Contains(tt.tags, "kind:db") {
+				// Only a dump a run record names as succeeded is offered.
+				r.addRuns("nightly", agentT0.Add(-2*time.Hour), 1, id)
+			}
 			cv, out := r.copied(RestoreCopyInput{Repo: "D1", Snapshot: id, Paths: tt.paths})
 			dir := filepath.Join(r.dir, cv.ID)
 

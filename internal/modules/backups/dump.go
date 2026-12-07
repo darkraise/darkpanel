@@ -128,12 +128,20 @@ func (r *runner) releaseAfterDump(ctx context.Context, owner string) {
 	}
 }
 
-func (r *runner) dumpDatabase(ctx context.Context, api databases.Execer, inst databases.Instance, db string) SnapshotRun {
-	ext := "sql"
+// dumpFile is the name the dump of database db of inst has in a snapshot.
+func dumpFile(inst databases.Instance, db string) string {
 	if inst.Engine == databases.EnginePostgres {
-		ext = "pgdump"
+		return inst.Name + "/" + db + ".pgdump"
 	}
-	feed := func(ctx context.Context, w io.Writer) error {
+	return inst.Name + "/" + db + ".sql"
+}
+
+// globalsFile is the name an instance's globals have in a snapshot.
+func globalsFile(inst databases.Instance) string { return inst.Name + "/globals.sql" }
+
+// dumpFeed writes the dump of database db of inst to w.
+func dumpFeed(api databases.Execer, inst databases.Instance, db string) func(ctx context.Context, w io.Writer) error {
+	return func(ctx context.Context, w io.Writer) error {
 		code, tail, err := api.ExecAttach(ctx, inst.Container, databases.DumpCmd(inst, db), nil, w)
 		switch {
 		case err != nil:
@@ -143,7 +151,10 @@ func (r *runner) dumpDatabase(ctx context.Context, api databases.Execer, inst da
 		}
 		return nil
 	}
-	return r.stdinSnapshot(ctx, inst.Name+"/"+db, ",instance:"+inst.Name+",db:"+db, inst.Name+"/"+db+"."+ext, inst.SuperPassword, feed)
+}
+
+func (r *runner) dumpDatabase(ctx context.Context, api databases.Execer, inst databases.Instance, db string) SnapshotRun {
+	return r.stdinSnapshot(ctx, inst.Name+"/"+db, ",instance:"+inst.Name+",db:"+db, dumpFile(inst, db), inst.SuperPassword, dumpFeed(api, inst, db))
 }
 
 func (r *runner) dumpGlobals(ctx context.Context, api databases.Execer, inst databases.Instance) SnapshotRun {
@@ -153,14 +164,18 @@ func (r *runner) dumpGlobals(ctx context.Context, api databases.Execer, inst dat
 		code, cause := failure(err, append(r.secrets(), inst.SuperPassword))
 		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
-	return r.stdinSnapshot(ctx, source, ",instance:"+inst.Name, inst.Name+"/globals.sql", inst.SuperPassword,
-		func(_ context.Context, w io.Writer) error {
-			if len(sql) == 0 {
-				return nil
-			}
-			_, err := w.Write(sql)
-			return err
-		})
+	return r.stdinSnapshot(ctx, source, ",instance:"+inst.Name, globalsFile(inst), inst.SuperPassword, bytesFeed(sql))
+}
+
+// bytesFeed writes b to w.
+func bytesFeed(b []byte) func(context.Context, io.Writer) error {
+	return func(_ context.Context, w io.Writer) error {
+		if len(b) == 0 {
+			return nil
+		}
+		_, err := w.Write(b)
+		return err
+	}
 }
 
 // lastLine is the last line of a command's stderr that says something.
@@ -171,14 +186,20 @@ func lastLine(stderr []byte) string {
 
 var errResticEnded = errors.New("restic ended before the dump did")
 
-// stdinSnapshot stores what feed writes as the file name of one kind:db
-// snapshot. The snapshot succeeds only when feed and restic both do. A feed
+// stdinSnapshot stores what feed writes as the file of one of the plan's
+// kind:db snapshots.
+func (r *runner) stdinSnapshot(ctx context.Context, source, tags, file, secret string, feed func(ctx context.Context, w io.Writer) error) SnapshotRun {
+	return stdinSnapshot(ctx, r.rc, r.d.HostID, "darkpanel,plan:"+r.plan.Slug+",kind:db"+tags, source, file, append(r.secrets(), secret), feed)
+}
+
+// stdinSnapshot stores what feed writes as the file name of one snapshot
+// with tags. The snapshot succeeds only when feed and restic both do. A feed
 // that fails closes restic's input with its error, which the runner answers
 // by killing restic before it can take the cut stream for a whole one; a
 // snapshot restic wrote all the same is forgotten, and is never named in
 // the record, so no list offers it.
-func (r *runner) stdinSnapshot(ctx context.Context, source, tags, file, secret string, feed func(ctx context.Context, w io.Writer) error) SnapshotRun {
-	secrets := append(r.secrets(), secret)
+func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file string, secrets []string,
+	feed func(ctx context.Context, w io.Writer) error) SnapshotRun {
 	pr, pw := io.Pipe()
 	fctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -189,8 +210,8 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, tags, file, secret s
 		fed <- err
 	}()
 	var out summaryWriter
-	rerr := resticPipe(ctx, r.rc, pr, &out, "backup", "--json", "--stdin", "--stdin-filename", file,
-		"--tag", "darkpanel,plan:"+r.plan.Slug+",kind:db"+tags, "--host", r.d.HostID, "--retry-lock", "30m")
+	rerr := resticPipe(ctx, rc, pr, &out, "backup", "--json", "--stdin", "--stdin-filename", file,
+		"--tag", tags, "--host", hostID, "--retry-lock", "30m")
 	// A feed still writing after restic ended has nowhere to write to.
 	_ = pr.CloseWithError(errResticEnded)
 	stop()
@@ -216,7 +237,7 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, tags, file, secret s
 	}
 	snap.State = RunFailed
 	if ok {
-		if _, err := resticRun(ctx, r.rc, "forget", "--retry-lock", "30m", sum.SnapshotID); err != nil {
+		if _, err := resticRun(ctx, rc, "forget", "--retry-lock", "30m", sum.SnapshotID); err != nil {
 			_, why := failure(err, secrets)
 			snap.Cause = clip(snap.Cause + "; the snapshot restic wrote from the cut stream was not removed: " + why)
 		}
