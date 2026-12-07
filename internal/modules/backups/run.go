@@ -495,7 +495,22 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	rec.NextDue = d.nextDueAfter(ctx, p, start, rec.State == RunSucceeded)
+	// An empty next due time reads as never overdue, so one that cannot be
+	// worked out is not left empty in silence: the run does not count as a
+	// success, which leaves the plan's last success, and so the due time its
+	// newest record holds, as they were.
+	due, err := d.nextDueAfter(ctx, p, start, rec.State == RunSucceeded)
+	if err != nil {
+		slog.Warn("backups: work out when the plan is next due", "plan", p.Slug, "error", err)
+		due = d.lastNextDue(ctx, p.Slug)
+		if rec.State == RunSucceeded {
+			rec.State = RunPartial
+		}
+		if rec.ErrorCode == "" {
+			rec.ErrorCode, rec.Cause = failure(fmt.Errorf("the plan's next due time could not be worked out: %w", err), nil)
+		}
+	}
+	rec.NextDue = due
 	dumped = d.stillRecorded(ctx, dumped)
 	err = d.DB.Write(ctx, func(tx *sql.Tx) error {
 		var last string

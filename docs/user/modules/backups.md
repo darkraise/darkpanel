@@ -137,7 +137,9 @@ days old, and checks the repository's structure, without reading the data
 back, at most once in 7 days. When one of these steps fails, the run ends
 `partial` with that error and the rest waits for the next run. Each run
 record also holds when the plan is next due: the first time on its schedule
-after the plan's last success, plus the random delay.
+after the plan's last success, plus the random delay. A run whose next due
+time cannot be worked out also ends `partial`, and the plan keeps the due
+time it had.
 
 The controller reads each online host's new runs once a minute and sends a
 `backup.failed` notification (critical) for each run that ended `failed` or

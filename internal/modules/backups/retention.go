@@ -224,8 +224,9 @@ func nextDue(ctx context.Context, exec core.Runner, p *planRecord, base time.Tim
 	if res.ExitCode != 0 {
 		return time.Time{}, fmt.Errorf("backups: systemd-analyze exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
 	}
-	// systemd-analyze prints an "(in UTC)" line unless the host's zone is
-	// UTC, where the "Next elapse" line is in UTC itself.
+	// systemd-analyze prints an "(in UTC)" line unless the host's zone has
+	// no offset from UTC, where the "Next elapse" line is in UTC itself under
+	// the zone's own name (UTC, GMT).
 	var utc, local string
 	for line := range strings.Lines(string(res.Stdout)) {
 		switch k, v, _ := strings.Cut(strings.TrimSpace(line), ": "); k {
@@ -238,18 +239,18 @@ func nextDue(ctx context.Context, exec core.Runner, p *planRecord, base time.Tim
 	if local == "never" {
 		return time.Time{}, nil
 	}
-	at, err := time.Parse("Mon 2006-01-02 15:04:05 UTC", cmp.Or(utc, local))
+	elapse := cmp.Or(utc, local)
+	at, err := time.Parse("Mon 2006-01-02 15:04:05", elapse[:max(strings.LastIndexByte(elapse, ' '), 0)])
 	if err != nil {
-		return time.Time{}, fmt.Errorf("backups: systemd-analyze printed the elapse %q: %w", cmp.Or(utc, local), err)
+		return time.Time{}, fmt.Errorf("backups: systemd-analyze printed the elapse %q: %w", elapse, err)
 	}
 	return at.Add(time.Duration(p.RandomDelaySeconds) * time.Second), nil
 }
 
 // nextDueAfter is the next due time a run record of plan p holds: counted
 // from the plan's last success, which is this run when succeeded, or from
-// its creation when it never succeeded. A time that cannot be worked out is
-// "", which no reader takes for overdue, and is logged.
-func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Time, succeeded bool) string {
+// its creation when it never succeeded.
+func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Time, succeeded bool) (string, error) {
 	base, err := func() (time.Time, error) {
 		var last string
 		if err := d.DB.Read().QueryRowContext(ctx, `SELECT COALESCE(MAX(started_at), '') FROM backups_runs
@@ -262,12 +263,20 @@ func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Tim
 		}
 		return base, err
 	}()
-	if err == nil {
-		var at time.Time
-		if at, err = nextDue(ctx, d.Exec, p, base); err == nil {
-			return stamp(at)
-		}
+	if err != nil {
+		return "", fmt.Errorf("backups: read the last success of plan %s: %w", p.Slug, err)
 	}
-	slog.Warn("backups: work out when the plan is next due", "plan", p.Slug, "error", err)
-	return ""
+	at, err := nextDue(ctx, d.Exec, p, base)
+	return stamp(at), err
+}
+
+// lastNextDue is the next due time of plan slug's newest run record, "" when
+// it has none.
+func (d RunDeps) lastNextDue(ctx context.Context, slug string) string {
+	var due string
+	err := d.DB.Read().QueryRowContext(ctx, `SELECT next_due FROM backups_runs WHERE plan = ? ORDER BY id DESC LIMIT 1`, slug).Scan(&due)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		slog.Warn("backups: read the plan's last next due time", "plan", slug, "error", err)
+	}
+	return due
 }

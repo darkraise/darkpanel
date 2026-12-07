@@ -426,27 +426,45 @@ func TestNextDue(t *testing.T) {
 	r.deps.Lock, r.pipe.backup = lock, summaryOK
 	allowedByRules(t, asked)
 
-	// A host in UTC prints no "(in UTC)" line.
-	answer = "    Next elapse: Thu 2026-12-10 03:00:00 UTC\n       From now: 2 days left\n"
-	if rec := r.mustRun("a"); rec.NextDue != "2026-12-10T03:30:00Z" {
-		t.Errorf("due %q from a UTC host's answer, want 2026-12-10T03:30:00Z", rec.NextDue)
+	// A schedule with no later elapse is no failure and has no due time.
+	answer = "    Next elapse: never\n"
+	if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.NextDue != "" || rec.ErrorCode != "" {
+		t.Errorf("a schedule that never elapses again: %+v, want succeeded with no due time", rec)
 	}
-	// A schedule with no later elapse, and an answer that cannot be used,
-	// leave the run as it is with no due time.
-	for _, a := range []string{"    Next elapse: never\n", "    Next elapse: soon\n", ""} {
-		answer = a
-		if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.NextDue != "" {
-			t.Errorf("answer %q: %s run due %q, want succeeded with no due time", a, rec.State, rec.NextDue)
+	// A host whose zone has no offset prints no "(in UTC)" line and names
+	// its own zone.
+	for _, zone := range []string{"UTC", "GMT"} {
+		answer = "    Next elapse: Thu 2026-12-10 03:00:00 " + zone + "\n       From now: 2 days left\n"
+		if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.NextDue != "2026-12-10T03:30:00Z" {
+			t.Errorf("%s run due %q from a %s host's answer, want succeeded and 2026-12-10T03:30:00Z", rec.State, rec.NextDue, zone)
 		}
+	}
+	// A due time that cannot be worked out is not left empty in silence:
+	// the run is partial with the reason, so it is no new success, and the
+	// plan keeps the due time it had.
+	unusable := func(what string) {
+		t.Helper()
+		rec := r.mustRun("a")
+		if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || !strings.Contains(rec.Cause, "next due time") ||
+			rec.NextDue != "2026-12-10T03:30:00Z" || rec.Snapshots[0].State != RunSucceeded {
+			t.Errorf("%s: %+v, want partial with the reason and the due time the plan had", what, rec)
+		}
+		if l := r.runList(RunListInput{}); l.Plans[0].NextDue != rec.NextDue {
+			t.Errorf("%s: run.list plan due %q, want %q", what, l.Plans[0].NextDue, rec.NextDue)
+		}
+	}
+	for _, a := range []string{"    Next elapse: soon\n", ""} {
+		answer = a
+		unusable("answer " + a)
 	}
 	r.pipe.elapse = func(core.Cmd) (core.CmdResult, error) {
 		return core.CmdResult{ExitCode: 1, Stderr: []byte("Failed to parse calendar specification")}, nil
 	}
-	if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.NextDue != "" {
-		t.Errorf("a failed systemd-analyze: %s run due %q, want succeeded with no due time", rec.State, rec.NextDue)
-	}
-	if l := r.runList(RunListInput{}); l.Plans[0].NextDue != "" {
-		t.Errorf("run.list plan due %q, want the last run's none", l.Plans[0].NextDue)
+	unusable("a failed systemd-analyze")
+	// A run that failed by itself keeps its own code.
+	r.pipe.backup = fails
+	if rec := r.mustRun("a"); rec.State != RunFailed || !strings.Contains(rec.Cause, "boom") || rec.NextDue != "2026-12-10T03:30:00Z" {
+		t.Errorf("a failed run without a due time: %+v, want its own cause and the due time the plan had", rec)
 	}
 }
 
