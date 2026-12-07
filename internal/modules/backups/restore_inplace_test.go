@@ -225,7 +225,9 @@ func TestInplaceFiles(t *testing.T) {
 		r := newInplaceRig(t)
 		r.on["/srv"], r.on["/etc/app"] = "dir", "file"
 		_, out := r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"})
-		want := []string{"backup --json --tag " + preTags, "restore " + id + " --target /"}
+		// restic is told the paths that were checked, so it restores nothing
+		// a snapshot holds beside the paths it declares.
+		want := []string{"backup --json --tag " + preTags, "restore " + id + " --target / --include /srv --include /etc/app"}
 		got := r.changing()
 		if len(got) != 2 || !strings.HasPrefix(got[0], want[0]) || !strings.HasSuffix(got[0], " /srv /etc/app") || got[1] != want[1] {
 			t.Errorf("restic ran %q, want a pre-restore snapshot of /srv and /etc/app, then %q", got, want[1])
@@ -382,20 +384,27 @@ func TestInplaceFiles(t *testing.T) {
 		if !slices.Equal(roots, RefusedRoots) {
 			t.Errorf("a whole snapshot of / was searched for %q, want %q", roots, RefusedRoots)
 		}
+
+		// restic would read a declared path with a pattern character as a pattern.
+		r = newInplaceRig(t)
+		r.fake.snap["paths"] = []string{"/srv/[data]"}
+		if _, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"}); errcode.From(err).Code != errcode.InvalidInput {
+			t.Errorf("a whole snapshot of /srv/[data]: %v, want %s", err, errcode.InvalidInput)
+		}
 	})
 
-	t.Run("a later attempt keeps the first pre-restore snapshot", func(t *testing.T) {
+	// The record of an attempt that was cut off during its restore is put in
+	// place while the task waits for the host lock.
+	laterAttempt := func(t *testing.T, recordedSnapshot, recordedTarget, first string) (*inplaceRig, core.ChangeView) {
+		t.Helper()
 		r := newInplaceRig(t)
 		r.fake.listing = inplaceListing
 		r.on["/srv/a"] = "dir"
 		ctx := context.Background()
-		first := strings.Repeat("cd", 32)
 		pv, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/srv/a"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The task waits for the host lock while the record of an attempt
-		// that was cut off during its restore is put in place.
 		release, err := HostLock(ctx, time.Hour)
 		if err != nil {
 			t.Fatal(err)
@@ -404,7 +413,7 @@ func TestInplaceFiles(t *testing.T) {
 		if err == nil {
 			err = r.db.Write(ctx, func(tx *sql.Tx) error {
 				_, err := tx.Exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, path, pre_restore_snapshot, outcome, created_at)
-					VALUES (?, ?, 'files', ?, '/', '["/srv/a"]', ?, 'running', ?)`, cv.ID, cv.ID, id, first, agentT0.Format(timeFormat))
+					VALUES (?, ?, 'files', ?, ?, '["/srv/a"]', ?, 'running', ?)`, cv.ID, cv.ID, recordedSnapshot, recordedTarget, first, agentT0.Format(timeFormat))
 				return err
 			})
 		}
@@ -412,7 +421,12 @@ func TestInplaceFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+		return r, r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+	}
+
+	t.Run("a later attempt keeps the first pre-restore snapshot", func(t *testing.T) {
+		first := strings.Repeat("cd", 32)
+		r, done := laterAttempt(t, id, "/", first)
 		var out RestoredInplace
 		if err := json.Unmarshal(done.Output, &out); err != nil || done.State != core.StateCompleted {
 			t.Fatalf("change %s with output %s: %v, %+v", done.State, done.Output, err, done.Error)
@@ -421,11 +435,24 @@ func TestInplaceFiles(t *testing.T) {
 			t.Errorf("%d new pre-restore snapshots and the result names %s; want none, and %s: a new one would hold a half-restored target",
 				n, out.PreRestoreSnapshot, first)
 		}
-		if got, want := r.row(cv.ID), `files / ["/srv/a"] `+first+" succeeded"; got != want {
+		if got, want := r.row(done.ID), `files / ["/srv/a"] `+first+" succeeded"; got != want {
 			t.Errorf("the restore's record %q, want %q", got, want)
 		}
 		if n := len(r.fake.ran("restore")); n != 1 {
 			t.Errorf("restic restore ran %d times, want once", n)
+		}
+	})
+
+	t.Run("a later attempt that is not the recorded restore stops", func(t *testing.T) {
+		first := strings.Repeat("cd", 32)
+		for name, rec := range map[string][2]string{"another snapshot": {snapID(7), "/"}, "another target": {id, "/mnt/elsewhere"}} {
+			r, done := laterAttempt(t, rec[0], rec[1], first)
+			if done.State != core.StateFailed || len(r.changing()) != 0 {
+				t.Errorf("%s: change %s and restic ran %q; want failed with nothing run", name, done.State, r.changing())
+			}
+			if got, want := r.row(done.ID), "files "+rec[1]+` ["/srv/a"] `+first+" running"; got != want {
+				t.Errorf("%s: the record %q, want it left as it was: %q", name, got, want)
+			}
 		}
 	})
 

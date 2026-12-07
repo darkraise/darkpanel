@@ -140,6 +140,9 @@ func (h restoreInplace) target(ctx context.Context, docker *dockerapi.Client, sn
 				return t, invalid("/snapshot", fmt.Sprintf("snapshot %s names the path %q, which is not understood", short, p))
 			case refusedSource(p):
 				return t, errcode.New(errcode.BackupsSourceRefused, p+" holds system or Darkpanel state and cannot be restored in place")
+			case strings.ContainsAny(p, resticPatternChars):
+				return t, invalid("/paths", "snapshot "+short+" was taken of "+p+
+					", which holds *, ?, [ or \\, so restic cannot be told to restore exactly it; choose paths in it or restore a copy")
 			}
 		}
 	case restoreKindVolume:
@@ -411,7 +414,7 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 		return RestoredInplace{}, core.Definite(err)
 	}
 	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: slices.Clone(r.t.paths)}
-	pre, begun, err := r.earlier(ctx)
+	pre, begun, err := r.earlier(ctx, "/")
 	switch {
 	case err != nil:
 		return RestoredInplace{}, core.Definite(err)
@@ -422,26 +425,35 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 			return RestoredInplace{}, err
 		}
 	}
+	// restic restores exactly the paths that were checked and snapshotted:
+	// a snapshot can hold more than the paths it declares.
 	args := []string{"restore", r.snap.ID, "--target", "/"}
-	for _, p := range r.in.Paths {
+	for _, p := range r.t.paths {
 		args = append(args, "--include", p)
 	}
 	return out, r.restore(ctx, out, "/", size, args)
 }
 
 // earlier reports whether an earlier attempt of this change began to
-// overwrite its targets, and the pre-restore snapshot it recorded. That
-// snapshot holds the targets as they were before the change; one taken now
-// would hold them half-restored, so a later attempt takes none and keeps
-// the recorded one.
-func (r inplaceRun) earlier(ctx context.Context) (pre string, begun bool, err error) {
+// overwrite target, and the pre-restore snapshot it recorded. That snapshot
+// holds the target as it was before the change; one taken now would hold it
+// half-restored, so a later attempt takes none and keeps the recorded one.
+// A record of another snapshot or target is not this restore's way back,
+// and the attempt stops.
+func (r inplaceRun) earlier(ctx context.Context, target string) (pre string, begun bool, err error) {
+	var snapshot, recorded string
 	err = r.env.DB.Read().QueryRowContext(ctx,
-		`SELECT pre_restore_snapshot FROM backups_restores WHERE id = ? AND kind != '`+restoreKindCopy+`'`, r.env.ChangeID).Scan(&pre)
+		`SELECT snapshot, target, pre_restore_snapshot FROM backups_restores WHERE id = ? AND kind != '`+restoreKindCopy+`'`,
+		r.env.ChangeID).Scan(&snapshot, &recorded, &pre)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return "", false, nil
 	case err != nil:
 		return "", false, fmt.Errorf("backups: read restore %s: %w", r.env.ChangeID, err)
+	case snapshot != r.snap.ID || recorded != target:
+		return "", false, errcode.New(errcode.Unavailable, fmt.Sprintf(
+			"an earlier attempt of this restore began to restore snapshot %s over %s, and this one would restore %s over %s, so nothing more was restored",
+			shortID(snapshot), recorded, shortID(r.snap.ID), target))
 	}
 	return pre, true, nil
 }
@@ -526,6 +538,10 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			"other Compose projects use volume %s than when the plan was made (then %s, now %s); plan again",
 			t.volume, projectNames(stored), projectNames(keys))))
 	}
+	pre, begun, err := r.earlier(ctx, t.mount)
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
 	st := stopState{Unit: unit, Containers: running}
 	if len(running) > 0 {
 		if err := writeStopState(tree, file, st); err != nil {
@@ -549,11 +565,8 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			return errcode.New(errcode.BackupsBusy, fmt.Sprintf(
 				"containers that use volume %s started while the restore stopped the others, so nothing was restored: %s", t.volume, strings.Join(now, ", ")))
 		}
-		pre, begun, err := r.earlier(ctx)
-		if err != nil {
-			return err
-		}
 		if !begun {
+			var err error
 			if pre, err = preRestore(ctx, r.rc, r.secrets, env.HostID, t.slug, "kind:volume,volume:"+t.volume, []string{t.mount}); err != nil {
 				return err
 			}
