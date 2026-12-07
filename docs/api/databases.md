@@ -2,6 +2,64 @@
 
 Back to the [API reference](README.md).
 
+## databases.database.create v1
+
+Create a database in an instance, closed to every user it is not granted to. It has no undo: databases.database.drop removes it.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/databases.database.create/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/databases.database.create/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `database` | string | yes | The database's name. |
+| `name` | string | yes | The instance's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `database` | string | yes |  |
+| `name` | string | yes |  |
+
+## databases.database.drop v1
+
+Drop a database of an instance with everything in it.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/databases.database.drop/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/databases.database.drop/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `database` | string | yes | The database's name. |
+| `name` | string | yes | The instance's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `database` | string | yes |  |
+| `name` | string | yes |  |
+
 ## databases.instance.create v1
 
 Create a database instance with its first database and owner; the owner's password is in the completed change's output, taken once.
@@ -232,6 +290,124 @@ Returned in the `output` field of the change that apply returns.
 | `health` | string | no | The healthcheck's result: healthy, or starting when the instance was still starting when the action stopped waiting. |
 | `name` | string | yes |  |
 | `state` | string | yes | The container's state, such as running or exited. |
+
+## databases.superuser.reveal v1
+
+Reveal an instance's superuser name and password.
+
+| Operation | Request |
+|---|---|
+| reveal | `POST /api/v1/hosts/{host}/actions/databases.superuser.reveal/v1/reveal` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The instance's name. |
+
+### Output
+
+Returned in the `value` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `password` | string | yes | Secret. |
+| `user` | string | yes | The engine's superuser: postgres or root. |
+
+## databases.user.create v1
+
+Create a user that owns a database or may only read it; its generated password is in the completed change's output, taken once. The undo drops the user.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/databases.user.create/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/databases.user.create/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `access` | string | yes | owner may read, write and create in the database; read-only may only read it. Values: owner, read-only. |
+| `database` | string | yes | The database the user is granted. |
+| `name` | string | yes | The instance's name. |
+| `user` | string | yes | The new user's name; its password is generated. A MySQL user name is at most 32 characters. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `password` | string | yes | The user's generated password. Secret. |
+| `user` | string | yes |  |
+
+## databases.user.drop v1
+
+Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything is refused.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/databases.user.drop/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/databases.user.drop/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The instance's name. |
+| `user` | string | yes | The user's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `user` | string | yes |  |
+
+## databases.user.reset-password v1
+
+Replace a user's password with a generated one, which is in the completed change's output, taken once. The old password stops working.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/databases.user.reset-password/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/databases.user.reset-password/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The instance's name. |
+| `user` | string | yes | The user's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `password` | string | yes | The user's generated password. Secret. |
+| `user` | string | yes |  |
 
 ## databases.volume.delete v1
 

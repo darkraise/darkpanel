@@ -60,12 +60,17 @@ The create generates two passwords of 32 letters and digits:
 
 No plan, diff, journal entry, audit row or log line holds either password.
 
+`databases.superuser.reveal` returns the superuser's name and password to
+an admin of the host. It needs a step-up code, so run it from the web UI.
+
 ## Refusals
 
 | Code | When |
 |---|---|
 | `module.unavailable` | The Docker Engine does not answer. |
 | `databases.volume_exists` | The volume `darkpanel-db-<name>-data` exists. A new instance would start on its data without knowing its superuser password, so delete the kept volume (see [Kept volumes](#kept-volumes)) or choose another name. |
+| `databases.system_database` | The database is one the engine needs to run, such as `postgres` or `mysql`. It cannot be dropped. |
+| `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects. Drop them or give them to another role with `ALTER ... OWNER TO`, then drop the user. |
 | `not_found` | No instance, or no kept volume, has the name given. |
 | `docker.in_use` | A volume to delete is still used by a container. |
 | `docker.owned` | A network named `darkpanel-data` exists that Darkpanel did not create. |
@@ -146,7 +151,46 @@ only the removed instance's `.env` file and record held.
 
 Neither read returns a password.
 
+## Databases and users
+
+These actions need a running instance and `admin` on the host.
+
+- `databases.database.create` adds a database. On PostgreSQL it is closed to
+  every user it was not granted to. It has no undo.
+- `databases.database.drop` drops a database with everything in it. It
+  cannot be undone and asks you to type the database's name; the plan shows
+  the instance's last successful dump, or "never backed up". On PostgreSQL
+  it ends the sessions connected to the database. On MySQL it also takes
+  back the grants on the dropped name, which a later database of the same
+  name would otherwise inherit. The engine's own databases are refused with
+  `databases.system_database`.
+- `databases.user.create` adds a user with a generated password and one
+  grant: `owner` of a database (read, write and create) or `read-only` on
+  it. A read-only user also reads the tables its database's owners make
+  later. The password leaves Darkpanel as the owner's does at create: once,
+  through `POST /api/v1/changes/{id}/output`, or printed by the CLI.
+- `databases.user.reset-password` replaces a user's password with a
+  generated one, shown once the same way. The old password stops working.
+- `databases.user.drop` takes back the user's grants and drops it. It cannot
+  be undone and asks you to type the user's name. Darkpanel never drops or
+  reassigns what a user owns: a PostgreSQL user that owns anything is
+  refused with `databases.user_owns_objects` until you drop those objects or
+  give them to another role with `ALTER ... OWNER TO`.
+
+`databases.user.create` and `databases.user.reset-password` need a step-up
+code, so run them from the web UI. Names of databases and users are 1 to 63
+lower case letters, digits and underscores; a MySQL user name is at most 32
+characters. The engine's own accounts, and PostgreSQL superuser roles, are
+not managed here.
+
+On MySQL a grant names its database with each underscore escaped
+(`` `app\_db` ``), because MySQL reads an underscore there as a wildcard:
+the owner of `app_db` would otherwise also reach `appxdb`.
+
 ## Undo
+
+Undoing a `databases.user.create` drops the user under the rule of
+`databases.user.drop`, and needs a step-up code.
 
 Undoing a create stops and removes the container, the instance's files and
 its record, and keeps the data volume; the plan says so. The undo needs a
@@ -167,6 +211,12 @@ in place.
 | `databases.instance.restart` | `darkpanel databases instance restart` | Compensable, no undo | `operate` on the host | Restarts an instance. |
 | `databases.instance.remove` | `darkpanel databases instance remove` | Irreversible | `admin` on the host | Removes an instance and keeps its data volume unless told to delete it. |
 | `databases.volume.delete` | `darkpanel databases volume delete` | Irreversible | `admin` on the host | Deletes the data volume a removed instance left behind. |
+| `databases.database.create` | `darkpanel databases database create` | Compensable, no undo | `admin` on the host | Creates a database in an instance. |
+| `databases.database.drop` | `darkpanel databases database drop` | Irreversible | `admin` on the host | Drops a database with everything in it. |
+| `databases.user.create` | `darkpanel databases user create` | Compensable | `admin` on the host, step-up | Creates a user with a generated password and one grant. The undo drops it. |
+| `databases.user.drop` | `darkpanel databases user drop` | Irreversible | `admin` on the host | Takes back a user's grants and drops it. |
+| `databases.user.reset-password` | `darkpanel databases user reset-password` | Compensable, no undo | `admin` on the host, step-up | Replaces a user's password with a generated one. |
+| `databases.superuser.reveal` | `darkpanel databases superuser reveal` | Read (reveal) | `admin` on the host, step-up | Returns the superuser's name and password. |
 | `databases.instance.list` | `darkpanel databases instance list` | Read | `read` on the host | Lists the instances and the kept volumes. |
 | `databases.instance.get` | `darkpanel databases instance get` | Read | `read` on the host | Reads a running instance's databases, users and grants. |
 

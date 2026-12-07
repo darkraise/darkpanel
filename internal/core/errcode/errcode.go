@@ -197,7 +197,9 @@ const (
 
 // Action-level codes of the databases module.
 const (
-	DatabasesVolumeExists Code = "databases.volume_exists"
+	DatabasesVolumeExists    Code = "databases.volume_exists"
+	DatabasesUserOwnsObjects Code = "databases.user_owns_objects"
+	DatabasesSystemDatabase  Code = "databases.system_database"
 )
 
 type info struct {
@@ -350,6 +352,8 @@ var registry = map[Code]info{
 	BackupsDestinationInUse:          {http.StatusConflict, "Destination in use"},
 	BackupsSourceRefused:             {http.StatusUnprocessableEntity, "Backup source refused"},
 	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
+	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},
+	DatabasesSystemDatabase:          {http.StatusUnprocessableEntity, "System database"},
 }
 
 // Known reports whether c is in the registry.

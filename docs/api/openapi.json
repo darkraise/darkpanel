@@ -8857,6 +8857,88 @@
         ],
         "type": "object"
       },
+      "databases.database.create.v1.input": {
+        "$ref": "#/components/schemas/databases.database.create.v1.input.DatabaseInput"
+      },
+      "databases.database.create.v1.input.DatabaseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "database": {
+            "description": "The database's name.",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "database"
+        ],
+        "type": "object"
+      },
+      "databases.database.create.v1.output": {
+        "$ref": "#/components/schemas/databases.database.create.v1.output.DatabaseRef"
+      },
+      "databases.database.create.v1.output.DatabaseRef": {
+        "properties": {
+          "database": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "database"
+        ],
+        "type": "object"
+      },
+      "databases.database.drop.v1.input": {
+        "$ref": "#/components/schemas/databases.database.drop.v1.input.DatabaseInput"
+      },
+      "databases.database.drop.v1.input.DatabaseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "database": {
+            "description": "The database's name.",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "database"
+        ],
+        "type": "object"
+      },
+      "databases.database.drop.v1.output": {
+        "$ref": "#/components/schemas/databases.database.drop.v1.output.DatabaseRef"
+      },
+      "databases.database.drop.v1.output.DatabaseRef": {
+        "properties": {
+          "database": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "database"
+        ],
+        "type": "object"
+      },
       "databases.instance.create.v1.input": {
         "$ref": "#/components/schemas/databases.instance.create.v1.input.CreateInput"
       },
@@ -9348,6 +9430,193 @@
         "required": [
           "name",
           "state"
+        ],
+        "type": "object"
+      },
+      "databases.superuser.reveal.v1.input": {
+        "$ref": "#/components/schemas/databases.superuser.reveal.v1.input.NameInput"
+      },
+      "databases.superuser.reveal.v1.input.NameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "databases.superuser.reveal.v1.output": {
+        "$ref": "#/components/schemas/databases.superuser.reveal.v1.output.SuperuserSecret"
+      },
+      "databases.superuser.reveal.v1.output.SuperuserSecret": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "x-secret": true
+          },
+          "user": {
+            "description": "The engine's superuser: postgres or root.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "password"
+        ],
+        "type": "object"
+      },
+      "databases.user.create.v1.input": {
+        "$ref": "#/components/schemas/databases.user.create.v1.input.UserCreateInput"
+      },
+      "databases.user.create.v1.input.UserCreateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "owner may read, write and create in the database; read-only may only read it.",
+            "enum": [
+              "owner",
+              "read-only"
+            ],
+            "type": "string"
+          },
+          "database": {
+            "description": "The database the user is granted.",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          },
+          "user": {
+            "description": "The new user's name; its password is generated. A MySQL user name is at most 32 characters.",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "user",
+          "database",
+          "access"
+        ],
+        "type": "object"
+      },
+      "databases.user.create.v1.output": {
+        "$ref": "#/components/schemas/databases.user.create.v1.output.UserSecret"
+      },
+      "databases.user.create.v1.output.UserSecret": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "description": "The user's generated password.",
+            "type": "string",
+            "x-secret": true
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "user",
+          "password"
+        ],
+        "type": "object"
+      },
+      "databases.user.drop.v1.input": {
+        "$ref": "#/components/schemas/databases.user.drop.v1.input.UserInput"
+      },
+      "databases.user.drop.v1.input.UserInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          },
+          "user": {
+            "description": "The user's name.",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "user"
+        ],
+        "type": "object"
+      },
+      "databases.user.drop.v1.output": {
+        "$ref": "#/components/schemas/databases.user.drop.v1.output.UserRef"
+      },
+      "databases.user.drop.v1.output.UserRef": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "user"
+        ],
+        "type": "object"
+      },
+      "databases.user.reset-password.v1.input": {
+        "$ref": "#/components/schemas/databases.user.reset-password.v1.input.UserInput"
+      },
+      "databases.user.reset-password.v1.input.UserInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          },
+          "user": {
+            "description": "The user's name.",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "user"
+        ],
+        "type": "object"
+      },
+      "databases.user.reset-password.v1.output": {
+        "$ref": "#/components/schemas/databases.user.reset-password.v1.output.UserSecret"
+      },
+      "databases.user.reset-password.v1.output.UserSecret": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "description": "The user's generated password.",
+            "type": "string",
+            "x-secret": true
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "user",
+          "password"
         ],
         "type": "object"
       },
@@ -38360,6 +38629,220 @@
         "summary": "List this host's update and rollback transactions, newest first."
       }
     },
+    "/api/v1/hosts/{host}/actions/databases.database.create/v1/apply": {
+      "post": {
+        "operationId": "databases.database.create.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a database in an instance, closed to every user it is not granted to. It has no undo: databases.database.drop removes it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.database.create/v1/plan": {
+      "post": {
+        "operationId": "databases.database.create.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.database.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a database in an instance, closed to every user it is not granted to. It has no undo: databases.database.drop removes it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.database.drop/v1/apply": {
+      "post": {
+        "operationId": "databases.database.drop.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Drop a database of an instance with everything in it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.database.drop/v1/plan": {
+      "post": {
+        "operationId": "databases.database.drop.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.database.drop.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Drop a database of an instance with everything in it."
+      }
+    },
     "/api/v1/hosts/{host}/actions/databases.instance.create/v1/apply": {
       "post": {
         "operationId": "databases.instance.create.v1.apply",
@@ -39025,6 +39508,393 @@
           }
         ],
         "summary": "Stop a database instance."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.superuser.reveal/v1/reveal": {
+      "post": {
+        "operationId": "databases.superuser.reveal.v1.reveal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.superuser.reveal.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/components/schemas/databases.superuser.reveal.v1.output"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Reveal an instance's superuser name and password."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.user.create/v1/apply": {
+      "post": {
+        "operationId": "databases.user.create.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a user that owns a database or may only read it; its generated password is in the completed change's output, taken once. The undo drops the user."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.user.create/v1/plan": {
+      "post": {
+        "operationId": "databases.user.create.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.user.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a user that owns a database or may only read it; its generated password is in the completed change's output, taken once. The undo drops the user."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.user.drop/v1/apply": {
+      "post": {
+        "operationId": "databases.user.drop.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything is refused."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.user.drop/v1/plan": {
+      "post": {
+        "operationId": "databases.user.drop.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.user.drop.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything is refused."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.user.reset-password/v1/apply": {
+      "post": {
+        "operationId": "databases.user.reset-password.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace a user's password with a generated one, which is in the completed change's output, taken once. The old password stops working."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.user.reset-password/v1/plan": {
+      "post": {
+        "operationId": "databases.user.reset-password.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.user.reset-password.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace a user's password with a generated one, which is in the completed change's output, taken once. The old password stops working."
       }
     },
     "/api/v1/hosts/{host}/actions/databases.volume.delete/v1/apply": {

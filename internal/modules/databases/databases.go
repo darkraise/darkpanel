@@ -108,7 +108,7 @@ func (m module) Manifest() core.Manifest {
 		ID:             ID,
 		Version:        1,
 		DefaultEnabled: true,
-		Actions:        slices.Concat(m.instanceActions(), m.lifecycleActions(), m.readActions()),
+		Actions:        slices.Concat(m.instanceActions(), m.lifecycleActions(), m.sqlActions(), m.readActions()),
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
 		Migrations:     map[core.Side]fs.FS{core.SideAgent: migrations("agent")},
 		OwnedPaths:     []core.OwnedPath{{Path: TreeDir, Kind: core.OwnedTree, Keep: true}},

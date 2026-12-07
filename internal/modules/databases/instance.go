@@ -621,7 +621,7 @@ ALTER DATABASE :"db" OWNER TO :"owner";
 	} else {
 		stmt = "CREATE DATABASE `" + db + "`;\n" +
 			"CREATE USER '" + owner + "'@'%' IDENTIFIED BY " + lit + ";\n" +
-			"GRANT ALL PRIVILEGES ON `" + db + "`.* TO '" + owner + "'@'%';\n"
+			mysqlGrant(AccessOwner, db, owner)
 	}
 	_, err = execScript(ctx, api, inst, "", stmt, vars, password)
 	return err

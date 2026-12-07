@@ -537,7 +537,7 @@ func TestShippedUndoStepUp(t *testing.T) {
 		"jobs.job.create": true, "jobs.job.update": true, "jobs.job.delete": true,
 		"users.sudo.remove": true, "users.key.remove": true, "users.user.create": true,
 		"jobs.job.enable": false, "services.unit.start": false,
-		"databases.instance.create": true,
+		"databases.instance.create": true, "databases.user.create": true, "databases.database.create": false,
 	} {
 		def, ok := reg.Action(core.ActionRef{Name: name, Version: 1})
 		if !ok {

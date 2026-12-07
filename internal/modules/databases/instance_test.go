@@ -72,6 +72,8 @@ type fakeDocker struct {
 	execStderr string
 	// execOut is what an exec that succeeds prints.
 	execOut func(execCall) string
+	// execFails picks the execs that exit 1 with execStderr.
+	execFails func(execCall) bool
 	// volumeLabels are the labels of the volumes Compose made, volumeBusy the
 	// volumes whose removal the daemon answers 409, and calls every change
 	// the module asked of the daemon.
@@ -146,6 +148,9 @@ func (d *fakeDocker) ExecAttach(_ context.Context, container string, ec dockerap
 	defer d.mu.Unlock()
 	call := execCall{Container: container, Cmd: ec.Cmd, Env: ec.Env, User: ec.User, Stdin: string(in)}
 	d.execs = append(d.execs, call)
+	if d.execFails != nil && d.execFails(call) {
+		return 1, []byte(d.execStderr), nil
+	}
 	if d.execOut != nil && d.execExit == 0 {
 		_, _ = io.WriteString(stdout, d.execOut(call))
 	}
@@ -678,6 +683,17 @@ func TestCreateFlowMySQL(t *testing.T) {
 	}
 	r.wantNowhere(rigOwner)
 	r.wantNowhere(rigSuper)
+
+	// An underscore in the database's name is escaped in the grant alone:
+	// MySQL reads it there as a wildcard.
+	r.docker.edit(func() { r.docker.execs = nil })
+	if done := r.create(CreateInput{Name: "my2", Engine: EngineMySQL, Major: "8.4", Database: "app_db", Owner: "app_rw"}); done.State != core.StateCompleted {
+		t.Fatalf("create ended %s: %+v", done.State, done.Error)
+	}
+	if got, want := r.docker.execs[0].Stdin, "CREATE DATABASE `app_db`;\nCREATE USER 'app_rw'@'%' IDENTIFIED BY 'Pw000000000000000000000000000004';\n"+
+		"GRANT ALL PRIVILEGES ON `app\\_db`.* TO 'app_rw'@'%';\n"; got != want {
+		t.Errorf("the first database's statements = %q, want %q", got, want)
+	}
 }
 
 func TestCreateFailures(t *testing.T) {
