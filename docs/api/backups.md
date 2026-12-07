@@ -789,6 +789,102 @@ Returned in the `output` field of the change that apply returns.
 | `location` | string | yes |  |
 | `new` | boolean | yes |  |
 
+## backups.restore.copy v1
+
+Restore a snapshot, or chosen paths of it, into a new directory under /var/lib/darkpanel-data/restores; a database snapshot is restored as its dump file.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.restore.copy/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.restore.copy/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `paths` | array of string | no | The files and directories to restore, absolute; the whole snapshot when empty. |
+| `repo` | string | yes | The destination id of the host's repository. |
+| `snapshot` | string | yes | The snapshot's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `createdAt` | string (date-time) | yes |  |
+| `id` | string | yes | The restore's id, which backups.restore.delete asks for as its phrase. |
+| `path` | string | yes |  |
+| `paths` | array of string | yes | The paths that were chosen; empty for the whole snapshot. |
+| `size` | integer | yes | The bytes of the files restored, as restic counted them before the restore. |
+| `snapshot` | string | yes |  |
+
+## backups.restore.delete v1
+
+Delete a restored copy and its directory.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/backups.restore.delete/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/backups.restore.delete/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The restore's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `createdAt` | string (date-time) | yes |  |
+| `id` | string | yes | The restore's id, which backups.restore.delete asks for as its phrase. |
+| `path` | string | yes |  |
+| `paths` | array of string | yes | The paths that were chosen; empty for the whole snapshot. |
+| `size` | integer | yes | The bytes of the files restored, as restic counted them before the restore. |
+| `snapshot` | string | yes |  |
+
+## backups.restore.list v1
+
+List the copies restored side by side that are still on this host.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/backups.restore.list/v1/read` |
+
+Minimum scope: `read`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `restores` | array of object | yes |  |
+| `restores[].createdAt` | string (date-time) | yes |  |
+| `restores[].id` | string | yes | The restore's id, which backups.restore.delete asks for as its phrase. |
+| `restores[].path` | string | yes |  |
+| `restores[].paths` | array of string | yes | The paths that were chosen; empty for the whole snapshot. |
+| `restores[].size` | integer | yes | The bytes of the files restored, as restic counted them before the restore. |
+| `restores[].snapshot` | string | yes |  |
+
 ## backups.run.list v1
 
 List this host's backup runs, oldest first, with each plan's last success.

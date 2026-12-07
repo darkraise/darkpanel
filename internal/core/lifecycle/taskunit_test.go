@@ -395,6 +395,43 @@ func TestTaskUnitName(t *testing.T) {
 	}
 }
 
+// TestTaskUnitRuntimeDirectory: every task unit the engine starts gets a
+// runtime directory named like the unit, and the task process finds it in
+// the variable systemd sets.
+func TestTaskUnitRuntimeDirectory(t *testing.T) {
+	f := newTaskFixture(t)
+	ctx := context.Background()
+	f.taskProcess()
+	v := f.taskApplyStart(refTskInstall, `{"name":"a","value":"1"}`)
+	f.taskUntil(v.ID, core.StateCompleted)
+	if _, err := f.eng.Undo(ctx, alice, v.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.taskUntil(v.ID, core.StateReverted)
+	want := map[string]string{
+		"darkpanel-task-" + v.ID + "-apply-1.service": "darkpanel-task-" + v.ID + "-apply-1",
+		"darkpanel-task-" + v.ID + "-undo-1.service":  "darkpanel-task-" + v.ID + "-undo-1",
+	}
+	started := f.units.startedUnits()
+	if len(started) != len(want) {
+		t.Fatalf("started units %q, want the apply and the undo unit", started)
+	}
+	for _, name := range started {
+		if got := f.units.service(name).RuntimeDirectory; got == "" || got != want[name] {
+			t.Errorf("%s has RuntimeDirectory %q, want %q", name, got, want[name])
+		}
+	}
+
+	t.Setenv("RUNTIME_DIRECTORY", "/run/darkpanel-task-01J-apply-1")
+	if dir, err := core.TaskRuntimeDir(); err != nil || dir != "/run/darkpanel-task-01J-apply-1" {
+		t.Errorf("TaskRuntimeDir in a task unit = %q, %v; want its runtime directory", dir, err)
+	}
+	t.Setenv("RUNTIME_DIRECTORY", "")
+	if dir, err := core.TaskRuntimeDir(); err == nil {
+		t.Errorf("TaskRuntimeDir outside a unit = %q, want an error", dir)
+	}
+}
+
 func TestTaskApplySucceeds(t *testing.T) {
 	f := newTaskFixture(t)
 	ctx := context.Background()

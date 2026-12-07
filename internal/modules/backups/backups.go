@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/ext"
@@ -50,6 +51,12 @@ type deps struct {
 	stat     func(name string) (fs.FileInfo, error)
 	volume   func(ctx context.Context, name string) (bool, error)
 	instance func(ctx context.Context, env core.Env, name string) (bool, error)
+	// restoresDir is the tree side-by-side restores go to, lockWait how
+	// long a restore waits for the host's backup lock, and free the free
+	// bytes of a directory's file system.
+	restoresDir string
+	lockWait    time.Duration
+	free        func(dir string) (uint64, error)
 }
 
 type module struct{ d deps }
@@ -59,7 +66,7 @@ var _ ext.Controller = module{}
 // Module returns the backups module.
 func Module() core.Module {
 	return module{d: deps{unitDir: core.UnitSetDir, binary: paths.Production().Binary(), readFile: os.ReadFile, stat: os.Stat,
-		volume: dockerVolume, instance: managedInstance}}
+		volume: dockerVolume, instance: managedInstance, restoresDir: RestoresDir, lockWait: HostLockWait, free: freeBytes}}
 }
 
 // dockerVolume reports whether the Docker volume name exists.
@@ -77,7 +84,8 @@ func (m module) Manifest() core.Manifest {
 		ID:             ID,
 		Version:        1,
 		DefaultEnabled: true,
-		Actions:        slices.Concat(controller.Actions(), repoActions(), probeActions(), m.planActions(), []core.ActionDef{runListAction()}, snapshotActions()),
+		Actions: slices.Concat(controller.Actions(), repoActions(), probeActions(), m.planActions(), []core.ActionDef{runListAction()}, snapshotActions(),
+			m.restoreActions()),
 		Migrations: map[core.Side]fs.FS{
 			core.SideAgent:      migrations("agent"),
 			core.SideController: migrations("controller"),

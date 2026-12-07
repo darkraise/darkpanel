@@ -239,7 +239,7 @@ func TestResticShapes(t *testing.T) {
 		with(s3, "ls", "--no-lock", id),
 		with(s3, "ls", "--no-lock", id, "/srv/data"),
 		with(s3, "stats", "--no-lock", "--mode", "raw-data"),
-		with(s3, "stats", "--no-lock", "--mode", "restore-size", id, "--include", "/srv/data/a"),
+		with(s3, "stats", "--no-lock", "--mode", "restore-size", id),
 		with(s3, "forget", "--keep-daily", "7", "--keep-weekly", "4", "--keep-within", "1y6m", "--tag", "plan:daily",
 			"--group-by", "host,tags", "--prune", "--retry-lock", "30m"),
 		with(s3, "forget", "--retry-lock", "30m", id, "89abcdef"),
@@ -318,6 +318,38 @@ func TestResticShapes(t *testing.T) {
 		}
 		if execAllowed(path, args...) {
 			t.Errorf("%s: allowed %s %q", name, path, args)
+		}
+	}
+}
+
+// TestResticSubsetSize: restic 0.20.0's stats has no --include, so the size
+// of chosen paths comes from a recursive listing of them; a listing that is
+// not recursive stays one directory.
+func TestResticSubsetSize(t *testing.T) {
+	globals := []string{"--repo", "s3:https://s3.example.com/bucket/prefix/host-a", "--cache-dir", ResticCacheDir, "--json"}
+	with := func(rest ...string) []string { return append(slices.Clone(globals), rest...) }
+	id := "0123abcd"
+	for _, tt := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"recursive listing of two paths", with("ls", "--no-lock", "--recursive", id, "/a", "/b"), true},
+		{"recursive listing of one path", with("ls", "--no-lock", "--recursive", id, "/srv/data"), true},
+		{"listing of the root", with("ls", "--no-lock", id), true},
+		{"listing of one directory", with("ls", "--no-lock", id, "/srv/data"), true},
+		{"whole-snapshot size", with("stats", "--no-lock", "--mode", "restore-size", id), true},
+		{"two paths without --recursive", with("ls", "--no-lock", id, "/a", "/b"), false},
+		{"recursive listing without a path", with("ls", "--no-lock", "--recursive", id), false},
+		{"recursive listing of a relative path", with("ls", "--no-lock", "--recursive", id, "a"), false},
+		{"recursive listing of a climbing path", with("ls", "--no-lock", "--recursive", id, "/a/../etc"), false},
+		{"recursive listing without --no-lock", with("ls", "--recursive", id, "/a"), false},
+		{"recursive listing without an id", with("ls", "--no-lock", "--recursive", "/a", "/b"), false},
+		{"stats with --include", with("stats", "--no-lock", "--mode", "restore-size", id, "--include", "/a"), false},
+		{"stats of a subfolder", with("stats", "--no-lock", "--mode", "restore-size", id+":/a"), false},
+	} {
+		if got := execAllowed(ResticPath(), tt.args...); got != tt.want {
+			t.Errorf("%s: allowed = %v, want %v (%q)", tt.name, got, tt.want, tt.args)
 		}
 	}
 }

@@ -1,0 +1,71 @@
+{
+  "name": "backups.restore.delete",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RestoreDeleteInput",
+    "$defs": {
+      "RestoreDeleteInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The restore's id."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RestoredCopy",
+    "$defs": {
+      "RestoredCopy": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The restore's id, which backups.restore.delete asks for as its phrase."
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The paths that were chosen; empty for the whole snapshot."
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "description": "The bytes of the files restored, as restic counted them before the restore."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "snapshot",
+          "paths",
+          "path",
+          "size",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

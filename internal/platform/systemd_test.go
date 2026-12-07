@@ -142,6 +142,16 @@ func TestStartTransientService(t *testing.T) {
 			{"ExecStart", exec},
 			{"RuntimeMaxUSec", dbus.MakeVariant(uint64(2))},
 		}},
+		{"with a runtime directory", TransientService{
+			Description:      "Darkpanel update 01J",
+			ExecStart:        []string{"/usr/local/lib/darkpanel/darkpanel", "update", "run", "01J"},
+			RuntimeDirectory: "darkpanel-task-01J-apply-1",
+		}, []property{
+			{"Description", dbus.MakeVariant("Darkpanel update 01J")},
+			{"ExecStart", exec},
+			{"RuntimeDirectory", dbus.MakeVariant([]string{"darkpanel-task-01J-apply-1"})},
+			{"RuntimeDirectoryMode", dbus.MakeVariant(uint32(0o700))},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,7 +167,8 @@ func TestStartTransientService(t *testing.T) {
 			if got := sig(bus.calls[0].args); got != "ssa(sv)a(sa(sv))" {
 				t.Errorf("signature %q, want ssa(sv)a(sa(sv))", got)
 			}
-			wantSigs := map[string]string{"Description": "s", "ExecStart": "a(sasb)", "OnFailure": "as", "RuntimeMaxUSec": "t", "CollectMode": "s"}
+			wantSigs := map[string]string{"Description": "s", "ExecStart": "a(sasb)", "OnFailure": "as", "RuntimeMaxUSec": "t", "CollectMode": "s",
+				"RuntimeDirectory": "as", "RuntimeDirectoryMode": "u"}
 			for _, p := range bus.calls[0].args[2].([]property) {
 				if got := p.Value.Signature().String(); got != wantSigs[p.Name] {
 					t.Errorf("%s signature %q, want %q", p.Name, got, wantSigs[p.Name])
@@ -221,6 +232,8 @@ func TestTransientUnitsRefuseBadInput(t *testing.T) {
 		{"negative accuracy", s.StartTransientTimer(ctx, "a.timer", TransientTimer{OnActive: time.Second, Accuracy: -1, Service: good})},
 		{"timer program", s.StartTransientTimer(ctx, "a.timer", TransientTimer{OnActive: time.Second})},
 		{"negative runtime bound", s.StartTransientService(ctx, "a.service", TransientService{ExecStart: []string{"/bin/true"}, RuntimeMax: -time.Second})},
+		{"runtime directory with a slash", s.StartTransientService(ctx, "a.service", TransientService{ExecStart: []string{"/bin/true"}, RuntimeDirectory: "a/b"})},
+		{"runtime directory of dots", s.StartTransientService(ctx, "a.service", TransientService{ExecStart: []string{"/bin/true"}, RuntimeDirectory: ".."})},
 	}
 	for _, tt := range tests {
 		if tt.err == nil || !strings.HasPrefix(tt.err.Error(), "platform: start a.") {
@@ -450,6 +463,7 @@ func TestSystemdLive(t *testing.T) {
 	started = append(started, stopped)
 	bounded := sleep
 	bounded.RuntimeMax, bounded.CollectMode = time.Minute, "inactive-or-failed"
+	bounded.RuntimeDirectory = prefix + "-stopped"
 	if err := s.StartTransientService(ctx, stopped, bounded); err != nil {
 		t.Fatal(err)
 	}
@@ -480,6 +494,23 @@ func TestSystemdLive(t *testing.T) {
 	if err := s.property(ctx, unitPath, unitInterface, "CollectMode", &collect); err != nil || collect != "inactive-or-failed" {
 		t.Errorf("CollectMode = %q, %v; want inactive-or-failed", collect, err)
 	}
+	var runtimeDirs []string
+	if err := s.property(ctx, unitPath, "org.freedesktop.systemd1.Service", "RuntimeDirectory", &runtimeDirs); err != nil ||
+		!slices.Equal(runtimeDirs, []string{prefix + "-stopped"}) {
+		t.Errorf("RuntimeDirectory = %q, %v; want %s-stopped", runtimeDirs, err, prefix)
+	}
+	// systemd makes the directory in the unit's process before it runs the
+	// program, a moment after the unit reads active.
+	var runtimeInfo os.FileInfo
+	for range 100 {
+		if runtimeInfo, err = os.Stat("/run/" + prefix + "-stopped"); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil || !runtimeInfo.IsDir() || runtimeInfo.Mode().Perm() != 0o700 {
+		t.Errorf("the runtime directory of an active unit: %v, %v; want a directory of mode 0700", runtimeInfo, err)
+	}
 	var jobType string
 	err = s.property(ctx, "/org/freedesktop/systemd1/job/4294967295", jobInterface, "JobType", &jobType)
 	var dbusErr dbus.Error
@@ -490,6 +521,9 @@ func TestSystemdLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(stopped, gone)
+	if _, err := os.Stat("/run/" + prefix + "-stopped"); !os.IsNotExist(err) {
+		t.Errorf("the runtime directory of a stopped unit: %v, want it removed", err)
+	}
 
 	timer := prefix + ".timer"
 	started = append(started, timer)

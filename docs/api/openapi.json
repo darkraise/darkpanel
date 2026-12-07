@@ -3091,6 +3091,199 @@
         ],
         "type": "object"
       },
+      "backups.restore.copy.v1.input": {
+        "$ref": "#/components/schemas/backups.restore.copy.v1.input.RestoreCopyInput"
+      },
+      "backups.restore.copy.v1.input.RestoreCopyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "The files and directories to restore, absolute; the whole snapshot when empty.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "repo": {
+            "description": "The destination id of the host's repository.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The snapshot's id.",
+            "pattern": "^[0-9a-f]{8,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "backups.restore.copy.v1.output": {
+        "$ref": "#/components/schemas/backups.restore.copy.v1.output.RestoredCopy"
+      },
+      "backups.restore.copy.v1.output.RestoredCopy": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The restore's id, which backups.restore.delete asks for as its phrase.",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "paths": {
+            "description": "The paths that were chosen; empty for the whole snapshot.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "size": {
+            "description": "The bytes of the files restored, as restic counted them before the restore.",
+            "type": "integer"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "snapshot",
+          "paths",
+          "path",
+          "size",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "backups.restore.delete.v1.input": {
+        "$ref": "#/components/schemas/backups.restore.delete.v1.input.RestoreDeleteInput"
+      },
+      "backups.restore.delete.v1.input.RestoreDeleteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The restore's id.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "backups.restore.delete.v1.output": {
+        "$ref": "#/components/schemas/backups.restore.delete.v1.output.RestoredCopy"
+      },
+      "backups.restore.delete.v1.output.RestoredCopy": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The restore's id, which backups.restore.delete asks for as its phrase.",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "paths": {
+            "description": "The paths that were chosen; empty for the whole snapshot.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "size": {
+            "description": "The bytes of the files restored, as restic counted them before the restore.",
+            "type": "integer"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "snapshot",
+          "paths",
+          "path",
+          "size",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "backups.restore.list.v1.input": {
+        "$ref": "#/components/schemas/backups.restore.list.v1.input.NoInput"
+      },
+      "backups.restore.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "backups.restore.list.v1.output": {
+        "$ref": "#/components/schemas/backups.restore.list.v1.output.RestoreList"
+      },
+      "backups.restore.list.v1.output.RestoreList": {
+        "properties": {
+          "restores": {
+            "items": {
+              "$ref": "#/components/schemas/backups.restore.list.v1.output.RestoredCopy"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "restores"
+        ],
+        "type": "object"
+      },
+      "backups.restore.list.v1.output.RestoredCopy": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The restore's id, which backups.restore.delete asks for as its phrase.",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "paths": {
+            "description": "The paths that were chosen; empty for the whole snapshot.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "size": {
+            "description": "The bytes of the files restored, as restic counted them before the restore.",
+            "type": "integer"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "snapshot",
+          "paths",
+          "path",
+          "size",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "backups.run.list.v1.input": {
         "$ref": "#/components/schemas/backups.run.list.v1.input.RunListInput"
       },
@@ -37750,6 +37943,286 @@
           }
         ],
         "summary": "Show a repository's recovery kit: its location, password, restic version and restore command."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.restore.copy/v1/apply": {
+      "post": {
+        "operationId": "backups.restore.copy.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restore a snapshot, or chosen paths of it, into a new directory under /var/lib/darkpanel-data/restores; a database snapshot is restored as its dump file."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.restore.copy/v1/plan": {
+      "post": {
+        "operationId": "backups.restore.copy.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.restore.copy.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restore a snapshot, or chosen paths of it, into a new directory under /var/lib/darkpanel-data/restores; a database snapshot is restored as its dump file."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.restore.delete/v1/apply": {
+      "post": {
+        "operationId": "backups.restore.delete.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a restored copy and its directory."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.restore.delete/v1/plan": {
+      "post": {
+        "operationId": "backups.restore.delete.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.restore.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a restored copy and its directory."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/backups.restore.list/v1/read": {
+      "post": {
+        "operationId": "backups.restore.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.restore.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.restore.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the copies restored side by side that are still on this host."
       }
     },
     "/api/v1/hosts/{host}/actions/backups.run.list/v1/read": {

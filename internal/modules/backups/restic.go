@@ -46,6 +46,9 @@ type resticCtx struct {
 	env      map[string]string
 	sftp     *controller.Target
 	key      string
+	// runtime is where the SFTP files of each call go, in a directory of
+	// their own; runtimeBase() when empty.
+	runtime string
 }
 
 // newResticCtx ensures the pinned restic and builds the context for the
@@ -144,7 +147,11 @@ func (rc resticCtx) with(run func(full []string) error, args []string) error {
 	if _, err := statSSH(sshPath); err != nil {
 		return errcode.New(errcode.BackupsSSHMissing, "this host has no "+sshPath+", which SFTP destinations need")
 	}
-	dir, err := os.MkdirTemp(runtimeBase(), "backups-sftp-")
+	base := rc.runtime
+	if base == "" {
+		base = runtimeBase()
+	}
+	dir, err := os.MkdirTemp(base, "backups-sftp-")
 	if err != nil {
 		return fmt.Errorf("backups: make the SFTP file directory: %w", err)
 	}

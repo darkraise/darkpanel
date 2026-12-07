@@ -34,6 +34,10 @@ type TransientService struct {
 	OnFailure   []string      // unit names
 	RuntimeMax  time.Duration // RuntimeMaxSec; zero sets none
 	CollectMode string        // CollectMode; "" leaves systemd's default, task units set "inactive-or-failed"
+	// RuntimeDirectory is a directory systemd creates under /run with mode
+	// 0700 for the unit and removes when it stops: one plain name; "" sets
+	// none. Every task unit has one, named like the unit.
+	RuntimeDirectory string
 }
 
 // TransientTimer is a timer unit that exists until it is stopped; it starts

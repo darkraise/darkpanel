@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
 	"strings"
 
@@ -239,4 +240,16 @@ func DefineResource[Out any](name string, read func(ctx context.Context, env Env
 			return encode(out)
 		},
 	}
+}
+
+// TaskRuntimeDir is the runtime directory of the task unit this process
+// runs in, which systemd removes when the unit stops.
+func TaskRuntimeDir() (string, error) {
+	// systemd sets RUNTIME_DIRECTORY for a unit with RuntimeDirectory=;
+	// several directories are colon-separated, and a task unit has one.
+	dir, _, _ := strings.Cut(os.Getenv("RUNTIME_DIRECTORY"), ":")
+	if dir == "" {
+		return "", errors.New("core: this process has no runtime directory: it does not run in a task unit")
+	}
+	return dir, nil
 }

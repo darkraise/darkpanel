@@ -168,6 +168,27 @@ snapshot lists one directory at a time. Both reads ask restic without
 locking the repository, so they work while a backup runs, and give up after
 2 minutes.
 
+## Restoring a copy
+
+A restore of a copy puts a snapshot, or the files and directories you choose
+from it, into a new directory under `/var/lib/darkpanel-data/restores`,
+named after the restore's id, and touches nothing else on the host. A
+database snapshot is restored as its dump file. The directory is readable
+by root only. The restore runs in its own unit, so it goes on while the
+agent restarts or updates, for at most 24 hours.
+
+A restore takes the host's backup lock. While a backup runs, the plan of the
+restore says so, and the restore waits up to 1 hour for it; after that it
+fails with `backups.busy`, having changed nothing. Before it writes
+anything, the restore asks restic how large the copy is and fails with
+`backups.no_space` when that is more than the free space under the restores
+directory less 1 GiB.
+
+Restored copies are listed with their snapshot, path, size and time. Undoing
+the restore deletes the copy; so does deleting it later, which asks for the
+restore's id as its confirmation phrase. Uninstalling Darkpanel leaves the
+copies in place.
+
 ## Actions
 
 | Name | Kind | Minimum scope | What it does |
@@ -189,6 +210,9 @@ locking the repository, so they work while a backup runs, and give up after
 | `backups.run.list` | Read | `read` on the host | Lists the runs, oldest first, by plan, state and after a cursor, with each plan's last success and whether the module is on. |
 | `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source and size. |
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
+| `backups.restore.copy` | Compensable | `admin` on the host | Restores a snapshot, or chosen paths of it, into a new directory under `/var/lib/darkpanel-data/restores`. The undo deletes the copy. |
+| `backups.restore.delete` | Irreversible | `admin` on the host | Deletes a restored copy. The confirmation phrase is the restore's id. |
+| `backups.restore.list` | Read | `read` on the host | Lists the restored copies on the host: id, snapshot, chosen paths, path, size and time. |
 
 Destination changes run on the controller. A later destination change ends
 the undo of an earlier one.

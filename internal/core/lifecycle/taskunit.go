@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -114,6 +115,9 @@ func (e *Engine) launchTask(ctx context.Context, def core.ActionDef, changeID, o
 		ExecStart:   []string{e.cfg.TaskBinary, "agent", "task", changeID, op, strconv.Itoa(attempt)},
 		RuntimeMax:  e.applyTimeout(def),
 		CollectMode: "inactive-or-failed",
+		// A place for the secrets a task hands a program as files: systemd
+		// removes it when the unit stops, however the task ended.
+		RuntimeDirectory: strings.TrimSuffix(name, ".service"),
 	})
 	if err != nil {
 		e.cfg.Base.Log.Warn("lifecycle: start task unit", "unit", name, "error", err)

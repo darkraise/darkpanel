@@ -425,22 +425,29 @@ var resticCommands = map[string]struct {
 		},
 	},
 	"ls": {
-		flags: map[string]resticFlag{"--no-lock": resticNoLock},
+		flags: map[string]resticFlag{"--no-lock": resticNoLock, "--recursive": {}},
 		check: func(ops []string, given map[string][]string) error {
-			if len(ops) < 1 || len(ops) > 2 || !resticSnapshotID.MatchString(ops[0]) || resticAll(ops[1:], execCleanAbs) != nil {
+			// One directory level of at most one directory, or with
+			// --recursive everything below one or more paths, which is how
+			// the size of chosen paths is worked out.
+			paths := len(ops) - 1
+			_, recursive := given["--recursive"]
+			if paths < 0 || recursive && paths == 0 || !recursive && paths > 1 ||
+				!resticSnapshotID.MatchString(ops[0]) || resticAll(ops[1:], execCleanAbs) != nil {
 				return errExecVector
 			}
 			return resticWith(given, "--no-lock", nil)
 		},
 	},
 	"stats": {
+		// restic 0.20.0's stats has no --include and takes no <id>:<subfolder>.
 		flags: map[string]resticFlag{
-			"--no-lock": resticNoLock, "--include": resticIncludes,
-			"--mode": {value: func(v string) bool { return v == "raw-data" || v == "restore-size" }},
+			"--no-lock": resticNoLock,
+			"--mode":    {value: func(v string) bool { return v == "raw-data" || v == "restore-size" }},
 		},
 		check: func(ops []string, given map[string][]string) error {
 			switch mode := given["--mode"]; {
-			case slices.Equal(mode, []string{"raw-data"}) && len(ops) == 0 && given["--include"] == nil:
+			case slices.Equal(mode, []string{"raw-data"}) && len(ops) == 0:
 			case slices.Equal(mode, []string{"restore-size"}) && len(ops) == 1 && resticSnapshotID.MatchString(ops[0]):
 			default:
 				return errExecVector

@@ -165,6 +165,8 @@ func serviceProps(svc TransientService) ([]property, error) {
 		return nil, errors.New("ExecStart must start with an absolute program path")
 	case svc.RuntimeMax < 0:
 		return nil, errors.New("the service's maximum runtime is negative")
+	case strings.Contains(svc.RuntimeDirectory, "/") || svc.RuntimeDirectory == "." || svc.RuntimeDirectory == "..":
+		return nil, errors.New("the service's runtime directory must be one plain name")
 	}
 	props := []property{
 		{"Description", dbus.MakeVariant(svc.Description)},
@@ -183,6 +185,11 @@ func serviceProps(svc TransientService) ([]property, error) {
 	}
 	if svc.CollectMode != "" {
 		props = append(props, property{"CollectMode", dbus.MakeVariant(svc.CollectMode)})
+	}
+	if svc.RuntimeDirectory != "" {
+		props = append(props,
+			property{"RuntimeDirectory", dbus.MakeVariant([]string{svc.RuntimeDirectory})},
+			property{"RuntimeDirectoryMode", dbus.MakeVariant(uint32(0o700))})
 	}
 	return props, nil
 }
