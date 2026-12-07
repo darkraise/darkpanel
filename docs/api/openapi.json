@@ -8939,6 +8939,55 @@
         ],
         "type": "object"
       },
+      "databases.instance.autoupdate.v1.input": {
+        "$ref": "#/components/schemas/databases.instance.autoupdate.v1.input.AutoUpdateInput"
+      },
+      "databases.instance.autoupdate.v1.input.AutoUpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "description": "The end of the daily window, at least one hour after the start; an end before the start is on the next day.",
+            "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9])?$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          },
+          "start": {
+            "description": "The start of the daily window, HH:MM on the host's clock. Leave out start and end to turn automatic updates off.",
+            "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9])?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "databases.instance.autoupdate.v1.output": {
+        "$ref": "#/components/schemas/databases.instance.autoupdate.v1.output.AutoUpdate"
+      },
+      "databases.instance.autoupdate.v1.output.AutoUpdate": {
+        "properties": {
+          "end": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
       "databases.instance.create.v1.input": {
         "$ref": "#/components/schemas/databases.instance.create.v1.input.CreateInput"
       },
@@ -9430,6 +9479,52 @@
         "required": [
           "name",
           "state"
+        ],
+        "type": "object"
+      },
+      "databases.instance.update.v1.input": {
+        "$ref": "#/components/schemas/databases.instance.update.v1.input.UpdateInput"
+      },
+      "databases.instance.update.v1.input.UpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "databases.instance.update.v1.output": {
+        "$ref": "#/components/schemas/databases.instance.update.v1.output.Updated"
+      },
+      "databases.instance.update.v1.output.Updated": {
+        "properties": {
+          "from": {
+            "description": "The ID of the image the container ran before.",
+            "type": "string"
+          },
+          "image": {
+            "description": "The image reference that was pulled, such as postgres:17.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "to": {
+            "description": "The ID of the image the container runs now; the same as from when the pull brought nothing newer.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "image",
+          "from",
+          "to"
         ],
         "type": "object"
       },
@@ -38843,6 +38938,113 @@
         "summary": "Drop a database of an instance with everything in it."
       }
     },
+    "/api/v1/hosts/{host}/actions/databases.instance.autoupdate/v1/apply": {
+      "post": {
+        "operationId": "databases.instance.autoupdate.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set or turn off the daily window in which a database instance's image is updated automatically."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.autoupdate/v1/plan": {
+      "post": {
+        "operationId": "databases.instance.autoupdate.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.instance.autoupdate.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set or turn off the daily window in which a database instance's image is updated automatically."
+      }
+    },
     "/api/v1/hosts/{host}/actions/databases.instance.create/v1/apply": {
       "post": {
         "operationId": "databases.instance.create.v1.apply",
@@ -39508,6 +39710,113 @@
           }
         ],
         "summary": "Stop a database instance."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.update/v1/apply": {
+      "post": {
+        "operationId": "databases.instance.update.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Pull a database instance's image and recreate its container from it; when the new container is not healthy, the previous image is restored."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.update/v1/plan": {
+      "post": {
+        "operationId": "databases.instance.update.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.instance.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Pull a database instance's image and recreate its container from it; when the new container is not healthy, the previous image is restored."
       }
     },
     "/api/v1/hosts/{host}/actions/databases.superuser.reveal/v1/reveal": {

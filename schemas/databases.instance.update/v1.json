@@ -1,0 +1,59 @@
+{
+  "name": "databases.instance.update",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UpdateInput",
+    "$defs": {
+      "UpdateInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "description": "The instance's name."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Updated",
+    "$defs": {
+      "Updated": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string",
+            "description": "The image reference that was pulled, such as postgres:17."
+          },
+          "from": {
+            "type": "string",
+            "description": "The ID of the image the container ran before."
+          },
+          "to": {
+            "type": "string",
+            "description": "The ID of the image the container runs now; the same as from when the pull brought nothing newer."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "image",
+          "from",
+          "to"
+        ]
+      }
+    }
+  }
+}

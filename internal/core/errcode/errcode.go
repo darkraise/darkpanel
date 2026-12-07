@@ -202,6 +202,10 @@ const (
 	DatabasesSystemDatabase  Code = "databases.system_database"
 )
 
+// DockerImageGone refuses an update's rollback or undo whose recorded image
+// is no longer on the host.
+const DockerImageGone Code = "docker.image_gone"
+
 type info struct {
 	status int
 	title  string
@@ -354,6 +358,7 @@ var registry = map[Code]info{
 	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
 	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},
 	DatabasesSystemDatabase:          {http.StatusUnprocessableEntity, "System database"},
+	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 }
 
 // Known reports whether c is in the registry.

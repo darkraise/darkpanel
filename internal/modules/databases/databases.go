@@ -18,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -55,10 +56,10 @@ type Execer interface {
 type dockerAPI interface {
 	engine.API
 	Execer
+	update.API
 	InspectVolume(ctx context.Context, name string) (dockerapi.Volume, error)
 	InspectNetwork(ctx context.Context, id string) (dockerapi.Network, error)
 	CreateNetwork(ctx context.Context, n dockerapi.NetworkCreate) (string, error)
-	InspectContainer(ctx context.Context, id string) (dockerapi.ContainerJSON, error)
 	StartContainer(ctx context.Context, id string) (bool, error)
 	StopContainer(ctx context.Context, id string, timeout time.Duration) (bool, error)
 	RestartContainer(ctx context.Context, id string, timeout time.Duration) error
@@ -108,7 +109,7 @@ func (m module) Manifest() core.Manifest {
 		ID:             ID,
 		Version:        1,
 		DefaultEnabled: true,
-		Actions:        slices.Concat(m.instanceActions(), m.lifecycleActions(), m.sqlActions(), m.readActions()),
+		Actions:        slices.Concat(m.instanceActions(), m.lifecycleActions(), m.updateActions(), m.sqlActions(), m.readActions()),
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
 		Migrations:     map[core.Side]fs.FS{core.SideAgent: migrations("agent")},
 		OwnedPaths:     []core.OwnedPath{{Path: TreeDir, Kind: core.OwnedTree, Keep: true}},

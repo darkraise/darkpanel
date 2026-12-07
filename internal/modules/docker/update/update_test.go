@@ -1,0 +1,673 @@
+package update
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+var errNoSuch = &dockerapi.APIError{StatusCode: 404, Message: "no such object"}
+
+// fakeAPI is the daemon the routine sees: containers and image IDs in
+// memory, and every call in order in log, which the fake runner shares.
+type fakeAPI struct {
+	mu         sync.Mutex
+	containers map[string]dockerapi.ContainerJSON
+	images     map[string]bool
+	log        []string
+	listErr    error
+	inspectErr map[string]error
+	imageErr   error
+	tagErr     map[string]error
+	// inspected runs before each container inspection is answered, so a
+	// test can change a container between polls.
+	inspected func(n int)
+	inspects  int
+}
+
+func newFakeAPI() *fakeAPI {
+	return &fakeAPI{containers: map[string]dockerapi.ContainerJSON{}, images: map[string]bool{},
+		inspectErr: map[string]error{}, tagErr: map[string]error{}}
+}
+
+func (a *fakeAPI) add(project, service, id, image, ref string, state dockerapi.ContainerState, policy string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.containers[id] = dockerapi.ContainerJSON{
+		ID: id, Name: "/" + project + "-" + service + "-1", Image: image, State: state,
+		Config:     dockerapi.ContainerConfig{Image: ref, Labels: map[string]string{projectLabel: project, serviceLabel: service}},
+		HostConfig: dockerapi.HostConfig{RestartPolicy: dockerapi.RestartPolicy{Name: policy}},
+	}
+	a.images[image] = true
+}
+
+func (a *fakeAPI) ListContainers(_ context.Context, opts dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.listErr != nil {
+		return nil, a.listErr
+	}
+	if !opts.All {
+		return nil, errors.New("fakeAPI: the list leaves out stopped containers")
+	}
+	if len(opts.Filters["label"]) != 1 || !strings.HasPrefix(opts.Filters["label"][0], projectLabel+"=") {
+		return nil, errors.New("fakeAPI: the list is not filtered by one project label")
+	}
+	// The daemon's filter is not applied: the routine must check the label
+	// itself.
+	var out []dockerapi.ContainerSummary
+	for id := range a.containers {
+		out = append(out, dockerapi.ContainerSummary{ID: id})
+	}
+	slices.SortFunc(out, func(x, y dockerapi.ContainerSummary) int { return strings.Compare(y.ID, x.ID) })
+	return out, nil
+}
+
+func (a *fakeAPI) InspectContainer(_ context.Context, id string) (dockerapi.ContainerJSON, error) {
+	a.mu.Lock()
+	a.inspects++
+	n, hook := a.inspects, a.inspected
+	a.mu.Unlock()
+	if hook != nil {
+		hook(n)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.inspectErr[id]; err != nil {
+		return dockerapi.ContainerJSON{}, err
+	}
+	c, ok := a.containers[id]
+	if !ok {
+		return dockerapi.ContainerJSON{}, errNoSuch
+	}
+	return c, nil
+}
+
+func (a *fakeAPI) InspectImage(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.imageErr != nil {
+		return dockerapi.ImageInspect{}, a.imageErr
+	}
+	if !a.images[ref] {
+		return dockerapi.ImageInspect{}, errNoSuch
+	}
+	return dockerapi.ImageInspect{ID: ref}, nil
+}
+
+func (a *fakeAPI) TagImage(_ context.Context, id, repo, tag string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.tagErr[repo+":"+tag]; err != nil {
+		return err
+	}
+	a.log = append(a.log, "tag "+id+" "+repo+" "+tag)
+	return nil
+}
+
+func (a *fakeAPI) setState(id string, state dockerapi.ContainerState) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c := a.containers[id]
+	c.State = state
+	a.containers[id] = c
+}
+
+func (a *fakeAPI) logged() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.log)
+}
+
+// fakeRunner records each Compose command in the daemon's log by its verb
+// and plays it through on.
+type fakeRunner struct {
+	api  *fakeAPI
+	mu   sync.Mutex
+	cmds []core.Cmd
+	exit map[string]int
+	err  map[string]error
+	on   func(verb string)
+}
+
+func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	verb := ""
+	for _, v := range []string{"pull", "up"} {
+		if slices.Contains(cmd.Args, v) {
+			verb = v
+		}
+	}
+	f.mu.Lock()
+	f.cmds = append(f.cmds, cmd)
+	f.mu.Unlock()
+	f.api.mu.Lock()
+	f.api.log = append(f.api.log, verb)
+	f.api.mu.Unlock()
+	if err := f.err[verb]; err != nil {
+		return core.CmdResult{}, err
+	}
+	if code := f.exit[verb]; code != 0 {
+		return core.CmdResult{ExitCode: code, Stderr: []byte("POSTGRES_PASSWORD=hunter2 is not valid")}, nil
+	}
+	if f.on != nil {
+		f.on(verb)
+	}
+	return core.CmdResult{}, nil
+}
+
+func (f *fakeRunner) Stream(context.Context, string, []string, func([]byte) error) error {
+	return errors.New("fakeRunner: Stream")
+}
+
+func (f *fakeRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("fakeRunner: Pipe")
+}
+
+func (f *fakeRunner) vectors() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, len(f.cmds))
+	for i, c := range f.cmds {
+		out[i] = c.Path + " " + strings.Join(c.Args, " ")
+	}
+	return out
+}
+
+var (
+	healthy = dockerapi.ContainerState{Status: "running", Running: true, Health: &dockerapi.ContainerHealth{Status: "healthy"}}
+	running = dockerapi.ContainerState{Status: "running", Running: true}
+	shop    = Project{Name: "shop", Dir: "/srv/shop", Files: []string{"/srv/shop/compose.yaml", "/srv/shop/extra.yaml"},
+		EnvFiles: []string{"/srv/shop/.env"}, Profiles: []string{"web"}}
+)
+
+const shopPrefix = "/usr/bin/docker compose --project-directory /srv/shop -p shop -f /srv/shop/compose.yaml -f /srv/shop/extra.yaml " +
+	"--env-file /srv/shop/.env --profile web "
+
+// shopRig is project shop with services web and db running, and a runner
+// whose up recreates both from newer images.
+func shopRig() (*fakeAPI, *fakeRunner, Deps) {
+	api := newFakeAPI()
+	api.add("shop", "web", "c-web", "sha256:web1", "nginx:1.27", running, "unless-stopped")
+	api.add("shop", "db", "c-db", "sha256:db1", "registry.example:5000/team/postgres:17", healthy, "unless-stopped")
+	api.add("other", "web", "c-other", "sha256:other", "nginx:1.27", running, "no")
+	run := &fakeRunner{api: api, exit: map[string]int{}, err: map[string]error{}}
+	run.on = func(verb string) {
+		if verb != "up" {
+			return
+		}
+		api.mu.Lock()
+		delete(api.containers, "c-web")
+		delete(api.containers, "c-db")
+		api.mu.Unlock()
+		api.add("shop", "web", "c-web2", "sha256:web2", "nginx:1.27", running, "unless-stopped")
+		api.add("shop", "db", "c-db2", "sha256:db2", "registry.example:5000/team/postgres:17", healthy, "unless-stopped")
+	}
+	return api, run, Deps{Exec: run, Docker: api, Poll: time.Millisecond}
+}
+
+var shopRecord = Record{Services: map[string]Image{
+	"web": {ID: "sha256:web1", Ref: "nginx:1.27"},
+	"db":  {ID: "sha256:db1", Ref: "registry.example:5000/team/postgres:17"},
+}}
+
+func sameRecord(a, b Record) bool {
+	if len(a.Services) != len(b.Services) {
+		return false
+	}
+	for k, v := range a.Services {
+		if b.Services[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+func TestRunRecordsAndPulls(t *testing.T) {
+	ctx := context.Background()
+	api, run, d := shopRig()
+	// The wait must look at the containers up left: the new database is
+	// still starting until its third inspection.
+	on := run.on
+	run.on = func(verb string) {
+		on(verb)
+		if verb == "up" {
+			api.setState("c-db2", dockerapi.ContainerState{Status: "running", Running: true, Health: &dockerapi.ContainerHealth{Status: "starting"}})
+		}
+	}
+	polls := 0
+	api.inspected = func(int) {
+		if !slices.Contains(api.logged(), "up") {
+			return
+		}
+		api.mu.Lock()
+		polls++
+		turn := polls == 3
+		if turn {
+			api.log = append(api.log, "healthy")
+		}
+		api.mu.Unlock()
+		if turn {
+			api.setState("c-db2", healthy)
+		}
+	}
+	rec, err := Run(ctx, d, shop, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameRecord(rec, shopRecord) {
+		t.Errorf("record = %+v, want the images the containers ran before the pull: %+v", rec, shopRecord)
+	}
+	if got, want := run.vectors(), []string{shopPrefix + "pull", shopPrefix + "up -d --no-build"}; !slices.Equal(got, want) {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+	if got := api.logged(); !slices.Equal(got, []string{"pull", "up", "healthy"}) {
+		t.Errorf("order = %q, want the pull, the up, then a wait until the new database is healthy", got)
+	}
+
+	t.Run("remove orphans", func(t *testing.T) {
+		_, run, d := shopRig()
+		p := shop
+		p.RemoveOrphans = true
+		if _, err := Run(ctx, d, p, time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := run.vectors(), []string{shopPrefix + "pull", shopPrefix + "up -d --no-build --remove-orphans"}; !slices.Equal(got, want) {
+			t.Errorf("commands = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a failed pull keeps the record and runs no up", func(t *testing.T) {
+		_, run, d := shopRig()
+		run.exit["pull"] = 18
+		rec, err := Run(ctx, d, shop, time.Second)
+		if e := errcode.From(err); err == nil || e.Code != errcode.DockerComposeUnavailable || !strings.Contains(e.Detail, "exit status 18") ||
+			!strings.Contains(e.Detail, "pull") || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("err = %v, want %s naming the pull and its exit status without what Compose printed", err, errcode.DockerComposeUnavailable)
+		}
+		if !sameRecord(rec, shopRecord) {
+			t.Errorf("record after a failed pull = %+v, want %+v for the rollback", rec, shopRecord)
+		}
+		if got := run.vectors(); len(got) != 1 {
+			t.Errorf("commands = %q, want the pull alone", got)
+		}
+	})
+
+	t.Run("a failed up keeps the record", func(t *testing.T) {
+		_, run, d := shopRig()
+		run.exit["up"] = 1
+		rec, err := Run(ctx, d, shop, time.Second)
+		if errcode.From(err).Code != errcode.DockerComposeUnavailable || !sameRecord(rec, shopRecord) {
+			t.Errorf("Run = %+v, %v, want the record and %s", rec, err, errcode.DockerComposeUnavailable)
+		}
+	})
+
+	t.Run("a command that cannot run", func(t *testing.T) {
+		_, run, d := shopRig()
+		run.err["pull"] = errors.New("exec refused")
+		if _, err := Run(ctx, d, shop, time.Second); err == nil || !strings.Contains(err.Error(), "exec refused") {
+			t.Errorf("err = %v, want the runner's error", err)
+		}
+	})
+
+	t.Run("an unhealthy result is an error and keeps the record", func(t *testing.T) {
+		api, run, d := shopRig()
+		on := run.on
+		run.on = func(verb string) {
+			on(verb)
+			if verb == "up" {
+				api.setState("c-db2", dockerapi.ContainerState{Status: "running", Running: true, Health: &dockerapi.ContainerHealth{Status: "unhealthy"}})
+			}
+		}
+		rec, err := Run(ctx, d, shop, 20*time.Millisecond)
+		if e := errcode.From(err); e.Code != errcode.Unavailable || !strings.Contains(e.Detail, "db") {
+			t.Errorf("err = %v, want %s naming service db", err, errcode.Unavailable)
+		}
+		if !sameRecord(rec, shopRecord) {
+			t.Errorf("record = %+v, want %+v", rec, shopRecord)
+		}
+	})
+
+	t.Run("a capture that fails runs nothing", func(t *testing.T) {
+		api, run, d := shopRig()
+		api.listErr = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}
+		if _, err := Run(ctx, d, shop, time.Second); err == nil {
+			t.Error("Run succeeded although the containers could not be listed")
+		}
+		if got := run.vectors(); len(got) != 0 {
+			t.Errorf("commands = %q, want none", got)
+		}
+	})
+}
+
+func TestCapture(t *testing.T) {
+	ctx := context.Background()
+	exited := dockerapi.ContainerState{Status: "exited"}
+
+	t.Run("a stopped service is recorded", func(t *testing.T) {
+		api, _, d := shopRig()
+		api.setState("c-web", exited)
+		rec, err := Capture(ctx, d, shop)
+		if err != nil || !sameRecord(rec, shopRecord) {
+			t.Errorf("Capture = %+v, %v, want %+v", rec, err, shopRecord)
+		}
+	})
+
+	t.Run("the running container of a service wins", func(t *testing.T) {
+		api, _, d := shopRig()
+		api.add("shop", "web", "c-web-old", "sha256:web0", "nginx:1.27", exited, "unless-stopped")
+		api.add("shop", "web", "c-web-zz", "sha256:web0", "nginx:1.27", exited, "unless-stopped")
+		rec, err := Capture(ctx, d, shop)
+		if err != nil || !sameRecord(rec, shopRecord) {
+			t.Errorf("Capture = %+v, %v, want %+v", rec, err, shopRecord)
+		}
+	})
+
+	t.Run("one-off and unlabelled containers are left out", func(t *testing.T) {
+		api, _, d := shopRig()
+		api.add("shop", "web", "c-run", "sha256:run", "nginx:1.27", running, "no")
+		api.mu.Lock()
+		c := api.containers["c-run"]
+		c.Config.Labels[oneOffLabel] = "True"
+		api.containers["c-run"] = c
+		api.mu.Unlock()
+		api.add("shop", "", "c-bare", "sha256:bare", "busybox", running, "no")
+		rec, err := Capture(ctx, d, shop)
+		if err != nil || !sameRecord(rec, shopRecord) {
+			t.Errorf("Capture = %+v, %v, want %+v", rec, err, shopRecord)
+		}
+	})
+
+	t.Run("a container removed since the list is skipped", func(t *testing.T) {
+		api, _, d := shopRig()
+		api.inspectErr["c-web"] = errNoSuch
+		rec, err := Capture(ctx, d, shop)
+		if err != nil || len(rec.Services) != 1 || rec.Services["db"] != shopRecord.Services["db"] {
+			t.Errorf("Capture = %+v, %v, want db alone", rec, err)
+		}
+	})
+
+	t.Run("a failed inspection is an error", func(t *testing.T) {
+		api, _, d := shopRig()
+		api.inspectErr["c-web"] = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}
+		if _, err := Capture(ctx, d, shop); err == nil {
+			t.Error("Capture succeeded although a container could not be inspected")
+		}
+	})
+
+	t.Run("a project without containers has an empty record", func(t *testing.T) {
+		_, _, d := shopRig()
+		rec, err := Capture(ctx, d, Project{Name: "empty", Dir: "/srv/empty", Files: []string{"/srv/empty/compose.yaml"}})
+		if err != nil || len(rec.Services) != 0 {
+			t.Errorf("Capture = %+v, %v, want an empty record", rec, err)
+		}
+	})
+}
+
+func TestWaitHealthy(t *testing.T) {
+	health := func(s string) dockerapi.ContainerState {
+		return dockerapi.ContainerState{Status: "running", Running: true, Health: &dockerapi.ContainerHealth{Status: s}}
+	}
+	exit := func(code int) dockerapi.ContainerState {
+		return dockerapi.ContainerState{Status: "exited", ExitCode: code}
+	}
+	type ctr struct {
+		service string
+		state   dockerapi.ContainerState
+		policy  string
+	}
+	for _, tc := range []struct {
+		name string
+		cs   []ctr
+		// then is the state of the first container from the third poll on.
+		then    *dockerapi.ContainerState
+		wantErr []string
+		// fast means the error must come before the wait ends.
+		fast bool
+	}{
+		{name: "all running and healthy", cs: []ctr{{"web", running, "always"}, {"db", healthy, "unless-stopped"}}},
+		{name: "starting, then healthy", cs: []ctr{{"db", health("starting"), "always"}}, then: &healthy},
+		{name: "one unhealthy past the wait", cs: []ctr{{"web", running, "always"}, {"db", health("unhealthy"), "always"}},
+			wantErr: []string{"service db", "unhealthy", "docker logs shop-db-1"}},
+		{name: "still starting past the wait", cs: []ctr{{"db", health("starting"), "always"}}, wantErr: []string{"service db", "starting"}},
+		{name: "exited 0 under no", cs: []ctr{{"web", running, "always"}, {"migrate", exit(0), "no"}}},
+		{name: "exited 0 under on-failure", cs: []ctr{{"migrate", exit(0), "on-failure"}}},
+		{name: "exited 0 under the default policy", cs: []ctr{{"migrate", exit(0), ""}}},
+		{name: "exited 1", cs: []ctr{{"web", running, "always"}, {"migrate", exit(1), "no"}},
+			wantErr: []string{"service migrate", "exit status 1"}, fast: true},
+		{name: "exited 1 under on-failure", cs: []ctr{{"migrate", exit(1), "on-failure"}},
+			wantErr: []string{"service migrate", "exit status 1"}, fast: true},
+		{name: "exited 0 under always", cs: []ctr{{"web", exit(0), "always"}}, wantErr: []string{"service web", "stopped"}, fast: true},
+		{name: "keeps restarting", cs: []ctr{{"web", dockerapi.ContainerState{Status: "restarting", Restarting: true, ExitCode: 1}, "always"}},
+			wantErr: []string{"service web", "restarting"}},
+		{name: "created and never started", cs: []ctr{{"web", dockerapi.ContainerState{Status: "created"}, "always"}},
+			wantErr: []string{"service web", "not started"}},
+		{name: "no containers", wantErr: []string{"project shop", "no container"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newFakeAPI()
+			api.add("other", "web", "c-other", "sha256:o", "nginx", exit(1), "no")
+			for i, c := range tc.cs {
+				api.add("shop", c.service, "c"+string(rune('0'+i)), "sha256:i", "img", c.state, c.policy)
+			}
+			if tc.then != nil {
+				api.inspected = func(n int) {
+					if n >= 3 {
+						api.setState("c0", *tc.then)
+					}
+				}
+			}
+			wait := 30 * time.Millisecond
+			if tc.fast || tc.then != nil {
+				wait = 30 * time.Second
+			}
+			start := time.Now()
+			err := waitHealthy(context.Background(), api, "shop", wait, time.Millisecond)
+			if took := time.Since(start); took > 10*time.Second {
+				t.Errorf("the wait took %s", took)
+			}
+			if len(tc.wantErr) == 0 {
+				if err != nil {
+					t.Errorf("err = %v, want none", err)
+				}
+				return
+			}
+			e := errcode.From(err)
+			if err == nil || e.Code != errcode.Unavailable {
+				t.Fatalf("err = %v, want %s", err, errcode.Unavailable)
+			}
+			for _, part := range tc.wantErr {
+				if !strings.Contains(e.Detail, part) {
+					t.Errorf("error %q does not hold %q", e.Detail, part)
+				}
+			}
+		})
+	}
+
+	t.Run("a failed inspection is an error, not a pass", func(t *testing.T) {
+		api := newFakeAPI()
+		api.add("shop", "web", "c0", "sha256:i", "img", running, "always")
+		api.inspectErr["c0"] = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}
+		if err := waitHealthy(context.Background(), api, "shop", time.Second, time.Millisecond); err == nil {
+			t.Error("the wait passed although the container could not be inspected")
+		}
+		api.listErr = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}
+		if err := waitHealthy(context.Background(), api, "shop", time.Second, time.Millisecond); err == nil {
+			t.Error("the wait passed although the containers could not be listed")
+		}
+	})
+
+	t.Run("a cancelled context ends the wait", func(t *testing.T) {
+		api := newFakeAPI()
+		api.add("shop", "db", "c0", "sha256:i", "img", health("starting"), "always")
+		ctx, cancel := context.WithCancel(context.Background())
+		api.inspected = func(n int) {
+			if n == 2 {
+				cancel()
+			}
+		}
+		if err := waitHealthy(ctx, api, "shop", time.Minute, time.Millisecond); !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want %v", err, context.Canceled)
+		}
+	})
+
+	t.Run("the exported wait polls the same way", func(t *testing.T) {
+		api := newFakeAPI()
+		api.add("shop", "web", "c0", "sha256:i", "img", running, "always")
+		if err := WaitHealthy(context.Background(), api, "shop", time.Second); err != nil {
+			t.Error(err)
+		}
+		if err := WaitHealthy(context.Background(), api, "gone", 5*time.Millisecond); errcode.From(err).Code != errcode.Unavailable {
+			t.Errorf("err = %v, want %s for a project without containers", err, errcode.Unavailable)
+		}
+	})
+}
+
+func TestRollback(t *testing.T) {
+	ctx := context.Background()
+	rec := Record{Services: map[string]Image{
+		"web":    {ID: "sha256:web1", Ref: "nginx:1.27"},
+		"db":     {ID: "sha256:db1", Ref: "registry.example:5000/team/postgres:17"},
+		"cache":  {ID: "sha256:cache1", Ref: "redis"},
+		"local":  {ID: "sha256:local1", Ref: "registry.example:5000/app"},
+		"pinned": {ID: "sha256:pin1", Ref: "nginx@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+		"byid":   {ID: "sha256:id1", Ref: "sha256:id1"},
+	}}
+	rig := func() (*fakeAPI, *fakeRunner, Deps) {
+		api, run, d := shopRig()
+		for _, img := range rec.Services {
+			api.images[img.ID] = true
+		}
+		return api, run, d
+	}
+
+	t.Run("re-tags each service, then runs up", func(t *testing.T) {
+		api, run, d := rig()
+		if err := Rollback(ctx, d, shop, rec); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{
+			"tag sha256:cache1 redis latest",
+			"tag sha256:db1 registry.example:5000/team/postgres 17",
+			"tag sha256:local1 registry.example:5000/app latest",
+			"tag sha256:web1 nginx 1.27",
+			"up",
+		}
+		if got := api.logged(); !slices.Equal(got, want) {
+			t.Errorf("calls = %q, want %q", got, want)
+		}
+		if got, want := run.vectors(), []string{shopPrefix + "up -d --no-build"}; !slices.Equal(got, want) {
+			t.Errorf("commands = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("remove orphans", func(t *testing.T) {
+		_, run, d := rig()
+		p := shop
+		p.RemoveOrphans = true
+		if err := Rollback(ctx, d, p, rec); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := run.vectors(), []string{shopPrefix + "up -d --no-build --remove-orphans"}; !slices.Equal(got, want) {
+			t.Errorf("commands = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a recorded image that is gone changes nothing", func(t *testing.T) {
+		api, run, d := rig()
+		delete(api.images, "sha256:web1")
+		err := Rollback(ctx, d, shop, rec)
+		if e := errcode.From(err); err == nil || e.Code != errcode.DockerImageGone || !strings.Contains(e.Detail, "web") {
+			t.Fatalf("err = %v, want %s naming service web", err, errcode.DockerImageGone)
+		}
+		if !core.IsDefinite(err) {
+			t.Error("the refusal is not Definite although nothing changed")
+		}
+		if got := api.logged(); len(got) != 0 || len(run.vectors()) != 0 {
+			t.Errorf("calls = %q, commands = %q, want none", got, run.vectors())
+		}
+	})
+
+	t.Run("an image that cannot be looked up is not called gone", func(t *testing.T) {
+		api, run, d := rig()
+		api.imageErr = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}
+		err := Rollback(ctx, d, shop, rec)
+		if err == nil || errcode.From(err).Code == errcode.DockerImageGone {
+			t.Errorf("err = %v, want an error other than %s", err, errcode.DockerImageGone)
+		}
+		if got := api.logged(); len(got) != 0 || len(run.vectors()) != 0 {
+			t.Errorf("calls = %q, commands = %q, want none", got, run.vectors())
+		}
+	})
+
+	t.Run("a failed tag stops before up", func(t *testing.T) {
+		api, run, d := rig()
+		api.tagErr["nginx:1.27"] = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}
+		err := Rollback(ctx, d, shop, rec)
+		if err == nil || core.IsDefinite(err) {
+			t.Errorf("err = %v, want an error that is not Definite: earlier tags moved", err)
+		}
+		if len(run.vectors()) != 0 {
+			t.Errorf("commands = %q, want none after a failed tag", run.vectors())
+		}
+	})
+
+	t.Run("a failed up is an error", func(t *testing.T) {
+		_, run, d := rig()
+		run.exit["up"] = 1
+		if err := Rollback(ctx, d, shop, rec); errcode.From(err).Code != errcode.DockerComposeUnavailable {
+			t.Errorf("err = %v, want %s", err, errcode.DockerComposeUnavailable)
+		}
+	})
+}
+
+func TestSplitRef(t *testing.T) {
+	for _, tc := range []struct {
+		ref, repo, tag string
+		ok             bool
+	}{
+		{"postgres:17", "postgres", "17", true},
+		{"postgres", "postgres", "latest", true},
+		{"library/postgres:17-alpine", "library/postgres", "17-alpine", true},
+		{"registry.example:5000/team/app", "registry.example:5000/team/app", "latest", true},
+		{"registry.example:5000/team/app:v2", "registry.example:5000/team/app", "v2", true},
+		{"nginx@sha256:0123", "", "", false},
+		{"nginx:1.27@sha256:0123", "", "", false},
+		{"sha256:0123456789ab", "", "", false},
+		{"", "", "", false},
+		{"nginx:", "", "", false},
+	} {
+		repo, tag, ok := splitRef(tc.ref)
+		if repo != tc.repo || tag != tc.tag || ok != tc.ok {
+			t.Errorf("splitRef(%q) = %q, %q, %t, want %q, %q, %t", tc.ref, repo, tag, ok, tc.repo, tc.tag, tc.ok)
+		}
+	}
+}
+
+// TestVectorsPassTheExecRule runs the routine's Compose vectors through the
+// agent's production exec allowlist.
+func TestVectorsPassTheExecRule(t *testing.T) {
+	stack := Project{Name: "shop", Dir: "/var/lib/darkpanel-data/stacks/shop/repo",
+		Files: []string{"/var/lib/darkpanel-data/stacks/shop/repo/compose.yaml"}, EnvFiles: []string{"/var/lib/darkpanel-data/stacks/shop/.env"},
+		RemoveOrphans: true}
+	for _, args := range [][]string{shop.args("pull"), shop.args(shop.up()...), stack.args("pull"), stack.args(stack.up()...)} {
+		matched := false
+		for _, rule := range platform.ProductionRules() {
+			if rule.Path == DockerPath && rule.Match(args) == nil {
+				matched = true
+			}
+		}
+		if !matched {
+			t.Errorf("no production exec rule allows %s %v", DockerPath, args)
+		}
+	}
+}

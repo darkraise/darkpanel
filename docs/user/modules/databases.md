@@ -99,6 +99,39 @@ the instance list shows when it is healthy.
 When the container is gone but the instance's files are there, a start or
 restart makes it again from the instance's `compose.yaml`.
 
+## Updating an instance
+
+`databases.instance.update` needs `operate` on the host. It pulls the image
+of the instance's release series, such as `postgres:17`, and recreates the
+container from it when the pull brought a newer image. The database
+restarts and its connections drop; the data volume is kept. The update runs
+as a task on the host for up to 30 minutes, so an agent restart does not
+interrupt it. It is refused for an instance that is not running.
+
+The update waits up to 3 minutes for the new container to report healthy.
+When it does not, or the pull or the recreation fails, the update restores
+the previous image before it reports the failure: it tags the image the
+container ran before as the series tag again and recreates the container
+from it. The change's error says whether the previous image runs again or
+the rollback failed too.
+
+An undo does the same. It restores the image, not data the new version
+wrote. When the previous image is no longer on the host, for example after
+an image prune, the undo is refused with `docker.image_gone` and changes
+nothing.
+
+The plan warns when no successful dump of the instance is younger than 24
+hours.
+
+`databases.instance.autoupdate` needs `admin` on the host. It sets the
+daily window in which Darkpanel may update the instance's image by itself:
+a start and an end as `HH:MM` on the host's clock, at least one hour apart.
+An end before the start is on the next day, so `23:30` to `00:30` is one
+hour. Leaving out both turns automatic updates off, which is the default.
+An automatic update restarts the database, as an update you run does. The
+undo restores the previous setting, and `databases.instance.list` shows the
+window as `update.autoUpdateStart` and `update.autoUpdateEnd`.
+
 ## Removing an instance
 
 `databases.instance.remove` cannot be undone and asks you to type the
@@ -211,6 +244,8 @@ in place.
 | `databases.instance.start` | `darkpanel databases instance start` | Compensable | `operate` on the host | Starts an instance. Its undo is a stop. |
 | `databases.instance.stop` | `darkpanel databases instance stop` | Compensable | `operate` on the host | Stops an instance. Its undo is a start. |
 | `databases.instance.restart` | `darkpanel databases instance restart` | Compensable, no undo | `operate` on the host | Restarts an instance. |
+| `databases.instance.update` | `darkpanel databases instance update` | Compensable | `operate` on the host | Pulls an instance's image and recreates its container from it. The undo restores the previous image. |
+| `databases.instance.autoupdate` | `darkpanel databases instance autoupdate` | Compensable | `admin` on the host | Sets or turns off an instance's daily automatic update window. The undo restores the previous setting. |
 | `databases.instance.remove` | `darkpanel databases instance remove` | Irreversible | `admin` on the host | Removes an instance and keeps its data volume unless told to delete it. |
 | `databases.volume.delete` | `darkpanel databases volume delete` | Irreversible | `admin` on the host | Deletes the data volume a removed instance left behind. |
 | `databases.database.create` | `darkpanel databases database create` | Compensable, no undo | `admin` on the host | Creates a database in an instance. |

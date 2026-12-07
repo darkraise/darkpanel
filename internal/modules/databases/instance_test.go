@@ -83,6 +83,10 @@ type fakeDocker struct {
 	// startState is the state a started container is left in; nil is
 	// running and healthy.
 	startState *dockerapi.ContainerState
+	// onUp, when set, finishes the container docker compose up makes.
+	onUp func(project string, c *dockerapi.ContainerJSON)
+	// images is nil until a test keeps images (rig.keepImages).
+	images *fakeImages
 }
 
 func newFakeDocker() *fakeDocker {
@@ -161,11 +165,15 @@ func (d *fakeDocker) up(project string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	labels := map[string]string{projectLabel: project, core.LabelModule: ID}
-	d.containers[project] = dockerapi.ContainerJSON{
+	c := dockerapi.ContainerJSON{
 		ID: "id-" + project, Name: "/" + project,
 		State:  dockerapi.ContainerState{Status: "running", Running: true, Health: &dockerapi.ContainerHealth{Status: "healthy"}},
 		Config: dockerapi.ContainerConfig{Labels: labels},
 	}
+	if d.onUp != nil {
+		d.onUp(project, &c)
+	}
+	d.containers[project] = c
 	d.volumes[project+"-data"] = true
 	d.volumeLabels[project+"-data"] = labels
 }
@@ -187,12 +195,14 @@ func (d *fakeDocker) has(kind, name string) bool {
 }
 
 // fakeRunner records every command and plays docker compose up and down on
-// the fake daemon; fail gives a verb's exit status.
+// the fake daemon; fail gives a verb's exit status, and onPull, when set,
+// plays a pull that succeeds.
 type fakeRunner struct {
 	mu     sync.Mutex
 	calls  []core.Cmd
 	docker *fakeDocker
 	fail   map[string]int
+	onPull func(cmd core.Cmd)
 }
 
 func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
@@ -200,7 +210,7 @@ func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error
 	f.calls = append(f.calls, cmd)
 	f.mu.Unlock()
 	verb := ""
-	for _, v := range []string{"up", "down"} {
+	for _, v := range []string{"up", "down", "pull"} {
 		if slices.Contains(cmd.Args, v) {
 			verb = v
 		}
@@ -209,6 +219,10 @@ func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error
 		return core.CmdResult{ExitCode: code, Stderr: []byte("compose says no")}, nil
 	}
 	switch verb {
+	case "pull":
+		if f.onPull != nil {
+			f.onPull(cmd)
+		}
 	case "up":
 		f.docker.up(cmd.Args[4])
 	case "down":

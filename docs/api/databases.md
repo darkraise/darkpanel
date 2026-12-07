@@ -60,6 +60,37 @@ Returned in the `output` field of the change that apply returns.
 | `database` | string | yes |  |
 | `name` | string | yes |  |
 
+## databases.instance.autoupdate v1
+
+Set or turn off the daily window in which a database instance's image is updated automatically.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/databases.instance.autoupdate/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/databases.instance.autoupdate/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `end` | string | no | The end of the daily window, at least one hour after the start; an end before the start is on the next day. |
+| `name` | string | yes | The instance's name. |
+| `start` | string | no | The start of the daily window, HH:MM on the host's clock. Leave out start and end to turn automatic updates off. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `end` | string | yes |  |
+| `name` | string | yes |  |
+| `start` | string | yes |  |
+
 ## databases.instance.create v1
 
 Create a database instance with its first database and owner; the owner's password is in the completed change's output, taken once.
@@ -290,6 +321,36 @@ Returned in the `output` field of the change that apply returns.
 | `health` | string | no | The healthcheck's result: healthy, or starting when the instance was still starting when the action stopped waiting. |
 | `name` | string | yes |  |
 | `state` | string | yes | The container's state, such as running or exited. |
+
+## databases.instance.update v1
+
+Pull a database instance's image and recreate its container from it; when the new container is not healthy, the previous image is restored.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/databases.instance.update/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/databases.instance.update/v1/apply` |
+
+Minimum scope: `operate`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The instance's name. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `from` | string | yes | The ID of the image the container ran before. |
+| `image` | string | yes | The image reference that was pulled, such as postgres:17. |
+| `name` | string | yes |  |
+| `to` | string | yes | The ID of the image the container runs now; the same as from when the pull brought nothing newer. |
 
 ## databases.superuser.reveal v1
 
