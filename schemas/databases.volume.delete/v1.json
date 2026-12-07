@@ -1,0 +1,44 @@
+{
+  "name": "databases.volume.delete",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/VolumeInput",
+    "$defs": {
+      "VolumeInput": {
+        "properties": {
+          "volume": {
+            "type": "string",
+            "pattern": "^darkpanel-db-[a-z0-9][a-z0-9-]{0,30}-data$",
+            "description": "The volume's name, as databases.instance.list gives it under keptVolumes."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "volume"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/VolumeDeleted",
+    "$defs": {
+      "VolumeDeleted": {
+        "properties": {
+          "volume": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "volume"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "name": "databases.instance.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/InstanceList",
+    "$defs": {
+      "InstanceList": {
+        "properties": {
+          "instances": {
+            "items": {
+              "$ref": "#/$defs/InstanceView"
+            },
+            "type": "array"
+          },
+          "keptVolumes": {
+            "items": {
+              "$ref": "#/$defs/KeptVolume"
+            },
+            "type": "array",
+            "description": "Data volumes whose instance is gone. Each blocks a new instance of its name until databases.volume.delete deletes it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "instances",
+          "keptVolumes"
+        ]
+      },
+      "InstanceView": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "major": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string",
+            "description": "The image reference the container was made from; empty without a container."
+          },
+          "version": {
+            "type": "string",
+            "description": "The engine version of the image the container runs; empty when the image names none."
+          },
+          "state": {
+            "type": "string",
+            "description": "The container's state, such as running or exited, or missing without a container."
+          },
+          "health": {
+            "type": "string",
+            "description": "The healthcheck's result: starting, healthy or unhealthy; empty while the instance is not running."
+          },
+          "dataBytes": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The size of the instance's databases as the engine adds them up; null when it could not be read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dataBytesNote": {
+            "type": "string",
+            "description": "Why dataBytes is null."
+          },
+          "loopbackPort": {
+            "type": "integer",
+            "description": "The port of 127.0.0.1 the instance is published on."
+          },
+          "lastDump": {
+            "type": "string",
+            "description": "When a backup run last dumped the whole instance; empty for never."
+          },
+          "update": {
+            "$ref": "#/$defs/UpdateState"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "engine",
+          "major",
+          "image",
+          "version",
+          "state",
+          "health",
+          "dataBytes",
+          "lastDump",
+          "update",
+          "createdAt"
+        ]
+      },
+      "KeptVolume": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "description": "The instance name the volume blocks."
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "instance",
+          "createdAt"
+        ]
+      },
+      "UpdateState": {
+        "properties": {
+          "autoUpdateStart": {
+            "type": "string",
+            "description": "The start of the daily automatic update window, HH:MM on the host's clock; empty when off."
+          },
+          "autoUpdateEnd": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "autoUpdateStart",
+          "autoUpdateEnd"
+        ]
+      }
+    }
+  }
+}

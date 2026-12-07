@@ -70,10 +70,22 @@ type fakeDocker struct {
 	// execExit and execStderr answer every exec once execExit is not zero.
 	execExit   int
 	execStderr string
+	// execOut is what an exec that succeeds prints.
+	execOut func(execCall) string
+	// volumeLabels are the labels of the volumes Compose made, volumeBusy the
+	// volumes whose removal the daemon answers 409, and calls every change
+	// the module asked of the daemon.
+	volumeLabels map[string]map[string]string
+	volumeBusy   map[string]bool
+	calls        []string
+	// startState is the state a started container is left in; nil is
+	// running and healthy.
+	startState *dockerapi.ContainerState
 }
 
 func newFakeDocker() *fakeDocker {
-	return &fakeDocker{volumes: map[string]bool{}, networks: map[string]dockerapi.Network{}, containers: map[string]dockerapi.ContainerJSON{}}
+	return &fakeDocker{volumes: map[string]bool{}, networks: map[string]dockerapi.Network{}, containers: map[string]dockerapi.ContainerJSON{},
+		volumeLabels: map[string]map[string]string{}, volumeBusy: map[string]bool{}}
 }
 
 func (d *fakeDocker) Version(context.Context) (dockerapi.VersionInfo, error) {
@@ -125,25 +137,32 @@ func (d *fakeDocker) InspectContainer(_ context.Context, id string) (dockerapi.C
 	return c, nil
 }
 
-func (d *fakeDocker) ExecAttach(_ context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, _ io.Writer) (int, []byte, error) {
+func (d *fakeDocker) ExecAttach(_ context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
 	var in []byte
 	if stdin != nil {
 		in, _ = io.ReadAll(stdin)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.execs = append(d.execs, execCall{Container: container, Cmd: ec.Cmd, Env: ec.Env, User: ec.User, Stdin: string(in)})
+	call := execCall{Container: container, Cmd: ec.Cmd, Env: ec.Env, User: ec.User, Stdin: string(in)}
+	d.execs = append(d.execs, call)
+	if d.execOut != nil && d.execExit == 0 {
+		_, _ = io.WriteString(stdout, d.execOut(call))
+	}
 	return d.execExit, []byte(d.execStderr), nil
 }
 
 func (d *fakeDocker) up(project string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	labels := map[string]string{projectLabel: project, core.LabelModule: ID}
 	d.containers[project] = dockerapi.ContainerJSON{
 		ID: "id-" + project, Name: "/" + project,
-		State: dockerapi.ContainerState{Status: "running", Running: true, Health: &dockerapi.ContainerHealth{Status: "healthy"}},
+		State:  dockerapi.ContainerState{Status: "running", Running: true, Health: &dockerapi.ContainerHealth{Status: "healthy"}},
+		Config: dockerapi.ContainerConfig{Labels: labels},
 	}
 	d.volumes[project+"-data"] = true
+	d.volumeLabels[project+"-data"] = labels
 }
 
 func (d *fakeDocker) down(project string) {

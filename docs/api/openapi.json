@@ -8936,6 +8936,452 @@
         ],
         "type": "object"
       },
+      "databases.instance.get.v1.input": {
+        "$ref": "#/components/schemas/databases.instance.get.v1.input.NameInput"
+      },
+      "databases.instance.get.v1.input.NameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "databases.instance.get.v1.output": {
+        "$ref": "#/components/schemas/databases.instance.get.v1.output.InstanceDetail"
+      },
+      "databases.instance.get.v1.output.DatabaseView": {
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "databases.instance.get.v1.output.GrantView": {
+        "properties": {
+          "access": {
+            "enum": [
+              "owner",
+              "read-only"
+            ],
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "database",
+          "access"
+        ],
+        "type": "object"
+      },
+      "databases.instance.get.v1.output.InstanceDetail": {
+        "properties": {
+          "databases": {
+            "items": {
+              "$ref": "#/components/schemas/databases.instance.get.v1.output.DatabaseView"
+            },
+            "type": "array"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "host": {
+            "description": "The instance's host name on the darkpanel-data network.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "description": "The engine's port on that network.",
+            "type": "integer"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/databases.instance.get.v1.output.UserView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "engine",
+          "host",
+          "port",
+          "databases",
+          "users"
+        ],
+        "type": "object"
+      },
+      "databases.instance.get.v1.output.UserView": {
+        "properties": {
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/databases.instance.get.v1.output.GrantView"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "grants"
+        ],
+        "type": "object"
+      },
+      "databases.instance.list.v1.input": {
+        "$ref": "#/components/schemas/databases.instance.list.v1.input.NoInput"
+      },
+      "databases.instance.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "databases.instance.list.v1.output": {
+        "$ref": "#/components/schemas/databases.instance.list.v1.output.InstanceList"
+      },
+      "databases.instance.list.v1.output.InstanceList": {
+        "properties": {
+          "instances": {
+            "items": {
+              "$ref": "#/components/schemas/databases.instance.list.v1.output.InstanceView"
+            },
+            "type": "array"
+          },
+          "keptVolumes": {
+            "description": "Data volumes whose instance is gone. Each blocks a new instance of its name until databases.volume.delete deletes it.",
+            "items": {
+              "$ref": "#/components/schemas/databases.instance.list.v1.output.KeptVolume"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "instances",
+          "keptVolumes"
+        ],
+        "type": "object"
+      },
+      "databases.instance.list.v1.output.InstanceView": {
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "dataBytes": {
+            "oneOf": [
+              {
+                "description": "The size of the instance's databases as the engine adds them up; null when it could not be read.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dataBytesNote": {
+            "description": "Why dataBytes is null.",
+            "type": "string"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "health": {
+            "description": "The healthcheck's result: starting, healthy or unhealthy; empty while the instance is not running.",
+            "type": "string"
+          },
+          "image": {
+            "description": "The image reference the container was made from; empty without a container.",
+            "type": "string"
+          },
+          "lastDump": {
+            "description": "When a backup run last dumped the whole instance; empty for never.",
+            "type": "string"
+          },
+          "loopbackPort": {
+            "description": "The port of 127.0.0.1 the instance is published on.",
+            "type": "integer"
+          },
+          "major": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "description": "The container's state, such as running or exited, or missing without a container.",
+            "type": "string"
+          },
+          "update": {
+            "$ref": "#/components/schemas/databases.instance.list.v1.output.UpdateState"
+          },
+          "version": {
+            "description": "The engine version of the image the container runs; empty when the image names none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "engine",
+          "major",
+          "image",
+          "version",
+          "state",
+          "health",
+          "dataBytes",
+          "lastDump",
+          "update",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "databases.instance.list.v1.output.KeptVolume": {
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "instance": {
+            "description": "The instance name the volume blocks.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "instance",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "databases.instance.list.v1.output.UpdateState": {
+        "properties": {
+          "autoUpdateEnd": {
+            "type": "string"
+          },
+          "autoUpdateStart": {
+            "description": "The start of the daily automatic update window, HH:MM on the host's clock; empty when off.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "autoUpdateStart",
+          "autoUpdateEnd"
+        ],
+        "type": "object"
+      },
+      "databases.instance.remove.v1.input": {
+        "$ref": "#/components/schemas/databases.instance.remove.v1.input.RemoveInput"
+      },
+      "databases.instance.remove.v1.input.RemoveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "deleteVolume": {
+            "description": "Also delete the data volume and every database in it. The volume is kept when omitted.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "databases.instance.remove.v1.output": {
+        "$ref": "#/components/schemas/databases.instance.remove.v1.output.Removed"
+      },
+      "databases.instance.remove.v1.output.Removed": {
+        "properties": {
+          "keptVolume": {
+            "description": "The data volume the removal left in place.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "volumeDeleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "volumeDeleted"
+        ],
+        "type": "object"
+      },
+      "databases.instance.restart.v1.input": {
+        "$ref": "#/components/schemas/databases.instance.restart.v1.input.NameInput"
+      },
+      "databases.instance.restart.v1.input.NameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "databases.instance.restart.v1.output": {
+        "$ref": "#/components/schemas/databases.instance.restart.v1.output.RunState"
+      },
+      "databases.instance.restart.v1.output.RunState": {
+        "properties": {
+          "health": {
+            "description": "The healthcheck's result: healthy, or starting when the instance was still starting when the action stopped waiting.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "description": "The container's state, such as running or exited.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "databases.instance.start.v1.input": {
+        "$ref": "#/components/schemas/databases.instance.start.v1.input.NameInput"
+      },
+      "databases.instance.start.v1.input.NameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "databases.instance.start.v1.output": {
+        "$ref": "#/components/schemas/databases.instance.start.v1.output.RunState"
+      },
+      "databases.instance.start.v1.output.RunState": {
+        "properties": {
+          "health": {
+            "description": "The healthcheck's result: healthy, or starting when the instance was still starting when the action stopped waiting.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "description": "The container's state, such as running or exited.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "databases.instance.stop.v1.input": {
+        "$ref": "#/components/schemas/databases.instance.stop.v1.input.NameInput"
+      },
+      "databases.instance.stop.v1.input.NameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "databases.instance.stop.v1.output": {
+        "$ref": "#/components/schemas/databases.instance.stop.v1.output.RunState"
+      },
+      "databases.instance.stop.v1.output.RunState": {
+        "properties": {
+          "health": {
+            "description": "The healthcheck's result: healthy, or starting when the instance was still starting when the action stopped waiting.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "description": "The container's state, such as running or exited.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "databases.volume.delete.v1.input": {
+        "$ref": "#/components/schemas/databases.volume.delete.v1.input.VolumeInput"
+      },
+      "databases.volume.delete.v1.input.VolumeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "volume": {
+            "description": "The volume's name, as databases.instance.list gives it under keptVolumes.",
+            "pattern": "^darkpanel-db-[a-z0-9][a-z0-9-]{0,30}-data$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "volume"
+        ],
+        "type": "object"
+      },
+      "databases.volume.delete.v1.output": {
+        "$ref": "#/components/schemas/databases.volume.delete.v1.output.VolumeDeleted"
+      },
+      "databases.volume.delete.v1.output.VolumeDeleted": {
+        "properties": {
+          "volume": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "volume"
+        ],
+        "type": "object"
+      },
       "derp.binary.update.v1.input": {
         "$ref": "#/components/schemas/derp.binary.update.v1.input.BinaryUpdateInput"
       },
@@ -38019,6 +38465,673 @@
           }
         ],
         "summary": "Create a database instance with its first database and owner; the owner's password is in the completed change's output, taken once."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.get/v1/read": {
+      "post": {
+        "operationId": "databases.instance.get.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.instance.get.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/databases.instance.get.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Read a running instance's databases with their sizes, its users with their grants, and the host name and port other containers connect to."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.list/v1/read": {
+      "post": {
+        "operationId": "databases.instance.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.instance.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/databases.instance.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List this host's database instances with their state, size, last dump and update setting, and the data volumes removed instances left behind."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.remove/v1/apply": {
+      "post": {
+        "operationId": "databases.instance.remove.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove a database instance: its container, files and record. The data volume is kept unless deleteVolume is set."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.remove/v1/plan": {
+      "post": {
+        "operationId": "databases.instance.remove.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.instance.remove.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove a database instance: its container, files and record. The data volume is kept unless deleteVolume is set."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.restart/v1/apply": {
+      "post": {
+        "operationId": "databases.instance.restart.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restart a database instance."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.restart/v1/plan": {
+      "post": {
+        "operationId": "databases.instance.restart.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.instance.restart.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restart a database instance."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.start/v1/apply": {
+      "post": {
+        "operationId": "databases.instance.start.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Start a database instance."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.start/v1/plan": {
+      "post": {
+        "operationId": "databases.instance.start.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.instance.start.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Start a database instance."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.stop/v1/apply": {
+      "post": {
+        "operationId": "databases.instance.stop.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Stop a database instance."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.instance.stop/v1/plan": {
+      "post": {
+        "operationId": "databases.instance.stop.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.instance.stop.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Stop a database instance."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.volume.delete/v1/apply": {
+      "post": {
+        "operationId": "databases.volume.delete.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete the data volume a removed database instance left behind, with every database in it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/databases.volume.delete/v1/plan": {
+      "post": {
+        "operationId": "databases.volume.delete.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/databases.volume.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete the data volume a removed database instance left behind, with every database in it."
       }
     },
     "/api/v1/hosts/{host}/actions/derp.binary.update/v1/apply": {

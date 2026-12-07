@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,12 @@ type dockerAPI interface {
 	InspectNetwork(ctx context.Context, id string) (dockerapi.Network, error)
 	CreateNetwork(ctx context.Context, n dockerapi.NetworkCreate) (string, error)
 	InspectContainer(ctx context.Context, id string) (dockerapi.ContainerJSON, error)
+	StartContainer(ctx context.Context, id string) (bool, error)
+	StopContainer(ctx context.Context, id string, timeout time.Duration) (bool, error)
+	RestartContainer(ctx context.Context, id string, timeout time.Duration) error
+	RemoveContainer(ctx context.Context, id string, opts dockerapi.RemoveContainerOptions) error
+	ListVolumes(ctx context.Context, f dockerapi.Filters) ([]dockerapi.Volume, error)
+	RemoveVolume(ctx context.Context, name string, force bool) error
 }
 
 // deps is what the module reaches outside core.Env; tests replace it.
@@ -68,7 +75,10 @@ type deps struct {
 	// healthWait bounds the wait for a started instance, polled every
 	// healthPoll.
 	healthWait, healthPoll time.Duration
-	password               func() (string, error)
+	// startWait bounds the wait of a start or restart for its instance to
+	// report healthy.
+	startWait time.Duration
+	password  func() (string, error)
 }
 
 type module struct{ d deps }
@@ -77,7 +87,7 @@ type module struct{ d deps }
 func Module() core.Module {
 	return module{d: deps{
 		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, portFree: portFree,
-		healthWait: healthWait, healthPoll: 2 * time.Second, password: newPassword,
+		healthWait: healthWait, healthPoll: 2 * time.Second, startWait: startWait, password: newPassword,
 	}}
 }
 
@@ -98,7 +108,7 @@ func (m module) Manifest() core.Manifest {
 		ID:             ID,
 		Version:        1,
 		DefaultEnabled: true,
-		Actions:        m.instanceActions(),
+		Actions:        slices.Concat(m.instanceActions(), m.lifecycleActions(), m.readActions()),
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
 		Migrations:     map[core.Side]fs.FS{core.SideAgent: migrations("agent")},
 		OwnedPaths:     []core.OwnedPath{{Path: TreeDir, Kind: core.OwnedTree, Keep: true}},

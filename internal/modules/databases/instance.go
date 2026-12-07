@@ -649,23 +649,60 @@ func (m module) abandon(ctx context.Context, env core.Env, name string, cause er
 // remove takes instance name off the host except for its data volume:
 // the project's containers, its files and its record.
 func (m module) remove(ctx context.Context, env core.Env, name string) error {
+	if err := m.down(ctx, env, name); err != nil {
+		return err
+	}
+	return m.forget(ctx, env, name)
+}
+
+// down stops and removes instance name's container and keeps everything
+// else. Compose does it while the instance's Compose file is there. Without
+// the file Compose has nothing to read, so the container is stopped and
+// removed through the Docker API, and only when its project label says it is
+// the instance's.
+func (m module) down(ctx context.Context, env core.Env, name string) error {
 	tree, err := env.Files.Tree(m.d.treeDir)
 	if err != nil {
 		return fmt.Errorf("databases: open %s: %w", m.d.treeDir, err)
 	}
+	container := projectName(name)
+	composed := false
 	switch _, err := tree.Stat(name + "/" + composeFileName); {
 	case err == nil:
+		composed = true
 		if err := m.compose(ctx, env, name, "down"); err != nil {
 			return err
 		}
 	case !errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("databases: look for %s of %s: %w", composeFileName, name, err)
 	}
-	switch _, err := m.d.docker.InspectContainer(ctx, projectName(name)); {
-	case err == nil:
-		return fmt.Errorf("databases: container %s is still there", projectName(name))
-	case !dockerapi.IsNotFound(err):
-		return fmt.Errorf("databases: look for container %s: %w", projectName(name), err)
+	c, err := m.d.docker.InspectContainer(ctx, container)
+	switch {
+	case dockerapi.IsNotFound(err):
+		return nil
+	case err != nil:
+		return dockerFailure("look for", "container", container, err)
+	case composed:
+		return errcode.New(errcode.Unavailable, "container "+container+" is still there after docker compose down")
+	case c.Config.Labels[projectLabel] != container:
+		return errcode.New(errcode.Unavailable, fmt.Sprintf("instance %s has no %s, and the container named %s is not labelled as "+
+			"its project's, so it is left alone; remove that container on the host, then run this again", name, composeFileName, container))
+	}
+	if _, err := m.d.docker.StopContainer(ctx, container, stopTimeout); err != nil && !dockerapi.IsNotFound(err) {
+		return dockerFailure("stop", "container", container, err)
+	}
+	if err := m.d.docker.RemoveContainer(ctx, container, dockerapi.RemoveContainerOptions{}); err != nil && !dockerapi.IsNotFound(err) {
+		return dockerFailure("remove", "container", container, err)
+	}
+	return nil
+}
+
+// forget removes instance name's files and its record, the sealed superuser
+// password included.
+func (m module) forget(ctx context.Context, env core.Env, name string) error {
+	tree, err := env.Files.Tree(m.d.treeDir)
+	if err != nil {
+		return fmt.Errorf("databases: open %s: %w", m.d.treeDir, err)
 	}
 	if err := tree.RemoveAll(name); err != nil {
 		return fmt.Errorf("databases: remove the files of %s: %w", name, err)

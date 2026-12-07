@@ -31,7 +31,8 @@ releases with automatic rollback.
   or [Cloudflare tunnels](docs/user/modules/cloudflare.md), and fleet-wide
   [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP,
   with scheduled backup plans on each host, and managed PostgreSQL and MySQL
-  [database](docs/user/modules/databases.md) instances in containers.
+  [database](docs/user/modules/databases.md) instances in containers that
+  you create, start, stop and remove from the panel.
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
   with unit file text and Darkpanel's own service logs shown to admins only;

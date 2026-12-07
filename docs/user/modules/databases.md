@@ -65,7 +65,9 @@ No plan, diff, journal entry, audit row or log line holds either password.
 | Code | When |
 |---|---|
 | `module.unavailable` | The Docker Engine does not answer. |
-| `databases.volume_exists` | The volume `darkpanel-db-<name>-data` exists. A new instance would start on its data without knowing its superuser password, so delete the volume or choose another name. |
+| `databases.volume_exists` | The volume `darkpanel-db-<name>-data` exists. A new instance would start on its data without knowing its superuser password, so delete the kept volume (see [Kept volumes](#kept-volumes)) or choose another name. |
+| `not_found` | No instance, or no kept volume, has the name given. |
+| `docker.in_use` | A volume to delete is still used by a container. |
 | `docker.owned` | A network named `darkpanel-data` exists that Darkpanel did not create. |
 | `invalid_input` | A field is out of range, the name or port is taken, or a container with the instance's name exists. |
 
@@ -73,6 +75,76 @@ When a create fails before its data volume exists, Darkpanel removes what it
 made and the name is free again. Once the volume exists, the instance is
 kept with its files and record, because the volume's superuser password is
 held only there; undo the change to remove it.
+
+## Start, stop and restart
+
+`databases.instance.start`, `.stop` and `.restart` act on the instance's
+container and need `operate` on the host. A stop gives the engine 30 seconds
+to shut down. Start and stop are each other's undo: there is no Undo
+button, you run the other one. A start of a running instance and a stop of
+a stopped one are refused, and a restart cannot be undone.
+
+A start or restart waits up to 75 seconds for the instance to report
+healthy. It fails when the container stops, turns unhealthy or keeps
+restarting, and names the command that shows the container's log. An engine
+that is still starting after the wait, such as one recovering after a
+crash, does not fail the change: its result says `health: starting`, and
+the instance list shows when it is healthy.
+
+When the container is gone but the instance's files are there, a start or
+restart makes it again from the instance's `compose.yaml`.
+
+## Removing an instance
+
+`databases.instance.remove` cannot be undone and asks you to type the
+instance's name. It stops and removes the container, deletes the instance's
+files and deletes Darkpanel's record of it, including its copy of the
+superuser password.
+
+- **The data volume is kept by default.** The result names it, and it is
+  listed under [Kept volumes](#kept-volumes).
+- **With "Also delete the data volume"** (`deleteVolume`), the volume and
+  every database in it are deleted. The plan shows when a backup run last
+  dumped the whole instance, or "never backed up".
+
+The record is deleted last. When the volume cannot be deleted, for example
+because another container uses it, the change fails and the instance stays
+recorded without its container: run the removal again, or start the
+instance to go on using it.
+
+## Kept volumes
+
+A data volume whose instance is gone, after a removal that kept it or an
+undone create, blocks a new instance of the same name. The docker module
+refuses to touch it, because it belongs to this module.
+`databases.instance.list` lists these volumes under `keptVolumes`, and
+`databases.volume.delete` deletes one. It cannot be undone, asks you to type
+the volume's name, and is refused while an instance of that name exists.
+
+Darkpanel no longer holds the superuser password of a kept volume, so
+reading its data again is up to you. A PostgreSQL container of the same
+release series on the volume lets `postgres` sign in from inside the
+container without a password; MySQL asks for the `root` password, which
+only the removed instance's `.env` file and record held.
+
+## Reading instances
+
+- `databases.instance.list` shows each instance's engine and release series,
+  the image and engine version its container runs, the container's state
+  and health, the loopback port, the last whole-instance dump, the
+  automatic update window, and `dataBytes`: the size of its databases as the
+  engine adds them up. That figure leaves out what the engine keeps beside
+  the databases, such as write-ahead or binary logs, so the volume on disk
+  is larger. It is `null` with a note while the instance is not running or
+  the engine does not answer. The state is `missing` when the container is
+  gone.
+- `databases.instance.get` asks a running instance for its databases with
+  their sizes and its users with what each may do in each database: `owner`
+  or `read-only`. It also gives the host name and port other containers
+  connect to. A PostgreSQL database that was not made through Darkpanel and
+  still lets everyone connect lists every user as `read-only`.
+
+Neither read returns a password.
 
 ## Undo
 
@@ -90,5 +162,12 @@ in place.
 | Name | CLI | Kind | Minimum scope | What it does |
 |---|---|---|---|---|
 | `databases.instance.create` | `darkpanel databases instance create` | Compensable | `admin` on the host | Creates an instance with its first database and owner. The undo removes it and keeps the data volume. |
+| `databases.instance.start` | `darkpanel databases instance start` | Compensable | `operate` on the host | Starts an instance. Its undo is a stop. |
+| `databases.instance.stop` | `darkpanel databases instance stop` | Compensable | `operate` on the host | Stops an instance. Its undo is a start. |
+| `databases.instance.restart` | `darkpanel databases instance restart` | Compensable, no undo | `operate` on the host | Restarts an instance. |
+| `databases.instance.remove` | `darkpanel databases instance remove` | Irreversible | `admin` on the host | Removes an instance and keeps its data volume unless told to delete it. |
+| `databases.volume.delete` | `darkpanel databases volume delete` | Irreversible | `admin` on the host | Deletes the data volume a removed instance left behind. |
+| `databases.instance.list` | `darkpanel databases instance list` | Read | `read` on the host | Lists the instances and the kept volumes. |
+| `databases.instance.get` | `darkpanel databases instance get` | Read | `read` on the host | Reads a running instance's databases, users and grants. |
 
 `--host <id or name>` picks the host.
