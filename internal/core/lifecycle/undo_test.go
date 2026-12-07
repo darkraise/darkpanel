@@ -398,3 +398,94 @@ func TestUndoAnEarlierChangeAfterALaterOneWasUndone(t *testing.T) {
 		}
 	})
 }
+
+// TestUndoCheck shows that a handler's UndoCheck refuses an undo before the
+// engine claims it: the change stays completed, unowned and unlocked, and
+// nothing is journalled or inverted.
+func TestUndoCheck(t *testing.T) {
+	ctx := context.Background()
+	checks := func(u *ufxFixture) int {
+		u.store.mu.Lock()
+		defer u.store.mu.Unlock()
+		return u.store.undoChecks
+	}
+	refuse := func(u *ufxFixture, err error) {
+		u.store.mu.Lock()
+		defer u.store.mu.Unlock()
+		u.store.undoCheck = func([]core.Effect) error { return err }
+	}
+	refusal := errcode.New(errcode.ChangeBusy, "the object holds work")
+
+	t.Run("a refusal leaves the change as it was", func(t *testing.T) {
+		u := newUfx(t)
+		c := u.change(ufxOp{ID: "a", Value: "1"})
+		var got []core.Effect
+		u.store.mu.Lock()
+		u.store.undoCheck = func(effects []core.Effect) error { got = effects; return core.Definite(refusal) }
+		u.store.mu.Unlock()
+		before := len(u.phases())
+		v, err := u.eng.Undo(ctx, bob, c.ID, nil)
+		wantRefusal(t, err, errcode.ChangeBusy, "the object holds work")
+		if v.ID != "" {
+			t.Errorf("the refused undo answered the change %+v, want none", v)
+		}
+		if len(got) != 1 || got[0].ChangeID != c.ID || got[0].State != core.EffectMade {
+			t.Errorf("UndoCheck got the effects %+v, want the change's one made effect", got)
+		}
+		now, err := u.eng.Change(ctx, c.ID)
+		if err != nil || now.State != core.StateCompleted || now.Owner != "" {
+			t.Fatalf("after the refusal: %s owned by %q (%v), want completed and unowned", now.State, now.Owner, err)
+		}
+		if n := u.count("SELECT count(*) FROM core_locks WHERE owner = ?", c.ID); n != 0 {
+			t.Errorf("locks held by the change = %d, want none", n)
+		}
+		if phases := u.phases(); len(phases) != before {
+			t.Errorf("the refused undo journalled %v", phases[before:])
+		}
+		if s := u.journalEffect(c.ID, 1).State; s != core.EffectMade {
+			t.Errorf("effect 1 is %s, want made: Inverse must not run", s)
+		}
+		if value, ok := u.store.get("a"); !ok || value != "1" {
+			t.Errorf("object a = %q (present %v), want 1", value, ok)
+		}
+
+		refuse(u, nil)
+		if _, err := u.eng.Undo(ctx, bob, c.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if v := u.settled(c.ID); v.State != core.StateReverted {
+			t.Fatalf("with the check answering nil the undo ended %s, want reverted", v.State)
+		}
+	})
+
+	t.Run("the engine's own rules answer first", func(t *testing.T) {
+		u := newUfx(t)
+		c := u.change(ufxOp{ID: "a", Value: "1"})
+		u.store.set("a", "changed")
+		if _, err := u.eng.Undo(ctx, bob, c.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if v := u.settled(c.ID); v.State != core.StateNeedsRepair {
+			t.Fatalf("change = %s, want needs_repair with an unresolved effect", v.State)
+		}
+		refuse(u, refusal)
+		asked := checks(u)
+		_, err := u.eng.Undo(ctx, bob, c.ID, nil)
+		wantRefusal(t, err, errcode.NeedsRepair, "unresolved effect")
+		if checks(u) != asked {
+			t.Error("UndoCheck was asked about a change the engine's own rules refuse")
+		}
+	})
+
+	t.Run("the check answers before the undo window rule", func(t *testing.T) {
+		u := newUfx(t)
+		first := u.change(ufxOp{ID: "a", Value: "1"})
+		u.change(ufxOp{ID: "a", Value: "2"})
+		refuse(u, refusal)
+		_, err := u.eng.Undo(ctx, bob, first.ID, nil)
+		wantRefusal(t, err, errcode.ChangeBusy, "the object holds work")
+		refuse(u, nil)
+		_, err = u.eng.Undo(ctx, bob, first.ID, nil)
+		wantRefusal(t, err, errcode.UndoConflict, "lock ufx was taken by a later change")
+	})
+}

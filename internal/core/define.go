@@ -97,6 +97,9 @@ func findHandlers(eh *ErasedHandler, h any) {
 	if u, ok := h.(Undoer); ok {
 		eh.Inverse = u.Inverse
 	}
+	if c, ok := h.(UndoChecker); ok {
+		eh.UndoCheck = c.UndoCheck
+	}
 	if r, ok := h.(Recoverer); ok {
 		eh.Recover = r.Recover
 	}

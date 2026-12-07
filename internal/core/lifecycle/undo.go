@@ -135,6 +135,9 @@ func (e *Engine) Undo(ctx context.Context, p core.Principal, changeID string, ca
 	if err := e.taskUndoCheck(ctx, changeID); err != nil {
 		return core.ChangeView{}, err
 	}
+	if err := e.undoCheck(ctx, p, changeID, call); err != nil {
+		return core.ChangeView{}, err
+	}
 	e.applyMu.Lock()
 	v, def, started, err := e.claimUndo(ctx, p, changeID, call)
 	e.applyMu.Unlock()
@@ -143,6 +146,42 @@ func (e *Engine) Undo(ctx context.Context, p core.Principal, changeID string, ca
 	}
 	e.goRun(func() { e.finishUndo(p, def, changeID) })
 	return v, nil
+}
+
+// undoCheck asks the action's own UndoCheck whether the undo of changeID
+// may start. It runs before the claim and before the undo window rule, so
+// a refusal is the action's own answer and leaves the change as it is: it
+// takes no lock and writes nothing. It answers nil wherever the engine's
+// own rules decide, which claimUndo then applies.
+func (e *Engine) undoCheck(ctx context.Context, p core.Principal, changeID string, call *core.CallContext) error {
+	q := e.cfg.Base.DB.Read()
+	f, err := loadFacts(ctx, q, changeID)
+	if err != nil {
+		return nil
+	}
+	def, err := e.action(f.ref())
+	if err != nil || def.Handler.UndoCheck == nil || def.Spec.Task || f.state == core.StateReverted ||
+		undoRefusal(ctx, q, f, def, call) != nil {
+		return nil
+	}
+	effs, err := loadEffects(ctx, q, changeID)
+	if err != nil {
+		return fmt.Errorf("lifecycle: undo %s: read its effects: %w", changeID, err)
+	}
+	stored, err := changeCall(ctx, q, changeID)
+	if err != nil {
+		return fmt.Errorf("lifecycle: undo %s: read its call context: %w", changeID, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, e.applyTimeout(def))
+	defer cancel()
+	err = e.protect(def.Ref(), "UndoCheck", func() error {
+		return def.Handler.UndoCheck(ctx, e.changeEnv(p, def, changeID, stored), effs)
+	})
+	var coded *errcode.Error
+	if err != nil && !errors.As(err, &coded) {
+		err = fmt.Errorf("lifecycle: undo %s: %w", changeID, err)
+	}
+	return err
 }
 
 // claimUndo is the claim of spec 1.2: the checks, the locks without a new

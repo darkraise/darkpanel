@@ -675,6 +675,16 @@ type Undoer interface {
 	Inverse(ctx context.Context, env Env, e Effect) (InverseResult, error)
 }
 
+// UndoChecker is optional on a compensable action's handler. UndoCheck is
+// asked before an undo of a change of the action is claimed, with the
+// change's effects. It only reads. Its error is the undo's answer, and the
+// change stays as it was: no state, lock or journal entry changes. It runs
+// outside the claim, so an Inverse that depends on the same condition
+// repeats the check and refuses with a Definite error.
+type UndoChecker interface {
+	UndoCheck(ctx context.Context, env Env, effects []Effect) error
+}
+
 // InverseResult is what an inverse call left.
 type InverseResult struct {
 	Resource string // an inverse that creates: the recreated object; "" otherwise
@@ -714,10 +724,12 @@ type ErasedHandler struct {
 	Observe  func(ctx context.Context, env Env, e Effect) (Observation, error)
 	Resolved func(ctx context.Context, tx *sql.Tx, e Effect, resolution string) error
 	Inverse  func(ctx context.Context, env Env, e Effect) (InverseResult, error)
-	Recover  func(ctx context.Context, env Env) (RecoveryOutcome, error)
-	Task     func(ctx context.Context, env Env, in json.RawMessage) (json.RawMessage, error)
-	Steps    func(ctx context.Context, env Env, in json.RawMessage) ([]Step, error)
-	Output   func(ctx context.Context, env Env, in json.RawMessage, steps map[string]json.RawMessage) (json.RawMessage, error)
+	// UndoCheck is set for a handler that implements UndoChecker.
+	UndoCheck func(ctx context.Context, env Env, effects []Effect) error
+	Recover   func(ctx context.Context, env Env) (RecoveryOutcome, error)
+	Task      func(ctx context.Context, env Env, in json.RawMessage) (json.RawMessage, error)
+	Steps     func(ctx context.Context, env Env, in json.RawMessage) ([]Step, error)
+	Output    func(ctx context.Context, env Env, in json.RawMessage, steps map[string]json.RawMessage) (json.RawMessage, error)
 	// Reveal is set only by DefineReveal and DefineInternalRead: value is
 	// the output encoded without redaction, identity names it for the audit.
 	Reveal func(ctx context.Context, env Env, in json.RawMessage) (identity string, value json.RawMessage, err error)

@@ -52,7 +52,11 @@ type ufxStore struct {
 	allowed     map[string][]string
 	onObserve   func() // runs at the start of every Observe, without mu held
 	resolvedErr error
-	resolved    []string // "<change id>/<seq>=<resolution> <state>" for every Resolved call
+	// undoCheck, when set, is the handler's UndoCheck; undoChecks counts its
+	// calls.
+	undoCheck  func(effects []core.Effect) error
+	undoChecks int
+	resolved   []string // "<change id>/<seq>=<resolution> <state>" for every Resolved call
 }
 
 func newUfxStore() *ufxStore {
@@ -255,6 +259,17 @@ func (h ufxHandler) Inverse(_ context.Context, _ core.Env, e core.Effect) (core.
 		res.Resource = "ufx.item:" + id
 	}
 	return res, nil
+}
+
+func (h ufxHandler) UndoCheck(_ context.Context, _ core.Env, effects []core.Effect) error {
+	h.s.mu.Lock()
+	h.s.undoChecks++
+	check := h.s.undoCheck
+	h.s.mu.Unlock()
+	if check == nil {
+		return nil
+	}
+	return check(effects)
 }
 
 func (h ufxHandler) Resolved(_ context.Context, _ *sql.Tx, e core.Effect, resolution string) error {
