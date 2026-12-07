@@ -246,6 +246,8 @@ var (
 	// a quote or a backslash.
 	accountUserPattern = regexp.MustCompile(`^[A-Za-z0-9_.@$-]{1,32}$`)
 	accountHostPattern = regexp.MustCompile(`^[A-Za-z0-9_.%:/-]{1,255}$`)
+	// The roles of a DEFAULT ROLE clause as SHOW CREATE USER prints them.
+	roleListPattern = regexp.MustCompile("^`[^`]+`@`[^`]+`(,`[^`]+`@`[^`]+`)*$")
 )
 
 // DumpableName reports whether DumpCmd takes database db.
@@ -329,9 +331,11 @@ func GlobalsDump(ctx context.Context, api Execer, inst Instance) ([]byte, error)
 
 // mysqlGlobals writes every account except root and the mysql.* accounts
 // as CREATE USER IF NOT EXISTS and GRANT statements, the accounts before
-// the grants, so a grant of a role finds it. An account whose name the
-// statements cannot hold between quotes fails the dump: leaving it out
-// would restore an instance without it.
+// the grants, so a grant of a role finds it, and each account's default
+// roles last: a CREATE USER that names a role not made or granted yet does
+// not load. An account whose name the statements cannot hold between
+// quotes fails the dump: leaving it out would restore an instance without
+// it.
 func mysqlGlobals(ctx context.Context, api Execer, inst Instance) ([]byte, error) {
 	answer, err := execSQL(ctx, api, inst, "", "SELECT CONCAT(HEX(user), ':', HEX(host)) FROM mysql.user ORDER BY user, host;\n", nil)
 	if err != nil {
@@ -344,7 +348,7 @@ func mysqlGlobals(ctx context.Context, api Execer, inst Instance) ([]byte, error
 	// any byte, readable as text.
 	var ask strings.Builder
 	ask.WriteString("SET SESSION print_identified_with_as_hex = 1;\n")
-	accounts := 0
+	var accounts []string
 	for line := range strings.Lines(string(answer)) {
 		u, h, _ := strings.Cut(strings.TrimSpace(line), ":")
 		ub, uerr := hex.DecodeString(u)
@@ -362,9 +366,9 @@ func mysqlGlobals(ctx context.Context, api Execer, inst Instance) ([]byte, error
 		}
 		account := "'" + user + "'@'" + host + "'"
 		ask.WriteString("SHOW CREATE USER " + account + ";\nSHOW GRANTS FOR " + account + ";\n")
-		accounts++
+		accounts = append(accounts, "`"+user+"`@`"+host+"`")
 	}
-	if accounts == 0 {
+	if len(accounts) == 0 {
 		return []byte{}, nil
 	}
 	answer, err = execSQL(ctx, api, inst, "", ask.String(), nil)
@@ -374,10 +378,20 @@ func mysqlGlobals(ctx context.Context, api Execer, inst Instance) ([]byte, error
 	if len(answer) >= maxSQLOutput {
 		return nil, errcode.New(errcode.Unavailable, fmt.Sprintf("the accounts and grants of %s are larger than the module reads", inst.Name))
 	}
-	var creates, grants []string
+	var creates, grants, defaults []string
 	for line := range strings.Lines(string(answer)) {
 		stmt := unbatch(strings.TrimRight(line, "\r\n"))
 		if rest, ok := strings.CutPrefix(stmt, "CREATE USER "); ok {
+			if len(creates) == len(accounts) {
+				return nil, fmt.Errorf("databases: dump the globals of %s: MySQL described more accounts than asked for", inst.Name)
+			}
+			rest, roles, err := cutDefaultRole(rest)
+			if err != nil {
+				return nil, fmt.Errorf("databases: dump the globals of %s: %w", inst.Name, err)
+			}
+			if roles != "" {
+				defaults = append(defaults, "ALTER USER "+accounts[len(creates)]+" DEFAULT ROLE "+roles+";\n")
+			}
 			creates = append(creates, "CREATE USER IF NOT EXISTS "+rest+";\n")
 		} else if strings.HasPrefix(stmt, "GRANT ") {
 			grants = append(grants, stmt+";\n")
@@ -385,10 +399,29 @@ func mysqlGlobals(ctx context.Context, api Execer, inst Instance) ([]byte, error
 			return nil, fmt.Errorf("databases: dump the globals of %s: MySQL answered a line that is no CREATE USER or GRANT statement", inst.Name)
 		}
 	}
-	if len(creates) != accounts {
-		return nil, fmt.Errorf("databases: dump the globals of %s: MySQL described %d of %d accounts", inst.Name, len(creates), accounts)
+	if len(creates) != len(accounts) {
+		return nil, fmt.Errorf("databases: dump the globals of %s: MySQL described %d of %d accounts", inst.Name, len(creates), len(accounts))
 	}
-	return []byte(strings.Join(creates, "") + strings.Join(grants, "")), nil
+	return []byte(strings.Join(creates, "") + strings.Join(grants, "") + strings.Join(defaults, "")), nil
+}
+
+// cutDefaultRole takes the DEFAULT ROLE clause out of what SHOW CREATE USER
+// printed after CREATE USER and returns its roles, "" when there is none.
+// The clause stands before REQUIRE; text after it, such as a comment that
+// holds the words, is left alone.
+func cutDefaultRole(create string) (rest, roles string, err error) {
+	head, tail, required := strings.Cut(create, " REQUIRE ")
+	head, roles, found := strings.Cut(head, " DEFAULT ROLE ")
+	if !found {
+		return create, "", nil
+	}
+	if !roleListPattern.MatchString(roles) {
+		return "", "", errors.New("MySQL printed a DEFAULT ROLE clause that is no list of roles")
+	}
+	if required {
+		head += " REQUIRE " + tail
+	}
+	return head, roles, nil
 }
 
 // unbatch undoes the escaping mysql --batch prints a value with: a

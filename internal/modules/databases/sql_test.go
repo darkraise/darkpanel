@@ -351,3 +351,40 @@ func TestMySQLGlobals(t *testing.T) {
 		t.Errorf("an unexpected line answered %q without an error", got)
 	}
 }
+
+// A default role is set after the grants: a CREATE USER that names a role
+// not made or granted yet does not load, and the client stops there.
+func TestMySQLGlobalsDefaultRole(t *testing.T) {
+	ctx := context.Background()
+	appCreate := "CREATE USER `app`@`%` IDENTIFIED WITH 'caching_sha2_password' AS 0x2441 DEFAULT ROLE `readers`@`%`,`writers`@`%` REQUIRE NONE ACCOUNT UNLOCK ATTRIBUTE '{\"comment\": \"x DEFAULT ROLE y\"}'"
+	answer := func(create string) execFunc {
+		return func(_ dockerapi.ExecCreate, stdin string) (string, int, string) {
+			if strings.Contains(stdin, "mysql.user") {
+				return "617070:25\n72656164657273:25\n", 0, ""
+			}
+			return create + "\n" +
+				"GRANT USAGE ON *.* TO `app`@`%`\nGRANT `readers`@`%`,`writers`@`%` TO `app`@`%`\n" +
+				"CREATE USER `readers`@`%` IDENTIFIED WITH 'caching_sha2_password' REQUIRE NONE ACCOUNT LOCK ATTRIBUTE '{\"comment\": \"no DEFAULT ROLE `a`@`b` REQUIRE here\"}'\n" +
+				"GRANT USAGE ON *.* TO `readers`@`%`\n", 0, ""
+		}
+	}
+	got, err := GlobalsDump(ctx, answer(appCreate), dumpMy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "CREATE USER IF NOT EXISTS `app`@`%` IDENTIFIED WITH 'caching_sha2_password' AS 0x2441 REQUIRE NONE ACCOUNT UNLOCK ATTRIBUTE '{\"comment\": \"x DEFAULT ROLE y\"}';\n" +
+		"CREATE USER IF NOT EXISTS `readers`@`%` IDENTIFIED WITH 'caching_sha2_password' REQUIRE NONE ACCOUNT LOCK ATTRIBUTE '{\"comment\": \"no DEFAULT ROLE `a`@`b` REQUIRE here\"}';\n" +
+		"GRANT USAGE ON *.* TO `app`@`%`;\n" +
+		"GRANT `readers`@`%`,`writers`@`%` TO `app`@`%`;\n" +
+		"GRANT USAGE ON *.* TO `readers`@`%`;\n" +
+		"ALTER USER `app`@`%` DEFAULT ROLE `readers`@`%`,`writers`@`%`;\n"
+	if string(got) != want {
+		t.Errorf("globals:\n%s\nwant:\n%s", got, want)
+	}
+	// A clause the module cannot read fails the dump; it is never written
+	// as it came or dropped.
+	bad := strings.Replace(appCreate, "`readers`@`%`,`writers`@`%`", "ALL", 1)
+	if got, err := GlobalsDump(ctx, answer(bad), dumpMy); err == nil {
+		t.Errorf("a default role clause that is no list of roles answered %q without an error", got)
+	}
+}
