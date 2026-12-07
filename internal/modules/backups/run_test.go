@@ -32,17 +32,31 @@ const (
 )
 
 // pipeFake is the runner of a run: Pipe answers restic backup through
-// backup, which writes restic's stdout; Run is never expected.
+// backup, which writes restic's stdout, after reading its input to the end;
+// Run is answered by run and refused without one.
 type pipeFake struct {
 	mu     sync.Mutex
 	calls  []core.Cmd
 	backup func(cmd core.Cmd, stdout io.Writer) error
+	inputs []pipeInput
+	run    func(cmd core.Cmd) (core.CmdResult, error)
+}
+
+// pipeInput is what a Pipe call read from its input and the error that
+// reading ended on.
+type pipeInput struct {
+	args []string
+	data string
+	err  error
 }
 
 func (f *pipeFake) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
 	f.mu.Unlock()
+	if f.run != nil {
+		return f.run(cmd)
+	}
 	return core.CmdResult{}, errors.New("pipeFake: unexpected Run")
 }
 
@@ -50,9 +64,17 @@ func (f *pipeFake) Stream(context.Context, string, []string, func([]byte) error)
 	return errors.New("pipeFake: Stream")
 }
 
-func (f *pipeFake) Pipe(_ context.Context, cmd core.Cmd, _ io.Reader, stdout io.Writer) error {
+func (f *pipeFake) Pipe(_ context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
+	var in pipeInput
+	if stdin != nil {
+		data, err := io.ReadAll(stdin)
+		in = pipeInput{args: cmd.Args, data: string(data), err: err}
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
+	if stdin != nil {
+		f.inputs = append(f.inputs, in)
+	}
 	f.mu.Unlock()
 	if f.backup == nil {
 		return nil
@@ -230,7 +252,8 @@ func values(args []string, name string) []string {
 // operands are the arguments of a restic backup call that are no option or
 // option value.
 func operands(args []string) []string {
-	valued := map[string]bool{"--tag": true, "--host": true, "--retry-lock": true, "--exclude": true, "--repo": true, "--cache-dir": true, "-o": true}
+	valued := map[string]bool{"--tag": true, "--host": true, "--retry-lock": true, "--exclude": true, "--repo": true, "--cache-dir": true, "-o": true,
+		"--stdin-filename": true}
 	var out []string
 	for i := 1; i < len(args); i++ {
 		switch {

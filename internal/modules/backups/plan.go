@@ -243,10 +243,6 @@ func (m module) checkSources(ctx context.Context, env core.Env, s Sources) error
 	return nil
 }
 
-// noInstances finds no managed database instance: the databases module
-// answers for its own.
-func noInstances(context.Context, core.Env, string) (bool, error) { return false, nil }
-
 // loadPlan reads plan slug's record, nil when there is none.
 func loadPlan(ctx context.Context, q querier, slug string) (*planRecord, error) {
 	var p planRecord

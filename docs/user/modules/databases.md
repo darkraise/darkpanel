@@ -70,6 +70,7 @@ an admin of the host. It needs a step-up code, so run it from the web UI.
 | `module.unavailable` | The Docker Engine does not answer. |
 | `databases.volume_exists` | The volume `darkpanel-db-<name>-data` exists. A new instance would start on its data without knowing its superuser password, so delete the kept volume (see [Kept volumes](#kept-volumes)) or choose another name. |
 | `databases.system_database` | The database is one the engine needs to run, such as `postgres` or `mysql`. It cannot be dropped. |
+| `databases.name_unsupported` | A backup could not dump a database, or a MySQL account, whose name has characters it does not take. Rename it; see [Backups](backups.md#runs). |
 | `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects. Drop them or give them to another role with `ALTER ... OWNER TO`, then drop the user. |
 | `not_found` | No instance, or no kept volume, has the name given. |
 | `docker.in_use` | A volume to delete is still used by a container. |

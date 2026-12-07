@@ -200,6 +200,7 @@ const (
 	DatabasesVolumeExists    Code = "databases.volume_exists"
 	DatabasesUserOwnsObjects Code = "databases.user_owns_objects"
 	DatabasesSystemDatabase  Code = "databases.system_database"
+	DatabasesNameUnsupported Code = "databases.name_unsupported"
 )
 
 // DockerImageGone refuses an update's rollback or undo whose recorded image
@@ -358,6 +359,7 @@ var registry = map[Code]info{
 	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
 	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},
 	DatabasesSystemDatabase:          {http.StatusUnprocessableEntity, "System database"},
+	DatabasesNameUnsupported:         {http.StatusUnprocessableEntity, "Name not supported"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 }
 

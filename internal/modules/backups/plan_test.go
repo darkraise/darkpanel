@@ -23,6 +23,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -174,11 +175,16 @@ func newPlanRig(t *testing.T) *planRig {
 			return dirInfo, nil
 		},
 		volume:   func(_ context.Context, name string) (bool, error) { return rigVolumes[name], nil },
-		instance: noInstances,
+		instance: managedInstance,
 	}}
+	// The agent runs every module's migrations; instance sources read the
+	// databases module's tables.
 	if _, err := store.Migrate(ctx, db, store.MigrateOptions{
 		Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: agentT0,
-	}, set, []store.MigrationSet{{Module: ID, FS: r.m.Manifest().Migrations[core.SideAgent]}}); err != nil {
+	}, set, []store.MigrationSet{
+		{Module: ID, FS: r.m.Manifest().Migrations[core.SideAgent]},
+		{Module: databases.ID, FS: databases.Module().Manifest().Migrations[core.SideAgent]},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Write(ctx, func(tx *sql.Tx) error {

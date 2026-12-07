@@ -1,0 +1,454 @@
+package backups
+
+import (
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+const dumpSuperPassword = "sup3rSecretPW"
+
+type dumpExec struct {
+	container string
+	cmd, env  []string
+}
+
+// dumpFake is the instance containers of a run: it answers the listing,
+// dump and globals commands and records each exec. A dump prints
+// "dump of <db>" and then exits with fail[db].
+type dumpFake struct {
+	mu     sync.Mutex
+	execs  []dumpExec
+	names  map[string][]string
+	fail   map[string]int
+	during func(db string)
+}
+
+func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
+	f.mu.Lock()
+	f.execs = append(f.execs, dumpExec{container: container, cmd: ec.Cmd, env: ec.Env})
+	f.mu.Unlock()
+	switch ec.Cmd[0] {
+	case "psql", "mysql":
+		in, _ := io.ReadAll(stdin)
+		if strings.Contains(string(in), "mysql.user") {
+			return 0, nil, nil
+		}
+		for _, n := range f.names[container] {
+			_, _ = io.WriteString(stdout, strings.ToUpper(hex.EncodeToString([]byte(n)))+"\n")
+		}
+	case "pg_dump", "mysqldump":
+		db := strings.TrimPrefix(ec.Cmd[len(ec.Cmd)-1], "--dbname=")
+		if f.during != nil {
+			f.during(db)
+		}
+		if _, err := io.WriteString(stdout, "dump of "+db); err != nil {
+			return 0, nil, err
+		}
+		if code := f.fail[db]; code != 0 {
+			return code, []byte("pg_dump: error: boom " + dumpSuperPassword + "\n"), nil
+		}
+	case "pg_dumpall":
+		_, _ = io.WriteString(stdout, "globals of "+container)
+	}
+	return 0, nil, nil
+}
+
+func (f *dumpFake) ran(program string) []dumpExec {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []dumpExec
+	for _, e := range f.execs {
+		if e.cmd[0] == program {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// useDumps records the instances, given as name and engine pairs, and
+// points the run's dumps at a dumpFake.
+func (r *runRig) useDumps(pairs ...string) *dumpFake {
+	r.t.Helper()
+	ctx := context.Background()
+	for i := 0; i+1 < len(pairs); i += 2 {
+		name, engine := pairs[i], pairs[i+1]
+		major := map[string]string{databases.EnginePostgres: "17", databases.EngineMySQL: "8.4"}[engine]
+		ct, err := coretest.Sealer{}.Seal("databases_instances.super_password_ct."+name, []byte(dumpSuperPassword))
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if err := r.db.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO databases_instances (name, engine, major, super_password_ct, created_at)
+				VALUES (?, ?, ?, ?, ?)`, name, engine, major, ct, agentT0.Format(timeFormat))
+			return err
+		}); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	f := &dumpFake{names: map[string][]string{}, fail: map[string]int{}}
+	r.deps.Dumps = f
+	return f
+}
+
+func snapshotN(n int) string { return fmt.Sprintf("%064x", n) }
+
+// numberSnapshots makes the n-th restic backup answer snapshot n.
+func (r *runRig) numberSnapshots() {
+	n := 0
+	r.pipe.backup = func(_ core.Cmd, stdout io.Writer) error {
+		n++
+		_, err := io.WriteString(stdout, `{"message_type":"summary","total_files_processed":1,"data_added":512,"snapshot_id":"`+snapshotN(n)+`"}`+"\n")
+		return err
+	}
+}
+
+// dumpTimes are the instances databases_dumps records, with their times.
+func (r *runRig) dumpTimes() map[string]time.Time {
+	r.t.Helper()
+	rows, err := r.db.Read().Query(`SELECT instance, at FROM databases_dumps`)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var name, at string
+		if err := rows.Scan(&name, &at); err != nil {
+			r.t.Fatal(err)
+		}
+		when, err := time.Parse(timeFormat, at)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		out[name] = when
+	}
+	return out
+}
+
+func instancePlan(slug string, instances ...string) PlanInput {
+	in := validPlan(slug)
+	in.Sources = Sources{Instances: instances}
+	return in
+}
+
+// allowedByRules fails unless the production exec rules take every restic
+// vector; the cancelled context keeps the runner from starting anything.
+func allowedByRules(t *testing.T, calls []core.Cmd) {
+	t.Helper()
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, c := range calls {
+		err := platform.NewRunner(platform.ProductionRules()).Pipe(cancelled, c, strings.NewReader(""), io.Discard)
+		if err == nil || strings.Contains(err.Error(), "not allowed") || strings.Contains(err.Error(), "allowlist") {
+			t.Errorf("restic %q under the production rules: %v", c.Args, err)
+		}
+	}
+}
+
+func TestDumpPipesIntoRestic(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres, "my1", databases.EngineMySQL)
+	d.names["darkpanel-db-pg1"] = []string{"shop", "My.App-1"}
+	d.names["darkpanel-db-my1"] = []string{"shop"}
+	r.apply("create", instancePlan("a", "pg1", "my1"))
+	var held [][]string
+	d.during = func(string) { held = append(held, r.lockRows()) }
+	r.numberSnapshots()
+
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct{ source, file, tags, input string }{
+		{"pg1/My.App-1", "pg1/My.App-1.pgdump", "darkpanel,plan:a,kind:db,instance:pg1,db:My.App-1", "dump of My.App-1"},
+		{"pg1/shop", "pg1/shop.pgdump", "darkpanel,plan:a,kind:db,instance:pg1,db:shop", "dump of shop"},
+		{"pg1 globals", "pg1/globals.sql", "darkpanel,plan:a,kind:db,instance:pg1", "globals of darkpanel-db-pg1"},
+		{"my1/shop", "my1/shop.sql", "darkpanel,plan:a,kind:db,instance:my1,db:shop", "dump of shop"},
+		{"my1 globals", "my1/globals.sql", "darkpanel,plan:a,kind:db,instance:my1", ""},
+	}
+	if rec.State != RunSucceeded || len(rec.Snapshots) != len(want) || len(r.pipe.inputs) != len(want) || len(r.pipe.calls) != len(want) {
+		t.Fatalf("record %+v with %d restic inputs in %d calls, want %d succeeded snapshots", rec, len(r.pipe.inputs), len(r.pipe.calls), len(want))
+	}
+	for i, w := range want {
+		if got, wantSnap := rec.Snapshots[i], (SnapshotRun{ID: snapshotN(i + 1), Kind: "db", Source: w.source, Files: 1, BytesAdded: 512, State: RunSucceeded}); got != wantSnap {
+			t.Errorf("snapshot %d is %+v, want %+v", i, got, wantSnap)
+		}
+		in, args := r.pipe.inputs[i], r.pipe.calls[i].Args
+		if in.data != w.input || in.err != nil {
+			t.Errorf("restic read %q, %v for %s; want %q to its end", in.data, in.err, w.source, w.input)
+		}
+		if args[0] != "backup" || !slices.Contains(args, "--json") || !slices.Contains(args, "--stdin") ||
+			!slices.Equal(values(args, "--stdin-filename"), []string{w.file}) || !slices.Equal(values(args, "--tag"), []string{w.tags}) ||
+			!slices.Equal(values(args, "--host"), []string{runHost}) || len(values(args, "--exclude")) != 0 || len(operands(args)) != 0 {
+			t.Errorf("restic call for %s is %q, want backup --stdin of %s tagged %s", w.source, args, w.file, w.tags)
+		}
+	}
+	allowedByRules(t, r.pipe.calls)
+
+	// The instance's key is a lock row of the run while its databases are
+	// dumped, and of nothing afterwards.
+	wantHeld := [][]string{
+		{"compose:darkpanel-db-pg1 backup-run:a"}, {"compose:darkpanel-db-pg1 backup-run:a"}, {"compose:darkpanel-db-my1 backup-run:a"},
+	}
+	if !slices.EqualFunc(held, wantHeld, slices.Equal[[]string]) {
+		t.Errorf("lock rows during the dumps %q, want %q", held, wantHeld)
+	}
+	if rows := r.lockRows(); len(rows) != 0 {
+		t.Errorf("lock rows after the run %q, want none", rows)
+	}
+
+	dumps := d.ran("pg_dump")
+	if len(dumps) != 2 || dumps[0].container != "darkpanel-db-pg1" ||
+		!slices.Equal(dumps[0].cmd, []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=My.App-1"}) {
+		t.Errorf("pg_dump ran as %+v", dumps)
+	}
+	my := d.ran("mysqldump")
+	if len(my) != 1 || my[0].container != "darkpanel-db-my1" || !slices.Equal(my[0].env, []string{"MYSQL_PWD=" + dumpSuperPassword}) ||
+		!slices.Equal(my[0].cmd, []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", "shop"}) {
+		t.Errorf("mysqldump ran as %+v", my)
+	}
+	if len(d.ran("pg_dumpall")) != 1 {
+		t.Errorf("pg_dumpall ran %d times, want once", len(d.ran("pg_dumpall")))
+	}
+
+	times := r.dumpTimes()
+	if len(times) != 2 || !times["pg1"].Equal(agentT0) || !times["my1"].Equal(agentT0) {
+		t.Errorf("recorded dumps %v, want pg1 and my1 at %s", times, agentT0)
+	}
+}
+
+func TestDumpFailureForgets(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"logs", "shop"}
+	d.fail["logs"] = 1
+	r.apply("create", instancePlan("a", "pg1"))
+	r.numberSnapshots()
+	var forgets []core.Cmd
+	r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
+		forgets = append(forgets, cmd)
+		return core.CmdResult{}, nil
+	}
+
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != RunPartial || len(rec.Snapshots) != 3 {
+		t.Fatalf("record %+v, want partial with three snapshots", rec)
+	}
+	failed := rec.Snapshots[0]
+	if failed.Source != "pg1/logs" || failed.State != RunFailed || failed.ID != "" || failed.ErrorCode == "" ||
+		!strings.Contains(failed.Cause, "boom") || strings.Contains(failed.Cause, dumpSuperPassword) {
+		t.Errorf("the failed dump is recorded as %+v, want pg1/logs failed with pg_dump's message, no id and no password", failed)
+	}
+	for i, source := range []string{"pg1/shop", "pg1 globals"} {
+		if s := rec.Snapshots[i+1]; s.Source != source || s.State != RunSucceeded || s.ID != snapshotN(i+2) {
+			t.Errorf("snapshot %d is %+v, want %s succeeded", i+1, s, source)
+		}
+	}
+	// restic never saw the cut stream end as a complete one.
+	if in := r.pipe.inputs[0]; in.err == nil {
+		t.Errorf("restic read the failed dump (%q) to a clean end", in.data)
+	}
+	// The snapshot restic wrote from it all the same is forgotten.
+	if len(forgets) != 1 || forgets[0].Args[0] != "forget" || !slices.Equal(operands(forgets[0].Args), []string{snapshotN(1)}) ||
+		!slices.Equal(values(forgets[0].Args, "--retry-lock"), []string{"30m"}) || forgets[0].Env["RESTIC_PASSWORD"] != repoPassword {
+		t.Fatalf("restic forget calls %+v, want one of %s", forgets, snapshotN(1))
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := platform.NewRunner(platform.ProductionRules()).Run(cancelled, forgets[0]); err == nil ||
+		strings.Contains(err.Error(), "not allowed") || strings.Contains(err.Error(), "allowlist") {
+		t.Errorf("restic %q under the production rules: %v", forgets[0].Args, err)
+	}
+	if times := r.dumpTimes(); len(times) != 0 {
+		t.Errorf("recorded dumps %v, want none: pg1 was not dumped whole", times)
+	}
+	if rows := r.lockRows(); len(rows) != 0 {
+		t.Errorf("lock rows after the run %q, want none", rows)
+	}
+
+	// A forget that fails is said in the cause.
+	r.numberSnapshots()
+	r.pipe.run = func(core.Cmd) (core.CmdResult, error) {
+		return core.CmdResult{ExitCode: 1, Stderr: []byte("Fatal: unable to create lock")}, nil
+	}
+	rec, err = Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := rec.Snapshots[0].Cause; !strings.Contains(c, "boom") || !strings.Contains(c, "unable to create lock") {
+		t.Errorf("cause %q, want the dump's failure and the forget's", c)
+	}
+}
+
+func TestDumpResticFailure(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop"}
+	r.apply("create", instancePlan("a", "pg1"))
+	r.pipe.backup = func(core.Cmd, io.Writer) error {
+		return &platform.StreamExit{Path: platform.ResticPath(), Code: 1, Stderr: "Fatal: unable to open repository: " + repoSecret}
+	}
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != RunFailed || len(rec.Snapshots) != 2 {
+		t.Fatalf("record %+v, want failed with two snapshots", rec)
+	}
+	for _, s := range rec.Snapshots {
+		if s.State != RunFailed || s.ID != "" || !strings.Contains(s.Cause, "unable to open repository") || strings.Contains(s.Cause, repoSecret) {
+			t.Errorf("snapshot %+v, want failed with restic's message redacted", s)
+		}
+	}
+	// restic wrote no snapshot, so there is none to forget.
+	for _, c := range r.pipe.calls {
+		if c.Args[0] == "forget" {
+			t.Errorf("unexpected restic %q", c.Args)
+		}
+	}
+	if times := r.dumpTimes(); len(times) != 0 {
+		t.Errorf("recorded dumps %v, want none", times)
+	}
+
+	// A restic that ends cleanly without a summary took no snapshot either.
+	r.pipe.backup = func(core.Cmd, io.Writer) error { return nil }
+	rec, err = Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != RunFailed || rec.Snapshots[0].State != RunFailed || !strings.Contains(rec.Snapshots[0].Cause, "summary") {
+		t.Errorf("record %+v, want failed for the missing summary", rec)
+	}
+}
+
+func TestUnsupportedName(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop", "bad name"}
+	r.apply("create", instancePlan("a", "pg1"))
+	r.numberSnapshots()
+
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != RunPartial || len(rec.Snapshots) != 3 {
+		t.Fatalf("record %+v, want partial with three snapshots", rec)
+	}
+	bad := rec.Snapshots[0]
+	if bad.Kind != "db" || bad.Source != "pg1/bad name" || bad.State != RunFailed || bad.ID != "" ||
+		bad.ErrorCode != string(errcode.DatabasesNameUnsupported) || !strings.Contains(bad.Cause, "bad name") {
+		t.Errorf("the unsupported database is recorded as %+v, want pg1/bad name failed with databases.name_unsupported", bad)
+	}
+	if rec.Snapshots[1].Source != "pg1/shop" || rec.Snapshots[1].State != RunSucceeded || rec.Snapshots[2].State != RunSucceeded {
+		t.Errorf("the other snapshots are %+v, want shop and the globals succeeded", rec.Snapshots[1:])
+	}
+	if dumps := d.ran("pg_dump"); len(dumps) != 1 || dumps[0].cmd[len(dumps[0].cmd)-1] != "--dbname=shop" {
+		t.Errorf("pg_dump ran as %+v, want shop alone", dumps)
+	}
+	if len(r.pipe.calls) != 2 {
+		t.Errorf("restic ran %d times, want twice: shop and the globals", len(r.pipe.calls))
+	}
+	if times := r.dumpTimes(); len(times) != 0 {
+		t.Errorf("recorded dumps %v, want none: one database was not dumped", times)
+	}
+}
+
+func TestDumpWaitsForLock(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop"}
+	r.apply("create", instancePlan("a", "pg1"))
+	const change = "01JCHANGEAAAAAAAAAAAAAAAAA"
+	r.holdLock("compose:darkpanel-db-pg1", change)
+	start := r.clock.Now()
+
+	type result struct {
+		rec RunRecord
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		rec, err := Run(context.Background(), r.deps, "a")
+		done <- result{rec, err}
+	}()
+	var res result
+wait:
+	for {
+		select {
+		case res = <-done:
+			break wait
+		default:
+		}
+		if r.clock.Now().Sub(start) > 11*time.Minute {
+			t.Fatal("the run still waits for the instance's key after 11 minutes")
+		}
+		if r.clock.Pending() > 0 {
+			r.clock.Advance(5 * time.Second)
+		} else {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if waited := r.clock.Now().Sub(start); waited < 10*time.Minute || waited > 10*time.Minute+5*time.Second {
+		t.Errorf("gave up after %s, want 10 minutes", waited)
+	}
+	s := res.rec.Snapshots
+	if res.rec.State != RunFailed || len(s) != 1 || s[0].Kind != "db" || s[0].Source != "pg1" || s[0].ErrorCode != string(errcode.BackupsBusy) {
+		t.Errorf("record %+v, want pg1 failed busy", res.rec)
+	}
+	if len(d.execs) != 0 || len(r.pipe.calls) != 0 {
+		t.Errorf("%d execs and %d restic calls while a change held the instance, want none", len(d.execs), len(r.pipe.calls))
+	}
+	if got := r.lockRows(); !slices.Equal(got, []string{"compose:darkpanel-db-pg1 " + change}) {
+		t.Errorf("lock rows %q, want only the change's", got)
+	}
+}
+
+// A volume whose containers did not start again keeps its rows for finish;
+// the dumps after it must not release them.
+func TestDumpKeepsStopRows(t *testing.T) {
+	r := newRunRig(t)
+	sd := r.useStopDocker()
+	sd.failStart["c2"] = true
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop"}
+	in := stopPlan("a")
+	in.Sources.Instances = []string{"pg1"}
+	r.apply("create", in)
+	r.numberSnapshots()
+
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Snapshots) != 3 || rec.Snapshots[1].Source != "pg1/shop" || rec.Snapshots[1].State != RunSucceeded {
+		t.Fatalf("record %+v, want the volume then pg1's dumps", rec)
+	}
+	if _, left := r.stopFile("a.stopped"); !left {
+		t.Fatal("the stop-state file is gone, so this test checks nothing")
+	}
+	if got := r.lockRows(); !slices.Contains(got, "compose:shop backup-run:a") {
+		t.Errorf("lock rows %q, want the stopped project's row kept for finish", got)
+	}
+}

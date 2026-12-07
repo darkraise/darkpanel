@@ -5,7 +5,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // script is the statements of one exec in an instance: the database the
@@ -225,4 +231,182 @@ func parseFacts(engine string, answer []byte) (facts, error) {
 		return facts{}, errors.New("the answer is not the JSON document asked for")
 	}
 	return f, nil
+}
+
+// maxGlobals is the largest globals file GlobalsDump answers.
+const maxGlobals = 16 << 20
+
+var (
+	// dumpNamePattern is the database names a dump command takes. It is
+	// wider than identPattern, so a database an application made is dumped
+	// too, and has no character an option, a connection string or a file
+	// name reads as more than a name.
+	dumpNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,63}$`)
+	// The MySQL account names GlobalsDump writes between quotes: none holds
+	// a quote or a backslash.
+	accountUserPattern = regexp.MustCompile(`^[A-Za-z0-9_.@$-]{1,32}$`)
+	accountHostPattern = regexp.MustCompile(`^[A-Za-z0-9_.%:/-]{1,255}$`)
+)
+
+// DumpableName reports whether DumpCmd takes database db.
+func DumpableName(db string) bool { return dumpNamePattern.MatchString(db) }
+
+// DumpCmd is the command that writes database db of inst to its output:
+// PostgreSQL's custom format, or MySQL statements that name no database, so
+// the dump loads into a database of any name. db must be a DumpableName.
+func DumpCmd(inst Instance, db string) dockerapi.ExecCreate {
+	if inst.Engine == EnginePostgres {
+		return dockerapi.ExecCreate{Cmd: []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}, User: "postgres"}
+	}
+	return dockerapi.ExecCreate{
+		Cmd: []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", db},
+		Env: []string{"MYSQL_PWD=" + inst.SuperPassword},
+	}
+}
+
+// hexAnswer reads the lines of a statement that printed each value in
+// hexadecimal, which no name can break. A cut answer is an error: its last
+// line could read as a shorter name.
+func hexAnswer(answer []byte) ([]string, error) {
+	if len(answer) >= maxSQLOutput {
+		return nil, errors.New("the answer is longer than the module reads")
+	}
+	var out []string
+	for line := range strings.Lines(string(answer)) {
+		raw, err := hex.DecodeString(strings.TrimSpace(line))
+		if err != nil {
+			return nil, errors.New("the answer is not hexadecimal")
+		}
+		out = append(out, string(raw))
+	}
+	return out, nil
+}
+
+// DatabaseNames lists the databases of inst a backup dumps, sorted: every
+// PostgreSQL database that is no template, and every MySQL database but the
+// engine's own. A name may be one DumpableName refuses.
+func DatabaseNames(ctx context.Context, api Execer, inst Instance) ([]string, error) {
+	stmt := "SELECT encode(convert_to(datname, 'UTF8'), 'hex') FROM pg_database WHERE NOT datistemplate;\n"
+	if inst.Engine == EngineMySQL {
+		stmt = "SELECT HEX(schema_name) FROM information_schema.schemata;\n"
+	}
+	answer, err := execSQL(ctx, api, inst, "", stmt, nil)
+	if err != nil {
+		return nil, err
+	}
+	names, err := hexAnswer(answer)
+	if err != nil {
+		return nil, fmt.Errorf("databases: list the databases of %s: %w", inst.Name, err)
+	}
+	if inst.Engine == EngineMySQL {
+		names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(reservedDatabases[EngineMySQL], strings.ToLower(n)) })
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// GlobalsDump answers what a dump of each database leaves out, as
+// statements a restore runs: PostgreSQL's roles and their memberships, or
+// MySQL's accounts and grants.
+func GlobalsDump(ctx context.Context, api Execer, inst Instance) ([]byte, error) {
+	if inst.Engine == EngineMySQL {
+		return mysqlGlobals(ctx, api, inst)
+	}
+	out := limitedBuffer{max: maxGlobals + 1}
+	ec := dockerapi.ExecCreate{Cmd: []string{"pg_dumpall", "--globals-only", "-U", "postgres"}, User: "postgres"}
+	code, tail, err := api.ExecAttach(ctx, inst.Container, ec, nil, &out)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("databases: dump the globals of %s: %w", inst.Name, err)
+	case code != 0:
+		return nil, errcode.New(errcode.Unavailable,
+			fmt.Sprintf("pg_dumpall in %s failed with exit status %d: %s", inst.Container, code, redact(tail, nil)))
+	case out.buf.Len() > maxGlobals:
+		return nil, errcode.New(errcode.Unavailable, fmt.Sprintf("the globals of %s are larger than %d MiB", inst.Name, maxGlobals>>20))
+	}
+	return out.buf.Bytes(), nil
+}
+
+// mysqlGlobals writes every account except root and the mysql.* accounts
+// as CREATE USER IF NOT EXISTS and GRANT statements, the accounts before
+// the grants, so a grant of a role finds it. An account whose name the
+// statements cannot hold between quotes fails the dump: leaving it out
+// would restore an instance without it.
+func mysqlGlobals(ctx context.Context, api Execer, inst Instance) ([]byte, error) {
+	answer, err := execSQL(ctx, api, inst, "", "SELECT CONCAT(HEX(user), ':', HEX(host)) FROM mysql.user ORDER BY user, host;\n", nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(answer) >= maxSQLOutput {
+		return nil, fmt.Errorf("databases: list the accounts of %s: the answer is longer than the module reads", inst.Name)
+	}
+	// print_identified_with_as_hex keeps a password hash, which may hold
+	// any byte, readable as text.
+	var ask strings.Builder
+	ask.WriteString("SET SESSION print_identified_with_as_hex = 1;\n")
+	accounts := 0
+	for line := range strings.Lines(string(answer)) {
+		u, h, _ := strings.Cut(strings.TrimSpace(line), ":")
+		ub, uerr := hex.DecodeString(u)
+		hb, herr := hex.DecodeString(h)
+		if uerr != nil || herr != nil {
+			return nil, fmt.Errorf("databases: list the accounts of %s: the answer is not hexadecimal", inst.Name)
+		}
+		user, host := string(ub), string(hb)
+		if user == "root" || strings.HasPrefix(user, "mysql.") {
+			continue
+		}
+		if !accountUserPattern.MatchString(user) || !accountHostPattern.MatchString(host) {
+			return nil, errcode.New(errcode.DatabasesNameUnsupported,
+				fmt.Sprintf("MySQL account %q at %q of instance %s has a name the globals dump cannot write", user, host, inst.Name))
+		}
+		account := "'" + user + "'@'" + host + "'"
+		ask.WriteString("SHOW CREATE USER " + account + ";\nSHOW GRANTS FOR " + account + ";\n")
+		accounts++
+	}
+	if accounts == 0 {
+		return []byte{}, nil
+	}
+	answer, err = execSQL(ctx, api, inst, "", ask.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(answer) >= maxSQLOutput {
+		return nil, errcode.New(errcode.Unavailable, fmt.Sprintf("the accounts and grants of %s are larger than the module reads", inst.Name))
+	}
+	var creates, grants []string
+	for line := range strings.Lines(string(answer)) {
+		stmt := unbatch(strings.TrimRight(line, "\r\n"))
+		if rest, ok := strings.CutPrefix(stmt, "CREATE USER "); ok {
+			creates = append(creates, "CREATE USER IF NOT EXISTS "+rest+";\n")
+		} else if strings.HasPrefix(stmt, "GRANT ") {
+			grants = append(grants, stmt+";\n")
+		} else {
+			return nil, fmt.Errorf("databases: dump the globals of %s: MySQL answered a line that is no CREATE USER or GRANT statement", inst.Name)
+		}
+	}
+	if len(creates) != accounts {
+		return nil, fmt.Errorf("databases: dump the globals of %s: MySQL described %d of %d accounts", inst.Name, len(creates), accounts)
+	}
+	return []byte(strings.Join(creates, "") + strings.Join(grants, "")), nil
+}
+
+// unbatch undoes the escaping mysql --batch prints a value with: a
+// backslash before 0, t, n or another backslash.
+func unbatch(s string) string {
+	if !strings.Contains(s, "\\") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			if c, ok := map[byte]byte{'0': 0, 't': '\t', 'n': '\n', '\\': '\\'}[s[i+1]]; ok {
+				b.WriteByte(c)
+				i++
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }

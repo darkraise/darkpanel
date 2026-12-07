@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +26,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -92,12 +95,14 @@ func HostLock(ctx context.Context, wait time.Duration) (release func(), err erro
 
 // RunDeps is what a run reaches: the agent database and its sealer, the
 // runner, Docker, the pinned tools, the clock, this host's id (restic's
-// --host) and name, and the host lock.
+// --host) and name, and the host lock. Dumps runs the dump commands in the
+// instances' containers; nil is Docker.
 type RunDeps struct {
 	DB       *store.DB
 	Sealer   core.Sealer
 	Exec     core.Runner
 	Docker   *dockerapi.Client
+	Dumps    databases.Execer
 	Tools    core.ToolEnsurer
 	Clock    core.Clock
 	HostID   string
@@ -187,8 +192,9 @@ func nextRunID(now time.Time, last string) (string, error) {
 }
 
 // Run runs plan slug once: it takes the host lock, ensures restic, takes the
-// files snapshot and one snapshot of each volume whose containers it stops,
-// and writes the run record, keeping the plan's last 200.
+// files snapshot, one snapshot of each volume whose containers it stops and
+// one of each database and the globals of every instance, and writes the
+// run record, keeping the plan's last 200.
 // It refuses a plan whose module is off with module.unavailable, writing
 // nothing. A run that cannot take the lock within an hour is recorded
 // skipped; a failed run is recorded failed and returns no error.
@@ -219,7 +225,7 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 			rec.State = RunFailed
 		}
 		rec.ErrorCode, rec.Cause = failure(err, nil)
-		return d.record(ctx, rec, start)
+		return d.record(ctx, rec, start, nil)
 	}
 	defer release()
 	// The module or the plan may have changed during the wait.
@@ -235,10 +241,10 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 	if p == nil {
 		return RunRecord{}, errcode.New(errcode.NotFound, "plan "+slug+" was deleted; it did not run")
 	}
-	r := runner{d: d, plan: p}
+	r := runner{d: d, plan: p, dumped: map[string]time.Time{}}
 	r.run(ctx)
 	rec.Snapshots, rec.State, rec.ErrorCode, rec.Cause = r.snaps, r.state(), r.code, r.cause
-	return d.record(ctx, rec, start)
+	return d.record(ctx, rec, start, r.dumped)
 }
 
 // runner is one run in progress under the host lock.
@@ -249,6 +255,8 @@ type runner struct {
 	snaps []SnapshotRun
 	// code and cause are the run's own failure, before any snapshot.
 	code, cause string
+	// dumped are the instances dumped whole, with when each dump began.
+	dumped map[string]time.Time
 }
 
 func (r *runner) fail(err error) {
@@ -286,6 +294,7 @@ func (r *runner) run(ctx context.Context) {
 	r.rc = resticCtxFor(r.d.Exec, bin, repo.Target, repo.Location, password, secret)
 	r.files(ctx)
 	r.volumes(ctx)
+	r.instances(ctx)
 }
 
 // files takes the "files" snapshot: every path source and every volume
@@ -454,9 +463,11 @@ func (r *runner) secrets() []string {
 	return out
 }
 
-// record writes rec, ended now, and trims the plan's records to the last
-// 200, in one transaction. A cancelled run is still recorded.
-func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time) (RunRecord, error) {
+// record writes rec, ended now, with the dump time of each instance in
+// dumped, and trims the plan's records to the last 200, in one transaction:
+// an instance counts as dumped only once the record that makes its
+// snapshots restorable is written. A cancelled run is still recorded.
+func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time, dumped map[string]time.Time) (RunRecord, error) {
 	end := d.Clock.Now()
 	rec.Start, rec.End = stamp(start), stamp(end)
 	if rec.State != RunSucceeded && rec.ErrorCode == "" {
@@ -473,6 +484,7 @@ func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time) (Ru
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	dumped = d.stillRecorded(ctx, dumped)
 	err = d.DB.Write(ctx, func(tx *sql.Tx) error {
 		var last string
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), '') FROM backups_runs`).Scan(&last); err != nil {
@@ -488,6 +500,11 @@ func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time) (Ru
 			end.UTC().Format(timeFormat), rec.State, string(snaps), rec.ErrorCode, rec.Cause, rec.NextDue); err != nil {
 			return err
 		}
+		for _, name := range slices.Sorted(maps.Keys(dumped)) {
+			if err := databases.RecordDump(ctx, tx, name, dumped[name]); err != nil {
+				return err
+			}
+		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM backups_runs WHERE plan = ? AND id NOT IN
 			(SELECT id FROM backups_runs WHERE plan = ? ORDER BY id DESC LIMIT ?)`, rec.Plan, rec.Plan, keepRuns)
 		return err
@@ -496,6 +513,28 @@ func (d RunDeps) record(ctx context.Context, rec RunRecord, start time.Time) (Ru
 		return rec, fmt.Errorf("backups: record run of %s: %w", rec.Plan, err)
 	}
 	return rec, nil
+}
+
+// stillRecorded is dumped without the instances removed since their dump:
+// a dump time written for one would pass to a later instance of its name.
+// When the instances cannot be read no dump time is written, which only
+// makes a plan warn of a missing dump.
+func (d RunDeps) stillRecorded(ctx context.Context, dumped map[string]time.Time) map[string]time.Time {
+	if len(dumped) == 0 {
+		return nil
+	}
+	list, err := databases.ListInstances(ctx, d.DB)
+	if err != nil {
+		slog.Warn("backups: read the instances to record their dumps", "error", err)
+		return nil
+	}
+	out := map[string]time.Time{}
+	for _, inst := range list {
+		if at, ok := dumped[inst.Name]; ok {
+			out[inst.Name] = at
+		}
+	}
+	return out
 }
 
 // restic's exit code for a snapshot saved without some unreadable files.

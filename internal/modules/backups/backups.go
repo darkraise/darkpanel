@@ -59,7 +59,7 @@ var _ ext.Controller = module{}
 // Module returns the backups module.
 func Module() core.Module {
 	return module{d: deps{unitDir: core.UnitSetDir, binary: paths.Production().Binary(), readFile: os.ReadFile, stat: os.Stat,
-		volume: dockerVolume, instance: noInstances}}
+		volume: dockerVolume, instance: managedInstance}}
 }
 
 // dockerVolume reports whether the Docker volume name exists.

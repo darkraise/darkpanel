@@ -2,12 +2,15 @@ package databases
 
 import (
 	"context"
+	"encoding/hex"
+	"io"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // wantInOrder fails unless text holds every part, each after the one before.
@@ -161,5 +164,190 @@ func TestNamesRefusedBeforeStatements(t *testing.T) {
 		if err := CreateDatabase(context.Background(), core.Env{}, inst, name); errcode.From(err).Code != errcode.InvalidInput {
 			t.Errorf("CreateDatabase(%q): %v, want %s", name, err, errcode.InvalidInput)
 		}
+	}
+}
+
+// execFunc is an Execer that answers each exec from its command and input.
+type execFunc func(ec dockerapi.ExecCreate, stdin string) (out string, exit int, stderr string)
+
+func (f execFunc) ExecAttach(_ context.Context, _ string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
+	var in []byte
+	if stdin != nil {
+		in, _ = io.ReadAll(stdin)
+	}
+	out, exit, stderr := f(ec, string(in))
+	_, _ = io.WriteString(stdout, out)
+	return exit, []byte(stderr), nil
+}
+
+var (
+	dumpPG = Instance{Name: "pg1", Engine: EnginePostgres, Major: "17", Container: "darkpanel-db-pg1"}
+	dumpMy = Instance{Name: "my1", Engine: EngineMySQL, Major: "8.4", Container: "darkpanel-db-my1", SuperPassword: "s3cretPW"}
+)
+
+func hexLines(names ...string) string {
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString(strings.ToUpper(hex.EncodeToString([]byte(n))) + "\n")
+	}
+	return b.String()
+}
+
+func TestDumpCommands(t *testing.T) {
+	for _, db := range []string{"shop", "My.App-1", "-rf", "_x"} {
+		pg := DumpCmd(dumpPG, db)
+		if want := []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}; !slices.Equal(pg.Cmd, want) ||
+			pg.User != "postgres" || pg.AttachStdin || len(pg.Env) != 0 {
+			t.Errorf("PostgreSQL dump of %q is %+v, want %q as postgres without input", db, pg, want)
+		}
+		my := DumpCmd(dumpMy, db)
+		want := []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", db}
+		if !slices.Equal(my.Cmd, want) || !slices.Equal(my.Env, []string{"MYSQL_PWD=s3cretPW"}) || my.AttachStdin {
+			t.Errorf("MySQL dump of %q is %+v, want %q with the password in the environment", db, my, want)
+		}
+		if slices.Contains(my.Cmd, "--databases") || strings.Contains(strings.Join(my.Cmd, " "), "s3cretPW") {
+			t.Errorf("MySQL dump of %q names --databases or the password: %q", db, my.Cmd)
+		}
+	}
+	for name, want := range map[string]bool{
+		"shop": true, "My.App-1": true, "_x": true, "-": true, strings.Repeat("a", 63): true,
+		"": false, "bad name": false, strings.Repeat("a", 64): false, "a/b": false, "a;b": false, "a=b": false, "ä": false, "a\n": false,
+	} {
+		if got := DumpableName(name); got != want {
+			t.Errorf("DumpableName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestDumpDatabaseNames(t *testing.T) {
+	ctx := context.Background()
+	var asked []string
+	pg := execFunc(func(ec dockerapi.ExecCreate, stdin string) (string, int, string) {
+		asked = append(asked, ec.Cmd[0]+" "+stdin)
+		return hexLines("shop", "postgres", "bad name", "a\nb"), 0, ""
+	})
+	got, err := DatabaseNames(ctx, pg, dumpPG)
+	if err != nil || !slices.Equal(got, []string{"a\nb", "bad name", "postgres", "shop"}) {
+		t.Errorf("PostgreSQL databases %q, %v; want every database that is no template, sorted", got, err)
+	}
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "psql ") || !strings.Contains(asked[0], "NOT datistemplate") {
+		t.Errorf("PostgreSQL was asked %q", asked)
+	}
+	my := execFunc(func(dockerapi.ExecCreate, string) (string, int, string) {
+		return hexLines("information_schema", "My.App-1", "mysql", "performance_schema", "shop", "sys"), 0, ""
+	})
+	if got, err := DatabaseNames(ctx, my, dumpMy); err != nil || !slices.Equal(got, []string{"My.App-1", "shop"}) {
+		t.Errorf("MySQL databases %q, %v; want the two that are not the engine's own", got, err)
+	}
+	// An answer that cannot be read is an error, never a shorter list.
+	for name, answer := range map[string]string{"not hexadecimal": hexLines("shop") + "zz\n", "cut off": strings.Repeat("A", maxSQLOutput)} {
+		bad := execFunc(func(dockerapi.ExecCreate, string) (string, int, string) { return answer, 0, "" })
+		if got, err := DatabaseNames(ctx, bad, dumpPG); err == nil {
+			t.Errorf("%s: an unreadable answer listed %d databases without an error", name, len(got))
+		}
+	}
+	failing := execFunc(func(dockerapi.ExecCreate, string) (string, int, string) { return "", 2, "psql: error: s3cretPW" })
+	if _, err := DatabaseNames(ctx, failing, dumpMy); err == nil || strings.Contains(err.Error(), "s3cretPW") {
+		t.Errorf("a failed listing answered %v, want an error without the password", err)
+	}
+}
+
+func TestDumpGlobalsPostgres(t *testing.T) {
+	ctx := context.Background()
+	var cmds []dockerapi.ExecCreate
+	api := execFunc(func(ec dockerapi.ExecCreate, _ string) (string, int, string) {
+		cmds = append(cmds, ec)
+		return "CREATE ROLE app;\nALTER ROLE app WITH LOGIN PASSWORD 'SCRAM-SHA-256$4096:x';\n", 0, ""
+	})
+	got, err := GlobalsDump(ctx, api, dumpPG)
+	if err != nil || !strings.Contains(string(got), "CREATE ROLE app;") {
+		t.Fatalf("globals %q, %v", got, err)
+	}
+	if want := []string{"pg_dumpall", "--globals-only", "-U", "postgres"}; len(cmds) != 1 || !slices.Equal(cmds[0].Cmd, want) || cmds[0].User != "postgres" {
+		t.Errorf("globals ran %+v, want %q as postgres", cmds, want)
+	}
+	failing := execFunc(func(dockerapi.ExecCreate, string) (string, int, string) {
+		return "CREATE ROLE app;\n", 1, "pg_dumpall: error: connection failed"
+	})
+	if got, err := GlobalsDump(ctx, failing, dumpPG); err == nil || got != nil || !strings.Contains(errcode.From(err).Detail, "connection failed") {
+		t.Errorf("a pg_dumpall that exits 1 answered %q, %v; want its error and no globals", got, err)
+	}
+	huge := execFunc(func(dockerapi.ExecCreate, string) (string, int, string) {
+		return strings.Repeat("x", maxGlobals+1), 0, ""
+	})
+	if got, err := GlobalsDump(ctx, huge, dumpPG); err == nil {
+		t.Errorf("globals past the limit answered %d bytes without an error", len(got))
+	}
+}
+
+func TestMySQLGlobals(t *testing.T) {
+	ctx := context.Background()
+	create := map[string]string{
+		"'app'@'%'":               "CREATE USER `app`@`%` IDENTIFIED WITH 'caching_sha2_password' AS 0x24412430303524AB REQUIRE NONE PASSWORD EXPIRE DEFAULT ACCOUNT UNLOCK",
+		"'root'@'%'":              "CREATE USER `root`@`%` IDENTIFIED WITH 'caching_sha2_password' AS 0x2441243030352401 REQUIRE NONE",
+		"'root'@'localhost'":      "CREATE USER `root`@`localhost` IDENTIFIED WITH 'caching_sha2_password' AS 0x2441243030352402 REQUIRE NONE",
+		"'mysql.sys'@'localhost'": "CREATE USER `mysql.sys`@`localhost` IDENTIFIED WITH 'caching_sha2_password' AS 0x2441243030352403 ACCOUNT LOCK",
+	}
+	// mysql --batch prints a backslash doubled: the grant is on `app\_db`.
+	grants := map[string]string{
+		"'app'@'%'":               "GRANT USAGE ON *.* TO `app`@`%`\nGRANT ALL PRIVILEGES ON `app\\\\_db`.* TO `app`@`%`\n",
+		"'root'@'%'":              "GRANT ALL PRIVILEGES ON *.* TO `root`@`%` WITH GRANT OPTION\n",
+		"'root'@'localhost'":      "GRANT ALL PRIVILEGES ON *.* TO `root`@`localhost` WITH GRANT OPTION\n",
+		"'mysql.sys'@'localhost'": "GRANT USAGE ON *.* TO `mysql.sys`@`localhost`\n",
+	}
+	accounts := [][2]string{{"app", "%"}, {"mysql.sys", "localhost"}, {"root", "%"}, {"root", "localhost"}}
+	var scripts []string
+	api := execFunc(func(ec dockerapi.ExecCreate, stdin string) (string, int, string) {
+		if !slices.Equal(ec.Env, []string{"MYSQL_PWD=s3cretPW"}) || strings.Contains(strings.Join(ec.Cmd, " "), "s3cretPW") {
+			t.Errorf("exec %+v, want the password in the environment only", ec)
+		}
+		scripts = append(scripts, stdin)
+		if strings.Contains(stdin, "mysql.user") {
+			var b strings.Builder
+			for _, a := range accounts {
+				b.WriteString(strings.ToUpper(hex.EncodeToString([]byte(a[0]))) + ":" + strings.ToUpper(hex.EncodeToString([]byte(a[1]))) + "\n")
+			}
+			return b.String(), 0, ""
+		}
+		var b strings.Builder
+		for line := range strings.Lines(stdin) {
+			line = strings.TrimSuffix(strings.TrimSpace(line), ";")
+			if a, ok := strings.CutPrefix(line, "SHOW CREATE USER "); ok {
+				b.WriteString(create[a] + "\n")
+			}
+			if a, ok := strings.CutPrefix(line, "SHOW GRANTS FOR "); ok {
+				b.WriteString(grants[a])
+			}
+		}
+		return b.String(), 0, ""
+	})
+	got, err := GlobalsDump(ctx, api, dumpMy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "CREATE USER IF NOT EXISTS `app`@`%` IDENTIFIED WITH 'caching_sha2_password' AS 0x24412430303524AB REQUIRE NONE PASSWORD EXPIRE DEFAULT ACCOUNT UNLOCK;\n" +
+		"GRANT USAGE ON *.* TO `app`@`%`;\n" +
+		"GRANT ALL PRIVILEGES ON `app\\_db`.* TO `app`@`%`;\n"
+	if string(got) != want {
+		t.Errorf("globals:\n%s\nwant:\n%s", got, want)
+	}
+	if len(scripts) != 2 || !strings.HasPrefix(scripts[1], "SET SESSION print_identified_with_as_hex = 1;\n") ||
+		strings.Contains(scripts[1], "root") || strings.Contains(scripts[1], "mysql.sys") {
+		t.Errorf("the statements asked were %q, want the accounts then app's alone, hashes in hexadecimal", scripts)
+	}
+
+	// An account whose name cannot be written safely fails the globals;
+	// it is never left out.
+	accounts = append(accounts, [2]string{"o'brien", "%"})
+	if got, err := GlobalsDump(ctx, api, dumpMy); errcode.From(err).Code != errcode.DatabasesNameUnsupported || got != nil {
+		t.Errorf("an account with a quote in its name answered %q, %v; want databases.name_unsupported", got, err)
+	}
+	accounts = accounts[:4]
+
+	// An answer with a line that is neither statement, or with fewer
+	// accounts than asked for, is an error.
+	create["'app'@'%'"] = "ERROR 1141 (42000): There is no such grant"
+	if got, err := GlobalsDump(ctx, api, dumpMy); err == nil {
+		t.Errorf("an unexpected line answered %q without an error", got)
 	}
 }

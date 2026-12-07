@@ -98,6 +98,25 @@ the run list for a run whose unit has ended. While containers an earlier
 volume or run stopped will not start again, the plan's other stop-marked
 volumes are not read.
 
+A managed database instance is dumped database by database, each dump
+streamed into a snapshot of its own tagged `kind:db`, `instance:<name>` and
+`db:<database>`: PostgreSQL in `pg_dump`'s custom format as
+`<instance>/<database>.pgdump`, MySQL as statements that name no database
+(`<instance>/<database>.sql`), so a dump restores into a database of any
+name. Every database is dumped, those an application created too; PostgreSQL
+includes `postgres`, and MySQL leaves out its own system databases. A
+database whose name has a character other than letters, digits, `_`, `.` and
+`-`, or more than 63 of them, is not dumped: that source fails with
+`databases.name_unsupported` and the run ends `partial`. One more snapshot
+per instance, `<instance>/globals.sql`, holds what the database dumps leave
+out: PostgreSQL's roles, or MySQL's accounts and grants except `root` and
+the `mysql.*` accounts. The run holds the instance's lock key while it dumps
+it, so no update recreates the container meanwhile; a key a change holds is
+asked for again for 10 minutes, after which the instance fails with
+`backups.busy`. A dump that fails leaves no snapshot of that database, and
+the instance's "last dump" time moves only when every database and the
+globals were stored.
+
 A volume that binds a host directory is read at that directory. A volume
 Docker mounts from a device or a network share is refused with
 `backups.source_refused`, since it is mounted only while a container uses it;

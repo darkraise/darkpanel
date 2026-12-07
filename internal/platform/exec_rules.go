@@ -356,7 +356,9 @@ var (
 	resticSnapshotID = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 	resticTag        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._@-]{0,127}$`)
 	resticHost       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	resticFileName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	// A plain file name, or a database dump's: <instance>/<database>.<ext>,
+	// whose extension keeps the file part from being . or ..
+	resticFileName   = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]{0,127}|[a-z0-9][a-z0-9-]{0,30}/[A-Za-z0-9_.-]{1,63}\.(pgdump|sql))$`)
 	resticKeepCount  = regexp.MustCompile(`^[0-9]{1,6}$`)
 	resticKeepWithin = regexp.MustCompile(`^([0-9]{1,6}[ymdh]){1,4}$`)
 	resticGroupBy    = regexp.MustCompile(`^(host|paths|tags)(,(host|paths|tags)){0,2}$`)
