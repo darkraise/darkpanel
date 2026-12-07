@@ -67,6 +67,14 @@ type ContainerState struct {
 	Error      string
 	StartedAt  string
 	FinishedAt string
+	// Health is nil for a container without a healthcheck.
+	Health *ContainerHealth `json:",omitempty"`
+}
+
+// ContainerHealth is the result of a container's healthcheck: Status is
+// "starting", "healthy" or "unhealthy".
+type ContainerHealth struct {
+	Status string
 }
 
 // ContainerConfig is the portable configuration of a container.

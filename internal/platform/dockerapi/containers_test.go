@@ -17,7 +17,8 @@ const ctInspectJSON = `{
   "Image": "sha256:aaaa",
   "RestartCount": 1,
   "State": {"Status": "running", "Running": true, "Pid": 4242, "ExitCode": 0,
-    "StartedAt": "2026-10-23T09:15:03.5Z", "FinishedAt": "0001-01-01T00:00:00Z"},
+    "StartedAt": "2026-10-23T09:15:03.5Z", "FinishedAt": "0001-01-01T00:00:00Z",
+    "Health": {"Status": "healthy", "FailingStreak": 0, "Log": []}},
   "Config": {"Hostname": "4fa6e0f0c678", "Env": ["A=1", "SECRET=x"], "Cmd": ["nginx", "-g", "daemon off;"],
     "Image": "nginx:1.27", "Labels": {"com.docker.compose.project": "site"}, "ExposedPorts": {"80/tcp": {}}, "Tty": false},
   "HostConfig": {"NetworkMode": "site_default", "PortBindings": {"80/tcp": [{"HostIp": "", "HostPort": "8080"}]},
@@ -51,6 +52,9 @@ func TestInspectContainer(t *testing.T) {
 		got.State.StartedAt != "2026-10-23T09:15:03.5Z" || got.HostConfig.RestartPolicy.Name != "unless-stopped" ||
 		got.Config.Labels["com.docker.compose.project"] != "site" || got.Mounts[0].Name != "site_data" {
 		t.Fatalf("inspect = %+v", got)
+	}
+	if got.State.Health == nil || got.State.Health.Status != "healthy" {
+		t.Fatalf("health = %+v, want healthy", got.State.Health)
 	}
 	if ep == nil || ep.IPAddress != netip.MustParseAddr("172.20.0.2") || ep.GlobalIPv6Address.IsValid() || ep.IPAMConfig != nil {
 		t.Fatalf("endpoint = %+v", ep)
