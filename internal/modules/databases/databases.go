@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,6 +81,8 @@ type deps struct {
 	// report healthy.
 	startWait time.Duration
 	password  func() (string, error)
+	// lstat looks for the Docker Compose plugin.
+	lstat func(string) (fs.FileInfo, error)
 }
 
 type module struct{ d deps }
@@ -88,7 +91,7 @@ type module struct{ d deps }
 func Module() core.Module {
 	return module{d: deps{
 		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, portFree: portFree,
-		healthWait: healthWait, healthPoll: 2 * time.Second, startWait: startWait, password: newPassword,
+		healthWait: healthWait, healthPoll: 2 * time.Second, startWait: startWait, password: newPassword, lstat: os.Lstat,
 	}}
 }
 
@@ -116,10 +119,13 @@ func (m module) Manifest() core.Manifest {
 	}
 }
 
-// dockerCheck is the module's preflight: the docker module's Engine check,
-// reported as what the operator has to do.
+// dockerCheck is the module's preflight: the docker module's Engine check
+// and the Compose plugin's presence, reported as what the operator has to do.
 func (m module) dockerCheck(ctx context.Context, env core.Env) error {
 	err := engine.Check(ctx, m.d.docker, env.Clock)
+	if err == nil {
+		err = engine.CheckCompose(m.d.lstat)
+	}
 	if err == nil {
 		return nil
 	}

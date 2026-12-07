@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -253,17 +254,19 @@ func (f *fakeRunner) vectors() []string {
 // module's tree in a temporary directory, the real file writer and the fake
 // daemon and runner.
 type rig struct {
-	t       *testing.T
-	dbDir   string
-	db      *store.DB
-	docker  *fakeDocker
-	run     *fakeRunner
-	m       module
-	treeDir string
-	journal *coretest.MemJournal
-	reg     *core.Registry
-	cfg     lifecycle.Config
-	engine  *lifecycle.Engine
+	t *testing.T
+	// noCompose takes the Compose plugin off the rig's host.
+	noCompose bool
+	dbDir     string
+	db        *store.DB
+	docker    *fakeDocker
+	run       *fakeRunner
+	m         module
+	treeDir   string
+	journal   *coretest.MemJournal
+	reg       *core.Registry
+	cfg       lifecycle.Config
+	engine    *lifecycle.Engine
 }
 
 func newRig(t *testing.T) *rig {
@@ -281,6 +284,12 @@ func newRig(t *testing.T) *rig {
 	issued := 0
 	r.m = module{d: deps{
 		docker: r.docker, treeDir: r.treeDir, portFree: portFree, healthWait: 5 * time.Second, healthPoll: time.Millisecond,
+		lstat: func(string) (fs.FileInfo, error) {
+			if r.noCompose {
+				return nil, fs.ErrNotExist
+			}
+			return nil, nil
+		},
 		password: func() (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -847,6 +856,18 @@ func TestUnavailableWithoutDocker(t *testing.T) {
 	r.docker.versionErr = nil
 	if err := checks[0].Run(context.Background(), core.Env{Clock: core.SystemClock{}}); err != nil {
 		t.Errorf("preflight with Docker answering: %v", err)
+	}
+
+	// The Engine answers and the Compose plugin is missing.
+	r.noCompose = true
+	err = checks[0].Run(context.Background(), core.Env{Clock: core.SystemClock{}})
+	if err == nil || !strings.HasPrefix(err.Error(), "Install Docker to use databases: ") || !strings.Contains(err.Error(), "Docker Compose plugin") {
+		t.Errorf("preflight without the plugin = %v, want Install Docker to use databases with the plugin named", err)
+	}
+	_, err = r.plan(pg1)
+	wantRefusal(t, err, errcode.ModuleUnavailable, "")
+	if !strings.Contains(err.Error(), "Install Docker to use databases") || !strings.Contains(err.Error(), "Docker Compose plugin") {
+		t.Errorf("refusal without the plugin = %v", err)
 	}
 }
 

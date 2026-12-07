@@ -19,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -27,7 +28,7 @@ const (
 	// user's credential helpers or CLI plugins take part in a root run.
 	dockerConfigDir = "/var/lib/darkpanel/agent/docker-config"
 	// pluginDir is the system directory of the Docker CLI plugins.
-	pluginDir = "/usr/libexec/docker/cli-plugins"
+	pluginDir = engine.PluginDir
 )
 
 const composeDockerPath = "/usr/bin/docker"

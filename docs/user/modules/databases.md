@@ -3,8 +3,9 @@
 The `databases` module runs PostgreSQL and MySQL instances on a host. Each
 instance is one Compose project Darkpanel generates from the official image,
 with its data in a named Docker volume. The module is enabled on every host
-by default and needs Docker: on a host whose Docker Engine does not answer
-it is unavailable, with the reason "Install Docker to use databases".
+by default and needs Docker Engine and the Compose plugin: on a host whose
+Docker Engine does not answer, or that lacks the plugin, it is unavailable,
+with the reason "Install Docker to use databases".
 
 ## Instances
 

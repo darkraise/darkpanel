@@ -3,9 +3,10 @@
 The `stacks` module keeps Compose projects that are deployed from a Git
 repository. A stack is one Compose project with a checkout of its
 repository, a data directory and an `.env` file, all in one directory on the
-host. The module is enabled on every host by default and needs Docker: on a
-host whose Docker Engine does not answer it is unavailable, with the reason
-"Install Docker to use stacks".
+host. The module is enabled on every host by default and needs Docker Engine
+and the Compose plugin: on a host whose Docker Engine does not answer, or
+that lacks the plugin, it is unavailable, with the reason "Install Docker to
+use stacks".
 
 ## Creating a stack
 

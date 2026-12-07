@@ -51,6 +51,8 @@ type dockerAPI interface {
 type deps struct {
 	docker  dockerAPI
 	treeDir string
+	// lstat looks for the Docker Compose plugin.
+	lstat func(string) (fs.FileInfo, error)
 	// gitInstalled reports whether platform.GitPath is on the host.
 	gitInstalled func() (bool, error)
 	// keyPair makes a deploy key: the OpenSSH private key and the
@@ -63,7 +65,7 @@ type module struct{ d deps }
 // Module returns the stacks module.
 func Module() core.Module {
 	return module{d: deps{
-		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, gitInstalled: gitInstalled, keyPair: keyPair,
+		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, lstat: os.Lstat, gitInstalled: gitInstalled, keyPair: keyPair,
 	}}
 }
 
@@ -79,7 +81,8 @@ func gitInstalled() (bool, error) {
 }
 
 // Manifest declares the module: its tree, its actions and migrations. It is
-// available on a host whose Docker Engine answers (spec 0).
+// available on a host whose Docker Engine answers and that has the Compose
+// plugin (spec 0).
 func (m module) Manifest() core.Manifest {
 	return core.Manifest{
 		ID:             ID,
@@ -92,10 +95,13 @@ func (m module) Manifest() core.Manifest {
 	}
 }
 
-// dockerCheck is the module's preflight: the docker module's Engine check,
-// reported as what the operator has to do.
+// dockerCheck is the module's preflight: the docker module's Engine check
+// and the Compose plugin's presence, reported as what the operator has to do.
 func (m module) dockerCheck(ctx context.Context, env core.Env) error {
 	err := engine.Check(ctx, m.d.docker, env.Clock)
+	if err == nil {
+		err = engine.CheckCompose(m.d.lstat)
+	}
 	if err == nil {
 		return nil
 	}

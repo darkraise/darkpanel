@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -114,17 +115,19 @@ func (f *fakeRunner) vectors() []string {
 // module's tree in a temporary directory, the real file writer and a fake
 // daemon and runner.
 type rig struct {
-	t       *testing.T
-	db      *store.DB
-	docker  *fakeDocker
-	run     *fakeRunner
-	git     bool
-	m       module
-	treeDir string
-	journal *coretest.MemJournal
-	reg     *core.Registry
-	env     core.Env
-	engine  *lifecycle.Engine
+	t      *testing.T
+	db     *store.DB
+	docker *fakeDocker
+	run    *fakeRunner
+	git    bool
+	// noCompose takes the Compose plugin off the rig's host.
+	noCompose bool
+	m         module
+	treeDir   string
+	journal   *coretest.MemJournal
+	reg       *core.Registry
+	env       core.Env
+	engine    *lifecycle.Engine
 }
 
 func newRig(t *testing.T) *rig {
@@ -138,7 +141,13 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.db.Close() })
-	r.m = module{d: deps{docker: r.docker, treeDir: r.treeDir, gitInstalled: func() (bool, error) { return r.git, nil }, keyPair: keyPair}}
+	r.m = module{d: deps{docker: r.docker, treeDir: r.treeDir, gitInstalled: func() (bool, error) { return r.git, nil }, keyPair: keyPair,
+		lstat: func(string) (fs.FileInfo, error) {
+			if r.noCompose {
+				return nil, fs.ErrNotExist
+			}
+			return nil, nil
+		}}}
 	set, err := store.CoreMigrations(store.SideAgent)
 	if err != nil {
 		t.Fatal(err)
@@ -594,6 +603,18 @@ func TestUnavailableWithoutDocker(t *testing.T) {
 	r.docker.versionErr = nil
 	if err := checks[0].Run(context.Background(), core.Env{Clock: core.SystemClock{}}); err != nil {
 		t.Errorf("preflight with Docker answering: %v", err)
+	}
+
+	// The Engine answers and the Compose plugin is missing.
+	r.noCompose = true
+	err = checks[0].Run(context.Background(), core.Env{Clock: core.SystemClock{}})
+	if err == nil || !strings.HasPrefix(err.Error(), "Install Docker to use stacks: ") || !strings.Contains(err.Error(), "Docker Compose plugin") {
+		t.Errorf("preflight without the plugin = %v, want Install Docker to use stacks with the plugin named", err)
+	}
+	_, err = r.plan(refCreate, shopHTTPS)
+	wantRefusal(t, err, errcode.ModuleUnavailable, "")
+	if !strings.Contains(err.Error(), "Install Docker to use stacks") || !strings.Contains(err.Error(), "Docker Compose plugin") {
+		t.Errorf("refusal without the plugin = %v", err)
 	}
 }
 
