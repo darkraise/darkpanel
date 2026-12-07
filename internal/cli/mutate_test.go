@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 )
@@ -400,5 +401,137 @@ func TestInviteAsksForItsPhrase(t *testing.T) {
 	if _, errOut, code := term.run(t, args...); code != ExitRefused ||
 		!strings.HasPrefix(errOut, "Apply? [y/N] Type noor to confirm: ") || strings.Contains(errOut, "cannot be undone") {
 		t.Errorf("terminal: exit %d, err %q", code, errOut)
+	}
+}
+
+type lrInput struct {
+	Name string `json:"name" jsonschema_description:"Name."`
+}
+
+type lrOutput struct {
+	ConnectionString string `json:"connectionString" secret:"true"`
+	Password         string `json:"password" secret:"true"`
+}
+
+// lrModule is module "lr": an agent-side LongRunning action whose output
+// holds two secrets, as databases.instance.create's does.
+type lrModule struct{}
+
+func (lrModule) Manifest() core.Manifest {
+	return core.Manifest{
+		ID: "lr", Version: 1, DefaultEnabled: true,
+		Actions: []core.ActionDef{
+			core.DefineMutating(core.ActionSpec{
+				Name: "lr.db.create", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, Summary: "Create an lr database.",
+				LockKeys: []string{"lr"}, ApplyTimeout: 5 * time.Minute, LongRunning: true, ForwardOnly: true, Converges: true,
+			}, fixtureHandler[lrInput, lrOutput]{}),
+		},
+	}
+}
+
+func lrRegistry(t *testing.T) *core.Registry {
+	t.Helper()
+	reg, err := core.NewRegistry(lrModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+// TestLongRunningSecretOutputTaken shows that the CLI takes a LongRunning
+// change's secret output once, after the change completed. The fake API
+// fails the test on any request it does not expect, so the cases without
+// an output exchange also show that no take is sent; the synchronous
+// actions of the other tests show the same.
+func TestLongRunningSecretOutputTaken(t *testing.T) {
+	const (
+		redacted = `"revertDeadline":null,"output":{"connectionString":"[redacted]","password":"[redacted]"},"error":null,"compensatedBy":null`
+		values   = `{"connectionString":"postgresql://app:pw-1@darkpanel-db-pg1:5432/app","password":"pw-1"}`
+	)
+	upTo := func(state, extra string) []exchange {
+		return []exchange{
+			hostList("h1:web"),
+			{method: "POST", path: "/api/v1/hosts/h1/actions/lr.db.create/v1/plan", body: `{"input":{"name":"pg1"}}`,
+				reply: planJSON("p1", "lr.db.create", "h1", "", `[]`)},
+			{method: "POST", path: "/api/v1/hosts/h1/actions/lr.db.create/v1/apply", body: `{"planId":"p1"}`, status: 202,
+				reply: changeJSON("c 1", "lr.db.create", "compensable", "applying", noExtra)},
+			{method: "GET", path: "/api/v1/changes/c%201", reply: changeJSON("c 1", "lr.db.create", "compensable", state, extra)},
+		}
+	}
+	take := exchange{method: "POST", path: "/api/v1/changes/c%201/output", reply: `{"value":` + values + `}`}
+	args := func(base string, more ...string) []string {
+		return append([]string{"lr", "db", "create", "--name", "pg1", "--yes", "--url", base}, more...)
+	}
+	saved := changePoll
+	changePoll = time.Millisecond
+	t.Cleanup(func() { changePoll = saved })
+	cli := cliEnv{env: tokenEnv, reg: lrRegistry(t)}
+	plan := "Plan for lr.db.create/v1 on host h1:\n  + add lr.db.create\n    keep\n"
+
+	t.Run("the values are taken once and shown", func(t *testing.T) {
+		base := newFakeAPI(t, testToken, append(upTo("completed", redacted), take)...)
+		out, errOut, code := cli.run(t, args(base)...)
+		want := plan + "Change c 1: completed\n" +
+			"connectionString: postgresql://app:pw-1@darkpanel-db-pg1:5432/app\n" +
+			"password: pw-1\n" +
+			"\nThe connectionString and password above will not be shown again; store them now.\n"
+		if code != 0 || out != want || errOut != "" {
+			t.Errorf("exit %d\nout %q\nwant %q\nerr %q", code, out, want, errOut)
+		}
+	})
+
+	t.Run("--json prints the change with the taken output", func(t *testing.T) {
+		base := newFakeAPI(t, testToken, append(upTo("completed", redacted), take)...)
+		out, errOut, code := cli.run(t, args(base, "--json")...)
+		want := changeJSON("c 1", "lr.db.create", "compensable", "completed",
+			`"revertDeadline":null,"output":`+values+`,"error":null,"compensatedBy":null`) + "\n"
+		if code != 0 || out != want {
+			t.Errorf("exit %d\nout %q\nwant %q\nerr %q", code, out, want, errOut)
+		}
+	})
+
+	t.Run("an output already taken", func(t *testing.T) {
+		gone := exchange{method: "POST", path: "/api/v1/changes/c%201/output", status: 404, problem: true,
+			reply: `{"status":404,"code":"change.not_found","detail":"no change c 1"}`}
+		base := newFakeAPI(t, testToken, append(upTo("completed", redacted), gone)...)
+		out, errOut, code := cli.run(t, args(base)...)
+		want := plan + "Change c 1: completed\nconnectionString: [redacted]\npassword: [redacted]\n"
+		wantErr := "The secret outputs of change c 1 were already taken or are older than 24 hours; they cannot be shown again.\n"
+		if code != 0 || out != want || errOut != wantErr {
+			t.Errorf("exit %d\nout %q\nwant %q\nerr %q\nwant %q", code, out, want, errOut, wantErr)
+		}
+	})
+
+	t.Run("a take that fails says how to take later", func(t *testing.T) {
+		down := exchange{method: "POST", path: "/api/v1/changes/c%201/output", status: 503, problem: true,
+			reply: `{"status":503,"code":"host.offline","detail":"host h1 is offline"}`}
+		base := newFakeAPI(t, testToken, append(upTo("completed", redacted), down)...)
+		out, errOut, code := cli.run(t, args(base)...)
+		if code != ExitError || !strings.Contains(out, "Change c 1: completed\n") || strings.Contains(out, "will not be shown again") ||
+			!strings.Contains(errOut, "host h1 is offline") ||
+			!strings.Contains(errOut, "Take the secret outputs within 24 hours with POST /api/v1/changes/c%201/output using the same token.") {
+			t.Errorf("exit %d\nout %q\nerr %q", code, out, errOut)
+		}
+	})
+
+	t.Run("a failed change is not taken", func(t *testing.T) {
+		base := newFakeAPI(t, testToken, upTo("failed",
+			`"revertDeadline":null,"output":null,"error":{"code":"unavailable","message":"not healthy"},"compensatedBy":null`)...)
+		out, errOut, code := cli.run(t, args(base)...)
+		if code != ExitError || !strings.Contains(out, "Change c 1: failed") || errOut != "darkpanel: change c 1 failed: not healthy (unavailable)\n" {
+			t.Errorf("exit %d\nout %q\nerr %q", code, out, errOut)
+		}
+	})
+}
+
+// TestLocalRefusesLongRunningSecrets shows that --local refuses a
+// LongRunning action with secret outputs before it plans: the agent socket
+// has no take route, so the values would be lost.
+func TestLocalRefusesLongRunningSecrets(t *testing.T) {
+	sock := newFakeSocket(t)
+	out, errOut, code := cliEnv{reg: lrRegistry(t), agentSocket: sock}.run(t, "lr", "db", "create", "--name", "pg1", "--yes", "--local")
+	want := "lr.db.create's secret outputs are given out only through the controller API; run it without --local"
+	if code != ExitUsage || out != "" || !strings.Contains(errOut, want) {
+		t.Errorf("exit %d, out %q, err %q; want a usage error saying %q", code, out, errOut, want)
 	}
 }

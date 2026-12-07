@@ -190,6 +190,11 @@ func (a *app) localResource(cmd *cobra.Command, name string, secrets []string) e
 }
 
 func (a *app) localMutating(cmd *cobra.Command, def core.ActionDef, input json.RawMessage, secrets []string) error {
+	// The agent socket has no route that takes a LongRunning change's
+	// unredacted output, so the values would be lost.
+	if def.Spec.LongRunning && len(secrets) > 0 {
+		return usagef("%s's secret outputs are given out only through the controller API; run it without --local", def.Spec.Name)
+	}
 	return a.withAgent(cmd, &def, input, secrets, func(c *api.Client) error {
 		return a.applyAndShow(cmd, localCalls(c, def, a.opts.AgentSocket), input, secrets)
 	})

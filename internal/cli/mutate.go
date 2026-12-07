@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 )
 
@@ -205,6 +207,14 @@ func (a *app) applyAndShow(cmd *cobra.Command, calls actionCalls, input any, sec
 	if err != nil {
 		return err
 	}
+	var takeErr error
+	if calls.take != nil && len(secrets) > 0 && ch.State == core.StateCompleted {
+		var taken bool
+		if ch, raw, taken, takeErr = takeSecrets(cmd, calls, ch, raw); !taken {
+			// What is shown is redacted, so there is nothing to store.
+			secrets = nil
+		}
+	}
 	out := cmd.OutOrStdout()
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 		if _, err := fmt.Fprintf(out, "%s\n", raw); err != nil {
@@ -213,7 +223,53 @@ func (a *app) applyAndShow(cmd *cobra.Command, calls actionCalls, input any, sec
 	} else if err := printChange(out, ch, secrets); err != nil {
 		return err
 	}
+	if takeErr != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Take the secret outputs within 24 hours with POST %s using the same token.\n",
+			changePath(ch.ID, "output"))
+		return takeErr
+	}
 	return changeOutcome(ch)
+}
+
+// takeSecrets puts the unredacted output of completed change ch, taken
+// through calls.take, into ch and into its JSON raw. An output that was
+// already taken, or dropped after its 24 hours, leaves both as they are
+// and says so on standard error; any other failure is returned, to be
+// reported after the change is shown.
+func takeSecrets(cmd *cobra.Command, calls actionCalls, ch changeWire, raw json.RawMessage) (changeWire, json.RawMessage, bool, error) {
+	value, err := calls.take(cmd.Context(), ch.ID)
+	var problem *problemError
+	switch {
+	case err == nil:
+	case errors.As(err, &problem) && problem.Code == errcode.ChangeNotFound:
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+			"The secret outputs of change %s were already taken or are older than 24 hours; they cannot be shown again.\n", sanitize(ch.ID))
+		return ch, raw, false, nil
+	default:
+		return ch, raw, false, err
+	}
+	ms, err := members(raw)
+	if err != nil {
+		return ch, raw, false, fmt.Errorf("decode the change: %w", err)
+	}
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, m := range ms {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		key, _ := json.Marshal(m.Key)
+		b.Write(key)
+		b.WriteByte(':')
+		if m.Key == "output" {
+			b.Write(value)
+		} else {
+			b.Write(m.Value)
+		}
+	}
+	b.WriteByte('}')
+	ch.Output = value
+	return ch, b.Bytes(), true, nil
 }
 
 // actionCalls are the plan and apply of one action, on the controller API
@@ -227,12 +283,28 @@ type actionCalls struct {
 	undoable bool
 	plan     func(ctx context.Context, input any) (planWire, error)
 	apply    func(ctx context.Context, planID, confirmation string, confirmNow bool, confirmTimeout time.Duration) (changeWire, json.RawMessage, error)
+	// take returns a completed change's unredacted output, once. It is set
+	// for an action whose apply answers before its handler ran (LongRunning
+	// or a composite), whose recorded output is redacted; nil otherwise, and
+	// on the agent socket, which has no such route.
+	take func(ctx context.Context, changeID string) (json.RawMessage, error)
 }
 
 // apiCalls are def's plan and apply on the API c reaches, under host for an
 // agent-side action.
 func apiCalls(c *client, def core.ActionDef, host string) actionCalls {
+	var take func(ctx context.Context, changeID string) (json.RawMessage, error)
+	if def.Spec.LongRunning || def.Spec.Class == core.ClassComposite {
+		take = func(ctx context.Context, changeID string) (json.RawMessage, error) {
+			var out struct {
+				Value json.RawMessage `json:"value"`
+			}
+			err := c.do(ctx, http.MethodPost, changePath(changeID, "output"), nil, &out)
+			return out.Value, err
+		}
+	}
 	return actionCalls{
+		take:     take,
 		undoable: def.Spec.Class == core.ClassCompensable || def.Spec.CompositeUndo,
 		plan: func(ctx context.Context, input any) (planWire, error) {
 			var plan planWire

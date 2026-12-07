@@ -54,7 +54,9 @@ The create generates two passwords of 32 letters and digits:
   the connection string and the password redacted; the full values are
   returned once, to the person who applied the change, by
   `POST /api/v1/changes/{id}/output`. A value nobody took is dropped after
-  24 hours.
+  24 hours. `darkpanel databases instance create` takes the values itself
+  when the change completes and prints them once; with `--local` it is
+  refused, because the agent's socket cannot give the values out.
 
 No plan, diff, journal entry, audit row or log line holds either password.
 
