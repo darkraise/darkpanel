@@ -231,6 +231,25 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		if !strings.Contains(msg, "ERROR 1064 (42000) at line 3") || !strings.Contains(msg, "partly restored") || strings.Contains(msg, dumpSuperPassword) {
 			t.Errorf("error %q, want the engine's own line without the password", msg)
 		}
+		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "noise") {
+			t.Errorf("error %q holds what the engine quoted of the dump, or a line that names no error", msg)
+		}
+	})
+
+	t.Run("a load's error shows no row of the dump", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) {
+			r.inst.fail["load"] = 1
+			r.inst.loadTail = "pg_restore: error: COPY failed for table \"users\": ERROR:  invalid input syntax for type integer: \"row-hunter2\"\n" +
+				"CONTEXT:  COPY users, line 1, column id: \"row-hunter2\"\npg_restore: warning: errors ignored on restore: 1\n"
+		})
+		_, err := r.failed(in)
+		msg := err.Error()
+		if !strings.Contains(msg, "exited 1") || !strings.Contains(msg, "pg_restore: error: COPY failed for table") || !strings.Contains(msg, "invalid input syntax") {
+			t.Errorf("error %q, want pg_restore's own error line", msg)
+		}
+		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "CONTEXT") || strings.Contains(msg, "errors ignored") {
+			t.Errorf("error %q holds a row of the dump or a line that names no error", msg)
+		}
 	})
 
 	t.Run("the plan says whose rights the dump runs with", func(t *testing.T) {

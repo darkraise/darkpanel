@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -245,14 +246,16 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 		e := errcode.From(restoreFailure("read the dump out of the snapshot", dumpErr, secrets))
 		out, parts = shown(e.Code), append(parts, e.Detail)
 	}
+	said, named := engineError(tail, secrets)
 	switch {
+	case code != 0 && named:
+		parts = append(parts, fmt.Sprintf("%s in %s exited %d: %s", cmd.Cmd[0], t.inst.Container, code, said))
 	case code != 0:
-		parts = append(parts, fmt.Sprintf("%s in %s exited %d: %s", cmd.Cmd[0], t.inst.Container, code, clip(redact(lastLine(tail), secrets))))
-	case loadErr != nil && len(parts) == 0 && len(strings.TrimSpace(string(tail))) > 0:
+		parts = append(parts, fmt.Sprintf("%s in %s exited %d", cmd.Cmd[0], t.inst.Container, code))
+	case loadErr != nil && len(parts) == 0 && named:
 		// A command that ends before its input does breaks the stream; what
 		// it printed says why.
-		parts = append(parts, fmt.Sprintf("%s in %s ended before it took the whole dump: %s", cmd.Cmd[0], t.inst.Container,
-			clip(redact(lastLine(tail), secrets))))
+		parts = append(parts, fmt.Sprintf("%s in %s ended before it took the whole dump: %s", cmd.Cmd[0], t.inst.Container, said))
 	case loadErr != nil && len(parts) == 0:
 		// A dump that failed also ends the command's input with an error,
 		// which says nothing more.
@@ -263,6 +266,29 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 		return nil
 	}
 	return errcode.New(out, strings.Join(parts, "; "))
+}
+
+// quotedSpan is what an engine's error line quotes.
+var quotedSpan = regexp.MustCompile(`'[^']*'|"[^"]*"|` + "`[^`]*`")
+
+// engineError is the first line of a load command's stderr that names an
+// error, with what it quotes cut out. The quoted spans, and the lines
+// around it (CONTEXT, "Command was:"), can hold rows of the dump, and every
+// role that reads the host reads a change's error.
+func engineError(stderr []byte, secrets []string) (string, bool) {
+	for line := range strings.Lines(string(stderr)) {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "ERROR") && !strings.HasPrefix(line, "pg_restore: error:") {
+			continue
+		}
+		line = quotedSpan.ReplaceAllString(line, "…")
+		// A quote left over opens a span that the line does not close.
+		if i := strings.IndexAny(line, "'\"`"); i >= 0 {
+			line = line[:i] + "…"
+		}
+		return clip(redact(line, secrets)), true
+	}
+	return "", false
 }
 
 // globals runs the snapshot's users and grants in the instance, after a

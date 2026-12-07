@@ -472,8 +472,10 @@ func TestRestoreGlobals(t *testing.T) {
 		if load[0] != "psql" || !slices.Contains(load, "postgres") || strings.Contains(strings.Join(load, " "), "ON_ERROR_STOP") {
 			t.Errorf("the globals run through %q, want psql as postgres without ON_ERROR_STOP", load)
 		}
-		if !strings.HasSuffix(g.inputs[0], file) {
-			t.Errorf("psql read %q, want the globals file", g.inputs[0])
+		// The session sets the sealed password itself as its last statement:
+		// one that is cut loose from the restore still ends on it.
+		if !strings.Contains(g.inputs[0], file) || !strings.HasSuffix(g.inputs[0], "\nALTER ROLE postgres PASSWORD 's3cretPW';\n") {
+			t.Errorf("psql read %q, want the globals file and then the superuser's password", g.inputs[0])
 		}
 		if !strings.Contains(g.inputs[1], "ALTER ROLE postgres PASSWORD 's3cretPW';") || !strings.Contains(strings.Join(g.cmds[1], " "), "ON_ERROR_STOP=1") {
 			t.Errorf("the second exec %q read %q, want the superuser's password set back, stopping at an error", g.cmds[1], g.inputs[1])
@@ -539,6 +541,20 @@ func TestRestoreGlobals(t *testing.T) {
 		}
 		if len(g.cmds) != 2 || !strings.Contains(g.inputs[1], "ALTER ROLE postgres PASSWORD") {
 			t.Errorf("execs %q, want the password set back after the failed load", g.cmds)
+		}
+	})
+
+	t.Run("a password hash psql quotes is not shown", func(t *testing.T) {
+		md5 := "md5" + strings.Repeat("0a", 16)
+		g := &globalsExecs{stderr: map[int]string{0: "ERROR:  syntax error at or near \"SCRAM-SHA-256$4096:c2FsdA==$abc:def\"\n"}}
+		err := RestoreGlobals(ctx, execFunc(g.run), pg, []byte("x;\n"))
+		if d := errcode.From(err).Detail; err == nil || !strings.Contains(d, "syntax error at or near") || strings.Contains(d, "c2FsdA") {
+			t.Errorf("err %v, want the error named without the hash", err)
+		}
+		g = &globalsExecs{stderr: map[int]string{0: "ERROR:  syntax error at or near \"" + md5 + "\"\n"}}
+		err = RestoreGlobals(ctx, execFunc(g.run), pg, []byte("x;\n"))
+		if d := errcode.From(err).Detail; err == nil || strings.Contains(d, md5) {
+			t.Errorf("err %v, want the error named without the hash", err)
 		}
 	})
 

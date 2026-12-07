@@ -300,6 +300,9 @@ const (
 // globals file that the instance already has.
 var pgExpectedError = regexp.MustCompile(`^ERROR:\s+(role|tablespace) ".*" already exists$`)
 
+// pgHash is a role's password hash as PostgreSQL stores and dumps it.
+var pgHash = regexp.MustCompile(`SCRAM-SHA-256\$[^\s"']*|md5[0-9a-f]{32}`)
+
 // pgGlobalsErrors is the failure of a PostgreSQL globals load that psql
 // ended with exit 0: any error but one for a role or tablespace that
 // exists. It names the first such ERROR: line alone; the LINE that follows
@@ -315,7 +318,9 @@ func pgGlobalsErrors(inst Instance, stderr []byte) error {
 	if len(failed) == 0 {
 		return nil
 	}
-	first := redact([]byte(failed[0]), []string{inst.SuperPassword})
+	// "syntax error at or near" quotes a token of the file, which can be a
+	// role's password hash.
+	first := pgHash.ReplaceAllString(redact([]byte(failed[0]), []string{inst.SuperPassword}), "[redacted]")
 	if len(first) > maxErrorLine {
 		first = strings.ToValidUTF8(first[:maxErrorLine], "")
 	}
@@ -344,10 +349,13 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 	switch inst.Engine {
 	case EnginePostgres:
 		ec = dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-U", "postgres", "-d", "postgres"}, User: "postgres", AttachStdin: true}
-		// The file holds each role's password hash, which a statement that
-		// fails would put in the container's log.
-		input = io.MultiReader(strings.NewReader(pgUnlogged), input)
 		reset = script{text: "ALTER ROLE postgres PASSWORD " + lit + ";\n"}
+		// The file holds each role's password hash, which a statement that
+		// fails would put in the container's log. The session ends on the
+		// reset itself: psql goes on with what it has read when the restore
+		// is cut off, and could run the file's ALTER ROLE of the superuser
+		// after the reset below.
+		input = io.MultiReader(strings.NewReader(pgUnlogged), input, strings.NewReader("\n"+reset.text))
 	case EngineMySQL:
 		ec = dockerapi.ExecCreate{Cmd: []string{"mysql", "--batch", "-u", "root"}, Env: []string{"MYSQL_PWD=" + inst.SuperPassword}, AttachStdin: true}
 	default:

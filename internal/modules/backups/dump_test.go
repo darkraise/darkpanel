@@ -51,6 +51,8 @@ type dumpFake struct {
 	// stderr, by a text its input holds, though it exits 0.
 	earlyExit bool
 	tails     map[string]string
+	// loadTail is what a load command prints on stderr, when set.
+	loadTail string
 }
 
 // loads reports whether cmd is a command that loads a dump.
@@ -65,14 +67,15 @@ func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.
 	early := f.earlyExit && loads(ec.Cmd)
 	f.mu.Unlock()
 	if early {
-		return 0, []byte("ERROR 1064 (42000) at line 3: syntax error near " + dumpSuperPassword + "\n"), errors.New("dockerapi: exec attach: stdin: write: broken pipe")
+		return 0, []byte("mysql: [Warning] noise\nERROR 1064 (42000) at line 3: syntax error near 'row hunter2 " + dumpSuperPassword + "' at line 1\n"),
+			errors.New("dockerapi: exec attach: stdin: write: broken pipe")
 	}
 	if stdin != nil {
 		in, inErr = io.ReadAll(stdin)
 	}
 	f.mu.Lock()
 	f.execs = append(f.execs, dumpExec{container: container, cmd: ec.Cmd, env: ec.Env, in: string(in)})
-	down, failOn := f.down, f.failOn
+	down, failOn, loadTail := f.down, f.failOn, f.loadTail
 	if f.cutIsEOF {
 		inErr = nil
 	}
@@ -83,6 +86,9 @@ func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.
 	case inErr != nil:
 		return 0, nil, inErr
 	case loads(ec.Cmd):
+		if loadTail != "" {
+			return f.fail["load"], []byte(loadTail), nil
+		}
 		return f.fail["load"], []byte("ERROR: relation boom " + dumpSuperPassword + "\n"), nil
 	case f.tail(string(in)) != "":
 		return 0, []byte(f.tail(string(in))), nil
