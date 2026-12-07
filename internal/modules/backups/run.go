@@ -39,6 +39,10 @@ var HostLockPath = "/run/darkpanel-backup.lock"
 // recorded skipped.
 const HostLockWait = time.Hour
 
+// neverRanTimeout bounds what backups.run.list spends on the due times of
+// plans that never ran.
+const neverRanTimeout = 5 * time.Second
+
 // keepRuns is how many run records each plan keeps.
 const keepRuns = 200
 
@@ -809,16 +813,19 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	}
 	prows, err := q.QueryContext(ctx, `SELECT p.slug, p.created_at, p.enabled, p.timeout_s,
 		COALESCE((SELECT MAX(r.started_at) FROM backups_runs r WHERE r.plan = p.slug AND r.state = 'succeeded'), ''),
-		COALESCE((SELECT r.next_due FROM backups_runs r WHERE r.plan = p.slug ORDER BY r.id DESC LIMIT 1), '')
+		COALESCE((SELECT r.next_due FROM backups_runs r WHERE r.plan = p.slug ORDER BY r.id DESC LIMIT 1), ''),
+		EXISTS (SELECT 1 FROM backups_runs r WHERE r.plan = p.slug)
 		FROM backups_plans p ORDER BY p.slug`)
 	if err != nil {
 		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 	}
 	defer func() { _ = prows.Close() }()
+	var neverRan []int
 	for prows.Next() {
 		var p RunPlanInfo
 		var created, success string
-		if err := prows.Scan(&p.Slug, &created, &p.Enabled, &p.TimeoutSeconds, &success, &p.NextDue); err != nil {
+		var ran bool
+		if err := prows.Scan(&p.Slug, &created, &p.Enabled, &p.TimeoutSeconds, &success, &p.NextDue, &ran); err != nil {
 			return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 		}
 		if p.Created, err = parseStamp(created); err == nil {
@@ -827,7 +834,34 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 		if err != nil {
 			return RunList{}, fmt.Errorf("backups: read plan %s: %w", p.Slug, err)
 		}
+		if on && p.Enabled && !ran {
+			neverRan = append(neverRan, len(out.Plans))
+		}
 		out.Plans = append(out.Plans, p)
 	}
-	return out, prows.Err()
+	if err := prows.Err(); err != nil {
+		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
+	}
+	_ = prows.Close()
+	if len(neverRan) == 0 {
+		return out, nil
+	}
+	// A plan with no run record has no due time on record, and one whose
+	// timer never fires would never be overdue: it counts from its creation,
+	// as its first record will. A time that cannot be worked out stays
+	// empty, since failing the read would hold back every run of the host.
+	dctx, cancel := context.WithTimeout(ctx, neverRanTimeout)
+	defer cancel()
+	d := RunDeps{DB: env.DB, Exec: env.Exec}
+	for _, i := range neverRan {
+		slug := out.Plans[i].Slug
+		p, err := loadPlan(dctx, q, slug)
+		if err == nil && p != nil {
+			out.Plans[i].NextDue, err = d.nextDueAfter(dctx, p, time.Time{}, false)
+		}
+		if err != nil {
+			env.Log.Warn("backups: work out when a plan that never ran is due", "plan", slug, "error", err)
+		}
+	}
+	return out, nil
 }

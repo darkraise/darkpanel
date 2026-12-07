@@ -219,13 +219,14 @@ func (r *planRig) env(p core.Principal) core.Env {
 		Principal: p, Clock: coretest.NewFakeClock(agentT0), Log: slog.New(slog.DiscardHandler)}
 }
 
-// calendarAnswer is systemd-analyze calendar: badSchedule fails as systemd
-// says, anything else elapses daily at 03:00 UTC.
+// calendarAnswer is systemd-analyze calendar, with or without a base time:
+// badSchedule fails as systemd says, anything else elapses daily at 03:00
+// UTC.
 func calendarAnswer(cmd core.Cmd) (core.CmdResult, error) {
-	if cmd.Path != platform.SystemdAnalyzePath || len(cmd.Args) != 4 {
+	if cmd.Path != platform.SystemdAnalyzePath || len(cmd.Args) != 4 && len(cmd.Args) != 5 {
 		return core.CmdResult{}, fmt.Errorf("unexpected command %s %q", cmd.Path, cmd.Args)
 	}
-	if cmd.Args[3] == badSchedule {
+	if cmd.Args[len(cmd.Args)-1] == badSchedule {
 		return core.CmdResult{ExitCode: 1, Stderr: []byte(badScheduleText + "\n")}, nil
 	}
 	return core.CmdResult{Stdout: []byte("    Next elapse: Mon 2026-12-07 03:00:00 UTC\n   Iteration #2: Tue 2026-12-08 03:00:00 UTC\n" +

@@ -1,10 +1,12 @@
 package backups
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -493,5 +495,93 @@ func TestRenameKeepsGroup(t *testing.T) {
 			slices.ContainsFunc(f.Args, func(a string) bool { return strings.Contains(a, "web-9") }) {
 			t.Errorf("forget %d is %q, want the plan's tag grouped by tags in the same repository, no host", i, f.Args)
 		}
+	}
+}
+
+func TestNextDueNeverRun(t *testing.T) {
+	r := newRunRig(t)
+	in := validPlan("a")
+	delay := 1800
+	in.Schedule, in.RandomDelaySeconds = "Mon,Thu 03:00", &delay
+	r.apply("create", in)
+	r.apply("create", validPlan("b"))
+	r.apply("disable", SlugInput{Slug: "b"})
+	var asked []core.Cmd
+	failing := map[string]core.CmdResult{}
+	elapse := func(cmd core.Cmd) (core.CmdResult, error) {
+		if cmd.Path != platform.SystemdAnalyzePath || len(cmd.Args) != 5 {
+			return calendarAnswer(cmd)
+		}
+		asked = append(asked, cmd)
+		if res, ok := failing[cmd.Args[4]]; ok {
+			return res, nil
+		}
+		return core.CmdResult{Stdout: []byte("    Next elapse: Thu 2026-12-10 03:00:00 UTC\n")}, nil
+	}
+	r.run.answer, r.pipe.elapse = elapse, elapse
+	var log bytes.Buffer
+	read := func() map[string]string {
+		t.Helper()
+		asked = nil
+		log.Reset()
+		env := r.env(operator)
+		env.Log = slog.New(slog.NewTextHandler(&log, nil))
+		l, err := runList{}.Read(context.Background(), env, RunListInput{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		due := map[string]string{}
+		for _, p := range l.Plans {
+			due[p.Slug] = p.NextDue
+		}
+		due["runs"] = strings.Repeat("r", len(l.Runs))
+		return due
+	}
+	const want = "2026-12-10T03:30:00Z"
+
+	// A plan that never ran counts from its creation; a disabled one is not
+	// asked about.
+	if due := read(); due["a"] != want || due["b"] != "" || len(due) != 3 || len(asked) != 1 ||
+		!slices.Equal(asked[0].Args, platform.NextElapseArgs(agentT0, "Mon,Thu 03:00")) {
+		t.Fatalf("plans due %v after asking %+v; want a due %s from its creation and b not asked about", due, asked, want)
+	}
+	allowedByRules(t, asked)
+	r.setFlag(false)
+	if due := read(); due["a"] != "" || len(asked) != 0 {
+		t.Errorf("with the module off: a due %q after asking %+v, want nothing", due["a"], asked)
+	}
+	r.setFlag(true)
+
+	// A due time that cannot be worked out fails no read and stops no other
+	// plan's.
+	r.apply("create", validPlan("c"))
+	for what, res := range map[string]core.CmdResult{
+		"exit 1":             {ExitCode: 1, Stderr: []byte("Failed to parse calendar specification")},
+		"an unusable answer": {Stdout: []byte("    Next elapse: soon\n")},
+	} {
+		failing["Mon,Thu 03:00"] = res
+		if due := read(); due["a"] != "" || due["c"] != "2026-12-10T04:00:00Z" || len(due) != 4 || !strings.Contains(log.String(), "plan=a") {
+			t.Errorf("%s: plans due %v with log %q; want a without a due time and logged, c due all the same", what, due, log.String())
+		}
+	}
+	delete(failing, "Mon,Thu 03:00")
+
+	// The first run's record holds the same time, and the read asks no more.
+	r.pipe.backup = func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: "Fatal: boom"} }
+	r.clock.Advance(time.Hour)
+	if rec := r.mustRun("a"); rec.State != RunFailed || rec.NextDue != want {
+		t.Errorf("the first run: %s, due %q; want failed and due %s", rec.State, rec.NextDue, want)
+	}
+	asksA := func() bool {
+		return slices.ContainsFunc(asked, func(c core.Cmd) bool { return c.Args[4] == "Mon,Thu 03:00" })
+	}
+	if due := read(); due["a"] != want || due["runs"] != "r" || asksA() {
+		t.Errorf("after a run: plans due %v after asking %+v; want the record's time and no question about a", due, asked)
+	}
+	// A record without a due time (a schedule that never elapses again)
+	// stays without one.
+	r.exec(`UPDATE backups_runs SET next_due = '' WHERE plan = 'a'`)
+	if due := read(); due["a"] != "" || asksA() {
+		t.Errorf("a record without a due time: a due %q after asking %+v, want none and no question", due["a"], asked)
 	}
 }
