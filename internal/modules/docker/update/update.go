@@ -170,6 +170,12 @@ func PullUp(ctx context.Context, d Deps, p Project, wait time.Duration) error {
 	return waitHealthy(ctx, d.Docker, p.Name, wait, d.poll())
 }
 
+// Down stops and removes p's containers and networks. Volumes stay: the
+// exec allowlist has no down -v.
+func Down(ctx context.Context, d Deps, p Project) error {
+	return compose(ctx, d, p, "down")
+}
+
 // Run is Capture, then PullUp. When PullUp fails the record is returned
 // with the error, for the caller's Rollback.
 func Run(ctx context.Context, d Deps, p Project, wait time.Duration) (Record, error) {

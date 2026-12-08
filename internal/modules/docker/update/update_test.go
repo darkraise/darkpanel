@@ -142,7 +142,7 @@ type fakeRunner struct {
 
 func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	verb := ""
-	for _, v := range []string{"pull", "up"} {
+	for _, v := range []string{"pull", "up", "down"} {
 		if slices.Contains(cmd.Args, v) {
 			verb = v
 		}
@@ -630,6 +630,22 @@ func TestRollback(t *testing.T) {
 	})
 }
 
+func TestDown(t *testing.T) {
+	ctx := context.Background()
+	_, run, d := shopRig()
+	if err := Down(ctx, d, shop); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := run.vectors(), []string{shopPrefix + "down"}; !slices.Equal(got, want) {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+	run.exit = map[string]int{"down": 1}
+	err := Down(ctx, d, shop)
+	if errcode.From(err).Code != errcode.DockerComposeUnavailable || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("Down = %v, want %s without what Compose printed", err, errcode.DockerComposeUnavailable)
+	}
+}
+
 func TestSplitRef(t *testing.T) {
 	for _, tc := range []struct {
 		ref, repo, tag string
@@ -659,7 +675,8 @@ func TestVectorsPassTheExecRule(t *testing.T) {
 	stack := Project{Name: "shop", Dir: "/var/lib/darkpanel-data/stacks/shop/repo",
 		Files: []string{"/var/lib/darkpanel-data/stacks/shop/repo/compose.yaml"}, EnvFiles: []string{"/var/lib/darkpanel-data/stacks/shop/.env"},
 		RemoveOrphans: true}
-	for _, args := range [][]string{shop.args("pull"), shop.args(shop.up()...), stack.args("pull"), stack.args(stack.up()...)} {
+	for _, args := range [][]string{shop.args("pull"), shop.args(shop.up()...), shop.args("down"), stack.args("pull"), stack.args(stack.up()...),
+		stack.args("down")} {
 		matched := false
 		for _, rule := range platform.ProductionRules() {
 			if rule.Path == DockerPath && rule.Match(args) == nil {
