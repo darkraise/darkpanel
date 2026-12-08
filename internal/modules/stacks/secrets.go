@@ -653,31 +653,6 @@ func (m module) project(r row) update.Project {
 	return p
 }
 
-// composeDown runs docker compose down on p. A failure names the command
-// and leaves out what Compose printed, which may hold env values.
-func composeDown(ctx context.Context, env core.Env, p update.Project) error {
-	args := []string{"compose", "--project-directory", p.Dir, "-p", p.Name}
-	for _, f := range p.Files {
-		args = append(args, "-f", f)
-	}
-	for _, f := range p.EnvFiles {
-		args = append(args, "--env-file", f)
-	}
-	for _, f := range p.Profiles {
-		args = append(args, "--profile", f)
-	}
-	args = append(args, "down")
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: update.DockerPath, Args: args})
-	if err != nil {
-		return fmt.Errorf("stacks: docker compose down for %s: %w", p.Name, err)
-	}
-	if res.ExitCode != 0 {
-		return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf("the docker compose down command of stack %s failed with exit "+
-			"status %d and the stack is kept; to see why, run this on the host: docker %s", p.Name, res.ExitCode, strings.Join(args, " ")))
-	}
-	return nil
-}
-
 func projectFilter(name string) dockerapi.Filters {
 	return dockerapi.Filters{"label": {projectLabel + "=" + name}}
 }
@@ -753,10 +728,12 @@ func checkedOut(tree core.TreeFiles, treeDir string, p update.Project) (bool, er
 
 // takeDown stops and removes the containers and networks of stack r's
 // Compose project and answers how many containers it found. Compose does it
-// while the stack's Compose files are checked out. It leaves the containers
-// of services those files no longer name, and without the files it has
-// nothing to read, so what still carries the project's label afterwards is
-// stopped and removed through the Docker API. Volumes are never touched.
+// first, while the stack's Compose files are checked out, and whatever it
+// answers the delete goes on: it fails on files that no longer resolve,
+// leaves the containers of services its files no longer name, and without
+// the files has nothing to read. What still carries the project's label
+// afterwards is stopped and removed through the Docker API, which reads no
+// file; only that can fail the delete. Volumes are never touched.
 func (m module) takeDown(ctx context.Context, env core.Env, tree core.TreeFiles, r row) (int, error) {
 	containers, err := m.projectContainers(ctx, r.Name)
 	if err != nil {
@@ -770,8 +747,12 @@ func (m module) takeDown(ctx context.Context, env core.Env, tree core.TreeFiles,
 			return 0, err
 		}
 		if ok {
-			if err := composeDown(ctx, env, p); err != nil {
-				return 0, err
+			if err := update.Down(ctx, update.Deps{Exec: env.Exec}, p); err != nil {
+				if ctx.Err() != nil {
+					return 0, err
+				}
+				env.Log.Warn("stacks: docker compose down failed; removing the project's containers through the Docker API",
+					"stack", r.Name, "error", err)
 			}
 			if containers, err = m.projectContainers(ctx, r.Name); err != nil {
 				return 0, err

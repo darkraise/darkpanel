@@ -50,6 +50,8 @@ type fakeDocker struct {
 	ignoreFilter bool
 	// calls are the stops and removals, as "<verb> <kind> <id>".
 	calls []string
+	// failRemove is the id of a container the daemon refuses to remove.
+	failRemove string
 }
 
 func (d *fakeDocker) Version(context.Context) (dockerapi.VersionInfo, error) {
@@ -119,6 +121,9 @@ func (d *fakeDocker) StopContainer(_ context.Context, id string, _ time.Duration
 func (d *fakeDocker) RemoveContainer(_ context.Context, id string, o dockerapi.RemoveContainerOptions) error {
 	if o.Volumes {
 		return errors.New("fakeDocker: a container's anonymous volumes were asked to go")
+	}
+	if id == d.failRemove {
+		return errors.New("fakeDocker: container " + id + " is stuck")
 	}
 	d.calls = append(d.calls, "remove container "+id)
 	d.conts = slices.DeleteFunc(d.conts, func(c dockerapi.ContainerSummary) bool { return c.ID == id })

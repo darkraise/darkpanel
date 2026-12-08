@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -581,6 +582,13 @@ func TestDelete(t *testing.T) {
 		if got := r.downs(); !slices.Equal(got, []string{wantDown}) {
 			t.Errorf("compose ran %q, want %q", got, wantDown)
 		}
+		// The vector is the one the agent's exec allowlist takes.
+		last := r.run.calls[len(r.run.calls)-1]
+		if !slices.ContainsFunc(platform.ProductionRules(), func(rule platform.ExecRule) bool {
+			return rule.Path == last.Path && rule.Match(last.Args) == nil
+		}) {
+			t.Errorf("no production exec rule allows %s %v", last.Path, last.Args)
+		}
 		if len(r.docker.calls) != 0 {
 			t.Errorf("the Docker API was asked to %q; compose down had removed the containers and volumes are kept", r.docker.calls)
 		}
@@ -753,19 +761,37 @@ func TestDelete(t *testing.T) {
 		}
 	})
 
-	t.Run("a failed down keeps the stack", func(t *testing.T) {
+	// Compose fails on files that no longer resolve, a required variable
+	// that set-secrets removed for one. The delete must not depend on it:
+	// what carries the label goes through the API all the same.
+	t.Run("a failed down falls through to the API", func(t *testing.T) {
 		r := deleteRig(t)
 		r.run.downExit, r.run.down = 1, nil
+		pv, out := r.deleted(in)
+		r.leaks([]string{"postgres://"}, pv, out)
+		want := []string{"stop container c-db", "remove container c-db", "stop container c-web", "remove container c-web", "remove network n-shop"}
+		if len(r.downs()) != 1 || !slices.Equal(r.docker.calls, want) {
+			t.Errorf("compose ran %q and the Docker API was asked to %q, want one down and %q", r.downs(), r.docker.calls, want)
+		}
+		if out.ContainersRemoved != 2 || r.row("shop") != nil || len(r.docker.conts) != 1 {
+			t.Errorf("output %+v, row %+v, %d containers left; want the stack gone", out, r.row("shop"), len(r.docker.conts))
+		}
+	})
+
+	t.Run("a failed removal keeps the stack", func(t *testing.T) {
+		r := deleteRig(t)
+		r.run.downExit, r.run.down = 1, nil
+		r.docker.failRemove = "c-web"
 		pv, v, err := r.remove(in, "shop")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v.State == core.StateCompleted || v.Error == nil || v.Error.Code != string(errcode.DockerComposeUnavailable) {
-			t.Fatalf("the delete ended %s with %+v, want it failed on compose", v.State, v.Error)
+		if v.State == core.StateCompleted || v.Error == nil || v.Error.Code != string(errcode.Unavailable) || !strings.Contains(v.Error.Message, "c-web") {
+			t.Fatalf("the delete ended %s with %+v, want it failed on the container", v.State, v.Error)
 		}
 		r.leaks([]string{"postgres://", secretAPIKey}, pv, v)
-		if r.row("shop") == nil || len(r.docker.calls) != 0 {
-			t.Errorf("row %+v, API calls %q; want the stack kept and nothing removed", r.row("shop"), r.docker.calls)
+		if r.row("shop") == nil {
+			t.Error("the stack is gone though a container of it is left")
 		}
 		for _, rel := range []string{"shop/repo/compose.yaml", "shop/.env", "shop/data/db/base.db"} {
 			if _, _, ok := r.mode(rel); !ok {
@@ -773,9 +799,7 @@ func TestDelete(t *testing.T) {
 			}
 		}
 		// The delete can be run again.
-		r.run.downExit, r.run.down = 0, func() {
-			r.docker.conts = slices.DeleteFunc(r.docker.conts, func(c dockerapi.ContainerSummary) bool { return c.Labels[projectLabel] == "shop" })
-		}
+		r.docker.failRemove = ""
 		r.deleted(in)
 	})
 
