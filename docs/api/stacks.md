@@ -39,6 +39,40 @@ Returned in the `output` field of the change that apply returns.
 |---|---|---|---|
 | `publicKey` | string | no | The deploy key's public half, to add to the repository's deploy keys; empty unless auth is key. |
 
+## stacks.stack.delete v1
+
+Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/stacks.stack.delete/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/stacks.stack.delete/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `deleteData` | boolean | no | Delete the stack's data directory. |
+| `deleteVolumes` | boolean | no | Delete the volumes of the stack's Compose project. |
+| `name` | string | yes | The stack to delete. |
+| `removeContainers` | boolean | no | Stop and remove the stack's containers and networks; true when omitted. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `containersRemoved` | integer | yes |  |
+| `keptData` | string | no | The stack's data directory, when it is still on the host. |
+| `keptVolumes` | array of string | yes | The volumes of the stack's Compose project that are still on the host. |
+| `name` | string | yes |  |
+| `volumesDeleted` | array of string | yes |  |
+
 ## stacks.stack.edit v1
 
 Change a stack's repository, branch, files and settings; the next fetch and deploy use them. A new repository, branch, subdirectory or file list clears the stack's trust.
@@ -113,3 +147,63 @@ Returned in the `output` field of the response.
 | `stacks[].repository` | string | yes |  |
 | `stacks[].subdirectory` | string | yes |  |
 | `stacks[].trusted` | boolean | yes |  |
+
+## stacks.stack.rotate-key v1
+
+Replace a stack's deploy key with a new one, or make its first; the public half goes to the repository's deploy keys.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/stacks.stack.rotate-key/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/stacks.stack.rotate-key/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The stack. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `publicKey` | string | yes | The new deploy key's public half, to add to the repository's deploy keys. |
+
+## stacks.stack.set-secrets v1
+
+Set or remove a stack's env values and its HTTPS user and token. They are stored sealed and written to the stack's .env file; no read returns them.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/stacks.stack.set-secrets/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/stacks.stack.set-secrets/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `clearHttps` | boolean | no | Remove the stored HTTPS user and token. |
+| `env` | map of string | no | Env values to set, by name: letters, digits and underscores, not starting with DARKPANEL_. The stack's other values are kept. A value holds no single quote, newline or NUL byte and ends in no backslash. Secret. |
+| `httpsToken` | string | no | The token an HTTPS repository is read with; given with httpsUser. Secret. |
+| `httpsUser` | string | no | The user an HTTPS repository is read as; given with httpsToken. Secret. |
+| `name` | string | yes | The stack. |
+| `removeEnv` | array of string | no | Names of env values to remove. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `credentials` | boolean | yes | Whether the stack holds an HTTPS user and token. |
+| `envNames` | array of string | yes | The names of the stack's env values. |

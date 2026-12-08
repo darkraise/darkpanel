@@ -1,0 +1,79 @@
+{
+  "name": "stacks.stack.delete",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DeleteInput",
+    "$defs": {
+      "DeleteInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "The stack to delete."
+          },
+          "removeContainers": {
+            "type": "boolean",
+            "description": "Stop and remove the stack's containers and networks; true when omitted."
+          },
+          "deleteVolumes": {
+            "type": "boolean",
+            "description": "Delete the volumes of the stack's Compose project."
+          },
+          "deleteData": {
+            "type": "boolean",
+            "description": "Delete the stack's data directory."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Deleted",
+    "$defs": {
+      "Deleted": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "containersRemoved": {
+            "type": "integer"
+          },
+          "volumesDeleted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keptVolumes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The volumes of the stack's Compose project that are still on the host."
+          },
+          "keptData": {
+            "type": "string",
+            "description": "The stack's data directory, when it is still on the host."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "containersRemoved",
+          "volumesDeleted",
+          "keptVolumes"
+        ]
+      }
+    }
+  }
+}

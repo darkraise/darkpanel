@@ -72,6 +72,59 @@ secret, and the next fetch and deploy use the new values.
 The plan lists what the change clears. Setting auth to `key` needs a stack
 that has a deploy key.
 
+## Secrets
+
+`stacks.stack.set-secrets` is the one action a stack's secrets travel
+through, and it needs a step-up. It sets and removes env values and sets or
+clears the HTTPS user and token; what it does not name is kept.
+
+- **Env values:** up to 200 pairs, 64 KiB of names and values together. A
+  name is letters, digits and underscores and does not start with a digit;
+  names that start with `DARKPANEL_` are Darkpanel's own. The values are
+  written to the stack's `.env` file (mode 0600), one `NAME='value'` line
+  each, beside `DARKPANEL_STACK_DATA`. The single quotes make Compose take a
+  value as it is written, with no interpolation: `$`, `#`, `"` and spaces
+  are kept. A value that holds a single quote, a newline or a NUL byte, or
+  ends in a backslash, cannot be written that way and is refused with
+  `stacks.env_unencodable`. Containers see new values at the next deploy.
+- **HTTPS user and token:** given together, for a stack whose auth is
+  `token`.
+
+The values are stored sealed on the host. No read, plan or error returns
+one: a plan names the keys it sets and removes, and it reads the same
+whether or not a value equals the stored one.
+
+## Deploy key
+
+`stacks.stack.rotate-key` replaces a stack's deploy key with a new ed25519
+key and returns its public half, which you add to the repository's deploy
+keys; it needs a step-up. Fetches fail until the repository has the new key.
+On a stack without a key it makes the first one. That is how a stack that
+reads over HTTPS moves to an SSH repository: rotate the key, add it to the
+repository, then edit the stack to the SSH URL with auth `key`.
+
+## Deleting a stack
+
+`stacks.stack.delete` cannot be undone and asks you to type the stack's
+name. It removes the stack's record, checkout, `.env` file, deploy key and
+stored secrets, and takes these options:
+
+- **Stop and remove containers** (on by default): the containers and
+  networks of the stack's Compose project are stopped and removed. Turned
+  off, they keep running and Darkpanel no longer manages them.
+- **Delete volumes** (off by default): the volumes of the stack's Compose
+  project are deleted.
+- **Delete the data directory** (off by default): the stack's `data`
+  directory is deleted with everything in it.
+
+Volumes and the data directory are deleted only together with the
+containers. With either chosen, the plan shows when a backup run last took a
+successful snapshot of each volume or of the data directory, or "never
+backed up". A data directory that is kept stays at
+`/var/lib/darkpanel-data/stacks/<name>/data`, and the name stays taken until
+you move or remove it, as it does while volumes or containers of the project
+are left; an empty data directory is removed with the stack.
+
 ## Undo
 
 The undo of a create removes the stack's record, its deploy key and its
@@ -83,13 +136,21 @@ The undo of an edit puts the previous settings back. It does not put back
 trust or credentials: an undo that changes the repository, branch,
 subdirectory or Compose files clears them as an edit does.
 
+The undo of `stacks.stack.set-secrets` puts the previous values back and
+writes the `.env` file from them. The undo of `stacks.stack.rotate-key` puts
+the previous key back; when the rotation made the stack's first key and the
+stack now reads its repository with it, the undo is refused with
+`stacks.undo_refused`. A change is undone only while no later change of the
+same stack followed it.
+
 ## Refusals
 
 | Code | What it means |
 |---|---|
 | `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first. |
 | `stacks.url_refused` | The repository is not an `https://` or SSH URL, or it carries credentials. |
-| `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone. Delete the stack instead. |
+| `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. |
+| `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |
 
 ## Actions
 
@@ -97,4 +158,7 @@ subdirectory or Compose files clears them as an edit does.
 |---|---|---|---|---|
 | `stacks.stack.create` | `darkpanel stacks stack create` | Compensable | `admin` on the host | Records a stack and makes its directories and, for `key` auth, its deploy key. |
 | `stacks.stack.edit` | `darkpanel stacks stack edit` | Compensable | `admin` on the host | Changes a stack's repository, branch, files and settings. |
+| `stacks.stack.set-secrets` | `darkpanel stacks stack set-secrets` | Compensable | `admin` on the host, with a step-up | Sets and removes a stack's env values and its HTTPS user and token. |
+| `stacks.stack.rotate-key` | `darkpanel stacks stack rotate-key` | Compensable | `admin` on the host, with a step-up | Replaces a stack's deploy key, or makes its first. |
+| `stacks.stack.delete` | `darkpanel stacks stack delete` | Irreversible | `admin` on the host | Deletes a stack; volumes and the data directory are kept unless chosen. |
 | `stacks.stack.list` | `darkpanel stacks stack list` | Read | `read` on the host | Lists the host's stacks. It returns no key, token or env value. |

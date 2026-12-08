@@ -123,7 +123,7 @@ func TestA61_ListingAndStatNeedNoStepUp(t *testing.T) {
 	m12 := map[string]bool{
 		"backups.repo.reveal": true, "backups.repo.adopt": true, "backups.restore.inplace": true,
 		"databases.user.create": true, "databases.user.reset-password": true, "databases.superuser.reveal": true,
-		"stacks.stack.secrets.set": true, "stacks.stack.key.rotate": true, "stacks.stack.trust": true,
+		"stacks.stack.set-secrets": true, "stacks.stack.rotate-key": true, "stacks.stack.trust": true,
 	}
 	for _, m := range modules.All() {
 		for _, a := range m.Manifest().Actions {

@@ -23,6 +23,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -36,11 +37,19 @@ var (
 )
 
 // fakeDocker answers the daemon's version and the objects that carry a
-// Compose project's label.
+// Compose project's label: counts of nameless ones, and the named
+// containers, volumes and networks a delete works on.
 type fakeDocker struct {
 	versionErr                    error
 	containers, volumes, networks map[string]int
 	asked                         []string
+	conts                         []dockerapi.ContainerSummary
+	vols                          []dockerapi.Volume
+	nets                          []dockerapi.Network
+	// ignoreFilter answers every object, whatever label the call asks for.
+	ignoreFilter bool
+	// calls are the stops and removals, as "<verb> <kind> <id>".
+	calls []string
 }
 
 func (d *fakeDocker) Version(context.Context) (dockerapi.VersionInfo, error) {
@@ -56,28 +65,94 @@ func (d *fakeDocker) labelled(kind string, counts map[string]int, f dockerapi.Fi
 	return n
 }
 
+// matches reports whether labels carry every label f asks for.
+func (d *fakeDocker) matches(labels map[string]string, f dockerapi.Filters) bool {
+	if d.ignoreFilter {
+		return true
+	}
+	for _, l := range f["label"] {
+		if k, v, _ := strings.Cut(l, "="); labels[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 func (d *fakeDocker) ListContainers(_ context.Context, o dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
 	if !o.All {
 		return nil, errors.New("fakeDocker: stopped containers were left out")
 	}
-	return make([]dockerapi.ContainerSummary, d.labelled("containers", d.containers, o.Filters)), nil
+	out := make([]dockerapi.ContainerSummary, d.labelled("containers", d.containers, o.Filters))
+	for _, c := range d.conts {
+		if d.matches(c.Labels, o.Filters) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 func (d *fakeDocker) ListVolumes(_ context.Context, f dockerapi.Filters) ([]dockerapi.Volume, error) {
-	return make([]dockerapi.Volume, d.labelled("volumes", d.volumes, f)), nil
+	out := make([]dockerapi.Volume, d.labelled("volumes", d.volumes, f))
+	for _, v := range d.vols {
+		if d.matches(v.Labels, f) {
+			out = append(out, v)
+		}
+	}
+	return out, nil
 }
 
 func (d *fakeDocker) ListNetworks(_ context.Context, f dockerapi.Filters) ([]dockerapi.Network, error) {
-	return make([]dockerapi.Network, d.labelled("networks", d.networks, f)), nil
+	out := make([]dockerapi.Network, d.labelled("networks", d.networks, f))
+	for _, n := range d.nets {
+		if d.matches(n.Labels, f) {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+func (d *fakeDocker) StopContainer(_ context.Context, id string, _ time.Duration) (bool, error) {
+	d.calls = append(d.calls, "stop container "+id)
+	return true, nil
+}
+
+func (d *fakeDocker) RemoveContainer(_ context.Context, id string, o dockerapi.RemoveContainerOptions) error {
+	if o.Volumes {
+		return errors.New("fakeDocker: a container's anonymous volumes were asked to go")
+	}
+	d.calls = append(d.calls, "remove container "+id)
+	d.conts = slices.DeleteFunc(d.conts, func(c dockerapi.ContainerSummary) bool { return c.ID == id })
+	return nil
+}
+
+func (d *fakeDocker) RemoveVolume(_ context.Context, name string, force bool) error {
+	if force {
+		return errors.New("fakeDocker: a volume was removed by force")
+	}
+	if slices.ContainsFunc(d.conts, func(c dockerapi.ContainerSummary) bool { return c.Labels["uses"] == name }) {
+		return errors.New("fakeDocker: volume " + name + " is in use")
+	}
+	d.calls = append(d.calls, "remove volume "+name)
+	d.vols = slices.DeleteFunc(d.vols, func(v dockerapi.Volume) bool { return v.Name == name })
+	return nil
+}
+
+func (d *fakeDocker) RemoveNetwork(_ context.Context, id string) error {
+	d.calls = append(d.calls, "remove network "+id)
+	d.nets = slices.DeleteFunc(d.nets, func(n dockerapi.Network) bool { return n.ID == id })
+	return nil
 }
 
 // fakeRunner records every command; an apt-get install puts git on the
-// rig's host unless aptExit says it fails.
+// rig's host unless aptExit says it fails, and a compose down exits downExit
+// after calling down.
 type fakeRunner struct {
-	mu      sync.Mutex
-	calls   []core.Cmd
-	aptExit int
-	git     *bool
+	mu       sync.Mutex
+	calls    []core.Cmd
+	aptExit  int
+	git      *bool
+	down     func()
+	downExit int
 }
 
 func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
@@ -89,6 +164,12 @@ func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error
 			return core.CmdResult{ExitCode: f.aptExit, Stderr: []byte("Reading package lists...\nE: Unable to locate package git\n")}, nil
 		}
 		*f.git = true
+	}
+	if len(cmd.Args) > 0 && cmd.Args[len(cmd.Args)-1] == "down" {
+		if f.down != nil {
+			f.down()
+		}
+		return core.CmdResult{ExitCode: f.downExit, Stderr: []byte("compose says DB_URL=postgres://u:p@db/shop")}, nil
 	}
 	return core.CmdResult{}, nil
 }
@@ -154,7 +235,12 @@ func newRig(t *testing.T) *rig {
 	}
 	if _, err := store.Migrate(ctx, r.db, store.MigrateOptions{
 		Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: rigT0,
-	}, set, []store.MigrationSet{{Module: ID, FS: r.m.Manifest().Migrations[core.SideAgent]}}); err != nil {
+	}, set, []store.MigrationSet{
+		{Module: ID, FS: r.m.Manifest().Migrations[core.SideAgent]},
+		// The agent runs every module's migrations; a delete reads the backups
+		// module's run records.
+		{Module: backups.ID, FS: backups.Module().Manifest().Migrations[core.SideAgent]},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	// The docker module's table of recorded projects, as its migration

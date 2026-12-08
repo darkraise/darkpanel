@@ -205,9 +205,10 @@ const (
 
 // Action-level codes of the stacks module.
 const (
-	StacksNameTaken   Code = "stacks.name_taken"
-	StacksURLRefused  Code = "stacks.url_refused"
-	StacksUndoRefused Code = "stacks.undo_refused"
+	StacksNameTaken      Code = "stacks.name_taken"
+	StacksURLRefused     Code = "stacks.url_refused"
+	StacksUndoRefused    Code = "stacks.undo_refused"
+	StacksEnvUnencodable Code = "stacks.env_unencodable"
 )
 
 // DockerImageGone refuses an update's rollback or undo whose recorded image
@@ -370,6 +371,7 @@ var registry = map[Code]info{
 	StacksNameTaken:                  {http.StatusConflict, "Stack name taken"},
 	StacksURLRefused:                 {http.StatusUnprocessableEntity, "Repository URL refused"},
 	StacksUndoRefused:                {http.StatusConflict, "Undo refused"},
+	StacksEnvUnencodable:             {http.StatusUnprocessableEntity, "Env value cannot be written"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 }
 

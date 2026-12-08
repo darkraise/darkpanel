@@ -23249,6 +23249,72 @@
         },
         "type": "object"
       },
+      "stacks.stack.delete.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.delete.v1.input.DeleteInput"
+      },
+      "stacks.stack.delete.v1.input.DeleteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "deleteData": {
+            "description": "Delete the stack's data directory.",
+            "type": "boolean"
+          },
+          "deleteVolumes": {
+            "description": "Delete the volumes of the stack's Compose project.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The stack to delete.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "removeContainers": {
+            "description": "Stop and remove the stack's containers and networks; true when omitted.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.delete.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.delete.v1.output.Deleted"
+      },
+      "stacks.stack.delete.v1.output.Deleted": {
+        "properties": {
+          "containersRemoved": {
+            "type": "integer"
+          },
+          "keptData": {
+            "description": "The stack's data directory, when it is still on the host.",
+            "type": "string"
+          },
+          "keptVolumes": {
+            "description": "The volumes of the stack's Compose project that are still on the host.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "volumesDeleted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "containersRemoved",
+          "volumesDeleted",
+          "keptVolumes"
+        ],
+        "type": "object"
+      },
       "stacks.stack.edit.v1.input": {
         "$ref": "#/components/schemas/stacks.stack.edit.v1.input.EditInput"
       },
@@ -23421,6 +23487,111 @@
           "autoDeploy",
           "trusted",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.rotate-key.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.rotate-key.v1.input.KeyInput"
+      },
+      "stacks.stack.rotate-key.v1.input.KeyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The stack.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.rotate-key.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.rotate-key.v1.output.KeyRotated"
+      },
+      "stacks.stack.rotate-key.v1.output.KeyRotated": {
+        "properties": {
+          "publicKey": {
+            "description": "The new deploy key's public half, to add to the repository's deploy keys.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicKey"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.set-secrets.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.set-secrets.v1.input.SecretsInput"
+      },
+      "stacks.stack.set-secrets.v1.input.SecretsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "clearHttps": {
+            "description": "Remove the stored HTTPS user and token.",
+            "type": "boolean"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Env values to set, by name: letters, digits and underscores, not starting with DARKPANEL_. The stack's other values are kept. A value holds no single quote, newline or NUL byte and ends in no backslash.",
+            "type": "object",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "httpsToken": {
+            "description": "The token an HTTPS repository is read with; given with httpsUser.",
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "httpsUser": {
+            "description": "The user an HTTPS repository is read as; given with httpsToken.",
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "name": {
+            "description": "The stack.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "removeEnv": {
+            "description": "Names of env values to remove.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.set-secrets.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.set-secrets.v1.output.SecretsOutput"
+      },
+      "stacks.stack.set-secrets.v1.output.SecretsOutput": {
+        "properties": {
+          "credentials": {
+            "description": "Whether the stack holds an HTTPS user and token.",
+            "type": "boolean"
+          },
+          "envNames": {
+            "description": "The names of the stack's env values.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "envNames",
+          "credentials"
         ],
         "type": "object"
       },
@@ -50304,6 +50475,113 @@
         "summary": "Record a stack and create its directories and, for deploy-key auth, its key; nothing is cloned. Installs git when the host has none."
       }
     },
+    "/api/v1/hosts/{host}/actions/stacks.stack.delete/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.delete.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.delete/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.delete.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen."
+      }
+    },
     "/api/v1/hosts/{host}/actions/stacks.stack.edit/v1/apply": {
       "post": {
         "operationId": "stacks.stack.edit.v1.apply",
@@ -50475,6 +50753,220 @@
           }
         ],
         "summary": "List this host's stacks with their repository, branch and settings."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.rotate-key/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.rotate-key.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace a stack's deploy key with a new one, or make its first; the public half goes to the repository's deploy keys."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.rotate-key/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.rotate-key.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.rotate-key.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace a stack's deploy key with a new one, or make its first; the public half goes to the repository's deploy keys."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.set-secrets/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.set-secrets.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set or remove a stack's env values and its HTTPS user and token. They are stored sealed and written to the stack's .env file; no read returns them."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.set-secrets/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.set-secrets.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.set-secrets.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set or remove a stack's env values and its HTTPS user and token. They are stored sealed and written to the stack's .env file; no read returns them."
       }
     },
     "/api/v1/hosts/{host}/actions/system.autoupdates.set/v1/apply": {

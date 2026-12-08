@@ -161,7 +161,7 @@ func keyPair(comment string) (private, public string, err error) {
 
 // CreateInput is the input of stacks.stack.create. It takes no secret: the
 // env values and the HTTPS user and token are set with
-// stacks.stack.secrets.set.
+// stacks.stack.set-secrets.
 type CreateInput struct {
 	Name              string   `json:"name" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,39}$" jsonschema_description:"The stack's name, which is its Compose project name: lower case letters, digits and hyphens."`
 	URL               string   `json:"repository" jsonschema:"minLength=1,maxLength=2048" jsonschema_description:"The repository: https://host/path, ssh://user@host[:port]/path or user@host:path, without credentials."`
@@ -265,7 +265,7 @@ func (m module) stackActions() []core.ActionDef {
 		}
 	}
 	undo := stackUndo{m: m}
-	return []core.ActionDef{
+	return append([]core.ActionDef{
 		core.DefineMutating[CreateInput, CreateOutput](change("create", "Record a stack and create its directories and, for "+
 			"deploy-key auth, its key; nothing is cloned. Installs git when the host has none.", createTimeout), create{m: m, stackUndo: undo}),
 		core.DefineMutating[EditInput, EditOutput](change("edit", "Change a stack's repository, branch, files and settings; "+
@@ -275,7 +275,7 @@ func (m module) stackActions() []core.ActionDef {
 			Name: ID + ".stack.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
 			Summary: "List this host's stacks with their repository, branch and settings.",
 		}, list{}),
-	}
+	}, m.secretActions()...)
 }
 
 type create struct {
@@ -494,9 +494,8 @@ func lastLine(out []byte) string {
 	return line
 }
 
-// layout creates a stack's directories and its .env file. The .env line is
-// single-quoted, as every value of the file is, so Compose reads the path
-// as it is written.
+// layout creates a stack's directories and its .env file, which holds the
+// stack's data directory alone until stacks.stack.set-secrets adds values.
 func (m module) layout(env core.Env, name string) error {
 	tree, err := env.Files.Tree(m.d.treeDir)
 	if err != nil {
@@ -507,15 +506,23 @@ func (m module) layout(env core.Env, name string) error {
 			return fmt.Errorf("stacks: create %s of %s: %w", dir, name, err)
 		}
 	}
-	line := dataEnv + "='" + m.d.treeDir + "/" + name + "/" + dataDir + "'\n"
-	if err := tree.WriteFile(name+"/"+envFileName, []byte(line), 0o600); err != nil {
+	return m.writeEnv(tree, name, nil)
+}
+
+// writeEnv writes stack name's .env file from its env values; EncodeEnv
+// is the only encoder of that file.
+func (m module) writeEnv(tree core.TreeFiles, name string, values map[string]string) error {
+	file, err := m.envFile(name, values)
+	if err != nil {
+		return err
+	}
+	if err := tree.WriteFile(name+"/"+envFileName, file, 0o600); err != nil {
 		return fmt.Errorf("stacks: write %s of %s: %w", envFileName, name, err)
 	}
 	return nil
 }
 
-// forget removes stack name's directory and its rows, the sealed deploy key
-// and credentials included.
+// forget removes stack name's directory and its rows.
 func (m module) forget(ctx context.Context, env core.Env, name string) error {
 	tree, err := env.Files.Tree(m.d.treeDir)
 	if err != nil {
@@ -524,6 +531,12 @@ func (m module) forget(ctx context.Context, env core.Env, name string) error {
 	if err := tree.RemoveAll(name); err != nil {
 		return fmt.Errorf("stacks: remove the directory of %s: %w", name, err)
 	}
+	return unrecord(ctx, env, name)
+}
+
+// unrecord deletes stack name's rows, the sealed deploy key, credentials
+// and env values included.
+func unrecord(ctx context.Context, env core.Env, name string) error {
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
 		for _, stmt := range []string{
 			"DELETE FROM stacks_auto WHERE stack = ?", "DELETE FROM stacks_deploys WHERE stack = ?",
@@ -723,7 +736,7 @@ func (h edit) next(ctx context.Context, env core.Env, in EditInput) (row, fields
 	case string(doc(&record{Name: now.Name, fields: f, CreatedAt: now.CreatedAt}).State) == string(doc(&now.record).State):
 		return row{}, fields{}, invalid("", "the input changes nothing of stack "+in.Name)
 	case f.Auth == AuthKey && now.PublicKey == "":
-		return row{}, fields{}, invalid("/auth", "stack "+in.Name+" has no deploy key; stacks.stack.key.rotate makes one")
+		return row{}, fields{}, invalid("/auth", "stack "+in.Name+" has no deploy key; stacks.stack.rotate-key makes one")
 	}
 	return *now, f, nil
 }

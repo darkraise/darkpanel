@@ -9,8 +9,11 @@
 -- key_ct is the deploy key's OpenSSH private key, sealed with associated
 -- data "stacks_stacks.key_ct.<name>", and key_public its authorized_keys
 -- line. https_ct is the HTTPS user and token, sealed with associated data
--- "stacks_stacks.https_ct.<name>". trusted turns the untrusted stack policy
--- off for the stack.
+-- "stacks_stacks.https_ct.<name>", and env_ct the env values of the stack's
+-- .env file as a JSON object, sealed with associated data
+-- "stacks_stacks.env_ct.<name>". secrets_tag changes whenever
+-- stacks.stack.set-secrets writes the two, and an undo puts it back with
+-- them. trusted turns the untrusted stack policy off for the stack.
 CREATE TABLE stacks_stacks (
     name           TEXT PRIMARY KEY,
     url            TEXT NOT NULL,
@@ -27,6 +30,8 @@ CREATE TABLE stacks_stacks (
     key_ct         BLOB,
     key_public     TEXT NOT NULL DEFAULT '',
     https_ct       BLOB,
+    env_ct         BLOB,
+    secrets_tag    TEXT NOT NULL DEFAULT '',
     created_at     TEXT NOT NULL
 ) STRICT;
 

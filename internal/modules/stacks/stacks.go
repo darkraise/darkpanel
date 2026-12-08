@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -45,6 +46,10 @@ type dockerAPI interface {
 	ListContainers(ctx context.Context, opts dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error)
 	ListVolumes(ctx context.Context, filters dockerapi.Filters) ([]dockerapi.Volume, error)
 	ListNetworks(ctx context.Context, filters dockerapi.Filters) ([]dockerapi.Network, error)
+	StopContainer(ctx context.Context, id string, timeout time.Duration) (bool, error)
+	RemoveContainer(ctx context.Context, id string, opts dockerapi.RemoveContainerOptions) error
+	RemoveVolume(ctx context.Context, name string, force bool) error
+	RemoveNetwork(ctx context.Context, id string) error
 }
 
 // deps is what the module reaches outside core.Env; tests replace it.

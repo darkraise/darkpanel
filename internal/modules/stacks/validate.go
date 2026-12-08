@@ -121,7 +121,7 @@ func parseRepoURL(raw string) (repoURL, error) {
 	case hasPassword:
 		return repoURL{}, urlRefused("a repository URL carries no password")
 	case !u.SSH && p.User != nil:
-		return repoURL{}, urlRefused("an https:// URL names no user: the HTTPS user and token are set with stacks.stack.secrets.set")
+		return repoURL{}, urlRefused("an https:// URL names no user: the HTTPS user and token are set with stacks.stack.set-secrets")
 	case u.SSH && p.User == nil:
 		return repoURL{}, urlRefused("an ssh:// URL names its user: ssh://user@host/path")
 	case u.SSH:
