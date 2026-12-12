@@ -94,7 +94,8 @@ func (d *fakeDocker) ListContainers(_ context.Context, o dockerapi.ListContainer
 			out = append(out, c)
 		}
 	}
-	return append(out, d.worldContainers(o)...), nil
+	more, err := d.worldContainers(o)
+	return append(out, more...), err
 }
 
 func (d *fakeDocker) ListVolumes(_ context.Context, f dockerapi.Filters) ([]dockerapi.Volume, error) {

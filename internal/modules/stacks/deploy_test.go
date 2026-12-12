@@ -61,6 +61,10 @@ type world struct {
 	listCalls        int
 	// checkoutLists is how many container lists came before each checkout.
 	checkoutLists []int
+	// failListAt, when set, fails that container list after an up, the
+	// first being 1; archiveErr, when set, is how git archive fails.
+	failListAt, listsSinceUp int
+	archiveErr               error
 }
 
 func newWorld(t *testing.T, r *rig) *world {
@@ -162,8 +166,11 @@ func (w *world) archive(cmd core.Cmd, out io.Writer) error {
 	w.mu.Lock()
 	files, ok := w.archives[cmd.Args[4]]
 	w.mu.Unlock()
+	if w.archiveErr != nil {
+		return w.archiveErr
+	}
 	if !ok {
-		return errors.New("platform: /usr/bin/git exited with status 128")
+		return errors.New("platform: /usr/bin/git exited with status 128: fatal: not a valid object name " + cmd.Args[4])
 	}
 	tw := tar.NewWriter(out)
 	dirs := map[string]bool{}
@@ -249,6 +256,7 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 		defer w.mu.Unlock()
 		w.event(c.verb)
 		w.up(c.project, images)
+		w.listsSinceUp = 0
 	case c.verb == "down":
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -436,13 +444,17 @@ func (d *fakeDocker) TagImage(_ context.Context, id, repo, tag string) error {
 }
 
 // worldContainers lists the world's containers for ListContainers.
-func (d *fakeDocker) worldContainers(o dockerapi.ListContainersOptions) []dockerapi.ContainerSummary {
+func (d *fakeDocker) worldContainers(o dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
 	if d.w == nil {
-		return nil
+		return nil, nil
 	}
 	d.w.mu.Lock()
 	defer d.w.mu.Unlock()
 	d.w.listCalls++
+	d.w.listsSinceUp++
+	if d.w.failListAt > 0 && d.w.listsSinceUp == d.w.failListAt {
+		return nil, errors.New("fakeDocker: the daemon dropped the connection")
+	}
 	var out []dockerapi.ContainerSummary
 	for _, id := range slices.Sorted(maps.Keys(d.w.containers)) {
 		ct := d.w.containers[id]
@@ -450,7 +462,7 @@ func (d *fakeDocker) worldContainers(o dockerapi.ListContainersOptions) []docker
 			out = append(out, dockerapi.ContainerSummary{ID: id, Labels: ct.Config.Labels})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // deployRunner runs the deploy tests' commands against the world, and
@@ -799,6 +811,10 @@ secrets:
 		}
 		_, err = r.planDeploy("shop", c3)
 		wantCode(t, err, errcode.NotFound)
+		r.w.archiveErr = errors.New("platform: /usr/bin/git exited with status 128: fatal: unable to read tree: Input/output error")
+		_, err = r.planDeploy("shop", c1)
+		wantCode(t, err, errcode.Unavailable)
+		r.w.archiveErr = nil
 		_, err = r.planDeploy("shop", "C1")
 		wantCode(t, err, errcode.InvalidInput)
 		_, err = r.planDeploy("nope", c1)
@@ -1204,5 +1220,22 @@ func TestDeployVectorsPassTheExecRule(t *testing.T) {
 		if !matched {
 			t.Errorf("no production exec rule allows %s %q", c.Path, c.Args)
 		}
+	}
+}
+
+// TestDeployRecordedAfterUp pins that a deploy whose containers run healthy
+// records its row before anything else can fail: a daemon error while
+// recording the new images leaves the history naming the commit that runs.
+func TestDeployRecordedAfterUp(t *testing.T) {
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	r.mustDeploy("shop", c1)
+	r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
+	r.w.failListAt = 2
+	if _, _, err := r.deploy("shop", c2); err == nil {
+		t.Fatal("the deploy passed though recording its images failed")
+	}
+	if got := r.deploys("shop")[0]; got != (deployRow{rigAdmin.Actor, c1, c2, deploySucceeded}) || r.deployedNow("shop") != c2 {
+		t.Errorf("newest row %+v, deployed %s; want succeeded c1→c2 and c2", got, r.deployedNow("shop"))
 	}
 }

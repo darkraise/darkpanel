@@ -264,7 +264,10 @@ func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit st
 		if vs := st.checkResolved(cfg, st.dir, st.dataDir); len(vs) > 0 {
 			return nil, restricted(vs)
 		}
-		subs, _ := dataSubs(cfg, st.dataDir)
+		subs, err := dataSubs(cfg, st.dataDir)
+		if err != nil {
+			return nil, core.Definite(err)
+		}
 		for _, sub := range subs {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "data directory " + st.dataDir + "/" + sub + " is created when missing"})
 		}
@@ -346,6 +349,9 @@ func extract(ctx context.Context, st stackCtx, rel, commit string) error {
 	case perr != nil && (xerr == nil || errors.Is(xerr, perr)):
 		if ctx.Err() != nil {
 			return perr
+		}
+		if !strings.Contains(perr.Error(), "not a valid object name") && !strings.Contains(perr.Error(), "not a tree object") {
+			return refuse(errcode.Unavailable, "git archive of commit %s of stack %s failed: %s", short(commit), st.name, lastLines(perr.Error(), 2))
 		}
 		return refuse(errcode.NotFound, "commit %s is not in what stack %s fetched from branch %s; fetch the stack, or name a commit of its branch",
 			short(commit), st.name, st.branch)
@@ -665,14 +671,16 @@ func (h deploy) Task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	if err := update.PullUp(ctx, d, st.project, h.m.healthWait(r)); err != nil {
 		return Deployed{}, h.failed(ctx, env, st, r, seq, before, in.Commit, err)
 	}
+	// The stack runs the commit now: the row says so before anything else
+	// can fail, so the deployed commit never names the one it replaced.
+	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, from, in.Commit, deploySucceeded); err != nil {
+		return Deployed{}, err
+	}
 	now, err := update.Capture(ctx, d, st.project)
 	if err != nil {
 		return Deployed{}, err
 	}
 	if err := env.Effects.Made(ctx, seq, resource, deployState{Commit: in.Commit, Images: now}.doc()); err != nil {
-		return Deployed{}, err
-	}
-	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, from, in.Commit, deploySucceeded); err != nil {
 		return Deployed{}, err
 	}
 	return Deployed{Name: r.Name, From: from, To: in.Commit}, nil
@@ -709,14 +717,16 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 	code, detail := deployDetail(r.Name, cause)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.m.healthWait(r)+rollbackBudget)
 	defer cancel()
-	rerr := h.m.restore(rctx, env, st, r, before)
-	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, before.Commit, to, deployFailed); err != nil {
-		return err
-	}
-	if rerr != nil {
+	if rerr := h.m.restore(rctx, env, st, r, before); rerr != nil {
+		// A failed row says the stack went back; with the rollback failed
+		// what runs is unknown, and the change, left with its intended
+		// effect, is what records that.
 		_, why := deployDetail(r.Name, rerr)
 		env.Log.Error("stacks: a deploy failed and its rollback failed", "stack", r.Name, "deploy", cause, "rollback", rerr)
 		return errcode.New(code, detail+"; the rollback failed too: "+why+"; undo this change, or check the stack on the host")
+	}
+	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, before.Commit, to, deployFailed); err != nil {
+		return err
 	}
 	env.Log.Warn("stacks: a deploy failed and was rolled back", "stack", r.Name, "deploy", cause)
 	if err := env.Effects.Skipped(rctx, seq); err != nil {
