@@ -47,7 +47,10 @@ releases with automatic rollback.
   puts the previous images back on failure, an admin can trust a stack with
   root after a step-up, its env values and HTTPS token are stored
   sealed, the key can be rotated, and deleting a stack keeps its volumes and
-  data unless you choose otherwise.
+  data unless you choose otherwise. A daily image check shows which images
+  have updates, and a Compose project, a stack or a database instance can
+  be updated from the panel or automatically inside a daily window, with
+  the previous images put back when the new ones do not run healthy.
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
   with unit file text and Darkpanel's own service logs shown to admins only;

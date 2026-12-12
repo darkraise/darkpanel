@@ -685,6 +685,28 @@ func (f *fakeDocker) InspectImage(_ context.Context, ref string) (dockerapi.Imag
 	}, nil
 }
 
+// TagImage moves repo:tag to the image id.
+func (f *fakeDocker) TagImage(_ context.Context, id, repo, tag string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.enter("TagImage"); err != nil {
+		return err
+	}
+	target, ok := f.findImage(id)
+	if !ok {
+		return dkAPIError(404, "No such image: %s", id)
+	}
+	ref := repo + ":" + tag
+	for k, i := range f.images {
+		i.RepoTags = slices.DeleteFunc(i.RepoTags, func(t string) bool { return t == ref })
+		if k == target {
+			i.RepoTags = append(i.RepoTags, ref)
+		}
+		f.images[k] = i
+	}
+	return nil
+}
+
 // DistributionInspect answers the failure or digest scripted for ref, and
 // 404 for a reference with neither.
 func (f *fakeDocker) DistributionInspect(_ context.Context, ref string) (dockerapi.Descriptor, error) {

@@ -1,0 +1,301 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+var (
+	uwHash  = strings.Repeat("a", 64)
+	uwOld   = "sha256:" + dkID("image:nginx:1.27-old")
+	uwFresh = "sha256:" + dkID("image:nginx:1.27-new")
+)
+
+// upWorld is project shop on a fake host whose Compose runs act on the fake
+// daemon: pull moves nginx:1.27 to a fresh image, and up recreates
+// shop-web-1 from the image its reference tags now, leaving it exited 1
+// for the first failUps runs.
+type upWorld struct {
+	h       *dkHost
+	p       projectRow
+	failUps int
+	ups     int
+	pulls   int
+}
+
+func newUpWorld(t *testing.T) *upWorld {
+	t.Helper()
+	h := newDKHost(t)
+	w := &upWorld{h: h, p: cuProject(t, h)}
+	w.hashes("web " + uwHash + "\n")
+	h.docker.putImage(dockerapi.ImageSummary{ID: uwOld, RepoTags: []string{"nginx:1.27"}, Created: 1790812800, Containers: -1, SharedSize: -1})
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{
+		"com.docker.compose.project": "shop", "com.docker.compose.service": "web", "com.docker.compose.config-hash": uwHash,
+	}), func(c *dockerapi.ContainerJSON) { c.Image, c.Config.Image = uwOld, "nginx:1.27" }))
+	return w
+}
+
+// hashes scripts the output of `config --hash *`.
+func (w *upWorld) hashes(out string) {
+	w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "config", "--hash", "*"))] = core.CmdResult{Stdout: []byte(out)}
+}
+
+func (w *upWorld) before(cmd core.Cmd) {
+	f := w.h.docker
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch verb := strings.Join(cmd.Args[len(cmd.Args)-1:], ""); {
+	case verb == "pull":
+		w.pulls++
+		for id, i := range f.images {
+			i.RepoTags = slices.DeleteFunc(i.RepoTags, func(t string) bool { return t == "nginx:1.27" })
+			f.images[id] = i
+		}
+		f.images[uwFresh] = dockerapi.ImageSummary{ID: uwFresh, RepoTags: []string{"nginx:1.27"}, Created: 1790899200, Containers: -1, SharedSize: -1}
+	case slices.Contains(cmd.Args, "up"):
+		w.ups++
+		for id, c := range f.containers {
+			if c.Config.Labels["com.docker.compose.project"] != "shop" {
+				continue
+			}
+			if img, ok := f.findImage(c.Config.Image); ok {
+				c.Image = img
+			}
+			c.State = dockerapi.ContainerState{Status: "running", Running: true, Pid: 1}
+			if w.ups <= w.failUps {
+				c.State = dockerapi.ContainerState{Status: "exited", ExitCode: 1}
+			}
+			f.containers[id] = c
+		}
+	}
+}
+
+func (w *upWorld) env(changeID string, actor string) core.Env {
+	env := w.h.env(changeID)
+	env.Exec = cuExec{Runner: w.h, before: w.before}
+	if actor != "" {
+		env.Principal = core.Principal{Actor: actor, Scope: core.ScopeOperate}
+	}
+	return env
+}
+
+func (w *upWorld) image() string {
+	c, _ := w.h.docker.container("shop-web-1")
+	return c.Image
+}
+
+// verbs are the Compose verbs run, in order.
+func (w *upWorld) verbs() []string {
+	var out []string
+	for _, c := range w.h.cmds {
+		switch {
+		case slices.Contains(c.Args, "pull"):
+			out = append(out, "pull")
+		case slices.Contains(c.Args, "up"):
+			out = append(out, "up")
+		}
+	}
+	return out
+}
+
+func (w *upWorld) task(t *testing.T, env core.Env, in string) (ComposeUpdated, error) {
+	t.Helper()
+	raw, err := w.h.dk().composeUpdate().Handler.Task(context.Background(), env, json.RawMessage(in))
+	var out ComposeUpdated
+	if err == nil {
+		if jerr := json.Unmarshal(raw, &out); jerr != nil {
+			t.Fatal(jerr)
+		}
+	}
+	return out, err
+}
+
+func (w *upWorld) record(e core.Effect, post bool) update.Record {
+	doc := e.Before
+	if post {
+		doc = *e.Post
+	}
+	var r update.Record
+	_ = json.Unmarshal(doc.State, &r)
+	return r
+}
+
+func TestComposeUpdate(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("routine", func(t *testing.T) {
+		w := newUpWorld(t)
+		def := w.h.dk().composeUpdate()
+		if s := def.Spec; s.Name != "docker.compose.update" || s.Class != core.ClassCompensable || !s.Task || s.MinScope != core.ScopeOperate ||
+			s.ApplyTimeout.Minutes() != 30 || !slices.Equal(s.LockKeys, []string{"docker"}) {
+			t.Errorf("spec %+v", s)
+		}
+		if keys, err := def.Spec.LockKeysFor(json.RawMessage(`{"project":"shop"}`)); err != nil || !slices.Equal(keys, []string{"compose:shop"}) {
+			t.Errorf("lock keys %v, %v", keys, err)
+		}
+		plan, err := def.Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
+		if err != nil {
+			t.Fatalf("Plan: %v", err)
+		}
+		has := func(s string) bool {
+			return slices.ContainsFunc(plan.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, s) })
+		}
+		for _, s := range []string{"a recreated container loses its writable layer", "the undo restores the images, not data the new version wrote",
+			"service web"} {
+			if !has(s) {
+				t.Errorf("plan %+v lacks %q", plan.Diff, s)
+			}
+		}
+		if len(w.verbs()) != 0 {
+			t.Errorf("the plan ran %v", w.verbs())
+		}
+		out, err := w.task(t, w.env("chg1", ""), cuInput)
+		if err != nil {
+			t.Fatalf("Task: %v", err)
+		}
+		if !slices.Equal(w.verbs(), []string{"pull", "up"}) || w.image() != uwFresh {
+			t.Errorf("verbs %v, image %s; want pull then up onto the fresh image", w.verbs(), w.image())
+		}
+		if out.Project != "shop" || !slices.Equal(out.Changed, []string{"web"}) {
+			t.Errorf("output %+v", out)
+		}
+		es := w.h.journal.effects()
+		if len(es) != 1 || es[0].Resource != "docker.update:shop" || es[0].State != core.EffectMade ||
+			w.record(es[0], false).Services["web"].ID != uwOld || w.record(es[0], true).Services["web"].ID != uwFresh {
+			t.Errorf("effects %+v", es)
+		}
+		if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, composeArgs(w.p, w.p.Profiles, "up", "-d", "--no-build")) {
+			t.Errorf("last command %q", last)
+		}
+
+		// The undo re-tags the recorded image and runs up again.
+		if _, err := def.Handler.Inverse(ctx, w.env("chg2", ""), es[0]); err != nil {
+			t.Fatalf("Inverse: %v", err)
+		}
+		if !slices.Equal(w.verbs(), []string{"pull", "up", "up"}) || w.image() != uwOld {
+			t.Errorf("after undo: verbs %v, image %s; want up onto the recorded image", w.verbs(), w.image())
+		}
+	})
+
+	t.Run("config changed", func(t *testing.T) {
+		w := newUpWorld(t)
+		w.hashes("web " + strings.Repeat("b", 64) + "\n")
+		_, err := w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
+		ccRefused(t, err, errcode.DockerComposeConfigChanged, "docker.compose.up")
+		_, err = w.task(t, w.env("chg1", ""), cuInput)
+		ccRefused(t, err, errcode.DockerComposeConfigChanged)
+		if len(w.verbs()) != 0 || len(w.h.journal.effects()) != 0 {
+			t.Errorf("a refused update ran %v and journaled %v", w.verbs(), w.h.journal.effects())
+		}
+		// A service whose container is gone, or a container no service declares, is a change too.
+		w.hashes("web " + uwHash + "\ncache " + uwHash + "\n")
+		_, err = w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
+		ccRefused(t, err, errcode.DockerComposeConfigChanged, "cache")
+		w.hashes("")
+		_, err = w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
+		ccRefused(t, err, errcode.DockerComposeConfigChanged, "web")
+	})
+
+	t.Run("owned", func(t *testing.T) {
+		w := newUpWorld(t)
+		ccDiscover(t, w.h, "darkpanel-tools", "/srv/darkpanel-tools", []string{"/srv/darkpanel-tools/compose.yaml"}, nil)
+		ccDiscover(t, w.h, "blog", "/var/lib/darkpanel-data/stacks/blog/repo", []string{"/var/lib/darkpanel-data/stacks/blog/repo/compose.yaml"}, nil)
+		ccDiscover(t, w.h, "darkpanel-db-pg1", "/var/lib/darkpanel-data/databases/pg1", []string{"/var/lib/darkpanel-data/databases/pg1/compose.yaml"}, nil)
+		for _, p := range []string{"darkpanel-tools", "blog", "darkpanel-db-pg1"} {
+			in := json.RawMessage(`{"project":"` + p + `"}`)
+			_, err := w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", ""), in)
+			ccRefused(t, err, errcode.DockerOwned)
+			_, err = w.task(t, w.env("chg1", ""), string(in))
+			ccRefused(t, err, errcode.DockerOwned)
+		}
+	})
+
+	t.Run("failed wait", func(t *testing.T) {
+		w := newUpWorld(t)
+		w.failUps = 1
+		_, err := w.task(t, w.env("chg1", ""), cuInput)
+		if errcode.From(err).Code != errcode.Unavailable || !strings.Contains(errcode.From(err).Detail, "put back") || core.IsDefinite(err) {
+			t.Fatalf("Task = %v, want an unavailable error that is not definite and says the images were put back", err)
+		}
+		if !slices.Equal(w.verbs(), []string{"pull", "up", "up"}) || w.image() != uwOld {
+			t.Errorf("verbs %v, image %s; want the recorded image tagged and up run again", w.verbs(), w.image())
+		}
+		if i, ok := w.h.docker.findImage("nginx:1.27"); !ok || i != uwOld {
+			t.Errorf("nginx:1.27 tags %s, want the recorded image", i)
+		}
+		if es := w.h.journal.effects(); len(es) != 1 || es[0].State != core.EffectSkipped {
+			t.Errorf("effects %+v, want the one effect skipped after the rollback", es)
+		}
+	})
+
+	t.Run("image gone", func(t *testing.T) {
+		w := newUpWorld(t)
+		if _, err := w.task(t, w.env("chg1", ""), cuInput); err != nil {
+			t.Fatal(err)
+		}
+		w.h.docker.mu.Lock()
+		delete(w.h.docker.images, uwOld)
+		w.h.docker.mu.Unlock()
+		_, err := w.h.dk().composeUpdate().Handler.Inverse(ctx, w.env("chg2", ""), w.h.journal.effects()[0])
+		ccRefused(t, err, errcode.DockerImageGone)
+		if !slices.Equal(w.verbs(), []string{"pull", "up"}) || w.image() != uwFresh {
+			t.Errorf("verbs %v, image %s; an undo of a pruned image must change nothing", w.verbs(), w.image())
+		}
+	})
+
+	t.Run("automatic attempts", func(t *testing.T) {
+		const in = `{"project":"shop","autoDigest":"sha256:d1"}`
+		attempt := func(w *upWorld) autoupdate.Attempt {
+			t.Helper()
+			a, ok, err := autoupdate.LastAttempt(ctx, w.h.db, "shop")
+			if err != nil || !ok {
+				t.Fatalf("LastAttempt = %v, %v", ok, err)
+			}
+			return a
+		}
+
+		w := newUpWorld(t)
+		if _, err := w.task(t, w.env("chg1", core.ActorAutoUpdate), in); err != nil {
+			t.Fatal(err)
+		}
+		if a := attempt(w); a.Result != autoupdate.Succeeded || a.Digest != "sha256:d1" || a.ChangeID != "chg1" || a.Code != "" {
+			t.Errorf("attempt %+v", a)
+		}
+
+		w = newUpWorld(t)
+		w.failUps = 1
+		if _, err := w.task(t, w.env("chg1", core.ActorAutoUpdate), in); err == nil {
+			t.Fatal("the failed automatic update succeeded")
+		}
+		if a := attempt(w); a.Result != autoupdate.Failed || a.Digest != "sha256:d1" || a.ChangeID != "chg1" || a.Code != string(errcode.Unavailable) {
+			t.Errorf("attempt %+v", a)
+		}
+
+		w = newUpWorld(t)
+		w.hashes("web " + strings.Repeat("b", 64) + "\n")
+		if _, err := w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", core.ActorAutoUpdate), json.RawMessage(in)); err == nil {
+			t.Fatal("the plan was not refused")
+		}
+		if a := attempt(w); a.Result != autoupdate.Refused || a.ChangeID != "" || a.Code != string(errcode.DockerComposeConfigChanged) {
+			t.Errorf("attempt %+v", a)
+		}
+
+		// A person's update records nothing.
+		w = newUpWorld(t)
+		if _, err := w.task(t, w.env("chg1", ""), in); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, _ := autoupdate.LastAttempt(ctx, w.h.db, "shop"); ok {
+			t.Error("a person's update recorded an automatic attempt")
+		}
+	})
+}

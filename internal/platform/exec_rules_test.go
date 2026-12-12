@@ -393,6 +393,26 @@ func TestComposeRemoveOrphans(t *testing.T) {
 	}
 }
 
+// TestComposeConfigHash: config --hash takes only the literal "*", so a
+// run hashes every service and names no other argument.
+func TestComposeConfigHash(t *testing.T) {
+	base := []string{"compose", "--project-directory", "/srv/shop", "-p", "shop", "-f", "/srv/shop/compose.yaml", "--env-file", "/srv/shop/.env"}
+	for _, tc := range []struct {
+		verb []string
+		ok   bool
+	}{
+		{[]string{"config", "--hash", "*"}, true},
+		{[]string{"config", "--hash", "web"}, false},
+		{[]string{"config", "--hash"}, false},
+		{[]string{"config", "--hash", "*", "web"}, false},
+	} {
+		args := append(slices.Clone(base), tc.verb...)
+		if got := execAllowed("/usr/bin/docker", args...); got != tc.ok {
+			t.Errorf("%q allowed = %v, want %v", args, got, tc.ok)
+		}
+	}
+}
+
 // TestGitShapes: git runs only the stacks module's six shapes, on a
 // checkout in the stacks tree, with the stack's URL and an explicit refspec.
 func TestGitShapes(t *testing.T) {

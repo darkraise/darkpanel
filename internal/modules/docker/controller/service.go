@@ -1,6 +1,6 @@
 // Package controller is the docker module's controller side: the service
-// that checks each host's images once a day and announces updates (M12 spec
-// 1.8 and 5).
+// that checks each host's images once a day, announces updates and runs
+// the automatic updates due inside their windows (M12 spec 1.8 and 5).
 package controller
 
 import (
@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 )
 
 const (
@@ -27,13 +29,32 @@ const (
 	tick        = 20 * time.Second
 	// checkBudget is a check's own budget, its ApplyTimeout on the agent.
 	checkBudget = 5 * time.Minute
-	timeFormat  = "2006-01-02T15:04:05Z"
+	readTimeout = 20 * time.Second
+	planBudget  = 5 * time.Minute
+	// flightFor is how long a project whose automatic change the service
+	// applied is not planned again for the same digests while its attempt
+	// is not recorded: the update's 30-minute budget and a margin.
+	flightFor = 35 * time.Minute
+	// noticeWindow is the notifier's dedupe window: a failure first seen
+	// after a restart is notified only when it is newer, so a restart sends
+	// none twice.
+	noticeWindow = 10 * time.Minute
+	timeFormat   = "2006-01-02T15:04:05Z"
 )
 
 var (
-	refCheck = core.ActionRef{Name: moduleID + ".images.check", Version: 1}
+	refCheck   = core.ActionRef{Name: moduleID + ".images.check", Version: 1}
+	refUpdates = core.ActionRef{Name: moduleID + ".images.updates", Version: 1}
+
+	// updateRefs is the update action of each owner of a Compose project.
+	updateRefs = map[string]core.ActionRef{
+		"docker":    {Name: moduleID + ".compose.update", Version: 1},
+		"stacks":    {Name: "stacks.stack.update", Version: 1},
+		"databases": {Name: "databases.instance.update", Version: 1},
+	}
 
 	checkPrincipal = core.Principal{Actor: "system:" + ServiceName, Scope: core.ScopeOperate, Source: "service"}
+	autoPrincipal  = core.Principal{Actor: core.ActorAutoUpdate, Scope: core.ScopeOperate, Source: "service"}
 )
 
 //go:embed migrations/*.sql
@@ -55,6 +76,27 @@ type reference struct {
 	RegistryDigest string `json:"registryDigest"`
 }
 
+// project is one project of docker.images.updates; the host decides
+// windowOpen and updateDue on its own clock.
+type project struct {
+	Project     string              `json:"project"`
+	Owner       string              `json:"owner"`
+	Target      string              `json:"target"`
+	WindowOpen  bool                `json:"windowOpen"`
+	Digest      string              `json:"digest"`
+	UpdateDue   bool                `json:"updateDue"`
+	LastAttempt *autoupdate.Attempt `json:"lastAttempt"`
+}
+
+type projectKey struct{ host, project string }
+
+// flight is an automatic change the service applied whose attempt the
+// host has not recorded yet.
+type flight struct {
+	digest string
+	until  time.Time
+}
+
 // Services returns the docker.imagecheck service.
 func Services(deps ext.Deps) []ext.Service {
 	c := newChecker(deps)
@@ -72,7 +114,8 @@ func Minute(host string) int {
 // checker is docker.imagecheck: every tick it starts the daily check of
 // each host whose minute of the day passed since its last check, and
 // announces each reference that moved to a new registry digest with an
-// update available.
+// update available; and it reads each host's project update states,
+// creates the automatic updates due and announces the failed ones.
 type checker struct {
 	deps     ext.Deps
 	clock    core.Clock
@@ -83,6 +126,9 @@ type checker struct {
 	mu       sync.Mutex
 	last     map[string]time.Time // the slot of each host's last completed check
 	checking map[string]bool
+	reading  map[string]bool // hosts whose update states are being read
+	flights  map[projectKey]flight
+	seen     map[string]bool // the failed automatic changes already notified, by host and change
 	wg       sync.WaitGroup
 }
 
@@ -96,7 +142,8 @@ func newChecker(deps ext.Deps) *checker {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &checker{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, start: clock.Now(),
-		last: map[string]time.Time{}, checking: map[string]bool{}}
+		last: map[string]time.Time{}, checking: map[string]bool{}, reading: map[string]bool{}, flights: map[projectKey]flight{},
+		seen: map[string]bool{}}
 }
 
 func (c *checker) run(ctx context.Context) error {
@@ -149,13 +196,30 @@ func slot(host string, now time.Time) time.Time {
 // check, or since the service started for a host not checked yet, so a
 // restart starts no burst of checks. A check that fails is tried again at
 // the next tick; the agent asks each registry at most once a day whatever
-// the number of checks.
+// the number of checks. Every tick also reads each host's update states.
 func (c *checker) tick(ctx context.Context) error {
 	hosts, err := c.hosts(ctx)
 	if err != nil {
 		return err
 	}
 	now := c.clock.Now()
+	for _, h := range hosts {
+		c.mu.Lock()
+		busy := c.reading[h]
+		c.reading[h] = true
+		c.mu.Unlock()
+		if busy {
+			continue
+		}
+		c.wg.Go(func() {
+			defer func() {
+				c.mu.Lock()
+				delete(c.reading, h)
+				c.mu.Unlock()
+			}()
+			c.updates(context.WithoutCancel(ctx), h)
+		})
+	}
 	for _, h := range hosts {
 		s := slot(h, now)
 		c.mu.Lock()
@@ -244,4 +308,101 @@ func (c *checker) announce(ctx context.Context, host string, r reference) {
 // notification's template shows them.
 func subject(r reference) string {
 	return r.Ref + "@" + r.RegistryDigest[:min(len(r.RegistryDigest), len("sha256:")+12)]
+}
+
+// updates reads host's project update states, announces each failed
+// automatic update and creates the automatic updates due.
+func (c *checker) updates(ctx context.Context, host string) {
+	rctx, cancel := context.WithTimeout(ctx, readTimeout)
+	raw, err := c.deps.Dispatch.Read(rctx, checkPrincipal, host, refUpdates, json.RawMessage(`{}`))
+	cancel()
+	if err != nil {
+		c.log.Debug("docker: a host's image updates did not answer", "host", host, "error", err)
+		return
+	}
+	var ans struct {
+		Projects []project `json:"projects"`
+	}
+	if err := json.Unmarshal(raw, &ans); err != nil {
+		c.log.Warn("docker: a host's image updates cannot be read", "host", host, "error", err)
+		return
+	}
+	for _, p := range ans.Projects {
+		if a := p.LastAttempt; a != nil && a.Result == autoupdate.Failed && a.ChangeID != "" {
+			c.failed(ctx, host, p.Project, a)
+		}
+		c.update(ctx, host, p)
+	}
+}
+
+// update plans and applies the automatic update of p as
+// system:auto-update when the host reports it due and no change the
+// service applied for the same digests awaits its recorded attempt. A
+// failed plan or apply leaves nothing in flight, so the next tick tries
+// again; a plan the action refused is recorded by the host as the
+// attempt, which makes the update no longer due.
+func (c *checker) update(ctx context.Context, host string, p project) {
+	k := projectKey{host, p.Project}
+	now := c.clock.Now()
+	c.mu.Lock()
+	f, flying := c.flights[k]
+	if flying && (p.LastAttempt != nil && p.LastAttempt.Digest == f.digest || !now.Before(f.until)) {
+		delete(c.flights, k)
+		flying = false
+	}
+	ref, known := updateRefs[p.Owner]
+	due := p.UpdateDue && known && (!flying || f.digest != p.Digest)
+	if due {
+		c.flights[k] = flight{digest: p.Digest, until: now.Add(flightFor)}
+	}
+	c.mu.Unlock()
+	if !due {
+		return
+	}
+	field := "name"
+	if p.Owner == "docker" {
+		field = "project"
+	}
+	in, _ := json.Marshal(map[string]string{field: p.Target, "autoDigest": p.Digest})
+	pctx, cancel := context.WithTimeout(ctx, planBudget)
+	defer cancel()
+	pv, err := c.deps.Dispatch.Plan(pctx, autoPrincipal, host, ref, in, core.PlanOptions{})
+	if err == nil {
+		_, err = c.deps.Dispatch.Apply(pctx, autoPrincipal, host, ref, pv.PlanID, core.ApplyOptions{})
+	}
+	if err != nil {
+		c.mu.Lock()
+		delete(c.flights, k)
+		c.mu.Unlock()
+		c.log.Debug("docker: an automatic update was not started", "host", host, "project", p.Project,
+			"code", errcode.From(err).Code, "error", err)
+	}
+}
+
+// failed sends image.auto_update_failed once for the failed automatic
+// change a.
+func (c *checker) failed(ctx context.Context, host, name string, a *autoupdate.Attempt) {
+	key := host + ":" + a.ChangeID
+	c.mu.Lock()
+	sent := c.seen[key]
+	c.mu.Unlock()
+	if sent {
+		return
+	}
+	if at, err := time.Parse(timeFormat, a.At); err != nil || at.Before(c.start.Add(-noticeWindow)) {
+		c.mu.Lock()
+		c.seen[key] = true
+		c.mu.Unlock()
+		return
+	}
+	if err := c.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		return c.notifier.Emit(ctx, tx, core.NotifyEvent{Kind: core.NotifyImageAutoUpdateFailed, HostID: host,
+			DedupeKey: core.NotifyImageAutoUpdateFailed + ":" + host + ":" + a.ChangeID, Facts: &core.NotifyFacts{Subject: name}})
+	}); err != nil {
+		c.log.Warn("docker: send image.auto_update_failed", "host", host, "project", name, "error", err)
+		return
+	}
+	c.mu.Lock()
+	c.seen[key] = true
+	c.mu.Unlock()
 }

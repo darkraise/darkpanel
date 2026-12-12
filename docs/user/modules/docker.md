@@ -153,6 +153,7 @@ of the Docker actions has a revert timer.
 | `docker.compose.down` | `darkpanel docker compose down` | Irreversible | `admin` | Stops and removes the containers of a project. You type the project name. |
 | `docker.compose.pull` | `darkpanel docker compose pull` | Undone by an inverse | `admin` | Pulls the images of a project. Undo does nothing. |
 | `docker.compose.restart` | `darkpanel docker compose restart` | Undone by an inverse | `admin` | Restarts the containers of a project. Undo starts the ones that were running before and are stopped now. |
+| `docker.compose.update` | `darkpanel docker compose update` | Undone by an inverse | `operate` | Pulls the images of a project and recreates the containers whose image changed; when they do not run healthy, puts the images back. Undo tags the images the services ran again and recreates the containers from them. |
 
 An undo reads the record of what the change did and acts only on effects that
 happened. If someone changed the object since, for example by starting a
@@ -292,6 +293,44 @@ containers carries it.
 
 Pulling from a private registry through Compose is not supported, because the
 Compose run has no stored credentials.
+
+### Image updates
+
+`docker.compose.update` updates the images of a recorded project with its
+stored profiles. It needs the `operate` scope, runs for up to 30 minutes, and
+records the image each service runs, pulls, runs `up -d --no-build` and waits
+up to 3 minutes for the containers to run, healthy when they have a
+healthcheck. When they do not, it tags the recorded images again and runs
+`up` again before it reports the failure. A recreated container loses its
+writable layer, and the plan says so.
+
+The update applies no configuration you have not reviewed: it refuses with
+`docker.compose_config_changed` when a service's configuration, as
+`docker compose config --hash` computes it from the project's files, differs
+from the one its container runs with, when a service has no container, or
+when a container belongs to a service the files no longer declare. Run
+`docker.compose.up` first to apply the new configuration. It refuses with
+`docker.owned` a project named `darkpanel` or starting with it, which
+includes database instances, and a project in the stacks directory
+`/var/lib/darkpanel-data/stacks`, which `stacks.stack.update` updates.
+
+The undo restores the images, not data the new version wrote. When a
+recorded image is no longer on the host, for example after an image prune,
+the undo is refused with `docker.image_gone` and changes nothing.
+
+Image tags are host-wide. An update's pull and its rollback's re-tag move
+the tag, such as `nginx:1.27`, for every Compose project on the host that
+names it. Another project that was not updated picks up the moved tag at
+its next recreation.
+
+With a window set by `docker.project.autoupdate`, the controller updates the
+project inside the window once the daily check finds an update, as a change
+by `system:auto-update`. A Git stack's project is updated with
+`stacks.stack.update` and a database instance with
+`databases.instance.update`. Each project gets one automatic attempt per set
+of new image digests, whatever its result: a refused plan counts. A failed
+automatic update is rolled back and sends one `image.auto_update_failed`
+notification; the next attempt waits for newer images.
 
 ## Exposure in container views
 

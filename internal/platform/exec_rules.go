@@ -304,7 +304,7 @@ var composeOrphanTrees = []string{"/var/lib/darkpanel-data/stacks/", "/var/lib/d
 // execMatchDocker allows compose --project-directory <dir> -p <name>
 // (-f <file>)+ (--env-file <f>)* (--profile <p>)* <verb>, every path
 // absolute and clean; up --remove-orphans only for a directory in
-// composeOrphanTrees.
+// composeOrphanTrees; config --hash only with the literal "*".
 func execMatchDocker(args []string) error {
 	if len(args) < 5 || args[0] != "compose" || args[1] != "--project-directory" || !execCleanAbs(args[2]) ||
 		args[3] != "-p" || args[4] == "" {
@@ -324,7 +324,7 @@ func execMatchDocker(args []string) error {
 	if files == 0 {
 		return errExecVector
 	}
-	verbs := [][]string{{"up", "-d", "--no-build"}, {"down"}, {"pull"}, {"restart"}, {"config", "--format", "json"}}
+	verbs := [][]string{{"up", "-d", "--no-build"}, {"down"}, {"pull"}, {"restart"}, {"config", "--format", "json"}, {"config", "--hash", "*"}}
 	if slices.ContainsFunc(composeOrphanTrees, func(tree string) bool { return strings.HasPrefix(args[2], tree) }) {
 		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"})
 	}

@@ -217,6 +217,10 @@ const (
 // is no longer on the host.
 const DockerImageGone Code = "docker.image_gone"
 
+// DockerComposeConfigChanged refuses an image update of a Compose project
+// whose configuration differs from the one its containers run with.
+const DockerComposeConfigChanged Code = "docker.compose_config_changed"
+
 type info struct {
 	status int
 	title  string
@@ -377,6 +381,7 @@ var registry = map[Code]info{
 	StacksSSHMissing:                 {http.StatusConflict, "SSH client missing"},
 	StacksRestricted:                 {http.StatusUnprocessableEntity, "Refused by the untrusted stack policy"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
+	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
 }
 
 // Known reports whether c is in the registry.

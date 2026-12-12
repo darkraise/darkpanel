@@ -53,7 +53,7 @@ func (m module) actions() []core.ActionDef {
 		k.imagePull(m.pulls), k.imageRemove(), k.imagePrune(),
 		k.networkCreate(), k.networkRemove(), k.networkConnect(), k.networkDisconnect(),
 		k.volumeCreate(), k.volumeRemove(),
-		k.composeUp(), k.composeDown(), k.composePull(), k.composeRestart(),
+		k.composeUp(), k.composeDown(), k.composePull(), k.composeRestart(), k.composeUpdate(),
 		k.imagesCheck(), k.imagesUpdates(), k.projectAutoUpdate(),
 	}
 }

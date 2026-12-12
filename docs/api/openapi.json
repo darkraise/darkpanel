@@ -11445,6 +11445,49 @@
         ],
         "type": "object"
       },
+      "docker.compose.update.v1.input": {
+        "$ref": "#/components/schemas/docker.compose.update.v1.input.ComposeUpdateInput"
+      },
+      "docker.compose.update.v1.input.ComposeUpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "autoDigest": {
+            "description": "Set by an automatic update: the registry digests it updates to, recorded with its attempt.",
+            "type": "string"
+          },
+          "project": {
+            "description": "A recorded Compose project.",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "type": "object"
+      },
+      "docker.compose.update.v1.output": {
+        "$ref": "#/components/schemas/docker.compose.update.v1.output.ComposeUpdated"
+      },
+      "docker.compose.update.v1.output.ComposeUpdated": {
+        "properties": {
+          "changed": {
+            "description": "The services that run another image now.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "changed"
+        ],
+        "type": "object"
+      },
       "docker.container.inspect.v1.input": {
         "$ref": "#/components/schemas/docker.container.inspect.v1.input.ContainerInput"
       },
@@ -43573,6 +43616,113 @@
           }
         ],
         "summary": "Create or recreate the containers of a Compose project."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.compose.update/v1/apply": {
+      "post": {
+        "operationId": "docker.compose.update.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Pull the images of a Compose project and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.compose.update/v1/plan": {
+      "post": {
+        "operationId": "docker.compose.update.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/docker.compose.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Pull the images of a Compose project and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
       }
     },
     "/api/v1/hosts/{host}/actions/docker.container.inspect/v1/read": {

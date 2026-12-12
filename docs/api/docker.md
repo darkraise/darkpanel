@@ -130,6 +130,35 @@ Returned in the `output` field of the change that apply returns.
 | `containers[].running` | boolean | yes |  |
 | `project` | string | yes |  |
 
+## docker.compose.update v1
+
+Pull the images of a Compose project and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/docker.compose.update/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/docker.compose.update/v1/apply` |
+
+Minimum scope: `operate`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `autoDigest` | string | no | Set by an automatic update: the registry digests it updates to, recorded with its attempt. |
+| `project` | string | yes | A recorded Compose project. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `changed` | array of string | yes | The services that run another image now. |
+| `project` | string | yes |  |
+
 ## docker.container.inspect v1
 
 Show a container's configuration and state.
