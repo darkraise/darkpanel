@@ -14,6 +14,10 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
             "description": "The stack whose images to pull."
+          },
+          "autoDigest": {
+            "type": "string",
+            "description": "Set by an automatic update: the registry digests it updates to, recorded with its attempt."
           }
         },
         "additionalProperties": false,

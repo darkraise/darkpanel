@@ -19,3 +19,22 @@ CREATE TABLE docker_image_check_pass (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     at TEXT NOT NULL
 ) STRICT;
+
+-- Automatic updates (M12 spec 5, "Auto-update"), read and written only
+-- through internal/modules/docker/autoupdate: each Compose project's daily
+-- window, HH:MM on the host clock, and its last automatic attempt. A
+-- database instance's window lives in its own record instead.
+CREATE TABLE docker_autoupdate (
+    project TEXT PRIMARY KEY,
+    start   TEXT NOT NULL,
+    end     TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE docker_auto_attempts (
+    project   TEXT PRIMARY KEY,
+    digest    TEXT NOT NULL,
+    change_id TEXT NOT NULL DEFAULT '',
+    result    TEXT NOT NULL CHECK (result IN ('succeeded', 'failed', 'refused')),
+    code      TEXT NOT NULL DEFAULT '',
+    at        TEXT NOT NULL
+) STRICT;

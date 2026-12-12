@@ -9764,6 +9764,10 @@
       "databases.instance.update.v1.input.UpdateInput": {
         "additionalProperties": false,
         "properties": {
+          "autoDigest": {
+            "description": "Set by an automatic update: the registry digests it updates to, recorded with its attempt.",
+            "type": "string"
+          },
           "name": {
             "description": "The instance's name.",
             "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
@@ -12234,6 +12238,37 @@
       "docker.images.check.v1.output": {
         "$ref": "#/components/schemas/docker.images.check.v1.output.ImageUpdates"
       },
+      "docker.images.check.v1.output.Attempt": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "changeId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "digest",
+          "changeId",
+          "result",
+          "code",
+          "at"
+        ],
+        "type": "object"
+      },
       "docker.images.check.v1.output.ContainerUpdate": {
         "properties": {
           "name": {
@@ -12382,6 +12417,21 @@
       },
       "docker.images.check.v1.output.ProjectUpdate": {
         "properties": {
+          "digest": {
+            "description": "The registry digests of the project's references with an update available, sorted and joined by commas; empty when none.",
+            "type": "string"
+          },
+          "lastAttempt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/docker.images.check.v1.output.Attempt",
+                "description": "The project's last automatic update; null when none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "owner": {
             "description": "The module whose action updates the project.",
             "enum": [
@@ -12394,15 +12444,32 @@
           "project": {
             "type": "string"
           },
+          "target": {
+            "description": "What the owner's update action names: the project, the stack or the database instance.",
+            "type": "string"
+          },
           "updateAvailable": {
             "description": "A reference one of the project's services uses has an update available.",
+            "type": "boolean"
+          },
+          "updateDue": {
+            "description": "An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests.",
+            "type": "boolean"
+          },
+          "windowOpen": {
+            "description": "The project's automatic update window is open now on the host's clock.",
             "type": "boolean"
           }
         },
         "required": [
           "project",
           "owner",
-          "updateAvailable"
+          "target",
+          "updateAvailable",
+          "windowOpen",
+          "digest",
+          "updateDue",
+          "lastAttempt"
         ],
         "type": "object"
       },
@@ -12478,6 +12545,37 @@
       },
       "docker.images.updates.v1.output": {
         "$ref": "#/components/schemas/docker.images.updates.v1.output.ImageUpdates"
+      },
+      "docker.images.updates.v1.output.Attempt": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "changeId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "digest",
+          "changeId",
+          "result",
+          "code",
+          "at"
+        ],
+        "type": "object"
       },
       "docker.images.updates.v1.output.ContainerUpdate": {
         "properties": {
@@ -12627,6 +12725,21 @@
       },
       "docker.images.updates.v1.output.ProjectUpdate": {
         "properties": {
+          "digest": {
+            "description": "The registry digests of the project's references with an update available, sorted and joined by commas; empty when none.",
+            "type": "string"
+          },
+          "lastAttempt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/docker.images.updates.v1.output.Attempt",
+                "description": "The project's last automatic update; null when none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "owner": {
             "description": "The module whose action updates the project.",
             "enum": [
@@ -12639,15 +12752,32 @@
           "project": {
             "type": "string"
           },
+          "target": {
+            "description": "What the owner's update action names: the project, the stack or the database instance.",
+            "type": "string"
+          },
           "updateAvailable": {
             "description": "A reference one of the project's services uses has an update available.",
+            "type": "boolean"
+          },
+          "updateDue": {
+            "description": "An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests.",
+            "type": "boolean"
+          },
+          "windowOpen": {
+            "description": "The project's automatic update window is open now on the host's clock.",
             "type": "boolean"
           }
         },
         "required": [
           "project",
           "owner",
-          "updateAvailable"
+          "target",
+          "updateAvailable",
+          "windowOpen",
+          "digest",
+          "updateDue",
+          "lastAttempt"
         ],
         "type": "object"
       },
@@ -12937,6 +13067,55 @@
         },
         "required": [
           "networks"
+        ],
+        "type": "object"
+      },
+      "docker.project.autoupdate.v1.input": {
+        "$ref": "#/components/schemas/docker.project.autoupdate.v1.input.ProjectAutoUpdateInput"
+      },
+      "docker.project.autoupdate.v1.input.ProjectAutoUpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "description": "The end of the daily window, at least one hour after the start; an end before the start is on the next day.",
+            "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9])?$",
+            "type": "string"
+          },
+          "project": {
+            "description": "A recorded Compose project, or a stack's project.",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "type": "string"
+          },
+          "start": {
+            "description": "The start of the daily window, HH:MM on the host's clock. Leave out start and end to turn automatic updates off.",
+            "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9])?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "type": "object"
+      },
+      "docker.project.autoupdate.v1.output": {
+        "$ref": "#/components/schemas/docker.project.autoupdate.v1.output.ProjectAutoUpdate"
+      },
+      "docker.project.autoupdate.v1.output.ProjectAutoUpdate": {
+        "properties": {
+          "end": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "start",
+          "end"
         ],
         "type": "object"
       },
@@ -24551,6 +24730,10 @@
       "stacks.stack.update.v1.input.UpdateInput": {
         "additionalProperties": false,
         "properties": {
+          "autoDigest": {
+            "description": "Set by an automatic update: the registry digests it updates to, recorded with its attempt.",
+            "type": "string"
+          },
           "name": {
             "description": "The stack whose images to pull.",
             "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
@@ -44897,6 +45080,113 @@
           }
         ],
         "summary": "Remove a network."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.project.autoupdate/v1/apply": {
+      "post": {
+        "operationId": "docker.project.autoupdate.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set or turn off the daily window in which a Compose project's images are updated automatically when an update is available."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.project.autoupdate/v1/plan": {
+      "post": {
+        "operationId": "docker.project.autoupdate.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/docker.project.autoupdate.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set or turn off the daily window in which a Compose project's images are updated automatically when an update is available."
       }
     },
     "/api/v1/hosts/{host}/actions/docker.volume.create/v1/apply": {

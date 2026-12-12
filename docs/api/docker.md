@@ -578,9 +578,14 @@ Returned in the `output` field of the response.
 | `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only. |
 | `containers[].update` | boolean | yes | The container's reference has an update available. |
 | `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
+| `projects[].digest` | string | yes | The registry digests of the project's references with an update available, sorted and joined by commas; empty when none. |
+| `projects[].lastAttempt` | object or null | yes |  |
 | `projects[].owner` | string | yes | The module whose action updates the project. Values: docker, stacks, databases. |
 | `projects[].project` | string | yes |  |
+| `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
 | `projects[].updateAvailable` | boolean | yes | A reference one of the project's services uses has an update available. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests. |
+| `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
 | `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
@@ -623,9 +628,14 @@ Returned in the `output` field of the response.
 | `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only. |
 | `containers[].update` | boolean | yes | The container's reference has an update available. |
 | `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
+| `projects[].digest` | string | yes | The registry digests of the project's references with an update available, sorted and joined by commas; empty when none. |
+| `projects[].lastAttempt` | object or null | yes |  |
 | `projects[].owner` | string | yes | The module whose action updates the project. Values: docker, stacks, databases. |
 | `projects[].project` | string | yes |  |
+| `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
 | `projects[].updateAvailable` | boolean | yes | A reference one of the project's services uses has an update available. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests. |
+| `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
 | `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
@@ -799,6 +809,37 @@ Returned in the `output` field of the response.
 | `networks[].owner` | string | no |  |
 | `networks[].scope` | string | yes |  |
 | `networks[].subnets` | array of string | yes |  |
+
+## docker.project.autoupdate v1
+
+Set or turn off the daily window in which a Compose project's images are updated automatically when an update is available.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/docker.project.autoupdate/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/docker.project.autoupdate/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `end` | string | no | The end of the daily window, at least one hour after the start; an end before the start is on the next day. |
+| `project` | string | yes | A recorded Compose project, or a stack's project. |
+| `start` | string | no | The start of the daily window, HH:MM on the host's clock. Leave out start and end to turn automatic updates off. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `end` | string | yes |  |
+| `project` | string | yes |  |
+| `start` | string | yes |  |
 
 ## docker.projects
 

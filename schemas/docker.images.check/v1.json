@@ -24,6 +24,37 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$ref": "#/$defs/ImageUpdates",
     "$defs": {
+      "Attempt": {
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "changeId": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project",
+          "digest",
+          "changeId",
+          "result",
+          "code",
+          "at"
+        ]
+      },
       "ContainerUpdate": {
         "properties": {
           "name": {
@@ -184,16 +215,48 @@
             ],
             "description": "The module whose action updates the project."
           },
+          "target": {
+            "type": "string",
+            "description": "What the owner's update action names: the project, the stack or the database instance."
+          },
           "updateAvailable": {
             "type": "boolean",
             "description": "A reference one of the project's services uses has an update available."
+          },
+          "windowOpen": {
+            "type": "boolean",
+            "description": "The project's automatic update window is open now on the host's clock."
+          },
+          "digest": {
+            "type": "string",
+            "description": "The registry digests of the project's references with an update available, sorted and joined by commas; empty when none."
+          },
+          "updateDue": {
+            "type": "boolean",
+            "description": "An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests."
+          },
+          "lastAttempt": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Attempt",
+                "description": "The project's last automatic update; null when none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
           "project",
           "owner",
-          "updateAvailable"
+          "target",
+          "updateAvailable",
+          "windowOpen",
+          "digest",
+          "updateDue",
+          "lastAttempt"
         ]
       }
     }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -805,4 +806,86 @@ func TestAutoUpdateSetting(t *testing.T) {
 	if got := window(); got != (UpdateState{AutoUpdateStart: "02:00", AutoUpdateEnd: "04:00"}) {
 		t.Errorf("window after undoing off = %+v, want 02:00 to 04:00", got)
 	}
+}
+
+func TestAutoAttemptRecorded(t *testing.T) {
+	ctx := context.Background()
+	in := UpdateInput{Name: "pg1", AutoDigest: "sha256:d"}
+	attempt := func(t *testing.T, r *rig, project string) (autoupdate.Attempt, bool) {
+		t.Helper()
+		a, ok, err := autoupdate.LastAttempt(ctx, r.db, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.At = ""
+		return a, ok
+	}
+
+	t.Run("succeeded", func(t *testing.T) {
+		r, _, _, env := updateRig(t)
+		env.Principal.Actor = core.ActorAutoUpdate
+		if _, err := (updateHandler{m: r.m}).Task(ctx, env, in); err != nil {
+			t.Fatal(err)
+		}
+		want := autoupdate.Attempt{Project: "darkpanel-db-pg1", Digest: "sha256:d", ChangeID: "c-update", Result: "succeeded"}
+		if a, ok := attempt(t, r, "darkpanel-db-pg1"); !ok || a != want {
+			t.Errorf("attempt = %+v, %t; want %+v", a, ok, want)
+		}
+	})
+
+	t.Run("failed after a rollback", func(t *testing.T) {
+		r, im, _, env := updateRig(t)
+		im.mu.Lock()
+		im.unhealthy[pgNext] = true
+		im.mu.Unlock()
+		m := r.m
+		m.d.healthWait = 20 * time.Millisecond
+		env.Principal.Actor = core.ActorAutoUpdate
+		_, err := (updateHandler{m: m}).Task(ctx, env, in)
+		if err == nil {
+			t.Fatal("the update succeeded")
+		}
+		want := autoupdate.Attempt{Project: "darkpanel-db-pg1", Digest: "sha256:d", ChangeID: "c-update", Result: "failed",
+			Code: string(errcode.From(err).Code)}
+		if a, ok := attempt(t, r, "darkpanel-db-pg1"); !ok || a != want || a.Code == "" {
+			t.Errorf("attempt = %+v, %t; want %+v", a, ok, want)
+		}
+		if got := r.docker.container("darkpanel-db-pg1").Image; got != pgFirst {
+			t.Errorf("the container runs %s after the rollback, want %s", got, pgFirst)
+		}
+	})
+
+	t.Run("refused plan", func(t *testing.T) {
+		r, _, _, env := updateRig(t)
+		env.Principal.Actor = core.ActorAutoUpdate
+		ghost := UpdateInput{Name: "ghost", AutoDigest: "sha256:d"}
+		_, err := (updateHandler{m: r.m}).Plan(ctx, env, ghost)
+		if errcode.From(err).Code != errcode.NotFound {
+			t.Fatalf("plan of an unknown instance: %v", err)
+		}
+		want := autoupdate.Attempt{Project: "darkpanel-db-ghost", Digest: "sha256:d", Result: "refused", Code: string(errcode.NotFound)}
+		if a, ok := attempt(t, r, "darkpanel-db-ghost"); !ok || a != want {
+			t.Errorf("attempt = %+v, %t; want %+v", a, ok, want)
+		}
+		refusedAttempt(ctx, env, in, errcode.New(errcode.ChangeBusy, "busy"))
+		if a, ok := attempt(t, r, "darkpanel-db-pg1"); ok {
+			t.Errorf("a busy plan recorded %+v", a)
+		}
+	})
+
+	t.Run("by a person", func(t *testing.T) {
+		r, _, _, env := updateRig(t)
+		env.Principal.Actor = "user:u1"
+		if _, err := (updateHandler{m: r.m}).Task(ctx, env, in); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (updateHandler{m: r.m}).Plan(ctx, env, UpdateInput{Name: "ghost"}); err == nil {
+			t.Fatal("plan of an unknown instance succeeded")
+		}
+		for _, p := range []string{"darkpanel-db-pg1", "darkpanel-db-ghost"} {
+			if a, ok := attempt(t, r, p); ok {
+				t.Errorf("an update by a person recorded %+v", a)
+			}
+		}
+	})
 }

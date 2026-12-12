@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -807,5 +808,59 @@ func TestDelete(t *testing.T) {
 		r := newRig(t)
 		_, err := r.plan(refDelete, in)
 		wantRefusal(t, err, errcode.NotFound, "")
+	})
+}
+
+func TestDeleteForgetsAutoUpdate(t *testing.T) {
+	ctx := context.Background()
+	night := autoupdate.Window{Start: "02:00", End: "04:00"}
+	seed := func(t *testing.T, r *rig) {
+		t.Helper()
+		if err := autoupdate.SetWindow(ctx, r.db, "shop", night); err != nil {
+			t.Fatal(err)
+		}
+		if err := autoupdate.RecordAttempt(ctx, r.db, autoupdate.Attempt{Project: "shop", Digest: "sha256:old", Result: autoupdate.Failed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	forgotten := func(t *testing.T, r *rig) {
+		t.Helper()
+		if w, err := autoupdate.GetWindow(ctx, r.db, "shop"); err != nil || !w.Off() {
+			t.Errorf("shop's window = %v, %v; want off", w, err)
+		}
+		if ok, err := autoupdate.Attempted(ctx, r.db, "shop", "sha256:old"); err != nil || ok {
+			t.Errorf("shop's old attempt = %t, %v; want none", ok, err)
+		}
+	}
+
+	t.Run("delete", func(t *testing.T) {
+		r := deleteRig(t)
+		seed(t, r)
+		// With its data and volumes, so the name is free again.
+		r.deleted(DeleteInput{Name: "shop", DeleteData: true, DeleteVolumes: true})
+		forgotten(t, r)
+		r.done(refCreate, shopSSH)
+		forgotten(t, r)
+	})
+
+	t.Run("undo of a create", func(t *testing.T) {
+		r := newRig(t)
+		v := r.done(refCreate, shopSSH)
+		seed(t, r)
+		r.undo(v.ID)
+		forgotten(t, r)
+	})
+
+	t.Run("a failed forget keeps the record", func(t *testing.T) {
+		r := deleteRig(t)
+		seed(t, r)
+		r.exec("DROP TABLE docker_autoupdate")
+		_, v, err := r.remove(DeleteInput{Name: "shop"}, "shop")
+		if err == nil && v.State == core.StateCompleted {
+			t.Fatal("the delete completed without the auto-update table")
+		}
+		if r.row("shop") == nil {
+			t.Error("the stack's record is gone, so the delete cannot run again")
+		}
 	})
 }

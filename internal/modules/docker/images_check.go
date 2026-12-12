@@ -13,6 +13,8 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
@@ -61,9 +63,14 @@ type ImageReference struct {
 
 // ProjectUpdate is one recorded Compose project's update state.
 type ProjectUpdate struct {
-	Project         string `json:"project"`
-	Owner           string `json:"owner" jsonschema:"enum=docker,enum=stacks,enum=databases" jsonschema_description:"The module whose action updates the project."`
-	UpdateAvailable bool   `json:"updateAvailable" jsonschema_description:"A reference one of the project's services uses has an update available."`
+	Project         string              `json:"project"`
+	Owner           string              `json:"owner" jsonschema:"enum=docker,enum=stacks,enum=databases" jsonschema_description:"The module whose action updates the project."`
+	Target          string              `json:"target" jsonschema_description:"What the owner's update action names: the project, the stack or the database instance."`
+	UpdateAvailable bool                `json:"updateAvailable" jsonschema_description:"A reference one of the project's services uses has an update available."`
+	WindowOpen      bool                `json:"windowOpen" jsonschema_description:"The project's automatic update window is open now on the host's clock."`
+	Digest          string              `json:"digest" jsonschema_description:"The registry digests of the project's references with an update available, sorted and joined by commas; empty when none."`
+	UpdateDue       bool                `json:"updateDue" jsonschema_description:"An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests."`
+	LastAttempt     *autoupdate.Attempt `json:"lastAttempt" jsonschema:"nullable" jsonschema_description:"The project's last automatic update; null when none."`
 }
 
 // ContainerUpdate is one container's update state.
@@ -288,7 +295,7 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 			refProjects[ref][p] = true
 		}
 	}
-	projectUpdate := map[string]bool{}
+	projectDigests := map[string]map[string]bool{}
 	for _, c := range containers {
 		name := projectContainerName(c.Names)
 		project := c.Labels[projectLabelName]
@@ -322,7 +329,10 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		}
 		if c.Status == imagecheck.UpdateAvailable {
 			for _, p := range projects {
-				projectUpdate[p] = true
+				if projectDigests[p] == nil {
+					projectDigests[p] = map[string]bool{}
+				}
+				projectDigests[p][c.RegistryDigest] = true
 			}
 		}
 		out.References = append(out.References, ImageReference{
@@ -330,12 +340,50 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 			CheckedAt: checkTime(c.CheckedAt), RetryAfter: checkTime(c.RetryAfter), Containers: names, Projects: projects,
 		})
 	}
+	windows, err := projectWindows(ctx, env.DB)
+	if err != nil {
+		return ImageUpdates{}, err
+	}
+	now := env.Clock.Now()
 	for _, row := range rows {
-		out.Projects = append(out.Projects, ProjectUpdate{
-			Project: row.Name, Owner: projectOwnerOf(row.Name, row.Directory), UpdateAvailable: projectUpdate[row.Name],
-		})
+		owner := projectOwnerOf(row.Name, row.Directory)
+		pu := ProjectUpdate{
+			Project: row.Name, Owner: owner, Target: row.Name, UpdateAvailable: len(projectDigests[row.Name]) > 0,
+			WindowOpen: autoupdate.Open(windows[row.Name], now),
+			Digest:     strings.Join(slices.Sorted(maps.Keys(projectDigests[row.Name])), ","),
+		}
+		if owner == ownerDatabases {
+			pu.Target = strings.TrimPrefix(row.Name, databasesProjectPrefix)
+		}
+		a, ok, err := autoupdate.LastAttempt(ctx, env.DB, row.Name)
+		if err != nil {
+			return ImageUpdates{}, err
+		}
+		if ok {
+			pu.LastAttempt = &a
+		}
+		pu.UpdateDue = pu.WindowOpen && pu.Digest != "" && projectUpdatable(row.Name, row.Directory) && (!ok || a.Digest != pu.Digest)
+		out.Projects = append(out.Projects, pu)
 	}
 	return out, nil
+}
+
+// projectWindows is each project's automatic update window: a database
+// instance's from its own setting, every other project's from
+// docker.project.autoupdate.
+func projectWindows(ctx context.Context, db *store.DB) (map[string]autoupdate.Window, error) {
+	windows, err := autoupdate.Windows(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	instances, err := databases.ListInstances(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	for _, inst := range instances {
+		windows[databasesProjectPrefix+inst.Name] = autoupdate.Window{Start: inst.AutoUpdateStart, End: inst.AutoUpdateEnd}
+	}
+	return windows, nil
 }
 
 // storedCheck is one docker_image_checks row.

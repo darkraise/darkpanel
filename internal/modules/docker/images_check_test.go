@@ -2,14 +2,17 @@ package docker
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -269,12 +272,12 @@ func TestStandaloneReportOnly(t *testing.T) {
 	if c := byName["shop-web-1"]; c.Status != "current" || c.Update || !c.Updatable {
 		t.Errorf("stack container = %+v", c)
 	}
-	want := []ProjectUpdate{
-		{Project: "darkpanel-db-pg1", Owner: "databases", UpdateAvailable: true},
-		{Project: "shop", Owner: "stacks", UpdateAvailable: false},
+	var got []string
+	for _, p := range u.Projects {
+		got = append(got, fmt.Sprintf("%s %s %t", p.Project, p.Owner, p.UpdateAvailable))
 	}
-	if !slices.Equal(u.Projects, want) {
-		t.Errorf("projects %+v, want %+v", u.Projects, want)
+	if want := []string{"darkpanel-db-pg1 databases true", "shop stacks false"}; !slices.Equal(got, want) {
+		t.Errorf("projects %v, want %v", got, want)
 	}
 }
 
@@ -289,4 +292,78 @@ func jsonEqual(t *testing.T, a, b any) bool {
 		t.Fatal(err)
 	}
 	return string(x) == string(y)
+}
+
+func TestUpdatesAutoFields(t *testing.T) {
+	ctx := context.Background()
+	h, k := icHost(t) // the clock reads 12:00 UTC
+	shop := map[string]string{projectLabelName: "shop", projectLabelDir: "/srv/shop", projectLabelFiles: "/srv/shop/compose.yaml"}
+	icImage(h, "redis:7", icDigest('e'), icDigest('f'))
+	icContainer(h, "shop-cache-1", "redis:7", shop)
+	icImage(h, "caddy:2", icDigest('g'), icDigest('a'))
+	icContainer(h, "shop-web-1", "caddy:2", shop)
+	icImage(h, "nginx:1.27", icDigest('d'), icDigest('d'))
+	icContainer(h, "blog-web-1", "nginx:1.27", map[string]string{projectLabelName: "blog",
+		projectLabelDir: "/var/lib/darkpanel-data/stacks/blog/repo", projectLabelFiles: "/var/lib/darkpanel-data/stacks/blog/repo/compose.yaml"})
+	icImage(h, "postgres:17-alpine", icDigest('1'), icDigest('2'))
+	icContainer(h, "darkpanel-db-pg1", "postgres:17-alpine", map[string]string{projectLabelName: "darkpanel-db-pg1",
+		projectLabelDir: "/var/lib/darkpanel-data/databases/pg1", projectLabelFiles: "/var/lib/darkpanel-data/databases/pg1/compose.yaml"})
+	if err := h.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO databases_instances (name, engine, major, super_password_ct, auto_update_start, auto_update_end, created_at)
+			VALUES ('pg1', 'postgres', '17', x'00', '11:00', '13:00', '2026-10-01T00:00:00Z')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"shop", "blog"} {
+		if err := autoupdate.SetWindow(ctx, h.db, p, autoupdate.Window{Start: "11:30", End: "12:30"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pgDigest := icDigest('2')
+	if err := autoupdate.RecordAttempt(ctx, h.db, autoupdate.Attempt{Project: "darkpanel-db-pg1", Digest: pgDigest, ChangeID: "c9",
+		Result: autoupdate.Failed, Code: "docker.image_gone", At: "2026-10-30T11:05:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	icCheck(t, h, k, `{}`)
+
+	projects := func() map[string]ProjectUpdate {
+		out := map[string]ProjectUpdate{}
+		for _, p := range icUpdates(t, h, k).Projects {
+			out[p.Project] = p
+		}
+		return out
+	}
+	got := projects()
+	shopDigest := icDigest('a') + "," + icDigest('f')
+	if p := got["shop"]; p.Owner != "docker" || p.Target != "shop" || !p.WindowOpen || p.Digest != shopDigest || !p.UpdateDue || p.LastAttempt != nil {
+		t.Errorf("shop = %+v, want an update due for %s", p, shopDigest)
+	}
+	if p := got["blog"]; p.Owner != "stacks" || p.Target != "blog" || !p.WindowOpen || p.Digest != "" || p.UpdateDue {
+		t.Errorf("blog = %+v, want an open window and nothing due", p)
+	}
+	pg := got["darkpanel-db-pg1"]
+	if pg.Owner != "databases" || pg.Target != "pg1" || !pg.WindowOpen || pg.Digest != pgDigest || pg.UpdateDue {
+		t.Errorf("darkpanel-db-pg1 = %+v, want its window from the instance and nothing due, the digest attempted", pg)
+	}
+	if a := pg.LastAttempt; a == nil || a.ChangeID != "c9" || a.Result != "failed" || a.Code != "docker.image_gone" {
+		t.Errorf("darkpanel-db-pg1's last attempt = %+v", a)
+	}
+
+	if err := autoupdate.RecordAttempt(ctx, h.db, autoupdate.Attempt{Project: "shop", Digest: shopDigest, Result: autoupdate.Succeeded}); err != nil {
+		t.Fatal(err)
+	}
+	if p := projects()["shop"]; p.UpdateDue {
+		t.Errorf("shop after an attempt for its digest: %+v", p)
+	}
+	if err := autoupdate.Forget(ctx, h.db, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := autoupdate.SetWindow(ctx, h.db, "shop", autoupdate.Window{Start: "11:30", End: "12:30"}); err != nil {
+		t.Fatal(err)
+	}
+	h.clock.Advance(31 * time.Minute)
+	if p := projects()["shop"]; p.WindowOpen || p.UpdateDue {
+		t.Errorf("shop at 12:31: %+v, want the window closed and nothing due", p)
+	}
 }

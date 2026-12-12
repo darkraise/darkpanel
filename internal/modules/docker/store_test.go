@@ -10,12 +10,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
-// pjDB is an agent database with the core and the docker migrations.
+// pjDB is an agent database with the core, the docker and the databases
+// migrations.
 func pjDB(t *testing.T) *store.DB {
 	t.Helper()
 	ctx := context.Background()
@@ -31,7 +34,11 @@ func pjDB(t *testing.T) *store.DB {
 	res, err := store.Migrate(ctx, db, store.MigrateOptions{
 		Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "backups"),
 		Keep: 5, Now: time.Now(),
-	}, set, []store.MigrationSet{{Module: ID, FS: agentMigrations()}})
+	}, set, []store.MigrationSet{
+		{Module: ID, FS: agentMigrations()},
+		// docker.images.updates reads database instances' windows.
+		{Module: databases.ID, FS: databases.Module().Manifest().Migrations[core.SideAgent]},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

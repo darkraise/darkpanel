@@ -22,6 +22,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -513,6 +514,12 @@ func (m module) forget(ctx context.Context, env core.Env, name string) error {
 // unrecord deletes stack name's rows, the sealed deploy key, credentials
 // and env values included.
 func unrecord(ctx context.Context, env core.Env, name string) error {
+	// The project's auto-update state goes first, so a later stack of the
+	// same name inherits no window or attempt, and a failure here leaves the
+	// record for the delete to run again.
+	if err := autoupdate.Forget(ctx, env.DB, name); err != nil {
+		return fmt.Errorf("stacks: delete the record of %s: %w", name, err)
+	}
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
 		for _, stmt := range []string{
 			"DELETE FROM stacks_auto WHERE stack = ?", "DELETE FROM stacks_deploys WHERE stack = ?",

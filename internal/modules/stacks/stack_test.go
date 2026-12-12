@@ -270,6 +270,12 @@ func newRig(t *testing.T) *rig {
 	// declares the column the module reads; TestStacksReadsDockerProjects in
 	// internal/modules holds the two together.
 	r.exec("CREATE TABLE docker_projects (name TEXT PRIMARY KEY) STRICT")
+	// The docker module's auto-update tables, which a delete clears.
+	autoSQL, err := os.ReadFile("../docker/migrations/agent/0002_image_checks.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.exec(string(autoSQL))
 	writer := platform.NewFiles(platform.FilesConfig{
 		Owned: map[string][]core.OwnedPath{ID: {{Path: r.treeDir, Kind: core.OwnedTree, Keep: true}}}, TestMode: true,
 	})

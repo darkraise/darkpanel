@@ -26,6 +26,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -306,6 +307,18 @@ func newRig(t *testing.T) *rig {
 	if _, err := store.Migrate(ctx, r.db, store.MigrateOptions{
 		Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: rigT0,
 	}, set, []store.MigrationSet{{Module: ID, FS: r.m.Manifest().Migrations[core.SideAgent]}}); err != nil {
+		t.Fatal(err)
+	}
+	// The docker module's auto-update tables, which an update and a removal
+	// write; this package cannot import the docker module, which imports it.
+	autoSQL, err := os.ReadFile("../docker/migrations/agent/0002_image_checks.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, string(autoSQL))
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	writer := platform.NewFiles(platform.FilesConfig{
@@ -983,5 +996,25 @@ func TestComposeVectorsPassTheExecRule(t *testing.T) {
 		if !matched {
 			t.Errorf("no production exec rule allows %s %v", dockerPath, args)
 		}
+	}
+}
+
+func TestRemoveForgetsAutoAttempt(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	if done := r.create(pg1); done.State != core.StateCompleted {
+		t.Fatalf("create ended %s: %+v", done.State, done.Error)
+	}
+	for _, p := range []string{"darkpanel-db-pg1", "darkpanel-db-pg2"} {
+		if err := autoupdate.RecordAttempt(ctx, r.db, autoupdate.Attempt{Project: p, Digest: "sha256:d", Result: autoupdate.Failed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.completed(refRemove, RemoveInput{Name: "pg1"}, "pg1")
+	if ok, err := autoupdate.Attempted(ctx, r.db, "darkpanel-db-pg1", "sha256:d"); err != nil || ok {
+		t.Errorf("pg1's attempt after its removal: %t, %v", ok, err)
+	}
+	if ok, _ := autoupdate.Attempted(ctx, r.db, "darkpanel-db-pg2", "sha256:d"); !ok {
+		t.Error("the removal of pg1 forgot pg2's attempt")
 	}
 }

@@ -46,6 +46,7 @@ var regActions = []regAction{
 	{"docker.compose.restart", core.ClassCompensable, core.ScopeAdmin, true, 10 * time.Minute, true},
 	{"docker.images.check", core.ClassRead, core.ScopeOperate, false, 5 * time.Minute, false},
 	{"docker.images.updates", core.ClassRead, "", false, 0, false},
+	{"docker.project.autoupdate", core.ClassCompensable, core.ScopeAdmin, false, 0, true},
 }
 
 func regModule(t *testing.T) module {

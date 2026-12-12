@@ -22,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -711,6 +712,9 @@ func (m module) forget(ctx context.Context, env core.Env, name string) error {
 	}
 	if err := tree.RemoveAll(name); err != nil {
 		return fmt.Errorf("databases: remove the files of %s: %w", name, err)
+	}
+	if err := autoupdate.Forget(ctx, env.DB, projectName(name)); err != nil {
+		return fmt.Errorf("databases: delete the record of %s: %w", name, err)
 	}
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM databases_dumps WHERE instance = ?", name); err != nil {

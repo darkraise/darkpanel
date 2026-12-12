@@ -11,6 +11,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -224,4 +225,81 @@ func TestUpdateVectorsPassTheExecRule(t *testing.T) {
 		}
 	}
 	t.Errorf("no production exec rule allows git %q", args)
+}
+
+func TestUpdateAutoAttemptRecorded(t *testing.T) {
+	ctx := context.Background()
+	auto := core.Principal{Actor: core.ActorAutoUpdate, Scope: core.ScopeOperate, Source: "service"}
+	in := UpdateInput{Name: "shop", AutoDigest: "sha256:d"}
+	attempt := func(t *testing.T, r *deployRig, project string) (autoupdate.Attempt, bool) {
+		t.Helper()
+		a, ok, err := autoupdate.LastAttempt(ctx, r.db, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.At = ""
+		return a, ok
+	}
+
+	t.Run("succeeded", func(t *testing.T) {
+		r, _ := deployed(t)
+		r.w.next["nginx:1"] = "sha256:next"
+		env, _ := r.changeEnv(auto)
+		if _, err := r.updater().Task(ctx, env, in); err != nil {
+			t.Fatal(err)
+		}
+		want := autoupdate.Attempt{Project: "shop", Digest: "sha256:d", ChangeID: env.ChangeID, Result: "succeeded"}
+		if a, ok := attempt(t, r, "shop"); !ok || a != want {
+			t.Errorf("attempt = %+v, %t; want %+v", a, ok, want)
+		}
+	})
+
+	t.Run("failed after a rollback", func(t *testing.T) {
+		r, first := deployed(t)
+		r.w.next["nginx:1"], r.w.unhealthy["sha256:bad"] = "sha256:bad", true
+		env, _ := r.changeEnv(auto)
+		_, err := r.updater().Task(ctx, env, in)
+		wantCode(t, err, errcode.Unavailable)
+		want := autoupdate.Attempt{Project: "shop", Digest: "sha256:d", ChangeID: env.ChangeID, Result: "failed", Code: string(errcode.Unavailable)}
+		if a, ok := attempt(t, r, "shop"); !ok || a != want {
+			t.Errorf("attempt = %+v, %t; want %+v", a, ok, want)
+		}
+		if got := r.w.running("shop")["web"]; got != first {
+			t.Errorf("web runs %s after the rollback, want %s", got, first)
+		}
+	})
+
+	t.Run("refused plan", func(t *testing.T) {
+		r, _ := deployed(t)
+		env := r.planEnv()
+		env.Principal = auto
+		if _, err := r.updater().Plan(ctx, env, UpdateInput{Name: "ghost", AutoDigest: "sha256:d"}); errcode.From(err).Code != errcode.NotFound {
+			t.Fatalf("plan of an unknown stack: %v", err)
+		}
+		want := autoupdate.Attempt{Project: "ghost", Digest: "sha256:d", Result: "refused", Code: string(errcode.NotFound)}
+		if a, ok := attempt(t, r, "ghost"); !ok || a != want {
+			t.Errorf("attempt = %+v, %t; want %+v", a, ok, want)
+		}
+		refusedAttempt(ctx, env, in, errcode.New(errcode.ChangeBusy, "busy"))
+		if a, ok := attempt(t, r, "shop"); ok {
+			t.Errorf("a busy plan recorded %+v", a)
+		}
+	})
+
+	t.Run("by a person", func(t *testing.T) {
+		r, _ := deployed(t)
+		r.w.next["nginx:1"] = "sha256:next"
+		env, _ := r.changeEnv(rigAdmin)
+		if _, err := r.updater().Task(ctx, env, in); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.updater().Plan(ctx, r.planEnv(), UpdateInput{Name: "ghost"}); err == nil {
+			t.Fatal("plan of an unknown stack succeeded")
+		}
+		for _, p := range []string{"shop", "ghost"} {
+			if a, ok := attempt(t, r, p); ok {
+				t.Errorf("an update by a person recorded %+v", a)
+			}
+		}
+	})
 }

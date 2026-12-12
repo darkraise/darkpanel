@@ -13,6 +13,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 )
 
@@ -20,7 +21,8 @@ const updateEffectPrefix = ID + ".update:"
 
 // UpdateInput names the stack to update.
 type UpdateInput struct {
-	Name string `json:"name" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,39}$" jsonschema_description:"The stack whose images to pull."`
+	Name       string `json:"name" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,39}$" jsonschema_description:"The stack whose images to pull."`
+	AutoDigest string `json:"autoDigest,omitempty" jsonschema_description:"Set by an automatic update: the registry digests it updates to, recorded with its attempt."`
 }
 
 // Updated is the output of stacks.stack.update.
@@ -69,8 +71,25 @@ func deployedHead(ctx context.Context, env core.Env, st stackCtx) (string, error
 }
 
 // Plan previews the policy on the checkout of an untrusted stack and names
-// the services whose images are pulled.
+// the services whose images are pulled. An automatic update's refusal is
+// recorded as its attempt, except a busy one, which the service tries again.
 func (h stackUpdate) Plan(ctx context.Context, env core.Env, in UpdateInput) (core.PlanOutcome, error) {
+	out, err := h.plan(ctx, env, in)
+	if err != nil {
+		refusedAttempt(ctx, env, in, err)
+	}
+	return out, err
+}
+
+// refusedAttempt records an automatic update's refused plan, except a
+// busy one, which the service tries again at its next tick.
+func refusedAttempt(ctx context.Context, env core.Env, in UpdateInput, err error) {
+	if code := errcode.From(err).Code; env.Principal.Actor == core.ActorAutoUpdate && code != errcode.ChangeBusy {
+		recordAttempt(ctx, env, in, autoupdate.Refused, code, "")
+	}
+}
+
+func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (core.PlanOutcome, error) {
 	r, err := h.m.recorded(ctx, env, in.Name)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -140,8 +159,31 @@ func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, r
 
 // Task records the images, checks the checkout before the up, pulls, runs
 // up and waits. A failure after the check puts the recorded images back
-// here, before the error is returned.
+// here, before the error is returned. An automatic update records its
+// attempt once the outcome is known.
 func (h stackUpdate) Task(ctx context.Context, env core.Env, in UpdateInput) (Updated, error) {
+	out, err := h.task(ctx, env, in)
+	if env.Principal.Actor == core.ActorAutoUpdate {
+		if err != nil {
+			recordAttempt(ctx, env, in, autoupdate.Failed, errcode.From(err).Code, env.ChangeID)
+		} else {
+			recordAttempt(ctx, env, in, autoupdate.Succeeded, "", env.ChangeID)
+		}
+	}
+	return out, err
+}
+
+// recordAttempt records an automatic update of the stack in its own write;
+// a failed record is logged and never changes the outcome.
+func recordAttempt(ctx context.Context, env core.Env, in UpdateInput, result string, code errcode.Code, changeID string) {
+	a := autoupdate.Attempt{Project: in.Name, Digest: in.AutoDigest, ChangeID: changeID, Result: result,
+		Code: string(code), At: autoupdate.Stamp(env.Clock.Now())}
+	if err := autoupdate.RecordAttempt(context.WithoutCancel(ctx), env.DB, a); err != nil {
+		env.Log.Error("stacks: record an automatic update", "stack", in.Name, "error", err)
+	}
+}
+
+func (h stackUpdate) task(ctx context.Context, env core.Env, in UpdateInput) (Updated, error) {
 	r, err := h.m.recorded(ctx, env, in.Name)
 	if err != nil {
 		return Updated{}, err

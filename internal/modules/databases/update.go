@@ -14,6 +14,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -38,7 +39,8 @@ const (
 
 // UpdateInput is the input of databases.instance.update.
 type UpdateInput struct {
-	Name string `json:"name" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,30}$" jsonschema_description:"The instance's name."`
+	Name       string `json:"name" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,30}$" jsonschema_description:"The instance's name."`
+	AutoDigest string `json:"autoDigest,omitempty" jsonschema_description:"Set by an automatic update: the registry digests it updates to, recorded with its attempt."`
 }
 
 // Updated is the output of databases.instance.update.
@@ -136,7 +138,25 @@ func (h updateHandler) target(ctx context.Context, env core.Env, name string) (*
 	return r, c, nil
 }
 
+// Plan previews the update; an automatic update's refusal is recorded as
+// its attempt, except a busy one, which the service tries again.
 func (h updateHandler) Plan(ctx context.Context, env core.Env, in UpdateInput) (core.PlanOutcome, error) {
+	out, err := h.plan(ctx, env, in)
+	if err != nil {
+		refusedAttempt(ctx, env, in, err)
+	}
+	return out, err
+}
+
+// refusedAttempt records an automatic update's refused plan, except a
+// busy one, which the service tries again at its next tick.
+func refusedAttempt(ctx context.Context, env core.Env, in UpdateInput, err error) {
+	if code := errcode.From(err).Code; env.Principal.Actor == core.ActorAutoUpdate && code != errcode.ChangeBusy {
+		recordAttempt(ctx, env, in, autoupdate.Refused, code, "")
+	}
+}
+
+func (h updateHandler) plan(ctx context.Context, env core.Env, in UpdateInput) (core.PlanOutcome, error) {
 	r, c, err := h.target(ctx, env, in.Name)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -218,6 +238,29 @@ func (h updateHandler) failed(ctx context.Context, env core.Env, name string, se
 // the previous image runs healthy again, and is left for the engine to
 // settle otherwise.
 func (h updateHandler) Task(ctx context.Context, env core.Env, in UpdateInput) (Updated, error) {
+	out, err := h.task(ctx, env, in)
+	if env.Principal.Actor == core.ActorAutoUpdate {
+		if err != nil {
+			recordAttempt(ctx, env, in, autoupdate.Failed, errcode.From(err).Code, env.ChangeID)
+		} else {
+			recordAttempt(ctx, env, in, autoupdate.Succeeded, "", env.ChangeID)
+		}
+	}
+	return out, err
+}
+
+// recordAttempt records an automatic update of the instance in its own
+// write, after the outcome is known; a failed record is logged and never
+// changes the outcome.
+func recordAttempt(ctx context.Context, env core.Env, in UpdateInput, result string, code errcode.Code, changeID string) {
+	a := autoupdate.Attempt{Project: projectName(in.Name), Digest: in.AutoDigest, ChangeID: changeID, Result: result,
+		Code: string(code), At: autoupdate.Stamp(env.Clock.Now())}
+	if err := autoupdate.RecordAttempt(context.WithoutCancel(ctx), env.DB, a); err != nil {
+		env.Log.Error("databases: record an automatic update", "instance", in.Name, "error", err)
+	}
+}
+
+func (h updateHandler) task(ctx context.Context, env core.Env, in UpdateInput) (Updated, error) {
 	if _, _, err := h.target(ctx, env, in.Name); err != nil {
 		return Updated{}, err
 	}

@@ -411,6 +411,7 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `autoDigest` | string | no | Set by an automatic update: the registry digests it updates to, recorded with its attempt. |
 | `name` | string | yes | The stack whose images to pull. |
 
 ### Output
