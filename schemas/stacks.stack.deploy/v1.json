@@ -1,0 +1,60 @@
+{
+  "name": "stacks.stack.deploy",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DeployInput",
+    "$defs": {
+      "DeployInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "The stack to deploy."
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+            "description": "The full hash of the commit to deploy, such as the branch head the last fetch found."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "commit"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Deployed",
+    "$defs": {
+      "Deployed": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "description": "The commit the stack ran before, empty for its first deploy."
+          },
+          "to": {
+            "type": "string",
+            "description": "The commit the stack runs now."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "from",
+          "to"
+        ]
+      }
+    }
+  }
+}

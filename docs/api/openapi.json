@@ -23315,6 +23315,53 @@
         ],
         "type": "object"
       },
+      "stacks.stack.deploy.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.deploy.v1.input.DeployInput"
+      },
+      "stacks.stack.deploy.v1.input.DeployInput": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "The full hash of the commit to deploy, such as the branch head the last fetch found.",
+            "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The stack to deploy.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "commit"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.deploy.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.deploy.v1.output.Deployed"
+      },
+      "stacks.stack.deploy.v1.output.Deployed": {
+        "properties": {
+          "from": {
+            "description": "The commit the stack ran before, empty for its first deploy.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "to": {
+            "description": "The commit the stack runs now.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "stacks.stack.edit.v1.input": {
         "$ref": "#/components/schemas/stacks.stack.edit.v1.input.EditInput"
       },
@@ -50675,6 +50722,113 @@
           }
         ],
         "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.deploy/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.deploy.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Deploy a commit of a stack's branch: check it out, pull its images and recreate its containers; when they do not run healthy, the previous commit and images are put back."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.deploy/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.deploy.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.deploy.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Deploy a commit of a stack's branch: check it out, pull its images and recreate its containers; when they do not run healthy, the previous commit and images are put back."
       }
     },
     "/api/v1/hosts/{host}/actions/stacks.stack.edit/v1/apply": {

@@ -53,6 +53,9 @@ type fakeDocker struct {
 	calls []string
 	// failRemove is the id of a container the daemon refuses to remove.
 	failRemove string
+	// w, when set, is the deploy tests' world, whose containers the
+	// daemon lists and inspects.
+	w *world
 }
 
 func (d *fakeDocker) Version(context.Context) (dockerapi.VersionInfo, error) {
@@ -91,7 +94,7 @@ func (d *fakeDocker) ListContainers(_ context.Context, o dockerapi.ListContainer
 			out = append(out, c)
 		}
 	}
-	return out, nil
+	return append(out, d.worldContainers(o)...), nil
 }
 
 func (d *fakeDocker) ListVolumes(_ context.Context, f dockerapi.Filters) ([]dockerapi.Volume, error) {

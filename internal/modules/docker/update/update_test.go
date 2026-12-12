@@ -678,8 +678,8 @@ func TestVectorsPassTheExecRule(t *testing.T) {
 	stack := Project{Name: "shop", Dir: "/var/lib/darkpanel-data/stacks/shop/repo",
 		Files: []string{"/var/lib/darkpanel-data/stacks/shop/repo/compose.yaml"}, EnvFiles: []string{"/var/lib/darkpanel-data/stacks/shop/.env"},
 		RemoveOrphans: true}
-	for _, args := range [][]string{shop.args("pull"), shop.args(shop.up()...), shop.args("down"), stack.args("pull"), stack.args(stack.up()...),
-		stack.args("down")} {
+	for _, args := range [][]string{shop.Args("pull"), shop.Args(shop.up()...), shop.Args("down"), stack.Args("pull"), stack.Args(stack.up()...),
+		stack.Args("down")} {
 		matched := false
 		for _, rule := range platform.ProductionRules() {
 			if rule.Path == DockerPath && rule.Match(args) == nil {

@@ -50,6 +50,9 @@ type dockerAPI interface {
 	RemoveContainer(ctx context.Context, id string, opts dockerapi.RemoveContainerOptions) error
 	RemoveVolume(ctx context.Context, name string, force bool) error
 	RemoveNetwork(ctx context.Context, id string) error
+	InspectContainer(ctx context.Context, id string) (dockerapi.ContainerJSON, error)
+	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
+	TagImage(ctx context.Context, id, repo, tag string) error
 }
 
 // deps is what the module reaches outside core.Env; tests replace it.
@@ -69,6 +72,11 @@ type deps struct {
 	// keyPair makes a deploy key: the OpenSSH private key and the
 	// authorized_keys line of its public half.
 	keyPair func(comment string) (private, public string, err error)
+	// healthPoll is how often a deploy's wait inspects the containers, and
+	// healthWait, when set, replaces every stack's health wait.
+	healthPoll, healthWait time.Duration
+	// resolved checks a resolved configuration; CheckResolved when nil.
+	resolved func(cfg []byte, repoDir, dataDir string) []Violation
 }
 
 type module struct{ d deps }
@@ -77,7 +85,7 @@ type module struct{ d deps }
 func Module() core.Module {
 	return module{d: deps{
 		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, lstat: os.Lstat, readFile: os.ReadFile, gitInstalled: gitInstalled,
-		keyPair: keyPair,
+		keyPair: keyPair, healthPoll: 2 * time.Second,
 	}}
 }
 

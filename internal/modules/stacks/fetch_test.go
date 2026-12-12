@@ -336,3 +336,28 @@ func TestFetchMutex(t *testing.T) {
 		t.Errorf("fetch after the release = %+v, want the new head", out)
 	}
 }
+
+// TestFetchDeployedRule pins that a fetch caches the commit the stack's
+// newest deploy row names: after deploys of deployedSHA and then of a
+// later commit, a newer failed deploy row or the undo of that later deploy
+// leaves deployedSHA deployed, though the newest succeeded row names the
+// later commit.
+func TestFetchDeployedRule(t *testing.T) {
+	ctx := context.Background()
+	const later = "3333333333333333333333333333333333333333"
+	for _, result := range []string{"failed", "undone"} {
+		t.Run(result, func(t *testing.T) {
+			r := newRig(t)
+			r.run.gitRun = (&fakeGit{head: headSHA, commits: 3}).run
+			r.done(refCreate, shopHTTPS)
+			r.deployed(deployedSHA)
+			for _, row := range [][2]string{{later, "succeeded"}, {later, result}} {
+				r.exec(`INSERT INTO stacks_deploys (stack, change_id, actor, from_commit, to_commit, result, at)
+					VALUES ('shop', 'c1', 'user:u1', ?, ?, ?, '2026-12-02T00:00:00Z')`, deployedSHA, row[0], row[1])
+			}
+			if got := r.fetch(ctx, "shop"); got.Deployed != deployedSHA || len(got.Commits) != 3 {
+				t.Errorf("fetch = deployed %s with %d commits, want %s and the commits after it", got.Deployed, len(got.Commits), deployedSHA)
+			}
+		})
+	}
+}

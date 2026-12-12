@@ -137,6 +137,45 @@ server, the first fetch to that server accepts its key the same way. An SSH
 repository needs `/usr/bin/ssh` on the host: without it a fetch is refused
 with `stacks.ssh_missing`.
 
+## Deploying
+
+`stacks.stack.deploy` runs one commit of a stack's branch, named by its full
+hash, such as the head the last fetch found. It needs `operate` on the host,
+runs in a unit of its own and has 30 minutes.
+
+The plan fetches the branch, then previews the commit without touching what
+runs: it shows the commits between the deployed commit and this one, and the
+services that are added, removed or changed, naming each service and the
+keys that changed, never a value. For an untrusted stack it previews the
+untrusted stack policy on the commit and lists the data directories the
+deploy creates. The preview reads the commit as `git archive` writes it,
+which applies the repository's `.gitattributes`; a Compose file the archive
+leaves out is named in the plan. A plan made while a fetch or a deploy of the
+same stack is running is refused with `core.change_busy`.
+
+The deploy then records the image each service runs, checks the commit out,
+writes the `.env` file from the stored values, and, for an untrusted stack,
+checks the policy again on the checkout, which is what runs: the Compose
+files, then `docker compose config`, then the resolved configuration. A
+refusal checks the previous commit out again and ends the change with
+`stacks.restricted`; nothing is pulled or started. Each data directory a
+writable bind mounts is created as a directory owned by root, and a deploy
+whose data directory entry is anything but a directory, a symlink included,
+is refused the same way. The deploy pulls the images, runs
+`docker compose up -d --no-build --remove-orphans` and waits up to the
+stack's health wait for every container to run and, when it has a
+healthcheck, to report healthy; a container that exited 0 under restart
+policy `no` or `on-failure` counts as done.
+
+When the containers do not get there, the deploy puts the previous commit and
+the images the services ran back before it reports the failure. A first
+deploy that fails runs `docker compose down`, which keeps volumes and the
+data directory. No step cleans the checkout or the data directory.
+
+Every deploy and every undo of one adds a row to the stack's history, which
+keeps the last 20: who, the commit range, and `succeeded`, `failed` or
+`undone`. The deployed commit is the one the newest row leaves running.
+
 ## Deleting a stack
 
 `stacks.stack.delete` cannot be undone and asks you to type the stack's
@@ -174,8 +213,11 @@ The undo of `stacks.stack.set-secrets` puts the previous values back and
 writes the `.env` file from them. The undo of `stacks.stack.rotate-key` puts
 the previous key back; when the rotation made the stack's first key and the
 stack now reads its repository with it, the undo is refused with
-`stacks.undo_refused`. A change is undone only while no later change of the
-same stack followed it.
+`stacks.undo_refused`. The undo of a deploy does what a failed deploy does:
+it checks the previous commit out, checks the policy for an untrusted stack,
+puts the images the services ran back and starts them, or for a first deploy
+runs `docker compose down`. A change is undone only while no later change of
+the same stack followed it.
 
 ## Refusals
 
@@ -198,4 +240,5 @@ same stack followed it.
 | `stacks.stack.rotate-key` | `darkpanel stacks stack rotate-key` | Compensable | `admin` on the host, with a step-up | Replaces a stack's deploy key, or makes its first. |
 | `stacks.stack.delete` | `darkpanel stacks stack delete` | Irreversible | `admin` on the host | Deletes a stack; volumes and the data directory are kept unless chosen. |
 | `stacks.stack.fetch` | `darkpanel stacks stack fetch` | Read | `operate` on the host | Fetches a stack's branch and keeps its head and the commits waiting to deploy. |
+| `stacks.stack.deploy` | `darkpanel stacks stack deploy` | Compensable | `operate` on the host | Deploys a commit of a stack's branch and puts the previous commit back when its containers do not run healthy. |
 | `stacks.stack.list` | `darkpanel stacks stack list` | Read | `read` on the host | Lists the host's stacks. It returns no key, token or env value. |

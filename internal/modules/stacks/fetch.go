@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -88,22 +89,31 @@ func (h fetch) Read(ctx context.Context, env core.Env, in FetchInput) (FetchOutp
 	if err != nil {
 		return FetchOutput{}, err
 	}
+	if _, err := h.m.refresh(ctx, env, st, r); err != nil {
+		return FetchOutput{}, err
+	}
+	return cachedFetch(context.WithoutCancel(ctx), env.DB.Read(), r.Name)
+}
+
+// refresh fetches stack r's branch, while the caller holds the stack's
+// mutex, caches what the fetch found and answers its result code. An error
+// is one that is not git's.
+func (m module) refresh(ctx context.Context, env core.Env, st stackCtx, r row) (string, error) {
 	var learned string
 	st.learned = &learned
-	found, ferr := h.m.fetchRepo(ctx, env, st, r)
+	found, ferr := m.fetchRepo(ctx, env, st, r)
 	code, err := fetchCode(ctx, ferr)
 	if err != nil {
-		return FetchOutput{}, err
+		return "", err
 	}
 	if code != fetchOK {
 		env.Log.Info("stack fetch failed", "stack", r.Name, "result", code, "error", ferr.Error())
 	}
 	// A fetch that ran out of time still records that it did.
-	ctx = context.WithoutCancel(ctx)
-	if err := storeFetch(ctx, env, r, found, code, learned); err != nil {
-		return FetchOutput{}, err
+	if err := storeFetch(context.WithoutCancel(ctx), env, r, found, code, learned); err != nil {
+		return "", err
 	}
-	return cachedFetch(ctx, env.DB.Read(), r.Name)
+	return code, nil
 }
 
 // stackCtx is stack r's repository with what git reads it with.
@@ -112,9 +122,18 @@ func (m module) stackCtx(ctx context.Context, env core.Env, r row) (stackCtx, er
 	if err != nil {
 		return stackCtx{}, err
 	}
+	tree, err := env.Files.Tree(m.d.treeDir)
+	if err != nil {
+		return stackCtx{}, fmt.Errorf("stacks: open %s: %w", m.d.treeDir, err)
+	}
 	st := stackCtx{
 		exec: env.Exec, lstat: m.d.lstat, runtime: m.d.runtime, dir: m.d.treeDir + "/" + r.Name + "/" + repoDir,
 		url: r.URL, repo: u, knownHosts: r.KnownHosts, hostKey: r.HostKey,
+		name: r.Name, branch: r.Branch, trusted: r.Trusted, project: m.project(r), dataDir: m.d.treeDir + "/" + r.Name + "/" + dataDir,
+		tree: tree, readFile: m.d.readFile, resolved: m.d.resolved,
+	}
+	for _, f := range r.ComposeFiles {
+		st.files = append(st.files, path.Join(r.Subdirectory, f))
 	}
 	switch r.Auth {
 	case AuthToken:
@@ -184,16 +203,23 @@ func (m module) fetchRepo(ctx context.Context, env core.Env, st stackCtx, r row)
 	return f, nil
 }
 
-// deployedCommit is the commit of stack name's last deploy that succeeded,
-// empty when there is none.
+// deployedCommit is the commit stack name runs, as its newest deploy row
+// says: the commit a deploy that succeeded went to, the one a failed deploy
+// or an undo went back to; empty when the stack has no row. It is the one
+// rule for the commit a stack runs.
 func deployedCommit(ctx context.Context, q querier, name string) (string, error) {
-	var commit string
-	err := q.QueryRowContext(ctx, `SELECT to_commit FROM stacks_deploys WHERE stack = ? AND result = 'succeeded'
-		ORDER BY id DESC LIMIT 1`, name).Scan(&commit)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	var to, from, result string
+	err := q.QueryRowContext(ctx, `SELECT to_commit, from_commit, result FROM stacks_deploys WHERE stack = ?
+		ORDER BY id DESC LIMIT 1`, name).Scan(&to, &from, &result)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", nil
+	case err != nil:
 		return "", fmt.Errorf("stacks: read the deploys of %s: %w", name, err)
+	case result == deploySucceeded:
+		return to, nil
 	}
-	return commit, nil
+	return from, nil
 }
 
 // parseLog reads git log lines in platform.GitLogFormat.

@@ -19,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -73,6 +74,28 @@ type stackCtx struct {
 	// learned, when set, receives the known_hosts line ssh recorded during
 	// a call that accepted the server's key on first use.
 	learned *string
+
+	// The stack as a deploy runs it: its name and branch, whether the
+	// untrusted stack policy is off for it, its Compose files relative to
+	// dir, its Compose project, its data directory and the module's tree.
+	name, branch string
+	trusted      bool
+	files        []string
+	project      update.Project
+	dataDir      string
+	tree         core.TreeFiles
+	// readFile is, with lstat, what engine.CheckComposeRun reads the host
+	// with; resolved checks a resolved configuration, CheckResolved when
+	// nil.
+	readFile func(string) ([]byte, error)
+	resolved func(cfg []byte, repoDir, dataDir string) []Violation
+}
+
+func (st stackCtx) checkResolved(cfg []byte, repoDir, dataDir string) []Violation {
+	if st.resolved != nil {
+		return st.resolved(cfg, repoDir, dataDir)
+	}
+	return CheckResolved(cfg, repoDir, dataDir)
 }
 
 // gitError is a git call that exited non-zero, with its stderr.

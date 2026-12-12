@@ -75,7 +75,9 @@ type Record struct {
 	Services map[string]Image `json:"services"`
 }
 
-func (p Project) args(verb ...string) []string {
+// Args is the docker compose argument vector of verb on p, as the exec
+// allowlist takes it.
+func (p Project) Args(verb ...string) []string {
 	args := []string{"compose", "--project-directory", p.Dir, "-p", p.Name}
 	for _, f := range p.Files {
 		args = append(args, "-f", f)
@@ -107,7 +109,7 @@ func compose(ctx context.Context, d Deps, p Project, verb ...string) error {
 	if err := engine.CheckComposeRun(d.Lstat, d.ReadFile); err != nil {
 		return err
 	}
-	args := p.args(verb...)
+	args := p.Args(verb...)
 	res, err := d.Exec.Run(ctx, core.Cmd{Path: DockerPath, Args: args})
 	if err != nil {
 		return fmt.Errorf("update: docker compose %s for project %s: %w", verb[0], p.Name, err)

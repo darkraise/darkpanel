@@ -73,6 +73,36 @@ Returned in the `output` field of the change that apply returns.
 | `name` | string | yes |  |
 | `volumesDeleted` | array of string | yes |  |
 
+## stacks.stack.deploy v1
+
+Deploy a commit of a stack's branch: check it out, pull its images and recreate its containers; when they do not run healthy, the previous commit and images are put back.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/stacks.stack.deploy/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/stacks.stack.deploy/v1/apply` |
+
+Minimum scope: `operate`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `commit` | string | yes | The full hash of the commit to deploy, such as the branch head the last fetch found. |
+| `name` | string | yes | The stack to deploy. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `from` | string | yes | The commit the stack ran before, empty for its first deploy. |
+| `name` | string | yes |  |
+| `to` | string | yes | The commit the stack runs now. |
+
 ## stacks.stack.edit v1
 
 Change a stack's repository, branch, files and settings; the next fetch and deploy use them. A new repository, branch, subdirectory or file list clears the stack's trust.

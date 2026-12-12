@@ -279,6 +279,7 @@ func (m module) stackActions() []core.ActionDef {
 			Summary: "List this host's stacks with their repository, branch and settings.",
 		}, list{}),
 		m.fetchAction(),
+		m.deployAction(),
 	}, m.secretActions()...)
 }
 

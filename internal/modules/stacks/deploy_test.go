@@ -1,0 +1,1208 @@
+package stacks
+
+import (
+	"archive/tar"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+var errNoSuchObject = &dockerapi.APIError{StatusCode: 404, Message: "no such object"}
+
+// Commits of the deploy tests, oldest first.
+var (
+	c1 = strings.Repeat("c1", 20)
+	c2 = strings.Repeat("c2", 20)
+	c3 = strings.Repeat("c3", 20)
+)
+
+// world is the remote repository, the checkouts and the Compose projects of
+// the deploy tests, as git, Compose and the daemon see them. Compose files
+// may hold @DIR@, which config resolves to the project directory.
+type world struct {
+	t       *testing.T
+	treeDir string
+	mu      sync.Mutex
+	// archives are each commit's files as git archive writes them, and
+	// checkouts as git checkout writes them when they differ.
+	archives, checkouts map[string]map[string]string
+	// history is the branch's commits, oldest first.
+	history []string
+	head    string
+	written map[string][]string // the files a checkout wrote, by checkout directory
+	// tags names the image ID of each reference, next the ID a pull moves
+	// a reference to, and unhealthy the images whose containers never get
+	// healthy.
+	tags, next       map[string]string
+	known, unhealthy map[string]bool
+	containers       map[string]dockerapi.ContainerJSON
+	events           []string
+	onPull           func()
+	failCheckout     string
+	configExit       int
+	configCalls      []string
+	resolvedSeen     [][]byte
+	listCalls        int
+	// checkoutLists is how many container lists came before each checkout.
+	checkoutLists []int
+}
+
+func newWorld(t *testing.T, r *rig) *world {
+	w := &world{
+		t: t, treeDir: r.treeDir, archives: map[string]map[string]string{}, checkouts: map[string]map[string]string{},
+		written: map[string][]string{}, tags: map[string]string{}, next: map[string]string{}, known: map[string]bool{},
+		unhealthy: map[string]bool{}, containers: map[string]dockerapi.ContainerJSON{},
+	}
+	r.docker.w = w
+	r.m.d.healthWait, r.m.d.healthPoll = 80*time.Millisecond, time.Millisecond
+	r.m.d.resolved = func(cfg []byte, repoDir, dataDir string) []Violation {
+		w.mu.Lock()
+		w.resolvedSeen = append(w.resolvedSeen, cfg)
+		w.mu.Unlock()
+		return CheckResolved(cfg, repoDir, dataDir)
+	}
+	return w
+}
+
+// commit adds a commit to the branch and makes it the head.
+func (w *world) commit(sha string, files map[string]string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.archives[sha] = files
+	w.history = append(w.history, sha)
+	w.head = sha
+}
+
+func (w *world) event(e string) {
+	w.events = append(w.events, e)
+}
+
+// since is the events from index i on.
+func (w *world) since(i int) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.events[i:])
+}
+
+func (w *world) mark() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.events)
+}
+
+func (w *world) git(cmd core.Cmd) (core.CmdResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	a := cmd.Args
+	if a[0] == "clone" {
+		w.event("clone")
+		return core.CmdResult{}, os.MkdirAll(filepath.Join(a[8], ".git"), 0o750)
+	}
+	dir := a[1]
+	switch a[2] {
+	case "fetch":
+		w.event("fetch")
+	case "rev-parse":
+		return core.CmdResult{Stdout: []byte(w.head + "\n")}, nil
+	case "log":
+		from, to, _ := strings.Cut(a[6], "..")
+		i, j := slices.Index(w.history, from), slices.Index(w.history, to)
+		var out strings.Builder
+		for k := j; k > i && i >= 0; k-- {
+			fmt.Fprintf(&out, "%s\x1fAda\x1f2026-12-01T10:00:00Z\x1fChange %s\n", w.history[k], w.history[k][:2])
+		}
+		return core.CmdResult{Stdout: []byte(out.String())}, nil
+	case "checkout":
+		sha := a[5]
+		files, ok := w.checkouts[sha]
+		if !ok {
+			files, ok = w.archives[sha]
+		}
+		if !ok || sha == w.failCheckout {
+			return core.CmdResult{ExitCode: 128, Stderr: []byte("fatal: reference is not a tree: " + sha)}, nil
+		}
+		for _, f := range w.written[dir] {
+			_ = os.Remove(filepath.Join(dir, f))
+		}
+		w.written[dir] = nil
+		for name, content := range files {
+			p := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+				return core.CmdResult{}, err
+			}
+			if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+				return core.CmdResult{}, err
+			}
+			w.written[dir] = append(w.written[dir], name)
+		}
+		w.event("checkout " + sha[:2])
+		w.checkoutLists = append(w.checkoutLists, w.listCalls)
+	}
+	return core.CmdResult{}, nil
+}
+
+// archive writes the tar git archive makes of a commit.
+func (w *world) archive(cmd core.Cmd, out io.Writer) error {
+	w.mu.Lock()
+	files, ok := w.archives[cmd.Args[4]]
+	w.mu.Unlock()
+	if !ok {
+		return errors.New("platform: /usr/bin/git exited with status 128")
+	}
+	tw := tar.NewWriter(out)
+	dirs := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		for d := filepath.Dir(name); d != "." && !dirs[d]; d = filepath.Dir(d) {
+			dirs[d] = true
+			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: d + "/", Mode: 0o755}); err != nil {
+				return err
+			}
+		}
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: int64(len(files[name]))}); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(tw, files[name]); err != nil {
+			return err
+		}
+	}
+	return tw.Close()
+}
+
+// composeCall is a docker compose vector read back.
+type composeCall struct {
+	dir, project string
+	files        []string
+	verb         string
+}
+
+func readCompose(args []string) composeCall {
+	c := composeCall{dir: args[2], project: args[4]}
+	rest := args[5:]
+	for len(rest) >= 2 && strings.HasPrefix(rest[0], "-") {
+		if rest[0] == "-f" {
+			c.files = append(c.files, rest[1])
+		}
+		rest = rest[2:]
+	}
+	c.verb = strings.Join(rest, " ")
+	return c
+}
+
+func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
+	c := readCompose(cmd.Args)
+	switch {
+	case c.verb == "config --format json":
+		w.mu.Lock()
+		w.event("config " + c.dir)
+		w.configCalls = append(w.configCalls, c.dir)
+		exit := w.configExit
+		w.mu.Unlock()
+		if exit != 0 {
+			return core.CmdResult{ExitCode: exit, Stderr: []byte("compose says SECRET=hunter2")}, nil
+		}
+		cfg, _, err := w.resolve(c)
+		if err != nil {
+			return core.CmdResult{ExitCode: 1, Stderr: []byte(err.Error())}, nil
+		}
+		return core.CmdResult{Stdout: cfg}, nil
+	case c.verb == "pull":
+		w.mu.Lock()
+		hook := w.onPull
+		w.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
+		_, images, err := w.resolve(c)
+		if err != nil {
+			return core.CmdResult{ExitCode: 1}, nil
+		}
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.event("pull")
+		for _, ref := range images {
+			if id, ok := w.next[ref]; ok {
+				w.tags[ref], w.known[id] = id, true
+			}
+		}
+	case strings.HasPrefix(c.verb, "up "):
+		_, images, err := w.resolve(c)
+		if err != nil {
+			return core.CmdResult{ExitCode: 1}, nil
+		}
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.event(c.verb)
+		w.up(c.project, images)
+	case c.verb == "down":
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.event("down")
+		for id, ct := range w.containers {
+			if ct.Config.Labels[projectLabel] == c.project {
+				delete(w.containers, id)
+			}
+		}
+	}
+	return core.CmdResult{}, nil
+}
+
+// up makes one running container per service from the image its reference
+// is tagged as, and removes the project's other containers.
+func (w *world) up(project string, images map[string]string) {
+	for id, ct := range w.containers {
+		if ct.Config.Labels[projectLabel] == project {
+			if _, ok := images[ct.Config.Labels["com.docker.compose.service"]]; !ok {
+				delete(w.containers, id)
+			}
+		}
+	}
+	for svc, ref := range images {
+		id, ok := w.tags[ref]
+		if !ok {
+			id = "sha256:" + strings.ReplaceAll(ref, ":", "-") + "-1"
+			w.tags[ref] = id
+		}
+		w.known[id] = true
+		cid := project + "-" + svc
+		ct := dockerapi.ContainerJSON{
+			ID: cid, Name: "/" + cid + "-1", Image: id,
+			Config:     dockerapi.ContainerConfig{Image: ref, Labels: map[string]string{projectLabel: project, "com.docker.compose.service": svc}},
+			State:      dockerapi.ContainerState{Status: "running", Running: true},
+			HostConfig: dockerapi.HostConfig{RestartPolicy: dockerapi.RestartPolicy{Name: "unless-stopped"}},
+		}
+		if w.unhealthy[id] {
+			ct.State.Health = &dockerapi.ContainerHealth{Status: "unhealthy"}
+		}
+		w.containers[cid] = ct
+	}
+}
+
+// running is the image ID each service of project runs.
+func (w *world) running(project string) map[string]string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := map[string]string{}
+	for _, ct := range w.containers {
+		if ct.Config.Labels[projectLabel] == project {
+			out[ct.Config.Labels["com.docker.compose.service"]] = ct.Image
+		}
+	}
+	return out
+}
+
+// resolve is a small docker compose config: it merges the files' services
+// and top-level objects, resolves @DIR@ and ${DARKPANEL_STACK_DATA}, and
+// writes paths absolute and mounts, env files and secret files long-form,
+// as Compose does. images is the reference of each service.
+func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
+	data := w.treeDir + "/" + c.project + "/" + dataDir
+	repl := strings.NewReplacer("@DIR@", c.dir, "${"+dataEnv+"}", data)
+	abs := func(p string) string {
+		if filepath.IsAbs(p) {
+			return filepath.Clean(p)
+		}
+		return filepath.Join(c.dir, p)
+	}
+	services := map[string]map[string]any{}
+	tops := map[string]map[string]any{}
+	for _, f := range c.files {
+		raw, err := os.ReadFile(f) //nolint:gosec // G304: a test's own file
+		if err != nil {
+			return nil, nil, fmt.Errorf("open %s: no such file", f)
+		}
+		docs, err := decodeYAML([]byte(repl.Replace(string(raw))))
+		if err != nil || len(docs) == 0 {
+			return nil, nil, fmt.Errorf("%s: not valid YAML", f)
+		}
+		top, _ := asMap(docs[0])
+		for k, v := range top {
+			m, _ := asMap(v)
+			for name, e := range m {
+				if k == "services" {
+					sv, _ := asMap(e)
+					if services[name] == nil {
+						services[name] = map[string]any{}
+					}
+					maps.Copy(services[name], sv)
+					continue
+				}
+				if tops[k] == nil {
+					tops[k] = map[string]any{}
+				}
+				tops[k][name] = e
+			}
+		}
+	}
+	images := map[string]string{}
+	for name, sv := range services {
+		images[name], _ = sv["image"].(string)
+		if vols, ok := sv["volumes"].([]any); ok {
+			for i, v := range vols {
+				s, ok := v.(string)
+				if !ok {
+					continue
+				}
+				parts := strings.Split(s, ":")
+				if !strings.HasPrefix(parts[0], ".") && !strings.HasPrefix(parts[0], "/") {
+					vols[i] = map[string]any{"type": "volume", "source": parts[0], "target": parts[1]}
+					continue
+				}
+				m := map[string]any{"type": "bind", "source": abs(parts[0]), "target": parts[1], "bind": map[string]any{}}
+				if len(parts) > 2 && parts[2] == "ro" {
+					m["read_only"] = true
+				}
+				vols[i] = m
+			}
+		}
+		if ef, ok := sv["env_file"].(string); ok {
+			sv["env_file"] = []any{map[string]any{"path": abs(ef), "required": true}}
+		}
+	}
+	for _, kind := range []string{"secrets", "configs"} {
+		for name, e := range tops[kind] {
+			m, _ := asMap(e)
+			if f, ok := m["file"].(string); ok {
+				m["file"] = abs(f)
+			}
+			m["name"] = c.project + "_" + name
+			tops[kind][name] = m
+		}
+	}
+	doc := map[string]any{"name": c.project, "services": services}
+	for k, v := range tops {
+		doc[k] = v
+	}
+	cfg, err := json.Marshal(doc)
+	return cfg, images, err
+}
+
+func (w *world) container(id string) (dockerapi.ContainerJSON, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ct, ok := w.containers[id]
+	return ct, ok
+}
+
+// The daemon calls of the update routine, answered from the rig's world.
+
+func (d *fakeDocker) InspectContainer(_ context.Context, id string) (dockerapi.ContainerJSON, error) {
+	if d.w == nil {
+		return dockerapi.ContainerJSON{}, errors.New("fakeDocker: this test has no containers to inspect")
+	}
+	ct, ok := d.w.container(id)
+	if !ok {
+		return dockerapi.ContainerJSON{}, errNoSuchObject
+	}
+	return ct, nil
+}
+
+func (d *fakeDocker) InspectImage(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
+	if d.w == nil {
+		return dockerapi.ImageInspect{}, errors.New("fakeDocker: this test keeps no images")
+	}
+	d.w.mu.Lock()
+	defer d.w.mu.Unlock()
+	if !d.w.known[ref] {
+		return dockerapi.ImageInspect{}, errNoSuchObject
+	}
+	return dockerapi.ImageInspect{ID: ref}, nil
+}
+
+func (d *fakeDocker) TagImage(_ context.Context, id, repo, tag string) error {
+	if d.w == nil {
+		return errors.New("fakeDocker: this test keeps no images")
+	}
+	d.w.mu.Lock()
+	defer d.w.mu.Unlock()
+	d.w.event("tag " + id + " " + repo + ":" + tag)
+	d.w.tags[repo+":"+tag] = id
+	return nil
+}
+
+// worldContainers lists the world's containers for ListContainers.
+func (d *fakeDocker) worldContainers(o dockerapi.ListContainersOptions) []dockerapi.ContainerSummary {
+	if d.w == nil {
+		return nil
+	}
+	d.w.mu.Lock()
+	defer d.w.mu.Unlock()
+	d.w.listCalls++
+	var out []dockerapi.ContainerSummary
+	for _, id := range slices.Sorted(maps.Keys(d.w.containers)) {
+		ct := d.w.containers[id]
+		if d.matches(ct.Config.Labels, o.Filters) {
+			out = append(out, dockerapi.ContainerSummary{ID: id, Labels: ct.Config.Labels})
+		}
+	}
+	return out
+}
+
+// deployRunner runs the deploy tests' commands against the world, and
+// records them in the rig's runner.
+type deployRunner struct {
+	w *world
+	f *fakeRunner
+}
+
+func (d deployRunner) record(cmd core.Cmd) {
+	d.f.mu.Lock()
+	defer d.f.mu.Unlock()
+	d.f.calls = append(d.f.calls, cmd)
+}
+
+func (d deployRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	d.record(cmd)
+	switch cmd.Path {
+	case platform.GitPath:
+		return d.w.git(cmd)
+	case update.DockerPath:
+		return d.w.compose(cmd)
+	}
+	return core.CmdResult{}, nil
+}
+
+func (d deployRunner) Stream(context.Context, string, []string, func([]byte) error) error {
+	return errors.New("deployRunner: Stream")
+}
+
+func (d deployRunner) Pipe(_ context.Context, cmd core.Cmd, _ io.Reader, out io.Writer) error {
+	d.record(cmd)
+	return d.w.archive(cmd, out)
+}
+
+// memEffects is a change's effect journal in memory.
+type memEffects struct {
+	mu   sync.Mutex
+	list []core.Effect
+}
+
+func (j *memEffects) Intend(_ context.Context, e core.Effect, _ []byte) (int, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	e.Seq, e.State = len(j.list)+1, core.EffectIntended
+	j.list = append(j.list, e)
+	return e.Seq, nil
+}
+
+func (j *memEffects) set(seq int, from, to core.EffectState, post *core.StateDoc) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if seq < 1 || seq > len(j.list) || j.list[seq-1].State != from {
+		return errors.New("memEffects: an illegal transition")
+	}
+	j.list[seq-1].State, j.list[seq-1].Post = to, post
+	return nil
+}
+
+func (j *memEffects) Made(_ context.Context, seq int, _ string, post core.StateDoc) error {
+	return j.set(seq, core.EffectIntended, core.EffectMade, &post)
+}
+
+func (j *memEffects) Skipped(_ context.Context, seq int) error {
+	return j.set(seq, core.EffectIntended, core.EffectSkipped, nil)
+}
+
+func (j *memEffects) List(context.Context) ([]core.Effect, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return slices.Clone(j.list), nil
+}
+
+func (j *memEffects) Secret(context.Context, int) ([]byte, error) { return nil, nil }
+
+// deployRig is a rig with stack shop created and a world with no commit
+// yet.
+type deployRig struct {
+	*rig
+	w *world
+	n int
+}
+
+func newDeployRig(t *testing.T) *deployRig {
+	t.Helper()
+	r := newRig(t)
+	r.done(refCreate, shopHTTPS)
+	return &deployRig{rig: r, w: newWorld(t, r)}
+}
+
+func (r *deployRig) handler() deploy { return deploy{m: r.m} }
+
+// changeEnv is the env of a deploy change's task, with a journal of its
+// own, as principal p.
+func (r *deployRig) changeEnv(p core.Principal) (core.Env, *memEffects) {
+	r.n++
+	j := &memEffects{}
+	env := r.env
+	env.Exec, env.Effects, env.ChangeID, env.Principal = deployRunner{w: r.w, f: r.run}, j, fmt.Sprintf("c-deploy-%d", r.n), p
+	return env, j
+}
+
+func (r *deployRig) planEnv() core.Env {
+	env := r.env
+	env.Exec = deployRunner{w: r.w, f: r.run}
+	return env
+}
+
+func (r *deployRig) planDeploy(name, commit string) (core.PlanOutcome, error) {
+	return r.handler().Plan(context.Background(), r.planEnv(), DeployInput{Name: name, Commit: commit})
+}
+
+// deploy runs a deploy's task as rigAdmin and answers its error and its
+// effect.
+func (r *deployRig) deploy(name, commit string) (Deployed, core.Effect, error) {
+	r.t.Helper()
+	env, j := r.changeEnv(rigAdmin)
+	out, err := r.handler().Task(context.Background(), env, DeployInput{Name: name, Commit: commit})
+	list, _ := j.List(context.Background())
+	var e core.Effect
+	if len(list) == 1 {
+		e = list[0]
+	} else if len(list) > 1 {
+		r.t.Fatalf("a deploy journaled %d effects, want at most 1", len(list))
+	}
+	return out, e, err
+}
+
+func (r *deployRig) mustDeploy(name, commit string) core.Effect {
+	r.t.Helper()
+	_, e, err := r.deploy(name, commit)
+	if err != nil {
+		r.t.Fatalf("deploy of %s: %v", commit[:2], err)
+	}
+	if e.State != core.EffectMade {
+		r.t.Fatalf("the deploy's effect is %s, want made", e.State)
+	}
+	return e
+}
+
+// undo runs the undo of a made deploy effect as principal p.
+func (r *deployRig) undo(e core.Effect, p core.Principal) error {
+	env, _ := r.changeEnv(p)
+	e.UndoTo = &e.Before
+	_, err := r.handler().Inverse(context.Background(), env, e)
+	return err
+}
+
+type deployRow struct {
+	actor, from, to, result string
+}
+
+// deploys are stack name's deploy rows, newest first.
+func (r *deployRig) deploys(name string) []deployRow {
+	r.t.Helper()
+	rows, err := r.db.Read().Query(`SELECT actor, from_commit, to_commit, result FROM stacks_deploys WHERE stack = ? ORDER BY id DESC`, name)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []deployRow
+	for rows.Next() {
+		var d deployRow
+		if err := rows.Scan(&d.actor, &d.from, &d.to, &d.result); err != nil {
+			r.t.Fatal(err)
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+func (r *deployRig) deployedNow(name string) string {
+	r.t.Helper()
+	commit, err := deployedCommit(context.Background(), r.db.Read(), name)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return commit
+}
+
+func (r *deployRig) repo(name string) string { return filepath.Join(r.treeDir, name, repoDir) }
+
+// repoFile is a file of stack name's checkout, empty when missing.
+func (r *deployRig) repoFile(name, rel string) string {
+	b, err := os.ReadFile(filepath.Join(r.repo(name), rel)) //nolint:gosec // G304: a test's own file
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+const webCompose = `services:
+  web:
+    image: nginx:1
+    volumes:
+      - ${DARKPANEL_STACK_DATA}/db:/var/lib/db
+`
+
+// compose is a Compose file of the given services, each with an image and
+// a writable bind of data directory db.
+func compose(images map[string]string) string {
+	var b strings.Builder
+	b.WriteString("services:\n")
+	for _, name := range slices.Sorted(maps.Keys(images)) {
+		fmt.Fprintf(&b, "  %s:\n    image: %s\n    volumes:\n      - ${DARKPANEL_STACK_DATA}/db:/var/lib/%s\n", name, images[name], name)
+	}
+	return b.String()
+}
+
+func wantCode(t *testing.T, err error, code errcode.Code) {
+	t.Helper()
+	if got := errcode.From(err).Code; err == nil || got != code {
+		t.Fatalf("error = %v (%s), want %s", err, got, code)
+	}
+}
+
+func hasEvent(events []string, prefix string) bool {
+	return slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, prefix) })
+}
+
+func TestDeploySpec(t *testing.T) {
+	r := newRig(t)
+	def, ok := r.reg.Action(core.ActionRef{Name: "stacks.stack.deploy", Version: 1})
+	if !ok {
+		t.Fatal("stacks.stack.deploy is not registered")
+	}
+	s := def.Spec
+	if s.Class != core.ClassCompensable || !s.Task || !s.LongRunning || s.ApplyTimeout != 30*time.Minute || s.MinScope != core.ScopeOperate ||
+		s.Side != core.SideAgent || s.StepUp || s.UndoStepUp || s.TypedConfirmation {
+		t.Errorf("spec = %+v, want a compensable operate task action of 30 minutes", s)
+	}
+	keys, err := s.LockKeysFor(json.RawMessage(`{"name":"shop"}`))
+	if err != nil || !slices.Equal(keys, []string{"compose:shop", "stacks:shop"}) {
+		t.Errorf("locks %q (%v), want compose:shop and stacks:shop", keys, err)
+	}
+}
+
+func TestDeployPlan(t *testing.T) {
+	t.Run("previews the extract with its paths on the checkout", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{
+			"compose.yaml": `services:
+  web:
+    image: nginx:1
+    environment:
+      SIBLING: "@DIR@x/f"
+      TOKEN: S3CRET-VALUE
+    env_file: app.env
+    volumes:
+      - ./conf:/etc/conf:ro
+      - ${DARKPANEL_STACK_DATA}/db:/var/lib/db
+    secrets: [s]
+secrets:
+  s:
+    file: ./s.txt
+`, "conf/site.conf": "x", "app.env": "A=1\n", "s.txt": "s\n"})
+		pv, err := r.planDeploy("shop", c1)
+		if err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		v := r.gitVectors()
+		if !slices.ContainsFunc(v, func(s string) bool { return strings.HasPrefix(s, "clone ") }) {
+			t.Errorf("the plan did not fetch: %q", v)
+		}
+		if len(r.w.configCalls) != 1 {
+			t.Fatalf("config ran in %q, want once in the extract", r.w.configCalls)
+		}
+		extract := r.w.configCalls[0]
+		id, ok := strings.CutPrefix(extract, filepath.Join(r.treeDir, "shop", planDirPrefix))
+		if !ok || len(id) != 16 {
+			t.Fatalf("config ran in %s, want %s<id>", extract, filepath.Join(r.treeDir, "shop", planDirPrefix))
+		}
+		if _, err := os.Lstat(extract); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the extract %s is still there after the plan: %v", extract, err)
+		}
+		if len(r.w.resolvedSeen) != 1 {
+			t.Fatalf("CheckResolved ran %d times, want once", len(r.w.resolvedSeen))
+		}
+		seen := string(r.w.resolvedSeen[0])
+		repo := r.repo("shop")
+		for _, want := range []string{repo + "/conf", repo + "/app.env", repo + "/s.txt", extract + "x/f"} {
+			if !strings.Contains(seen, `"`+want+`"`) {
+				t.Errorf("CheckResolved was given no %s:\n%s", want, seen)
+			}
+		}
+		if strings.Contains(seen, extract+"/") {
+			t.Errorf("CheckResolved was given a path below the extract:\n%s", seen)
+		}
+		if !says(pv.Diff, "first deploy") || !says(pv.Diff, "service web is added") || !says(pv.Diff, "data/db") {
+			t.Errorf("diff = %+v, want the first deploy, service web added and its data directory", pv.Diff)
+		}
+		r.leaks([]string{"S3CRET-VALUE", "hunter2"}, pv.Diff)
+		pv2, err := r.planDeploy("shop", c1)
+		if err != nil || pv2.StateHash != pv.StateHash {
+			t.Errorf("a second plan of the same deploy = %v, hash %s; want hash %s", err, pv2.StateHash, pv.StateHash)
+		}
+	})
+
+	t.Run("shows the commit range and the service diff", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{"compose.yaml": compose(map[string]string{"web": "nginx:1", "old": "redis:7", "api": "app:1"})})
+		r.mustDeploy("shop", c1)
+		r.w.commit(c2, map[string]string{"compose.yaml": compose(map[string]string{"web": "nginx:2", "api": "app:1", "worker": "app:1"}) +
+			"    environment:\n      MODE: S3CRET-MODE\n"})
+		r.w.commit(c3, map[string]string{"compose.yaml": compose(map[string]string{"web": "nginx:2"})})
+		pv, err := r.planDeploy("shop", c3)
+		if err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		for _, want := range []string{
+			"commit " + c1[:7] + " → " + c3[:7] + ": 2 commits", c2[:7] + " Change c2", c3[:7] + " Change c3",
+			"service api is removed", "service old is removed", "service web: image changed",
+		} {
+			if !says(pv.Diff, want) {
+				t.Errorf("diff has no %q: %+v", want, pv.Diff)
+			}
+		}
+		pv, err = r.planDeploy("shop", c2)
+		if err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		for _, want := range []string{"service worker is added", "service old is removed", "service web: image changed", "service api is unchanged"} {
+			if !says(pv.Diff, want) {
+				t.Errorf("diff has no %q: %+v", want, pv.Diff)
+			}
+		}
+		r.w.commit(c3, map[string]string{"compose.yaml": compose(map[string]string{"web": "nginx:1", "old": "redis:7", "api": "app:1"}) +
+			"    environment:\n      MODE: S3CRET-MODE\n"})
+		pv, err = r.planDeploy("shop", c3)
+		if err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		if !says(pv.Diff, "service web: configuration changed (environment)") || says(pv.Diff, "service web: image changed") {
+			t.Errorf("diff = %+v, want web's environment named as changed and its image not", pv.Diff)
+		}
+		r.leaks([]string{"S3CRET-MODE"}, pv.Diff)
+	})
+
+	t.Run("refusals", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{"compose.yaml": "services:\n  web:\n    image: nginx:1\n    privileged: true\n"})
+		_, err := r.planDeploy("shop", c1)
+		wantCode(t, err, errcode.StacksRestricted)
+		if !core.IsDefinite(err) || len(r.w.configCalls) != 0 {
+			t.Errorf("a raw refusal = %v after config ran in %q; want Definite before config", err, r.w.configCalls)
+		}
+		_, err = r.planDeploy("shop", c3)
+		wantCode(t, err, errcode.NotFound)
+		_, err = r.planDeploy("shop", "C1")
+		wantCode(t, err, errcode.InvalidInput)
+		_, err = r.planDeploy("nope", c1)
+		wantCode(t, err, errcode.NotFound)
+		r.w.commit(c2, map[string]string{"other.yaml": webCompose})
+		_, err = r.planDeploy("shop", c2)
+		wantCode(t, err, errcode.InvalidInput)
+
+		r.w.commit(c3, map[string]string{"compose.yaml": webCompose})
+		r.w.configExit = 1
+		_, err = r.planDeploy("shop", c3)
+		wantCode(t, err, errcode.DockerComposeUnavailable)
+		r.leaks([]string{"hunter2"}, err.Error())
+		r.w.configExit = 0
+
+		unlock, ok, err := tryLockStack(filepath.Join(r.treeDir, "shop"))
+		if err != nil || !ok {
+			t.Fatal(err)
+		}
+		_, err = r.planDeploy("shop", c3)
+		unlock()
+		wantCode(t, err, errcode.ChangeBusy)
+		if _, err := r.planDeploy("shop", c3); err != nil {
+			t.Errorf("a plan once the mutex is free: %v", err)
+		}
+		entries, _ := os.ReadDir(filepath.Join(r.treeDir, "shop"))
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), planDirPrefix) {
+				t.Errorf("plan directory %s is left behind", e.Name())
+			}
+		}
+	})
+
+	t.Run("a trusted stack is not checked", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.exec("UPDATE stacks_stacks SET trusted = 1 WHERE name = 'shop'")
+		r.w.commit(c1, map[string]string{"compose.yaml": "services:\n  web:\n    image: nginx:1\n    privileged: true\n"})
+		pv, err := r.planDeploy("shop", c1)
+		if err != nil || !says(pv.Diff, "trusted with root") || len(r.w.resolvedSeen) != 0 {
+			t.Errorf("plan = %+v, %v after %d resolved checks; want it previewed unchecked", pv.Diff, err, len(r.w.resolvedSeen))
+		}
+	})
+}
+
+func TestDeployApply(t *testing.T) {
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	if err := os.Remove(filepath.Join(r.treeDir, "shop", envFileName)); err != nil {
+		t.Fatal(err)
+	}
+	dataSub := filepath.Join(r.treeDir, "shop", dataDir, "db")
+	r.w.onPull = func() {
+		info, err := os.Lstat(dataSub)
+		ok := err == nil && info.IsDir() && info.Mode().Perm() == 0o755
+		r.w.mu.Lock()
+		r.w.event(fmt.Sprintf("data dir ready %t", ok))
+		r.w.mu.Unlock()
+	}
+	out, e, err := r.deploy("shop", c1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.w.checkoutLists) == 0 || r.w.checkoutLists[0] == 0 {
+		t.Errorf("container lists before the checkout = %v, want the images recorded first", r.w.checkoutLists)
+	}
+	if out != (Deployed{Name: "shop", From: "", To: c1}) {
+		t.Errorf("output = %+v", out)
+	}
+	repo := r.repo("shop")
+	want := []string{"checkout c1", "config " + repo, "data dir ready true", "pull", "up -d --no-build --remove-orphans"}
+	if got := r.w.since(0); !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+	var before deployState
+	if err := json.Unmarshal(e.Before.State, &before); err != nil || before.Commit != "" || before.Images.Services == nil {
+		t.Errorf("the effect's before state = %s, want no commit and the (empty) image record", e.Before.State)
+	}
+	var after deployState
+	if err := json.Unmarshal(e.Post.State, &after); err != nil || after.Commit != c1 || after.Images.Services["web"].Ref != "nginx:1" {
+		t.Errorf("the effect's post state = %s, want commit c1 running nginx:1", e.Post.State)
+	}
+	var upDir string
+	for _, v := range r.run.vectors() {
+		if strings.HasSuffix(v, " up -d --no-build --remove-orphans") {
+			upDir = readCompose(strings.Fields(strings.TrimPrefix(v, update.DockerPath+" "))).dir
+		}
+	}
+	if upDir != repo {
+		t.Errorf("up ran in %q, want the checked directory %s", upDir, repo)
+	}
+	if got := r.deploys("shop"); !slices.Equal(got, []deployRow{{rigAdmin.Actor, "", c1, deploySucceeded}}) {
+		t.Errorf("deploy rows = %+v", got)
+	}
+	if !strings.Contains(r.envFile("shop"), dataEnv+"=") {
+		t.Errorf(".env was not written again before the up: %q", r.envFile("shop"))
+	}
+	if err := r.handler().Verify(context.Background(), r.planEnv(), DeployInput{Name: "shop", Commit: c1}, out); err != nil {
+		t.Errorf("Verify: %v", err)
+	}
+
+	t.Run("observe", func(t *testing.T) {
+		obs, err := r.handler().Observe(context.Background(), r.planEnv(), e)
+		if err != nil || obs.Matches != 1 || !obs.Exclusive || string(obs.Current.State) != string(e.Post.State) {
+			t.Errorf("observation = %+v, %v; want the effect's post state", obs, err)
+		}
+	})
+}
+
+func TestDeployRollback(t *testing.T) {
+	t.Run("a wait failure puts the previous commit and images back", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+		r.mustDeploy("shop", c1)
+		first := r.w.running("shop")["web"]
+		r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    environment:\n      A: \"2\"\n"})
+		r.w.next["nginx:1"], r.w.unhealthy["sha256:next"] = "sha256:next", true
+		at := r.w.mark()
+		_, e, err := r.deploy("shop", c2)
+		wantCode(t, err, errcode.Unavailable)
+		if core.IsDefinite(err) || !strings.Contains(err.Error(), "were put back") {
+			t.Errorf("error = %v, want a non-Definite failure saying the previous commit was put back", err)
+		}
+		want := []string{"checkout c2", "config " + r.repo("shop"), "pull", "up -d --no-build --remove-orphans",
+			"checkout c1", "config " + r.repo("shop"), "tag " + first + " nginx:1", "up -d --no-build --remove-orphans"}
+		if got := r.w.since(at); !slices.Equal(got, want) {
+			t.Errorf("events = %q, want %q", got, want)
+		}
+		if got := r.w.running("shop")["web"]; got != first {
+			t.Errorf("web runs %s after the rollback, want %s", got, first)
+		}
+		if e.State != core.EffectSkipped {
+			t.Errorf("effect is %s, want skipped", e.State)
+		}
+		if got := r.deploys("shop")[0]; got != (deployRow{rigAdmin.Actor, c1, c2, deployFailed}) || r.deployedNow("shop") != c1 {
+			t.Errorf("newest row = %+v, deployed %s; want failed c1→c2 and c1", got, r.deployedNow("shop"))
+		}
+		if strings.Contains(r.repoFile("shop", "compose.yaml"), "environment") {
+			t.Error("the checkout still holds commit c2")
+		}
+	})
+
+	t.Run("a failed first deploy runs down", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+		r.w.unhealthy["sha256:nginx-1-1"] = true
+		r.vols("shop-db")
+		data := filepath.Join(r.treeDir, "shop", dataDir, "db", "keep.txt")
+		r.w.onPull = func() { _ = os.WriteFile(data, []byte("x"), 0o600) }
+		at := r.w.mark()
+		_, e, err := r.deploy("shop", c1)
+		if err == nil || !strings.Contains(err.Error(), "keeping its volumes and data") {
+			t.Fatalf("error = %v, want the failure and the down", err)
+		}
+		got := r.w.since(at)
+		if got[len(got)-1] != "down" || hasEvent(got, "tag ") {
+			t.Errorf("events = %q, want down at the end and no tag", got)
+		}
+		if len(r.w.running("shop")) != 0 || e.State != core.EffectSkipped {
+			t.Errorf("containers %v, effect %s; want none and skipped", r.w.running("shop"), e.State)
+		}
+		if _, err := os.Stat(data); err != nil {
+			t.Errorf("the data file is gone: %v", err)
+		}
+		for _, v := range r.run.vectors() {
+			if strings.Contains(v, "down -v") || strings.Contains(v, "--volumes") {
+				t.Errorf("a down removed volumes: %s", v)
+			}
+		}
+		if got := r.deploys("shop"); !slices.Equal(got, []deployRow{{rigAdmin.Actor, "", c1, deployFailed}}) {
+			t.Errorf("rows = %+v", got)
+		}
+	})
+
+	t.Run("the undo does what the rollback does", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+		first := r.mustDeploy("shop", c1)
+		was := r.w.running("shop")["web"]
+		r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    environment:\n      A: \"2\"\n"})
+		r.w.next["nginx:1"] = "sha256:next"
+		e := r.mustDeploy("shop", c2)
+		if r.w.running("shop")["web"] != "sha256:next" {
+			t.Fatal("the second deploy did not move web to the pulled image")
+		}
+		at := r.w.mark()
+		if err := r.undo(e, rigAdmin); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"checkout c1", "config " + r.repo("shop"), "tag " + was + " nginx:1", "up -d --no-build --remove-orphans"}
+		if got := r.w.since(at); !slices.Equal(got, want) {
+			t.Errorf("events = %q, want %q", got, want)
+		}
+		if r.w.running("shop")["web"] != was {
+			t.Errorf("web runs %s after the undo, want %s", r.w.running("shop")["web"], was)
+		}
+		at = r.w.mark()
+		if err := r.undo(first, rigAdmin); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.w.since(at); !slices.Equal(got, []string{"down"}) || len(r.w.running("shop")) != 0 {
+			t.Errorf("the undo of a first deploy ran %q and left %v, want down alone", got, r.w.running("shop"))
+		}
+	})
+}
+
+// vols gives the rig's project volumes; a down that removed volumes would
+// show in the runner's vectors, which the tests read.
+func (r *deployRig) vols(names ...string) {
+	for _, n := range names {
+		r.docker.vols = append(r.docker.vols, dockerapi.Volume{Name: n, Labels: map[string]string{projectLabel: "shop"}})
+	}
+}
+
+func TestApplyCheckUsesCheckout(t *testing.T) {
+	refused := "services:\n  web:\n    image: nginx:1\n    privileged: true\n"
+	cases := []struct {
+		name     string
+		files    []string
+		archive  map[string]string
+		checkout map[string]string
+		rawOnly  bool
+	}{
+		{"export-ignore", []string{"compose.yaml", "compose.override.yaml"},
+			map[string]string{"compose.yaml": webCompose},
+			map[string]string{"compose.yaml": webCompose, "compose.override.yaml": refused}, true},
+		{"export-subst", []string{"compose.yaml"},
+			map[string]string{"compose.yaml": webCompose},
+			map[string]string{"compose.yaml": webCompose + "    $Format:%H$: x\n"}, true},
+		{"resolved only", []string{"compose.yaml"},
+			map[string]string{"compose.yaml": webCompose},
+			map[string]string{"compose.yaml": webCompose + "      - ${DARKPANEL_STACK_DATA}/../escape:/x\n"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newDeployRig(t)
+			if len(c.files) > 1 {
+				r.done(refEdit, EditInput{Name: "shop", ComposeFiles: &c.files})
+			}
+			first := map[string]string{"compose.yaml": webCompose}
+			if len(c.files) > 1 {
+				first["compose.override.yaml"] = "services:\n  web:\n    restart: always\n"
+			}
+			r.w.commit(c1, first)
+			r.mustDeploy("shop", c1)
+			r.w.commit(c2, c.archive)
+			r.w.checkouts[c2] = c.checkout
+			pv, err := r.planDeploy("shop", c2)
+			if err != nil {
+				t.Fatalf("the preview refused the archive: %v", err)
+			}
+			if len(c.files) > 1 && !says(pv.Diff, "compose.override.yaml is not in the archive") {
+				t.Errorf("diff = %+v, want the missing file named", pv.Diff)
+			}
+			at := r.w.mark()
+			_, e, err := r.deploy("shop", c2)
+			wantCode(t, err, errcode.StacksRestricted)
+			got := r.w.since(at)
+			if hasEvent(got, "pull") || hasEvent(got, "up ") {
+				t.Errorf("events = %q, want no pull and no up", got)
+			}
+			if c.rawOnly && hasEvent(got, "config ") {
+				t.Errorf("events = %q, want the raw check to refuse before config", got)
+			}
+			if got[len(got)-1] != "checkout c1" || r.repoFile("shop", "compose.yaml") != webCompose {
+				t.Errorf("events = %q, want the previous checkout restored", got)
+			}
+			if e.State != core.EffectSkipped || r.deployedNow("shop") != c1 || r.deploys("shop")[0].result != deployFailed {
+				t.Errorf("effect %s, deployed %s, rows %+v; want skipped, c1 and a failed row", e.State, r.deployedNow("shop"), r.deploys("shop"))
+			}
+		})
+	}
+}
+
+func TestPlantedSymlinkIgnored(t *testing.T) {
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	r.mustDeploy("shop", c1)
+	db := filepath.Join(r.treeDir, "shop", dataDir, "db")
+	if err := os.RemoveAll(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc", db); err != nil {
+		t.Fatal(err)
+	}
+	r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
+	at := r.w.mark()
+	_, _, err := r.deploy("shop", c2)
+	wantCode(t, err, errcode.StacksRestricted)
+	if !strings.Contains(err.Error(), "data/db") {
+		t.Errorf("error %q does not name the data directory", err)
+	}
+	if got := r.w.since(at); hasEvent(got, "pull") || hasEvent(got, "up ") {
+		t.Errorf("events = %q, want nothing pulled or mounted", got)
+	}
+	if target, err := os.Readlink(db); err != nil || target != "/etc" {
+		t.Errorf("the planted link = %q, %v; want it left alone", target, err)
+	}
+}
+
+func TestDataSurvives(t *testing.T) {
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	r.mustDeploy("shop", c1)
+	keep := filepath.Join(r.treeDir, "shop", dataDir, "db", "keep.txt")
+	if err := os.WriteFile(keep, []byte("rows"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	survives := func(after string) {
+		t.Helper()
+		if b, err := os.ReadFile(keep); err != nil || string(b) != "rows" { //nolint:gosec // G304: a test's own file
+			t.Errorf("after %s the data file = %q, %v", after, b, err)
+		}
+	}
+	r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
+	e := r.mustDeploy("shop", c2)
+	survives("a deploy")
+	r.w.commit(c3, map[string]string{"compose.yaml": webCompose + "    restart: on-failure\n"})
+	r.w.next["nginx:1"], r.w.unhealthy["sha256:bad"] = "sha256:bad", true
+	if _, _, err := r.deploy("shop", c3); err == nil {
+		t.Fatal("the deploy of c3 passed")
+	}
+	survives("a rollback")
+	if err := r.undo(e, rigAdmin); err != nil {
+		t.Fatal(err)
+	}
+	survives("an undo")
+}
+
+func TestDeployedCommit(t *testing.T) {
+	alice := core.Principal{Actor: "user:alice", UserID: "alice", Scope: core.ScopeAdmin, Source: "test"}
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
+	r.w.commit(c3, map[string]string{"compose.yaml": webCompose + "    restart: on-failure\n"})
+	r.mustDeploy("shop", c1)
+	e := r.mustDeploy("shop", c2)
+	if got := r.deployedNow("shop"); got != c2 || r.deploys("shop")[0] != (deployRow{rigAdmin.Actor, c1, c2, deploySucceeded}) {
+		t.Errorf("after c1, c2: deployed %s, newest row %+v", got, r.deploys("shop")[0])
+	}
+	if err := r.undo(e, alice); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.deployedNow("shop"); got != c1 || r.deploys("shop")[0] != (deployRow{alice.Actor, c1, c2, deployUndone}) {
+		t.Errorf("after the undo: deployed %s, newest row %+v; want c1 and an undone row naming the undoer", got, r.deploys("shop")[0])
+	}
+	r.mustDeploy("shop", c2)
+	if got := r.deployedNow("shop"); got != c2 {
+		t.Errorf("after a fresh deploy of c2: deployed %s", got)
+	}
+	r.w.next["nginx:1"], r.w.unhealthy["sha256:bad"] = "sha256:bad", true
+	if _, _, err := r.deploy("shop", c3); err == nil {
+		t.Fatal("the deploy of c3 passed")
+	}
+	if got := r.deployedNow("shop"); got != c2 || r.deploys("shop")[0] != (deployRow{rigAdmin.Actor, c2, c3, deployFailed}) {
+		t.Errorf("after a failed c3: deployed %s, newest row %+v", got, r.deploys("shop")[0])
+	}
+	for range 20 {
+		if _, _, err := r.deploy("shop", c3); err == nil {
+			t.Fatal("a deploy of c3 passed")
+		}
+	}
+	if n := len(r.deploys("shop")); n != keepDeploys || r.deployedNow("shop") != c2 {
+		t.Errorf("after 20 more failures: %d rows, deployed %s; want %d and c2", n, r.deployedNow("shop"), keepDeploys)
+	}
+
+	r.done(refCreate, CreateInput{Name: "blog", URL: "https://git.example.com/a/blog.git"})
+	r.w.unhealthy["sha256:nginx-1-1"] = true
+	r.w.tags = map[string]string{}
+	if _, _, err := r.deploy("blog", c1); err == nil {
+		t.Fatal("the first deploy of blog passed")
+	}
+	if got := r.deploys("blog"); !slices.Equal(got, []deployRow{{rigAdmin.Actor, "", c1, deployFailed}}) || r.deployedNow("blog") != "" {
+		t.Errorf("blog: rows %+v, deployed %q; want one failed row from nothing and no deployed commit", got, r.deployedNow("blog"))
+	}
+}
+
+// TestDeployVectorsPassTheExecRule checks the commands a deploy builds, in
+// the production tree, against the production exec rules.
+func TestDeployVectorsPassTheExecRule(t *testing.T) {
+	m := module{d: deps{treeDir: TreeDir}}
+	r := row{record: record{Name: "shop", fields: fields{Subdirectory: "deploy", ComposeFiles: []string{"compose.yaml", "prod.yaml"},
+		Profiles: []string{"web"}}}}
+	p := m.project(r)
+	extract := p
+	extract.Dir = TreeDir + "/shop/" + planDirPrefix + "0123456789abcdef/deploy"
+	extract.Files = []string{extract.Dir + "/compose.yaml"}
+	repo := TreeDir + "/shop/" + repoDir
+	cmds := []core.Cmd{
+		{Path: update.DockerPath, Args: p.Args("config", "--format", "json")},
+		{Path: update.DockerPath, Args: extract.Args("config", "--format", "json")},
+		{Path: update.DockerPath, Args: p.Args("up", "-d", "--no-build", "--remove-orphans")},
+		{Path: platform.GitPath, Args: []string{"-C", repo, "archive", "--format=tar", c1}},
+		{Path: platform.GitPath, Args: []string{"-C", repo, "checkout", "--force", "--detach", c1}},
+		{Path: platform.GitPath, Args: []string{"-C", repo, "log", platform.GitLogFormat, "-n", maxCommits, c1 + ".." + c2}},
+	}
+	for _, c := range cmds {
+		matched := false
+		for _, rule := range platform.ProductionRules() {
+			if rule.Path == c.Path && rule.Match(c.Args) == nil {
+				matched = true
+			}
+		}
+		if !matched {
+			t.Errorf("no production exec rule allows %s %q", c.Path, c.Args)
+		}
+	}
+}
