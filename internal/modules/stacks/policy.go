@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -113,9 +114,16 @@ func (p *policy) refuse(service, key string) {
 func CheckRaw(repoDir string, files []string, dataDir string) []Violation {
 	var out []Violation
 	seen := map[string]bool{}
-	var check func(rel string, compose bool)
-	check = func(rel string, compose bool) {
-		if seen[rel] || !compose {
+	// Compose reads the paths of every -f file from the project directory,
+	// the first file's; an included or extended file reads its own from
+	// its directory.
+	projectDir := repoDir
+	if len(files) > 0 {
+		projectDir = filepath.Join(repoDir, filepath.Dir(files[0]))
+	}
+	var check func(rel, dir string)
+	check = func(rel, dir string) {
+		if seen[rel] {
 			return
 		}
 		seen[rel] = true
@@ -124,24 +132,26 @@ func CheckRaw(repoDir string, files []string, dataDir string) []Violation {
 			out = append(out, Violation{File: rel, Key: "unreadable"})
 			return
 		}
-		doc, err := decodeYAML(data)
+		docs, err := decodeYAML(data)
 		if err != nil {
 			out = append(out, Violation{File: rel, Key: "not valid YAML"})
 			return
 		}
-		p := &policy{repoDir: repoDir, dataDir: dataDir, file: rel, dir: filepath.Join(repoDir, filepath.Dir(rel)), out: &out}
+		p := &policy{repoDir: repoDir, dataDir: dataDir, file: rel, dir: dir, out: &out}
 		p.follow = func(ref string, compose bool) bool {
 			target, ok := insideRepo(repoDir, p.dir, ref)
-			if ok {
-				check(target, compose)
+			if ok && compose {
+				check(target, filepath.Join(repoDir, filepath.Dir(target)))
 			}
 			return ok
 		}
-		p.document(doc)
+		for _, doc := range docs {
+			p.document(doc)
+		}
 	}
 	for _, f := range files {
 		if target, ok := insideRepo(repoDir, repoDir, f); ok {
-			check(target, true)
+			check(target, projectDir)
 		} else {
 			out = append(out, Violation{File: f, Key: "path"})
 		}
@@ -172,12 +182,23 @@ func sorted(v []Violation) []Violation {
 	return slices.Compact(v)
 }
 
-func decodeYAML(data []byte) (any, error) {
-	var doc any
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, err
+// decodeYAML reads every document of a file: each one is checked.
+func decodeYAML(data []byte) ([]any, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var docs []any
+	for {
+		var doc any
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return docs, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if doc != nil {
+			docs = append(docs, doc)
+		}
 	}
-	return doc, nil
 }
 
 // asMap is v as a mapping with string keys.
@@ -217,7 +238,7 @@ func insideRepo(repoDir, dir, ref string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	resolved, err := evalExisting(filepath.Clean(ref))
+	resolved, err := evalExisting(filepath.Clean(ref), 0)
 	if err != nil {
 		return "", false
 	}
@@ -229,17 +250,31 @@ func insideRepo(repoDir, dir, ref string) (string, bool) {
 }
 
 // evalExisting resolves the symlinks of p's longest existing ancestor: a
-// file an optional env_file names may be missing.
-func evalExisting(p string) (string, error) {
+// file an optional env_file names may be missing. A symlink whose target is
+// missing is followed to where that target would be, which may be outside.
+func evalExisting(p string, depth int) (string, error) {
+	if depth > 40 {
+		return "", errors.New("too many levels of symbolic links")
+	}
 	resolved, err := filepath.EvalSymlinks(p)
 	if err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return resolved, err
+	}
+	if info, lerr := os.Lstat(p); lerr == nil && info.Mode()&fs.ModeSymlink != 0 {
+		target, err := os.Readlink(p)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(p), target)
+		}
+		return evalExisting(filepath.Clean(target), depth+1)
 	}
 	parent := filepath.Dir(p)
 	if parent == p {
 		return "", err
 	}
-	base, err := evalExisting(parent)
+	base, err := evalExisting(parent, depth+1)
 	if err != nil {
 		return "", err
 	}
@@ -546,7 +581,8 @@ func (p *policy) bind(service, at, source string, readOnly bool) {
 	}
 	source = filepath.Clean(source)
 	if readOnly {
-		if !within(p.repoDir, source) {
+		// Docker follows a symlink in the source when it mounts it.
+		if _, ok := insideRepo(p.repoDir, p.dir, source); !ok {
 			p.refuse(service, at)
 		}
 		return

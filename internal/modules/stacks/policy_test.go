@@ -92,6 +92,8 @@ func TestPolicyRefusals(t *testing.T) {
 		"link_include":              {Key: "include[0].path"},
 		"link_extends":              {Service: "web", Key: "extends.file"},
 		"link_secret_file":          {Key: "secrets.s.file"},
+		"link_bind_ro":              {Service: "web", Key: "volumes[0]"},
+		"second_document":           {Service: "web", Key: "privileged"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, data := policyRepo(t, name)
@@ -183,5 +185,43 @@ func TestRefusalNamesNoValue(t *testing.T) {
 	if e := errcode.From(err); e.Code != errcode.StacksRestricted || strings.Contains(e.Error(), "S3CRET") ||
 		!strings.Contains(e.Error(), "compose.yaml: service web: env_file") {
 		t.Errorf("refusal %v, want stacks.restricted naming the file, service and key and no value", err)
+	}
+}
+
+// TestPolicyPathBases: every -f file reads its paths from the first file's
+// directory, as Compose does, and a symlink whose target is missing is
+// followed.
+func TestPolicyPathBases(t *testing.T) {
+	repo, data := policyRepo(t, "accept")
+	write := func(rel, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, rel)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, rel), []byte(body), 0o600); err != nil { //nolint:gosec // G703: the test's own temporary tree
+			t.Fatal(err)
+		}
+	}
+	write("compose.yaml", "services:\n  web:\n    image: nginx:1\n")
+	write("a/b/inner.env", "A=1\n")
+	if err := os.Symlink(filepath.Join(filepath.Dir(repo), "missing.env"), filepath.Join(repo, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		envFile string
+		refused bool
+	}{
+		{"../../victim/.env", true}, // inside a/b, but outside the project directory
+		{"link", true},              // <repo>/link, pointing outside
+		{"dangling", true},          // a link to a missing file outside
+		{"a/b/inner.env", false},    // from the project directory
+		{"inner.env", false},        // missing: optional, inside
+	} {
+		write("a/b/override.yaml", "services:\n  web:\n    env_file: "+tc.envFile+"\n")
+		got := CheckRaw(repo, []string{"compose.yaml", "a/b/override.yaml"}, data)
+		want := Violation{File: "a/b/override.yaml", Service: "web", Key: "env_file"}
+		if slices.Contains(got, want) != tc.refused {
+			t.Errorf("env_file %s: violations %v, refused want %v", tc.envFile, got, tc.refused)
+		}
 	}
 }
