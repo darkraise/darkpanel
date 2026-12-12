@@ -94,6 +94,7 @@ func TestPolicyRefusals(t *testing.T) {
 		"link_secret_file":          {Key: "secrets.s.file"},
 		"link_bind_ro":              {Service: "web", Key: "volumes[0]"},
 		"second_document":           {Service: "web", Key: "privileged"},
+		"logging_syslog":            {Service: "web", Key: "logging.driver"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, data := policyRepo(t, name)

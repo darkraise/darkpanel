@@ -432,7 +432,13 @@ func (p *policy) service(name string, v any) {
 		case "healthcheck":
 			p.keys(name, k, val, healthcheckKeys)
 		case "logging":
-			p.keys(name, k, val, loggingKeys)
+			// Another driver has the daemon connect where the stack says, or
+			// use the daemon's own cloud credentials.
+			if l := p.keys(name, k, val, loggingKeys); l != nil {
+				if d, ok := l["driver"]; ok && d != "json-file" && d != "local" && d != "none" {
+					p.refuse(name, "logging.driver")
+				}
+			}
 		case "depends_on":
 			if _, ok := val.([]any); !ok {
 				p.each(val, k, func(dep string, e any) { p.keys(name, k+"."+dep, e, dependsKeys) })

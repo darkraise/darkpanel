@@ -45,6 +45,12 @@
         "A": "1"
       },
       "image": "nginx:1",
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m"
+        }
+      },
       "networks": {
         "darkpanel-data": null,
         "default": null
