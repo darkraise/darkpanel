@@ -46,6 +46,7 @@ type world struct {
 	history []string
 	head    string
 	written map[string][]string // the files a checkout wrote, by checkout directory
+	at      map[string]string   // the commit each checkout directory holds
 	// tags names the image ID of each reference, next the ID a pull moves
 	// a reference to, and unhealthy the images whose containers never get
 	// healthy.
@@ -70,7 +71,7 @@ type world struct {
 func newWorld(t *testing.T, r *rig) *world {
 	w := &world{
 		t: t, treeDir: r.treeDir, archives: map[string]map[string]string{}, checkouts: map[string]map[string]string{},
-		written: map[string][]string{}, tags: map[string]string{}, next: map[string]string{}, known: map[string]bool{},
+		written: map[string][]string{}, at: map[string]string{}, tags: map[string]string{}, next: map[string]string{}, known: map[string]bool{},
 		unhealthy: map[string]bool{}, containers: map[string]dockerapi.ContainerJSON{},
 	}
 	r.docker.w = w
@@ -123,6 +124,9 @@ func (w *world) git(cmd core.Cmd) (core.CmdResult, error) {
 	case "fetch":
 		w.event("fetch")
 	case "rev-parse":
+		if a[3] == "HEAD" {
+			return core.CmdResult{Stdout: []byte(w.at[dir] + "\n")}, nil
+		}
 		return core.CmdResult{Stdout: []byte(w.head + "\n")}, nil
 	case "log":
 		from, to, _ := strings.Cut(a[6], "..")
@@ -155,6 +159,7 @@ func (w *world) git(cmd core.Cmd) (core.CmdResult, error) {
 			}
 			w.written[dir] = append(w.written[dir], name)
 		}
+		w.at[dir] = sha
 		w.event("checkout " + sha[:2])
 		w.checkoutLists = append(w.checkoutLists, w.listCalls)
 	}
@@ -459,7 +464,7 @@ func (d *fakeDocker) worldContainers(o dockerapi.ListContainersOptions) ([]docke
 	for _, id := range slices.Sorted(maps.Keys(d.w.containers)) {
 		ct := d.w.containers[id]
 		if d.matches(ct.Config.Labels, o.Filters) {
-			out = append(out, dockerapi.ContainerSummary{ID: id, Labels: ct.Config.Labels})
+			out = append(out, dockerapi.ContainerSummary{ID: id, Labels: ct.Config.Labels, State: ct.State.Status})
 		}
 	}
 	return out, nil

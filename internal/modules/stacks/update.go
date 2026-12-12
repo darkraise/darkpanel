@@ -1,0 +1,299 @@
+package stacks
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
+)
+
+const updateEffectPrefix = ID + ".update:"
+
+// UpdateInput names the stack to update.
+type UpdateInput struct {
+	Name string `json:"name" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,39}$" jsonschema_description:"The stack whose images to pull."`
+}
+
+// Updated is the output of stacks.stack.update.
+type Updated struct {
+	Name    string   `json:"name"`
+	Commit  string   `json:"commit" jsonschema_description:"The deployed commit, which the update leaves as it is."`
+	Changed []string `json:"changed" jsonschema_description:"The services that run another image now."`
+}
+
+func (m module) updateAction() core.ActionDef {
+	return core.DefineTask[UpdateInput, Updated](core.ActionSpec{
+		Name: ID + ".stack.update", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
+		Summary: "Pull the images of a stack's deployed commit and recreate the containers whose image changed; when they do not " +
+			"run healthy, the images they ran are put back.",
+		LockKeysFor: stackLockKeys, LockKeyPrefixes: []string{composeKeyPrefix, stackKeyPrefix},
+		MinScope: core.ScopeOperate, ApplyTimeout: deployTimeout,
+	}, stackUpdate{m: m})
+}
+
+// stackUpdate runs the shared update routine on a stack's project at its
+// deployed commit; the checkout is never moved. Its one effect is the image
+// of each service, at that commit.
+type stackUpdate struct{ m module }
+
+// deployedHead is the commit stack st runs, refused when the stack was
+// never deployed or its checkout holds another commit, as a deploy whose
+// rollback failed can leave it: an up there would run what no deploy
+// recorded.
+func deployedHead(ctx context.Context, env core.Env, st stackCtx) (string, error) {
+	commit, err := deployedCommit(ctx, env.DB.Read(), st.name)
+	if err != nil {
+		return "", core.Definite(err)
+	}
+	if commit == "" {
+		return "", refuse(errcode.InvalidInput, "stack %s was never deployed; deploy a commit first", st.name)
+	}
+	out, err := gitRun(ctx, st, "-C", st.dir, "rev-parse", "HEAD")
+	if err != nil {
+		return "", core.Definite(err)
+	}
+	if head := strings.TrimSpace(string(out)); head != commit {
+		return "", refuse(errcode.Unavailable, "the checkout of stack %s holds commit %s, not the deployed commit %s; deploy a commit to "+
+			"set it again", st.name, short(head), short(commit))
+	}
+	return commit, nil
+}
+
+// Plan previews the policy on the checkout of an untrusted stack and names
+// the services whose images are pulled.
+func (h stackUpdate) Plan(ctx context.Context, env core.Env, in UpdateInput) (core.PlanOutcome, error) {
+	r, err := h.m.recorded(ctx, env, in.Name)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	unlock, ok, err := tryLockStack(filepath.Join(h.m.d.treeDir, r.Name))
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	if !ok {
+		return core.PlanOutcome{}, refuse(errcode.ChangeBusy, "a fetch, a deploy or an update of stack %s is running; plan again when it ends", r.Name)
+	}
+	defer unlock()
+	st, err := h.m.stackCtx(ctx, env, r)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	commit, err := deployedHead(ctx, env, st)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if !st.trusted {
+		if vs := CheckRaw(st.dir, st.files, st.dataDir); len(vs) > 0 {
+			return core.PlanOutcome{}, restricted(vs)
+		}
+	}
+	cfg, err := composeConfig(ctx, st, st.project)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	if !st.trusted {
+		if vs := st.checkResolved(cfg, st.dir, st.dataDir); len(vs) > 0 {
+			return core.PlanOutcome{}, restricted(vs)
+		}
+	}
+	svcs, err := services(cfg)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	diff := []core.DiffLine{{Op: " ", Text: "stack " + r.Name + " stays at commit " + short(commit)}}
+	for _, name := range slices.Sorted(maps.Keys(svcs)) {
+		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + name + ": its image is pulled, and its container recreated when the image changed"})
+	}
+	if st.trusted {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "stack " + r.Name + " is trusted with root: the untrusted stack policy is not checked"})
+	}
+	diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, the images they ran "+
+		"are put back; an undo does the same", h.m.healthWait(r))})
+	fields, _ := json.Marshal(r.fields)
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%t\x00%s", r.Name, commit, r.Trusted, fields))
+	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
+}
+
+// putBack runs the images of rec again: the policy check before the up, the
+// re-tag and up, and the wait.
+func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, rec update.Record) error {
+	if err := m.freshEnv(ctx, env, st); err != nil {
+		return err
+	}
+	if err := checkBeforeUp(ctx, st); err != nil {
+		return err
+	}
+	if err := update.Rollback(ctx, m.updateDeps(env), st.project, rec); err != nil {
+		return err
+	}
+	return update.WaitHealthy(ctx, m.d.docker, r.Name, m.healthWait(r))
+}
+
+// Task records the images, checks the checkout before the up, pulls, runs
+// up and waits. A failure after the check puts the recorded images back
+// here, before the error is returned.
+func (h stackUpdate) Task(ctx context.Context, env core.Env, in UpdateInput) (Updated, error) {
+	r, err := h.m.recorded(ctx, env, in.Name)
+	if err != nil {
+		return Updated{}, err
+	}
+	unlock, err := lockStack(ctx, filepath.Join(h.m.d.treeDir, r.Name))
+	if err != nil {
+		return Updated{}, core.Definite(err)
+	}
+	defer unlock()
+	st, err := h.m.stackCtx(ctx, env, r)
+	if err != nil {
+		return Updated{}, core.Definite(err)
+	}
+	commit, err := deployedHead(ctx, env, st)
+	if err != nil {
+		return Updated{}, err
+	}
+	d := h.m.updateDeps(env)
+	rec, err := update.Capture(ctx, d, st.project)
+	if err != nil {
+		return Updated{}, core.Definite(err)
+	}
+	resource := updateEffectPrefix + r.Name
+	seq, err := env.Effects.Intend(ctx, core.Effect{
+		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true, Before: deployState{Commit: commit, Images: rec}.doc(),
+	}, nil)
+	if err != nil {
+		return Updated{}, err
+	}
+	if err := h.m.freshEnv(ctx, env, st); err != nil {
+		return Updated{}, h.refused(ctx, env, r, seq, err)
+	}
+	if err := checkBeforeUp(ctx, st); err != nil {
+		return Updated{}, h.refused(ctx, env, r, seq, err)
+	}
+	if err := update.PullUp(ctx, d, st.project, h.m.healthWait(r)); err != nil {
+		return Updated{}, h.failed(ctx, env, st, r, seq, rec, err)
+	}
+	now, err := update.Capture(ctx, d, st.project)
+	if err != nil {
+		return Updated{}, err
+	}
+	if err := env.Effects.Made(ctx, seq, resource, deployState{Commit: commit, Images: now}.doc()); err != nil {
+		return Updated{}, err
+	}
+	changed := []string{}
+	for _, s := range slices.Sorted(maps.Keys(now.Services)) {
+		if now.Services[s].ID != rec.Services[s].ID {
+			changed = append(changed, s)
+		}
+	}
+	return Updated{Name: r.Name, Commit: commit, Changed: changed}, nil
+}
+
+func updateDetail(name string, err error) (errcode.Code, string) {
+	code, detail := deployDetail(name, err)
+	return code, strings.Replace(detail, "the deploy of", "the update of", 1)
+}
+
+// refused ends an update whose checkout the policy or a data directory
+// refused: nothing was pulled or started.
+func (h stackUpdate) refused(ctx context.Context, env core.Env, r row, seq int, cause error) error {
+	if err := env.Effects.Skipped(context.WithoutCancel(ctx), seq); err != nil {
+		return fmt.Errorf("stacks: journal the refused update of %s: %w", r.Name, err)
+	}
+	code, detail := updateDetail(r.Name, cause)
+	return errcode.New(code, detail+"; nothing was pulled or started")
+}
+
+// failed puts the recorded images back after a failed pull, up or wait,
+// and returns the task's error, built from the causes' codes and details:
+// the update changed the host.
+func (h stackUpdate) failed(ctx context.Context, env core.Env, st stackCtx, r row, seq int, rec update.Record, cause error) error {
+	code, detail := updateDetail(r.Name, cause)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.m.healthWait(r)+rollbackBudget)
+	defer cancel()
+	if rerr := h.m.putBack(rctx, env, st, r, rec); rerr != nil {
+		_, why := updateDetail(r.Name, rerr)
+		env.Log.Error("stacks: an update failed and putting its images back failed", "stack", r.Name, "update", cause, "rollback", rerr)
+		return errcode.New(code, detail+"; putting the images back failed too: "+why+"; undo this change, or check the stack on the host")
+	}
+	env.Log.Warn("stacks: an update failed and was rolled back", "stack", r.Name, "update", cause)
+	if err := env.Effects.Skipped(rctx, seq); err != nil {
+		return fmt.Errorf("stacks: journal the rolled back update of %s: %w", r.Name, err)
+	}
+	return errcode.New(code, detail+"; the images the services ran were put back")
+}
+
+// Verify checks that the stack's containers run healthy.
+func (h stackUpdate) Verify(ctx context.Context, _ core.Env, in UpdateInput, _ Updated) error {
+	return update.WaitHealthy(ctx, h.m.d.docker, in.Name, 0)
+}
+
+func (h stackUpdate) stackOf(e core.Effect) (string, error) {
+	name, ok := strings.CutPrefix(e.Resource, updateEffectPrefix)
+	if !ok || checkName(name) != nil {
+		return "", fmt.Errorf("stacks: %q is not a stack's update", e.Resource)
+	}
+	return name, nil
+}
+
+func (h stackUpdate) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
+	name, err := h.stackOf(e)
+	if err != nil {
+		return core.Observation{}, err
+	}
+	commit, err := deployedCommit(ctx, env.DB.Read(), name)
+	if err != nil {
+		return core.Observation{}, err
+	}
+	rec, err := update.Capture(ctx, h.m.updateDeps(env), h.m.project(row{record: record{Name: name}}))
+	if err != nil {
+		return core.Observation{}, err
+	}
+	return core.Observation{Current: deployState{Commit: commit, Images: rec}.doc(), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
+}
+
+// Inverse puts back the images the update found, at the same commit,
+// which the stack must still run.
+func (h stackUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	name, err := h.stackOf(e)
+	if err != nil {
+		return core.InverseResult{}, core.Definite(err)
+	}
+	to := e.Before
+	if e.UndoTo != nil {
+		to = *e.UndoTo
+	}
+	var back deployState
+	if err := json.Unmarshal(to.State, &back); err != nil {
+		return core.InverseResult{}, core.Definite(fmt.Errorf("stacks: the recorded update of %s cannot be read: %w", name, err))
+	}
+	r, err := h.m.recorded(ctx, env, name)
+	if err != nil {
+		return core.InverseResult{}, err
+	}
+	unlock, err := lockStack(ctx, filepath.Join(h.m.d.treeDir, name))
+	if err != nil {
+		return core.InverseResult{}, core.Definite(err)
+	}
+	defer unlock()
+	st, err := h.m.stackCtx(ctx, env, r)
+	if err != nil {
+		return core.InverseResult{}, core.Definite(err)
+	}
+	commit, err := deployedHead(ctx, env, st)
+	if err != nil {
+		return core.InverseResult{}, err
+	}
+	if commit != back.Commit {
+		return core.InverseResult{}, refuse(errcode.StacksUndoRefused, "stack %s runs commit %s now, not %s that the update ran; deploy "+
+			"instead", name, short(commit), short(back.Commit))
+	}
+	return core.InverseResult{}, h.m.putBack(ctx, env, st, r, back.Images)
+}

@@ -176,9 +176,66 @@ Returned in the `output` field of the response.
 | `name` | string | yes |  |
 | `result` | string | yes | How the last fetch ended. Values: , ok, auth_failed, host_key_mismatch, timeout, unreachable. |
 
+## stacks.stack.get v1
+
+Read one stack: what the list shows, its last 20 deploys, its deploy key's public half, its host key fingerprint and the names of its env values.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/stacks.stack.get/v1/read` |
+
+Minimum scope: `read`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The stack. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `auth` | string | yes |  |
+| `auto` | object or null | yes |  |
+| `autoDeploy` | boolean | yes |  |
+| `behind` | integer or null | yes |  |
+| `branch` | string | yes |  |
+| `composeFiles` | array of string | yes |  |
+| `containers` | integer or null | yes |  |
+| `createdAt` | string | yes |  |
+| `credentials` | boolean | yes | An HTTPS user and token are stored. |
+| `deployed` | string | yes | The commit the stack runs, empty before its first deploy. |
+| `deployedAt` | string | yes | When the stack started running that commit. |
+| `deploys` | array of object | yes | The last 20 deploys, newest first. |
+| `deploys[].actor` | string | yes |  |
+| `deploys[].at` | string | yes |  |
+| `deploys[].changeId` | string | yes |  |
+| `deploys[].from` | string | yes | The commit before, empty for a first deploy. |
+| `deploys[].result` | string | yes | Values: succeeded, failed, undone. |
+| `deploys[].to` | string | yes |  |
+| `envNames` | array of string | yes | The names of the stack's env values. |
+| `fetchResult` | string | yes | Values: , ok, auth_failed, host_key_mismatch, timeout, unreachable. |
+| `fetchedAt` | string | yes | When the last fetch ran, empty before the first. |
+| `healthWaitMinutes` | integer | yes |  |
+| `hostKey` | string | no | How an SSH repository's host key is trusted: pinned, or on first use. |
+| `hostKeyFingerprint` | string | no | The SHA256 fingerprint of the SSH server key the stack checks. |
+| `name` | string | yes |  |
+| `pollMinutes` | integer | yes |  |
+| `profiles` | array of string | yes |  |
+| `publicKey` | string | no | The deploy key's public half. |
+| `repository` | string | yes |  |
+| `running` | integer or null | yes |  |
+| `subdirectory` | string | yes |  |
+| `trusted` | boolean | yes | The untrusted stack policy is off for the stack: its containers can hold root on the host. |
+
 ## stacks.stack.list v1
 
-List this host's stacks with their repository, branch and settings.
+List this host's stacks: repository, branch, deployed commit, commits behind, trust, running containers, the last fetch and the last automatic deploy.
 
 | Operation | Request |
 |---|---|
@@ -200,19 +257,26 @@ Returned in the `output` field of the response.
 |---|---|---|---|
 | `stacks` | array of object | yes |  |
 | `stacks[].auth` | string | yes |  |
+| `stacks[].auto` | object or null | yes |  |
 | `stacks[].autoDeploy` | boolean | yes |  |
+| `stacks[].behind` | integer or null | yes |  |
 | `stacks[].branch` | string | yes |  |
 | `stacks[].composeFiles` | array of string | yes |  |
+| `stacks[].containers` | integer or null | yes |  |
 | `stacks[].createdAt` | string | yes |  |
+| `stacks[].deployed` | string | yes | The commit the stack runs, empty before its first deploy. |
+| `stacks[].deployedAt` | string | yes | When the stack started running that commit. |
+| `stacks[].fetchResult` | string | yes | Values: , ok, auth_failed, host_key_mismatch, timeout, unreachable. |
+| `stacks[].fetchedAt` | string | yes | When the last fetch ran, empty before the first. |
 | `stacks[].healthWaitMinutes` | integer | yes |  |
 | `stacks[].hostKey` | string | no | How an SSH repository's host key is trusted: pinned, or on first use. |
 | `stacks[].name` | string | yes |  |
 | `stacks[].pollMinutes` | integer | yes |  |
 | `stacks[].profiles` | array of string | yes |  |
-| `stacks[].publicKey` | string | no | The deploy key's public half. |
 | `stacks[].repository` | string | yes |  |
+| `stacks[].running` | integer or null | yes |  |
 | `stacks[].subdirectory` | string | yes |  |
-| `stacks[].trusted` | boolean | yes |  |
+| `stacks[].trusted` | boolean | yes | The untrusted stack policy is off for the stack: its containers can hold root on the host. |
 
 ## stacks.stack.rotate-key v1
 
@@ -273,3 +337,88 @@ Returned in the `output` field of the change that apply returns.
 |---|---|---|---|
 | `credentials` | boolean | yes | Whether the stack holds an HTTPS user and token. |
 | `envNames` | array of string | yes | The names of the stack's env values. |
+
+## stacks.stack.trust v1
+
+Trust a stack with root: its deploys and updates no longer check the untrusted stack policy, so its containers can hold root on the host.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/stacks.stack.trust/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/stacks.stack.trust/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The stack. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `trusted` | boolean | yes |  |
+
+## stacks.stack.untrust v1
+
+Stop trusting a stack: its next deploy or update checks the untrusted stack policy again.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/stacks.stack.untrust/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/stacks.stack.untrust/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The stack. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `trusted` | boolean | yes |  |
+
+## stacks.stack.update v1
+
+Pull the images of a stack's deployed commit and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/stacks.stack.update/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/stacks.stack.update/v1/apply` |
+
+Minimum scope: `operate`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The stack whose images to pull. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `changed` | array of string | yes | The services that run another image now. |
+| `commit` | string | yes | The deployed commit, which the update leaves as it is. |
+| `name` | string | yes |  |

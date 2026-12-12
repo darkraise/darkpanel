@@ -19,6 +19,40 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$ref": "#/$defs/StackList",
     "$defs": {
+      "AutoAttempt": {
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "refused"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "The error code of a failed or refused attempt."
+          },
+          "changeId": {
+            "type": "string",
+            "description": "The deploy change; empty for a refused plan, which made none."
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit",
+          "result",
+          "code",
+          "changeId",
+          "at"
+        ]
+      },
       "StackList": {
         "properties": {
           "stacks": {
@@ -72,11 +106,8 @@
             "type": "boolean"
           },
           "trusted": {
-            "type": "boolean"
-          },
-          "publicKey": {
-            "type": "string",
-            "description": "The deploy key's public half."
+            "type": "boolean",
+            "description": "The untrusted stack policy is off for the stack: its containers can hold root on the host."
           },
           "hostKey": {
             "type": "string",
@@ -84,6 +115,73 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "deployed": {
+            "type": "string",
+            "description": "The commit the stack runs, empty before its first deploy."
+          },
+          "deployedAt": {
+            "type": "string",
+            "description": "When the stack started running that commit."
+          },
+          "behind": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The commits of the branch after the deployed one, from the last fetch; 50 means 50 or more. Null when unknown until the next fetch."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The stack's containers that run; null when Docker did not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "containers": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The stack's containers, running or not; null when Docker did not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fetchedAt": {
+            "type": "string",
+            "description": "When the last fetch ran, empty before the first."
+          },
+          "fetchResult": {
+            "type": "string",
+            "enum": [
+              "",
+              "ok",
+              "auth_failed",
+              "host_key_mismatch",
+              "timeout",
+              "unreachable"
+            ]
+          },
+          "auto": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/AutoAttempt",
+                "description": "The last automatic deploy, null when there was none since a person deployed."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -99,7 +197,15 @@
           "healthWaitMinutes",
           "autoDeploy",
           "trusted",
-          "createdAt"
+          "createdAt",
+          "deployed",
+          "deployedAt",
+          "behind",
+          "running",
+          "containers",
+          "fetchedAt",
+          "fetchResult",
+          "auto"
         ]
       }
     }

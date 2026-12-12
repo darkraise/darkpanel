@@ -43,7 +43,9 @@ releases with automatic rollback.
   deploy key on the host; a fetch through a locked-down git shows the
   commits waiting to deploy, a deploy checks an untrusted stack's Compose
   files on the checkout and puts the previous commit back when the new one
-  does not run healthy, its env values and HTTPS token are stored
+  does not run healthy, an update pulls the deployed commit's images and
+  puts the previous images back on failure, an admin can trust a stack with
+  root after a step-up, its env values and HTTPS token are stored
   sealed, the key can be rotated, and deleting a stack keeps its volumes and
   data unless you choose otherwise.
 - **Host administration.** Start, stop and enable systemd

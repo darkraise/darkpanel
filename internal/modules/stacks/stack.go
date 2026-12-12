@@ -233,32 +233,6 @@ type EditOutput struct {
 	Cleared []string `json:"cleared" jsonschema_description:"What the change took away: trust, credentials."`
 }
 
-// NoInput is the input of a read that takes none.
-type NoInput struct{}
-
-// StackRow is one stack of stacks.stack.list. It holds no credential.
-type StackRow struct {
-	Name              string   `json:"name"`
-	URL               string   `json:"repository"`
-	Branch            string   `json:"branch"`
-	Subdirectory      string   `json:"subdirectory"`
-	ComposeFiles      []string `json:"composeFiles"`
-	Profiles          []string `json:"profiles"`
-	Auth              string   `json:"auth"`
-	PollMinutes       int      `json:"pollMinutes"`
-	HealthWaitMinutes int      `json:"healthWaitMinutes"`
-	AutoDeploy        bool     `json:"autoDeploy"`
-	Trusted           bool     `json:"trusted"`
-	PublicKey         string   `json:"publicKey,omitempty" jsonschema_description:"The deploy key's public half."`
-	HostKey           string   `json:"hostKey,omitempty" jsonschema_description:"How an SSH repository's host key is trusted: pinned, or on first use."`
-	CreatedAt         string   `json:"createdAt"`
-}
-
-// StackList is the output of stacks.stack.list.
-type StackList struct {
-	Stacks []StackRow `json:"stacks"`
-}
-
 func (m module) stackActions() []core.ActionDef {
 	change := func(verb, summary string, timeout time.Duration) core.ActionSpec {
 		return core.ActionSpec{
@@ -274,13 +248,10 @@ func (m module) stackActions() []core.ActionDef {
 		core.DefineMutating[EditInput, EditOutput](change("edit", "Change a stack's repository, branch, files and settings; "+
 			"the next fetch and deploy use them. A new repository, branch, subdirectory or file list clears the stack's trust.",
 			editTimeout), edit{m: m, stackUndo: undo}),
-		core.DefineRead[NoInput, StackList](core.ActionSpec{
-			Name: ID + ".stack.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
-			Summary: "List this host's stacks with their repository, branch and settings.",
-		}, list{}),
 		m.fetchAction(),
 		m.deployAction(),
-	}, m.secretActions()...)
+		m.updateAction(),
+	}, slices.Concat(m.secretActions(), m.trustActions(), m.readActions())...)
 }
 
 type create struct {
@@ -879,37 +850,4 @@ func (h edit) Verify(ctx context.Context, env core.Env, in EditInput, _ EditOutp
 		return fmt.Errorf("stacks: stack %s differs from the change", in.Name)
 	}
 	return nil
-}
-
-type list struct{}
-
-func (list) Read(ctx context.Context, env core.Env, _ NoInput) (StackList, error) {
-	rows, err := env.DB.Read().QueryContext(ctx, "SELECT "+rowColumns+" FROM stacks_stacks ORDER BY name")
-	if err != nil {
-		return StackList{}, fmt.Errorf("stacks: list the stacks: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	out := StackList{Stacks: []StackRow{}}
-	for rows.Next() {
-		r, err := scanRow(rows.Scan)
-		if err != nil {
-			return StackList{}, fmt.Errorf("stacks: read a stack: %w", err)
-		}
-		s := StackRow{
-			Name: r.Name, URL: r.URL, Branch: r.Branch, Subdirectory: r.Subdirectory, ComposeFiles: r.ComposeFiles, Profiles: r.Profiles,
-			Auth: r.Auth, PollMinutes: r.PollMinutes, HealthWaitMinutes: r.HealthWaitMinutes, AutoDeploy: r.AutoDeploy,
-			Trusted: r.Trusted, PublicKey: r.PublicKey, CreatedAt: r.CreatedAt,
-		}
-		switch {
-		case r.KnownHosts != "":
-			s.HostKey = hostKeyPinned
-		case r.trustsOnFirstUse():
-			s.HostKey = hostKeyFirstUse
-		}
-		out.Stacks = append(out.Stacks, s)
-	}
-	if err := rows.Err(); err != nil {
-		return StackList{}, fmt.Errorf("stacks: list the stacks: %w", err)
-	}
-	return out, nil
 }

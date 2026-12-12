@@ -23538,38 +23538,126 @@
         ],
         "type": "object"
       },
-      "stacks.stack.list.v1.input": {
-        "$ref": "#/components/schemas/stacks.stack.list.v1.input.NoInput"
+      "stacks.stack.get.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.get.v1.input.GetInput"
       },
-      "stacks.stack.list.v1.input.NoInput": {
+      "stacks.stack.get.v1.input.GetInput": {
         "additionalProperties": false,
-        "properties": {},
-        "type": "object"
-      },
-      "stacks.stack.list.v1.output": {
-        "$ref": "#/components/schemas/stacks.stack.list.v1.output.StackList"
-      },
-      "stacks.stack.list.v1.output.StackList": {
         "properties": {
-          "stacks": {
-            "items": {
-              "$ref": "#/components/schemas/stacks.stack.list.v1.output.StackRow"
-            },
-            "type": "array"
+          "name": {
+            "description": "The stack.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
           }
         },
         "required": [
-          "stacks"
+          "name"
         ],
         "type": "object"
       },
-      "stacks.stack.list.v1.output.StackRow": {
+      "stacks.stack.get.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.get.v1.output.StackDetail"
+      },
+      "stacks.stack.get.v1.output.AutoAttempt": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "changeId": {
+            "description": "The deploy change; empty for a refused plan, which made none.",
+            "type": "string"
+          },
+          "code": {
+            "description": "The error code of a failed or refused attempt.",
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "refused"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "result",
+          "code",
+          "changeId",
+          "at"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.get.v1.output.DeployEntry": {
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "changeId": {
+            "type": "string"
+          },
+          "from": {
+            "description": "The commit before, empty for a first deploy.",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "undone"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "changeId",
+          "actor",
+          "from",
+          "to",
+          "result",
+          "at"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.get.v1.output.StackDetail": {
         "properties": {
           "auth": {
             "type": "string"
           },
+          "auto": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/stacks.stack.get.v1.output.AutoAttempt",
+                "description": "The last automatic deploy, null when there was none since a person deployed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "autoDeploy": {
             "type": "boolean"
+          },
+          "behind": {
+            "oneOf": [
+              {
+                "description": "The commits of the branch after the deployed one, from the last fetch; 50 means 50 or more. Null when unknown until the next fetch.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "branch": {
             "type": "string"
@@ -23580,7 +23668,59 @@
             },
             "type": "array"
           },
+          "containers": {
+            "oneOf": [
+              {
+                "description": "The stack's containers, running or not; null when Docker did not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
+            "type": "string"
+          },
+          "credentials": {
+            "description": "An HTTPS user and token are stored.",
+            "type": "boolean"
+          },
+          "deployed": {
+            "description": "The commit the stack runs, empty before its first deploy.",
+            "type": "string"
+          },
+          "deployedAt": {
+            "description": "When the stack started running that commit.",
+            "type": "string"
+          },
+          "deploys": {
+            "description": "The last 20 deploys, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/stacks.stack.get.v1.output.DeployEntry"
+            },
+            "type": "array"
+          },
+          "envNames": {
+            "description": "The names of the stack's env values.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fetchResult": {
+            "enum": [
+              "",
+              "ok",
+              "auth_failed",
+              "host_key_mismatch",
+              "timeout",
+              "unreachable"
+            ],
+            "type": "string"
+          },
+          "fetchedAt": {
+            "description": "When the last fetch ran, empty before the first.",
             "type": "string"
           },
           "healthWaitMinutes": {
@@ -23588,6 +23728,10 @@
           },
           "hostKey": {
             "description": "How an SSH repository's host key is trusted: pinned, or on first use.",
+            "type": "string"
+          },
+          "hostKeyFingerprint": {
+            "description": "The SHA256 fingerprint of the SSH server key the stack checks.",
             "type": "string"
           },
           "name": {
@@ -23609,10 +23753,22 @@
           "repository": {
             "type": "string"
           },
+          "running": {
+            "oneOf": [
+              {
+                "description": "The stack's containers that run; null when Docker did not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "subdirectory": {
             "type": "string"
           },
           "trusted": {
+            "description": "The untrusted stack policy is off for the stack: its containers can hold root on the host.",
             "type": "boolean"
           }
         },
@@ -23628,7 +23784,218 @@
           "healthWaitMinutes",
           "autoDeploy",
           "trusted",
-          "createdAt"
+          "createdAt",
+          "deployed",
+          "deployedAt",
+          "behind",
+          "running",
+          "containers",
+          "fetchedAt",
+          "fetchResult",
+          "auto",
+          "deploys",
+          "envNames",
+          "credentials"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.list.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.list.v1.input.NoInput"
+      },
+      "stacks.stack.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "stacks.stack.list.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.list.v1.output.StackList"
+      },
+      "stacks.stack.list.v1.output.AutoAttempt": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "changeId": {
+            "description": "The deploy change; empty for a refused plan, which made none.",
+            "type": "string"
+          },
+          "code": {
+            "description": "The error code of a failed or refused attempt.",
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "refused"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "result",
+          "code",
+          "changeId",
+          "at"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.list.v1.output.StackList": {
+        "properties": {
+          "stacks": {
+            "items": {
+              "$ref": "#/components/schemas/stacks.stack.list.v1.output.StackRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "stacks"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.list.v1.output.StackRow": {
+        "properties": {
+          "auth": {
+            "type": "string"
+          },
+          "auto": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/stacks.stack.list.v1.output.AutoAttempt",
+                "description": "The last automatic deploy, null when there was none since a person deployed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "autoDeploy": {
+            "type": "boolean"
+          },
+          "behind": {
+            "oneOf": [
+              {
+                "description": "The commits of the branch after the deployed one, from the last fetch; 50 means 50 or more. Null when unknown until the next fetch.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branch": {
+            "type": "string"
+          },
+          "composeFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "containers": {
+            "oneOf": [
+              {
+                "description": "The stack's containers, running or not; null when Docker did not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deployed": {
+            "description": "The commit the stack runs, empty before its first deploy.",
+            "type": "string"
+          },
+          "deployedAt": {
+            "description": "When the stack started running that commit.",
+            "type": "string"
+          },
+          "fetchResult": {
+            "enum": [
+              "",
+              "ok",
+              "auth_failed",
+              "host_key_mismatch",
+              "timeout",
+              "unreachable"
+            ],
+            "type": "string"
+          },
+          "fetchedAt": {
+            "description": "When the last fetch ran, empty before the first.",
+            "type": "string"
+          },
+          "healthWaitMinutes": {
+            "type": "integer"
+          },
+          "hostKey": {
+            "description": "How an SSH repository's host key is trusted: pinned, or on first use.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pollMinutes": {
+            "type": "integer"
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "running": {
+            "oneOf": [
+              {
+                "description": "The stack's containers that run; null when Docker did not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subdirectory": {
+            "type": "string"
+          },
+          "trusted": {
+            "description": "The untrusted stack policy is off for the stack: its containers can hold root on the host.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "repository",
+          "branch",
+          "subdirectory",
+          "composeFiles",
+          "profiles",
+          "auth",
+          "pollMinutes",
+          "healthWaitMinutes",
+          "autoDeploy",
+          "trusted",
+          "createdAt",
+          "deployed",
+          "deployedAt",
+          "behind",
+          "running",
+          "containers",
+          "fetchedAt",
+          "fetchResult",
+          "auto"
         ],
         "type": "object"
       },
@@ -23734,6 +24101,120 @@
         "required": [
           "envNames",
           "credentials"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.trust.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.trust.v1.input.TrustInput"
+      },
+      "stacks.stack.trust.v1.input.TrustInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The stack.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.trust.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.trust.v1.output.TrustOutput"
+      },
+      "stacks.stack.trust.v1.output.TrustOutput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "trusted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "trusted"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.untrust.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.untrust.v1.input.TrustInput"
+      },
+      "stacks.stack.untrust.v1.input.TrustInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The stack.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.untrust.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.untrust.v1.output.TrustOutput"
+      },
+      "stacks.stack.untrust.v1.output.TrustOutput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "trusted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "trusted"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.update.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.update.v1.input.UpdateInput"
+      },
+      "stacks.stack.update.v1.input.UpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The stack whose images to pull.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.update.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.update.v1.output.Updated"
+      },
+      "stacks.stack.update.v1.output.Updated": {
+        "properties": {
+          "changed": {
+            "description": "The services that run another image now.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "commit": {
+            "description": "The deployed commit, which the update leaves as it is.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "commit",
+          "changed"
         ],
         "type": "object"
       },
@@ -51004,6 +51485,72 @@
         "summary": "Fetch a stack's branch and cache its head and the commits after the deployed one; the checkout is left as it is."
       }
     },
+    "/api/v1/hosts/{host}/actions/stacks.stack.get/v1/read": {
+      "post": {
+        "operationId": "stacks.stack.get.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.get.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/stacks.stack.get.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Read one stack: what the list shows, its last 20 deploys, its deploy key's public half, its host key fingerprint and the names of its env values."
+      }
+    },
     "/api/v1/hosts/{host}/actions/stacks.stack.list/v1/read": {
       "post": {
         "operationId": "stacks.stack.list.v1.read",
@@ -51067,7 +51614,7 @@
             "token": []
           }
         ],
-        "summary": "List this host's stacks with their repository, branch and settings."
+        "summary": "List this host's stacks: repository, branch, deployed commit, commits behind, trust, running containers, the last fetch and the last automatic deploy."
       }
     },
     "/api/v1/hosts/{host}/actions/stacks.stack.rotate-key/v1/apply": {
@@ -51282,6 +51829,327 @@
           }
         ],
         "summary": "Set or remove a stack's env values and its HTTPS user and token. They are stored sealed and written to the stack's .env file; no read returns them."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.trust/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.trust.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Trust a stack with root: its deploys and updates no longer check the untrusted stack policy, so its containers can hold root on the host."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.trust/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.trust.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.trust.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Trust a stack with root: its deploys and updates no longer check the untrusted stack policy, so its containers can hold root on the host."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.untrust/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.untrust.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Stop trusting a stack: its next deploy or update checks the untrusted stack policy again."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.untrust/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.untrust.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.untrust.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Stop trusting a stack: its next deploy or update checks the untrusted stack policy again."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.update/v1/apply": {
+      "post": {
+        "operationId": "stacks.stack.update.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Pull the images of a stack's deployed commit and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.update/v1/plan": {
+      "post": {
+        "operationId": "stacks.stack.update.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Pull the images of a stack's deployed commit and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
       }
     },
     "/api/v1/hosts/{host}/actions/system.autoupdates.set/v1/apply": {

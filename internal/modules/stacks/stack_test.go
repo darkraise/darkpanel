@@ -53,6 +53,8 @@ type fakeDocker struct {
 	calls []string
 	// failRemove is the id of a container the daemon refuses to remove.
 	failRemove string
+	// listErr, when set, is how every container list fails.
+	listErr error
 	// w, when set, is the deploy tests' world, whose containers the
 	// daemon lists and inspects.
 	w *world
@@ -77,7 +79,8 @@ func (d *fakeDocker) matches(labels map[string]string, f dockerapi.Filters) bool
 		return true
 	}
 	for _, l := range f["label"] {
-		if k, v, _ := strings.Cut(l, "="); labels[k] != v {
+		k, v, valued := strings.Cut(l, "=")
+		if got, ok := labels[k]; !ok || valued && got != v {
 			return false
 		}
 	}
@@ -87,6 +90,9 @@ func (d *fakeDocker) matches(labels map[string]string, f dockerapi.Filters) bool
 func (d *fakeDocker) ListContainers(_ context.Context, o dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
 	if !o.All {
 		return nil, errors.New("fakeDocker: stopped containers were left out")
+	}
+	if d.listErr != nil {
+		return nil, d.listErr
 	}
 	out := make([]dockerapi.ContainerSummary, d.labelled("containers", d.containers, o.Filters))
 	for _, c := range d.conts {

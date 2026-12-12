@@ -51,8 +51,8 @@ Compose file mounts one level below it, such as
 
 For `key` auth the host generates an ed25519 deploy key. The private half is
 sealed in the agent's database and never shown. The change's result holds
-the public half: add it to the repository's deploy keys. The stack list
-shows it again.
+the public half: add it to the repository's deploy keys.
+`stacks.stack.get` shows it again.
 
 On a host without `/usr/bin/git` the create installs the distribution's
 `git` package with `apt-get`, and its plan says so.
@@ -176,6 +176,53 @@ Every deploy and every undo of one adds a row to the stack's history, which
 keeps the last 20: who, the commit range, and `succeeded`, `failed` or
 `undone`. The deployed commit is the one the newest row leaves running.
 
+## Updating
+
+`stacks.stack.update` pulls the images of the commit a stack runs and
+recreates the containers whose image changed; the checkout stays at that
+commit. It needs `operate` on the host, runs in a unit of its own and has 30
+minutes. It is the only way a stack's images are updated, by a person or
+automatically: the docker module refuses its own update for a stack's
+project.
+
+The plan names the deployed commit and each service, and for an untrusted
+stack previews the policy on the checkout. The update records the image each
+service runs, writes the `.env` file from the stored values, checks the
+policy on the checkout of an untrusted stack, pulls and runs
+`docker compose up -d --no-build --remove-orphans`, then waits as a deploy
+does. When the containers do not run healthy, it tags the recorded images
+again and starts them before it reports the failure. A stack never deployed
+is refused, and so is one whose checkout holds another commit than the
+deployed one, as a failed rollback can leave it: deploy a commit to set it
+again. An update adds no row to the deploy history.
+
+## Trust
+
+An untrusted stack runs only what the untrusted stack policy allows.
+`stacks.stack.trust` turns the policy off for one stack, shown as "Trusted
+with root": its deploys, updates, rollbacks and undos then run its Compose
+files as they are, so its containers can hold root on the host. Trust needs
+`admin` on the host and a step-up. `stacks.stack.untrust` turns the policy
+on again for the next deploy or update; the containers that run keep their
+configuration until then. A new repository, branch, subdirectory or list of
+Compose files clears the trust.
+
+## Reading stacks
+
+`stacks.stack.list` needs `read` on the host and shows, per stack: the
+repository, branch and settings, the deployed commit and when it started
+running, how many commits of the branch follow it at the last fetch (unknown
+after a deploy of a commit that fetch did not list, until the next fetch),
+whether auto-deploy is on and the stack is trusted, its containers and how
+many run, when the last fetch ran and how it ended, and the last automatic
+deploy with its commit, result and code. The web shows "Auto-deploy stopped
+at <short hash>" from that when it failed or was refused.
+
+`stacks.stack.get` shows one stack: the same, its last 20 deploys, the public
+half of its deploy key, the fingerprint of the SSH server key it checks, the
+names of its env values and whether an HTTPS user and token are stored.
+Neither read returns a value, a token or a private key.
+
 ## Deleting a stack
 
 `stacks.stack.delete` cannot be undone and asks you to type the stack's
@@ -216,8 +263,11 @@ stack now reads its repository with it, the undo is refused with
 `stacks.undo_refused`. The undo of a deploy does what a failed deploy does:
 it checks the previous commit out, checks the policy for an untrusted stack,
 puts the images the services ran back and starts them, or for a first deploy
-runs `docker compose down`. A change is undone only while no later change of
-the same stack followed it.
+runs `docker compose down`. The undo of an update puts the images the
+services ran back at the same commit, after the policy check for an
+untrusted stack. The undo of a trust checks the policy again, and the undo
+of an untrust trusts the stack again and needs a step-up. A change is undone
+only while no later change of the same stack followed it.
 
 ## Refusals
 
@@ -241,4 +291,8 @@ the same stack followed it.
 | `stacks.stack.delete` | `darkpanel stacks stack delete` | Irreversible | `admin` on the host | Deletes a stack; volumes and the data directory are kept unless chosen. |
 | `stacks.stack.fetch` | `darkpanel stacks stack fetch` | Read | `operate` on the host | Fetches a stack's branch and keeps its head and the commits waiting to deploy. |
 | `stacks.stack.deploy` | `darkpanel stacks stack deploy` | Compensable | `operate` on the host | Deploys a commit of a stack's branch and puts the previous commit back when its containers do not run healthy. |
+| `stacks.stack.update` | `darkpanel stacks stack update` | Compensable | `operate` on the host | Pulls the images of a stack's deployed commit and puts the previous images back when its containers do not run healthy. |
+| `stacks.stack.trust` | `darkpanel stacks stack trust` | Compensable | `admin` on the host, with a step-up | Turns the untrusted stack policy off for a stack. |
+| `stacks.stack.untrust` | `darkpanel stacks stack untrust` | Compensable | `admin` on the host | Turns the untrusted stack policy on again for a stack. |
 | `stacks.stack.list` | `darkpanel stacks stack list` | Read | `read` on the host | Lists the host's stacks. It returns no key, token or env value. |
+| `stacks.stack.get` | `darkpanel stacks stack get` | Read | `read` on the host | Reads one stack with its deploy history, deploy key and env value names. It returns no token or env value. |
