@@ -1,0 +1,1623 @@
+import { useLayoutEffect, type ReactNode } from "react"
+import { useSearchParams } from "react-router"
+import { ChevronRight, Copy, MoreHorizontal, RotateCw } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
+import { Badge } from "darkraise-ui/components/badge"
+import { Button } from "darkraise-ui/components/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
+import { Checkbox } from "darkraise-ui/components/checkbox"
+import { EmptyState } from "darkraise-ui/components/empty-state"
+import { Input } from "darkraise-ui/components/input"
+import { Label } from "darkraise-ui/components/label"
+import { Switch } from "darkraise-ui/components/switch"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { Tabs, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
+import { Textarea } from "darkraise-ui/components/textarea"
+import { StatusPill } from "@/components/visual/status-pill"
+import type { Status } from "@/components/visual/status"
+import { formatBytes } from "@/lib/format"
+import * as fx from "@/modules/m12-fixtures"
+
+// The M12 boards (spec UI-1 to UI-7): every page and state the wave adds,
+// drawn from kit components with the M12 fixtures, so each can be judged
+// against the UI/UX contract before the pages are built. Dialogs and sheets
+// are drawn open in place, as frames, so several show at once. A worst case
+// shows its first rows and says how many the list holds.
+
+export type M12BoardId = "destinations" | "backups" | "restore" | "databases" | "stacks" | "docker-updates"
+
+const SAMPLE = 6
+
+function Tag({ ids }: { ids: string }) {
+  return <span className="font-mono text-xs text-muted-foreground">{ids}</span>
+}
+
+function State({ id, heading, children }: { id: string; heading: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-4 rounded-lg border border-border p-4">
+      <h2 id={id} className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        {heading}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+function Frames({ children }: { children: ReactNode }) {
+  return <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{children}</div>
+}
+
+function Frame({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-md border border-dashed border-border p-3">
+      <Tag ids={label} />
+      {children}
+    </div>
+  )
+}
+
+// DialogFrame draws an open dialog in place; SheetFrame an open side sheet.
+function DialogFrame({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={title} className="flex max-w-lg flex-col gap-4 rounded-lg border border-border bg-card p-5 shadow-md">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-base font-semibold">{title}</h3>
+        {description !== undefined && <p className="text-sm text-muted-foreground">{description}</p>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function SheetFrame({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={title} className="ml-auto flex w-full max-w-2xl flex-col gap-5 rounded-lg border border-border bg-card p-5 shadow-md">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-base font-semibold">{title}</h3>
+        {description !== undefined && <p className="text-sm text-muted-foreground">{description}</p>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function SheetSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h4 className="text-sm font-semibold">{title}</h4>
+      {children}
+    </div>
+  )
+}
+
+// MenuFrame draws an open row menu; a disabled item carries its reason.
+function MenuFrame({ items }: { items: { label: string; reason?: string }[] }) {
+  return (
+    <div role="group" aria-label="Row menu" className="flex w-64 flex-col rounded-md border border-border bg-popover p-1 text-sm shadow-md">
+      {items.map((item) => (
+        <div key={item.label} className={item.reason === undefined ? "rounded px-2 py-1.5" : "rounded px-2 py-1.5 text-muted-foreground"}>
+          {item.label}
+          {item.reason !== undefined && <span className="block text-xs">{item.reason}</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ToastFrame draws a toast as the kit's sonner shows it.
+function ToastFrame({ text }: { text: string }) {
+  return (
+    <div role="status" className="w-72 rounded-md border border-border bg-popover px-4 py-3 text-sm shadow-md">
+      {text}
+    </div>
+  )
+}
+
+function RowMenu({ name }: { name: string }) {
+  return (
+    <Button size="icon" variant="ghost" aria-label={`Actions for ${name}`}>
+      <MoreHorizontal aria-hidden="true" />
+    </Button>
+  )
+}
+
+function Count({ shown, total, thing }: { shown: number; total: number; thing: string }) {
+  return <p className="text-xs text-muted-foreground">{`Showing ${shown} of ${total} ${thing}`}</p>
+}
+
+function Truncated({ text, width = "28ch" }: { text: string; width?: string }) {
+  return (
+    <span className="block truncate" style={{ maxWidth: width }} title={text}>
+      {text}
+    </span>
+  )
+}
+
+function FieldError({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <p id={id} className="text-sm text-destructive-text">
+      {children}
+    </p>
+  )
+}
+
+function Field({ id, label, value, mono, children }: { id: string; label: string; value?: string; mono?: boolean; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} readOnly value={value ?? ""} className={mono ? "font-mono text-xs" : undefined} />
+      {children}
+    </div>
+  )
+}
+
+// StoredField is a write-only secret: its value is never read back, so a set
+// one shows "Stored" and an empty box that replaces it when typed in.
+function StoredField({ id, label, stored }: { id: string; label: string; stored: boolean }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <Label htmlFor={id}>{label}</Label>
+        {stored && <StatusPill status="ok" label="Stored" />}
+      </div>
+      <Input id={id} type="password" readOnly value="" placeholder={stored ? "Type to replace" : ""} aria-describedby={`${id}-note`} />
+      <p id={`${id}-note`} className="text-xs text-muted-foreground">
+        Write-only: Darkpanel never shows it again.
+      </p>
+    </div>
+  )
+}
+
+function Picker({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-sm font-medium">{label}</span>
+      <Button variant="outline" className="justify-start" aria-label={`${label}: ${value}`}>
+        {value}
+      </Button>
+    </div>
+  )
+}
+
+function Actions({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap justify-end gap-2">{children}</div>
+}
+
+function StepUpNote({ what }: { what: string }) {
+  return <p className="text-xs text-muted-foreground">{`${what} asks for your authenticator code first.`}</p>
+}
+
+const short = (hash: string) => hash.slice(0, 7)
+
+function ago(iso: string): string {
+  if (iso === "") return "Never"
+  const minutes = Math.round((Date.parse(fx.m12Now) - Date.parse(iso)) / 60_000)
+  if (minutes < 1) return "Just now"
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 60 * 24) return `${Math.round(minutes / 60)} h ago`
+  return `${Math.round(minutes / (60 * 24))} d ago`
+}
+
+function at(iso: string): string {
+  return iso === "" ? "—" : iso.slice(0, 16).replace("T", " ")
+}
+
+// ---- UI-1 Backup destinations
+
+const KIND_LABEL: Record<string, string> = { s3: "S3", b2: "B2", sftp: "SFTP" }
+
+function DestinationsTable({ destinations }: { destinations: fx.M12Destination[] }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Name</TableHead>
+          <TableHead>Kind</TableHead>
+          <TableHead>Location</TableHead>
+          <TableHead>Hosts using it</TableHead>
+          <TableHead>
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {destinations.map((d) => (
+          <TableRow key={d.id}>
+            <TableCell className="font-medium">
+              <Truncated text={d.name} />
+            </TableCell>
+            <TableCell>{KIND_LABEL[d.kind]}</TableCell>
+            <TableCell className="font-mono text-xs">
+              <Truncated text={d.location} width="40ch" />
+            </TableCell>
+            <TableCell>
+              <div className="flex flex-col gap-1">
+                <span>{d.hosts.length === 0 ? "None" : d.hosts.join(", ")}</span>
+                {d.outOfDate.length > 0 && <StatusPill status="warn" label={`Credentials out of date on ${d.outOfDate.join(", ")}`} />}
+              </div>
+            </TableCell>
+            <TableCell>
+              <RowMenu name={d.name} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+function KindTabs({ value }: { value: string }) {
+  return (
+    <Tabs value={value}>
+      <TabsList aria-label="Kind">
+        <TabsTrigger value="s3">S3</TabsTrigger>
+        <TabsTrigger value="b2">B2</TabsTrigger>
+        <TabsTrigger value="sftp">SFTP</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  )
+}
+
+function DestinationsBoard() {
+  const s3 = fx.destinationsDefault[0]!
+  const sftp = fx.destinationsDefault[2]!
+  return (
+    <>
+      <State id="m12-dst-empty" heading="UI-1 Destinations: empty">
+        <EmptyState title="No backup destinations yet" description="A destination is where hosts send backups: S3, B2 or an SFTP server." action={<Button>Add destination</Button>} />
+      </State>
+      <State id="m12-dst-default" heading="UI-1 Destinations: default">
+        <Actions>
+          <Button>Add destination</Button>
+        </Actions>
+        <DestinationsTable destinations={fx.destinationsDefault} />
+        <Frames>
+          <Frame label="UX-2 row menu, destination in use">
+            <MenuFrame items={[{ label: "Edit" }, { label: "Test" }, { label: "Delete", reason: "Used by web-1, db-1" }]} />
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-dst-s3" heading="UI-1 Destinations: S3 form">
+        <DialogFrame title="Edit destination Offsite S3" description="The fields follow the kind. Secret fields are write-only.">
+          <KindTabs value="s3" />
+          <Field id="d-s3-name" label="Name" value={s3.name} />
+          <Field id="d-s3-endpoint" label="Endpoint" value={s3.s3!.endpoint} mono />
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="d-s3-bucket" label="Bucket" value={s3.s3!.bucket} mono />
+            <Field id="d-s3-prefix" label="Prefix" value={s3.s3!.prefix} mono />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="d-s3-region" label="Region" value={s3.s3!.region} mono />
+            <Field id="d-s3-key" label="Access key ID" value={s3.s3!.accessKeyId} mono />
+          </div>
+          <StoredField id="d-s3-secret" label="Secret access key" stored={s3.s3!.secretKeyStored} />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button>Review change</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-dst-sftp" heading="UI-1 Destinations: SFTP form with key">
+        <DialogFrame title="Edit destination Storage box" description="Add the public key below to the SFTP account before the first backup.">
+          <KindTabs value="sftp" />
+          <Field id="d-sftp-name" label="Name" value={sftp.name} />
+          <div className="grid grid-cols-[1fr_6rem] gap-3">
+            <Field id="d-sftp-host" label="Host" value={sftp.sftp!.host} mono />
+            <Field id="d-sftp-port" label="Port" value={String(sftp.sftp!.port)} mono />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="d-sftp-user" label="User" value={sftp.sftp!.user} mono />
+            <Field id="d-sftp-path" label="Base path" value={sftp.sftp!.basePath} mono />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="d-sftp-known">Host key line (optional)</Label>
+            <Textarea id="d-sftp-known" readOnly rows={2} className="font-mono text-xs" value="" placeholder="u12345.your-storagebox.de ssh-ed25519 AAAA…" />
+            <p className="text-xs text-muted-foreground">Left empty, the host key is trusted on first use.</p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="d-sftp-pub">Public key</Label>
+            <div className="flex gap-2">
+              <Input id="d-sftp-pub" readOnly value={sftp.sftp!.publicKey} className="font-mono text-xs" />
+              <Button variant="outline" size="icon" aria-label="Copy public key">
+                <Copy aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button>Review change</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-dst-test" heading="UI-1 Destinations: test results">
+        <DialogFrame title="Test Offsite S3" description="Darkpanel asks one host to reach the destination with its credentials.">
+          <Picker label="Host" value="web-1" />
+          <ul className="flex flex-col gap-3">
+            {fx.destinationTests.map((t) => (
+              <li key={t.result} className="flex items-start gap-2">
+                <StatusPill status={t.status as Status} label={t.text.slice(0, t.text.indexOf(":"))} />
+                <p className="text-sm">{t.text}</p>
+              </li>
+            ))}
+          </ul>
+          <Actions>
+            <Button variant="outline">Close</Button>
+            <Button>Test again</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+    </>
+  )
+}
+
+// ---- UI-2 and UI-3 Backups
+
+const RUN_STATUS: Record<string, [Status, string]> = {
+  succeeded: ["ok", "Succeeded"],
+  partial: ["warn", "Partial"],
+  failed: ["error", "Failed"],
+  skipped: ["off", "Skipped"],
+}
+
+function RepoCard({ repo }: { repo: fx.M12Repo }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Repository</CardTitle>
+        <CardDescription>{`${repo.destinationName} (${KIND_LABEL[repo.kind]})`}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
+          <div className="col-span-2 md:col-span-4">
+            <dt className="text-muted-foreground">Location</dt>
+            <dd className="font-mono text-xs">
+              <Truncated text={repo.location ?? ""} width="72ch" />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Size</dt>
+            <dd>{formatBytes(repo.size)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Snapshots</dt>
+            <dd>{repo.snapshots}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Last check</dt>
+            <dd>{repo.lastCheck === null ? "Never" : ago(repo.lastCheck)}</dd>
+          </div>
+        </dl>
+      </CardContent>
+    </Card>
+  )
+}
+
+function sourcesSummary(p: fx.M12Plan): string {
+  const parts: string[] = []
+  const paths = p.sources.paths ?? []
+  const volumes = p.sources.volumes ?? []
+  const instances = p.sources.instances ?? []
+  if (paths.length > 0) parts.push(`${paths.length} ${paths.length === 1 ? "path" : "paths"}`)
+  if (volumes.length > 0) parts.push(`${volumes.length} ${volumes.length === 1 ? "volume" : "volumes"}`)
+  if (instances.length > 0) parts.push(`${instances.length} ${instances.length === 1 ? "database instance" : "database instances"}`)
+  return parts.join(", ")
+}
+
+function PlansTable({ plans, total }: { plans: fx.M12Plan[]; total?: number }) {
+  return (
+    <>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Sources</TableHead>
+            <TableHead>Schedule</TableHead>
+            <TableHead>Next run</TableHead>
+            <TableHead>Last run</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {plans.map((p) => {
+            const [status, label] = p.running ? (["info", "Running"] as [Status, string]) : RUN_STATUS[p.lastRunState ?? "skipped"]!
+            return (
+              <TableRow key={p.slug}>
+                <TableCell className="font-mono text-xs">
+                  <Truncated text={p.slug} width="24ch" />
+                </TableCell>
+                <TableCell>{sourcesSummary(p)}</TableCell>
+                <TableCell>{p.scheduleText}</TableCell>
+                <TableCell>{at(p.nextRun ?? "")}</TableCell>
+                <TableCell>
+                  <StatusPill status={status} label={label} icon={p.running ? RotateCw : undefined} live={p.running} />
+                </TableCell>
+                <TableCell>
+                  <div className="flex justify-end gap-1">
+                    <Button size="sm" variant="outline" disabled={p.running}>
+                      Run now
+                    </Button>
+                    <RowMenu name={p.slug} />
+                  </div>
+                </TableCell>
+              </TableRow>
+            )
+          })}
+        </TableBody>
+      </Table>
+      {total !== undefined && <Count shown={plans.length} total={total} thing="plans" />}
+    </>
+  )
+}
+
+const KIND_TEXT: Record<string, string> = { files: "Files", volume: "Volume", db: "Database" }
+
+function SnapshotsTable({ snapshots, total }: { snapshots: fx.M12Snapshot[]; total?: number }) {
+  return (
+    <>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Time</TableHead>
+            <TableHead>Plan</TableHead>
+            <TableHead>Kind</TableHead>
+            <TableHead>Source</TableHead>
+            <TableHead>Size</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {snapshots.map((s) => (
+            <TableRow key={s.id}>
+              <TableCell>{at(s.time)}</TableCell>
+              <TableCell className="font-mono text-xs">
+                {s.preRestoreOf !== undefined ? <Badge variant="outline">Pre-restore</Badge> : <Truncated text={s.plan ?? ""} width="24ch" />}
+              </TableCell>
+              <TableCell>{KIND_TEXT[s.kind]}</TableCell>
+              <TableCell className="font-mono text-xs">
+                <Truncated text={s.source} />
+              </TableCell>
+              <TableCell>{formatBytes(s.size)}</TableCell>
+              <TableCell>
+                <div className="flex justify-end gap-1">
+                  {s.kind !== "db" && (
+                    <Button size="sm" variant="ghost">
+                      Browse
+                    </Button>
+                  )}
+                  <Button size="sm" variant="outline">
+                    Restore
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {total !== undefined && (
+        <div className="flex items-center justify-between">
+          <Count shown={snapshots.length} total={total} thing="snapshots" />
+          <Button variant="outline" size="sm">
+            Show more
+          </Button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function SectionTitle({ title, action }: { title: string; action?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="text-base font-semibold">{title}</h3>
+      {action}
+    </div>
+  )
+}
+
+function RunsList({ runs }: { runs: fx.M12Run[] }) {
+  return (
+    <ul className="flex flex-col gap-3">
+      {runs.map((r) => {
+        const [status, label] = RUN_STATUS[r.state]!
+        return (
+          <li key={r.id} className="flex flex-col gap-2 rounded-md border border-border p-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <StatusPill status={status} label={label} />
+              <span className="font-mono text-xs">{r.plan}</span>
+              <span className="text-muted-foreground">{`${at(r.start)} to ${at(r.end).slice(11)}`}</span>
+            </div>
+            <ul className="flex flex-col gap-1 text-sm">
+              {r.snapshots.map((s) => {
+                const [ss, sl] = RUN_STATUS[s.state]!
+                return (
+                  <li key={s.source} className="flex flex-wrap items-center gap-2">
+                    <StatusPill status={ss} label={sl} />
+                    <span>{`${KIND_TEXT[s.kind]} ${s.source}`}</span>
+                    {s.state !== "failed" && <span className="text-muted-foreground">{`${s.files} ${s.files === 1 ? "file" : "files"}, ${formatBytes(s.bytesAdded)} added`}</span>}
+                  </li>
+                )
+              })}
+            </ul>
+            {r.cause !== undefined && (
+              <Alert variant="destructive">
+                <AlertTitle>{`The run failed: ${r.errorCode}`}</AlertTitle>
+                <AlertDescription className="font-mono text-xs">{r.cause}</AlertDescription>
+              </Alert>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function PlanForm({ invalid }: { invalid: boolean }) {
+  const p = fx.plansDefault[0]!
+  return (
+    <DialogFrame title="Add a backup plan on web-1">
+      <Field id={`p-name-${invalid}`} label="Name" value={p.slug} mono />
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`p-paths-${invalid}`}>Paths</Label>
+        <Textarea id={`p-paths-${invalid}`} readOnly rows={2} className="font-mono text-xs" value={(p.sources.paths ?? []).join("\n")} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">Volumes</span>
+        <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs">shop_uploads</span>
+            <div className="flex items-center gap-2">
+              <Switch id={`p-stop-${invalid}`} checked aria-describedby={`p-stop-note-${invalid}`} />
+              <Label htmlFor={`p-stop-${invalid}`}>Stop containers while read</Label>
+            </div>
+          </div>
+          <p id={`p-stop-note-${invalid}`} className="text-xs text-muted-foreground">
+            Stops shop-web-1 and shop-worker-1 for the read, then starts them again.
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">Database instances</span>
+        <div className="flex flex-col gap-2">
+          {fx.instancesDefault.instances.map((i, n) => (
+            <div key={i.name} className="flex items-center gap-2">
+              <Checkbox id={`p-inst-${i.name}-${invalid}`} checked={n === 0} />
+              <Label htmlFor={`p-inst-${i.name}-${invalid}`}>{`${i.name}, every database`}</Label>
+            </div>
+          ))}
+        </div>
+      </div>
+      <Field id={`p-excl-${invalid}`} label="Excludes" value={p.excludes.join(", ")} mono />
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`p-sched-${invalid}`}>Schedule</Label>
+        {invalid ? (
+          <>
+            <Input id={`p-sched-${invalid}`} readOnly value="*-*-* 25:30" className="font-mono" aria-invalid aria-describedby="p-sched-error" />
+            <FieldError id="p-sched-error">systemd cannot read this schedule: hour 25 is out of range</FieldError>
+          </>
+        ) : (
+          <>
+            <Input id={`p-sched-${invalid}`} readOnly value={p.schedule} className="font-mono" aria-describedby="p-sched-next" />
+            <p id="p-sched-next" className="text-xs text-muted-foreground">
+              Next runs: Dec 13 02:30, Dec 14 02:30, Dec 15 02:30
+            </p>
+          </>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">Keep</span>
+        <div className="grid grid-cols-3 gap-3">
+          {(["last", "hourly", "daily", "weekly", "monthly", "yearly"] as const).map((k) => (
+            <div key={k} className="flex flex-col gap-1">
+              <Label htmlFor={`p-keep-${k}-${invalid}`}>{k[0]!.toUpperCase() + k.slice(1)}</Label>
+              <Input id={`p-keep-${k}-${invalid}`} readOnly value={String(p.retention[k] ?? 0)} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <Field id={`p-timeout-${invalid}`} label="Timeout (minutes)" value={String(p.timeoutSeconds / 60)} />
+      <Actions>
+        <Button variant="outline">Cancel</Button>
+        <Button disabled={invalid}>Review change</Button>
+      </Actions>
+    </DialogFrame>
+  )
+}
+
+function BackupsBoard() {
+  const repo = fx.reposDefault[0]!
+  const failed = fx.runsDefault.filter((r) => r.plan === "databases")
+  return (
+    <>
+      <State id="m12-bk-norepo" heading="UI-2 Backups: no repository">
+        <EmptyState title="No repository on this host" description="A repository holds this host's snapshots at a backup destination." action={<Button>Set up a repository</Button>} />
+      </State>
+      <State id="m12-bk-noplans" heading="UI-2 Backups: no plans">
+        <RepoCard repo={repo} />
+        <EmptyState title="No backup plans yet" description="A plan backs up paths, volumes and databases on a schedule." action={<Button>Add plan</Button>} />
+      </State>
+      <State id="m12-bk-default" heading="UI-2 Backups: default">
+        <RepoCard repo={repo} />
+        <SectionTitle title="Plans" action={<Button>Add plan</Button>} />
+        <PlansTable plans={fx.plansDefault} />
+        <SectionTitle title="Snapshots" />
+        <SnapshotsTable snapshots={fx.snapshotsDefault} />
+        <Frames>
+          <Frame label="UX-1 viewer: location and actions hidden">
+            <Card>
+              <CardHeader>
+                <CardTitle>Repository</CardTitle>
+                <CardDescription>Offsite S3 (S3)</CardDescription>
+              </CardHeader>
+              <CardContent className="text-sm">{`${formatBytes(repo.size)}, ${repo.snapshots} snapshots`}</CardContent>
+            </Card>
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-bk-running" heading="UI-2 Backups: running">
+        <PlansTable plans={fx.plansRunning} />
+        <Frames>
+          <Frame label="UX-4 Run now">
+            <ToastFrame text="Started" />
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-bk-failed" heading="UI-2 Backups: failed run">
+        <SectionTitle title="Runs of databases" />
+        <RunsList runs={failed} />
+      </State>
+      <State id="m12-bk-browser" heading="UI-2 Backups: snapshot browser">
+        <p className="text-sm text-muted-foreground">Snapshot a81d33e0, nightly-files, 2026-12-12 02:40</p>
+        <nav aria-label="Path" className="flex flex-wrap items-center gap-1 font-mono text-sm">
+          {["/", "srv", "www", "shop"].map((seg, i, all) => (
+            <span key={seg} className="flex items-center gap-1">
+              {i > 0 && <ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" />}
+              {i === all.length - 1 ? (
+                <span aria-current="page">{seg}</span>
+              ) : (
+                <Button size="sm" variant="ghost">
+                  {seg}
+                </Button>
+              )}
+            </span>
+          ))}
+        </nav>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Size</TableHead>
+              <TableHead>Modified</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {fx.snapshotLs.entries.map((e) => (
+              <TableRow key={e.name}>
+                <TableCell className="font-mono text-xs">{e.type === "dir" ? `${e.name}/` : e.name}</TableCell>
+                <TableCell>{e.type === "dir" ? "Folder" : e.type === "symlink" ? "Link" : "File"}</TableCell>
+                <TableCell>{e.type === "file" ? formatBytes(e.size) : "—"}</TableCell>
+                <TableCell>{at(e.mtime)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <Actions>
+          <Button variant="outline">Restore this folder</Button>
+        </Actions>
+      </State>
+      <State id="m12-bk-worst" heading="UI-2 Backups: worst case">
+        <PlansTable plans={fx.plansWorst.slice(0, SAMPLE)} total={fx.plansWorst.length} />
+        <SnapshotsTable snapshots={fx.snapshotsWorst.slice(0, SAMPLE)} total={fx.snapshotsWorst.length} />
+      </State>
+      <State id="m12-plan-form" heading="UI-3 Plan form: default">
+        <PlanForm invalid={false} />
+      </State>
+      <State id="m12-plan-invalid" heading="UI-3 Plan form: invalid schedule">
+        <PlanForm invalid />
+      </State>
+    </>
+  )
+}
+
+// ---- UI-4 Restore dialog
+
+function SnapshotSummary({ s }: { s: fx.M12Snapshot }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md border border-border p-3 text-sm">
+      <dt className="text-muted-foreground">Snapshot</dt>
+      <dd className="font-mono text-xs">{s.id.slice(0, 8)}</dd>
+      <dt className="text-muted-foreground">Taken</dt>
+      <dd>{at(s.time)}</dd>
+      <dt className="text-muted-foreground">Source</dt>
+      <dd className="font-mono text-xs">{`${KIND_TEXT[s.kind]} ${s.source}`}</dd>
+      <dt className="text-muted-foreground">Size</dt>
+      <dd>{formatBytes(s.size)}</dd>
+    </dl>
+  )
+}
+
+function ModeChoice({ inplace }: { inplace: boolean }) {
+  const options: [string, string, boolean][] = [
+    ["Restore a copy", "Files go to a new folder; nothing on the host changes.", !inplace],
+    ["Restore in place", "Overwrites the originals after a pre-restore snapshot.", inplace],
+  ]
+  return (
+    <div role="radiogroup" aria-label="Mode" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {options.map(([label, note, checked]) => (
+        <button
+          key={label}
+          type="button"
+          role="radio"
+          aria-checked={checked}
+          aria-label={label}
+          className={`flex flex-col items-start gap-1 rounded-md border p-3 text-left text-sm ${checked ? "border-primary bg-accent" : "border-border"}`}
+        >
+          <span className="font-medium">{label}</span>
+          <span className="text-xs text-muted-foreground">{note}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function RestoreBoard() {
+  const files = fx.snapshotsDefault[0]!
+  const db = fx.snapshotsDefault[2]!
+  return (
+    <>
+      <State id="m12-rs-copy" heading="UI-4 Restore: copy">
+        <DialogFrame title="Restore a snapshot">
+          <SnapshotSummary s={files} />
+          <ModeChoice inplace={false} />
+          <Field id="rs-copy-paths" label="Paths to restore" value="/srv/www/shop/config" mono>
+            <p className="text-xs text-muted-foreground">Leave empty for the whole snapshot.</p>
+          </Field>
+          <p className="text-sm">The copy goes to a new folder under /var/lib/darkpanel-data/restores.</p>
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button>Review change</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-rs-files" heading="UI-4 Restore: in place files">
+        <DialogFrame title="Restore a snapshot">
+          <SnapshotSummary s={files} />
+          <ModeChoice inplace />
+          <Field id="rs-in-paths" label="Paths to restore" value="/srv/www/shop/config" mono />
+          <Alert variant="warning">
+            <AlertTitle>These files are overwritten</AlertTitle>
+            <AlertDescription>
+              <span className="block font-mono text-xs">/srv/www/shop/config (212 files)</span>
+              <span className="block">Darkpanel first takes a pre-restore snapshot that holds the files replaced.</span>
+            </AlertDescription>
+          </Alert>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="rs-in-phrase">Type nightly-files to confirm</Label>
+            <Input id="rs-in-phrase" readOnly value="nightly-files" className="font-mono" />
+          </div>
+          <StepUpNote what="Restoring in place" />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button variant="destructive">Restore in place</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-rs-db" heading="UI-4 Restore: in place database">
+        <DialogFrame title="Restore a snapshot">
+          <SnapshotSummary s={db} />
+          <ModeChoice inplace />
+          <Picker label="Database" value="shop on shop-db" />
+          <Alert variant="warning">
+            <AlertTitle>Database shop on shop-db is replaced</AlertTitle>
+            <AlertDescription>Darkpanel first dumps the current database into a pre-restore snapshot.</AlertDescription>
+          </Alert>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="rs-db-phrase">Type databases to confirm</Label>
+            <Input id="rs-db-phrase" readOnly value="databa" className="font-mono" />
+          </div>
+          <StepUpNote what="Restoring in place" />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button variant="destructive" disabled>
+              Restore in place
+            </Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-rs-nospace" heading="UI-4 Restore: no space">
+        <DialogFrame title="Restore a snapshot">
+          <SnapshotSummary s={files} />
+          <Alert variant="destructive">
+            <AlertTitle>Not enough space</AlertTitle>
+            <AlertDescription>{fx.restoreNoSpace.detail}</AlertDescription>
+          </Alert>
+          <Actions>
+            <Button variant="outline">Close</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-rs-running" heading="UI-4 Restore: running">
+        <DialogFrame title="Restoring a copy">
+          <StatusPill status="info" label="Restoring: 3 min so far" icon={RotateCw} live />
+          <p className="text-sm">You can close this dialog. The restore goes on, and Changes shows how it ends.</p>
+          <Actions>
+            <Button variant="outline">Close</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-rs-finished" heading="UI-4 Restore: finished">
+        <Frames>
+          <Frame label="UX-5 copy">
+            <DialogFrame title="Restored a copy">
+              <StatusPill status="ok" label="Restored" />
+              <p className="text-sm">{`${formatBytes(fx.restoreCopyResult.size)} restored to:`}</p>
+              <p className="break-all font-mono text-xs">{fx.restoreCopyResult.path}</p>
+              <Actions>
+                <Button>Done</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+          <Frame label="UX-5 in place">
+            <DialogFrame title="Restored in place">
+              <StatusPill status="ok" label="Restored" />
+              <p className="text-sm">{`Pre-restore snapshot ${fx.restoreInplaceResult.preRestore.slice(0, 8)} holds the replaced files.`}</p>
+              <Actions>
+                <Button>Done</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        </Frames>
+      </State>
+    </>
+  )
+}
+
+// ---- UI-5 Databases
+
+const ENGINE: Record<string, string> = { postgres: "PostgreSQL", mysql: "MySQL" }
+
+function stateStatus(i: fx.M12Instance): [Status, string] {
+  if (i.state === "running") return ["ok", "Running"]
+  if (i.state === "missing") return ["error", "No container"]
+  return ["off", i.state[0]!.toUpperCase() + i.state.slice(1)]
+}
+
+const HEALTH: Record<string, [Status, string]> = {
+  healthy: ["ok", "Healthy"],
+  starting: ["info", "Starting"],
+  unhealthy: ["error", "Unhealthy"],
+}
+
+function InstancesTable({ instances }: { instances: fx.M12Instance[] }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Name</TableHead>
+          <TableHead>Engine</TableHead>
+          <TableHead>State</TableHead>
+          <TableHead>Size</TableHead>
+          <TableHead>Loopback port</TableHead>
+          <TableHead>Last dump</TableHead>
+          <TableHead>
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {instances.map((i) => {
+          const [ss, sl] = stateStatus(i)
+          const health = HEALTH[i.health]
+          return (
+            <TableRow key={i.name}>
+              <TableCell className="font-mono text-xs">{i.name}</TableCell>
+              <TableCell>{`${ENGINE[i.engine]} ${i.version || i.major}`}</TableCell>
+              <TableCell>
+                <div className="flex flex-wrap gap-1">
+                  <StatusPill status={ss} label={sl} />
+                  {health !== undefined && <StatusPill status={health[0]} label={health[1]} />}
+                </div>
+              </TableCell>
+              <TableCell>{i.dataBytes === null ? <span title={i.dataBytesNote}>Unknown</span> : formatBytes(i.dataBytes)}</TableCell>
+              <TableCell className="font-mono text-xs">{i.loopbackPort === undefined ? "Not published" : `127.0.0.1:${i.loopbackPort}`}</TableCell>
+              <TableCell>{ago(i.lastDump)}</TableCell>
+              <TableCell>
+                <RowMenu name={i.name} />
+              </TableCell>
+            </TableRow>
+          )
+        })}
+      </TableBody>
+    </Table>
+  )
+}
+
+function KeptVolumes() {
+  return (
+    <>
+      <SectionTitle title="Kept data volumes" />
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Volume</TableHead>
+            <TableHead>Instance it blocks</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {fx.instancesDefault.keptVolumes.map((v) => (
+            <TableRow key={v.name}>
+              <TableCell className="font-mono text-xs">{v.name}</TableCell>
+              <TableCell className="font-mono text-xs">{v.instance}</TableCell>
+              <TableCell className="text-right">
+                <Button size="sm" variant="outline">
+                  Delete
+                </Button>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </>
+  )
+}
+
+function DatabasesBoard() {
+  const d = fx.instanceDetail
+  return (
+    <>
+      <State id="m12-db-docker" heading="UI-5 Databases: Docker missing">
+        <EmptyState title="Install Docker to use databases" description="Database instances run as containers on this host." />
+      </State>
+      <State id="m12-db-empty" heading="UI-5 Databases: empty">
+        <EmptyState title="No database instances yet" description="An instance is a PostgreSQL or MySQL container Darkpanel manages." action={<Button>Add database instance</Button>} />
+      </State>
+      <State id="m12-db-default" heading="UI-5 Databases: default">
+        <Actions>
+          <Button>Add database instance</Button>
+        </Actions>
+        <InstancesTable instances={fx.instancesDefault.instances} />
+        <KeptVolumes />
+        <Frames>
+          <Frame label="UX-6 add instance form, invalid name and port">
+            <DialogFrame title="Add a database instance on web-1">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="db-new-name">Name</Label>
+                <Input id="db-new-name" readOnly value="Shop_DB" className="font-mono text-xs" aria-invalid aria-describedby="db-new-name-error" />
+                <FieldError id="db-new-name-error">Use lower case letters, digits and hyphens</FieldError>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Picker label="Engine" value="PostgreSQL" />
+                <Picker label="Version" value="17" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Field id="db-new-db" label="First database" value="shop" mono />
+                <Field id="db-new-owner" label="Its owner" value="shop" mono />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="db-new-port">Loopback port (optional)</Label>
+                <Input id="db-new-port" readOnly value="15432" className="font-mono text-xs" aria-invalid aria-describedby="db-new-port-error" />
+                <FieldError id="db-new-port-error">shop-db already uses port 15432</FieldError>
+              </div>
+              <Field id="db-new-mem" label="Memory limit in MiB (optional)" value="1024" />
+              <Actions>
+                <Button variant="outline">Cancel</Button>
+                <Button disabled>Review change</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-db-unhealthy" heading="UI-5 Databases: unhealthy">
+        <InstancesTable instances={fx.instancesUnhealthy} />
+      </State>
+      <State id="m12-db-sheet" heading="UI-5 Databases: instance sheet">
+        <SheetFrame title="shop-db" description="PostgreSQL 17.2, running and healthy">
+          <SheetSection title="Connection">
+            <dl className="grid grid-cols-[10rem_1fr] gap-y-1 text-sm">
+              <dt className="text-muted-foreground">From containers</dt>
+              <dd className="font-mono text-xs">{`${d.host}:${d.port}`}</dd>
+              <dt className="text-muted-foreground">From the host</dt>
+              <dd className="font-mono text-xs">127.0.0.1:15432</dd>
+            </dl>
+            <div>
+              <Button size="sm" variant="outline">
+                Reveal superuser password
+              </Button>
+            </div>
+            <StepUpNote what="Reveal" />
+          </SheetSection>
+          <SheetSection title="Databases">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Size</TableHead>
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {d.databases.map((db) => (
+                  <TableRow key={db.name}>
+                    <TableCell className="font-mono text-xs">{db.name}</TableCell>
+                    <TableCell>{formatBytes(db.bytes)}</TableCell>
+                    <TableCell className="text-right">
+                      <Button size="sm" variant="ghost">
+                        Drop
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <div>
+              <Button size="sm" variant="outline">
+                Add database
+              </Button>
+            </div>
+          </SheetSection>
+          <SheetSection title="Users">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Access</TableHead>
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {d.users.map((u) => (
+                  <TableRow key={u.name}>
+                    <TableCell className="font-mono text-xs">{u.name}</TableCell>
+                    <TableCell>{u.grants.map((g) => `${g.database} (${g.access})`).join(", ")}</TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-1">
+                        <Button size="sm" variant="ghost">
+                          Reset password
+                        </Button>
+                        <Button size="sm" variant="ghost">
+                          Drop
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <div>
+              <Button size="sm" variant="outline">
+                Add user
+              </Button>
+            </div>
+          </SheetSection>
+        </SheetFrame>
+      </State>
+      <State id="m12-db-once" heading="UI-5 Databases: password shown once">
+        <DialogFrame title="Password for shop" description="This is the only time Darkpanel shows this password. Copy it now.">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="db-once-pw">Password</Label>
+            <div className="flex gap-2">
+              <Input id="db-once-pw" readOnly value={fx.passwordOnce.password} className="font-mono text-xs" />
+              <Button variant="outline" size="icon" aria-label="Copy password">
+                <Copy aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="db-once-conn">Connection string</Label>
+            <div className="flex gap-2">
+              <Input id="db-once-conn" readOnly value={fx.passwordOnce.connection} className="font-mono text-xs" />
+              <Button variant="outline" size="icon" aria-label="Copy connection string">
+                <Copy aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+          <Actions>
+            <Button>Done</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+    </>
+  )
+}
+
+// ---- UI-6 Stacks
+
+function behindText(n: number | null): string {
+  if (n === null) return "Unknown"
+  if (n === 0) return "Up to date"
+  return n >= 50 ? "50+ behind" : `${n} behind`
+}
+
+const FETCH: Record<string, [Status, string]> = {
+  ok: ["ok", "Fetched"],
+  auth_failed: ["error", "Sign-in refused"],
+  host_key_mismatch: ["error", "Host key mismatch"],
+  timeout: ["warn", "Timed out"],
+  unreachable: ["warn", "Unreachable"],
+  "": ["off", "Not fetched yet"],
+}
+
+function StacksTable({ stacks, total }: { stacks: fx.M12Stack[]; total?: number }) {
+  return (
+    <>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Repository</TableHead>
+            <TableHead>Branch</TableHead>
+            <TableHead>Deployed</TableHead>
+            <TableHead>Behind</TableHead>
+            <TableHead>Auto-deploy</TableHead>
+            <TableHead>Running</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {stacks.map((s) => (
+            <TableRow key={s.name}>
+              <TableCell>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="font-mono text-xs">
+                    <Truncated text={s.name} width="22ch" />
+                  </span>
+                  {s.trusted && <StatusPill status="warn" label="Trusted" />}
+                </div>
+              </TableCell>
+              <TableCell className="font-mono text-xs">
+                <Truncated text={s.repository} />
+              </TableCell>
+              <TableCell className="font-mono text-xs">{s.branch}</TableCell>
+              <TableCell className="font-mono text-xs">{s.deployed === "" ? "Not deployed" : short(s.deployed)}</TableCell>
+              <TableCell>{s.behind !== null && s.behind > 0 ? <StatusPill status="info" label={behindText(s.behind)} /> : behindText(s.behind)}</TableCell>
+              <TableCell>{s.autoDeploy ? "On" : "Off"}</TableCell>
+              <TableCell>{s.running === null ? "Unknown" : `${s.running} of ${s.containers}`}</TableCell>
+              <TableCell>
+                <RowMenu name={s.name} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {total !== undefined && <Count shown={stacks.length} total={total} thing="stacks" />}
+    </>
+  )
+}
+
+function StackSheet({ s }: { s: fx.M12Stack }) {
+  const [fs, fl] = FETCH[s.fetchResult]!
+  return (
+    <SheetFrame title={s.name} description={`${s.repository}, branch ${s.branch}`}>
+      <div className="flex flex-wrap gap-2">
+        <Button>Deploy</Button>
+        <Button variant="outline">Check now</Button>
+        <Button variant="outline">Update</Button>
+        <Button variant="outline">Edit secrets</Button>
+        <Button variant="outline">Rotate key</Button>
+        <Button variant="outline">Trust</Button>
+      </div>
+      {s.auto !== null && s.auto.result !== "succeeded" && (
+        <Alert variant="warning">
+          <AlertTitle>{`Auto-deploy stopped at ${short(s.auto.commit)}`}</AlertTitle>
+          <AlertDescription>{`${s.auto.code}: deploy by hand to start it again.`}</AlertDescription>
+        </Alert>
+      )}
+      <SheetSection title={`Commits behind: ${behindText(s.behind)}`}>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <StatusPill status={fs} label={fl} />
+          <span className="text-muted-foreground">{`Last fetch ${ago(s.fetchedAt)}`}</span>
+        </div>
+        <ul className="flex flex-col gap-1 text-sm">
+          {fx.commitsBehind.map((c) => (
+            <li key={c.hash} className="flex gap-2">
+              <span className="font-mono text-xs">{short(c.hash)}</span>
+              <span className="truncate">{c.subject}</span>
+              <span className="ml-auto shrink-0 text-muted-foreground">{c.author}</span>
+            </li>
+          ))}
+        </ul>
+      </SheetSection>
+      <SheetSection title="Deploy history">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>When</TableHead>
+              <TableHead>By</TableHead>
+              <TableHead>Commit</TableHead>
+              <TableHead>Result</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {fx.deployHistory.map((h) => (
+              <TableRow key={h.changeId}>
+                <TableCell>{at(h.at)}</TableCell>
+                <TableCell>
+                  <Truncated text={h.actor === "system:auto-deploy" ? "Auto-deploy" : h.actor} width="18ch" />
+                </TableCell>
+                <TableCell className="font-mono text-xs">{h.from === "" ? short(h.to) : `${short(h.from)} → ${short(h.to)}`}</TableCell>
+                <TableCell>
+                  {h.result === "succeeded" ? <StatusPill status="ok" label="Deployed" /> : <StatusPill status="error" label={`Rolled back to ${short(h.from)}`} />}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </SheetSection>
+    </SheetFrame>
+  )
+}
+
+function StacksBoard() {
+  const shop = fx.stacksBehind[0]!
+  return (
+    <>
+      <State id="m12-st-empty" heading="UI-6 Stacks: empty">
+        <EmptyState title="No stacks yet" description="A stack deploys a Compose project from a Git repository." action={<Button>Add stack</Button>} />
+      </State>
+      <State id="m12-st-default" heading="UI-6 Stacks: default">
+        <Actions>
+          <Button>Add stack</Button>
+        </Actions>
+        <StacksTable stacks={fx.stacksDefault} />
+        <Frames>
+          <Frame label="UX-7 add stack, after create with SSH auth">
+            <DialogFrame title="Add this deploy key to the Git host" description="The first fetch works once the repository accepts this key.">
+              <div className="flex gap-2">
+                <Input readOnly aria-label="Deploy key" value={fx.deployKey} className="font-mono text-xs" />
+                <Button variant="outline" size="icon" aria-label="Copy deploy key">
+                  <Copy aria-hidden="true" />
+                </Button>
+              </div>
+              <p className="text-sm">Host key trusted on first use</p>
+              <Alert variant="destructive">
+                <AlertTitle>Sign-in refused</AlertTitle>
+                <AlertDescription>github.com did not accept the key yet.</AlertDescription>
+              </Alert>
+              <Actions>
+                <Button variant="outline">Later</Button>
+                <Button>Try again</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+          <Frame label="UX-7 add stack, secrets step">
+            <DialogFrame title="Stack secrets" description="Values are masked and never shown again after you save.">
+              <div className="grid grid-cols-[1fr_1fr] gap-2">
+                <Input readOnly aria-label="Variable 1 name" value="DATABASE_URL" className="font-mono text-xs" />
+                <Input readOnly aria-label="Variable 1 value" type="password" value="postgresql://shop:secret@db/shop" />
+                <Input readOnly aria-label="Variable 2 name" value="SMTP_PASSWORD" className="font-mono text-xs" />
+                <Input readOnly aria-label="Variable 2 value" type="password" value="secret-value" />
+              </div>
+              <StepUpNote what="Saving secrets" />
+              <Actions>
+                <Button variant="outline">Back</Button>
+                <Button>Review change</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-st-behind" heading="UI-6 Stacks: behind">
+        <StacksTable stacks={fx.stacksBehind} />
+        <StackSheet s={shop} />
+      </State>
+      <State id="m12-st-deploying" heading="UI-6 Stacks: deploying">
+        <DialogFrame title={`Deploy shop at ${short(fx.commitsBehind[0]!.hash)}`}>
+          <SheetSection title="4 commits">
+            <ul className="flex flex-col gap-1 text-sm">
+              {fx.commitsBehind.map((c) => (
+                <li key={c.hash} className="flex gap-2">
+                  <span className="font-mono text-xs">{short(c.hash)}</span>
+                  <span className="truncate">{c.subject}</span>
+                </li>
+              ))}
+            </ul>
+          </SheetSection>
+          <SheetSection title="Services">
+            <ul className="flex flex-col gap-1 text-sm">
+              <li>api: changed (healthcheck added)</li>
+              <li>worker: changed (replicas 2 → 4)</li>
+              <li>redis: image redis:7.4 → redis:7.4.1</li>
+            </ul>
+          </SheetSection>
+          <StatusPill status="info" label="Deploying: waiting for health, up to 2 min" icon={RotateCw} live />
+          <Actions>
+            <Button variant="outline">Close</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-st-restricted" heading="UI-6 Stacks: restricted refusal">
+        <Alert variant="destructive">
+          <AlertTitle>The policy for untrusted stacks refused this deploy</AlertTitle>
+          <AlertDescription>Remove these keys, or trust the stack to let its containers hold root.</AlertDescription>
+        </Alert>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>File</TableHead>
+              <TableHead>Service</TableHead>
+              <TableHead>Key</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {fx.restrictedRefusal.map((v) => (
+              <TableRow key={`${v.file} ${v.service} ${v.key}`}>
+                <TableCell className="font-mono text-xs">{v.file}</TableCell>
+                <TableCell className="font-mono text-xs">{v.service}</TableCell>
+                <TableCell className="font-mono text-xs">{v.key}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </State>
+      <State id="m12-st-trusted" heading="UI-6 Stacks: trusted">
+        <StacksTable stacks={fx.stacksDefault.filter((s) => s.trusted)} />
+        <DialogFrame title="Trust stack traefik" description="A trusted stack skips the policy: its containers can hold root on this host.">
+          <p className="text-sm">Untrust puts the policy back; the next deploy is checked again.</p>
+          <StepUpNote what="Trust" />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button>Trust stack</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-st-worst" heading="UI-6 Stacks: worst case">
+        <StacksTable stacks={fx.stacksWorst.slice(0, SAMPLE)} total={fx.stacksWorst.length} />
+      </State>
+    </>
+  )
+}
+
+// ---- UI-7 Docker image updates
+
+const IMAGE_STATUS: Record<string, [Status, string]> = {
+  current: ["ok", "Current"],
+  update_available: ["info", "Update available"],
+  pinned: ["off", "Pinned"],
+  local: ["off", "Local"],
+  unknown: ["warn", "Unknown"],
+  "": ["off", "Not checked"],
+}
+
+function imageLabel(status: string, reason = ""): string {
+  const label = IMAGE_STATUS[status]![1]
+  return status === "unknown" && reason !== "" ? `${label}: ${reason}` : label
+}
+
+function UpdatesToolbar({ checkedAt }: { checkedAt: string }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <Tabs value="all">
+        <TabsList aria-label="Updates filter">
+          <TabsTrigger value="all">All</TabsTrigger>
+          <TabsTrigger value="update">Update available</TabsTrigger>
+          <TabsTrigger value="unknown">Unknown</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-muted-foreground">{checkedAt === "" ? "Not checked yet" : `Checked ${ago(checkedAt)}`}</span>
+        <Button size="sm" variant="outline">
+          Check now
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function ContainerUpdates({ data }: { data: fx.M12ImageUpdates }) {
+  const reasons = new Map(data.references.map((r) => [r.ref, r.reason]))
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Container</TableHead>
+          <TableHead>Image</TableHead>
+          <TableHead>Updates</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {data.containers.map((c) => (
+          <TableRow key={c.name}>
+            <TableCell className="font-mono text-xs">{c.name}</TableCell>
+            <TableCell className="font-mono text-xs">
+              <Truncated text={c.ref} width="36ch" />
+            </TableCell>
+            <TableCell>
+              <StatusPill status={IMAGE_STATUS[c.status]![0]} label={imageLabel(c.status, reasons.get(c.ref))} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+const OWNER: Record<string, string> = { docker: "Compose", stacks: "Stack", databases: "Database" }
+
+function ProjectUpdates({ data }: { data: fx.M12ImageUpdates }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Project</TableHead>
+          <TableHead>Owner</TableHead>
+          <TableHead>Updates</TableHead>
+          <TableHead>
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {data.projects.map((p) => (
+          <TableRow key={p.project}>
+            <TableCell className="font-mono text-xs">{p.project}</TableCell>
+            <TableCell>{`${OWNER[p.owner]} ${p.target}`}</TableCell>
+            <TableCell>{p.updateAvailable ? <StatusPill status="info" label="Update available" /> : "No updates"}</TableCell>
+            <TableCell className="text-right">
+              {p.updateAvailable && (
+                <Button size="sm" variant="outline">
+                  Update
+                </Button>
+              )}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+function DockerUpdatesBoard() {
+  const unknown = fx.imagesEvery.references.filter((r) => r.status === "unknown")
+  return (
+    <>
+      <State id="m12-du-never" heading="UI-7 Docker updates: never checked">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3">
+          <span className="text-sm">Not checked yet</span>
+          <Button size="sm" variant="outline">
+            Check now
+          </Button>
+        </div>
+      </State>
+      <State id="m12-du-current" heading="UI-7 Docker updates: all current">
+        <UpdatesToolbar checkedAt={fx.imagesCurrent.checkedAt} />
+        <ContainerUpdates data={fx.imagesCurrent} />
+      </State>
+      <State id="m12-du-available" heading="UI-7 Docker updates: updates available">
+        <UpdatesToolbar checkedAt={fx.imagesEvery.checkedAt} />
+        <ProjectUpdates data={fx.imagesEvery} />
+        <ContainerUpdates data={fx.imagesEvery} />
+        <DialogFrame title="Update project shop" description="Pulls new images and recreates the services that use them.">
+          <ul className="flex flex-col gap-1 text-sm">
+            <li>
+              <span className="font-mono text-xs">web</span>: nginx:1.27, new image {`${fx.imagesEvery.references[0]!.registryDigest.slice(7, 19)}`}
+            </li>
+          </ul>
+          <p className="text-sm">Undo puts back the images the services run now.</p>
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button>Update</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-du-unknown" heading="UI-7 Docker updates: unknown reasons">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Image</TableHead>
+              <TableHead>Updates</TableHead>
+              <TableHead>Used by</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {unknown.map((r) => (
+              <TableRow key={r.ref}>
+                <TableCell className="font-mono text-xs">
+                  <Truncated text={r.ref} width="40ch" />
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-col items-start gap-1">
+                    <StatusPill status="warn" label={imageLabel(r.status, r.reason)} />
+                    {r.retryAfter !== undefined && <span className="text-xs text-muted-foreground">{`Asked again at ${at(r.retryAfter).slice(11)}`}</span>}
+                  </div>
+                </TableCell>
+                <TableCell className="font-mono text-xs">{r.containers.join(", ")}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </State>
+      <State id="m12-du-auto" heading="UI-7 Docker updates: auto-update set">
+        <Frames>
+          <Frame label="UX-8 window set">
+            <SheetFrame title="shop" description="Compose project of stack shop">
+              <SheetSection title="Automatic updates">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field id="du-start" label="From" value={fx.autoUpdateWindow.start} mono />
+                  <Field id="du-end" label="To" value={fx.autoUpdateWindow.end} mono />
+                </div>
+                <p className="text-xs text-muted-foreground">On the host's clock. Darkpanel updates once per new image.</p>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <StatusPill status="ok" label="Window open now" />
+                  <StatusPill status="error" label="Last attempt failed" />
+                  <span className="font-mono text-xs">docker.image_gone</span>
+                </div>
+              </SheetSection>
+            </SheetFrame>
+          </Frame>
+          <Frame label="UX-8 window too short">
+            <DialogFrame title="Automatic updates for shop">
+              <div className="grid grid-cols-2 gap-3">
+                <Field id="du-bad-start" label="From" value="03:00" mono />
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="du-bad-end">To</Label>
+                  <Input id="du-bad-end" readOnly value="03:30" className="font-mono text-xs" aria-invalid aria-describedby="du-bad-error" />
+                </div>
+              </div>
+              <FieldError id="du-bad-error">The window must be at least 1 hour long</FieldError>
+              <Actions>
+                <Button variant="outline">Cancel</Button>
+                <Button disabled>Review change</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        </Frames>
+      </State>
+    </>
+  )
+}
+
+const BOARDS: Record<M12BoardId, () => ReactNode> = {
+  destinations: DestinationsBoard,
+  backups: BackupsBoard,
+  restore: RestoreBoard,
+  databases: DatabasesBoard,
+  stacks: StacksBoard,
+  "docker-updates": DockerUpdatesBoard,
+}
+
+export function M12Boards() {
+  const [params] = useSearchParams()
+  const only = params.get("board") as M12BoardId | null
+  // The kit pins html and body to the viewport for its app shell; a board
+  // taller than the viewport would be screenshotted blank below the fold.
+  useLayoutEffect(() => {
+    const els = [document.documentElement, document.body]
+    const saved = els.map((el) => [el.style.height, el.style.overflow] as const)
+    for (const el of els) {
+      el.style.height = "auto"
+      el.style.overflow = "visible"
+    }
+    return () =>
+      els.forEach((el, i) => {
+        el.style.height = saved[i]![0]
+        el.style.overflow = saved[i]![1]
+      })
+  }, [])
+  const ids = only && only in BOARDS ? [only] : (Object.keys(BOARDS) as M12BoardId[])
+  return (
+    <main className="min-h-screen bg-background p-6 text-foreground">
+      <h1 className="sr-only">M12 boards</h1>
+      {ids.map((id) => {
+        const Board = BOARDS[id]
+        return (
+          <div key={id} data-testid={`m12-board-${id}`} className="mx-auto mb-6 flex max-w-6xl flex-col gap-6 bg-background">
+            <Board />
+          </div>
+        )
+      })}
+    </main>
+  )
+}

@@ -1,0 +1,96 @@
+import { screen, within } from "@testing-library/react"
+import { describe, expect, test } from "vitest"
+import { renderWithProviders, stubFetch } from "@/test/utils"
+import { App } from "@/app"
+
+const signedOut = {
+  status: 401,
+  body: { type: "about:blank", title: "Authentication required", status: 401, detail: "log in first", code: "auth.required" },
+}
+
+const STATES = [
+  "UI-1 Destinations: empty",
+  "UI-1 Destinations: default",
+  "UI-1 Destinations: S3 form",
+  "UI-1 Destinations: SFTP form with key",
+  "UI-1 Destinations: test results",
+  "UI-2 Backups: no repository",
+  "UI-2 Backups: no plans",
+  "UI-2 Backups: default",
+  "UI-2 Backups: running",
+  "UI-2 Backups: failed run",
+  "UI-2 Backups: snapshot browser",
+  "UI-2 Backups: worst case",
+  "UI-3 Plan form: default",
+  "UI-3 Plan form: invalid schedule",
+  "UI-4 Restore: copy",
+  "UI-4 Restore: in place files",
+  "UI-4 Restore: in place database",
+  "UI-4 Restore: no space",
+  "UI-4 Restore: running",
+  "UI-4 Restore: finished",
+  "UI-5 Databases: Docker missing",
+  "UI-5 Databases: empty",
+  "UI-5 Databases: default",
+  "UI-5 Databases: unhealthy",
+  "UI-5 Databases: instance sheet",
+  "UI-5 Databases: password shown once",
+  "UI-6 Stacks: empty",
+  "UI-6 Stacks: default",
+  "UI-6 Stacks: behind",
+  "UI-6 Stacks: deploying",
+  "UI-6 Stacks: restricted refusal",
+  "UI-6 Stacks: trusted",
+  "UI-6 Stacks: worst case",
+  "UI-7 Docker updates: never checked",
+  "UI-7 Docker updates: all current",
+  "UI-7 Docker updates: updates available",
+  "UI-7 Docker updates: unknown reasons",
+  "UI-7 Docker updates: auto-update set",
+]
+
+describe("M12 boards", () => {
+  test("renders every board state", async () => {
+    stubFetch({ "GET /api/v1/auth/session": signedOut })
+    renderWithProviders(<App />, { path: "/__boards/m12" })
+    // The boards chunk loads lazily, which takes seconds on a slow CI runner.
+    const regions = await screen.findAllByRole("region", {}, { timeout: 10_000 })
+    expect(regions.map((r) => within(r).getByRole("heading", { level: 2 }).textContent)).toEqual(STATES)
+
+    const tests = screen.getByRole("region", { name: "UI-1 Destinations: test results" })
+    for (const word of ["Reachable", "Unauthorised", "Host key mismatch", "Unreachable"]) {
+      expect(within(tests).getByText(new RegExp(`^${word}:`))).toBeTruthy()
+    }
+    const sftp = screen.getByRole("region", { name: "UI-1 Destinations: SFTP form with key" })
+    expect(within(sftp).getByRole("button", { name: "Copy public key" })).toBeTruthy()
+
+    const worst = screen.getByRole("region", { name: "UI-2 Backups: worst case" })
+    expect(within(worst).getByText("Showing 6 of 200 plans")).toBeTruthy()
+    expect(within(worst).getByText("Showing 6 of 500 snapshots")).toBeTruthy()
+    expect(within(worst).getByRole("button", { name: "Show more" })).toBeTruthy()
+
+    const invalid = screen.getByRole("region", { name: "UI-3 Plan form: invalid schedule" })
+    expect(within(invalid).getByRole("textbox", { name: "Schedule" }).getAttribute("aria-invalid")).toBe("true")
+
+    const inplace = screen.getByRole("region", { name: "UI-4 Restore: in place files" })
+    expect(within(inplace).getByRole("radio", { name: "Restore in place" }).getAttribute("aria-checked")).toBe("true")
+    expect(within(inplace).getByText(/first takes a pre-restore snapshot/)).toBeTruthy()
+
+    const docker = screen.getByRole("region", { name: "UI-5 Databases: Docker missing" })
+    expect(within(docker).getByText("Install Docker to use databases")).toBeTruthy()
+    expect(within(docker).queryByRole("button")).toBeNull()
+
+    const stacksWorst = screen.getByRole("region", { name: "UI-6 Stacks: worst case" })
+    expect(within(stacksWorst).getByText("50+ behind")).toBeTruthy()
+    const refusal = screen.getByRole("region", { name: "UI-6 Stacks: restricted refusal" })
+    expect(within(refusal).getAllByRole("row")).toHaveLength(5)
+
+    const unknown = screen.getByRole("region", { name: "UI-7 Docker updates: unknown reasons" })
+    for (const reason of ["needs registry sign-in", "not found", "rate limited", "unreachable"]) {
+      expect(within(unknown).getByText(`Unknown: ${reason}`)).toBeTruthy()
+    }
+    const never = screen.getByRole("region", { name: "UI-7 Docker updates: never checked" })
+    expect(within(never).getByText("Not checked yet")).toBeTruthy()
+    expect(within(never).getByRole("button", { name: "Check now" })).toBeTruthy()
+  }, 15_000)
+})
