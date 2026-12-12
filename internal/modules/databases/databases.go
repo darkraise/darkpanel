@@ -81,8 +81,10 @@ type deps struct {
 	// report healthy.
 	startWait time.Duration
 	password  func() (string, error)
-	// lstat looks for the Docker Compose plugin.
-	lstat func(string) (fs.FileInfo, error)
+	// lstat looks for the Docker Compose plugin; with readFile it is what
+	// engine.CheckComposeRun reads the host with before each Compose run.
+	lstat    func(string) (fs.FileInfo, error)
+	readFile func(string) ([]byte, error)
 }
 
 type module struct{ d deps }
@@ -92,6 +94,7 @@ func Module() core.Module {
 	return module{d: deps{
 		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, portFree: portFree,
 		healthWait: healthWait, healthPoll: 2 * time.Second, startWait: startWait, password: newPassword, lstat: os.Lstat,
+		readFile: os.ReadFile,
 	}}
 }
 

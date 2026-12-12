@@ -747,7 +747,7 @@ func (m module) takeDown(ctx context.Context, env core.Env, tree core.TreeFiles,
 			return 0, err
 		}
 		if ok {
-			if err := update.Down(ctx, update.Deps{Exec: env.Exec}, p); err != nil {
+			if err := update.Down(ctx, update.Deps{Exec: env.Exec, Lstat: m.d.lstat, ReadFile: m.d.readFile}, p); err != nil {
 				if ctx.Err() != nil {
 					return 0, err
 				}

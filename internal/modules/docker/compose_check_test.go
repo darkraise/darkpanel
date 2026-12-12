@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -611,7 +612,7 @@ func TestCCOwnerOfAContainerByIDPrefix(t *testing.T) {
 }
 
 func TestCCPrepareRefusesAShadowingPlugin(t *testing.T) {
-	for _, dir := range shadowPluginDirs {
+	for _, dir := range engine.ShadowPluginDirs {
 		h := newDKHost(t)
 		p := ccProject(t, h, "shop")
 		ccConfig(h, p, nil, ccSimple)
@@ -637,7 +638,7 @@ func TestCCPrepareChecksTheShadowPluginDirectories(t *testing.T) {
 		{"a symlink", dkFile{Mode: ccDirMode, Symlink: true}, "is a symlink"},
 		{"not a directory", dkFile{Mode: 0o755}, "is not a directory"},
 	}
-	for _, dir := range shadowPluginDirs {
+	for _, dir := range engine.ShadowPluginDirs {
 		for _, tc := range cases {
 			t.Run(dir+" "+tc.name, func(t *testing.T) {
 				h := newDKHost(t)

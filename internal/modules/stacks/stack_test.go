@@ -24,6 +24,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -232,12 +233,15 @@ func newRig(t *testing.T) *rig {
 	}
 	t.Cleanup(func() { _ = r.db.Close() })
 	r.m = module{d: deps{docker: r.docker, treeDir: r.treeDir, runtime: t.TempDir(), gitInstalled: func() (bool, error) { return r.git, nil }, keyPair: keyPair,
-		lstat: func(string) (fs.FileInfo, error) {
-			if r.noCompose {
+		lstat: func(path string) (fs.FileInfo, error) {
+			switch {
+			case r.noCompose:
 				return nil, fs.ErrNotExist
+			case path == sshPath:
+				return enginetest.File{Perm: 0o755}, nil
 			}
-			return nil, nil
-		}}}
+			return enginetest.Lstat(path)
+		}, readFile: enginetest.ReadFile}}
 	set, err := store.CoreMigrations(store.SideAgent)
 	if err != nil {
 		t.Fatal(err)

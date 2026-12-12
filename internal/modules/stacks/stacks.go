@@ -59,8 +59,11 @@ type deps struct {
 	// runtime holds the 0700 directory of each git call's SSH files;
 	// runtimeBase() when empty.
 	runtime string
-	// lstat looks for the Docker Compose plugin and the ssh client.
-	lstat func(string) (fs.FileInfo, error)
+	// lstat looks for the Docker Compose plugin and the ssh client; with
+	// readFile it is what engine.CheckComposeRun reads the host with before
+	// each Compose run.
+	lstat    func(string) (fs.FileInfo, error)
+	readFile func(string) ([]byte, error)
 	// gitInstalled reports whether platform.GitPath is on the host.
 	gitInstalled func() (bool, error)
 	// keyPair makes a deploy key: the OpenSSH private key and the
@@ -73,7 +76,8 @@ type module struct{ d deps }
 // Module returns the stacks module.
 func Module() core.Module {
 	return module{d: deps{
-		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, lstat: os.Lstat, gitInstalled: gitInstalled, keyPair: keyPair,
+		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, lstat: os.Lstat, readFile: os.ReadFile, gitInstalled: gitInstalled,
+		keyPair: keyPair,
 	}}
 }
 

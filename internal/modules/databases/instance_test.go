@@ -27,6 +27,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -284,12 +285,13 @@ func newRig(t *testing.T) *rig {
 	issued := 0
 	r.m = module{d: deps{
 		docker: r.docker, treeDir: r.treeDir, portFree: portFree, healthWait: 5 * time.Second, healthPoll: time.Millisecond,
-		lstat: func(string) (fs.FileInfo, error) {
+		lstat: func(path string) (fs.FileInfo, error) {
 			if r.noCompose {
 				return nil, fs.ErrNotExist
 			}
-			return nil, nil
+			return enginetest.Lstat(path)
 		},
+		readFile: enginetest.ReadFile,
 		password: func() (string, error) {
 			mu.Lock()
 			defer mu.Unlock()

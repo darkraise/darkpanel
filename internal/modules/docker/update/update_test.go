@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -212,7 +215,7 @@ func shopRig() (*fakeAPI, *fakeRunner, Deps) {
 		api.add("shop", "web", "c-web2", "sha256:web2", "nginx:1.27", running, "unless-stopped")
 		api.add("shop", "db", "c-db2", "sha256:db2", "registry.example:5000/team/postgres:17", healthy, "unless-stopped")
 	}
-	return api, run, Deps{Exec: run, Docker: api, Poll: time.Millisecond}
+	return api, run, Deps{Exec: run, Docker: api, Poll: time.Millisecond, Lstat: enginetest.Lstat, ReadFile: enginetest.ReadFile}
 }
 
 var shopRecord = Record{Services: map[string]Image{
@@ -687,4 +690,48 @@ func TestVectorsPassTheExecRule(t *testing.T) {
 			t.Errorf("no production exec rule allows %s %v", DockerPath, args)
 		}
 	}
+}
+
+func TestComposeRunCheck(t *testing.T) {
+	ctx := context.Background()
+	p := Project{Name: "shop", Dir: "/srv/shop", Files: []string{"/srv/shop/compose.yaml"}}
+	shadow := engine.ShadowPluginDirs[0]
+	t.Run("a failing check runs no command", func(t *testing.T) {
+		_, run, d := shopRig()
+		d.Lstat = func(path string) (fs.FileInfo, error) {
+			if path == shadow+"/docker-compose" {
+				return enginetest.File{Perm: 0o755}, nil
+			}
+			return enginetest.Lstat(path)
+		}
+		for name, call := range map[string]func() error{
+			"Run":      func() error { _, err := Run(ctx, d, p, time.Second); return err },
+			"PullUp":   func() error { return PullUp(ctx, d, p, time.Second) },
+			"Down":     func() error { return Down(ctx, d, p) },
+			"Rollback": func() error { return Rollback(ctx, d, p, Record{Services: map[string]Image{}}) },
+		} {
+			err := call()
+			if errcode.From(err).Code != errcode.DockerComposeUnavailable || !strings.Contains(err.Error(), shadow) {
+				t.Errorf("%s = %v, want %s naming %s", name, err, errcode.DockerComposeUnavailable, shadow)
+			}
+		}
+		if got := run.vectors(); len(got) != 0 {
+			t.Errorf("commands ran after a failed check: %q", got)
+		}
+	})
+	t.Run("no file access answers an error", func(t *testing.T) {
+		_, run, d := shopRig()
+		d.Lstat = nil
+		if err := Down(ctx, d, p); err == nil {
+			t.Error("Down without Lstat passed")
+		}
+		_, _, d2 := shopRig()
+		d2.ReadFile = nil
+		if err := PullUp(ctx, d2, p, time.Second); err == nil {
+			t.Error("PullUp without ReadFile passed")
+		}
+		if got := run.vectors(); len(got) != 0 {
+			t.Errorf("commands ran without file access: %q", got)
+		}
+	})
 }

@@ -90,7 +90,7 @@ func (m module) project(name string) update.Project {
 }
 
 func (m module) updateDeps(env core.Env) update.Deps {
-	return update.Deps{Exec: env.Exec, Docker: m.d.docker, Poll: m.d.healthPoll}
+	return update.Deps{Exec: env.Exec, Docker: m.d.docker, Poll: m.d.healthPoll, Lstat: m.d.lstat, ReadFile: m.d.readFile}
 }
 
 // updateHandler updates an instance's image through the shared update

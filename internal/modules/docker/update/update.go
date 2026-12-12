@@ -6,7 +6,9 @@ package update
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -41,11 +44,15 @@ type API interface {
 }
 
 // Deps is what the routine reaches the host through. Poll is how often a
-// wait inspects the containers; zero is every two seconds.
+// wait inspects the containers; zero is every two seconds. Lstat and
+// ReadFile are what engine.CheckComposeRun looks at the host with before
+// each Compose run; a run without them fails.
 type Deps struct {
-	Exec   core.Runner
-	Docker API
-	Poll   time.Duration
+	Exec     core.Runner
+	Docker   API
+	Poll     time.Duration
+	Lstat    func(string) (fs.FileInfo, error)
+	ReadFile func(string) ([]byte, error)
 }
 
 // Project is a Compose project as the exec allowlist takes it: every path
@@ -90,10 +97,16 @@ func (p Project) up() []string {
 	return verb
 }
 
-// compose runs one Compose verb on p. A failure names the command and
-// leaves out what Compose printed, which may hold values of the project's
-// environment.
+// compose runs one Compose verb on p, once engine.CheckComposeRun passed. A
+// failure names the command and leaves out what Compose printed, which may
+// hold values of the project's environment.
 func compose(ctx context.Context, d Deps, p Project, verb ...string) error {
+	if d.Lstat == nil || d.ReadFile == nil {
+		return errors.New("update: the Compose run check has no file access")
+	}
+	if err := engine.CheckComposeRun(d.Lstat, d.ReadFile); err != nil {
+		return err
+	}
 	args := p.args(verb...)
 	res, err := d.Exec.Run(ctx, core.Cmd{Path: DockerPath, Args: args})
 	if err != nil {

@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -24,9 +23,8 @@ import (
 )
 
 const (
-	// dockerConfigDir is the DOCKER_CONFIG every Compose run uses, so no
-	// user's credential helpers or CLI plugins take part in a root run.
-	dockerConfigDir = "/var/lib/darkpanel/agent/docker-config"
+	// dockerConfigDir is the DOCKER_CONFIG every Compose run uses.
+	dockerConfigDir = engine.DockerConfigDir
 	// pluginDir is the system directory of the Docker CLI plugins.
 	pluginDir = engine.PluginDir
 )
@@ -36,9 +34,6 @@ const composeDockerPath = "/usr/bin/docker"
 var (
 	composeProjectPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 	composeProfilePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
-	// composeConfigMembers are the config.json members that make the Docker
-	// CLI run a program of the file's choosing.
-	composeConfigMembers = []string{"credsStore", "credHelpers", "cliPluginsExtraDirs"}
 )
 
 // ownedPaths are the host paths the module creates.
@@ -128,10 +123,7 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (
 	if hash == "" {
 		return composeRun{}, composeUnavailable("the files of project %s cannot be read", row.Name)
 	}
-	if err := k.checkDockerConfig(); err != nil {
-		return composeRun{}, err
-	}
-	if err := k.checkPlugins(); err != nil {
+	if err := engine.CheckComposeRun(k.d.lstat, k.d.readFile); err != nil {
 		return composeRun{}, err
 	}
 	if err := k.checkProjectContainers(ctx, row.Name); err != nil {
@@ -183,7 +175,7 @@ func (k dk) checkProjectPaths(p projectRow) error {
 	if !dir.IsDir() {
 		return composeUnavailable("%s is not a directory", p.Directory)
 	}
-	dirOwner, err := composeOwner(p.Directory, dir)
+	dirOwner, err := engine.FileOwner(p.Directory, dir)
 	if err != nil {
 		return err
 	}
@@ -209,7 +201,7 @@ func (k dk) checkProjectPaths(p projectRow) error {
 		if !info.Mode().IsRegular() {
 			return composeUnavailable("%s is not a regular file", path)
 		}
-		uid, err := composeOwner(path, info)
+		uid, err := engine.FileOwner(path, info)
 		if err != nil {
 			return err
 		}
@@ -265,7 +257,7 @@ func (k dk) composeLstatPath(path string) (fs.FileInfo, []composeAncestor, error
 		last := i == len(prefixes)-1
 		var uid uint32
 		if !last {
-			if uid, err = composeOwner(prefix, info); err != nil {
+			if uid, err = engine.FileOwner(prefix, info); err != nil {
 				return nil, nil, err
 			}
 			ancestors = append(ancestors, composeAncestor{path: prefix, uid: uid})
@@ -276,138 +268,6 @@ func (k dk) composeLstatPath(path string) (fs.FileInfo, []composeAncestor, error
 		return nil, nil, composeUnavailable("%s is writable by its group or others", prefix)
 	}
 	return info, ancestors, nil
-}
-
-// composeOwner is the uid that owns path.
-func composeOwner(path string, info fs.FileInfo) (uint32, error) {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, composeUnavailable("%s has no readable owner", path)
-	}
-	return st.Uid, nil
-}
-
-// checkDockerConfig checks the DOCKER_CONFIG of the runs. It may be absent,
-// because the first run creates it; a credential helper, a plugin directory
-// or a cli-plugins entry there would make the root CLI run another program.
-func (k dk) checkDockerConfig() error {
-	info, err := k.d.lstat(dockerConfigDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("docker: check %s: %w", dockerConfigDir, err)
-	}
-	if info.Mode()&fs.ModeSymlink != 0 {
-		return composeUnavailable("%s is a symlink", dockerConfigDir)
-	}
-	if !info.IsDir() {
-		return composeUnavailable("%s is not a directory", dockerConfigDir)
-	}
-	uid, err := composeOwner(dockerConfigDir, info)
-	if err != nil {
-		return err
-	}
-	if uid != 0 {
-		return composeUnavailable("%s is owned by uid %d, not root", dockerConfigDir, uid)
-	}
-
-	plugins := dockerConfigDir + "/cli-plugins"
-	_, err = k.d.lstat(plugins)
-	if err == nil {
-		return composeUnavailable("%s must not exist", plugins)
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("docker: check %s: %w", plugins, err)
-	}
-
-	cfgPath := dockerConfigDir + "/config.json"
-	data, err := k.d.readFile(cfgPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return core.Definite(errcode.Wrap(errcode.DockerComposeUnavailable, err, cfgPath+" cannot be read"))
-	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(data, &members); err != nil || members == nil {
-		return composeUnavailable("%s is not a JSON object", cfgPath)
-	}
-	for _, name := range composeConfigMembers {
-		for key := range members {
-			// The Docker CLI decodes config.json with encoding/json, which
-			// matches member names without regard to case.
-			if strings.EqualFold(key, name) {
-				return composeUnavailable("%s must not set %s", cfgPath, name)
-			}
-		}
-	}
-	return nil
-}
-
-// shadowPluginDirs are the system plugin directories the Docker CLI searches
-// before pluginDir; it runs the first docker-compose it finds.
-var shadowPluginDirs = []string{"/usr/local/lib/docker/cli-plugins", "/usr/local/libexec/docker/cli-plugins", "/usr/lib/docker/cli-plugins"}
-
-// checkPlugins checks the plugin directory and the Compose plugin, which the
-// root CLI runs: only root may be able to replace either. Every system plugin
-// directory the CLI searches first must hold no docker-compose and, when it
-// exists, be root-owned and closed to its group and others, so that no other
-// user can place a docker-compose there that the CLI would run first.
-func (k dk) checkPlugins() error {
-	for _, dir := range shadowPluginDirs {
-		_, err := k.d.lstat(dir + "/docker-compose")
-		if err == nil {
-			return composeUnavailable("%s/docker-compose exists; the Docker CLI would run it instead of %s/docker-compose", dir, pluginDir)
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("docker: check %s/docker-compose: %w", dir, err)
-		}
-		_, err = k.d.lstat(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("docker: check %s: %w", dir, err)
-		}
-		if err = k.composeSystemPath(dir, true, ""); err != nil {
-			return err
-		}
-	}
-	if err := k.composeSystemPath(pluginDir, true, ""); err != nil {
-		return err
-	}
-	return k.composeSystemPath(pluginDir+"/docker-compose", false, "; install the Docker Compose plugin")
-}
-
-func (k dk) composeSystemPath(path string, dir bool, missingHint string) error {
-	info, err := k.d.lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return composeUnavailable("%s does not exist%s", path, missingHint)
-	}
-	if err != nil {
-		return fmt.Errorf("docker: check %s: %w", path, err)
-	}
-	if info.Mode()&fs.ModeSymlink != 0 {
-		return composeUnavailable("%s is a symlink", path)
-	}
-	if dir && !info.IsDir() {
-		return composeUnavailable("%s is not a directory", path)
-	}
-	if !dir && !info.Mode().IsRegular() {
-		return composeUnavailable("%s is not a regular file", path)
-	}
-	uid, err := composeOwner(path, info)
-	if err != nil {
-		return err
-	}
-	if uid != 0 {
-		return composeUnavailable("%s is owned by uid %d, not root", path, uid)
-	}
-	if info.Mode().Perm()&0o022 != 0 {
-		return composeUnavailable("%s is writable by its group or others", path)
-	}
-	return nil
 }
 
 // checkProjectContainers refuses a project one of whose current containers

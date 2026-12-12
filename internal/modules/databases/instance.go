@@ -23,6 +23,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -558,9 +559,13 @@ func (m module) ensureNetwork(ctx context.Context) error {
 	return nil
 }
 
-// compose runs a Compose verb on instance name's project. A failure names
-// the command and leaves out what Compose printed.
+// compose runs a Compose verb on instance name's project, once
+// engine.CheckComposeRun passed. A failure names the command and leaves out
+// what Compose printed.
 func (m module) compose(ctx context.Context, env core.Env, name string, verb ...string) error {
+	if err := engine.CheckComposeRun(m.d.lstat, m.d.readFile); err != nil {
+		return err
+	}
 	args := composeArgs(m.d.treeDir, name, verb...)
 	res, err := env.Exec.Run(ctx, core.Cmd{Path: dockerPath, Args: args})
 	if err != nil {
