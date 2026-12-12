@@ -296,6 +296,15 @@ Compose run has no stored credentials.
 
 ### Image updates
 
+Once a day the controller runs `docker.images.check` on each host. When the
+registry holds a newer image for a tag a container or project uses, it sends
+the notification `image.update_available`, of severity `info`, once per new
+digest. A project, stack or database instance with an automatic update window
+is then updated inside that window as `system:auto-update`; a failed
+automatic update puts the previous images back and sends
+`image.auto_update_failed`. Projects take no window until an admin sets one
+with `docker.project.autoupdate`.
+
 `docker.compose.update` updates the images of a recorded project with its
 stored profiles. It needs the `operate` scope, runs for up to 30 minutes, and
 records the image each service runs, pulls, runs `up -d --no-build` and waits

@@ -1,5 +1,7 @@
 # Stacks
 
+## Overview
+
 The `stacks` module keeps Compose projects that are deployed from a Git
 repository. A stack is one Compose project with a checkout of its
 repository, a data directory and an `.env` file, all in one directory on the
@@ -8,7 +10,29 @@ and the Compose plugin: on a host whose Docker Engine does not answer, or
 that lacks the plugin, it is unavailable, with the reason "Install Docker to
 use stacks".
 
-## Creating a stack
+## Before you start
+
+The host needs Docker Engine and the Compose plugin; git is installed from
+the OS's packages when a stack is first created. Creating, changing, trusting
+and deleting a stack needs `admin` on the host; fetching, deploying and
+updating needs `operate`; the reads need `read`. `stacks.stack.set-secrets`,
+`stacks.stack.rotate-key` and `stacks.stack.trust` need a step-up, and so
+does the undo of `stacks.stack.untrust`.
+
+## Use it in the web UI
+
+Each host's **Stacks** tab lists its stacks with the commit deployed, the
+commits waiting and the containers running. Creating a stack chains its
+secrets and its first deploy. A stack whose repository is reached over SSH
+without a pasted known_hosts line says "Host key trusted on first use" after
+its first fetch. A trusted stack shows "Trusted with root".
+
+A stack with automatic deploy on is deployed by the controller when a fetch
+finds a new commit, as `system:auto-deploy`; the change, its audit row and its
+undo are like any other. A failed automatic deploy rolls back and sends
+`stack.deploy_failed`.
+
+### Creating a stack
 
 Creating a stack takes:
 
@@ -59,7 +83,7 @@ On a host without `/usr/bin/git` the create installs the distribution's
 
 Uninstalling Darkpanel leaves the stacks' directories in place.
 
-## Changing a stack
+### Changing a stack
 
 An edit changes the fields you give and keeps the others. It takes no
 secret, and the next fetch and deploy use the new values.
@@ -72,7 +96,7 @@ secret, and the next fetch and deploy use the new values.
 The plan lists what the change clears. Setting auth to `key` needs a stack
 that has a deploy key.
 
-## Secrets
+### Secrets
 
 `stacks.stack.set-secrets` is the one action a stack's secrets travel
 through, and it needs a step-up. It sets and removes env values and sets or
@@ -94,7 +118,7 @@ The values are stored sealed on the host. No read, plan or error returns
 one: a plan names the keys it sets and removes, and it reads the same
 whether or not a value equals the stored one.
 
-## Deploy key
+### Deploy key
 
 `stacks.stack.rotate-key` replaces a stack's deploy key with a new ed25519
 key and returns its public half, which you add to the repository's deploy
@@ -103,7 +127,7 @@ On a stack without a key it makes the first one. That is how a stack that
 reads over HTTPS moves to an SSH repository: rotate the key, add it to the
 repository, then edit the stack to the SSH URL with auth `key`.
 
-## Fetching
+### Fetching
 
 `stacks.stack.fetch` reads a stack's branch from its repository and needs
 `operate` on the host. The first fetch clones the repository into the
@@ -137,7 +161,7 @@ server, the first fetch to that server accepts its key the same way. An SSH
 repository needs `/usr/bin/ssh` on the host: without it a fetch is refused
 with `stacks.ssh_missing`.
 
-## Deploying
+### Deploying
 
 `stacks.stack.deploy` runs one commit of a stack's branch, named by its full
 hash, such as the head the last fetch found. It needs `operate` on the host,
@@ -176,7 +200,7 @@ Every deploy and every undo of one adds a row to the stack's history, which
 keeps the last 20: who, the commit range, and `succeeded`, `failed` or
 `undone`. The deployed commit is the one the newest row leaves running.
 
-## Updating
+### Updating
 
 `stacks.stack.update` pulls the images of the commit a stack runs and
 recreates the containers whose image changed; the checkout stays at that
@@ -196,7 +220,7 @@ is refused, and so is one whose checkout holds another commit than the
 deployed one, as a failed rollback can leave it: deploy a commit to set it
 again. An update adds no row to the deploy history.
 
-## Trust
+### Trust
 
 An untrusted stack runs only what the untrusted stack policy allows.
 `stacks.stack.trust` turns the policy off for one stack, shown as "Trusted
@@ -207,7 +231,7 @@ on again for the next deploy or update; the containers that run keep their
 configuration until then. A new repository, branch, subdirectory or list of
 Compose files clears the trust.
 
-## Reading stacks
+### Reading stacks
 
 `stacks.stack.list` needs `read` on the host and shows, per stack: the
 repository, branch and settings, the deployed commit and when it started
@@ -216,14 +240,14 @@ after a deploy of a commit that fetch did not list, until the next fetch),
 whether auto-deploy is on and the stack is trusted, its containers and how
 many run, when the last fetch ran and how it ended, and the last automatic
 deploy with its commit, result and code. The web shows "Auto-deploy stopped
-at <short hash>" from that when it failed or was refused.
+at `<short hash>`" from that when it failed or was refused.
 
 `stacks.stack.get` shows one stack: the same, its last 20 deploys, the public
 half of its deploy key, the fingerprint of the SSH server key it checks, the
 names of its env values and whether an HTTPS user and token are stored.
 Neither read returns a value, a token or a private key.
 
-## Deleting a stack
+### Deleting a stack
 
 `stacks.stack.delete` cannot be undone and asks you to type the stack's
 name. It removes the stack's record, checkout, `.env` file, deploy key and
@@ -245,7 +269,7 @@ backed up". A data directory that is kept stays at
 you move or remove it, as it does while volumes or containers of the project
 are left; an empty data directory is removed with the stack.
 
-## Undo
+### Undo
 
 The undo of a create removes the stack's record, its deploy key and its
 directory while the stack was never deployed and its data directory is
@@ -269,18 +293,14 @@ untrusted stack. The undo of a trust checks the policy again, and the undo
 of an untrust trusts the stack again and needs a step-up. A change is undone
 only while no later change of the same stack followed it.
 
-## Refusals
+## Use it from the CLI
 
-| Code | What it means |
-|---|---|
-| `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first. |
-| `stacks.url_refused` | The repository is not an `https://` or SSH URL, or it carries credentials. |
-| `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. |
-| `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
-| `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. |
-| `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |
-
-## Actions
+Commands reach the controller with an API token, which [Create the first
+admin](../first-admin.md#next-an-api-token-for-the-cli) explains how to
+create. Each action below has a generated command,
+`darkpanel <module> <noun> <verb>`, and the
+[stacks API reference](../../api/stacks.md) lists its input and output. `--host <id or name>` picks the host. An action that needs
+a step-up cannot run with an API token, so it runs from the web UI.
 
 | Action | Command | Class | Needs | What it does |
 |---|---|---|---|---|
@@ -296,3 +316,30 @@ only while no later change of the same stack followed it.
 | `stacks.stack.untrust` | `darkpanel stacks stack untrust` | Compensable | `admin` on the host | Turns the untrusted stack policy on again for a stack. |
 | `stacks.stack.list` | `darkpanel stacks stack list` | Read | `read` on the host | Lists the host's stacks. It returns no key, token or env value. |
 | `stacks.stack.get` | `darkpanel stacks stack get` | Read | `read` on the host | Reads one stack with its deploy history, deploy key and env value names. It returns no token or env value. |
+
+## What it changes on the host
+
+- `/var/lib/darkpanel-data/stacks/<name>`, holding the checkout in `repo`, the
+  data directory `data` (passed to Compose as `DARKPANEL_STACK_DATA`), the
+  `.env` file of mode 600 and, while a deploy is planned, `plan-<id>`.
+- The Compose project `<name>`, its containers, networks and volumes.
+- The deploy key, the HTTPS token and the env values, sealed in the agent's
+  database; the `.env` file is written from them at deploy.
+
+Deleting a stack keeps its volumes and data directory unless chosen.
+Uninstall leaves `/var/lib/darkpanel-data` in place and says so.
+
+## When something goes wrong
+
+An untrusted stack whose configuration breaks the policy answers
+`stacks.restricted`, naming the file, service and key and never a value; an
+admin can trust the stack to lift it. Each refusal changes nothing.
+
+| Code | What it means |
+|---|---|
+| `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first. |
+| `stacks.url_refused` | The repository is not an `https://` or SSH URL, or it carries credentials. |
+| `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. |
+| `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
+| `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. |
+| `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |

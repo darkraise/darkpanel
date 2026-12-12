@@ -1,12 +1,37 @@
 # Backups
 
+## Overview
+
 The `backups` module manages restic backups of the fleet's hosts at
 fleet-wide destinations. An admin defines each destination
 once on the controller; its credentials are sealed in the controller's
 database and never shown again. The module is enabled on every host by
 default and does nothing until an admin adds a destination.
 
-## Destinations
+## Before you start
+
+Destinations are fleet-wide: creating, changing, testing, listing and
+deleting one needs `admin` on every host. A host admin who is not a fleet
+admin picks a destination by name through `backups.destination.names`.
+Repositories, plans and restores need `admin` on the host; running a plan
+now needs `operate`; every host read needs `read`. `backups.repo.reveal`,
+`backups.repo.adopt` and `backups.restore.inplace` need a step-up: a fresh
+authenticator code in the last 15 minutes.
+
+restic is not installed from the OS's packages. Darkpanel downloads the
+pinned release from restic's GitHub releases on first use, checks it against
+the pinned SHA-256 sums and keeps it in `/var/lib/darkpanel/tools`, so the
+host needs outbound HTTPS to `github.com`. An SFTP destination needs the
+host's `ssh` client.
+
+## Use it in the web UI
+
+Destinations live on the controller's backup destinations page. Each host's
+**Backups** tab holds its repositories, plans, runs, snapshots and restored
+copies. A secret, such as a destination's key or a repository's recovery
+kit, is shown once in its own dialog and never again in a list.
+
+### Destinations
 
 A destination is where the hosts' repositories live. It is one of three
 kinds:
@@ -44,7 +69,35 @@ While a host repository uses a destination, its kind, endpoint, bucket,
 prefix, region, host, port and base path stay as they are, and it cannot be
 deleted; its credentials stay editable.
 
-## Plans
+### Host repositories
+
+`backups.repo.init` makes a host's repository at a destination, at
+`<destination location>/<host name>`; renaming the host later does not move
+it. The controller generates the repository's password, holds it sealed and
+sends it with the destination's credentials to the host, which seals its own
+copy and runs `restic init`. The result is the **recovery kit**, shown once:
+the location, the password, the restic version, a one-line restore command
+and what else a restore needs, the provider's credentials for S3 and B2 or
+SSH access to the SFTP path. Keep it outside Darkpanel. Each host has one
+repository per destination; a repository already at the location answers
+`backups.repo_exists` and changes nothing.
+
+When a repository is already there, the dialog offers "Use the existing
+repository". The controller re-sends the password it still holds; when it
+holds none, `backups.repo.adopt` takes the recovery kit's password, pasted
+under a step-up, and checks it with `restic cat config` before storing it.
+Plans then resume and the old snapshots are restorable again.
+`backups.repo.reveal` shows the recovery kit again, under a step-up.
+
+`backups.repo.forget` removes Darkpanel's record and secrets of a repository
+on the host; its confirmation phrase is the host's name. The data at the
+destination is never deleted, and the controller keeps its sealed password,
+so attaching the repository again needs no paste. It is refused with
+`backups.repo_in_use` while a plan uses the repository.
+`backups.repo.secret`, `backups.repo.attach` and `backups.repo.store` are the
+steps of `backups.repo.init`; none runs on its own.
+
+### Plans
 
 A plan backs up sources on one host into one of its repositories on a
 schedule. Its settings:
@@ -70,7 +123,7 @@ up a run missed while the host was off. Deleting a plan removes its units and
 leaves its snapshots in the repository. While the module is off on a host,
 every plan timer is stopped; turning it on starts again the ones that ran.
 
-## Runs
+### Runs
 
 A run takes the host's backup lock first, so runs and restores on one host
 never overlap; a run that waits an hour for it is recorded `skipped`. It
@@ -152,7 +205,7 @@ success and a new gap. A disabled plan, or a plan on a host with the module
 off, is never overdue. When a host comes back online, the controller also
 sends it destination credentials that changed while it was away.
 
-## Snapshots
+### Snapshots
 
 The snapshot list of a repository shows what restic holds for this host,
 newest first: when each snapshot was taken, the plan that took it, whether
@@ -168,7 +221,7 @@ snapshot lists one directory at a time. Both reads ask restic without
 locking the repository, so they work while a backup runs, and give up after
 2 minutes.
 
-## Restoring a copy
+### Restoring a copy
 
 A restore of a copy puts a snapshot, or the files and directories you choose
 from it, into a new directory under `/var/lib/darkpanel-data/restores`,
@@ -194,7 +247,7 @@ the restore deletes the copy; so does deleting it later, which asks for the
 restore's id as its confirmation phrase. Uninstalling Darkpanel leaves the
 copies in place.
 
-## Restoring in place
+### Restoring in place
 
 A restore in place overwrites what a snapshot was taken of. It cannot be
 undone, so it asks for a fresh authenticator code and for the backup plan's
@@ -254,7 +307,14 @@ the files it had reached are restored, the rest are as they were. Like a
 restore of a copy it takes the host's backup lock and runs in its own unit
 for at most 24 hours.
 
-## Actions
+## Use it from the CLI
+
+Commands reach the controller with an API token, which [Create the first
+admin](../first-admin.md#next-an-api-token-for-the-cli) explains how to
+create. Each action below has a generated command,
+`darkpanel <module> <noun> <verb>`, and the
+[backups API reference](../../api/backups.md) lists its input and output. `--host <id or name>` picks the host. An action that needs
+a step-up cannot run with an API token, so it runs from the web UI.
 
 | Name | Kind | Minimum scope | What it does |
 |---|---|---|---|
@@ -264,7 +324,11 @@ for at most 24 hours.
 | `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. |
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
 | `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
-| `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. |
+| `backups.repo.list` |
+| `backups.repo.init` | Composite | `admin` on the host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` (the controller's sealed copy). The undo removes Darkpanel's record and secrets; the data stays. |
+| `backups.repo.adopt` | Compensable, never undone | `admin` on the host, with a step-up | Attaches an existing repository with the recovery kit's pasted password, after `restic cat config` accepts it. |
+| `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the host's name. |
+| `backups.repo.reveal` | Read | `admin` on the host, with a step-up | Shows a repository's recovery kit again. | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. |
 | `backups.repo.credentials` | Compensable, never undone | `admin` on the host | Replaces the credentials a host's repository uses with a newer version; the controller applies it. |
 | `backups.plan.create` | Compensable | `admin` on the host | Adds a plan and its units and starts its timer. The undo deletes it. |
 | `backups.plan.update` | Compensable | `admin` on the host | Changes a plan. The undo restores the previous settings and units. |
@@ -282,3 +346,33 @@ for at most 24 hours.
 
 Destination changes run on the controller. A later destination change ends
 the undo of an earlier one.
+
+## What it changes on the host
+
+- `/var/lib/darkpanel/tools/restic-<version>`, the pinned restic, and
+  `/var/cache/darkpanel-restic`, its cache; uninstall removes both.
+- One `darkpanel-backup-<plan>.service` and `.timer` in `/etc/systemd/system`
+  per plan; the service runs `darkpanel agent backup run <plan>`.
+- `/var/lib/darkpanel/backups`, the stop-state files of runs and restores.
+- `/var/lib/darkpanel-data/restores/<restore id>`, each restored copy.
+  Uninstall leaves `/var/lib/darkpanel-data` in place and says so.
+- The repository's password and the destination's credentials, sealed in the
+  agent's database; nothing secret is on a command line.
+
+## When something goes wrong
+
+| Code | What it means and what to do |
+|---|---|
+| `backups.repo_exists` | A repository is already at the host's location. Use the existing repository, with its recovery kit's password if the controller holds none. |
+| `backups.repo_in_use` | A plan uses the repository. Delete or move the plan first. |
+| `backups.wrong_password` | restic refused the password. Paste the recovery kit's password of this repository. |
+| `backups.running` | The plan is running. Wait for the run to end. |
+| `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
+| `backups.no_space` | The disk lacks room for a restored copy. Free space or restore fewer paths. |
+| `backups.destination_in_use` | A host repository uses the destination. Forget the repositories first. |
+| `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
+| `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
+| `tools.checksum_mismatch`, `tools.download_failed` | The pinned restic did not download or did not match its sums; nothing was installed. Check the host's outbound HTTPS and try again. |
+
+To restore a host from scratch with the recovery kit, see the
+[runbook](../../runbook.md#restoring-a-host-from-its-backups).

@@ -399,3 +399,25 @@ continue with steps 2 and 3.
 Do not run the installer again for the agent role to re-enroll an agent. With
 saved credentials that the controller still accepts, it keeps them and ignores
 the new token.
+
+## Restoring a host from its backups
+
+A host is gone, or its disk is, and its backups are at a destination. Use the
+recovery kit that `backups.repo.init` showed, or that `backups.repo.reveal`
+shows on the controller while it still holds the password.
+
+1. Install Darkpanel's agent on the new host and enroll it, or keep a bare
+   host when you restore without Darkpanel.
+2. With Darkpanel: on the host's **Backups** tab, run `backups.repo.init` at
+   the same destination and choose "Use the existing repository". When the
+   controller still holds the password nothing is pasted; otherwise paste the
+   kit's password under a step-up (`backups.repo.adopt`). Then restore
+   snapshots as a copy or in place.
+3. Without Darkpanel: install restic from its upstream release, at least the
+   version the kit names, set `RESTIC_PASSWORD` to the kit's password and the
+   destination's credentials in the environment (`AWS_ACCESS_KEY_ID` and
+   `AWS_SECRET_ACCESS_KEY` for S3 and B2, or SSH access to the SFTP path), and
+   run the kit's restore command,
+   `RESTIC_PASSWORD=<password> restic -r <location> restore latest --target /restore`.
+4. Database dumps restore into a managed instance of the same engine with
+   `backups.restore.inplace`, or by hand with `pg_restore` or `mysql`.

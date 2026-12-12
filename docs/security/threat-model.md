@@ -428,6 +428,31 @@ The `services`, `users`, `fail2ban`, `console`, `jobs` and `tuning` modules mana
 - The lockout guard cannot see the overrides of an sshd `Match` block, and says so.
 - A job's command can hold secrets that admins on the controller can read.
 
+### Data services
+
+The `backups`, `databases` and `stacks` modules and the docker module's image update checks keep the fleet's data and deploy configuration written outside Darkpanel. ADR 0021 records their additions to ADR 0009.
+
+#### Threats
+
+- A stolen repository password or destination credential used to read every backup of a host.
+- One host's destination credential used to delete or encrypt the repositories of the other hosts at the same destination.
+- A writer of a stack's repository asking for a privileged container, a host namespace or a bind of the host's root, to take root on the host.
+- An automatic deploy or update running a bad commit or image at night, with no one watching.
+- A secret (env value, token, deploy key, database password) leaking into a plan, a read, an error, the journal, the audit or a log.
+
+#### Mitigations
+
+- The controller generates each repository's password, holds it sealed and shows it once as the recovery kit; showing it again needs a step-up. Destination credentials are sealed on the controller and on each host and never shown again (`internal/modules/backups/controller/repo_init.go`).
+- Secrets travel only in secret input fields, which every journal, audit row and log records redacted, and only in a process's environment, never on an argument vector (`internal/core/schema/redact.go`).
+- An untrusted stack's configuration is checked, raw and as Compose resolves it, before every deploy, update and undo; `stacks.restricted` refuses privileged containers, host namespaces, added capabilities, devices and binds outside the stack's directory. Trusting a stack needs a step-up, and the web UI shows it as "Trusted with root" (`internal/modules/stacks/policy.go`).
+- Automatic changes run through plan and apply as `system:auto-deploy` or `system:auto-update`, appear in the audit under those actors, roll back on failure and notify (`internal/modules/stacks/controller/service.go`, `internal/modules/docker/controller/service.go`).
+
+#### Residual risk
+
+- A destination credential is shared by every host that uses the destination, so one compromised host can delete other hosts' repositories. Turn on the storage provider's object lock or versioning with a retention period, or give each host its own destination.
+- Whoever can write to a trusted stack's repository holds root on the host.
+- Anyone holding a recovery kit can read the backups it names.
+
 ## Known residual risks
 
 These risks stay open. The owner accepted the first four for this release after the security review; the last is inherent in resolving a name at a point in time.

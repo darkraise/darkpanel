@@ -35,6 +35,7 @@ var w10rbOutline = []string{
 	"### Restore from backup",
 	"### Unsettled restore journal",
 	"### Re-enroll agents",
+	"## Restoring a host from its backups",
 }
 
 // w10rbMainCommands are the hand-written commands of cmd/darkpanel. That

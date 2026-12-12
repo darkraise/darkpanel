@@ -148,7 +148,8 @@ func TestDmDocker(t *testing.T) {
 	page := dmPages["docker"]
 	dcMentions(t, page, dmCodes(errcode.DockerEngineUnavailable, errcode.DockerInUse, errcode.DockerOwned, errcode.DockerComposeUnavailable)...)
 	dcMentions(t, page, dockerapi.MinAPIVersion, "[redacted]", "darkpanel.module", "has a `provider` key", "--no-build",
-		"a remote `include`", "has a `profile`", "com.docker.compose.project")
+		"a remote `include`", "has a `profile`", "com.docker.compose.project",
+		"docker.images.check", "image.update_available", "docker.compose_config_changed")
 }
 
 func TestDmTailscale(t *testing.T) {

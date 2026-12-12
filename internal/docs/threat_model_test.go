@@ -35,6 +35,7 @@ var w10tmOutline = []string{
 	"### DERP host",
 	"### Package management",
 	"### Host administration",
+	"### Data services",
 	"## Known residual risks",
 }
 

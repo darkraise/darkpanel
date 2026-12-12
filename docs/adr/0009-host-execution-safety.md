@@ -8,6 +8,9 @@ Accepted
 
 The host administration modules' exceptions to it, each with its bound, are
 recorded in [ADR 0020: Host administration access](0020-host-administration-access.md).
+The data services' additions (pinned tool downloads, kept owned trees, the
+`darkpanel-data` network and the untrusted stack policy) are recorded in
+[ADR 0021: Data services](0021-data-services.md).
 
 ## Context
 

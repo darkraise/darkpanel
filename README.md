@@ -29,16 +29,16 @@ releases with automatic rollback.
   [tailnet](docs/user/modules/tailnet.md), [DERP](docs/user/modules/derp.md)
   relays, exposure through [Nginx Proxy Manager](docs/user/modules/npm.md)
   or [Cloudflare tunnels](docs/user/modules/cloudflare.md), and fleet-wide
-  [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP,
+  backups to [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP,
   with scheduled backup plans on each host that also dump managed
   databases, apply their retention and check the repository weekly,
   restores of a snapshot or of chosen paths as a copy beside the live
   data or in place over files, volumes and managed databases, after a
-  snapshot of what is overwritten, and managed PostgreSQL and MySQL
+  snapshot of what is overwritten, and managed databases: PostgreSQL and MySQL
   [database](docs/user/modules/databases.md) instances in containers that
   you create, start, stop, update and remove from the panel, with their
   databases, users and grants; a failed image update restores the previous
-  image. A [stack](docs/user/modules/stacks.md) records a Compose project
+  image. Git stacks: a [stack](docs/user/modules/stacks.md) records a Compose project
   that lives in a Git repository, with its checkout, data directory and
   deploy key on the host; a fetch through a locked-down git shows the
   commits waiting to deploy, a deploy checks an untrusted stack's Compose
@@ -47,7 +47,7 @@ releases with automatic rollback.
   puts the previous images back on failure, an admin can trust a stack with
   root after a step-up, its env values and HTTPS token are stored
   sealed, the key can be rotated, and deleting a stack keeps its volumes and
-  data unless you choose otherwise. A daily image check shows which images
+  data unless you choose otherwise. Daily image update checks show which images
   have updates, and a Compose project, a stack or a database instance can
   be updated from the panel or automatically inside a daily window, with
   the previous images put back when the new ones do not run healthy.

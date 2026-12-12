@@ -1,5 +1,7 @@
 # Databases
 
+## Overview
+
 The `databases` module runs PostgreSQL and MySQL instances on a host. Each
 instance is one Compose project Darkpanel generates from the official image,
 with its data in a named Docker volume. The module is enabled on every host
@@ -7,7 +9,34 @@ by default and needs Docker Engine and the Compose plugin: on a host whose
 Docker Engine does not answer, or that lacks the plugin, it is unavailable,
 with the reason "Install Docker to use databases".
 
-## Instances
+## Before you start
+
+The host needs Docker Engine and the Compose plugin. Creating, removing and
+changing instances, databases and users needs `admin` on the host; starting,
+stopping, restarting and updating an instance needs `operate`; the reads need
+`read`. `databases.user.create`, `databases.user.reset-password` and
+`databases.superuser.reveal` need a step-up, and so does the undo of
+`databases.instance.create`.
+
+## Use it in the web UI
+
+Each host's **Databases** tab lists its instances. A password is shown once in
+its own dialog when an action makes it, and never in a list or a plan.
+`databases.superuser.reveal` shows an instance's superuser password again,
+under a step-up.
+
+Darkpanel does not upgrade an instance from one major version to another. To
+move to a new major, create an instance of the new major, dump each database
+from the old one (`pg_dump` for PostgreSQL, `mysqldump` for MySQL; a backup
+plan that includes the instance does this too) and restore the dumps into the
+new instance with [Backups](backups.md).
+
+The image check (see [Docker](docker.md#image-updates)) reports a new image
+of an instance's tag with the notification `image.update_available`, whose
+severity is `info`. Automatic updates are off until an admin sets a window
+with `databases.instance.autoupdate`.
+
+### Instances
 
 Creating an instance takes:
 
@@ -44,7 +73,7 @@ is set up with `scram-sha-256` passwords, and a user connects only to the
 databases it owns or was granted. The MySQL `root` user signs in only inside
 the container.
 
-## Passwords
+### Passwords
 
 The create generates two passwords of 32 letters and digits:
 
@@ -64,26 +93,7 @@ No plan, diff, journal entry, audit row or log line holds either password.
 `databases.superuser.reveal` returns the superuser's name and password to
 an admin of the host. It needs a step-up code, so run it from the web UI.
 
-## Refusals
-
-| Code | When |
-|---|---|
-| `module.unavailable` | The Docker Engine does not answer. |
-| `databases.volume_exists` | The volume `darkpanel-db-<name>-data` exists. A new instance would start on its data without knowing its superuser password, so delete the kept volume (see [Kept volumes](#kept-volumes)) or choose another name. |
-| `databases.system_database` | The database is one the engine needs to run, such as `postgres` or `mysql`. It cannot be dropped. |
-| `databases.name_unsupported` | A backup could not dump a database, or a MySQL account, whose name has characters it does not take. Rename it; see [Backups](backups.md#runs). |
-| `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects. Drop them or give them to another role with `ALTER ... OWNER TO`, then drop the user. |
-| `not_found` | No instance, or no kept volume, has the name given. |
-| `docker.in_use` | A volume to delete is still used by a container. |
-| `docker.owned` | A network named `darkpanel-data` exists that Darkpanel did not create. |
-| `invalid_input` | A field is out of range, the name or port is taken, or a container with the instance's name exists. |
-
-When a create fails before its data volume exists, Darkpanel removes what it
-made and the name is free again. Once the volume exists, the instance is
-kept with its files and record, because the volume's superuser password is
-held only there; undo the change to remove it.
-
-## Start, stop and restart
+### Start, stop and restart
 
 `databases.instance.start`, `.stop` and `.restart` act on the instance's
 container and need `operate` on the host. A stop gives the engine 30 seconds
@@ -101,7 +111,7 @@ the instance list shows when it is healthy.
 When the container is gone but the instance's files are there, a start or
 restart makes it again from the instance's `compose.yaml`.
 
-## Updating an instance
+### Updating an instance
 
 `databases.instance.update` needs `operate` on the host. It pulls the image
 of the instance's release series, such as `postgres:17`, and recreates the
@@ -139,7 +149,7 @@ An automatic update restarts the database, as an update you run does. The
 undo restores the previous setting, and `databases.instance.list` shows the
 window as `update.autoUpdateStart` and `update.autoUpdateEnd`.
 
-## Removing an instance
+### Removing an instance
 
 `databases.instance.remove` cannot be undone and asks you to type the
 instance's name. It stops and removes the container, deletes the instance's
@@ -157,7 +167,7 @@ because another container uses it, the change fails and the instance stays
 recorded without its container: run the removal again, or start the
 instance to go on using it.
 
-## Kept volumes
+### Kept volumes
 
 A data volume whose instance is gone, after a removal that kept it or an
 undone create, blocks a new instance of the same name. The docker module
@@ -172,7 +182,7 @@ release series on the volume lets `postgres` sign in from inside the
 container without a password; MySQL asks for the `root` password, which
 only the removed instance's `.env` file and record held.
 
-## Reading instances
+### Reading instances
 
 - `databases.instance.list` shows each instance's engine and release series,
   the image and engine version its container runs, the container's state
@@ -191,7 +201,7 @@ only the removed instance's `.env` file and record held.
 
 Neither read returns a password.
 
-## Databases and users
+### Databases and users
 
 These actions need a running instance and `admin` on the host.
 
@@ -229,7 +239,7 @@ On MySQL a grant names its database with each underscore escaped
 (`` `app\_db` ``), because MySQL reads an underscore there as a wildcard:
 the owner of `app_db` would otherwise also reach `appxdb`.
 
-## Undo
+### Undo
 
 Undoing a `databases.user.create` drops the user under the rule of
 `databases.user.drop`, and needs a step-up code.
@@ -243,7 +253,14 @@ refused with `databases.volume_exists`.
 Uninstalling Darkpanel leaves the instances, their files and their volumes
 in place.
 
-## Actions
+## Use it from the CLI
+
+Commands reach the controller with an API token, which [Create the first
+admin](../first-admin.md#next-an-api-token-for-the-cli) explains how to
+create. Each action below has a generated command,
+`darkpanel <module> <noun> <verb>`, and the
+[databases API reference](../../api/databases.md) lists its input and output. `--host <id or name>` picks the host. An action that needs
+a step-up cannot run with an API token, so it runs from the web UI.
 
 | Name | CLI | Kind | Minimum scope | What it does |
 |---|---|---|---|---|
@@ -265,3 +282,37 @@ in place.
 | `databases.instance.get` | `darkpanel databases instance get` | Read | `read` on the host | Reads a running instance's databases, users and grants. |
 
 `--host <id or name>` picks the host.
+
+## What it changes on the host
+
+- One Compose project `darkpanel-db-<name>` per instance, with its files in
+  `/var/lib/darkpanel-data/databases/<name>` and its data in the volume
+  `darkpanel-db-<name>-data`.
+- The owned bridge network `darkpanel-data`, which the instances join and
+  other Compose projects may join as an external network.
+- A port published on `127.0.0.1` only, never on another address.
+- The superuser and owner passwords, sealed in the agent's database.
+
+Uninstall leaves `/var/lib/darkpanel-data` and the data volumes in place and
+says so.
+
+## When something goes wrong
+
+Each refusal answers with a code and changes nothing.
+
+| Code | When |
+|---|---|
+| `module.unavailable` | The Docker Engine does not answer. |
+| `databases.volume_exists` | The volume `darkpanel-db-<name>-data` exists. A new instance would start on its data without knowing its superuser password, so delete the kept volume (see [Kept volumes](#kept-volumes)) or choose another name. |
+| `databases.system_database` | The database is one the engine needs to run, such as `postgres` or `mysql`. It cannot be dropped. |
+| `databases.name_unsupported` | A backup could not dump a database, or a MySQL account, whose name has characters it does not take. Rename it; see [Backups](backups.md#runs). |
+| `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects. Drop them or give them to another role with `ALTER ... OWNER TO`, then drop the user. |
+| `not_found` | No instance, or no kept volume, has the name given. |
+| `docker.in_use` | A volume to delete is still used by a container. |
+| `docker.owned` | A network named `darkpanel-data` exists that Darkpanel did not create. |
+| `invalid_input` | A field is out of range, the name or port is taken, or a container with the instance's name exists. |
+
+When a create fails before its data volume exists, Darkpanel removes what it
+made and the name is free again. Once the volume exists, the instance is
+kept with its files and record, because the volume's superuser password is
+held only there; undo the change to remove it.

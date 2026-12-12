@@ -6,6 +6,9 @@
 
 Accepted
 
+The data services' additions to ADR 0009 are recorded in
+[ADR 0021: Data services](0021-data-services.md).
+
 ## Context
 
 ADR 0009 keeps every module inside two fences: programs run only from an

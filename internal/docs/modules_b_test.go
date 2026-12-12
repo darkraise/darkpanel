@@ -77,6 +77,15 @@ var dnPages = []dnPage{
 		"256 MiB", "64 GiB", "available memory less 256 MiB", "--confirm-timeout", "vm.swappiness",
 		"net.ipv4.tcp_congestion_control", "net.ipv4.ip_local_port_range",
 	}},
+	{"backups", "docs/user/modules/backups.md", []string{
+		"restic", "/var/lib/darkpanel-data/restores", "recovery kit", "backups.repo_exists", "backups.busy", "darkpanel agent backup run",
+	}},
+	{"databases", "docs/user/modules/databases.md", []string{
+		"darkpanel-data", "127.0.0.1", "databases.volume_exists", "pg_dump", "mysqldump", "image.update_available", "info",
+	}},
+	{"stacks", "docs/user/modules/stacks.md", []string{
+		"stacks.restricted", "DARKPANEL_STACK_DATA", "Trusted with root", "system:auto-deploy", "Host key trusted on first use",
+	}},
 }
 
 // dnNoActions are the modules whose page documents channels and file

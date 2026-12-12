@@ -85,3 +85,20 @@ func TestReadmeNamesM11Modules(t *testing.T) {
 		t.Errorf("README.md's feature list does not name %q", name)
 	}
 }
+
+func TestReadmeNamesM12Modules(t *testing.T) {
+	readme := dcRead(t, "README.md")
+	start := strings.Index(readme, "## Features\n")
+	end := strings.Index(readme, "\n## Status")
+	if start < 0 || end < start {
+		t.Fatal("README.md has no Features section before Status")
+	}
+	features := strings.Join(strings.Fields(readme[start:end]), " ")
+	want := []string{"backups", "managed databases", "Git stacks", "image update checks"}
+	for _, id := range []string{"backups", "databases", "stacks"} {
+		want = append(want, "(docs/user/modules/"+id+".md)")
+	}
+	for _, name := range dcMissing(features, want) {
+		t.Errorf("README.md's feature list does not name %q", name)
+	}
+}
