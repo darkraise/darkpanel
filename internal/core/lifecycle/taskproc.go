@@ -40,14 +40,15 @@ func (e *Engine) taskClaim(ctx context.Context, changeID, op string, attempt int
 }
 
 // taskOp runs op of the change under its action's ApplyTimeout with 1.3c's
-// Env: the change's actor at scope admin, its host, its plan's call, and
-// no host directory.
+// Env: an actor at scope admin, its host, its plan's call, and no host
+// directory. The actor is the change's for apply and recover, and for undo
+// the one who claimed the undo, the change's own when none is recorded.
 func (e *Engine) taskOp(ctx context.Context, changeID, op string) (core.ActionRef, json.RawMessage, error) {
 	var ref core.ActionRef
-	var actor, hostID string
+	var actor, undoActor, hostID string
 	if err := e.cfg.Base.DB.Read().QueryRowContext(ctx,
-		"SELECT action, version, actor, host_id FROM core_changes WHERE id = ?", changeID).
-		Scan(&ref.Name, &ref.Version, &actor, &hostID); err != nil {
+		"SELECT action, version, actor, undo_actor, host_id FROM core_changes WHERE id = ?", changeID).
+		Scan(&ref.Name, &ref.Version, &actor, &undoActor, &hostID); err != nil {
 		return ref, nil, fmt.Errorf("lifecycle: read change %s: %w", changeID, err)
 	}
 	def, err := e.action(ref)
@@ -60,6 +61,9 @@ func (e *Engine) taskOp(ctx context.Context, changeID, op string) (core.ActionRe
 	call, err := changeCall(ctx, e.cfg.Base.DB.Read(), changeID)
 	if err != nil {
 		return ref, nil, err
+	}
+	if op == core.TaskOpUndo && undoActor != "" {
+		actor = undoActor
 	}
 	env := e.changeEnv(core.Principal{Actor: actor, Scope: core.ScopeAdmin}, def, changeID, call)
 	env.HostID, env.Agents = hostID, nil

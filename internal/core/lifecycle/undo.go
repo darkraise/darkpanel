@@ -229,6 +229,9 @@ func (e *Engine) claimUndo(ctx context.Context, p core.Principal, changeID strin
 				if _, err := e.startTask(ctx, tx, changeID, core.TaskOpUndo); err != nil {
 					return err
 				}
+				if _, err := tx.ExecContext(ctx, "UPDATE core_changes SET undo_actor = ? WHERE id = ?", p.Actor, changeID); err != nil {
+					return fmt.Errorf("lifecycle: record the undoer of %s: %w", changeID, err)
+				}
 			}
 			if err := e.journalChange(ctx, tx, now, changeID, p, phaseUndo, resultOK, "", nil); err != nil {
 				return err

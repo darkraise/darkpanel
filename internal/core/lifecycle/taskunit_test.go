@@ -39,6 +39,7 @@ type tskHost struct {
 	mu       sync.Mutex
 	items    map[string]string
 	envs     []core.Env // the Env of every Task call
+	inverses []core.Env // the Env of every Inverse call
 	recover  core.RecoveryOutcome
 	recovers int
 	verify   func(ctx context.Context) error // runs first in Verify when set
@@ -122,7 +123,10 @@ func (x tskBase) Observe(_ context.Context, _ core.Env, e core.Effect) (core.Obs
 
 type tskInstall struct{ tskBase }
 
-func (x tskInstall) Inverse(_ context.Context, _ core.Env, e core.Effect) (core.InverseResult, error) {
+func (x tskInstall) Inverse(_ context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	x.h.mu.Lock()
+	x.h.inverses = append(x.h.inverses, env)
+	x.h.mu.Unlock()
 	var before struct {
 		Value string `json:"value"`
 	}
@@ -780,4 +784,60 @@ func TestTaskApplyNeedsUnits(t *testing.T) {
 	if n := f.count("SELECT count(*) FROM core_changes"); n != 0 {
 		t.Errorf("changes = %d, want none", n)
 	}
+}
+
+func TestTaskUndoActor(t *testing.T) {
+	ctx := context.Background()
+	bob := core.Principal{Actor: "user:bob", UserID: "bob", Scope: core.ScopeOperate, Source: "test"}
+	// undone applies a task change as alice, lets bob claim its undo with
+	// no unit running it, runs between and then the undo op as the unit
+	// would, and answers the actor its Inverse saw.
+	undone := func(t *testing.T, between func(f *taskFixture, id string)) string {
+		t.Helper()
+		f := newTaskFixture(t)
+		f.taskProcess()
+		v := f.taskApplyStart(refTskInstall, `{"name":"a","value":"1"}`)
+		f.taskUntil(v.ID, core.StateCompleted)
+		f.units.mu.Lock()
+		f.units.onStart = nil
+		f.units.mu.Unlock()
+		if u, err := f.eng.Undo(ctx, bob, v.ID, nil); err != nil || u.State != core.StateUndoing {
+			t.Fatalf("Undo = %+v, %v; want undoing", u, err)
+		}
+		between(f, v.ID)
+		if err := f.eng.RunTask(ctx, v.ID, core.TaskOpUndo, 1); err != nil {
+			t.Fatalf("RunTask undo: %v", err)
+		}
+		f.tsk.mu.Lock()
+		defer f.tsk.mu.Unlock()
+		if len(f.tsk.inverses) != 1 {
+			t.Fatalf("Inverse ran %d times, want once", len(f.tsk.inverses))
+		}
+		return f.tsk.inverses[0].Principal.Actor
+	}
+	t.Run("the undo runs as its undoer once the journal is acknowledged", func(t *testing.T) {
+		got := undone(t, func(f *taskFixture, id string) {
+			var last int64
+			if err := f.db.Read().QueryRow("SELECT coalesce(max(seq), 0) FROM core_journal").Scan(&last); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.journal.Ack(ctx, last); err != nil {
+				t.Fatal(err)
+			}
+			if n := f.count("SELECT count(*) FROM core_journal WHERE change_id = ?", id); n != 0 {
+				t.Fatalf("%d journal entries of the change are left after the ack", n)
+			}
+		})
+		if got != bob.Actor {
+			t.Errorf("the undo ran as %q, want its undoer %q", got, bob.Actor)
+		}
+	})
+	t.Run("a change with no recorded undoer runs as its own actor", func(t *testing.T) {
+		got := undone(t, func(f *taskFixture, id string) {
+			f.recoverExec("UPDATE core_changes SET undo_actor = '' WHERE id = ?", id)
+		})
+		if got != alice.Actor {
+			t.Errorf("the undo ran as %q, want the change's actor %q", got, alice.Actor)
+		}
+	})
 }
