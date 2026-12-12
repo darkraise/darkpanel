@@ -35,6 +35,10 @@ const (
 	// applied is not planned again for the same digests while its attempt
 	// is not recorded: the update's 30-minute budget and a margin.
 	flightFor = 35 * time.Minute
+	// holdFor is how long the digests of a project whose automatic plan or
+	// apply failed before its action recorded an attempt, other than as
+	// busy, are not planned again.
+	holdFor = time.Hour
 	// noticeWindow is the notifier's dedupe window: a failure first seen
 	// after a restart is notified only when it is newer, so a restart sends
 	// none twice.
@@ -338,9 +342,11 @@ func (c *checker) updates(ctx context.Context, host string) {
 // update plans and applies the automatic update of p as
 // system:auto-update when the host reports it due and no change the
 // service applied for the same digests awaits its recorded attempt. A
-// failed plan or apply leaves nothing in flight, so the next tick tries
-// again; a plan the action refused is recorded by the host as the
-// attempt, which makes the update no longer due.
+// plan the action refused is recorded by the host as the attempt, which
+// makes the update no longer due. A busy plan or apply is tried again at
+// the next tick; any other failure, such as a module turned off on the
+// host, holds the digests for holdFor, so it is not asked again every
+// tick for the whole window.
 func (c *checker) update(ctx context.Context, host string, p project) {
 	k := projectKey{host, p.Project}
 	now := c.clock.Now()
@@ -370,13 +376,23 @@ func (c *checker) update(ctx context.Context, host string, p project) {
 	if err == nil {
 		_, err = c.deps.Dispatch.Apply(pctx, autoPrincipal, host, ref, pv.PlanID, core.ApplyOptions{})
 	}
-	if err != nil {
-		c.mu.Lock()
-		delete(c.flights, k)
-		c.mu.Unlock()
-		c.log.Debug("docker: an automatic update was not started", "host", host, "project", p.Project,
-			"code", errcode.From(err).Code, "error", err)
+	if err == nil {
+		return
 	}
+	code := errcode.From(err).Code
+	c.mu.Lock()
+	if code == errcode.ChangeBusy || code == errcode.LockHeld {
+		delete(c.flights, k)
+	} else {
+		c.flights[k] = flight{digest: p.Digest, until: now.Add(holdFor)}
+	}
+	c.mu.Unlock()
+	if code == errcode.ChangeBusy || code == errcode.LockHeld {
+		c.log.Debug("docker: an automatic update is busy; it is tried again at the next tick", "host", host, "project", p.Project, "error", err)
+		return
+	}
+	c.log.Warn("docker: an automatic update was not started; it is tried again in an hour", "host", host, "project", p.Project,
+		"owner", p.Owner, "code", code, "error", err)
 }
 
 // failed sends image.auto_update_failed once for the failed automatic

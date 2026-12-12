@@ -403,15 +403,47 @@ func TestAutoUpdateOneAttempt(t *testing.T) {
 	if plans, _ := r.f.takePlans(); len(plans) != 2 {
 		t.Errorf("busy plans: %+v, want one per tick", plans)
 	}
+	r.f.planErr = errcode.New(errcode.LockHeld, "held")
+	r.tickAt(5*time.Minute + 40*time.Second)
+	r.tickAt(5*time.Minute + 60*time.Second)
+	if plans, _ := r.f.takePlans(); len(plans) != 2 {
+		t.Errorf("plans refused with a held lock: %+v, want one per tick", plans)
+	}
+
+	// A plan refused before the action runs, other than as busy, is held an hour.
+	r.f.planErr = errcode.New(errcode.ModuleUnavailable, "off")
+	shop.Digest = digest('h')
+	r.f.setProjects("h1", shop)
+	for i := range 4 {
+		r.tickAt(10*time.Minute + time.Duration(i)*20*time.Second)
+	}
+	if plans, _ := r.f.takePlans(); len(plans) != 1 {
+		t.Errorf("plans refused as unavailable: %+v, want one", plans)
+	}
+	r.tickAt(10*time.Minute + time.Hour)
+	if plans, _ := r.f.takePlans(); len(plans) != 1 {
+		t.Errorf("plans an hour later: %+v, want one more", plans)
+	}
 
 	// After a restart within the notifier's window, the failure is not sent twice beyond its dedupe key.
 	r.f.planErr = nil
-	shop.UpdateDue, shop.LastAttempt = false, failed
+	fresh := *failed
+	fresh.ChangeID, fresh.At = "c8", t0.Add(2*time.Hour-time.Minute).Format(time.RFC3339)
+	shop.UpdateDue, shop.LastAttempt = false, &fresh
+	r.f.setProjects("h1", shop)
+	r.tickAt(2 * time.Hour)
+	r.restart()
+	r.tickAt(2*time.Hour + 20*time.Second)
+	r.tickAt(2*time.Hour + 40*time.Second)
+	if _, notified := r.f.takePlans(); !slices.Equal(notified, []string{"image.auto_update_failed:h1:c8", "image.auto_update_failed:h1:c8"}) {
+		t.Errorf("around a restart: notified %v, want the key once before and once after, which the notifier dedupes", notified)
+	}
+	// A failure older than the notifier's window before the start is not sent after a restart.
+	shop.LastAttempt = failed
 	r.f.setProjects("h1", shop)
 	r.restart()
-	r.tickAt(6 * time.Minute)
-	r.tickAt(6*time.Minute + 20*time.Second)
-	if _, notified := r.f.takePlans(); !slices.Equal(notified, []string{"image.auto_update_failed:h1:c7"}) {
-		t.Errorf("after a restart: notified %v, want the one dedupe key once", notified)
+	r.tickAt(2*time.Hour + time.Minute)
+	if _, notified := r.f.takePlans(); len(notified) != 0 {
+		t.Errorf("an old failure after a restart: notified %v", notified)
 	}
 }
