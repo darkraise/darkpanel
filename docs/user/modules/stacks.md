@@ -103,6 +103,40 @@ On a stack without a key it makes the first one. That is how a stack that
 reads over HTTPS moves to an SSH repository: rotate the key, add it to the
 repository, then edit the stack to the SSH URL with auth `key`.
 
+## Fetching
+
+`stacks.stack.fetch` reads a stack's branch from its repository and needs
+`operate` on the host. The first fetch clones the repository into the
+checkout without checking any file out; later fetches bring the branch up to
+date. A fetch never changes the checkout's files, so what runs stays as it
+was, and it makes no change in the change history.
+
+A fetch answers, and the stack keeps until the next one:
+
+- the deployed commit and the branch head;
+- up to 50 commits after the deployed commit, newest first, each with its
+  hash, subject, author and date;
+- when the fetch ran and how it ended: `ok`, `auth_failed`,
+  `host_key_mismatch`, `timeout` or `unreachable`;
+- for an SSH repository, the fingerprint of the server key the stack checks.
+
+A fetch that fails keeps the head and commits of the last one that
+succeeded. A fetch has 5 minutes. While a deploy or another fetch of the
+same stack is running git, a fetch answers what the stack keeps without
+calling git.
+
+git runs without the host's or a user's git configuration, without hooks,
+symlinks, submodules or redirects, and only over HTTPS and SSH. The HTTPS
+token travels in git's environment, never on its command line, and is sent
+only to the stack's repository URL. ssh uses the deploy key and the stack's
+host key alone, without the host's ssh configuration. With a pasted host key
+line, the server must show that key from the first fetch on. Without one,
+the first fetch accepts the key the server shows and keeps it, and every
+later fetch requires the same key; after an edit to a repository on another
+server, the first fetch to that server accepts its key the same way. An SSH
+repository needs `/usr/bin/ssh` on the host: without it a fetch is refused
+with `stacks.ssh_missing`.
+
 ## Deleting a stack
 
 `stacks.stack.delete` cannot be undone and asks you to type the stack's
@@ -150,6 +184,7 @@ same stack followed it.
 | `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first. |
 | `stacks.url_refused` | The repository is not an `https://` or SSH URL, or it carries credentials. |
 | `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. |
+| `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
 | `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |
 
 ## Actions
@@ -161,4 +196,5 @@ same stack followed it.
 | `stacks.stack.set-secrets` | `darkpanel stacks stack set-secrets` | Compensable | `admin` on the host, with a step-up | Sets and removes a stack's env values and its HTTPS user and token. |
 | `stacks.stack.rotate-key` | `darkpanel stacks stack rotate-key` | Compensable | `admin` on the host, with a step-up | Replaces a stack's deploy key, or makes its first. |
 | `stacks.stack.delete` | `darkpanel stacks stack delete` | Irreversible | `admin` on the host | Deletes a stack; volumes and the data directory are kept unless chosen. |
+| `stacks.stack.fetch` | `darkpanel stacks stack fetch` | Read | `operate` on the host | Fetches a stack's branch and keeps its head and the commits waiting to deploy. |
 | `stacks.stack.list` | `darkpanel stacks stack list` | Read | `read` on the host | Lists the host's stacks. It returns no key, token or env value. |

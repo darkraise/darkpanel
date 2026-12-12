@@ -2,6 +2,7 @@ package platform
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -389,5 +390,114 @@ func TestComposeRemoveOrphans(t *testing.T) {
 		if got := execAllowed("/usr/bin/docker", args...); got != tc.ok {
 			t.Errorf("%q allowed = %v, want %v", args, got, tc.ok)
 		}
+	}
+}
+
+// TestGitShapes: git runs only the stacks module's six shapes, on a
+// checkout in the stacks tree, with the stack's URL and an explicit refspec.
+func TestGitShapes(t *testing.T) {
+	const dir = "/var/lib/darkpanel-data/stacks/shop/repo"
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	const sha2 = "89abcdef0123456789abcdef0123456789abcdef"
+	url := "https://git.example.com/acme/shop.git"
+	clone := func(branch, url, dir string) []string {
+		return []string{"clone", "--branch", branch, "--single-branch", "--no-tags", "--no-checkout", "--", url, dir}
+	}
+	fetch := func(dir, url, refspec string) []string {
+		return []string{"-C", dir, "fetch", "--prune", "--no-tags", "--", url, refspec}
+	}
+	refspec := "+refs/heads/main:refs/remotes/origin/main"
+	allowed := [][]string{
+		clone("main", url, dir),
+		clone("release/2.x", "ssh://git@git.example.com:2222/acme/shop.git", dir),
+		clone("main", "git@github.com:acme/shop.git", dir),
+		fetch(dir, url, refspec),
+		fetch(dir, "git@github.com:acme/shop.git", "+refs/heads/release/2.x:refs/remotes/origin/release/2.x"),
+		{"-C", dir, "rev-parse", "refs/remotes/origin/main"},
+		{"-C", dir, "rev-parse", "HEAD"},
+		{"-C", dir, "rev-parse", sha},
+		{"-C", dir, "log", GitLogFormat, "-n", "50", sha + ".." + sha2},
+		{"-C", dir, "archive", "--format=tar", sha},
+		{"-C", dir, "checkout", "--force", "--detach", sha},
+	}
+	for _, args := range allowed {
+		if !execAllowed(GitPath, args...) {
+			t.Errorf("refused: %q", args)
+		}
+	}
+	refused := map[string][]string{
+		"clean":                    {"-C", dir, "clean", "-fdx"},
+		"submodule":                {"-C", dir, "submodule", "update", "--init"},
+		"-c on the vector":         append([]string{"-c", "core.hooksPath=/tmp/h"}, clone("main", url, dir)...),
+		"-c after -C":              {"-C", dir, "-c", "protocol.file.allow=always", "fetch", "--prune", "--no-tags", "--", url, refspec},
+		"--upload-pack":            {"clone", "--upload-pack", "touch /tmp/x", "--branch", "main", "--single-branch", "--no-tags", "--no-checkout", "--", url, dir},
+		"clone elsewhere":          clone("main", url, "/srv/shop"),
+		"clone into the tree root": clone("main", url, "/var/lib/darkpanel-data/stacks"),
+		"clone into data":          clone("main", url, "/var/lib/darkpanel-data/stacks/shop/data"),
+		"climbing dir":             clone("main", url, "/var/lib/darkpanel-data/stacks/shop/../../etc/repo"),
+		"fetch elsewhere":          fetch("/srv/shop", url, refspec),
+		"checkout elsewhere":       {"-C", "/etc", "checkout", "--force", "--detach", sha},
+		"ext transport":            clone("main", "ext::sh -c touch% /tmp/x", dir),
+		"file transport":           clone("main", "file:///srv/repo", dir),
+		"local path":               clone("main", "/srv/repo", dir),
+		"git transport":            clone("main", "git://git.example.com/shop", dir),
+		"option as url":            clone("main", "--upload-pack=touch", dir),
+		"option as branch":         clone("--upload-pack=x", url, dir),
+		"branch with ..":           clone("a..b", url, dir),
+		"no --":                    {"clone", "--branch", "main", "--single-branch", "--no-tags", "--no-checkout", url, dir},
+		"checkout with files":      {"clone", "--branch", "main", "--single-branch", "--no-tags", "--", url, dir},
+		"fetch without refspec":    {"-C", dir, "fetch", "--prune", "--no-tags", "--", url},
+		"fetch of a remote name":   {"-C", dir, "fetch", "--prune", "--no-tags", "origin"},
+		"refspec into heads":       fetch(dir, url, "+refs/heads/main:refs/heads/main"),
+		"refspec of two branches":  fetch(dir, url, "+refs/heads/main:refs/remotes/origin/other"),
+		"refspec of tags":          fetch(dir, url, "+refs/tags/*:refs/tags/*"),
+		"fetch with tags":          {"-C", dir, "fetch", "--prune", "--tags", "--", url, refspec},
+		"rev-parse an option":      {"-C", dir, "rev-parse", "--git-dir"},
+		"rev-parse of two refs":    {"-C", dir, "rev-parse", "HEAD", sha},
+		"log of another format":    {"-C", dir, "log", "--format=%H %ae", "-n", "50", sha + ".." + sha2},
+		"log of more commits":      {"-C", dir, "log", GitLogFormat, "-n", "5000", sha + ".." + sha2},
+		"log of a ref range":       {"-C", dir, "log", GitLogFormat, "-n", "50", "HEAD..refs/remotes/origin/main"},
+		"archive to a file":        {"-C", dir, "archive", "--format=tar", "-o", "/etc/x", sha},
+		"archive of a remote":      {"-C", dir, "archive", "--remote", url, "--format=tar", sha},
+		"archive of a ref":         {"-C", dir, "archive", "--format=tar", "HEAD"},
+		"checkout of a branch":     {"-C", dir, "checkout", "--force", "main"},
+		"checkout of a path":       {"-C", dir, "checkout", "--force", "--detach", sha, "--", "compose.yaml"},
+		"short sha":                {"-C", dir, "checkout", "--force", "--detach", "0123abcd"},
+		"config":                   {"-C", dir, "config", "core.hooksPath", "/tmp"},
+		"no arguments":             {},
+	}
+	for name, args := range refused {
+		if execAllowed(GitPath, args...) {
+			t.Errorf("%s: allowed %q", name, args)
+		}
+	}
+}
+
+// TestGitEnvNames: a git call may set the fixed configuration and ssh
+// command as plain values and only the last configuration value, which
+// carries an HTTPS token, as a secret.
+func TestGitEnvNames(t *testing.T) {
+	var rule ExecRule
+	for _, r := range ProductionRules() {
+		if r.Path == GitPath {
+			rule = r
+		}
+	}
+	want := []string{"GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT", "GIT_CONFIG_COUNT"}
+	for i := range 8 {
+		want = append(want, "GIT_CONFIG_KEY_"+strconv.Itoa(i))
+	}
+	for i := range 7 {
+		want = append(want, "GIT_CONFIG_VALUE_"+strconv.Itoa(i))
+	}
+	want = append(want, "GIT_SSH_COMMAND")
+	if !slices.Equal(slices.Sorted(slices.Values(rule.Env)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("Env = %q, want %q", rule.Env, want)
+	}
+	if !slices.Equal(rule.SecretEnv, []string{"GIT_CONFIG_VALUE_7"}) {
+		t.Errorf("SecretEnv = %q, want only GIT_CONFIG_VALUE_7", rule.SecretEnv)
+	}
+	if len(rule.FixedEnv) != 0 {
+		t.Errorf("FixedEnv = %q, want none", rule.FixedEnv)
 	}
 }

@@ -66,6 +66,9 @@ type row struct {
 	Trusted        bool
 	PublicKey      string
 	HasCredentials bool
+	// HostKey is the known_hosts line ssh recorded on the first fetch
+	// without a pasted one.
+	HostKey string
 }
 
 type querier interface {
@@ -74,13 +77,13 @@ type querier interface {
 }
 
 const rowColumns = `name, url, branch, subdirectory, files_json, profiles_json, auth, known_hosts, poll_minutes,
-	health_minutes, auto_deploy, trusted, key_public, https_ct IS NOT NULL, created_at`
+	health_minutes, auto_deploy, trusted, key_public, https_ct IS NOT NULL, created_at, host_key`
 
 func scanRow(scan func(dest ...any) error) (row, error) {
 	var r row
 	var files, profiles string
 	if err := scan(&r.Name, &r.URL, &r.Branch, &r.Subdirectory, &files, &profiles, &r.Auth, &r.KnownHosts, &r.PollMinutes,
-		&r.HealthWaitMinutes, &r.AutoDeploy, &r.Trusted, &r.PublicKey, &r.HasCredentials, &r.CreatedAt); err != nil {
+		&r.HealthWaitMinutes, &r.AutoDeploy, &r.Trusted, &r.PublicKey, &r.HasCredentials, &r.CreatedAt, &r.HostKey); err != nil {
 		return row{}, err
 	}
 	if err := json.Unmarshal([]byte(files), &r.ComposeFiles); err != nil {
@@ -275,6 +278,7 @@ func (m module) stackActions() []core.ActionDef {
 			Name: ID + ".stack.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
 			Summary: "List this host's stacks with their repository, branch and settings.",
 		}, list{}),
+		m.fetchAction(),
 	}, m.secretActions()...)
 }
 

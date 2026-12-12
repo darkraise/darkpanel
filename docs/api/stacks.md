@@ -110,6 +110,42 @@ Returned in the `output` field of the change that apply returns.
 |---|---|---|---|
 | `cleared` | array of string | yes | What the change took away: trust, credentials. |
 
+## stacks.stack.fetch v1
+
+Fetch a stack's branch and cache its head and the commits after the deployed one; the checkout is left as it is.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/stacks.stack.fetch/v1/read` |
+
+Minimum scope: `operate`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The stack's name. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `commits` | array of object | yes | Up to 50 commits after the deployed commit, newest first; none before the first deploy. |
+| `commits[].author` | string | yes |  |
+| `commits[].date` | string | yes |  |
+| `commits[].hash` | string | yes |  |
+| `commits[].subject` | string | yes |  |
+| `deployed` | string | yes | The deployed commit, empty before the first deploy. |
+| `fetchedAt` | string | yes | When the last fetch ran, success or not; empty before the first. |
+| `head` | string | yes | The branch head at the last fetch that succeeded. |
+| `hostKeyFingerprint` | string | no | The SHA256 fingerprint of the SSH server key the stack checks: the pasted one, or the one trusted on first use. |
+| `name` | string | yes |  |
+| `result` | string | yes | How the last fetch ended. Values: , ok, auth_failed, host_key_mismatch, timeout, unreachable. |
+
 ## stacks.stack.list v1
 
 List this host's stacks with their repository, branch and settings.

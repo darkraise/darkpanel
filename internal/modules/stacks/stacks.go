@@ -56,7 +56,10 @@ type dockerAPI interface {
 type deps struct {
 	docker  dockerAPI
 	treeDir string
-	// lstat looks for the Docker Compose plugin.
+	// runtime holds the 0700 directory of each git call's SSH files;
+	// runtimeBase() when empty.
+	runtime string
+	// lstat looks for the Docker Compose plugin and the ssh client.
 	lstat func(string) (fs.FileInfo, error)
 	// gitInstalled reports whether platform.GitPath is on the host.
 	gitInstalled func() (bool, error)

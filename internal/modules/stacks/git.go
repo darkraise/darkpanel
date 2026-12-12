@@ -1,0 +1,270 @@
+package stacks
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
+)
+
+// sshPath is the ssh client git runs for an SSH repository.
+const sshPath = "/usr/bin/ssh"
+
+// agentRuntimeDir holds the SSH files of git calls the agent makes itself.
+const agentRuntimeDir = "/run/darkpanel-agent"
+
+// runtimeBase is where a git call's SSH files go: the unit's runtime
+// directory in a task unit, which systemd names in RUNTIME_DIRECTORY,
+// otherwise the agent's.
+func runtimeBase() string {
+	if d, _, _ := strings.Cut(os.Getenv("RUNTIME_DIRECTORY"), ":"); d != "" {
+		return d
+	}
+	return agentRuntimeDir
+}
+
+// gitConfig is the configuration of every git call (spec 4), passed as
+// GIT_CONFIG_KEY_<i> and GIT_CONFIG_VALUE_<i> in this order: no hooks, no
+// symlinks in a checkout, only the https and ssh transports, no
+// submodules and no redirects.
+var gitConfig = [][2]string{
+	{"core.hooksPath", "/dev/null"},
+	{"core.symlinks", "false"},
+	{"protocol.allow", "never"},
+	{"protocol.https.allow", "always"},
+	{"protocol.ssh.allow", "always"},
+	{"submodule.recurse", "false"},
+	{"http.followRedirects", "false"},
+}
+
+// stackCtx is one stack's repository as git reaches it.
+type stackCtx struct {
+	exec  core.Runner
+	lstat func(string) (fs.FileInfo, error)
+	// runtime is where each call's SSH files go, in a directory of their
+	// own; runtimeBase() when empty.
+	runtime string
+	// dir is the checkout.
+	dir  string
+	url  string
+	repo repoURL
+	// https is set for a stack whose auth is token and that has credentials.
+	https *httpsCredentials
+	// key is the deploy key of an SSH repository.
+	key []byte
+	// knownHosts is the line the operator pasted, and hostKey the one ssh
+	// recorded on the first use without it.
+	knownHosts, hostKey string
+	// learned, when set, receives the known_hosts line ssh recorded during
+	// a call that accepted the server's key on first use.
+	learned *string
+}
+
+// gitError is a git call that exited non-zero, with its stderr.
+type gitError struct {
+	verb   string
+	stderr string
+}
+
+func (e *gitError) Error() string { return "git " + e.verb + " failed: " + lastLines(e.stderr, 4) }
+
+// gitEnv is the environment of every git call, the HTTPS token's header
+// included as the one secret value.
+func gitEnv(st stackCtx) map[string]string {
+	env := map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
+	for i, kv := range gitConfig {
+		env["GIT_CONFIG_KEY_"+strconv.Itoa(i)] = kv[0]
+		env["GIT_CONFIG_VALUE_"+strconv.Itoa(i)] = kv[1]
+	}
+	n := len(gitConfig)
+	if st.https != nil {
+		// Scoped to the stack's URL, and redirects are off, so the header
+		// goes to no other server.
+		env["GIT_CONFIG_KEY_"+strconv.Itoa(n)] = "http." + st.url + ".extraHeader"
+		env["GIT_CONFIG_VALUE_"+strconv.Itoa(n)] = "Authorization: Basic " + basicAuth(st.https)
+		n++
+	}
+	env["GIT_CONFIG_COUNT"] = strconv.Itoa(n)
+	return env
+}
+
+func basicAuth(c *httpsCredentials) string {
+	return base64.StdEncoding.EncodeToString([]byte(c.User + ":" + c.Token))
+}
+
+// sshHost is how known_hosts names the repository's server: host, or
+// [host]:port off port 22.
+func (u repoURL) sshHost() string {
+	port := u.Port
+	if port == "" {
+		port = "22"
+	}
+	return knownhosts.Normalize(net.JoinHostPort(u.Host, port))
+}
+
+// coversHost reports whether every line of known names host and holds a
+// key, so ssh can check the server against it.
+func coversHost(known, host string) bool {
+	rest := []byte(known)
+	found := false
+	for len(bytes.TrimSpace(rest)) > 0 {
+		marker, hosts, _, _, next, err := ssh.ParseKnownHosts(rest)
+		if err != nil || marker != "" {
+			return false
+		}
+		named := false
+		for _, h := range hosts {
+			named = named || h == host
+		}
+		if !named {
+			return false
+		}
+		found, rest = true, next
+	}
+	return found
+}
+
+// hostKeyFingerprint is the SHA256 fingerprint of the first key of a
+// known_hosts line, empty when there is none.
+func hostKeyFingerprint(known string) string {
+	_, _, key, _, _, err := ssh.ParseKnownHosts([]byte(known))
+	if err != nil {
+		return ""
+	}
+	return ssh.FingerprintSHA256(key)
+}
+
+// hostKeyCheck is the known_hosts file and the StrictHostKeyChecking mode
+// of a call: the pasted line, else the line recorded for the server on its
+// first use, both checked strictly; with neither, ssh accepts the key the
+// server shows and records it.
+func (st stackCtx) hostKeyCheck() (known, mode string) {
+	switch {
+	case st.knownHosts != "":
+		return st.knownHosts + "\n", "yes"
+	case st.hostKey != "" && coversHost(st.hostKey, st.repo.sshHost()):
+		return st.hostKey + "\n", "yes"
+	}
+	return "", "accept-new"
+}
+
+// gitRun runs git with args in st's environment and returns its stdout. For
+// an SSH repository it writes the deploy key and known_hosts files, 0600 in
+// a new 0700 directory, for this call only.
+func gitRun(ctx context.Context, st stackCtx, args ...string) ([]byte, error) {
+	cmd := core.Cmd{Path: platform.GitPath, Args: args, Env: gitEnv(st)}
+	if !st.repo.SSH {
+		return st.run(ctx, cmd)
+	}
+	if _, err := st.lstat(sshPath); err != nil {
+		return nil, errcode.New(errcode.StacksSSHMissing, "this host has no "+sshPath+", which SSH repositories need")
+	}
+	base := st.runtime
+	if base == "" {
+		base = runtimeBase()
+	}
+	dir, err := os.MkdirTemp(base, "stacks-git-")
+	if err != nil {
+		return nil, fmt.Errorf("stacks: make the SSH file directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its search bit; only root reads it
+		return nil, fmt.Errorf("stacks: make the SSH file directory: %w", err)
+	}
+	key, knownFile := filepath.Join(dir, "key"), filepath.Join(dir, "known_hosts")
+	known, mode := st.hostKeyCheck()
+	if err := os.WriteFile(key, st.key, 0o600); err != nil {
+		return nil, fmt.Errorf("stacks: write the deploy key: %w", err)
+	}
+	if err := os.WriteFile(knownFile, []byte(known), 0o600); err != nil {
+		return nil, fmt.Errorf("stacks: write known_hosts: %w", err)
+	}
+	cmd.Env["GIT_SSH_COMMAND"] = "ssh -F /dev/null -i " + key + " -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=" +
+		knownFile + " -o StrictHostKeyChecking=" + mode
+	out, err := st.run(ctx, cmd)
+	if mode == "accept-new" && st.learned != nil {
+		// The key is trusted from the first connection on, whether or not
+		// the call then succeeded: a clone refused for a deploy key not yet
+		// added still met the server.
+		if b, rerr := os.ReadFile(knownFile); rerr == nil && coversHost(string(b), st.repo.sshHost()) { //nolint:gosec // G304: the call's own file
+			*st.learned = strings.TrimSpace(string(b))
+		}
+	}
+	return out, err
+}
+
+func (st stackCtx) run(ctx context.Context, cmd core.Cmd) ([]byte, error) {
+	res, err := st.exec.Run(ctx, cmd)
+	if err == nil && res.ExitCode == 0 {
+		return res.Stdout, nil
+	}
+	verb := cmd.Args[0]
+	if verb == "-C" && len(cmd.Args) > 2 {
+		verb = cmd.Args[2]
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stacks: git %s: %w", verb, err)
+	}
+	return nil, &gitError{verb: verb, stderr: st.scrub(string(res.Stderr))}
+}
+
+// scrub takes the HTTPS token out of git's stderr in every form it was
+// handed over, beside the runner's own redaction of the whole header.
+func (st stackCtx) scrub(s string) string {
+	if st.https == nil {
+		return s
+	}
+	for _, secret := range []string{basicAuth(st.https), st.https.Token} {
+		if secret != "" {
+			s = strings.ReplaceAll(s, secret, "[redacted]")
+		}
+	}
+	return s
+}
+
+// lastLines is the last n non-empty lines of out, joined by "; ".
+func lastLines(out string, n int) string {
+	var lines []string
+	for l := range strings.SplitSeq(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "; ")
+}
+
+// tryLockStack takes the stack's mutex, a flock on its directory, without
+// waiting: ok is false while another holder has it. A flock serialises the
+// git calls of the agent and of task units alike.
+func tryLockStack(dir string) (unlock func(), ok bool, err error) {
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0) //nolint:gosec // G304: the stack's own directory
+	if err != nil {
+		return nil, false, fmt.Errorf("stacks: open %s: %w", dir, err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("stacks: lock %s: %w", dir, err)
+	}
+	return func() { _ = f.Close() }, true, nil
+}

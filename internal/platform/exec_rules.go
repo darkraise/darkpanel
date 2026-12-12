@@ -81,6 +81,103 @@ const GitPath = "/usr/bin/git"
 // GitPackages is the distribution's git package.
 var GitPackages = []string{"git"}
 
+// GitLogFormat is the one format git log is given: hash, author, author
+// date and subject, separated by the unit separator.
+const GitLogFormat = "--format=%H%x1f%an%x1f%aI%x1f%s"
+
+// gitEnv are the variables a git call sets in the clear: no system or user
+// configuration, no prompt, the stacks module's configuration as
+// GIT_CONFIG_KEY_<i>/GIT_CONFIG_VALUE_<i> pairs, and the ssh command.
+// gitSecretEnv is the eighth value, the HTTPS token's header (spec 4).
+var (
+	gitEnv = append([]string{
+		"GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT", "GIT_CONFIG_COUNT", "GIT_SSH_COMMAND",
+		"GIT_CONFIG_KEY_7",
+	}, gitConfigPairs(7)...)
+	gitSecretEnv = []string{"GIT_CONFIG_VALUE_7"}
+)
+
+func gitConfigPairs(n int) []string {
+	var names []string
+	for i := range n {
+		names = append(names, "GIT_CONFIG_KEY_"+strconv.Itoa(i), "GIT_CONFIG_VALUE_"+strconv.Itoa(i))
+	}
+	return names
+}
+
+var (
+	// gitCheckout is a stack's checkout: <tree>/<stack>/repo.
+	gitCheckout = regexp.MustCompile(`^/var/lib/darkpanel-data/stacks/[a-z0-9][a-z0-9-]{0,39}/repo$`)
+	gitBranch   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	gitCommit   = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+	// gitURL is an https:// or ssh:// URL, or an SSH user@host:path; the
+	// stacks module checks the parts, and this keeps every other transport
+	// and anything git would read as an option off the vector.
+	gitURL = regexp.MustCompile(`^(https://|ssh://)[!-~]+$|^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}@[A-Za-z0-9.:\[\]-]+:[!-~]+$`)
+)
+
+func gitBranchOK(b string) bool { return gitBranch.MatchString(b) && !strings.Contains(b, "..") }
+
+func gitURLOK(u string) bool { return gitURL.MatchString(u) && !strings.Contains(u, "::") }
+
+// execMatchGit allows the six shapes of spec 4: a clone without checkout,
+// a fetch of one branch from the stack's URL, rev-parse, log of a commit
+// range, archive and a detached checkout of one commit, each in a stack's
+// checkout. Nothing sets configuration on the vector.
+func execMatchGit(args []string) error {
+	if len(args) == 9 && args[0] == "clone" {
+		if !gitBranchOK(args[2]) || !gitURLOK(args[7]) || !gitCheckout.MatchString(args[8]) {
+			return errExecVector
+		}
+		return execOneOf(args, []string{"clone", "--branch", args[2], "--single-branch", "--no-tags", "--no-checkout", "--", args[7], args[8]})
+	}
+	if len(args) < 3 || args[0] != "-C" || !gitCheckout.MatchString(args[1]) {
+		return errExecVector
+	}
+	rest := args[2:]
+	switch rest[0] {
+	case "fetch":
+		if len(rest) != 6 || !gitURLOK(rest[4]) {
+			return errExecVector
+		}
+		branch, ok := strings.CutPrefix(rest[5], "+refs/heads/")
+		branch, tracking, ok2 := strings.Cut(branch, ":")
+		if !ok || !ok2 || !gitBranchOK(branch) || tracking != "refs/remotes/origin/"+branch {
+			return errExecVector
+		}
+		return execOneOf(rest, []string{"fetch", "--prune", "--no-tags", "--", rest[4], rest[5]})
+	case "rev-parse":
+		if len(rest) != 2 {
+			return errExecVector
+		}
+		ref := rest[1]
+		if tracked, ok := strings.CutPrefix(ref, "refs/remotes/origin/"); ref == "HEAD" || gitCommit.MatchString(ref) || ok && gitBranchOK(tracked) {
+			return nil
+		}
+		return errExecVector
+	case "log":
+		if len(rest) != 5 {
+			return errExecVector
+		}
+		from, to, ok := strings.Cut(rest[4], "..")
+		if !ok || !gitCommit.MatchString(from) || !gitCommit.MatchString(to) {
+			return errExecVector
+		}
+		return execOneOf(rest, []string{"log", GitLogFormat, "-n", "50", rest[4]})
+	case "archive":
+		if len(rest) != 3 || !gitCommit.MatchString(rest[2]) {
+			return errExecVector
+		}
+		return execOneOf(rest, []string{"archive", "--format=tar", rest[2]})
+	case "checkout":
+		if len(rest) != 4 || !gitCommit.MatchString(rest[3]) {
+			return errExecVector
+		}
+		return execOneOf(rest, []string{"checkout", "--force", "--detach", rest[3]})
+	}
+	return errExecVector
+}
+
 // ProductionRules is the complete exec allowlist of the agent binary (spec
 // 1.8); nothing else may run. Which caller may run a vector is a code rule,
 // not a runner rule, and systemd stays on D-Bus (ADR 0012).
@@ -110,7 +207,8 @@ func ProductionRules() []ExecRule {
 			"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
 		}},
 	}
-	rules = append(rules, ExecRule{Path: ResticPath(), Match: execMatchRestic, SecretEnv: resticSecretEnv})
+	rules = append(rules, ExecRule{Path: ResticPath(), Match: execMatchRestic, SecretEnv: resticSecretEnv},
+		ExecRule{Path: GitPath, Match: execMatchGit, Env: gitEnv, SecretEnv: gitSecretEnv})
 	rules = append(rules, systemRules()...)
 	for _, family := range []string{"iptables", "ip6tables"} {
 		for _, variant := range []string{"", "-legacy", "-nft"} {

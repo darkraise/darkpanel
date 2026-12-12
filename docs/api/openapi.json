@@ -23396,6 +23396,101 @@
         ],
         "type": "object"
       },
+      "stacks.stack.fetch.v1.input": {
+        "$ref": "#/components/schemas/stacks.stack.fetch.v1.input.FetchInput"
+      },
+      "stacks.stack.fetch.v1.input.FetchInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The stack's name.",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.fetch.v1.output": {
+        "$ref": "#/components/schemas/stacks.stack.fetch.v1.output.FetchOutput"
+      },
+      "stacks.stack.fetch.v1.output.Commit": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "subject",
+          "author",
+          "date"
+        ],
+        "type": "object"
+      },
+      "stacks.stack.fetch.v1.output.FetchOutput": {
+        "properties": {
+          "commits": {
+            "description": "Up to 50 commits after the deployed commit, newest first; none before the first deploy.",
+            "items": {
+              "$ref": "#/components/schemas/stacks.stack.fetch.v1.output.Commit"
+            },
+            "type": "array"
+          },
+          "deployed": {
+            "description": "The deployed commit, empty before the first deploy.",
+            "type": "string"
+          },
+          "fetchedAt": {
+            "description": "When the last fetch ran, success or not; empty before the first.",
+            "type": "string"
+          },
+          "head": {
+            "description": "The branch head at the last fetch that succeeded.",
+            "type": "string"
+          },
+          "hostKeyFingerprint": {
+            "description": "The SHA256 fingerprint of the SSH server key the stack checks: the pasted one, or the one trusted on first use.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "result": {
+            "description": "How the last fetch ended.",
+            "enum": [
+              "",
+              "ok",
+              "auth_failed",
+              "host_key_mismatch",
+              "timeout",
+              "unreachable"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "deployed",
+          "head",
+          "commits",
+          "fetchedAt",
+          "result"
+        ],
+        "type": "object"
+      },
       "stacks.stack.list.v1.input": {
         "$ref": "#/components/schemas/stacks.stack.list.v1.input.NoInput"
       },
@@ -50687,6 +50782,72 @@
           }
         ],
         "summary": "Change a stack's repository, branch, files and settings; the next fetch and deploy use them. A new repository, branch, subdirectory or file list clears the stack's trust."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/stacks.stack.fetch/v1/read": {
+      "post": {
+        "operationId": "stacks.stack.fetch.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/stacks.stack.fetch.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/stacks.stack.fetch.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Fetch a stack's branch and cache its head and the commits after the deployed one; the checkout is left as it is."
       }
     },
     "/api/v1/hosts/{host}/actions/stacks.stack.list/v1/read": {

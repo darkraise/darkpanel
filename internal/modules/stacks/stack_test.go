@@ -149,8 +149,8 @@ func (d *fakeDocker) RemoveNetwork(_ context.Context, id string) error {
 }
 
 // fakeRunner records every command; an apt-get install puts git on the
-// rig's host unless aptExit says it fails, and a compose down exits downExit
-// after calling down.
+// rig's host unless aptExit says it fails, a compose down exits downExit
+// after calling down, and gitRun answers a git call.
 type fakeRunner struct {
 	mu       sync.Mutex
 	calls    []core.Cmd
@@ -158,12 +158,16 @@ type fakeRunner struct {
 	git      *bool
 	down     func()
 	downExit int
+	gitRun   func(ctx context.Context, cmd core.Cmd) (core.CmdResult, error)
 }
 
-func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+func (f *fakeRunner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, cmd)
+	if cmd.Path == platform.GitPath && f.gitRun != nil {
+		return f.gitRun(ctx, cmd)
+	}
 	if slices.Contains(cmd.Args, "install") {
 		if f.aptExit != 0 {
 			return core.CmdResult{ExitCode: f.aptExit, Stderr: []byte("Reading package lists...\nE: Unable to locate package git\n")}, nil
@@ -227,7 +231,7 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.db.Close() })
-	r.m = module{d: deps{docker: r.docker, treeDir: r.treeDir, gitInstalled: func() (bool, error) { return r.git, nil }, keyPair: keyPair,
+	r.m = module{d: deps{docker: r.docker, treeDir: r.treeDir, runtime: t.TempDir(), gitInstalled: func() (bool, error) { return r.git, nil }, keyPair: keyPair,
 		lstat: func(string) (fs.FileInfo, error) {
 			if r.noCompose {
 				return nil, fs.ErrNotExist

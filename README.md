@@ -40,9 +40,10 @@ releases with automatic rollback.
   databases, users and grants; a failed image update restores the previous
   image. A [stack](docs/user/modules/stacks.md) records a Compose project
   that lives in a Git repository, with its checkout, data directory and
-  deploy key on the host; its env values and HTTPS token are stored sealed,
-  the key can be rotated, and deleting a stack keeps its volumes and data
-  unless you choose otherwise.
+  deploy key on the host; a fetch through a locked-down git shows the
+  commits waiting to deploy, its env values and HTTPS token are stored
+  sealed, the key can be rotated, and deleting a stack keeps its volumes and
+  data unless you choose otherwise.
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
   with unit file text and Darkpanel's own service logs shown to admins only;

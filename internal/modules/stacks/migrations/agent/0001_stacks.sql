@@ -5,7 +5,9 @@
 -- A stack: one Compose project <name> deployed from a Git repository, with
 -- its files under /var/lib/darkpanel-data/stacks/<name>. url holds no
 -- credential. auth is none, token or key. known_hosts is the host key line
--- the operator pasted, empty when the key is trusted on first use.
+-- the operator pasted, empty when the key is trusted on first use, and
+-- host_key the known_hosts line ssh recorded for the server's key on the
+-- first fetch without one; later fetches check the server against it.
 -- key_ct is the deploy key's OpenSSH private key, sealed with associated
 -- data "stacks_stacks.key_ct.<name>", and key_public its authorized_keys
 -- line. https_ct is the HTTPS user and token, sealed with associated data
@@ -23,6 +25,7 @@ CREATE TABLE stacks_stacks (
     profiles_json  TEXT NOT NULL DEFAULT '[]',
     auth           TEXT NOT NULL,
     known_hosts    TEXT NOT NULL DEFAULT '',
+    host_key       TEXT NOT NULL DEFAULT '',
     poll_minutes   INTEGER NOT NULL,
     health_minutes INTEGER NOT NULL,
     auto_deploy    INTEGER NOT NULL DEFAULT 0,

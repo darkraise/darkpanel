@@ -209,6 +209,7 @@ const (
 	StacksURLRefused     Code = "stacks.url_refused"
 	StacksUndoRefused    Code = "stacks.undo_refused"
 	StacksEnvUnencodable Code = "stacks.env_unencodable"
+	StacksSSHMissing     Code = "stacks.ssh_missing"
 )
 
 // DockerImageGone refuses an update's rollback or undo whose recorded image
@@ -372,6 +373,7 @@ var registry = map[Code]info{
 	StacksURLRefused:                 {http.StatusUnprocessableEntity, "Repository URL refused"},
 	StacksUndoRefused:                {http.StatusConflict, "Undo refused"},
 	StacksEnvUnencodable:             {http.StatusUnprocessableEntity, "Env value cannot be written"},
+	StacksSSHMissing:                 {http.StatusConflict, "SSH client missing"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 }
 
