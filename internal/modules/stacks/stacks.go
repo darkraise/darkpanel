@@ -14,7 +14,9 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/stacks/controller"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -135,4 +137,12 @@ func (m module) available(ctx context.Context, env core.Env) error {
 		return core.Definite(errcode.New(errcode.ModuleUnavailable, err.Error()))
 	}
 	return nil
+}
+
+var _ ext.Controller = module{}
+
+// Controller runs the stacks.poll service, which fetches each stack at its
+// poll interval and deploys new heads of stacks with auto-deploy on.
+func (module) Controller(deps ext.Deps) ([]ext.Route, []ext.Service, error) {
+	return nil, controller.Services(deps), nil
 }

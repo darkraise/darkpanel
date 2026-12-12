@@ -44,6 +44,11 @@ const (
 	deploySucceeded = "succeeded"
 	deployFailed    = "failed"
 	deployUndone    = "undone"
+
+	// The results of an automatic deploy (stacks_auto.result).
+	autoSucceeded = "succeeded"
+	autoFailed    = "failed"
+	autoRefused   = "refused"
 )
 
 // DeployInput names the stack and the commit to deploy.
@@ -141,6 +146,18 @@ func short(commit string) string {
 // stack runs. The extract is removed when the plan ends: what deploys is
 // the checkout, which the task checks again.
 func (h deploy) Plan(ctx context.Context, env core.Env, in DeployInput) (core.PlanOutcome, error) {
+	out, err := h.plan(ctx, env, in)
+	if err != nil && env.Principal.Actor == core.ActorAutoDeploy {
+		if code := errcode.From(err).Code; code != errcode.ChangeBusy {
+			if aerr := recordAuto(ctx, env, in.Name, in.Commit, autoRefused, code, ""); aerr != nil {
+				env.Log.Error("stacks: record a refused automatic deploy", "stack", in.Name, "error", aerr)
+			}
+		}
+	}
+	return out, err
+}
+
+func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.PlanOutcome, error) {
 	r, err := h.target(ctx, env, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -635,6 +652,48 @@ func deployDetail(name string, err error) (errcode.Code, string) {
 // checkout puts the previous commit and images back here, before the error
 // is returned; the deploy's row records how it ended.
 func (h deploy) Task(ctx context.Context, env core.Env, in DeployInput) (Deployed, error) {
+	out, err := h.task(ctx, env, in)
+	var aerr error
+	switch {
+	case env.Principal.Actor != core.ActorAutoDeploy:
+		aerr = clearAuto(ctx, env, in.Name)
+	case err != nil:
+		aerr = recordAuto(ctx, env, in.Name, in.Commit, autoFailed, errcode.From(err).Code, env.ChangeID)
+	default:
+		aerr = recordAuto(ctx, env, in.Name, in.Commit, autoSucceeded, "", env.ChangeID)
+	}
+	if aerr != nil {
+		env.Log.Error("stacks: record the automatic deploy state", "stack", in.Name, "error", aerr)
+	}
+	return out, err
+}
+
+// recordAuto writes stack name's last automatic deploy, which
+// stacks.stack.list reports as auto and the stacks service reads to stop
+// retrying a commit. A stack deleted meanwhile gets no row.
+func recordAuto(ctx context.Context, env core.Env, name, commit, result string, code errcode.Code, changeID string) error {
+	ctx = context.WithoutCancel(ctx)
+	at := env.Clock.Now().UTC().Format(timeFormat)
+	return env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO stacks_auto (stack, commit_hash, result, code, change_id, at)
+			SELECT name, ?, ?, ?, ?, ? FROM stacks_stacks WHERE name = ?
+			ON CONFLICT (stack) DO UPDATE SET commit_hash = excluded.commit_hash, result = excluded.result, code = excluded.code,
+				change_id = excluded.change_id, at = excluded.at`, commit, result, string(code), changeID, at, name)
+		return err
+	})
+}
+
+// clearAuto removes stack name's automatic deploy row: a deploy by a person
+// lifts the stop a failed or refused automatic one left.
+func clearAuto(ctx context.Context, env core.Env, name string) error {
+	ctx = context.WithoutCancel(ctx)
+	return env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM stacks_auto WHERE stack = ?", name)
+		return err
+	})
+}
+
+func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deployed, error) {
 	r, err := h.target(ctx, env, in)
 	if err != nil {
 		return Deployed{}, err

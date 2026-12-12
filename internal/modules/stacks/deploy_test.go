@@ -1244,3 +1244,68 @@ func TestDeployRecordedAfterUp(t *testing.T) {
 		t.Errorf("newest row %+v, deployed %s; want succeeded c1→c2 and c2", got, r.deployedNow("shop"))
 	}
 }
+
+var autoDeployer = core.Principal{Actor: core.ActorAutoDeploy, Scope: core.ScopeOperate, Source: "test"}
+
+func TestAutoAttemptRecorded(t *testing.T) {
+	r := newDeployRig(t)
+	auto := func() *AutoAttempt {
+		t.Helper()
+		a, err := autoAttempt(context.Background(), r.db.Read(), "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	deployAs := func(p core.Principal, commit string) (core.Env, error) {
+		env, _ := r.changeEnv(p)
+		_, err := r.handler().Task(context.Background(), env, DeployInput{Name: "shop", Commit: commit})
+		return env, err
+	}
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	env, err := deployAs(autoDeployer, c1)
+	if a := auto(); err != nil || a == nil || *a != (AutoAttempt{Commit: c1, Result: autoSucceeded, ChangeID: env.ChangeID, At: "2026-12-08T12:00:00Z"}) {
+		t.Errorf("after a successful automatic deploy (%v) auto = %+v", err, a)
+	}
+
+	r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    environment:\n      A: \"2\"\n"})
+	r.w.next["nginx:1"], r.w.unhealthy["sha256:bad"] = "sha256:bad", true
+	env, err = deployAs(autoDeployer, c2)
+	a := auto()
+	if err == nil || a == nil || a.Commit != c2 || a.Result != autoFailed || a.Code != string(errcode.From(err).Code) || a.Code == "" ||
+		a.ChangeID != env.ChangeID {
+		t.Errorf("after a failed automatic deploy (%v) auto = %+v", err, a)
+	}
+	if rows := r.list(); rows[0].Auto == nil || *rows[0].Auto != *a {
+		t.Errorf("the list reports auto %+v, want %+v", rows[0].Auto, a)
+	}
+
+	r.w.commit(c3, map[string]string{"compose.yaml": privilegedCompose})
+	planEnv := r.planEnv()
+	planEnv.Principal = autoDeployer
+	_, err = r.handler().Plan(context.Background(), planEnv, DeployInput{Name: "shop", Commit: c3})
+	wantCode(t, err, errcode.StacksRestricted)
+	if a := auto(); a == nil || a.Commit != c3 || a.Result != autoRefused || a.Code != string(errcode.StacksRestricted) || a.ChangeID != "" {
+		t.Errorf("after a refused automatic plan auto = %+v", a)
+	}
+	unlock, ok, err := tryLockStack(filepath.Join(r.treeDir, "shop"))
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	r.exec("DELETE FROM stacks_auto")
+	_, err = r.handler().Plan(context.Background(), planEnv, DeployInput{Name: "shop", Commit: c1})
+	unlock()
+	wantCode(t, err, errcode.ChangeBusy)
+	if a := auto(); a != nil {
+		t.Errorf("a busy plan wrote auto %+v", a)
+	}
+
+	r.exec(`INSERT INTO stacks_auto (stack, commit_hash, result, code, change_id, at) VALUES ('shop', ?, 'failed', 'x', 'c', 't')`, c2)
+	delete(r.w.next, "nginx:1")
+	if _, err := deployAs(rigAdmin, c1); err != nil {
+		t.Fatal(err)
+	}
+	if a := auto(); a != nil {
+		t.Errorf("a deploy by a person left auto %+v", a)
+	}
+}

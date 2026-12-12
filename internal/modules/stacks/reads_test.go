@@ -106,8 +106,8 @@ func TestStackReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "shop" || got.Deployed != c3 || got.Auto == nil || len(got.Deploys) != 3 {
-		t.Errorf("get = %+v, want the list's fields and three deploys", got)
+	if got.Name != "shop" || got.Deployed != c3 || got.Auto != nil || len(got.Deploys) != 3 {
+		t.Errorf("get = %+v, want the list's fields, no auto after a person's deploys, and three deploys", got)
 	}
 	if dep := got.Deploys[0]; dep.Actor != rigAdmin.Actor || dep.From != c2 || dep.To != c3 || dep.Result != deploySucceeded || dep.ChangeID == "" || dep.At == "" {
 		t.Errorf("newest deploy = %+v, want %s's c2 → c3", dep, rigAdmin.Actor)
