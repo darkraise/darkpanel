@@ -1,0 +1,9 @@
+# Refused by the untrusted stack policy.
+services:
+  web:
+    image: nginx:1
+networks:
+  back:
+    ipam:
+      config:
+        - subnet: 10.9.0.0/24

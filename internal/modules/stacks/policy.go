@@ -1,0 +1,628 @@
+package stacks
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+)
+
+// Violation is one key the untrusted stack policy refuses (spec 4): the
+// Compose file it is in (empty for the resolved configuration), the service
+// when it is a service's, and the key's path. It never holds a value.
+type Violation struct {
+	File    string `json:"file,omitempty"`
+	Service string `json:"service,omitempty"`
+	Key     string `json:"key"`
+}
+
+func (v Violation) String() string {
+	var b strings.Builder
+	if v.File != "" {
+		b.WriteString(v.File + ": ")
+	}
+	if v.Service != "" {
+		b.WriteString("service " + v.Service + ": ")
+	}
+	b.WriteString(v.Key)
+	return b.String()
+}
+
+// restricted is the refusal of an untrusted stack whose Compose files the
+// policy refuses: it names each file or service and key, never a value.
+func restricted(vs []Violation) error {
+	names := make([]string, len(vs))
+	for i, v := range vs {
+		names[i] = v.String()
+	}
+	return core.Definite(errcode.New(errcode.StacksRestricted,
+		"the untrusted stack policy refuses "+strings.Join(names, "; ")+"; an admin can trust the stack to lift it"))
+}
+
+var dataSubPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+func keySet(keys ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, k := range keys {
+		m[k] = true
+	}
+	return m
+}
+
+// The allowlists of spec 4; a key that is in none of them is refused.
+var (
+	plainServiceKeys = keySet("image", "command", "entrypoint", "environment", "expose", "tmpfs", "restart", "labels",
+		"user", "working_dir", "domainname", "extra_hosts", "dns", "dns_search", "dns_opt", "stop_signal", "stop_grace_period",
+		"init", "read_only", "cap_drop", "mem_limit", "mem_reservation", "memswap_limit", "cpus", "cpu_shares", "pids_limit",
+		"shm_size", "stdin_open", "tty", "profiles", "pull_policy", "scale")
+	portKeys        = keySet("target", "published", "host_ip", "protocol", "mode", "name", "app_protocol")
+	healthcheckKeys = keySet("test", "interval", "timeout", "retries", "start_period", "start_interval", "disable")
+	loggingKeys     = keySet("driver", "options")
+	dependsKeys     = keySet("condition", "restart", "required")
+	ulimitKeys      = keySet("soft", "hard")
+	referenceKeys   = keySet("source", "target", "uid", "gid", "mode")
+	restartKeys     = keySet("condition", "delay", "max_attempts", "window")
+	limitKeys       = keySet("cpus", "memory", "pids")
+	reservationKeys = keySet("cpus", "memory")
+	envFileKeys     = keySet("path", "required", "format")
+	mountKeys       = keySet("type", "source", "target", "read_only", "bind", "volume", "tmpfs")
+	mountSubKeys    = map[string]map[string]bool{"bind": keySet("create_host_path"), "volume": keySet("nocopy"), "tmpfs": keySet("size", "mode")}
+	networkKeys     = keySet("driver", "internal", "enable_ipv4", "enable_ipv6", "labels")
+)
+
+// sharedNetwork is the one external network a stack may join.
+const sharedNetwork = "darkpanel-data"
+
+// policy checks one Compose document against the untrusted stack policy.
+type policy struct {
+	repoDir, dataDir string
+	// file is the document's path relative to repoDir; empty for the
+	// resolved configuration.
+	file string
+	// dir is the directory the document's relative paths start from.
+	dir string
+	// resolved is true for config --format json output, whose paths are
+	// absolute and whose objects carry the names Compose gives them.
+	resolved bool
+	project  string
+	out      *[]Violation
+	// follow checks a file a raw document names and reports whether it is
+	// inside the repository; nil when resolved.
+	follow func(ref string, compose bool) bool
+}
+
+func (p *policy) refuse(service, key string) {
+	*p.out = append(*p.out, Violation{File: p.file, Service: service, Key: key})
+}
+
+// CheckRaw checks the Compose files of a stack's checkout, given relative to
+// repoDir, and every file they name, before config reads them. dataDir is
+// the stack's data directory.
+func CheckRaw(repoDir string, files []string, dataDir string) []Violation {
+	var out []Violation
+	seen := map[string]bool{}
+	var check func(rel string, compose bool)
+	check = func(rel string, compose bool) {
+		if seen[rel] || !compose {
+			return
+		}
+		seen[rel] = true
+		data, err := os.ReadFile(filepath.Join(repoDir, rel)) //nolint:gosec // G304: a file inside the checkout, symlinks resolved first
+		if err != nil {
+			out = append(out, Violation{File: rel, Key: "unreadable"})
+			return
+		}
+		doc, err := decodeYAML(data)
+		if err != nil {
+			out = append(out, Violation{File: rel, Key: "not valid YAML"})
+			return
+		}
+		p := &policy{repoDir: repoDir, dataDir: dataDir, file: rel, dir: filepath.Join(repoDir, filepath.Dir(rel)), out: &out}
+		p.follow = func(ref string, compose bool) bool {
+			target, ok := insideRepo(repoDir, p.dir, ref)
+			if ok {
+				check(target, compose)
+			}
+			return ok
+		}
+		p.document(doc)
+	}
+	for _, f := range files {
+		if target, ok := insideRepo(repoDir, repoDir, f); ok {
+			check(target, true)
+		} else {
+			out = append(out, Violation{File: f, Key: "path"})
+		}
+	}
+	return sorted(out)
+}
+
+// CheckResolved checks the output of config --format json, its paths
+// rebased onto repoDir by the caller.
+func CheckResolved(cfg []byte, repoDir, dataDir string) []Violation {
+	var out []Violation
+	var doc any
+	dec := json.NewDecoder(bytes.NewReader(cfg))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
+		return []Violation{{Key: "configuration is not valid JSON"}}
+	}
+	p := &policy{repoDir: repoDir, dataDir: dataDir, dir: repoDir, resolved: true, out: &out}
+	if m, ok := doc.(map[string]any); ok {
+		p.project, _ = m["name"].(string)
+	}
+	p.document(doc)
+	return sorted(out)
+}
+
+func sorted(v []Violation) []Violation {
+	slices.SortFunc(v, func(a, b Violation) int { return strings.Compare(a.String(), b.String()) })
+	return slices.Compact(v)
+}
+
+func decodeYAML(data []byte) (any, error) {
+	var doc any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+// asMap is v as a mapping with string keys.
+func asMap(v any) (map[string]any, bool) {
+	switch m := v.(type) {
+	case map[string]any:
+		return m, true
+	case map[any]any:
+		out := map[string]any{}
+		for k, val := range m {
+			out[fmt.Sprint(k)] = val
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+func empty(v any) bool {
+	if v == nil {
+		return true
+	}
+	m, ok := asMap(v)
+	return ok && len(m) == 0
+}
+
+// insideRepo resolves ref, relative to dir, with symlinks resolved, and
+// answers its path relative to repoDir when it stays inside it. A ref
+// holding $ is refused: no interpolated path escapes this check.
+func insideRepo(repoDir, dir, ref string) (string, bool) {
+	if ref == "" || strings.Contains(ref, "$") {
+		return "", false
+	}
+	if !filepath.IsAbs(ref) {
+		ref = filepath.Join(dir, ref)
+	}
+	root, err := filepath.EvalSymlinks(repoDir)
+	if err != nil {
+		return "", false
+	}
+	resolved, err := evalExisting(filepath.Clean(ref))
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
+// evalExisting resolves the symlinks of p's longest existing ancestor: a
+// file an optional env_file names may be missing.
+func evalExisting(p string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(p)
+	if err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return resolved, err
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return "", err
+	}
+	base, err := evalExisting(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, filepath.Base(p)), nil
+}
+
+func (p *policy) document(doc any) {
+	m, ok := asMap(doc)
+	if !ok {
+		p.refuse("", "document")
+		return
+	}
+	for k, v := range m {
+		switch {
+		case k == "name" || strings.HasPrefix(k, "x-"):
+		case k == "services":
+			p.each(v, k, p.service)
+		case k == "volumes":
+			p.each(v, k, p.volume)
+		case k == "networks":
+			p.each(v, k, p.network)
+		case k == "secrets":
+			p.each(v, k, func(name string, val any) { p.object(k, name, val, keySet("file", "environment")) })
+		case k == "configs":
+			p.each(v, k, func(name string, val any) { p.object(k, name, val, keySet("file", "environment", "content")) })
+		case k == "include":
+			p.include(v)
+		default:
+			p.refuse("", k)
+		}
+	}
+}
+
+func (p *policy) each(v any, key string, fn func(name string, val any)) {
+	if v == nil {
+		return
+	}
+	m, ok := asMap(v)
+	if !ok {
+		p.refuse("", key)
+		return
+	}
+	for name, val := range m {
+		fn(name, val)
+	}
+}
+
+// keys refuses every key of v outside allowed, under prefix.
+func (p *policy) keys(service, prefix string, v any, allowed map[string]bool) map[string]any {
+	if v == nil {
+		return nil
+	}
+	m, ok := asMap(v)
+	if !ok {
+		p.refuse(service, prefix)
+		return nil
+	}
+	for k := range m {
+		if !allowed[k] {
+			p.refuse(service, prefix+"."+k)
+		}
+	}
+	return m
+}
+
+func (p *policy) include(v any) {
+	list, ok := v.([]any)
+	if !ok {
+		p.refuse("", "include")
+		return
+	}
+	for i, e := range list {
+		at := "include[" + strconv.Itoa(i) + "]"
+		var paths []any
+		if s, ok := e.(string); ok {
+			paths = []any{s}
+		} else if m := p.keys("", at, e, keySet("path")); m != nil {
+			if s, ok := m["path"].(string); ok {
+				paths = []any{s}
+			} else if l, ok := m["path"].([]any); ok {
+				paths = l
+			}
+		}
+		for _, path := range paths {
+			p.ref("", at+".path", path, true)
+		}
+	}
+}
+
+// ref checks a path a document names: inside the repository, without $.
+func (p *policy) ref(service, key string, v any, compose bool) {
+	s, ok := v.(string)
+	switch {
+	case !ok:
+		p.refuse(service, key)
+	case p.resolved:
+		if strings.Contains(s, "$") || !within(p.repoDir, s) {
+			p.refuse(service, key)
+		}
+	case !p.follow(s, compose):
+		p.refuse(service, key)
+	}
+}
+
+// within reports whether the absolute path s is dir or below it.
+func within(dir, s string) bool {
+	s = filepath.Clean(s)
+	return filepath.IsAbs(s) && (s == dir || strings.HasPrefix(s, dir+"/"))
+}
+
+func managedName(s string) bool { return strings.HasPrefix(s, reservedPrefix) }
+
+func (p *policy) service(name string, v any) {
+	if managedName(name) {
+		p.refuse(name, "name")
+	}
+	m, ok := asMap(v)
+	if !ok {
+		if v != nil {
+			p.refuse(name, "service")
+		}
+		return
+	}
+	for k, val := range m {
+		switch k {
+		case "container_name", "hostname":
+			if s, _ := val.(string); managedName(s) {
+				p.refuse(name, k)
+			}
+		case "security_opt":
+			list, ok := val.([]any)
+			for _, o := range list {
+				ok = ok && o == "no-new-privileges:true"
+			}
+			if !ok {
+				p.refuse(name, k)
+			}
+		case "deploy":
+			p.deploy(name, val)
+		case "env_file":
+			p.envFile(name, val)
+		case "volumes":
+			p.mounts(name, val)
+		case "networks":
+			p.serviceNetworks(name, val)
+		case "extends":
+			if _, ok := val.(string); ok {
+				break
+			}
+			if e := p.keys(name, k, val, keySet("service", "file")); e != nil && e["file"] != nil {
+				p.ref(name, "extends.file", e["file"], true)
+			}
+		case "ports":
+			p.list(name, k, val, func(at string, e any) { p.keys(name, at, e, portKeys) })
+		case "healthcheck":
+			p.keys(name, k, val, healthcheckKeys)
+		case "logging":
+			p.keys(name, k, val, loggingKeys)
+		case "depends_on":
+			if _, ok := val.([]any); !ok {
+				p.each(val, k, func(dep string, e any) { p.keys(name, k+"."+dep, e, dependsKeys) })
+			}
+		case "ulimits":
+			p.each(val, k, func(u string, e any) {
+				if _, ok := asMap(e); ok {
+					p.keys(name, k+"."+u, e, ulimitKeys)
+				}
+			})
+		case "secrets", "configs":
+			p.list(name, k, val, func(at string, e any) { p.keys(name, at, e, referenceKeys) })
+		default:
+			if !plainServiceKeys[k] {
+				p.refuse(name, k)
+			}
+		}
+	}
+}
+
+// list calls fn for each entry of v that is a mapping; a string entry is
+// the short syntax.
+func (p *policy) list(service, key string, v any, fn func(at string, e any)) {
+	l, ok := v.([]any)
+	if !ok {
+		if v != nil {
+			p.refuse(service, key)
+		}
+		return
+	}
+	for i, e := range l {
+		if _, short := e.(string); !short {
+			fn(key+"["+strconv.Itoa(i)+"]", e)
+		}
+	}
+}
+
+func (p *policy) deploy(service string, v any) {
+	d := p.keys(service, "deploy", v, keySet("replicas", "restart_policy", "resources", "placement"))
+	if d == nil {
+		return
+	}
+	if pl, ok := d["placement"]; ok && (!p.resolved || !empty(pl)) {
+		p.refuse(service, "deploy.placement")
+	}
+	p.keys(service, "deploy.restart_policy", d["restart_policy"], restartKeys)
+	r := p.keys(service, "deploy.resources", d["resources"], keySet("limits", "reservations"))
+	if r != nil {
+		p.keys(service, "deploy.resources.limits", r["limits"], limitKeys)
+		p.keys(service, "deploy.resources.reservations", r["reservations"], reservationKeys)
+	}
+}
+
+func (p *policy) envFile(service string, v any) {
+	entries, ok := v.([]any)
+	if !ok {
+		entries = []any{v}
+	}
+	for _, e := range entries {
+		if _, ok := asMap(e); ok {
+			e = p.keys(service, "env_file", e, envFileKeys)["path"]
+		}
+		p.ref(service, "env_file", e, false)
+	}
+}
+
+func (p *policy) serviceNetworks(service string, v any) {
+	if _, ok := v.([]any); ok {
+		return
+	}
+	p.each(v, "networks", func(n string, e any) {
+		if !empty(e) {
+			p.keys(service, "networks."+n, e, map[string]bool{})
+		}
+	})
+}
+
+// mounts checks a service's volumes: named volumes, tmpfs, a read-write
+// bind of exactly one directory below the data directory, and a read-only
+// bind inside the repository.
+func (p *policy) mounts(service string, v any) {
+	list, ok := v.([]any)
+	if !ok {
+		p.refuse(service, "volumes")
+		return
+	}
+	for i, e := range list {
+		at := "volumes[" + strconv.Itoa(i) + "]"
+		var kind, source string
+		readOnly := false
+		if s, ok := e.(string); ok {
+			kind, source, readOnly = shortMount(s)
+		} else {
+			m := p.keys(service, at, e, mountKeys)
+			if m == nil {
+				continue
+			}
+			kind, _ = m["type"].(string)
+			source, _ = m["source"].(string)
+			readOnly, _ = m["read_only"].(bool)
+			for sub, allowed := range mountSubKeys {
+				p.keys(service, at+"."+sub, m[sub], allowed)
+			}
+		}
+		switch kind {
+		case "volume", "tmpfs":
+		case "bind":
+			p.bind(service, at, source, readOnly)
+		default:
+			p.refuse(service, at+".type")
+		}
+	}
+}
+
+// shortMount reads SOURCE:TARGET[:MODE]; a source that is no path names a
+// volume.
+func shortMount(s string) (kind, source string, readOnly bool) {
+	parts := strings.Split(s, ":")
+	if len(parts) == 1 {
+		return "volume", "", false
+	}
+	source = parts[0]
+	if len(parts) > 2 {
+		readOnly = slices.Contains(strings.Split(parts[2], ","), "ro")
+	}
+	if strings.HasPrefix(source, "/") || strings.HasPrefix(source, ".") || strings.HasPrefix(source, "~") || strings.Contains(source, "$") {
+		return "bind", source, readOnly
+	}
+	return "volume", source, false
+}
+
+func (p *policy) bind(service, at, source string, readOnly bool) {
+	if strings.Contains(source, "$") {
+		if !p.resolved {
+			return // the resolved configuration checks it
+		}
+		p.refuse(service, at)
+		return
+	}
+	if strings.HasPrefix(source, "~") {
+		p.refuse(service, at)
+		return
+	}
+	if !filepath.IsAbs(source) {
+		source = filepath.Join(p.dir, source)
+	}
+	source = filepath.Clean(source)
+	if readOnly {
+		if !within(p.repoDir, source) {
+			p.refuse(service, at)
+		}
+		return
+	}
+	rel, err := filepath.Rel(p.dataDir, source)
+	if err != nil || strings.Contains(rel, "/") || !dataSubPattern.MatchString(rel) {
+		p.refuse(service, at)
+	}
+}
+
+// generated reports whether name is the name Compose gives the object key
+// of the project in the resolved configuration.
+func (p *policy) generated(key string, name any) bool {
+	return p.resolved && p.project != "" && name == p.project+"_"+key
+}
+
+func (p *policy) volume(key string, v any) {
+	m := p.keys("", "volumes."+key, v, keySet("labels", "driver", "name"))
+	if m == nil {
+		return
+	}
+	if d, ok := m["driver"]; ok && d != "local" {
+		p.refuse("", "volumes."+key+".driver")
+	}
+	if n, ok := m["name"]; ok && !p.generated(key, n) {
+		p.refuse("", "volumes."+key+".name")
+	}
+}
+
+func (p *policy) network(key string, v any) {
+	prefix := "networks." + key
+	m, ok := asMap(v)
+	if !ok {
+		if v != nil {
+			p.refuse("", prefix)
+		}
+		return
+	}
+	if key == sharedNetwork && m["external"] == true {
+		for k, val := range m {
+			allowed := k == "external" || k == "name" && val == sharedNetwork || k == "ipam" && empty(val)
+			if !allowed {
+				p.refuse("", prefix+"."+k)
+			}
+		}
+		return
+	}
+	for k, val := range m {
+		switch {
+		case k == "driver" && val != "bridge":
+			p.refuse("", prefix+".driver")
+		case networkKeys[k]:
+		case k == "ipam" && empty(val):
+		case k == "name" && p.generated(key, val):
+		default:
+			p.refuse("", prefix+"."+k)
+		}
+	}
+}
+
+// object checks a top-level secret or config.
+func (p *policy) object(kind, key string, v any, allowed map[string]bool) {
+	prefix := kind + "." + key
+	m, ok := asMap(v)
+	if !ok {
+		p.refuse("", prefix)
+		return
+	}
+	for k, val := range m {
+		switch {
+		case k == "file" && allowed[k]:
+			p.ref("", prefix+".file", val, false)
+		case allowed[k]:
+		case k == "name" && p.generated(key, val):
+		default:
+			p.refuse("", prefix+"."+k)
+		}
+	}
+}

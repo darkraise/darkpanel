@@ -1,0 +1,89 @@
+{
+  "configs": {
+    "c": {
+      "name": "shop_c",
+      "content": "x"
+    }
+  },
+  "name": "shop",
+  "networks": {
+    "darkpanel-data": {
+      "name": "darkpanel-data",
+      "ipam": {},
+      "external": true
+    },
+    "default": {
+      "name": "shop_default",
+      "ipam": {}
+    }
+  },
+  "secrets": {
+    "s": {
+      "name": "shop_s",
+      "file": "@REPO@/s.txt"
+    }
+  },
+  "services": {
+    "web": {
+      "command": null,
+      "configs": [
+        {
+          "source": "c"
+        }
+      ],
+      "deploy": {
+        "resources": {
+          "limits": {
+            "cpus": 0.5,
+            "memory": "104857600"
+          }
+        },
+        "placement": {}
+      },
+      "entrypoint": null,
+      "environment": {
+        "A": "1"
+      },
+      "image": "nginx:1",
+      "networks": {
+        "darkpanel-data": null,
+        "default": null
+      },
+      "secrets": [
+        {
+          "source": "s",
+          "target": "/run/secrets/s"
+        }
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@DATA@/db",
+          "target": "/var/lib/x",
+          "bind": {}
+        },
+        {
+          "type": "bind",
+          "source": "@REPO@/conf",
+          "target": "/etc/conf",
+          "read_only": true,
+          "bind": {}
+        },
+        {
+          "type": "volume",
+          "source": "vol",
+          "target": "/v",
+          "volume": {}
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "vol": {
+      "name": "shop_vol"
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# Refused by the untrusted stack policy.
+services:
+  web:
+    image: nginx:1
+configs:
+  c:
+    content: x
+    template_driver: golang

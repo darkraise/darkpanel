@@ -1,0 +1,9 @@
+# Refused by the untrusted stack policy.
+services:
+  web:
+    image: nginx:1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: [gpu]

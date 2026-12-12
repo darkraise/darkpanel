@@ -1,0 +1,7 @@
+# Refused by the untrusted stack policy.
+include:
+  - path: inc.yaml
+    project_directory: /etc
+services:
+  web:
+    image: nginx:1

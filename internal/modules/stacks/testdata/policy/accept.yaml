@@ -1,0 +1,88 @@
+# Every key the untrusted stack policy allows.
+name: anything
+x-common: &common
+  restart: unless-stopped
+include:
+  - inc.yaml
+  - path: inc2.yaml
+services:
+  web:
+    <<: *common
+    image: nginx:1
+    command: [nginx, -g, daemon off;]
+    entrypoint: /docker-entrypoint.sh
+    environment: {MODE: prod}
+    env_file:
+      - app.env
+      - path: optional.env
+        required: false
+    ports: ["8080:80", {target: 443, published: "8443", protocol: tcp, host_ip: 127.0.0.1}]
+    expose: ["9000"]
+    volumes:
+      - ${DARKPANEL_STACK_DATA}/db:/var/lib/postgresql
+      - ./conf:/etc/nginx/conf.d:ro
+      - type: bind
+        source: ./static
+        target: /srv/static
+        read_only: true
+      - cache:/var/cache/nginx
+      - type: tmpfs
+        target: /tmp
+        tmpfs: {size: 1000000}
+    tmpfs: [/run]
+    networks: [default, darkpanel-data]
+    healthcheck: {test: [CMD, true], interval: 30s, timeout: 5s, retries: 3, start_period: 5s}
+    labels: {a: b}
+    depends_on:
+      app: {condition: service_healthy}
+    user: "1000"
+    working_dir: /srv
+    hostname: web
+    domainname: example.com
+    container_name: shop-web
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    dns: [1.1.1.1]
+    dns_search: [example.com]
+    dns_opt: [use-vc]
+    logging: {driver: json-file, options: {max-size: 10m}}
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 512m
+    mem_reservation: 128m
+    memswap_limit: 1g
+    cpus: 0.5
+    cpu_shares: 512
+    pids_limit: 100
+    ulimits: {nofile: {soft: 1024, hard: 2048}, nproc: 512}
+    shm_size: 64m
+    stdin_open: false
+    tty: false
+    profiles: [web]
+    pull_policy: always
+    secrets: [s, {source: e, target: /run/e}]
+    configs: [c]
+    security_opt: [no-new-privileges:true]
+    deploy:
+      replicas: 1
+      restart_policy: {condition: on-failure, max_attempts: 3}
+      resources:
+        limits: {cpus: "0.5", memory: 100M}
+        reservations: {memory: 50M}
+  app:
+    extends: {file: base.yaml, service: base}
+    networks:
+      default: {}
+volumes:
+  cache: {driver: local, labels: {a: b}}
+networks:
+  default: {driver: bridge, internal: false, enable_ipv6: false, labels: {a: b}}
+  darkpanel-data:
+    external: true
+secrets:
+  s: {file: ./s.txt}
+  e: {environment: TOKEN}
+configs:
+  c: {content: "x"}

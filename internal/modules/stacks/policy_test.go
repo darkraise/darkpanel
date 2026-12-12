@@ -1,0 +1,187 @@
+package stacks
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+)
+
+// policyRepo is a checkout holding testdata/policy/<name>.yaml as
+// compose.yaml, its @REPO@ and @DATA@ placeholders replaced, a file
+// outside the checkout, and the link symlink pointing at it.
+func policyRepo(t *testing.T, name string) (repo, data string) {
+	t.Helper()
+	base := t.TempDir()
+	repo, data = filepath.Join(base, "shop", "repo"), filepath.Join(base, "shop", "data")
+	outside := filepath.Join(base, "outside.yaml")
+	for _, d := range []string{repo, data} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "policy", name+".yaml")) //nolint:gosec // G304: the test's own data
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.NewReplacer("@REPO@", repo, "@DATA@", data).Replace(string(raw))
+	write := func(path, body string) {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil { //nolint:gosec // G703: the test's own temporary tree
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(repo, "compose.yaml"), text)
+	write(outside, "services:\n  base:\n    image: nginx:1\n")
+	if err := os.Symlink(outside, filepath.Join(repo, "link")); err != nil {
+		t.Fatal(err)
+	}
+	return repo, data
+}
+
+func TestPolicyRefusals(t *testing.T) {
+	for name, want := range map[string]Violation{
+		"privileged":                {Service: "web", Key: "privileged"},
+		"cap_add":                   {Service: "web", Key: "cap_add"},
+		"devices":                   {Service: "web", Key: "devices"},
+		"pid":                       {Service: "web", Key: "pid"},
+		"ipc":                       {Service: "web", Key: "ipc"},
+		"cgroup":                    {Service: "web", Key: "cgroup"},
+		"post_start":                {Service: "web", Key: "post_start"},
+		"pre_stop":                  {Service: "web", Key: "pre_stop"},
+		"build":                     {Service: "web", Key: "build"},
+		"network_mode":              {Service: "web", Key: "network_mode"},
+		"volumes_from":              {Service: "web", Key: "volumes_from"},
+		"security_opt":              {Service: "web", Key: "security_opt"},
+		"deploy_devices":            {Service: "web", Key: "deploy.resources.reservations.devices"},
+		"volume_name":               {Key: "volumes.db.name"},
+		"volume_external":           {Key: "volumes.db.external"},
+		"volume_driver_opts":        {Key: "volumes.db.driver_opts"},
+		"network_name":              {Key: "networks.back.name"},
+		"network_ipam":              {Key: "networks.back.ipam"},
+		"network_driver_opts":       {Key: "networks.back.driver_opts"},
+		"network_external":          {Key: "networks.other.external"},
+		"secret_key":                {Key: "secrets.s.external"},
+		"config_key":                {Key: "configs.c.template_driver"},
+		"include_project_directory": {Key: "include[0].project_directory"},
+		"net_aliases":               {Service: "web", Key: "networks.default.aliases"},
+		"net_ipv4_address":          {Service: "web", Key: "networks.default.ipv4_address"},
+		"net_ipv6_address":          {Service: "web", Key: "networks.default.ipv6_address"},
+		"net_mac_address":           {Service: "web", Key: "networks.default.mac_address"},
+		"net_driver_opts":           {Service: "web", Key: "networks.default.driver_opts"},
+		"service_name":              {Service: "darkpanel-db", Key: "name"},
+		"container_name":            {Service: "web", Key: "container_name"},
+		"hostname":                  {Service: "web", Key: "hostname"},
+		"dollar_include":            {Key: "include[0].path"},
+		"dollar_extends":            {Service: "web", Key: "extends.file"},
+		"dollar_env_file":           {Service: "web", Key: "env_file"},
+		"dollar_secret_file":        {Key: "secrets.s.file"},
+		"dollar_config_file":        {Key: "configs.c.file"},
+		"docker_sock":               {Service: "web", Key: "volumes[0]"},
+		"data_root":                 {Service: "web", Key: "volumes[0]"},
+		"data_deep":                 {Service: "web", Key: "volumes[0]"},
+		"srv_writable":              {Service: "web", Key: "volumes[0]"},
+		"etc_readonly":              {Service: "web", Key: "volumes[0]"},
+		"dotdot_env_file":           {Service: "web", Key: "env_file"},
+		"dotdot_include":            {Key: "include[0].path"},
+		"dotdot_extends":            {Service: "web", Key: "extends.file"},
+		"dotdot_secret_file":        {Key: "secrets.s.file"},
+		"link_env_file":             {Service: "web", Key: "env_file"},
+		"link_include":              {Key: "include[0].path"},
+		"link_extends":              {Service: "web", Key: "extends.file"},
+		"link_secret_file":          {Key: "secrets.s.file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, data := policyRepo(t, name)
+			want.File = "compose.yaml"
+			got := CheckRaw(repo, []string{"compose.yaml"}, data)
+			if !slices.Contains(got, want) {
+				t.Errorf("violations %v, want %v among them", got, want)
+			}
+		})
+	}
+}
+
+// acceptRepo is a checkout of testdata/policy/accept.yaml with every file
+// it names.
+func acceptRepo(t *testing.T) (repo, data string) {
+	t.Helper()
+	repo, data = policyRepo(t, "accept")
+	for rel, body := range map[string]string{
+		"inc.yaml":  "services:\n  inc:\n    image: redis:7\n",
+		"inc2.yaml": "services:\n  inc2:\n    image: redis:7\n    env_file: app.env\n",
+		"base.yaml": "services:\n  base:\n    image: alpine:3\n    volumes:\n      - ./conf:/conf:ro\n",
+		"app.env":   "A=1\n", "s.txt": "s\n",
+	} {
+		if err := os.WriteFile(filepath.Join(repo, rel), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return repo, data
+}
+
+func TestPolicyAccepts(t *testing.T) {
+	repo, data := acceptRepo(t)
+	if got := CheckRaw(repo, []string{"compose.yaml"}, data); len(got) != 0 {
+		t.Errorf("raw violations %v, want none", got)
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "policy", "resolved.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := strings.NewReplacer("@REPO@", repo, "@DATA@", data).Replace(string(raw))
+	if got := CheckResolved([]byte(cfg), repo, data); len(got) != 0 {
+		t.Errorf("resolved violations %v, want none", got)
+	}
+
+	t.Run("resolved refusals", func(t *testing.T) {
+		for _, tc := range []struct {
+			from, to string
+			want     Violation
+		}{
+			{`"source": "` + data + `/db"`, `"source": "` + data + `"`, Violation{Service: "web", Key: "volumes[0]"}},
+			{`"source": "` + data + `/db"`, `"source": "/var/run/docker.sock"`, Violation{Service: "web", Key: "volumes[0]"}},
+			{`"source": "` + repo + `/conf"`, `"source": "/etc"`, Violation{Service: "web", Key: "volumes[1]"}},
+			{`"name": "shop_vol"`, `"name": "other_vol"`, Violation{Key: "volumes.vol.name"}},
+			{`"name": "shop_default"`, `"name": "other_default"`, Violation{Key: "networks.default.name"}},
+			{`"file": "` + repo + `/s.txt"`, `"file": "/etc/shadow"`, Violation{Key: "secrets.s.file"}},
+			{`"placement": {}`, `"placement": {"constraints": ["node.role==manager"]}`, Violation{Service: "web", Key: "deploy.placement"}},
+			{`"image": "nginx:1",`, `"image": "nginx:1", "privileged": true,`, Violation{Service: "web", Key: "privileged"}},
+		} {
+			if !strings.Contains(cfg, tc.from) {
+				t.Fatalf("fixture has no %s", tc.from)
+			}
+			got := CheckResolved([]byte(strings.Replace(cfg, tc.from, tc.to, 1)), repo, data)
+			if !slices.Contains(got, tc.want) {
+				t.Errorf("%s: violations %v, want %v", tc.to, got, tc.want)
+			}
+		}
+	})
+}
+
+func TestRefusalNamesNoValue(t *testing.T) {
+	repo, data := policyRepo(t, "privileged")
+	body := "services:\n  web:\n    image: nginx:1\n    env_file: ${S3CRET}/x.env\n    volumes:\n      - /srv/S3CRET:/x\n" +
+		"secrets:\n  s:\n    environment: S3CRET\n    file: /S3CRET\n"
+	if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := CheckRaw(repo, []string{"compose.yaml"}, data)
+	if len(got) < 3 {
+		t.Fatalf("violations %v, want the env_file, the bind and the secret file", got)
+	}
+	resolved := CheckResolved([]byte(`{"name":"shop","services":{"web":{"image":"x","volumes":[{"type":"bind","source":"/srv/S3CRET","target":"/x"}]}}}`),
+		repo, data)
+	for _, v := range append(got, resolved...) {
+		if strings.Contains(v.String(), "S3CRET") {
+			t.Errorf("violation %q names a value", v)
+		}
+	}
+	err := restricted(append(got, resolved...))
+	if e := errcode.From(err); e.Code != errcode.StacksRestricted || strings.Contains(e.Error(), "S3CRET") ||
+		!strings.Contains(e.Error(), "compose.yaml: service web: env_file") {
+		t.Errorf("refusal %v, want stacks.restricted naming the file, service and key and no value", err)
+	}
+}

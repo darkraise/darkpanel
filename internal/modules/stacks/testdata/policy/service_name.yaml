@@ -1,0 +1,4 @@
+# Refused by the untrusted stack policy.
+services:
+  darkpanel-db:
+    image: nginx:1

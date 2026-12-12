@@ -1,0 +1,5 @@
+# Refused by the untrusted stack policy.
+services:
+  web:
+    image: nginx:1
+    cap_add: [SYS_ADMIN]
