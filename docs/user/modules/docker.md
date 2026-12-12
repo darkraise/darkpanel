@@ -130,6 +130,8 @@ of the Docker actions has a revert timer.
 | `docker.networks` | `darkpanel docker networks get` | Read | `read` | Lists networks with their subnets and containers. |
 | `docker.volumes` | `darkpanel docker volumes get` | Read | `read` | Lists volumes with the containers that use them. |
 | `docker.projects` | `darkpanel docker projects get` | Read | `read` | Lists the Compose projects Darkpanel has seen. |
+| `docker.images.check` | `darkpanel docker images check` | Read | `operate` | Checks each image the host's containers and Compose projects use against its registry and keeps the answers. With `--force` (Check now) it asks the registry for every image; otherwise at most once a day per image. Creates no change. |
+| `docker.images.updates` | `darkpanel docker images updates` | Read | `read` | Shows the last image check: each image's status (current, update available, pinned, local or unknown with its reason) and the containers and projects that use it. |
 | `docker.container.inspect` | `darkpanel docker container inspect` | Read | `read` | Shows a container's configuration and state, with environment values hidden. |
 | `docker.container.logs` | `darkpanel docker container logs` | Read | `read` | Reads the last lines of a container's logs. |
 | `docker.container.reveal-env` | `darkpanel docker container reveal-env` | Read | `admin` | Returns a container's environment values once. |

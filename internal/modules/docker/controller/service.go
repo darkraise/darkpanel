@@ -1,0 +1,247 @@
+// Package controller is the docker module's controller side: the service
+// that checks each host's images once a day and announces updates (M12 spec
+// 1.8 and 5).
+package controller
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"io/fs"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/ext"
+)
+
+const (
+	moduleID = "docker"
+	// ServiceName is the service's name; its audit actor is system:docker.imagecheck.
+	ServiceName = moduleID + ".imagecheck"
+	tick        = 20 * time.Second
+	// checkBudget is a check's own budget, its ApplyTimeout on the agent.
+	checkBudget = 5 * time.Minute
+	timeFormat  = "2006-01-02T15:04:05Z"
+)
+
+var (
+	refCheck = core.ActionRef{Name: moduleID + ".images.check", Version: 1}
+
+	checkPrincipal = core.Principal{Actor: "system:" + ServiceName, Scope: core.ScopeOperate, Source: "service"}
+)
+
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// Migrations returns the module's controller migrations.
+func Migrations() fs.FS {
+	sub, err := fs.Sub(migrationsFS, "migrations")
+	if err != nil {
+		// fs.Sub fails only for an invalid path, and this one is a constant.
+		panic(err)
+	}
+	return sub
+}
+
+type reference struct {
+	Ref            string `json:"ref"`
+	Status         string `json:"status"`
+	RegistryDigest string `json:"registryDigest"`
+}
+
+// Services returns the docker.imagecheck service.
+func Services(deps ext.Deps) []ext.Service {
+	c := newChecker(deps)
+	return []ext.Service{{Name: ServiceName, Run: c.run}}
+}
+
+// Minute is the minute of the UTC day, 0-1439, at which host is checked:
+// spread over the day by the host id, the same every day.
+func Minute(host string) int {
+	h := fnv.New32()
+	_, _ = h.Write([]byte(host))
+	return int(h.Sum32() % 1440)
+}
+
+// checker is docker.imagecheck: every tick it starts the daily check of
+// each host whose minute of the day passed since its last check, and
+// announces each reference that moved to a new registry digest with an
+// update available.
+type checker struct {
+	deps     ext.Deps
+	clock    core.Clock
+	notifier core.Notifier
+	log      *slog.Logger
+	start    time.Time
+
+	mu       sync.Mutex
+	last     map[string]time.Time // the slot of each host's last completed check
+	checking map[string]bool
+	wg       sync.WaitGroup
+}
+
+func newChecker(deps ext.Deps) *checker {
+	clock := deps.Clock
+	if clock == nil {
+		clock = core.SystemClock{}
+	}
+	log := deps.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &checker{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, start: clock.Now(),
+		last: map[string]time.Time{}, checking: map[string]bool{}}
+}
+
+func (c *checker) run(ctx context.Context) error {
+	defer c.wg.Wait()
+	for {
+		if err := c.tick(ctx); err != nil && ctx.Err() == nil {
+			c.log.Warn("docker: check the hosts' images", "error", err)
+		}
+		fired := make(chan struct{})
+		t := c.clock.AfterFunc(tick, func() { close(fired) })
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil
+		case <-fired:
+		}
+	}
+}
+
+func (c *checker) hosts(ctx context.Context) ([]string, error) {
+	rows, err := c.deps.DB.Read().QueryContext(ctx, `SELECT h.id FROM core_hosts h
+		LEFT JOIN core_module_state s ON s.host_id = h.id AND s.module_id = ?
+		WHERE h.state != 'revoked' AND coalesce(s.enabled, 1) = 1 ORDER BY h.id`, moduleID)
+	if err != nil {
+		return nil, fmt.Errorf("docker: read the hosts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("docker: read the hosts: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// slot is the latest instant at or before now at host's minute of the day.
+func slot(host string, now time.Time) time.Time {
+	now = now.UTC()
+	s := time.Date(now.Year(), now.Month(), now.Day(), 0, Minute(host), 0, 0, time.UTC)
+	if s.After(now) {
+		s = s.AddDate(0, 0, -1)
+	}
+	return s
+}
+
+// tick starts the check of each host whose slot passed since its last
+// check, or since the service started for a host not checked yet, so a
+// restart starts no burst of checks. A check that fails is tried again at
+// the next tick; the agent asks each registry at most once a day whatever
+// the number of checks.
+func (c *checker) tick(ctx context.Context) error {
+	hosts, err := c.hosts(ctx)
+	if err != nil {
+		return err
+	}
+	now := c.clock.Now()
+	for _, h := range hosts {
+		s := slot(h, now)
+		c.mu.Lock()
+		last, ok := c.last[h]
+		if !ok {
+			last = c.start
+		}
+		due := !c.checking[h] && s.After(last)
+		if due {
+			c.checking[h] = true
+		}
+		c.mu.Unlock()
+		if !due {
+			continue
+		}
+		c.wg.Go(func() {
+			defer func() {
+				c.mu.Lock()
+				delete(c.checking, h)
+				c.mu.Unlock()
+			}()
+			if c.check(context.WithoutCancel(ctx), h) {
+				c.mu.Lock()
+				c.last[h] = s
+				c.mu.Unlock()
+			}
+		})
+	}
+	return nil
+}
+
+// check runs docker.images.check on host and announces its updates; ok is
+// false when the host did not answer.
+func (c *checker) check(ctx context.Context, host string) bool {
+	cctx, cancel := context.WithTimeout(ctx, checkBudget)
+	defer cancel()
+	raw, err := c.deps.Dispatch.Read(cctx, checkPrincipal, host, refCheck, json.RawMessage(`{}`))
+	if err != nil {
+		c.log.Debug("docker: an image check did not answer", "host", host, "error", err)
+		return false
+	}
+	var ans struct {
+		References []reference `json:"references"`
+	}
+	if err := json.Unmarshal(raw, &ans); err != nil {
+		c.log.Warn("docker: a host's image check cannot be read", "host", host, "error", err)
+		return false
+	}
+	for _, r := range ans.References {
+		if r.Status == "update_available" && r.RegistryDigest != "" {
+			c.announce(ctx, host, r)
+		}
+	}
+	return true
+}
+
+// announce sends image.update_available for r unless it was sent for r's
+// digest already, recording the digest in the same transaction.
+func (c *checker) announce(ctx context.Context, host string, r reference) {
+	err := c.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		var sent string
+		err := tx.QueryRowContext(ctx, `SELECT digest FROM docker_image_notices WHERE host_id = ? AND ref = ?`, host, r.Ref).Scan(&sent)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if sent == r.RegistryDigest {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO docker_image_notices (host_id, ref, digest, sent_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (host_id, ref) DO UPDATE SET digest = excluded.digest, sent_at = excluded.sent_at`,
+			host, r.Ref, r.RegistryDigest, c.clock.Now().UTC().Format(timeFormat)); err != nil {
+			return err
+		}
+		return c.notifier.Emit(ctx, tx, core.NotifyEvent{
+			Kind: core.NotifyImageUpdateAvailable, HostID: host,
+			DedupeKey: core.NotifyImageUpdateAvailable + ":" + host + ":" + r.Ref + ":" + r.RegistryDigest,
+			Facts:     &core.NotifyFacts{Subject: subject(r)},
+		})
+	})
+	if err != nil {
+		c.log.Warn("docker: send image.update_available", "host", host, "ref", r.Ref, "error", err)
+	}
+}
+
+// subject names the reference and the start of its new digest, as the
+// notification's template shows them.
+func subject(r reference) string {
+	return r.Ref + "@" + r.RegistryDigest[:min(len(r.RegistryDigest), len("sha256:")+12)]
+}

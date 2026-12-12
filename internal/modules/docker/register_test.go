@@ -44,6 +44,8 @@ var regActions = []regAction{
 	{"docker.compose.down", core.ClassIrreversible, core.ScopeAdmin, true, 10 * time.Minute, false},
 	{"docker.compose.pull", core.ClassCompensable, core.ScopeAdmin, true, 30 * time.Minute, true},
 	{"docker.compose.restart", core.ClassCompensable, core.ScopeAdmin, true, 10 * time.Minute, true},
+	{"docker.images.check", core.ClassRead, core.ScopeOperate, false, 5 * time.Minute, false},
+	{"docker.images.updates", core.ClassRead, "", false, 0, false},
 }
 
 func regModule(t *testing.T) module {
@@ -123,11 +125,16 @@ func TestRegManifestDeclaresTheRest(t *testing.T) {
 		t.Errorf("owned paths %+v, want the managed directory %s", man.OwnedPaths, dockerConfigDir)
 	}
 	migrations, ok := man.Migrations[core.SideAgent]
-	if !ok || len(man.Migrations) != 1 {
-		t.Fatalf("migrations %v, want the agent side only", man.Migrations)
+	if !ok || len(man.Migrations) != 2 {
+		t.Fatalf("migrations %v, want the agent and controller sides", man.Migrations)
 	}
-	if _, err := fs.Stat(migrations, "0001_docker.sql"); err != nil {
-		t.Errorf("agent migrations: %v", err)
+	for _, name := range []string{"0001_docker.sql", "0002_image_checks.sql"} {
+		if _, err := fs.Stat(migrations, name); err != nil {
+			t.Errorf("agent migrations: %v", err)
+		}
+	}
+	if _, err := fs.Stat(man.Migrations[core.SideController], "0001_image_notices.sql"); err != nil {
+		t.Errorf("controller migrations: %v", err)
 	}
 }
 

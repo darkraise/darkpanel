@@ -545,6 +545,98 @@ Returned in the `output` field of the response.
 | `images[].size` | integer | yes |  |
 | `images[].tags` | array of string | yes |  |
 
+## docker.images.check v1
+
+Check every image reference the host's containers and Compose projects use against its registry and cache the answers; creates no change.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/docker.images.check/v1/read` |
+
+Minimum scope: `operate`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `force` | boolean | no | Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day, and a rate-limited one waits 6 hours. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `checkedAt` | string | yes | When the last check ended; empty before the first. |
+| `containers` | array of object | yes | Each container, running or stopped, ordered by name. |
+| `containers[].name` | string | yes |  |
+| `containers[].project` | string | no | The Compose project the container belongs to. |
+| `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only. |
+| `containers[].status` | string | yes | The reference's status; empty when the last check did not see it. Values: , current, update_available, pinned, local, unknown. |
+| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only. |
+| `containers[].update` | boolean | yes | The container's reference has an update available. |
+| `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
+| `projects[].owner` | string | yes | The module whose action updates the project. Values: docker, stacks, databases. |
+| `projects[].project` | string | yes |  |
+| `projects[].updateAvailable` | boolean | yes | A reference one of the project's services uses has an update available. |
+| `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
+| `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
+| `references[].containers` | array of string | yes | The containers that use the reference. |
+| `references[].localDigest` | string | no | The local image's digest that the check compares. |
+| `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
+| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable. |
+| `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag. |
+| `references[].registryDigest` | string | no | The digest the registry served for the reference. |
+| `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
+| `references[].status` | string | yes | Values: current, update_available, pinned, local, unknown. |
+
+## docker.images.updates v1
+
+Show the last image update check: each reference's status, digests and users, and each project's and container's update state.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/docker.images.updates/v1/read` |
+
+Minimum scope: `read`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `checkedAt` | string | yes | When the last check ended; empty before the first. |
+| `containers` | array of object | yes | Each container, running or stopped, ordered by name. |
+| `containers[].name` | string | yes |  |
+| `containers[].project` | string | no | The Compose project the container belongs to. |
+| `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only. |
+| `containers[].status` | string | yes | The reference's status; empty when the last check did not see it. Values: , current, update_available, pinned, local, unknown. |
+| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only. |
+| `containers[].update` | boolean | yes | The container's reference has an update available. |
+| `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
+| `projects[].owner` | string | yes | The module whose action updates the project. Values: docker, stacks, databases. |
+| `projects[].project` | string | yes |  |
+| `projects[].updateAvailable` | boolean | yes | A reference one of the project's services uses has an update available. |
+| `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
+| `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
+| `references[].containers` | array of string | yes | The containers that use the reference. |
+| `references[].localDigest` | string | no | The local image's digest that the check compares. |
+| `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
+| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable. |
+| `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag. |
+| `references[].registryDigest` | string | no | The digest the registry served for the reference. |
+| `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
+| `references[].status` | string | yes | Values: current, update_available, pinned, local, unknown. |
+
 ## docker.network.connect v1
 
 Connect a container to a network.

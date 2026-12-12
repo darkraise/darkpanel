@@ -423,8 +423,12 @@ type SystemInfo struct {
 	ContainersRunning int
 	Images            int
 	Driver            string
-	DockerRootDir     string
-	OperatingSystem   string
+	// DriverStatus is the storage driver's key and value pairs; the
+	// containerd image store reports "io.containerd.snapshotter.v1" as a
+	// value.
+	DriverStatus    [][2]string
+	DockerRootDir   string
+	OperatingSystem string
 	// FirewallBackend is nil when the daemon does not report it (Docker
 	// 28.0, or a negotiated version below 1.49): such a daemon uses its
 	// iptables backend.

@@ -6,6 +6,8 @@ import (
 	"io/fs"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/modules/docker/controller"
 )
 
 // ID is the module id.
@@ -39,7 +41,7 @@ func (m module) Manifest() core.Manifest {
 		Resources:      m.resources(),
 		Preflight:      m.k.preflight(),
 		OwnedPaths:     ownedPaths(),
-		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations()},
+		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations(), core.SideController: controller.Migrations()},
 	}
 }
 
@@ -52,6 +54,7 @@ func (m module) actions() []core.ActionDef {
 		k.networkCreate(), k.networkRemove(), k.networkConnect(), k.networkDisconnect(),
 		k.volumeCreate(), k.volumeRemove(),
 		k.composeUp(), k.composeDown(), k.composePull(), k.composeRestart(),
+		k.imagesCheck(), k.imagesUpdates(),
 	}
 }
 
@@ -68,4 +71,12 @@ func (m module) resources() []core.ResourceDef {
 // to, so a module value has exactly one hub.
 func (m module) Streams() []core.StreamDef {
 	return []core.StreamDef{m.k.logsStream(), m.k.statsStream(), m.k.pullStreamDef(m.pulls)}
+}
+
+var _ ext.Controller = module{}
+
+// Controller runs the docker.imagecheck service, which checks each host's
+// images once a day and announces updates.
+func (module) Controller(deps ext.Deps) ([]ext.Route, []ext.Service, error) {
+	return nil, controller.Services(deps), nil
 }

@@ -315,6 +315,9 @@ type fakeDocker struct {
 	networks   map[string]dockerapi.Network       // by id
 	volumes    map[string]dockerapi.Volume        // by name
 	failures   map[string][]error
+	registry   map[string]dockerapi.Descriptor // DistributionInspect's answers by reference
+	regErr     map[string]error                // DistributionInspect's failures by reference
+	store      [][2]string                     // Info's DriverStatus
 	called     []string
 	counter    int
 
@@ -333,6 +336,8 @@ func newFakeDocker(clock *coretest.FakeClock) *fakeDocker {
 		networks:   map[string]dockerapi.Network{},
 		volumes:    map[string]dockerapi.Volume{},
 		failures:   map[string][]error{},
+		registry:   map[string]dockerapi.Descriptor{},
+		regErr:     map[string]error{},
 		pulls:      map[string][]dockerapi.PullMessage{},
 		logs:       map[string][]dockerapi.LogFrame{},
 		stats:      map[string][]dockerapi.Stats{},
@@ -497,7 +502,7 @@ func (f *fakeDocker) Info(context.Context) (dockerapi.SystemInfo, error) {
 	if err := f.enter("Info"); err != nil {
 		return dockerapi.SystemInfo{}, err
 	}
-	info := dockerapi.SystemInfo{ServerVersion: "29.9.1", Containers: len(f.containers), Images: len(f.images)}
+	info := dockerapi.SystemInfo{ServerVersion: "29.9.1", Containers: len(f.containers), Images: len(f.images), DriverStatus: f.store}
 	for _, c := range f.containers {
 		if c.State.Running {
 			info.ContainersRunning++
@@ -678,6 +683,24 @@ func (f *fakeDocker) InspectImage(_ context.Context, ref string) (dockerapi.Imag
 		Created:     time.Unix(i.Created, 0).UTC().Format(time.RFC3339Nano),
 		Size:        i.Size,
 	}, nil
+}
+
+// DistributionInspect answers the failure or digest scripted for ref, and
+// 404 for a reference with neither.
+func (f *fakeDocker) DistributionInspect(_ context.Context, ref string) (dockerapi.Descriptor, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.enter("DistributionInspect"); err != nil {
+		return dockerapi.Descriptor{}, err
+	}
+	if err := f.regErr[ref]; err != nil {
+		return dockerapi.Descriptor{}, err
+	}
+	d, ok := f.registry[ref]
+	if !ok {
+		return dockerapi.Descriptor{}, &dockerapi.RegistryError{Status: 404, Message: "manifest unknown"}
+	}
+	return d, nil
 }
 
 func (f *fakeDocker) PullImage(_ context.Context, ref string) (pullStream, error) {

@@ -12218,6 +12218,194 @@
         ],
         "type": "object"
       },
+      "docker.images.check.v1.input": {
+        "$ref": "#/components/schemas/docker.images.check.v1.input.ImagesCheckInput"
+      },
+      "docker.images.check.v1.input.ImagesCheckInput": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "description": "Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day, and a rate-limited one waits 6 hours.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "docker.images.check.v1.output": {
+        "$ref": "#/components/schemas/docker.images.check.v1.output.ImageUpdates"
+      },
+      "docker.images.check.v1.output.ContainerUpdate": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "project": {
+            "description": "The Compose project the container belongs to.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The container's image reference; empty when it names its image by ID only.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The reference's status; empty when the last check did not see it.",
+            "enum": [
+              "",
+              "current",
+              "update_available",
+              "pinned",
+              "local",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "updatable": {
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only.",
+            "type": "boolean"
+          },
+          "update": {
+            "description": "The container's reference has an update available.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ref",
+          "status",
+          "update",
+          "updatable"
+        ],
+        "type": "object"
+      },
+      "docker.images.check.v1.output.ImageReference": {
+        "properties": {
+          "checkedAt": {
+            "description": "When the registry was last asked, or a pinned or local image last checked.",
+            "type": "string"
+          },
+          "containers": {
+            "description": "The containers that use the reference.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "localDigest": {
+            "description": "The local image's digest that the check compares.",
+            "type": "string"
+          },
+          "projects": {
+            "description": "The Compose projects whose services use the reference.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why the status is unknown.",
+            "enum": [
+              "",
+              "needs registry sign-in",
+              "not found",
+              "rate limited",
+              "unreachable"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "description": "The reference in Docker's familiar form, with its tag.",
+            "type": "string"
+          },
+          "registryDigest": {
+            "description": "The digest the registry served for the reference.",
+            "type": "string"
+          },
+          "retryAfter": {
+            "description": "When a rate-limited reference is asked again.",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "current",
+              "update_available",
+              "pinned",
+              "local",
+              "unknown"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "status",
+          "checkedAt",
+          "containers",
+          "projects"
+        ],
+        "type": "object"
+      },
+      "docker.images.check.v1.output.ImageUpdates": {
+        "properties": {
+          "checkedAt": {
+            "description": "When the last check ended; empty before the first.",
+            "type": "string"
+          },
+          "containers": {
+            "description": "Each container, running or stopped, ordered by name.",
+            "items": {
+              "$ref": "#/components/schemas/docker.images.check.v1.output.ContainerUpdate"
+            },
+            "type": "array"
+          },
+          "projects": {
+            "description": "Each recorded Compose project, ordered by name.",
+            "items": {
+              "$ref": "#/components/schemas/docker.images.check.v1.output.ProjectUpdate"
+            },
+            "type": "array"
+          },
+          "references": {
+            "description": "Each image reference the last check found in use, ordered by reference.",
+            "items": {
+              "$ref": "#/components/schemas/docker.images.check.v1.output.ImageReference"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checkedAt",
+          "references",
+          "projects",
+          "containers"
+        ],
+        "type": "object"
+      },
+      "docker.images.check.v1.output.ProjectUpdate": {
+        "properties": {
+          "owner": {
+            "description": "The module whose action updates the project.",
+            "enum": [
+              "docker",
+              "stacks",
+              "databases"
+            ],
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "updateAvailable": {
+            "description": "A reference one of the project's services uses has an update available.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project",
+          "owner",
+          "updateAvailable"
+        ],
+        "type": "object"
+      },
       "docker.images.output": {
         "$ref": "#/components/schemas/docker.images.output.ImageList"
       },
@@ -12277,6 +12465,189 @@
         },
         "required": [
           "images"
+        ],
+        "type": "object"
+      },
+      "docker.images.updates.v1.input": {
+        "$ref": "#/components/schemas/docker.images.updates.v1.input.NoInput"
+      },
+      "docker.images.updates.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "docker.images.updates.v1.output": {
+        "$ref": "#/components/schemas/docker.images.updates.v1.output.ImageUpdates"
+      },
+      "docker.images.updates.v1.output.ContainerUpdate": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "project": {
+            "description": "The Compose project the container belongs to.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The container's image reference; empty when it names its image by ID only.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The reference's status; empty when the last check did not see it.",
+            "enum": [
+              "",
+              "current",
+              "update_available",
+              "pinned",
+              "local",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "updatable": {
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only.",
+            "type": "boolean"
+          },
+          "update": {
+            "description": "The container's reference has an update available.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ref",
+          "status",
+          "update",
+          "updatable"
+        ],
+        "type": "object"
+      },
+      "docker.images.updates.v1.output.ImageReference": {
+        "properties": {
+          "checkedAt": {
+            "description": "When the registry was last asked, or a pinned or local image last checked.",
+            "type": "string"
+          },
+          "containers": {
+            "description": "The containers that use the reference.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "localDigest": {
+            "description": "The local image's digest that the check compares.",
+            "type": "string"
+          },
+          "projects": {
+            "description": "The Compose projects whose services use the reference.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why the status is unknown.",
+            "enum": [
+              "",
+              "needs registry sign-in",
+              "not found",
+              "rate limited",
+              "unreachable"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "description": "The reference in Docker's familiar form, with its tag.",
+            "type": "string"
+          },
+          "registryDigest": {
+            "description": "The digest the registry served for the reference.",
+            "type": "string"
+          },
+          "retryAfter": {
+            "description": "When a rate-limited reference is asked again.",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "current",
+              "update_available",
+              "pinned",
+              "local",
+              "unknown"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "status",
+          "checkedAt",
+          "containers",
+          "projects"
+        ],
+        "type": "object"
+      },
+      "docker.images.updates.v1.output.ImageUpdates": {
+        "properties": {
+          "checkedAt": {
+            "description": "When the last check ended; empty before the first.",
+            "type": "string"
+          },
+          "containers": {
+            "description": "Each container, running or stopped, ordered by name.",
+            "items": {
+              "$ref": "#/components/schemas/docker.images.updates.v1.output.ContainerUpdate"
+            },
+            "type": "array"
+          },
+          "projects": {
+            "description": "Each recorded Compose project, ordered by name.",
+            "items": {
+              "$ref": "#/components/schemas/docker.images.updates.v1.output.ProjectUpdate"
+            },
+            "type": "array"
+          },
+          "references": {
+            "description": "Each image reference the last check found in use, ordered by reference.",
+            "items": {
+              "$ref": "#/components/schemas/docker.images.updates.v1.output.ImageReference"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checkedAt",
+          "references",
+          "projects",
+          "containers"
+        ],
+        "type": "object"
+      },
+      "docker.images.updates.v1.output.ProjectUpdate": {
+        "properties": {
+          "owner": {
+            "description": "The module whose action updates the project.",
+            "enum": [
+              "docker",
+              "stacks",
+              "databases"
+            ],
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "updateAvailable": {
+            "description": "A reference one of the project's services uses has an update available.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project",
+          "owner",
+          "updateAvailable"
         ],
         "type": "object"
       },
@@ -43966,6 +44337,138 @@
           }
         ],
         "summary": "Remove an image or one of its tags."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.images.check/v1/read": {
+      "post": {
+        "operationId": "docker.images.check.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/docker.images.check.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/docker.images.check.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check every image reference the host's containers and Compose projects use against its registry and cache the answers; creates no change."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.images.updates/v1/read": {
+      "post": {
+        "operationId": "docker.images.updates.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/docker.images.updates.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/docker.images.updates.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show the last image update check: each reference's status, digests and users, and each project's and container's update state."
       }
     },
     "/api/v1/hosts/{host}/actions/docker.network.connect/v1/apply": {
