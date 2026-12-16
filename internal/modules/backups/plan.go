@@ -511,7 +511,20 @@ func (m module) planActions() []core.ActionDef {
 			Name: ID + ".plan.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
 			Summary: "List this host's backup plans: schedule, next run, last run and whether one runs now.",
 		}, planList{}),
+		core.DefineRead[jobs.ScheduleInput, jobs.ScheduleCheck](core.ActionSpec{
+			Name: ID + ".schedule.check", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			Summary: "Check a backup schedule and show its next three runs, before any random delay.",
+		}, scheduleCheck{}),
 	}
+}
+
+// scheduleCheck is jobs.schedule.check for a plan's schedule, which works
+// while the jobs module is off.
+type scheduleCheck struct{}
+
+func (scheduleCheck) Read(ctx context.Context, env core.Env, in jobs.ScheduleInput) (jobs.ScheduleCheck, error) {
+	next, err := jobs.CheckSchedule(ctx, env, in.Schedule)
+	return jobs.ScheduleCheck{Next: next}, err
 }
 
 // planWrite is backups.plan.create and backups.plan.update.

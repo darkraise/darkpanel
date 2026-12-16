@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -108,24 +107,6 @@ func (r *runner) mark(ctx context.Context, at time.Time, statement, key string) 
 	return nil
 }
 
-// listed are the repository's snapshots that carry every tag of tags.
-func (r *runner) listed(ctx context.Context, tags string) ([]resticSnapshot, error) {
-	out := &cappedOutput{limit: maxSnapshotsOutput}
-	if err := resticPipe(ctx, r.rc, nil, out, "snapshots", "--json", "--no-lock", "--tag", tags); err != nil {
-		return nil, err
-	}
-	var all []resticSnapshot
-	if err := json.Unmarshal(out.buf.Bytes(), &all); err != nil {
-		return nil, errors.New("backups: restic's snapshot list is not understood")
-	}
-	for _, s := range all {
-		if !snapshotIDPattern.MatchString(s.ID) || s.Time.IsZero() {
-			return nil, errors.New("backups: restic's snapshot list holds a snapshot without an id or a time")
-		}
-	}
-	return all, nil
-}
-
 func (r *runner) forgetIDs(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -144,7 +125,7 @@ func (r *runner) forgetIDs(ctx context.Context, ids []string) error {
 // the oldest record of a plan that holds keepRuns of them (its record was
 // trimmed) is unnamed too, and is left to the keep rules.
 func (r *runner) forgetUnnamed(ctx context.Context) error {
-	all, err := r.listed(ctx, "plan:"+r.plan.Slug)
+	all, err := listSnapshots(ctx, r.rc, "plan:"+r.plan.Slug)
 	if err != nil {
 		return err
 	}
@@ -200,7 +181,7 @@ func (r *runner) recordsSince(ctx context.Context) (time.Time, error) {
 // forgetPreRestore forgets the pre-restore snapshots taken more than 30
 // days ago on the host clock, whatever the keep rules say of them.
 func (r *runner) forgetPreRestore(ctx context.Context, now time.Time) error {
-	all, err := r.listed(ctx, "darkpanel,pre-restore")
+	all, err := listSnapshots(ctx, r.rc, "darkpanel,pre-restore")
 	if err != nil {
 		return err
 	}

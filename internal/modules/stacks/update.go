@@ -128,9 +128,13 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
+	runs, err := update.Capture(ctx, h.m.updateDeps(env), st.project)
+	if err != nil {
+		env.Log.Debug("stacks: the images a stack runs are unknown", "stack", r.Name, "error", err)
+	}
 	diff := []core.DiffLine{{Op: " ", Text: "stack " + r.Name + " stays at commit " + short(commit)}}
 	for _, name := range slices.Sorted(maps.Keys(svcs)) {
-		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + name + ": its image is pulled, and its container recreated when the image changed"})
+		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + name + ": " + imageLine(runs.Services[name].Ref, svcs[name]["image"])})
 	}
 	if st.trusted {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "stack " + r.Name + " is trusted with root: the untrusted stack policy is not checked"})
@@ -140,6 +144,22 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	fields, _ := json.Marshal(r.fields)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%t\x00%s", r.Name, commit, r.Trusted, fields))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
+}
+
+// imageLine says what an update does to a service whose container was made
+// from the reference runs, "" when it has none, and whose configuration
+// names the image next. Only the reference in use is named, which the Docker
+// reads show already: the configuration's can hold a value of the stack's
+// environment that nothing has shown.
+func imageLine(runs string, next json.RawMessage) string {
+	var ref string
+	switch {
+	case runs == "" || json.Unmarshal(next, &ref) != nil:
+		return "its image is pulled, and its container recreated when the image changed"
+	case ref != runs:
+		return runs + " is replaced by the image its configuration names now"
+	}
+	return runs + " is pulled, and its container recreated when the image changed"
 }
 
 // putBack runs the images of rec again: the policy check before the up, the

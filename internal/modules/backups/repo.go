@@ -307,6 +307,9 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 	if err := storeRepo(ctx, env, r); err != nil {
 		return Repo{}, err
 	}
+	if in.Existing {
+		measure(ctx, env.DB, env.Clock, rc, r.Destination, []string{in.Password, in.Secret, rc.env["AWS_ACCESS_KEY_ID"]}, attachMeasureTimeout)
+	}
 	return r.view(), nil
 }
 
@@ -632,8 +635,8 @@ type RepoListEntry struct {
 	// CredentialsVersion is the destination credentials version this host
 	// holds; the destination's own is in backups.destination.names.
 	CredentialsVersion int        `json:"credentialsVersion"`
-	Size               int64      `json:"size"`
-	Snapshots          int        `json:"snapshots"`
+	Size               int64      `json:"size" jsonschema_description:"The bytes the whole repository takes at the destination, read at most once a day; 0 until it is read."`
+	Snapshots          int        `json:"snapshots" jsonschema_description:"The Darkpanel snapshots in the whole repository after the last run or attach."`
 	LastCheck          *time.Time `json:"lastCheck,omitempty" jsonschema:"nullable"`
 	CreatedAt          time.Time  `json:"createdAt"`
 }

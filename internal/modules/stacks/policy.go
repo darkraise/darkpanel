@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,15 +42,36 @@ func (v Violation) String() string {
 	return b.String()
 }
 
-// restricted is the refusal of an untrusted stack whose Compose files the
-// policy refuses: it names each file or service and key, never a value.
-func restricted(vs []Violation) error {
-	names := make([]string, len(vs))
-	for i, v := range vs {
-		names[i] = v.String()
+// field is v as a field error: its JSON pointer is /services/<service>/<key>,
+// or /<section>/<key> for a key of no service, where the key is one segment
+// as String writes it; its message is the file.
+func (v Violation) field() errcode.FieldError {
+	segments := []string{"services", v.Service, v.Key}
+	if v.Service == "" {
+		segments = []string{v.Key}
+		if i := strings.IndexAny(v.Key, ".["); i > 0 {
+			segments = []string{v.Key[:i], strings.TrimPrefix(v.Key[i:], ".")}
+		}
 	}
-	return core.Definite(errcode.New(errcode.StacksRestricted,
-		"the untrusted stack policy refuses "+strings.Join(names, "; ")+"; an admin can trust the stack to lift it"))
+	var path strings.Builder
+	for _, s := range segments {
+		path.WriteString("/" + pointerEscape.Replace(s))
+	}
+	return errcode.FieldError{Path: path.String(), Message: cmp.Or(v.File, "the resolved configuration")}
+}
+
+var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
+
+// restricted is the refusal of an untrusted stack whose Compose files the
+// policy refuses: it names each file or service and key, never a value, in
+// its sentence and as one field error each.
+func restricted(vs []Violation) error {
+	names, fields := make([]string, len(vs)), make([]errcode.FieldError, len(vs))
+	for i, v := range vs {
+		names[i], fields[i] = v.String(), v.field()
+	}
+	return core.Definite(&errcode.Error{Code: errcode.StacksRestricted, Fields: fields,
+		Detail: "the untrusted stack policy refuses " + strings.Join(names, "; ") + "; an admin can trust the stack to lift it"})
 }
 
 var dataSubPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)

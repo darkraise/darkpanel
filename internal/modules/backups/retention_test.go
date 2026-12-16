@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -178,7 +180,15 @@ func TestForgetKeepRules(t *testing.T) {
 	// A forget that fails makes the run partial with its code, and nothing
 	// after it runs.
 	r.clock.Advance(8 * day)
-	checks, lists := len(r.pipe.ran("check")), len(r.pipe.ran("snapshots"))
+	listed := func() (n int) {
+		for _, c := range r.pipe.ran("snapshots") {
+			if values(c.Args, "--tag")[0] != "darkpanel" {
+				n++
+			}
+		}
+		return n
+	}
+	checks, lists := len(r.pipe.ran("check")), listed()
 	r.pipe.run = resticFails("forget", "Fatal: unable to create lock in backend: "+repoSecret)
 	rec := r.mustRun("a")
 	if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || !strings.Contains(rec.Cause, "unable to create lock") ||
@@ -188,7 +198,7 @@ func TestForgetKeepRules(t *testing.T) {
 	if prune, _, _ := r.marks("a"); prune != agentT0.Add(8*day).Format(timeFormat) {
 		t.Errorf("last prune %q after a failed prune, want day 8 still", prune)
 	}
-	if len(r.pipe.ran("check")) != checks || len(r.pipe.ran("snapshots")) != lists {
+	if len(r.pipe.ran("check")) != checks || listed() != lists {
 		t.Errorf("restic ran on after the failed forget: %+v", r.pipe.calls)
 	}
 	if l := r.runList(RunListInput{State: RunPartial}); len(l.Runs) != 1 || l.Runs[0].ErrorCode != rec.ErrorCode {
@@ -229,7 +239,7 @@ func TestForgetUnnamedDbSnapshots(t *testing.T) {
 		t.Fatalf("restic forget calls %+v, want the keep rules and then %q", forgets, want)
 	}
 	lists := r.pipe.ran("snapshots")
-	if want := []string{"snapshots", "--json", "--no-lock", "--tag", "plan:a"}; len(lists) != 2 || !slices.Equal(bare(lists[0]), want) {
+	if want := []string{"snapshots", "--json", "--no-lock", "--tag", "plan:a"}; len(lists) != 3 || !slices.Equal(bare(lists[0]), want) {
 		t.Errorf("restic snapshots calls %+v, want first %q", lists, want)
 	}
 	allowedByRules(t, append(lists, forgets...))
@@ -318,7 +328,7 @@ func TestPreRestoreForget(t *testing.T) {
 	if want := []string{"forget", "--retry-lock", "30m", snapshotN(52), snapshotN(53), snapshotN(54)}; len(forgets) != 2 || !slices.Equal(bare(forgets[1]), want) {
 		t.Fatalf("restic forget calls %+v, want the keep rules and then %q", forgets, want)
 	}
-	if want := []string{"snapshots", "--json", "--no-lock", "--tag", "darkpanel,pre-restore"}; len(lists) != 2 || !slices.Equal(bare(lists[1]), want) {
+	if want := []string{"snapshots", "--json", "--no-lock", "--tag", "darkpanel,pre-restore"}; len(lists) != 3 || !slices.Equal(bare(lists[1]), want) {
 		t.Errorf("restic snapshots calls %+v, want second %q", lists, want)
 	}
 	allowedByRules(t, append(lists, forgets...))
@@ -339,8 +349,12 @@ func TestCheckWeekly(t *testing.T) {
 	if want := []string{"check", "--retry-lock", "30m"}; len(c) != 1 || !slices.Equal(bare(c[0]), want) || slices.Contains(c[0].Args, "--read-data") {
 		t.Fatalf("restic check calls %+v, want one %q", c, want)
 	}
-	if i := slices.IndexFunc(r.pipe.calls, func(x core.Cmd) bool { return x.Args[0] == "check" }); i != len(r.pipe.calls)-2 {
-		t.Errorf("the check is call %d of %d, want the last of restic's", i, len(r.pipe.calls))
+	var after []string
+	for _, x := range r.pipe.calls[slices.IndexFunc(r.pipe.calls, func(x core.Cmd) bool { return x.Args[0] == "check" })+1:] {
+		after = append(after, x.Args[0])
+	}
+	if want := []string{"snapshots", "stats", "calendar"}; !slices.Equal(after, want) {
+		t.Errorf("after the check ran %q, want only the repository measured and the next due time", after)
 	}
 	allowedByRules(t, c)
 	if _, check, repo := r.marks("a"); check != agentT0.Format(timeFormat) || repo != check {
@@ -584,4 +598,88 @@ func TestNextDueNeverRun(t *testing.T) {
 	if due := read(); due["a"] != "" || asksA() {
 		t.Errorf("a record without a due time: a due %q after asking %+v, want none and no question", due["a"], asked)
 	}
+}
+
+// size is what backups.repo.list says of the rig's repository D1.
+func (r *runRig) size() (bytes int64, snapshots int) {
+	r.t.Helper()
+	out, err := r.engine.Read(context.Background(), operator, core.ActionRef{Name: ID + ".repo.list", Version: 1}, []byte("{}"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var l RepoList
+	if err := json.Unmarshal(out, &l); err != nil || len(l.Repos) != 1 {
+		r.t.Fatalf("repo.list %s: %v", out, err)
+	}
+	return l.Repos[0].Size, l.Repos[0].Snapshots
+}
+
+func TestRunMeasuresTheRepository(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	stats := func(n int) func(core.Cmd) (core.CmdResult, error) {
+		return func(cmd core.Cmd) (core.CmdResult, error) {
+			if cmd.Args[0] != "stats" {
+				return core.CmdResult{}, nil
+			}
+			if !r.held {
+				t.Errorf("restic %q ran outside the host lock", cmd.Args)
+			}
+			return core.CmdResult{Stdout: fmt.Appendf(nil, `{"total_size":%d,"snapshots_count":9}`, n)}, nil
+		}
+	}
+	// The repository holds the snapshots of another plan and of a restore
+	// too; the size and count are the whole repository's.
+	all := func(n int) {
+		snaps := make([]map[string]any, n)
+		for i := range snaps {
+			snaps[i] = map[string]any{"id": snapshotN(i), "time": agentT0.Format(time.RFC3339Nano), "tags": []string{"darkpanel", "plan:b", "kind:files"}}
+		}
+		r.lists(map[string]string{"darkpanel": listing(t, snaps...)})
+	}
+	want := func(when string, bytes int64, snapshots, statsCalls int) {
+		t.Helper()
+		if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.ErrorCode != "" {
+			t.Fatalf("%s: record %+v, want succeeded", when, rec)
+		}
+		if b, n := r.size(); b != bytes || n != snapshots {
+			t.Errorf("%s: size %d and %d snapshots, want %d and %d", when, b, n, bytes, snapshots)
+		}
+		if got := len(r.pipe.ran("stats")); got != statsCalls {
+			t.Errorf("%s: %d restic stats calls, want %d", when, got, statsCalls)
+		}
+	}
+	r.pipe.run = stats(5000)
+	all(3)
+	want("first run", 5000, 3, 1)
+	if got, want := bare(r.pipe.ran("stats")[0]), []string{"stats", "--mode", "raw-data", "--json", "--no-lock"}; !slices.Equal(got, want) {
+		t.Errorf("restic %q, want %q", got, want)
+	}
+	allowedByRules(t, r.pipe.ran("stats"))
+
+	// The count follows every run, the size at most once a day.
+	r.pipe.run = stats(6000)
+	all(4)
+	r.clock.Advance(day - time.Second)
+	want("within the day", 5000, 4, 1)
+	r.clock.Advance(time.Second)
+	want("a day later", 6000, 4, 2)
+
+	// What cannot be read leaves the last one and the run succeeded; a size
+	// that failed is not asked for again the same day.
+	r.clock.Advance(day)
+	r.pipe.run = resticFails("stats", "Fatal: unable to load index")
+	r.pipe.list = func(cmd core.Cmd) (string, error) {
+		if values(cmd.Args, "--tag")[0] == "darkpanel" {
+			return "", errors.New("restic exited 1")
+		}
+		return "[]", nil
+	}
+	want("restic fails", 6000, 4, 3)
+	r.clock.Advance(time.Hour)
+	want("an hour after a failed size", 6000, 4, 3)
+	r.clock.Advance(day)
+	r.pipe.run = func(core.Cmd) (core.CmdResult, error) { return core.CmdResult{Stdout: []byte("not json")}, nil }
+	all(5)
+	want("restic answers no size", 6000, 5, 4)
 }

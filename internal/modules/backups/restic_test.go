@@ -34,12 +34,15 @@ func (f *fakeRunner) Stream(context.Context, string, []string, func([]byte) erro
 	return errors.New("fakeRunner: Stream")
 }
 
-func (f *fakeRunner) Pipe(_ context.Context, cmd core.Cmd, _ io.Reader, _ io.Writer) error {
+func (f *fakeRunner) Pipe(_ context.Context, cmd core.Cmd, _ io.Reader, stdout io.Writer) error {
 	f.calls = append(f.calls, cmd)
 	if f.answer == nil {
 		return nil
 	}
-	_, err := f.answer(cmd)
+	res, err := f.answer(cmd)
+	if err == nil && stdout != nil {
+		_, err = stdout.Write(res.Stdout)
+	}
 	return err
 }
 

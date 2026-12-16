@@ -131,7 +131,7 @@ of the Docker actions has a revert timer.
 | `docker.volumes` | `darkpanel docker volumes get` | Read | `read` | Lists volumes with the containers that use them. |
 | `docker.projects` | `darkpanel docker projects get` | Read | `read` | Lists the Compose projects Darkpanel has seen. |
 | `docker.images.check` | `darkpanel docker images check` | Read | `operate` | Checks each image the host's containers and Compose projects use against its registry and keeps the answers. With `--force` (Check now) it asks the registry for every image; otherwise at most once a day per image. Creates no change. |
-| `docker.images.updates` | `darkpanel docker images updates` | Read | `read` | Shows the last image check: each image's status (current, update available, pinned, local or unknown with its reason) and the containers and projects that use it. |
+| `docker.images.updates` | `darkpanel docker images updates` | Read | `read` | Shows the last image check: each image's status (current, update available, pinned, local or unknown with its reason) and the containers and projects that use it, and each project's automatic update window. |
 | `docker.project.autoupdate` | `darkpanel docker project autoupdate` | Undone by an inverse | `admin` | Sets or turns off a Compose project's daily window for automatic image updates, at least 1 hour, on the host's clock. Undo restores the previous window. |
 | `docker.container.inspect` | `darkpanel docker container inspect` | Read | `read` | Shows a container's configuration and state, with environment values hidden. |
 | `docker.container.logs` | `darkpanel docker container logs` | Read | `read` | Reads the last lines of a container's logs. |
@@ -311,7 +311,7 @@ records the image each service runs, pulls, runs `up -d --no-build` and waits
 up to 3 minutes for the containers to run, healthy when they have a
 healthcheck. When they do not, it tags the recorded images again and runs
 `up` again before it reports the failure. A recreated container loses its
-writable layer, and the plan says so.
+writable layer, and the plan says so, with the image each service runs.
 
 The update applies no configuration you have not reviewed: it refuses with
 `docker.compose_config_changed` when a service's configuration, as

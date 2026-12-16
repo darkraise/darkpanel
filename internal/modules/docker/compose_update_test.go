@@ -150,7 +150,7 @@ func TestComposeUpdate(t *testing.T) {
 			return slices.ContainsFunc(plan.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, s) })
 		}
 		for _, s := range []string{"a recreated container loses its writable layer", "the undo restores the images, not data the new version wrote",
-			"service web"} {
+			"service web: nginx:1.27 is pulled"} {
 			if !has(s) {
 				t.Errorf("plan %+v lacks %q", plan.Diff, s)
 			}

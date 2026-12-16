@@ -309,6 +309,7 @@ func (r *runner) run(ctx context.Context) {
 		r.keepCode, r.keepCause = failure(err, r.secrets())
 		slog.Warn("backups: retention", "plan", r.plan.Slug, "code", r.keepCode, "cause", r.keepCause)
 	}
+	measure(ctx, r.d.DB, r.d.Clock, r.rc, r.plan.Repo, r.secrets(), runMeasureTimeout)
 }
 
 // files takes the "files" snapshot: every path source and every volume

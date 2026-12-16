@@ -356,8 +356,14 @@ func TestUpdatesAutoFields(t *testing.T) {
 	if p := projects()["shop"]; p.UpdateDue {
 		t.Errorf("shop after an attempt for its digest: %+v", p)
 	}
+	if p := got["shop"]; p.WindowStart != "11:30" || p.WindowEnd != "12:30" || pg.WindowStart != "11:00" || pg.WindowEnd != "13:00" {
+		t.Errorf("windows of shop %s-%s and pg1 %s-%s, want 11:30-12:30 and the instance's 11:00-13:00", p.WindowStart, p.WindowEnd, pg.WindowStart, pg.WindowEnd)
+	}
 	if err := autoupdate.Forget(ctx, h.db, "shop"); err != nil {
 		t.Fatal(err)
+	}
+	if p := projects()["shop"]; p.WindowStart != "" || p.WindowEnd != "" || p.WindowOpen {
+		t.Errorf("shop without a window: %+v, want both times empty", p)
 	}
 	if err := autoupdate.SetWindow(ctx, h.db, "shop", autoupdate.Window{Start: "11:30", End: "12:30"}); err != nil {
 		t.Fatal(err)

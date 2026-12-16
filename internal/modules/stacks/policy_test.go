@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
@@ -186,6 +187,31 @@ func TestRefusalNamesNoValue(t *testing.T) {
 	if e := errcode.From(err); e.Code != errcode.StacksRestricted || strings.Contains(e.Error(), "S3CRET") ||
 		!strings.Contains(e.Error(), "compose.yaml: service web: env_file") {
 		t.Errorf("refusal %v, want stacks.restricted naming the file, service and key and no value", err)
+	}
+}
+
+func TestRefusalFields(t *testing.T) {
+	err := restricted([]Violation{
+		{File: "compose.yaml", Service: "web", Key: "network_mode"},
+		{File: "compose.yaml", Service: "a/b~c", Key: "volumes[0].type"},
+		{File: "more/extra.yaml", Key: "volumes.data.driver"},
+		{Key: "networks.front.name"},
+		{File: "compose.yaml", Key: "include[0].path"},
+		{File: "compose.yaml", Key: "unreadable"},
+	})
+	want := []errcode.FieldError{
+		{Path: "/services/web/network_mode", Message: "compose.yaml"},
+		{Path: "/services/a~1b~0c/volumes[0].type", Message: "compose.yaml"},
+		{Path: "/volumes/data.driver", Message: "more/extra.yaml"},
+		{Path: "/networks/front.name", Message: "the resolved configuration"},
+		{Path: "/include/[0].path", Message: "compose.yaml"},
+		{Path: "/unreadable", Message: "compose.yaml"},
+	}
+	if e := errcode.From(err); e.Code != errcode.StacksRestricted || !slices.Equal(e.Fields, want) || !strings.Contains(e.Detail, "compose.yaml: service web: network_mode") {
+		t.Errorf("refusal %q with fields %+v, want the sentence and %+v", e.Detail, e.Fields, want)
+	}
+	if !core.IsDefinite(err) {
+		t.Error("the refusal is not definite")
 	}
 }
 

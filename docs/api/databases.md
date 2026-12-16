@@ -204,6 +204,9 @@ Returned in the `output` field of the response.
 | `keptVolumes[].createdAt` | string | yes |  |
 | `keptVolumes[].instance` | string | yes | The instance name the volume blocks. |
 | `keptVolumes[].name` | string | yes |  |
+| `offered` | array of object | yes | The engines and majors databases.instance.create accepts, oldest first for each engine. |
+| `offered[].engine` | string | yes |  |
+| `offered[].major` | string | yes |  |
 
 ## databases.instance.remove v1
 

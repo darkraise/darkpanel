@@ -178,7 +178,7 @@ Returned in the `output` field of the response.
 
 ## stacks.stack.get v1
 
-Read one stack: what the list shows, its last 20 deploys, its deploy key's public half, its host key fingerprint and the names of its env values.
+Read one stack: what the list shows, the commits it is behind, its last 20 deploys, its deploy key's public half, its host key fingerprint and the names of its env values.
 
 | Operation | Request |
 |---|---|
@@ -205,6 +205,11 @@ Returned in the `output` field of the response.
 | `autoDeploy` | boolean | yes |  |
 | `behind` | integer or null | yes |  |
 | `branch` | string | yes |  |
+| `commits` | array of object | yes | The commits behind counts, newest first, from the last fetch; at most 50, and empty when behind is null or 0. |
+| `commits[].author` | string | yes |  |
+| `commits[].date` | string | yes |  |
+| `commits[].hash` | string | yes |  |
+| `commits[].subject` | string | yes |  |
 | `composeFiles` | array of string | yes |  |
 | `containers` | integer or null | yes |  |
 | `createdAt` | string | yes |  |

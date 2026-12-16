@@ -62,6 +62,29 @@
           "at"
         ]
       },
+      "Commit": {
+        "properties": {
+          "hash": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hash",
+          "subject",
+          "author",
+          "date"
+        ]
+      },
       "DeployEntry": {
         "properties": {
           "changeId": {
@@ -215,6 +238,13 @@
               }
             ]
           },
+          "commits": {
+            "items": {
+              "$ref": "#/$defs/Commit"
+            },
+            "type": "array",
+            "description": "The commits behind counts, newest first, from the last fetch; at most 50, and empty when behind is null or 0."
+          },
           "deploys": {
             "items": {
               "$ref": "#/$defs/DeployEntry"
@@ -264,6 +294,7 @@
           "fetchedAt",
           "fetchResult",
           "auto",
+          "commits",
           "deploys",
           "envNames",
           "credentials"

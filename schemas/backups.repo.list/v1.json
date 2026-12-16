@@ -51,10 +51,12 @@
             "type": "integer"
           },
           "size": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The bytes the whole repository takes at the destination, read at most once a day; 0 until it is read."
           },
           "snapshots": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The Darkpanel snapshots in the whole repository after the last run or attach."
           },
           "lastCheck": {
             "oneOf": [

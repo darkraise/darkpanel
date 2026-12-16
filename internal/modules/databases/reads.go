@@ -80,6 +80,13 @@ type NoInput struct{}
 type InstanceList struct {
 	Instances   []InstanceView `json:"instances"`
 	KeptVolumes []KeptVolume   `json:"keptVolumes" jsonschema_description:"Data volumes whose instance is gone. Each blocks a new instance of its name until databases.volume.delete deletes it."`
+	Offered     []OfferedMajor `json:"offered" jsonschema_description:"The engines and majors databases.instance.create accepts, oldest first for each engine."`
+}
+
+// OfferedMajor is an engine release series a new instance can run.
+type OfferedMajor struct {
+	Engine string `json:"engine"`
+	Major  string `json:"major"`
 }
 
 // InstanceView is one instance in databases.instance.list.
@@ -212,7 +219,10 @@ func (h instanceList) Read(ctx context.Context, env core.Env, _ NoInput) (Instan
 	if err != nil {
 		return InstanceList{}, err
 	}
-	out := InstanceList{Instances: make([]InstanceView, 0, len(rows)), KeptVolumes: []KeptVolume{}}
+	out := InstanceList{Instances: make([]InstanceView, 0, len(rows)), KeptVolumes: []KeptVolume{}, Offered: make([]OfferedMajor, 0, len(Majors))}
+	for _, m := range Majors {
+		out.Offered = append(out.Offered, OfferedMajor{Engine: m.Engine, Major: m.Version})
+	}
 	recorded := map[string]bool{}
 	for _, row := range rows {
 		recorded[row.Name] = true

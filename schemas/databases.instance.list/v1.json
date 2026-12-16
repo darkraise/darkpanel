@@ -33,12 +33,20 @@
             },
             "type": "array",
             "description": "Data volumes whose instance is gone. Each blocks a new instance of its name until databases.volume.delete deletes it."
+          },
+          "offered": {
+            "items": {
+              "$ref": "#/$defs/OfferedMajor"
+            },
+            "type": "array",
+            "description": "The engines and majors databases.instance.create accepts, oldest first for each engine."
           }
         },
         "type": "object",
         "required": [
           "instances",
-          "keptVolumes"
+          "keptVolumes",
+          "offered"
         ]
       },
       "InstanceView": {
@@ -131,6 +139,21 @@
           "name",
           "instance",
           "createdAt"
+        ]
+      },
+      "OfferedMajor": {
+        "properties": {
+          "engine": {
+            "type": "string"
+          },
+          "major": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "engine",
+          "major"
         ]
       },
       "UpdateState": {

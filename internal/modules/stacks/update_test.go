@@ -217,6 +217,34 @@ func TestStackUpdate(t *testing.T) {
 
 // TestUpdateVectorsPassTheExecRule checks the git command an update adds to
 // a deploy's against the production exec rules.
+// TestUpdatePlanNamesImages: the plan names the image each service runs,
+// and says that another one comes without naming it, since a reference can
+// hold a value of the stack's environment.
+func TestUpdatePlanNamesImages(t *testing.T) {
+	r, _ := deployed(t)
+	lines := func() string {
+		t.Helper()
+		out, err := r.planUpdate("shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		for _, l := range out.Diff {
+			b.WriteString(l.Text + "\n")
+		}
+		return b.String()
+	}
+	if got := lines(); !strings.Contains(got, "service web: nginx:1 is pulled, and its container recreated when the image changed\n") {
+		t.Errorf("plan = %s, want web's image named", got)
+	}
+	if err := os.WriteFile(r.repo("shop")+"/compose.yaml", []byte("services:\n  web:\n    image: nginx:S3CRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(); strings.Contains(got, "S3CRET") || !strings.Contains(got, "service web: nginx:1 is replaced by the image its configuration names now") {
+		t.Errorf("plan = %s, want the other image told without its name", got)
+	}
+}
+
 func TestUpdateVectorsPassTheExecRule(t *testing.T) {
 	args := []string{"-C", TreeDir + "/shop/" + repoDir, "rev-parse", "HEAD"}
 	for _, rule := range platform.ProductionRules() {

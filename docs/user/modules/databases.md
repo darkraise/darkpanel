@@ -278,7 +278,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `databases.user.drop` | `darkpanel databases user drop` | Irreversible | `admin` on the host | Takes back a user's grants and drops it. |
 | `databases.user.reset-password` | `darkpanel databases user reset-password` | Compensable, no undo | `admin` on the host, step-up | Replaces a user's password with a generated one. |
 | `databases.superuser.reveal` | `darkpanel databases superuser reveal` | Read (reveal) | `admin` on the host, step-up | Returns the superuser's name and password. |
-| `databases.instance.list` | `darkpanel databases instance list` | Read | `read` on the host | Lists the instances and the kept volumes. |
+| `databases.instance.list` | `darkpanel databases instance list` | Read | `read` on the host | Lists the instances, the kept volumes, and the engines and majors a new instance can run. |
 | `databases.instance.get` | `darkpanel databases instance get` | Read | `read` on the host | Reads a running instance's databases, users and grants. |
 
 `--host <id or name>` picks the host.

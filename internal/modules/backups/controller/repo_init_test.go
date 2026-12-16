@@ -521,8 +521,9 @@ func TestRepoInitUndoKeepsThePassword(t *testing.T) {
 	if cv.State != core.StateCompleted || r.agentRows() != 1 {
 		t.Fatalf("re-attach: %s, error %+v, %d host rows", cv.State, cv.Error, r.agentRows())
 	}
-	if got := r.run.ran(); !slices.Equal(got, []string{"cat config"}) || r.run.envs[0]["RESTIC_PASSWORD"] != pw {
-		t.Errorf("re-attach ran %v; want cat config alone with the held password", got)
+	if got := r.run.ran(); len(got) == 0 || got[0] != "cat config" || slices.Contains(got, "init") ||
+		slices.ContainsFunc(r.run.envs, func(env map[string]string) bool { return env["RESTIC_PASSWORD"] != pw }) {
+		t.Errorf("re-attach ran %v; want cat config first, no init, and the held password for each", got)
 	}
 	raw, err := r.ctrl.TakeOutput(context.Background(), admin, cv.ID)
 	if err != nil {

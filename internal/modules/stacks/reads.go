@@ -79,6 +79,7 @@ type DeployEntry struct {
 // value, a token or a private key.
 type StackDetail struct {
 	StackRow
+	Commits            []Commit      `json:"commits" jsonschema_description:"The commits behind counts, newest first, from the last fetch; at most 50, and empty when behind is null or 0."`
 	Deploys            []DeployEntry `json:"deploys" jsonschema_description:"The last 20 deploys, newest first."`
 	PublicKey          string        `json:"publicKey,omitempty" jsonschema_description:"The deploy key's public half."`
 	HostKeyFingerprint string        `json:"hostKeyFingerprint,omitempty" jsonschema_description:"The SHA256 fingerprint of the SSH server key the stack checks."`
@@ -93,7 +94,7 @@ func (m module) readActions() []core.ActionDef {
 	return []core.ActionDef{
 		core.DefineRead[NoInput, StackList](read("list", "List this host's stacks: repository, branch, deployed commit, commits behind, "+
 			"trust, running containers, the last fetch and the last automatic deploy."), list{m: m}),
-		core.DefineRead[GetInput, StackDetail](read("get", "Read one stack: what the list shows, its last 20 deploys, its deploy "+
+		core.DefineRead[GetInput, StackDetail](read("get", "Read one stack: what the list shows, the commits it is behind, its last 20 deploys, its deploy "+
 			"key's public half, its host key fingerprint and the names of its env values."), get{m: m}),
 	}
 }
@@ -175,25 +176,32 @@ func deployedAt(ctx context.Context, q querier, name string) (string, error) {
 	return at, nil
 }
 
-// behind is how many commits of the branch follow deployed at the last
-// fetch f, nil when f cannot tell: before a first deploy or fetch, or once
-// the stack went to a commit that fetch did not list.
-func behind(f FetchOutput, deployed string) *int {
-	n := -1
+// waiting are the commits of the branch that follow deployed at the last
+// fetch f, newest first, ok false when f cannot tell: before a first deploy
+// or fetch, or once the stack went to a commit that fetch did not list.
+func waiting(f FetchOutput, deployed string) (commits []Commit, ok bool) {
 	switch {
 	case deployed == "" || f.Head == "":
+		return nil, false
 	case deployed == f.Head:
-		n = 0
+		return nil, true
 	case deployed == f.Deployed:
-		n = len(f.Commits)
-	default:
-		// The commits are newest first, so a commit's index is how many
-		// follow it.
-		n = slices.IndexFunc(f.Commits, func(c Commit) bool { return c.Hash == deployed })
+		return f.Commits, true
 	}
-	if n < 0 {
+	i := slices.IndexFunc(f.Commits, func(c Commit) bool { return c.Hash == deployed })
+	if i < 0 {
+		return nil, false
+	}
+	return f.Commits[:i], true
+}
+
+// behind is how many commits wait for a deploy, nil when f cannot tell.
+func behind(f FetchOutput, deployed string) *int {
+	commits, ok := waiting(f, deployed)
+	if !ok {
 		return nil
 	}
+	n := len(commits)
 	return &n
 }
 
@@ -264,7 +272,7 @@ func (h get) Read(ctx context.Context, env core.Env, in GetInput) (StackDetail, 
 	if err != nil {
 		return StackDetail{}, err
 	}
-	out := StackDetail{StackRow: s, PublicKey: r.PublicKey, EnvNames: []string{}}
+	out := StackDetail{StackRow: s, PublicKey: r.PublicKey, Commits: []Commit{}, EnvNames: []string{}}
 	if out.Deploys, err = deployHistory(ctx, q, r.Name); err != nil {
 		return StackDetail{}, err
 	}
@@ -273,6 +281,9 @@ func (h get) Read(ctx context.Context, env core.Env, in GetInput) (StackDetail, 
 		return StackDetail{}, err
 	}
 	out.HostKeyFingerprint = f.HostKeyFingerprint
+	if commits, _ := waiting(f, s.Deployed); commits != nil {
+		out.Commits = commits
+	}
 	sec, err := loadSecrets(ctx, q, env.Sealer, r.Name)
 	if err != nil {
 		return StackDetail{}, err

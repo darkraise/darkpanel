@@ -58,7 +58,11 @@ every online host whose repository uses the destination, as a
 change is never undone, and applying it again changes nothing. A host that
 was offline keeps the older version, and `backups.destination.list` names it
 under `outOfDate` ("Credentials out of date"), until the controller reaches
-it. `backups.repo.list` on a host reports the version the host holds.
+it. `backups.repo.list` on a host reports the version the host holds, and
+what the whole repository holds at the destination: the number of its
+snapshots, of every plan, counted after each run and after an existing
+repository is attached, and the space they take, worked out at most once a
+day. A number that cannot be read stays as it was and fails no run.
 
 `backups.destination.test` checks a destination from a host you pick:
 restic opens a new path below the destination with its credentials, and the
@@ -324,11 +328,11 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. |
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
 | `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
-| `backups.repo.list` |
 | `backups.repo.init` | Composite | `admin` on the host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` (the controller's sealed copy). The undo removes Darkpanel's record and secrets; the data stays. |
 | `backups.repo.adopt` | Compensable, never undone | `admin` on the host, with a step-up | Attaches an existing repository with the recovery kit's pasted password, after `restic cat config` accepts it. |
 | `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the host's name. |
-| `backups.repo.reveal` | Read | `admin` on the host, with a step-up | Shows a repository's recovery kit again. | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. |
+| `backups.repo.reveal` | Read | `admin` on the host, with a step-up | Shows a repository's recovery kit again. |
+| `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. |
 | `backups.repo.credentials` | Compensable, never undone | `admin` on the host | Replaces the credentials a host's repository uses with a newer version; the controller applies it. |
 | `backups.plan.create` | Compensable | `admin` on the host | Adds a plan and its units and starts its timer. The undo deletes it. |
 | `backups.plan.update` | Compensable | `admin` on the host | Changes a plan. The undo restores the previous settings and units. |
@@ -336,6 +340,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.plan.enable`, `backups.plan.disable` | Compensable | `admin` on the host | Starts or stops a plan's timer; each is the other's undo. |
 | `backups.plan.run` | Compensable, never undone | `operate` on the host | Runs a plan now; refused with `backups.running` while it runs. |
 | `backups.plan.list` | Read | `read` on the host | Lists the plans: schedule in words, next run, last run's state and whether one runs now. |
+| `backups.schedule.check` | Read | `admin` on the host | Checks a plan's schedule and shows its next three runs, before any random delay. |
 | `backups.run.list` | Read | `read` on the host | Lists the runs, oldest first, by plan, state and after a cursor, with each plan's last success and whether the module is on. |
 | `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source and size. |
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |

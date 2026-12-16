@@ -2968,9 +2968,11 @@
             "type": "string"
           },
           "size": {
+            "description": "The bytes the whole repository takes at the destination, read at most once a day; 0 until it is read.",
             "type": "integer"
           },
           "snapshots": {
+            "description": "The Darkpanel snapshots in the whole repository after the last run or attach.",
             "type": "integer"
           }
         },
@@ -3557,6 +3559,41 @@
           "files",
           "bytesAdded",
           "state"
+        ],
+        "type": "object"
+      },
+      "backups.schedule.check.v1.input": {
+        "$ref": "#/components/schemas/backups.schedule.check.v1.input.ScheduleInput"
+      },
+      "backups.schedule.check.v1.input.ScheduleInput": {
+        "additionalProperties": false,
+        "properties": {
+          "schedule": {
+            "description": "A systemd calendar expression.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "backups.schedule.check.v1.output": {
+        "$ref": "#/components/schemas/backups.schedule.check.v1.output.ScheduleCheck"
+      },
+      "backups.schedule.check.v1.output.ScheduleCheck": {
+        "properties": {
+          "next": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "next"
         ],
         "type": "object"
       },
@@ -9479,11 +9516,19 @@
               "$ref": "#/components/schemas/databases.instance.list.v1.output.KeptVolume"
             },
             "type": "array"
+          },
+          "offered": {
+            "description": "The engines and majors databases.instance.create accepts, oldest first for each engine.",
+            "items": {
+              "$ref": "#/components/schemas/databases.instance.list.v1.output.OfferedMajor"
+            },
+            "type": "array"
           }
         },
         "required": [
           "instances",
-          "keptVolumes"
+          "keptVolumes",
+          "offered"
         ],
         "type": "object"
       },
@@ -9576,6 +9621,21 @@
           "name",
           "instance",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "databases.instance.list.v1.output.OfferedMajor": {
+        "properties": {
+          "engine": {
+            "type": "string"
+          },
+          "major": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "major"
         ],
         "type": "object"
       },
@@ -12499,9 +12559,17 @@
             "description": "An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests.",
             "type": "boolean"
           },
+          "windowEnd": {
+            "description": "The end of that window, on the next day when before the start; empty when off.",
+            "type": "string"
+          },
           "windowOpen": {
             "description": "The project's automatic update window is open now on the host's clock.",
             "type": "boolean"
+          },
+          "windowStart": {
+            "description": "The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off.",
+            "type": "string"
           }
         },
         "required": [
@@ -12509,6 +12577,8 @@
           "owner",
           "target",
           "updateAvailable",
+          "windowStart",
+          "windowEnd",
           "windowOpen",
           "digest",
           "updateDue",
@@ -12807,9 +12877,17 @@
             "description": "An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests.",
             "type": "boolean"
           },
+          "windowEnd": {
+            "description": "The end of that window, on the next day when before the start; empty when off.",
+            "type": "string"
+          },
           "windowOpen": {
             "description": "The project's automatic update window is open now on the host's clock.",
             "type": "boolean"
+          },
+          "windowStart": {
+            "description": "The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off.",
+            "type": "string"
           }
         },
         "required": [
@@ -12817,6 +12895,8 @@
           "owner",
           "target",
           "updateAvailable",
+          "windowStart",
+          "windowEnd",
           "windowOpen",
           "digest",
           "updateDue",
@@ -24185,6 +24265,29 @@
         ],
         "type": "object"
       },
+      "stacks.stack.get.v1.output.Commit": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "subject",
+          "author",
+          "date"
+        ],
+        "type": "object"
+      },
       "stacks.stack.get.v1.output.DeployEntry": {
         "properties": {
           "actor": {
@@ -24254,6 +24357,13 @@
           },
           "branch": {
             "type": "string"
+          },
+          "commits": {
+            "description": "The commits behind counts, newest first, from the last fetch; at most 50, and empty when behind is null or 0.",
+            "items": {
+              "$ref": "#/components/schemas/stacks.stack.get.v1.output.Commit"
+            },
+            "type": "array"
           },
           "composeFiles": {
             "items": {
@@ -24386,6 +24496,7 @@
           "fetchedAt",
           "fetchResult",
           "auto",
+          "commits",
           "deploys",
           "envNames",
           "credentials"
@@ -40135,6 +40246,72 @@
         "summary": "List this host's backup runs, oldest first, with each plan's last success."
       }
     },
+    "/api/v1/hosts/{host}/actions/backups.schedule.check/v1/read": {
+      "post": {
+        "operationId": "backups.schedule.check.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/backups.schedule.check.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/backups.schedule.check.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check a backup schedule and show its next three runs, before any random delay."
+      }
+    },
     "/api/v1/hosts/{host}/actions/backups.snapshot.list/v1/read": {
       "post": {
         "operationId": "backups.snapshot.list.v1.read",
@@ -52491,7 +52668,7 @@
             "token": []
           }
         ],
-        "summary": "Read one stack: what the list shows, its last 20 deploys, its deploy key's public half, its host key fingerprint and the names of its env values."
+        "summary": "Read one stack: what the list shows, the commits it is behind, its last 20 deploys, its deploy key's public half, its host key fingerprint and the names of its env values."
       }
     },
     "/api/v1/hosts/{host}/actions/stacks.stack.list/v1/read": {

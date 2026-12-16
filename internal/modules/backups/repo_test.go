@@ -251,12 +251,26 @@ func TestRepoExists(t *testing.T) {
 
 func TestReattach(t *testing.T) {
 	r := newAgentRig(t)
-	r.run.answer = answers(map[string]core.CmdResult{"cat config": {Stdout: []byte("{}")}})
+	snaps := `[{"id":"` + snapshotA + `","time":"2026-12-01T00:00:00Z","tags":["darkpanel","plan:old","kind:files"]}]`
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": {Stdout: []byte("{}")}, "snapshots": {Stdout: []byte(snaps)},
+		"stats": {Stdout: []byte(`{"total_size":4096}`)}})
 	if _, err := r.apply("attach", attachInput(true)); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.subcommands(); !slices.Equal(got, []string{"cat config"}) || r.rows() != 1 {
-		t.Errorf("re-attach ran %v and left %d rows; want cat config alone and 1 row", got, r.rows())
+	if got := r.subcommands(); !slices.Equal(got, []string{"cat config", "snapshots", "stats"}) || r.rows() != 1 {
+		t.Errorf("re-attach ran %v and left %d rows; want a check, what it holds, and 1 row", got, r.rows())
+	}
+	var size int64
+	var count int
+	if err := r.db.Read().QueryRow(`SELECT size_bytes, snapshot_count FROM backups_repos`).Scan(&size, &count); err != nil || size != 4096 || count != 1 {
+		t.Errorf("a re-attached repository holds %d bytes and %d snapshots (%v), want 4096 and 1", size, count, err)
+	}
+
+	// A repository that opens is attached even when it cannot be measured.
+	r = newAgentRig(t)
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": {Stdout: []byte("{}")}, "stats": {ExitCode: 1, Stderr: []byte("Fatal: no")}})
+	if _, err := r.apply("attach", attachInput(true)); err != nil || r.rows() != 1 {
+		t.Errorf("re-attach without a size: %v and %d rows, want it attached", err, r.rows())
 	}
 
 	r = newAgentRig(t)

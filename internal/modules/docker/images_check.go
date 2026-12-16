@@ -67,6 +67,8 @@ type ProjectUpdate struct {
 	Owner           string              `json:"owner" jsonschema:"enum=docker,enum=stacks,enum=databases" jsonschema_description:"The module whose action updates the project."`
 	Target          string              `json:"target" jsonschema_description:"What the owner's update action names: the project, the stack or the database instance."`
 	UpdateAvailable bool                `json:"updateAvailable" jsonschema_description:"A reference one of the project's services uses has an update available."`
+	WindowStart     string              `json:"windowStart" jsonschema_description:"The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off."`
+	WindowEnd       string              `json:"windowEnd" jsonschema_description:"The end of that window, on the next day when before the start; empty when off."`
 	WindowOpen      bool                `json:"windowOpen" jsonschema_description:"The project's automatic update window is open now on the host's clock."`
 	Digest          string              `json:"digest" jsonschema_description:"The registry digests of the project's references with an update available, sorted and joined by commas; empty when none."`
 	UpdateDue       bool                `json:"updateDue" jsonschema_description:"An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests."`
@@ -346,11 +348,11 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 	}
 	now := env.Clock.Now()
 	for _, row := range rows {
-		owner := projectOwnerOf(row.Name, row.Directory)
+		owner, window := projectOwnerOf(row.Name, row.Directory), windows[row.Name]
 		pu := ProjectUpdate{
 			Project: row.Name, Owner: owner, Target: row.Name, UpdateAvailable: len(projectDigests[row.Name]) > 0,
-			WindowOpen: autoupdate.Open(windows[row.Name], now),
-			Digest:     strings.Join(slices.Sorted(maps.Keys(projectDigests[row.Name])), ","),
+			WindowStart: window.Start, WindowEnd: window.End, WindowOpen: autoupdate.Open(window, now),
+			Digest: strings.Join(slices.Sorted(maps.Keys(projectDigests[row.Name])), ","),
 		}
 		if owner == ownerDatabases {
 			pu.Target = strings.TrimPrefix(row.Name, databasesProjectPrefix)

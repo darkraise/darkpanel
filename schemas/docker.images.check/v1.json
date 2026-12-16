@@ -223,6 +223,14 @@
             "type": "boolean",
             "description": "A reference one of the project's services uses has an update available."
           },
+          "windowStart": {
+            "type": "string",
+            "description": "The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off."
+          },
+          "windowEnd": {
+            "type": "string",
+            "description": "The end of that window, on the next day when before the start; empty when off."
+          },
           "windowOpen": {
             "type": "boolean",
             "description": "The project's automatic update window is open now on the host's clock."
@@ -253,6 +261,8 @@
           "owner",
           "target",
           "updateAvailable",
+          "windowStart",
+          "windowEnd",
           "windowOpen",
           "digest",
           "updateDue",

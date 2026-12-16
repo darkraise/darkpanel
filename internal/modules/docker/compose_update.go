@@ -168,9 +168,17 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	// The containers run the configuration the files declare, or
+	// prepareUpdate had refused, so their references are the ones pulled.
+	images := map[string]string{}
+	for _, c := range cs {
+		if c.Config.Labels[oneOffLabel] != "True" {
+			images[c.Config.Labels[serviceLabel]] = c.Config.Image
+		}
+	}
 	diff := planCompose(r, "pull, then up -d --no-build")
 	for _, s := range services {
-		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + ": its image is pulled, and its container recreated when the image changed"})
+		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + ": " + images[s] + " is pulled, and its container recreated when the image changed"})
 	}
 	diff = append(diff,
 		core.DiffLine{Op: " ", Text: "a recreated container loses its writable layer"},

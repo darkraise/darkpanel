@@ -125,6 +125,8 @@ func TestInstanceList(t *testing.T) {
 			{Name: "darkpanel-db-a-data-data", Instance: "a-data", CreatedAt: "2026-12-01T08:00:00Z"},
 			{Name: "darkpanel-db-old-data", Instance: "old", CreatedAt: "2026-12-01T08:00:00Z"},
 		},
+		Offered: []OfferedMajor{{EnginePostgres, "15"}, {EnginePostgres, "16"}, {EnginePostgres, "17"}, {EnginePostgres, "18"}, {EnginePostgres, "19"},
+			{EngineMySQL, "8.4"}, {EngineMySQL, "9.7"}},
 	}
 	if !reflect.DeepEqual(out, want) {
 		t.Errorf("list =\n%+v\nwant\n%+v\n%s", out, want, raw)

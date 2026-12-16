@@ -7,7 +7,8 @@
 -- destination's kind and settings that are not secret. password_ct and
 -- secret_ct are the repository password and the destination's secret,
 -- sealed with associated data "backups_repos.password_ct.<destination id>"
--- and "backups_repos.secret_ct.<destination id>".
+-- and "backups_repos.secret_ct.<destination id>". size_read is when the
+-- size was last asked for.
 CREATE TABLE backups_repos (
     destination_id      TEXT PRIMARY KEY,
     destination_name    TEXT NOT NULL,
@@ -17,6 +18,7 @@ CREATE TABLE backups_repos (
     password_ct         BLOB NOT NULL,
     secret_ct           BLOB NOT NULL,
     size_bytes          INTEGER NOT NULL DEFAULT 0,
+    size_read           TEXT NOT NULL DEFAULT '',
     snapshot_count      INTEGER NOT NULL DEFAULT 0,
     last_check          TEXT NOT NULL DEFAULT '',
     created_at          TEXT NOT NULL

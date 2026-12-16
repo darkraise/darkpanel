@@ -722,8 +722,8 @@ Returned in the `output` field of the response.
 | `repos[].kind` | string | yes |  |
 | `repos[].lastCheck` | string (date-time) or null | no |  |
 | `repos[].location` | string | no |  |
-| `repos[].size` | integer | yes |  |
-| `repos[].snapshots` | integer | yes |  |
+| `repos[].size` | integer | yes | The bytes the whole repository takes at the destination, read at most once a day; 0 until it is read. |
+| `repos[].snapshots` | integer | yes | The Darkpanel snapshots in the whole repository after the last run or attach. |
 
 ## backups.repo.reveal v1
 
@@ -972,6 +972,32 @@ Returned in the `output` field of the response.
 | `runs[].snapshots[].state` | string | yes | Values: succeeded, partial, failed. |
 | `runs[].start` | string | yes |  |
 | `runs[].state` | string | yes | Values: succeeded, partial, failed, skipped. |
+
+## backups.schedule.check v1
+
+Check a backup schedule and show its next three runs, before any random delay.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/backups.schedule.check/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `schedule` | string | yes | A systemd calendar expression. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `next` | array of string | yes |  |
 
 ## backups.snapshot.list v1
 

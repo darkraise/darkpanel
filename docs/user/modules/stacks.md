@@ -242,8 +242,9 @@ many run, when the last fetch ran and how it ended, and the last automatic
 deploy with its commit, result and code. The web shows "Auto-deploy stopped
 at `<short hash>`" from that when it failed or was refused.
 
-`stacks.stack.get` shows one stack: the same, its last 20 deploys, the public
-half of its deploy key, the fingerprint of the SSH server key it checks, the
+`stacks.stack.get` shows one stack: the same, the commits it is behind as the
+last fetch found them, at most 50, its last 20 deploys, the public half of its
+deploy key, the fingerprint of the SSH server key it checks, the
 names of its env values and whether an HTTPS user and token are stored.
 Neither read returns a value, a token or a private key.
 
@@ -315,7 +316,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `stacks.stack.trust` | `darkpanel stacks stack trust` | Compensable | `admin` on the host, with a step-up | Turns the untrusted stack policy off for a stack. |
 | `stacks.stack.untrust` | `darkpanel stacks stack untrust` | Compensable | `admin` on the host | Turns the untrusted stack policy on again for a stack. |
 | `stacks.stack.list` | `darkpanel stacks stack list` | Read | `read` on the host | Lists the host's stacks. It returns no key, token or env value. |
-| `stacks.stack.get` | `darkpanel stacks stack get` | Read | `read` on the host | Reads one stack with its deploy history, deploy key and env value names. It returns no token or env value. |
+| `stacks.stack.get` | `darkpanel stacks stack get` | Read | `read` on the host | Reads one stack with the commits it is behind, its deploy history, deploy key and env value names. It returns no token or env value. |
 
 ## What it changes on the host
 
@@ -332,8 +333,9 @@ Uninstall leaves `/var/lib/darkpanel-data` in place and says so.
 ## When something goes wrong
 
 An untrusted stack whose configuration breaks the policy answers
-`stacks.restricted`, naming the file, service and key and never a value; an
-admin can trust the stack to lift it. Each refusal changes nothing.
+`stacks.restricted`, naming the file, service and key and never a value, in
+one sentence and, for a plan, as one field error each; an admin can trust the
+stack to lift it. Each refusal changes nothing.
 
 | Code | What it means |
 |---|---|

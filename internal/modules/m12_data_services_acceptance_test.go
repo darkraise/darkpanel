@@ -56,6 +56,7 @@ func m12Table() map[string]m12Row {
 		"backups.plan.disable":       {scope: admin},
 		"backups.plan.run":           {scope: operate},
 		"backups.plan.list":          {scope: read},
+		"backups.schedule.check":     {scope: admin},
 		"backups.run.list":           {scope: read},
 		"backups.snapshot.list":      {scope: read},
 		"backups.snapshot.ls":        {scope: read},

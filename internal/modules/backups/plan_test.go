@@ -566,3 +566,17 @@ func TestPlanRun(t *testing.T) {
 		t.Errorf("delete of a running plan: %v, want %s", err, errcode.BackupsRunning)
 	}
 }
+
+func TestScheduleCheck(t *testing.T) {
+	r := newPlanRig(t)
+	ref := core.ActionRef{Name: ID + ".schedule.check", Version: 1}
+	out, err := r.engine.Read(context.Background(), agentAdmin, ref, []byte(`{"schedule":"daily"}`))
+	if want := `{"next":["2026-12-07T03:00:00Z","2026-12-08T03:00:00Z","2026-12-09T03:00:00Z"]}`; err != nil || string(out) != want {
+		t.Errorf("schedule.check of daily: %s, %v, want %s", out, err, want)
+	}
+	_, err = r.engine.Read(context.Background(), agentAdmin, ref, []byte(`{"schedule":"`+badSchedule+`"}`))
+	e := errcode.From(err)
+	if e.Code != errcode.InvalidInput || len(e.Fields) != 1 || e.Fields[0].Path != "/schedule" || e.Fields[0].Message != badScheduleText {
+		t.Errorf("schedule.check of %q: %+v, want systemd's words at /schedule", badSchedule, e)
+	}
+}

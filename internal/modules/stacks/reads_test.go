@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +58,27 @@ func TestStackReads(t *testing.T) {
 		c1, c4, string(commits))
 	r.exec(`INSERT INTO stacks_auto (stack, commit_hash, result, code, change_id, at) VALUES ('shop', ?, 'failed', 'stacks.restricted', 'ch-9', '2026-12-08T12:06:00Z')`, c3)
 
+	// hashes are the commits stacks.stack.get names, which count as many as
+	// the stack is behind.
+	hashes := func() []string {
+		t.Helper()
+		got, err := r.get("shop")
+		if err != nil || got.Commits == nil {
+			t.Fatalf("get = %+v, %v; want a list of commits", got, err)
+		}
+		out := []string{}
+		for _, c := range got.Commits {
+			out = append(out, c.Hash)
+		}
+		if n := got.Behind; n != nil && *n != len(out) || n == nil && len(out) != 0 {
+			t.Errorf("behind = %v with commits %q, want one number", n, out)
+		}
+		return out
+	}
+	if got := hashes(); !slices.Equal(got, []string{c4, c3, c2}) {
+		t.Errorf("commits %q, want the last fetch's three, newest first", got)
+	}
+
 	list := r.list()
 	if len(list) != 2 || list[0].Name != "shop" || list[1].Name != "web" {
 		t.Fatalf("list = %+v, want shop and web", list)
@@ -84,6 +106,9 @@ func TestStackReads(t *testing.T) {
 	if b := r.list()[0].Behind; b == nil || *b != 2 {
 		t.Errorf("after a deploy of c2 behind = %v, want 2 from the last fetch's commits", b)
 	}
+	if got := hashes(); !slices.Equal(got, []string{c4, c3}) {
+		t.Errorf("after a deploy of c2 commits %q, want those after it", got)
+	}
 	d.mustDeploy("shop", c3)
 	if b := r.list()[0].Behind; b == nil || *b != 1 {
 		t.Errorf("after a deploy of c3 behind = %v, want 1", b)
@@ -91,6 +116,9 @@ func TestStackReads(t *testing.T) {
 	r.exec(`UPDATE stacks_fetch SET head = ? WHERE stack = 'shop'`, c3)
 	if b := r.list()[0].Behind; b == nil || *b != 0 {
 		t.Errorf("at the head behind = %v, want 0", b)
+	}
+	if got := hashes(); len(got) != 0 {
+		t.Errorf("at the head commits %q, want none", got)
 	}
 	one, _ := json.Marshal([]Commit{{Hash: c4, Subject: "Change c4"}})
 	r.exec(`UPDATE stacks_fetch SET deployed = ?, head = ?, commits_json = ? WHERE stack = 'shop'`, c3, c4, string(one))
@@ -100,6 +128,9 @@ func TestStackReads(t *testing.T) {
 	r.exec(`UPDATE stacks_fetch SET deployed = ?, commits_json = '[]', head = ? WHERE stack = 'shop'`, c1, strings.Repeat("c9", 20))
 	if b := r.list()[0].Behind; b != nil {
 		t.Errorf("behind = %v, want unknown when the deployed commit is not in the last fetch", *b)
+	}
+	if got := hashes(); len(got) != 0 {
+		t.Errorf("commits %q when the last fetch does not hold the deployed one, want none", got)
 	}
 
 	got, err := r.get("shop")

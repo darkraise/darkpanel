@@ -614,7 +614,9 @@ Returned in the `output` field of the response.
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
 | `projects[].updateAvailable` | boolean | yes | A reference one of the project's services uses has an update available. |
 | `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests. |
+| `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
+| `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
 | `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
@@ -664,7 +666,9 @@ Returned in the `output` field of the response.
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
 | `projects[].updateAvailable` | boolean | yes | A reference one of the project's services uses has an update available. |
 | `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests. |
+| `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
+| `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
 | `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
