@@ -142,12 +142,12 @@ Both pages were read on 2026-11-05 for heading order and for link text that name
 | Criterion | Level | Method | Evidence |
 |---|---|---|---|
 | 1.1.1 Non-text content | A | automated | `web/src/pages/m10.a11y.test.tsx` (each metrics chart is an image named by its latest, min and max) |
-| 1.3.1 Info and relationships | A | automated | `web/src/pages/m10.a11y.test.tsx` |
-| 1.4.10 Reflow | AA | automated | `web/e2e/m10-layout.pw.ts` (tables stack as cards at 375 px, no sideways scroll) |
-| 2.1.1 Keyboard | A | automated | `web/src/pages/m10.a11y.test.tsx`, `web/src/pages/host-metrics.test.tsx` (the range is a radio group moved by arrow keys) |
+| 1.3.1 Info and relationships | A | automated | `web/src/pages/m10.a11y.test.tsx`, `web/src/pages/backup-destinations.a11y.test.tsx` |
+| 1.4.10 Reflow | AA | automated | `web/e2e/m10-layout.pw.ts` (tables stack as cards at 375 px, no sideways scroll), `web/e2e/m12-destinations.pw.ts`, `web/e2e/m12-layout.pw.ts` |
+| 2.1.1 Keyboard | A | automated | `web/src/pages/m10.a11y.test.tsx`, `web/src/pages/host-metrics.test.tsx` (the range is a radio group moved by arrow keys), `web/e2e/m12-destinations.pw.ts` (a destination added, its key copied and tested by keyboard alone) |
 | 2.1.2 No keyboard trap | A | automated | `web/src/pages/m10.a11y.test.tsx` (Escape closes each dialog and returns focus to its trigger) |
 | 2.4.3 Focus order | A | automated | `web/src/pages/m10.a11y.test.tsx` |
-| 4.1.2 Name, role, value | A | automated | `web/src/pages/m10.a11y.test.tsx` |
+| 4.1.2 Name, role, value | A | automated | `web/src/pages/m10.a11y.test.tsx`, `web/src/pages/backup-destinations.a11y.test.tsx` |
 
 ### Host administration
 

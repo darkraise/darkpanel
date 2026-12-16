@@ -6,6 +6,7 @@ import { globalPages, moduleRegistry } from "@/modules/registry"
 import type { GlobalPage } from "@/modules/types"
 import { AlertsPage } from "@/pages/alerts"
 import { AuditPage } from "@/pages/audit"
+import { BackupDestinationsPage } from "@/pages/backup-destinations"
 import { ChangePage } from "@/pages/change"
 import { EnrollPage } from "@/pages/enroll"
 import { GroupsPage } from "@/pages/groups"
@@ -108,6 +109,7 @@ export function App() {
           <Route path="settings/groups" element={<RequireAdmin><GroupsPage /></RequireAdmin>} />
           <Route path="settings/sign-in" element={<RequireAdmin><SignInSettingsPage /></RequireAdmin>} />
           <Route path="settings/notifications" element={<RequireAdmin><NotificationsPage /></RequireAdmin>} />
+          <Route path="settings/backup-destinations" element={<RequireAdmin><BackupDestinationsPage /></RequireAdmin>} />
           {globalPages(moduleRegistry).map((page) => (
             <Route key={page.path} path={`${page.path}/*`} element={<RequireAdmin><GlobalPageView page={page} /></RequireAdmin>} />
           ))}
