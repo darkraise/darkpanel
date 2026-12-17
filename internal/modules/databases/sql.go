@@ -3,6 +3,11 @@ package databases
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -331,13 +336,37 @@ func pgGlobalsErrors(inst Instance, stderr []byte) error {
 	return errcode.New(errcode.Unavailable, detail)
 }
 
+// pgVerifierRounds is PostgreSQL's own default (scram_iterations).
+const pgVerifierRounds = 4096
+
+// pgVerifier is what PostgreSQL stores for password under salt, a
+// SCRAM-SHA-256 verifier (RFC 5802): a statement that sets it gives the
+// role the password without holding it. A password of this module is ASCII
+// letters and digits, which SASLprep leaves as they are.
+func pgVerifier(password string, salt []byte) (string, error) {
+	salted, err := pbkdf2.Key(sha256.New, password, salt, pgVerifierRounds, sha256.Size)
+	if err != nil {
+		return "", fmt.Errorf("databases: derive a password verifier: %w", err)
+	}
+	mac := func(text string) []byte {
+		h := hmac.New(sha256.New, salted)
+		h.Write([]byte(text))
+		return h.Sum(nil)
+	}
+	stored := sha256.Sum256(mac("Client Key"))
+	b64 := base64.StdEncoding.EncodeToString
+	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", pgVerifierRounds, b64(salt), b64(stored[:]), b64(mac("Server Key"))), nil
+}
+
 // RestoreGlobals runs the statements GlobalsDump wrote in inst, then sets
 // the superuser's password to inst.SuperPassword, the one Darkpanel holds,
 // whether or not they ran to their end. PostgreSQL's file makes each role
 // and then alters it, the superuser and its password too, so psql runs it
 // without ON_ERROR_STOP: a role that exists only reports an error, and any
-// other error fails the load once every statement ran. MySQL's file leaves
-// root out; mysql stops at its first error.
+// other error fails the load once every statement ran. The reset shares the
+// file's session there, so it sends a verifier, never the password itself:
+// the server may log what that session runs. MySQL's file leaves root out;
+// mysql stops at its first error.
 func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) error {
 	lit, err := sqlSecret(inst.SuperPassword)
 	if err != nil {
@@ -346,10 +375,18 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 	var ec dockerapi.ExecCreate
 	var input io.Reader = bytes.NewReader(sql)
 	reset := script{text: "ALTER USER 'root'@'localhost' IDENTIFIED BY " + lit + ";\n"}
+	secrets := []string{inst.SuperPassword}
 	switch inst.Engine {
 	case EnginePostgres:
 		ec = dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-U", "postgres", "-d", "postgres"}, User: "postgres", AttachStdin: true}
-		reset = script{text: "ALTER ROLE postgres PASSWORD " + lit + ";\n"}
+		salt := make([]byte, 16)
+		_, _ = rand.Read(salt) // never fails
+		verifier, err := pgVerifier(inst.SuperPassword, salt)
+		if err != nil {
+			return err
+		}
+		secrets = append(secrets, verifier)
+		reset = script{text: "ALTER ROLE postgres PASSWORD '" + verifier + "';\n"}
 		// The file holds each role's password hash, which a statement that
 		// fails would put in the container's log. The session ends on the
 		// reset itself: psql goes on with what it has read when the restore
@@ -358,7 +395,7 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 		// or leave a transaction aborted, in which the settings and the reset
 		// would fail and the server would log the failed statement: the
 		// transaction is ended and logging turned off again before the
-		// statement with the password. With no transaction open, ROLLBACK
+		// statement with the verifier. With no transaction open, ROLLBACK
 		// only warns.
 		input = io.MultiReader(strings.NewReader(pgUnlogged), input, strings.NewReader("\nROLLBACK;\n"+pgUnlogged+reset.text))
 	case EngineMySQL:
@@ -383,7 +420,7 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 	// the caller's context ended under it.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), superResetTimeout)
 	defer cancel()
-	if _, err := run(rctx, api, inst, reset, inst.SuperPassword); err != nil {
+	if _, err := run(rctx, api, inst, reset, secrets...); err != nil {
 		why := errcode.From(err).Detail
 		if why == "" {
 			why = err.Error()

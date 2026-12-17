@@ -1,7 +1,11 @@
 package databases
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"io"
 	"slices"
@@ -478,18 +482,29 @@ func TestRestoreGlobals(t *testing.T) {
 		// transaction aborted, in which every later statement fails and is
 		// logged: the session ends the transaction and turns logging off
 		// again before the statement that holds the password.
-		if !strings.Contains(g.inputs[0], file) || !strings.HasSuffix(g.inputs[0], "\nROLLBACK;\n"+pgUnlogged+"ALTER ROLE postgres PASSWORD 's3cretPW';\n") {
+		// It sets a verifier of the password, which the file's last statement
+		// could otherwise make the server log.
+		_, verifier, _ := strings.Cut(strings.TrimSuffix(g.inputs[1], "';\n"), "ALTER ROLE postgres PASSWORD '")
+		salt, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.Split(verifier+"$", "$")[1], "4096:"))
+		if err != nil || len(salt) != 16 {
+			t.Fatalf("the second exec read %q, want a SCRAM-SHA-256 verifier with a salt of 16 bytes", g.inputs[1])
+		}
+		if want, err := pgVerifier("s3cretPW", salt); err != nil || verifier != want {
+			t.Errorf("the verifier is %q, want %q of the superuser's password (%v)", verifier, want, err)
+		}
+		reset := "ALTER ROLE postgres PASSWORD '" + verifier + "';\n"
+		if !strings.Contains(g.inputs[0], file) || !strings.HasSuffix(g.inputs[0], "\nROLLBACK;\n"+pgUnlogged+reset) {
 			t.Errorf("psql read %q, want the globals file, then a rollback, logging turned off again and the superuser's password", g.inputs[0])
 		}
-		if !strings.Contains(g.inputs[1], "ALTER ROLE postgres PASSWORD 's3cretPW';") || !strings.Contains(strings.Join(g.cmds[1], " "), "ON_ERROR_STOP=1") {
+		if !strings.HasSuffix(g.inputs[1], reset) || !strings.Contains(strings.Join(g.cmds[1], " "), "ON_ERROR_STOP=1") {
 			t.Errorf("the second exec %q read %q, want the superuser's password set back, stopping at an error", g.cmds[1], g.inputs[1])
 		}
 		for i, in := range g.inputs {
 			if !strings.HasPrefix(in, pgUnlogged) {
 				t.Errorf("exec %d does not turn statement logging off first: %q", i, in)
 			}
-			if strings.Contains(strings.Join(g.cmds[i], " "), "s3cretPW") {
-				t.Errorf("exec %d names the password in its command: %q", i, g.cmds[i])
+			if strings.Contains(strings.Join(g.cmds[i], " ")+in, "s3cretPW") {
+				t.Errorf("exec %d names the password: %q reads %q", i, g.cmds[i], in)
 			}
 		}
 	})
@@ -601,4 +616,41 @@ func TestRestoreGlobals(t *testing.T) {
 			t.Fatalf("err %v after %d execs, want a refusal before any", err, len(g.cmds))
 		}
 	})
+}
+
+// The exchange of RFC 7677 section 3 for the password "pencil" proves both
+// keys of the verifier.
+func TestPgVerifier(t *testing.T) {
+	decode := func(s string) []byte {
+		b, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	mac := func(key []byte) []byte {
+		h := hmac.New(sha256.New, key)
+		h.Write([]byte("n=user,r=rOprNGfwEbeRWgbNEkqO,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096," +
+			"c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0"))
+		return h.Sum(nil)
+	}
+	got, err := pgVerifier("pencil", decode("W22ZaJ0SNY7soEsUEjb6gQ=="))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, keys, _ := strings.Cut(strings.TrimPrefix(got, "SCRAM-SHA-256$"), "$")
+	stored, server, ok := strings.Cut(keys, ":")
+	if !ok || head != "4096:W22ZaJ0SNY7soEsUEjb6gQ==" || !strings.HasPrefix(got, "SCRAM-SHA-256$") {
+		t.Fatalf("verifier %q, want SCRAM-SHA-256$4096:<salt>$<stored key>:<server key>", got)
+	}
+	if sig := mac(decode(server)); !bytes.Equal(sig, decode("6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=")) {
+		t.Errorf("the server key signs %x, not the exchange's signature", sig)
+	}
+	clientKey := mac(decode(stored))
+	for i, b := range decode("dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=") {
+		clientKey[i] ^= b
+	}
+	if sum := sha256.Sum256(clientKey); !bytes.Equal(sum[:], decode(stored)) {
+		t.Error("the stored key does not take the exchange's client proof")
+	}
 }

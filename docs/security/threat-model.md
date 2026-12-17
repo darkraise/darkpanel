@@ -448,6 +448,7 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - An untrusted stack's configuration is checked, raw and as Compose resolves it, before every deploy, update and undo; `stacks.restricted` refuses privileged containers, host namespaces, added capabilities, devices and binds outside the stack's directory. Trusting a stack needs a step-up, and the web UI shows it as "Trusted with root" (`internal/modules/stacks/policy.go`).
 - Automatic changes run through plan and apply as `system:auto-deploy` or `system:auto-update`, appear in the audit under those actors, roll back on failure and notify (`internal/modules/stacks/controller/service.go`, `internal/modules/docker/controller/service.go`).
 - A database dump is restored over existing data only when this host recorded that it finished. One from before the host attached the repository is offered as unconfirmed and restored only as a copy or into a new database (`internal/modules/backups/snapshots.go`, `internal/modules/backups/restore_db.go`).
+- A restore of PostgreSQL's users and grants sets the superuser's password back through a SCRAM-SHA-256 verifier, so the password cannot reach the container's log (`internal/modules/databases/sql.go`).
 
 #### Residual risk
 

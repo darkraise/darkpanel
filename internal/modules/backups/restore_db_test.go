@@ -510,7 +510,7 @@ func TestRestoreIntoNewName(t *testing.T) {
 func TestRestoreGlobals(t *testing.T) {
 	id := snapID(0)
 	resets := map[string]string{
-		"pg1": "ALTER ROLE postgres PASSWORD '" + dumpSuperPassword + "';",
+		"pg1": "ALTER ROLE postgres PASSWORD 'SCRAM-SHA-256$4096:",
 		"my1": "ALTER USER 'root'@'localhost' IDENTIFIED BY '" + dumpSuperPassword + "';",
 	}
 	client := map[string]string{"pg1": "psql", "my1": "mysql"}
@@ -568,6 +568,9 @@ func TestRestoreGlobals(t *testing.T) {
 			for _, e := range []*dumpExec{load, reset} {
 				if strings.Contains(strings.Join(e.cmd, " "), dumpSuperPassword) {
 					t.Errorf("%q names the superuser password", e.cmd)
+				}
+				if c.instance == "pg1" && strings.Contains(e.in, dumpSuperPassword) {
+					t.Errorf("%q reads the superuser password %q, want only a verifier of it", e.cmd, e.in)
 				}
 			}
 			if out.Kind != "globals" || !slices.Equal(out.Targets, []string{c.instance + " globals"}) || out.PreRestoreSnapshot != preRestoreID {
