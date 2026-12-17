@@ -154,6 +154,7 @@ func TestM3dxImage(t *testing.T) {
 	for name, prefix := range map[string]string{
 		"pebble":              "ghcr.io/letsencrypt/pebble:",
 		"pebble-challtestsrv": "ghcr.io/letsencrypt/pebble-challtestsrv:",
+		"minio":               "docker.io/pgsty/minio:",
 	} {
 		ref, err := m3dxImage(name)
 		if err != nil || !strings.HasPrefix(ref, prefix) || !strings.Contains(ref, "@sha256:") {

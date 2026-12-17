@@ -41,6 +41,7 @@ func validContainers() []Container {
 	return []Container{
 		{Name: "pebble", Ref: "ghcr.io/letsencrypt/pebble:2.10.1@sha256:" + strings.Repeat("c", 64)},
 		{Name: "pebble-challtestsrv", Ref: "ghcr.io/letsencrypt/pebble-challtestsrv:2.10.1@sha256:" + strings.Repeat("d", 64)},
+		{Name: "minio", Ref: "docker.io/pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:" + strings.Repeat("e", 64)},
 	}
 }
 
@@ -102,10 +103,10 @@ func TestPinChecks(t *testing.T) {
 		{"quote in a container ref", func(p *Pins) {
 			p.Containers[1].Ref = "ghcr.io/letsencrypt/pebble':2.10.1@sha256:" + strings.Repeat("d", 64)
 		}, "not <registry>/<repository>:<tag>@sha256"},
-		{"missing container", func(p *Pins) { p.Containers = p.Containers[:1] }, "want [pebble pebble-challtestsrv]"},
+		{"missing container", func(p *Pins) { p.Containers = p.Containers[:1] }, "want [pebble pebble-challtestsrv minio]"},
 		{"containers out of order", func(p *Pins) {
 			p.Containers[0], p.Containers[1] = p.Containers[1], p.Containers[0]
-		}, "want [pebble pebble-challtestsrv]"},
+		}, "want [pebble pebble-challtestsrv minio]"},
 	}
 	for _, c := range cases {
 		p := Pins{Scanner: "debian-13", OS: []OS{validOS("debian-13")}, Containers: validContainers()}

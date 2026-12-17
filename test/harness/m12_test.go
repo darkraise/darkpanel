@@ -1,0 +1,883 @@
+//go:build harness
+
+package harness
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/modules/docker"
+	"github.com/darkraise/darkpanel/internal/modules/jobs"
+	"github.com/darkraise/darkpanel/internal/modules/stacks"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/update"
+	"github.com/darkraise/darkpanel/test/harness/vm"
+)
+
+// m12Deadline bounds TestM12. The workflow step's -timeout keeps 10 minutes
+// more for the cleanups that stop the VMs.
+const m12Deadline = 80 * time.Minute
+
+// TestM12 is the M12 harness job: backups with the pinned restic to a real S3
+// server and a real sshd, and managed PostgreSQL and MySQL instances, through
+// the API on a real agent of -os. The workflow selects it with -run, -os, -m2
+// and -m12.
+func TestM12(t *testing.T) {
+	if *osFlag == "" || *m2Flag == "" || !*m12Flag {
+		t.Skip("no -os, -m2 or -m12 given: the VM tests run in .github/workflows/harness.yml")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), m12Deadline)
+	t.Cleanup(cancel)
+	r := &m12Run{m11Run: m11Run{ctx: ctx, f: m12Lab(ctx, t)}}
+	m12Steps(t, []m12Step{
+		{"setup", true, r.setup},
+		{"backups", false, r.backups},
+		{"databases", false, r.databases},
+	})
+}
+
+// m12Lab is m5dLab with an agent that has the memory for an S3 server and
+// three database instances.
+func m12Lab(ctx context.Context, t *testing.T) *fleet {
+	t.Helper()
+	lab := NewLab(t)
+	o, targetImg, scannerImg := harnessImages(ctx, t)
+	key, err := vm.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgs := m5Configs(lab, o, targetImg, scannerImg, key)
+	cfgs[1].MemoryMiB = 4096
+	vms := lab.Boot(ctx, t, cfgs)
+	f := &fleet{os: o, controller: vms[0], agent: vms[1], scanner: vms[2]}
+	serveReleases(ctx, t, f)
+	scenarioInstall(ctx, t, f)
+	return f
+}
+
+// setup makes what the scenarios back up to: an S3 server whose certificate
+// the host trusts, an account sshd serves SFTP to, and the host's repository
+// at a destination on each.
+func (r *m12Run) setup(t *testing.T) {
+	for _, m := range []string{"docker", "backups", "databases", "stacks"} {
+		r.waitUsable(t, m)
+	}
+	r.retry(t, "command -v git >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -q git >/dev/null")
+	minio, err := m3dxImage("minio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, image := range []string{minio, m12PGOld, m12MySQL84, m12MySQL97} {
+		r.retry(t, "docker pull --quiet "+image)
+	}
+	r.root(t, "docker tag "+m12PGOld+" "+m12PGTag+" && mkdir -p "+m12Dir)
+
+	ca, cert, key, err := m12Certs(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.accessKey, r.secretKey = rand.Text(), rand.Text()
+	r.root(t, "mkdir -p /etc/m12/certs "+m12MinIOData+"/"+m12Bucket)
+	r.put(t, "/usr/local/share/ca-certificates/m12-lab.crt", "0644", ca)
+	r.put(t, "/etc/m12/certs/public.crt", "0644", cert)
+	r.put(t, "/etc/m12/certs/private.key", "0600", key)
+	r.put(t, "/etc/m12/minio.env", "0600", []byte("MINIO_ROOT_USER="+r.accessKey+"\nMINIO_ROOT_PASSWORD="+r.secretKey+"\n"))
+	r.root(t, "update-ca-certificates >/dev/null")
+	r.root(t, "docker run -d --name "+m12MinIO+" --restart always --env-file /etc/m12/minio.env -p "+m12MinIOAddr+":9000"+
+		" -v /etc/m12/certs:/certs:ro -v "+m12MinIOData+":/data "+minio+" server /data --certs-dir /certs --address :9000")
+	r.waitS3(t)
+	r.s3 = r.s3Destination(t, "m12-s3", "fleet")
+
+	r.root(t, "useradd -m -s /bin/bash m12sftp && install -d -m 0700 -o m12sftp -g m12sftp /home/m12sftp/.ssh")
+	var d controller.Destination
+	r.applyOn(t, "", "backups.destination.create", controller.DestinationInput{Name: "m12-sftp", Kind: controller.KindSFTP,
+		SFTP: &controller.SFTPInput{Host: "127.0.0.1", User: "m12sftp", BasePath: "/home/m12sftp/backups", KnownHosts: r.hostKey(t)}}, &d)
+	if d.SFTP == nil || d.SFTP.PublicKey == "" {
+		t.Fatal("the SFTP destination shows no public key")
+	}
+	r.authorize(t, "m12sftp", d.SFTP.PublicKey)
+	r.sftp = d.ID
+
+	for _, id := range []string{r.s3, r.sftp} {
+		// The first test downloads the pinned restic.
+		r.eventually(t, 5*time.Minute, func(ctx context.Context) error {
+			var p controller.ProbeResult
+			in := controller.DestinationTestInput{Destination: id, HostID: r.f.agentID}
+			if err := r.f.api.Read(ctx, "", "backups.destination.test/v1", in, &p); err != nil {
+				return err
+			}
+			if p.Result != "reachable" {
+				return fmt.Errorf("harness: destination %s is %s: %s", id, p.Result, p.Detail)
+			}
+			return nil
+		})
+	}
+	r.s3Kit, r.sftpKit = r.repository(t, r.s3), r.repository(t, r.sftp)
+}
+
+// s3Destination creates a destination in the lab's bucket below prefix.
+func (r *m12Run) s3Destination(t *testing.T, name, prefix string) string {
+	t.Helper()
+	var d controller.Destination
+	r.applyOn(t, "", "backups.destination.create", controller.DestinationInput{Name: name, Kind: controller.KindS3,
+		S3: &controller.S3Input{Endpoint: "https://" + m12MinIOAddr, Bucket: m12Bucket, Prefix: prefix,
+			AccessKeyID: r.accessKey, SecretKey: r.secretKey}}, &d)
+	return d.ID
+}
+
+// repository makes the agent's repository at destination and returns its
+// recovery kit, whose password may not be printed.
+func (r *m12Run) repository(t *testing.T, destination string) controller.Kit {
+	t.Helper()
+	ch := r.applyOn(t, "", "backups.repo.init", controller.InitInput{HostID: r.f.agentID, Destination: destination}, nil)
+	var kit controller.Kit
+	r.take(t, ch.ID, &kit)
+	if kit.Password == "" || kit.Location == "" || kit.ResticVersion != platform.ToolPins["restic"].Version {
+		t.Fatalf("the recovery kit of %s names location %q, restic %q and a password: %t", destination, kit.Location, kit.ResticVersion, kit.Password != "")
+	}
+	return kit
+}
+
+// hostKey is the known_hosts line of the agent's own sshd.
+func (r *m12Run) hostKey(t *testing.T) string {
+	t.Helper()
+	return "127.0.0.1 " + r.root(t, "cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub")
+}
+
+// authorize lets the private half of the public key line sign user in.
+func (r *m12Run) authorize(t *testing.T, user, line string) {
+	t.Helper()
+	file := "/home/" + user + "/.ssh/authorized_keys"
+	r.root(t, "printf '%s\\n' "+m3Quote(strings.TrimSpace(line))+" >> "+file+" && chown "+user+": "+file+" && chmod 0600 "+file)
+}
+
+const (
+	m12Files   = m12Dir + "/files"
+	m12Stopper = "m12-stopper" // the container of the volume m12-stop
+	m12Live    = "m12-live"    // the container of the volume of that name
+)
+
+func (r *m12Run) backups(t *testing.T) {
+	if r.s3 == "" || r.sftp == "" {
+		t.Fatal("the setup made no repository")
+	}
+	r.root(t, "mkdir -p "+m12Files+"/sub && cd "+m12Files+` && head -c 64M /dev/urandom > random.bin && echo first > note.txt && : > empty &&
+echo two > 'sub/two words' && ln -s ../note.txt sub/link && chmod 0640 note.txt && chown 1234:1234 empty
+docker volume create m12-live >/dev/null && docker volume create m12-stop >/dev/null
+head -c 1M /dev/urandom > `+m12VolumeDir("m12-live")+`/live.bin
+head -c 128M /dev/urandom > `+m12VolumeDir("m12-stop")+`/stop.bin && echo keep > `+m12VolumeDir("m12-stop")+`/keep.txt`)
+	for name, volume := range map[string]string{m12Live: "m12-live", m12Stopper: "m12-stop"} {
+		r.root(t, "docker run -d --init --restart unless-stopped --name "+name+" -v "+volume+":/m12 --entrypoint sleep "+m12PGOld+" infinity")
+	}
+	m12Steps(t, []m12Step{
+		{"timer", true, r.backupTimer},
+		{"restores", false, r.backupRestores},
+		{"agent-restart", false, r.backupAgentRestart},
+		{"agent-stopped", false, r.backupAgentStopped},
+		{"reboot", false, r.backupReboot},
+		{"recovery-kit", false, r.backupKit},
+		{"root", false, r.backupRoot},
+		{"reads", false, r.backupReads},
+		// Last: a run that cannot get past a killed one holds the host's
+		// backup lock.
+		{"killed", false, r.backupKilled},
+	})
+}
+
+// plan creates a backup plan that keeps every snapshot the scenarios take.
+func (r *m12Run) plan(t *testing.T, slug, repo, schedule string, src backups.Sources, excludes ...string) {
+	t.Helper()
+	zero := 0
+	r.apply(t, "backups.plan.create", backups.PlanInput{Slug: slug, Repo: repo, Sources: src, Excludes: excludes,
+		Schedule: schedule, RandomDelaySeconds: &zero, Retention: &backups.Retention{Last: 100}}, nil)
+}
+
+// backupTimer: a plan with a path, a live volume and a stop-marked volume
+// runs on its timer; only the last one's container is stopped for it.
+func (r *m12Run) backupTimer(t *testing.T) {
+	r.plan(t, "m12-files", r.s3, "minutely", backups.Sources{Paths: []string{m12Files},
+		Volumes: []backups.VolumeSource{{Name: "m12-live"}, {Name: "m12-stop", StopContainers: true}}})
+	rec := m12Succeeded(t, r.waitRun(t, "m12-files", 0, 6*time.Minute))
+	r.apply(t, "backups.plan.disable", backups.SlugInput{Slug: "m12-files"}, nil)
+	r.waitIdle(t, "m12-files", 3*time.Minute)
+	m12Snapshot(t, rec, "files")
+	m12Snapshot(t, rec, "volume")
+	r.waitRunning(t, m12Stopper, true, time.Minute)
+
+	begin, err := time.Parse(time.RFC3339, rec.Start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, stopped := range map[string]bool{m12Stopper: true, m12Live: false} {
+		out, err := r.container(r.ctx, name, "{{.State.StartedAt}}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := time.Parse(time.RFC3339Nano, out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at.After(begin) != stopped {
+			t.Errorf("container %s started at %s and the run at %s, want it restarted by the run: %t", name, out, rec.Start, stopped)
+		}
+	}
+}
+
+// backupRestores: a copy and restores in place of files and of a volume are
+// byte-identical; files the snapshot lacks stay, and go from a volume.
+func (r *m12Run) backupRestores(t *testing.T) {
+	rec := r.runNow(t, "m12-files", 10*time.Minute)
+	files, volume := m12Snapshot(t, rec, "files"), m12Snapshot(t, rec, "volume")
+	stopDir := m12VolumeDir("m12-stop")
+	wantFiles, wantLive, wantStop := r.manifest(t, m12Files), r.manifest(t, m12VolumeDir("m12-live")), r.manifest(t, stopDir)
+
+	var c backups.RestoredCopy
+	r.apply(t, "backups.restore.copy", backups.RestoreCopyInput{Repo: r.s3, Snapshot: files}, &c)
+	m12Same(t, "the copy of the files", r.manifest(t, c.Path+m12Files), wantFiles)
+	m12Same(t, "the copy of the live volume", r.manifest(t, c.Path+m12VolumeDir("m12-live")), wantLive)
+	var l backups.RestoreList
+	r.read(t, "backups.restore.list", struct{}{}, &l)
+	if !slices.ContainsFunc(l.Restores, func(x backups.RestoredCopy) bool { return x.ID == c.ID && x.Size > 0 }) {
+		t.Errorf("backups.restore.list does not hold the copy %s with its size", c.ID)
+	}
+
+	r.root(t, "cd "+m12Files+" && echo changed > note.txt && rm random.bin && echo extra > extra.txt")
+	r.stepUp(t)
+	var in backups.RestoredInplace
+	r.apply(t, "backups.restore.inplace", backups.RestoreInplaceInput{Repo: r.s3, Snapshot: files, Kind: "files", Paths: []string{m12Files}}, &in)
+	if in.PreRestoreSnapshot == "" {
+		t.Error("the restore of the files names no pre-restore snapshot")
+	}
+	if got := r.root(t, "cat "+m12Files+"/extra.txt && rm "+m12Files+"/extra.txt"); got != "extra" {
+		t.Errorf("the file the snapshot lacks holds %q after the restore, want it untouched", got)
+	}
+	m12Same(t, "the files restored in place", r.manifest(t, m12Files), wantFiles)
+
+	r.root(t, "cd "+stopDir+" && echo changed > keep.txt && echo extra > extra.txt")
+	r.apply(t, "backups.restore.inplace", backups.RestoreInplaceInput{Repo: r.s3, Snapshot: volume, Kind: "volume"}, nil)
+	m12Same(t, "the volume restored in place", r.manifest(t, stopDir), wantStop)
+	r.waitRunning(t, m12Stopper, true, time.Minute)
+}
+
+func m12Same(t *testing.T, what, got, want string) {
+	t.Helper()
+	if want == "" || got != want {
+		t.Errorf("%s:\n%s\nwant\n%s", what, got, want)
+	}
+}
+
+// hold starts a run of plan, whose source is the stop-marked volume, with the
+// S3 server paused: the container is stopped and restic waits.
+func (r *m12Run) hold(t *testing.T, plan string) {
+	t.Helper()
+	r.pauseS3(t)
+	r.apply(t, "backups.plan.run", backups.SlugInput{Slug: plan}, nil)
+	r.waitRunning(t, m12Stopper, false, 2*time.Minute)
+	r.eventually(t, time.Minute, func(ctx context.Context) error { return r.inUnit(ctx, m12BackupUnit(plan), "/restic") })
+}
+
+// backupAgentRestart: an agent restart ends neither a run, whose containers
+// stay stopped until its snapshot ends, nor a restore, and both are recorded.
+func (r *m12Run) backupAgentRestart(t *testing.T) {
+	r.plan(t, "m12-held", r.s3, m12Never, backups.Sources{Volumes: []backups.VolumeSource{{Name: "m12-stop", StopContainers: true}}})
+	n := r.countRuns(t, "m12-held")
+	r.hold(t, "m12-held")
+	r.restartAgent(t, m12BackupUnit("m12-held"))
+	r.waitRunning(t, m12Stopper, false, 10*time.Second)
+	r.resumeS3()
+	rec := m12Succeeded(t, r.waitRun(t, "m12-held", n, 10*time.Minute))
+	r.waitRunning(t, m12Stopper, true, time.Minute)
+
+	// The restore starts while the test holds the backup lock, so the server
+	// is paused before restic first asks it.
+	r.root(t, "systemd-run --quiet --collect --unit=m12-lock flock "+m12BackupLock+" sleep 600")
+	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl stop m12-lock.service") })
+	r.eventually(t, time.Minute, func(ctx context.Context) error {
+		_, err := r.f.agent.Run(ctx, "! sudo flock -n "+m12BackupLock+" true")
+		return err
+	})
+	id := r.start(t, "backups.restore.copy", backups.RestoreCopyInput{Repo: r.s3, Snapshot: m12Snapshot(t, rec, "volume")})
+	r.pauseS3(t)
+	r.root(t, "systemctl stop m12-lock.service")
+	unit := m12TaskUnit(id)
+	r.eventually(t, 2*time.Minute, func(ctx context.Context) error { return r.inUnit(ctx, unit, "/restic") })
+	r.restartAgent(t, unit)
+	r.resumeS3()
+	var c backups.RestoredCopy
+	r.completed(t, id, &c)
+	dir := m12VolumeDir("m12-stop")
+	m12Same(t, "the copy restored across an agent restart", r.manifest(t, c.Path+dir), r.manifest(t, dir))
+}
+
+// backupAgentStopped: a timer that fires while the agent is stopped runs its
+// plan and records the run.
+func (r *m12Run) backupAgentStopped(t *testing.T) {
+	const plan = "m12-stopped"
+	r.plan(t, plan, r.s3, "minutely", backups.Sources{Paths: []string{m12Files + "/note.txt"}})
+	r.root(t, "systemctl stop "+update.AgentUnit)
+	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl start "+update.AgentUnit) })
+	at := vmNow(r.ctx, t, r.f.agent)
+	uptime := r.root(t, "cut -d. -f1 /proc/uptime")
+	stopped, err := strconv.ParseInt(uptime, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.eventually(t, 5*time.Minute, func(ctx context.Context) error {
+		unit := m12BackupUnit(plan)
+		out, err := r.f.agent.Run(ctx, "systemctl show -p ExecMainStartTimestampMonotonic --value "+unit+
+			" && systemctl show -p ExecMainExitTimestampMonotonic --value "+unit)
+		if err != nil {
+			return err
+		}
+		var begun, ended int64 // microseconds since boot
+		if _, err := fmt.Sscan(out, &begun, &ended); err != nil {
+			return fmt.Errorf("harness: when %s ran: %q: %w", unit, out, err)
+		}
+		if begun <= (stopped+1)*1_000_000 || ended < begun {
+			return fmt.Errorf("harness: %s began at %d and ended at %d, want a whole run after %d s", unit, begun, ended, stopped)
+		}
+		return nil
+	})
+	r.root(t, "systemctl stop darkpanel-backup-"+plan+".timer")
+	r.waitIdle(t, plan, 2*time.Minute)
+	if st := unitState(r.ctx, r.f.agent, update.AgentUnit); st == "active" {
+		t.Fatal("the agent runs again, so the timer did not fire without it")
+	}
+	back := vmNow(r.ctx, t, r.f.agent)
+	r.root(t, "systemctl start "+update.AgentUnit)
+	r.agentUp(t)
+	r.apply(t, "backups.plan.disable", backups.SlugInput{Slug: plan}, nil)
+	runs, err := r.runs(r.ctx, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(runs, func(rec backups.RunRecord) bool {
+		s, err := time.Parse(time.RFC3339, rec.Start)
+		return err == nil && s.Unix() >= at && s.Unix() < back && rec.State == backups.RunSucceeded
+	}) {
+		t.Errorf("no succeeded run began between %d and %d, while the agent was stopped: %s", at, back, m3JSON(runs))
+	}
+}
+
+// backupReboot: a reboot during a run leaves no stopped container, and the
+// plan runs again afterwards.
+func (r *m12Run) backupReboot(t *testing.T) {
+	r.hold(t, "m12-held")
+	if err := r.f.agent.Reboot(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.waitRunning(t, m12Stopper, true, 5*time.Minute)
+	r.waitRunning(t, m12MinIO, true, 2*time.Minute)
+	r.waitS3(t)
+	r.agentUp(t)
+	r.waitUsable(t, "backups")
+	r.waitIdle(t, "m12-held", 3*time.Minute)
+	r.runNow(t, "m12-held", 10*time.Minute)
+	r.waitRunning(t, m12Stopper, true, time.Minute)
+}
+
+// backupKilled: a run killed while it holds the repository's lock leaves no
+// stopped container, and the plan's next run succeeds. It has a repository
+// of its own, so a lock left behind blocks no other scenario.
+func (r *m12Run) backupKilled(t *testing.T) {
+	const plan = "m12-killed"
+	dest := r.s3Destination(t, "m12-s3-killed", "killed")
+	r.repository(t, dest)
+	r.plan(t, plan, dest, m12Never, backups.Sources{Volumes: []backups.VolumeSource{{Name: "m12-stop", StopContainers: true}}})
+	unit := m12BackupUnit(plan)
+	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl kill --signal=KILL "+unit) })
+
+	// The server stops answering as soon as restic's lock is in the bucket.
+	t.Cleanup(r.resumeS3)
+	locks := m12MinIOData + "/" + m12Bucket + "/killed/*/locks/*"
+	r.root(t, "systemd-run --quiet --collect --unit=m12-watch bash -c "+
+		m3Quote("until compgen -G '"+locks+"' >/dev/null; do sleep 0.02; done; docker pause "+m12MinIO))
+	r.apply(t, "backups.plan.run", backups.SlugInput{Slug: plan}, nil)
+	r.eventually(t, 2*time.Minute, func(ctx context.Context) error {
+		st, err := r.container(ctx, m12MinIO, "{{.State.Status}}")
+		if err == nil && st != "paused" {
+			err = fmt.Errorf("harness: the S3 server is %s, want it paused once restic holds its lock", st)
+		}
+		return err
+	})
+	if err := r.inUnit(r.ctx, unit, "/restic"); err != nil {
+		t.Fatal(err)
+	}
+	r.waitRunning(t, m12Stopper, false, 10*time.Second)
+	r.root(t, "systemctl kill --signal=KILL "+unit)
+	r.waitRunning(t, m12Stopper, true, 3*time.Minute)
+	r.waitIdle(t, plan, time.Minute)
+	if left := r.root(t, "ls "+backups.StateDir); strings.Contains(left, plan+".stopped") {
+		t.Errorf("the killed run left its list of stopped containers: %s", left)
+	}
+	r.resumeS3()
+	r.waitS3(t)
+	r.runNow(t, plan, 5*time.Minute)
+	r.waitRunning(t, m12Stopper, true, time.Minute)
+}
+
+// backupKit: upstream restic, without Darkpanel, lists and restores the
+// snapshots of both repositories with the recovery kit and the destination's
+// credentials, or a key of one's own for the SFTP account.
+func (r *m12Run) backupKit(t *testing.T) {
+	r.plan(t, "m12-sftp", r.sftp, m12Never, backups.Sources{Paths: []string{m12Files}})
+	taken := map[string]string{
+		r.s3:   m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files"),
+		r.sftp: m12Snapshot(t, r.runNow(t, "m12-sftp", 10*time.Minute), "files"),
+	}
+	want := r.manifest(t, m12Files)
+	pin := platform.ToolPins["restic"]
+	asset := pin.Assets["amd64"]
+	r.retry(t, "curl -fsSL --retry 3 -o /root/restic.bz2 "+pin.BaseURL+asset.Name)
+	r.root(t, `python3 -c 'import bz2; open("/root/restic", "wb").write(bz2.open("/root/restic.bz2").read())' && chmod 0700 /root/restic`)
+	if sum, _, _ := strings.Cut(r.root(t, "sha256sum /root/restic"), " "); sum != asset.BinarySHA256 {
+		t.Fatalf("the upstream restic has SHA-256 %s, want the pinned %s", sum, asset.BinarySHA256)
+	}
+	r.root(t, "ssh-keygen -q -t ed25519 -N '' -f /root/m12-own-key")
+	r.authorize(t, "m12sftp", r.root(t, "cat /root/m12-own-key.pub"))
+	for _, c := range []struct {
+		dest, env, options string
+		kit                controller.Kit
+	}{
+		{r.s3, "export AWS_ACCESS_KEY_ID=" + m3Quote(r.accessKey) + " AWS_SECRET_ACCESS_KEY=" + m3Quote(r.secretKey), "", r.s3Kit},
+		{r.sftp, "", ` -o sftp.command="ssh -i /root/m12-own-key -o BatchMode=yes -o StrictHostKeyChecking=accept-new m12sftp@127.0.0.1 -s sftp"`, r.sftpKit},
+	} {
+		restic := "/root/restic --no-cache -r " + m3Quote(c.kit.Location) + c.options
+		env := "set -eu\nexport RESTIC_PASSWORD=" + m3Quote(c.kit.Password) + "\n" + c.env + "\n"
+		var listed []struct {
+			ID string `json:"id"`
+		}
+		out := r.rootInput(t, "upstream restic snapshots", env+restic+" snapshots --json\n")
+		if err := json.Unmarshal([]byte(out), &listed); err != nil {
+			t.Fatal(err)
+		}
+		id := taken[c.dest]
+		if !slices.ContainsFunc(listed, func(s struct {
+			ID string `json:"id"`
+		}) bool {
+			return s.ID == id
+		}) {
+			t.Errorf("upstream restic lists %d snapshots of %s and not %s", len(listed), c.kit.Location, id)
+		}
+		dir := "/root/m12-kit-" + c.dest
+		r.rootInput(t, "upstream restic restore", env+restic+" restore "+id+" --target "+dir+" >/dev/null\n")
+		m12Same(t, "the files upstream restic restored from "+c.kit.Location, r.manifest(t, dir+m12Files), want)
+	}
+}
+
+// backupRoot: a plan with source / holds nothing at or below the refused
+// roots. The excludes only keep the run short.
+func (r *m12Run) backupRoot(t *testing.T) {
+	const plan = "m12-root"
+	r.root(t, "ls -d "+strings.Join(append(slices.Clone(backups.RefusedRoots), backups.CacheDir, backups.RestoresDir), " "))
+	r.plan(t, plan, r.s3, m12Never, backups.Sources{Paths: []string{"/"}}, "/usr", "/boot", "/snap", "/var/lib/docker",
+		"/var/lib/containerd", "/var/lib/snapd", "/var/lib/apt", "/var/cache/apt", "/var/cache/harness-packages", m12MinIOData, "/home/m12sftp", "/root", m12Dir)
+	r.apply(t, "backups.plan.run", backups.SlugInput{Slug: plan}, nil)
+	rec := r.waitRun(t, plan, 0, 10*time.Minute)
+	// A live root has files that vanish while restic reads them, which makes
+	// the run partial and leaves its snapshot.
+	if rec.State != backups.RunSucceeded && rec.State != backups.RunPartial {
+		t.Fatalf("the run of / ended %s: %s", rec.State, m3JSON(rec))
+	}
+	out := r.rootInput(t, "upstream restic ls", "set -eu\nexport RESTIC_PASSWORD="+m3Quote(r.s3Kit.Password)+
+		" AWS_ACCESS_KEY_ID="+m3Quote(r.accessKey)+" AWS_SECRET_ACCESS_KEY="+m3Quote(r.secretKey)+
+		"\n/root/restic --no-cache -q -r "+m3Quote(r.s3Kit.Location)+" ls "+m12Snapshot(t, rec, "files")+"\n")
+	if !strings.Contains("\n"+out, "\n/etc/hostname\n") {
+		t.Fatalf("the snapshot of / lists %d bytes of paths without /etc/hostname", len(out))
+	}
+	if got := m12xRefused(out); len(got) > 0 {
+		t.Errorf("the snapshot of / holds %d refused paths, such as %q", len(got), got[:min(len(got), 10)])
+	}
+}
+
+// backupReads: every recorded run has a next due time after its start, the
+// repository's size and count were read from real restic output, and a
+// schedule's next three runs come in order.
+func (r *m12Run) backupReads(t *testing.T) {
+	runs, err := r.runs(r.ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) < 5 {
+		t.Errorf("%d recorded runs, want those of every scenario", len(runs))
+	}
+	for _, rec := range runs {
+		if err := m12xNextDue(rec); err != nil {
+			t.Error(err)
+		}
+	}
+	var l backups.RepoList
+	r.read(t, "backups.repo.list", struct{}{}, &l)
+	for _, id := range []string{r.s3, r.sftp} {
+		i := slices.IndexFunc(l.Repos, func(e backups.RepoListEntry) bool { return e.Destination == id })
+		if i < 0 {
+			t.Errorf("backups.repo.list lacks the repository at %s", id)
+		} else if e := l.Repos[i]; e.Size <= 0 || e.Snapshots <= 0 {
+			t.Errorf("the repository at %s has size %d and %d snapshots, want both above zero", e.DestinationName, e.Size, e.Snapshots)
+		}
+	}
+	var next jobs.ScheduleCheck
+	r.read(t, "backups.schedule.check", jobs.ScheduleInput{Schedule: "*-*-* 03:30:00"}, &next)
+	if len(next.Next) != 3 || !slices.IsSorted(next.Next) || next.Next[0] == next.Next[2] {
+		t.Errorf("backups.schedule.check gives %v, want three times in order", next.Next)
+	}
+}
+
+// The instances of the databases scenarios. appxdb is the name app_db would
+// also match if a MySQL grant left its underscore a wildcard.
+var (
+	m12PG   = m12DB{name: "m12-pg", engine: databases.EnginePostgres, major: "17", client: m12PGOld, port: 15432}
+	m12My84 = m12DB{name: "m12-my84", engine: databases.EngineMySQL, major: "8.4", client: m12MySQL84, port: 13306}
+	m12My97 = m12DB{name: "m12-my97", engine: databases.EngineMySQL, major: "9.7", client: m12MySQL97}
+)
+
+const (
+	m12AppDB   = "app_db"
+	m12OtherDB = "appxdb"
+	m12Owner   = "app_owner"
+	m12Other   = "other_owner"
+	m12Reader  = "reader"
+	m12Items   = "SELECT id, v FROM items ORDER BY id;"
+)
+
+// m12Users are an instance's sign-ins: the owner of app_db, a read-only user
+// of it, and the owner of appxdb.
+type m12Users struct {
+	owner, reader, other m12Login
+	items                string // what m12Items prints at first
+}
+
+func (r *m12Run) databases(t *testing.T) {
+	if r.s3 == "" {
+		t.Fatal("the setup made no repository")
+	}
+	users := map[string]*m12Users{}
+	for _, d := range []m12DB{m12PG, m12My84, m12My97} {
+		if !t.Run("instance-"+d.name, func(t *testing.T) {
+			users[d.name] = r.instance(t, d)
+			r.access(t, d, users[d.name])
+		}) {
+			return
+		}
+	}
+	pg, my := users[m12PG.name], users[m12My84.name]
+	m12Steps(t, []m12Step{
+		{"network", false, func(t *testing.T) { r.dbNetwork(t, pg) }},
+		{"dumps", true, r.dbDumps},
+		{"restore-postgres", false, func(t *testing.T) { r.dbRestore(t, m12PG, pg) }},
+		{"restore-mysql", false, func(t *testing.T) { r.dbRestore(t, m12My84, my) }},
+		{"globals-postgres", false, func(t *testing.T) {
+			r.restoreDB(t, m12PG, "globals", m12PG.name+" globals", "")
+			if got := r.super(t, m12PG, "postgres", "SELECT current_user;"); got != "postgres" {
+				t.Errorf("the superuser signs in as %q after the globals restore", got)
+			}
+			if got := r.must(t, m12PG, pg.owner, "SELECT 1;"); got != "1" {
+				t.Errorf("the owner reads %q after the globals restore", got)
+			}
+		}},
+		{"new-instance-mysql", false, func(t *testing.T) { r.dbNewInstance(t, my) }},
+		{"update", false, func(t *testing.T) { r.dbUpdate(t, pg) }},
+	})
+}
+
+// instance creates d with database app_db, and requires it healthy on the
+// shared network and published on 127.0.0.1 alone, or not at all.
+func (r *m12Run) instance(t *testing.T, d m12DB) *m12Users {
+	t.Helper()
+	ch := r.apply(t, "databases.instance.create", databases.CreateInput{Name: d.name, Engine: d.engine, Major: d.major,
+		Database: m12AppDB, Owner: m12Owner, LoopbackPort: d.port}, nil)
+	var made databases.CreateOutput
+	r.take(t, ch.ID, &made)
+	if made.Password == "" || !strings.HasSuffix(made.ConnectionString, "@"+d.container()+":"+strconv.Itoa(d.enginePort())+"/"+m12AppDB) ||
+		!strings.Contains(made.ConnectionString, m12Owner+":"+made.Password+"@") {
+		t.Errorf("the create of %s does not give a password and a connection string that names it, %s and %s", d.name, d.container(), m12AppDB)
+	}
+	var l databases.InstanceList
+	r.read(t, "databases.instance.list", struct{}{}, &l)
+	i := slices.IndexFunc(l.Instances, func(v databases.InstanceView) bool { return v.Name == d.name })
+	if i < 0 {
+		t.Fatalf("databases.instance.list lacks %s", d.name)
+	}
+	if v := l.Instances[i]; v.State != "running" || v.Health != "healthy" || v.DataBytes == nil || *v.DataBytes <= 0 {
+		t.Errorf("instance %s is listed as %s", d.name, m3JSON(v))
+	}
+	nets, err := r.container(r.ctx, d.container(), "{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}")
+	if err != nil || nets != "darkpanel-data" {
+		t.Errorf("%s is on networks %q (%v), want darkpanel-data alone", d.container(), nets, err)
+	}
+	want := ""
+	if d.port != 0 {
+		want = "127.0.0.1:" + strconv.Itoa(d.port)
+	}
+	if got := r.root(t, "docker port "+d.container()+" | sed 's/.* -> //'"); got != want {
+		t.Errorf("%s is published on %q, want %q", d.container(), got, want)
+	}
+	if d.port != 0 {
+		if got := r.root(t, "ss -Hltn 'sport = :"+strconv.Itoa(d.port)+"' | awk '{print $4}'"); got != want {
+			t.Errorf("the host listens for %s on %q, want %q", d.name, got, want)
+		}
+	}
+	return &m12Users{owner: m12Login{m12Owner, made.Password, m12AppDB}}
+}
+
+// user creates user with access to db and returns its sign-in.
+func (r *m12Run) user(t *testing.T, d m12DB, user, db, access string) m12Login {
+	t.Helper()
+	r.stepUp(t)
+	ch := r.apply(t, "databases.user.create", databases.UserCreateInput{Name: d.name, User: user, Database: db, Access: access}, nil)
+	var s databases.UserSecret
+	r.take(t, ch.ID, &s)
+	return m12Login{user, s.Password, db}
+}
+
+// access: the owner writes, a read-only user only reads, neither owner
+// reaches the other's database, and a reset ends the old password.
+func (r *m12Run) access(t *testing.T, d m12DB, u *m12Users) {
+	t.Helper()
+	r.must(t, d, u.owner, "CREATE TABLE items (id int PRIMARY KEY, v varchar(40)); INSERT INTO items VALUES (1, 'one'), (2, 'two');")
+	u.items = r.must(t, d, u.owner, m12Items)
+	if len(strings.Split(u.items, "\n")) != 2 {
+		t.Fatalf("the owner of %s reads %q, want two rows", d.name, u.items)
+	}
+	if d.port != 0 {
+		if got, err := r.loopback(r.ctx, d, u.owner, m12Items); err != nil || got != u.items {
+			t.Errorf("%s on 127.0.0.1:%d reads %q, %v", d.name, d.port, got, err)
+		}
+	}
+	u.reader = r.user(t, d, m12Reader, m12AppDB, databases.AccessReadOnly)
+	m12Same(t, "what the read-only user of "+d.name+" reads", r.must(t, d, u.reader, m12Items), u.items)
+	r.denied(t, d, u.reader, "INSERT INTO items VALUES (3, 'three');", m12NoWrite)
+
+	r.apply(t, "databases.database.create", databases.DatabaseInput{Name: d.name, Database: m12OtherDB}, nil)
+	u.other = r.user(t, d, m12Other, m12OtherDB, databases.AccessOwner)
+	r.must(t, d, u.other, "CREATE TABLE own (id int);")
+	r.denied(t, d, m12Login{m12Other, u.other.password, m12AppDB}, "SELECT 1;", m12NoDatabase)
+	r.denied(t, d, m12Login{m12Owner, u.owner.password, m12OtherDB}, "SELECT 1;", m12NoDatabase)
+
+	r.stepUp(t)
+	ch := r.apply(t, "databases.user.reset-password", databases.UserInput{Name: d.name, User: m12Reader}, nil)
+	var s databases.UserSecret
+	r.take(t, ch.ID, &s)
+	r.denied(t, d, u.reader, "SELECT 1;", m12BadPassword)
+	u.reader.password = s.Password
+	m12Same(t, "what the read-only user of "+d.name+" reads with the new password", r.must(t, d, u.reader, m12Items), u.items)
+}
+
+// dbNetwork: a standalone container, a discovered Compose project and an
+// untrusted stack join darkpanel-data through Darkpanel and reach the
+// instance; the network itself cannot be removed.
+func (r *m12Run) dbNetwork(t *testing.T, u *m12Users) {
+	const network = "darkpanel-data"
+	reaches := func(t *testing.T, container string) {
+		t.Helper()
+		r.waitRunning(t, container, true, time.Minute)
+		got, err := r.from(r.ctx, container, m12PG, u.owner, m12Items)
+		if err != nil || got != u.items {
+			t.Errorf("%s reads %q from %s, %v; want %q", container, got, m12PG.container(), err, u.items)
+		}
+	}
+	file := func(networks string) string {
+		return "services:\n  app:\n    image: " + m12PGOld + "\n    entrypoint: [sleep, infinity]\n    init: true\n" + networks
+	}
+	joined := file("    networks: [" + network + "]\nnetworks:\n  " + network + ":\n    external: true\n")
+
+	t.Run("container", func(t *testing.T) {
+		r.root(t, "docker run -d --init --name m12-alone --entrypoint sleep "+m12PGOld+" infinity")
+		if _, err := r.from(r.ctx, "m12-alone", m12PG, u.owner, "SELECT 1;"); err == nil {
+			t.Error("the container reaches the instance before it is on the network")
+		}
+		r.apply(t, "docker.network.connect", docker.ConnectInput{Network: network, Container: "m12-alone"}, nil)
+		reaches(t, "m12-alone")
+	})
+	t.Run("project", func(t *testing.T) {
+		const name = "m12-project"
+		dir := m12Dir + "/" + name
+		m4cWrite(r.ctx, t, r.f.agent, dir+"/compose.yaml", file(""))
+		r.root(t, "docker compose --project-directory "+dir+" -p "+name+" -f "+dir+"/compose.yaml up -d 2>/dev/null")
+		m4cWaitProject(r.ctx, t, r.f, name, func(p docker.Project) error {
+			if p.Running != 1 {
+				return fmt.Errorf("harness: %d containers of %s run, want 1", p.Running, name)
+			}
+			return nil
+		})
+		m4cWrite(r.ctx, t, r.f.agent, dir+"/compose.yaml", joined)
+		r.apply(t, "docker.compose.up", docker.ComposeInput{Project: name}, nil)
+		reaches(t, name+"-app-1")
+	})
+	t.Run("stack", func(t *testing.T) {
+		const name = "m12-stack"
+		r.root(t, "useradd -m -s /bin/bash m12git && install -d -m 0700 -o m12git -g m12git /home/m12git/.ssh")
+		r.commit(t, "app", joined)
+		var made stacks.CreateOutput
+		r.apply(t, "stacks.stack.create", stacks.CreateInput{Name: name, URL: "ssh://m12git@127.0.0.1/home/m12git/app.git",
+			Auth: "key", KnownHosts: r.hostKey(t)}, &made)
+		r.authorize(t, "m12git", made.PublicKey)
+		var f stacks.FetchOutput
+		r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: name}, &f)
+		if f.Head == "" {
+			t.Fatalf("the fetch of %s found no commit: %s", name, f.Result)
+		}
+		r.apply(t, "stacks.stack.deploy", stacks.DeployInput{Name: name, Commit: f.Head}, nil)
+		reaches(t, name+"-app-1")
+	})
+	_, err := m4Plan(r.ctx, r.f.api, r.f.agentID, "docker.network.remove", docker.NetworkInput{Network: network})
+	if err := m11xRefused(err, string(errcode.DockerOwned)); err != nil {
+		t.Errorf("removing %s: %v", network, err)
+	}
+}
+
+// commit commits compose as compose.yaml to branch main of m12git's bare
+// repository name, which it makes when missing.
+func (r *m12Run) commit(t *testing.T, name, compose string) {
+	t.Helper()
+	bare, work := "/home/m12git/"+name+".git", m12Dir+"/work-"+name
+	r.root(t, "[ -d "+work+" ] || { git init -q -b main "+work+" && git init -q --bare -b main "+bare+"; }")
+	m4cWrite(r.ctx, t, r.f.agent, work+"/compose.yaml", compose)
+	// git refuses a repository of another user, so root owns it for the push.
+	r.root(t, "chown -R root: "+bare+" && cd "+work+" && git add -A && "+
+		"git -c user.name=m12 -c user.email=m12@example.com commit -q -m update && git push -q "+bare+" main && chown -R m12git: "+bare)
+}
+
+// dbDumps runs a plan of every instance twice, keeping one dump of each: the
+// first run's are forgotten by a real restic and the second's stay on offer.
+func (r *m12Run) dbDumps(t *testing.T) {
+	zero := 0
+	in := backups.PlanInput{Slug: "m12-db", Repo: r.s3, Schedule: m12Never, RandomDelaySeconds: &zero, Retention: &backups.Retention{Last: 1},
+		Sources: backups.Sources{Instances: []string{m12PG.name, m12My84.name, m12My97.name}}}
+	r.apply(t, "backups.plan.create", in, nil)
+	first := r.runNow(t, in.Slug, 10*time.Minute)
+	second := r.runNow(t, in.Slug, 10*time.Minute)
+	listed := r.dbSnapshots(t)
+	for _, s := range first.Snapshots {
+		if slices.ContainsFunc(listed, func(l backups.Snapshot) bool { return l.ID == s.ID }) {
+			t.Errorf("the first dump of %s is still listed with keep last 1", s.Source)
+		}
+	}
+	for _, s := range second.Snapshots {
+		if !slices.ContainsFunc(listed, func(l backups.Snapshot) bool { return l.ID == s.ID && !l.Unconfirmed }) {
+			t.Errorf("the dump of %s is not offered after the forget", s.Source)
+		}
+	}
+	for _, d := range []m12DB{m12PG, m12My84, m12My97} {
+		for _, source := range []string{d.name + "/" + m12AppDB, d.name + "/" + m12OtherDB, d.name + " globals"} {
+			r.dump(t, source)
+		}
+	}
+}
+
+// dbSnapshots are the dumps of m12-db that the host's repository offers.
+func (r *m12Run) dbSnapshots(t *testing.T) []backups.Snapshot {
+	t.Helper()
+	var l backups.SnapshotList
+	r.read(t, "backups.snapshot.list", backups.SnapshotListInput{Repo: r.s3}, &l)
+	return slices.DeleteFunc(l.Snapshots, func(s backups.Snapshot) bool { return s.Plan != "m12-db" })
+}
+
+// dump is the id of the one offered dump of source.
+func (r *m12Run) dump(t *testing.T, source string) string {
+	t.Helper()
+	var ids []string
+	for _, s := range r.dbSnapshots(t) {
+		if s.Source == source {
+			ids = append(ids, s.ID)
+		}
+	}
+	if len(ids) != 1 {
+		t.Fatalf("%d dumps of %s are offered, want 1", len(ids), source)
+	}
+	return ids[0]
+}
+
+// restoreDB restores the dump of source in place, or into newName.
+func (r *m12Run) restoreDB(t *testing.T, d m12DB, kind, source, newName string) {
+	t.Helper()
+	r.stepUp(t)
+	var out backups.RestoredInplace
+	r.apply(t, "backups.restore.inplace", backups.RestoreInplaceInput{Repo: r.s3, Snapshot: r.dump(t, source), Kind: kind, NewName: newName}, &out)
+	if pre := out.PreRestoreSnapshot != ""; pre != (newName == "") {
+		t.Errorf("the restore of %s into %q on %s names a pre-restore snapshot: %t", source, newName, d.name, pre)
+	}
+}
+
+// dbRestore: a dropped table comes back in place, and a restore into a new
+// name leaves the original database as it is.
+func (r *m12Run) dbRestore(t *testing.T, d m12DB, u *m12Users) {
+	source := d.name + "/" + m12AppDB
+	r.must(t, d, u.owner, "DROP TABLE items;")
+	r.restoreDB(t, d, "database", source, "")
+	m12Same(t, "the table restored in place in "+d.name, r.must(t, d, u.owner, m12Items), u.items)
+	m12Same(t, "what the read-only user reads after it", r.must(t, d, u.reader, m12Items), u.items)
+
+	r.must(t, d, u.owner, "UPDATE items SET v = 'changed';")
+	changed := r.must(t, d, u.owner, m12Items)
+	r.restoreDB(t, d, "database", source, "app_copy")
+	m12Same(t, "the table in the new database of "+d.name, r.super(t, d, "app_copy", m12Items), u.items)
+	m12Same(t, "the original after a restore into a new name", r.must(t, d, u.owner, m12Items), changed)
+}
+
+// dbNewInstance: a MySQL instance made anew and restored from the dumps of
+// the removed one has its users, their passwords and their grants.
+func (r *m12Run) dbNewInstance(t *testing.T, u *m12Users) {
+	d := m12My84
+	r.apply(t, "databases.instance.remove", databases.RemoveInput{Name: d.name, DeleteVolume: true}, nil)
+	r.apply(t, "databases.instance.create", databases.CreateInput{Name: d.name, Engine: d.engine, Major: d.major,
+		Database: m12AppDB, Owner: "fresh_owner", LoopbackPort: d.port}, nil)
+	r.denied(t, d, u.owner, "SELECT 1;", m12BadPassword)
+	r.restoreDB(t, d, "database", d.name+"/"+m12AppDB, "")
+	r.restoreDB(t, d, "globals", d.name+" globals", "")
+	m12Same(t, "what the owner reads in the new instance", r.must(t, d, u.owner, m12Items), u.items)
+	r.must(t, d, u.owner, "INSERT INTO items VALUES (3, 'three');")
+	r.must(t, d, u.reader, m12Items)
+	r.denied(t, d, u.reader, "INSERT INTO items VALUES (4, 'four');", m12NoWrite)
+	r.denied(t, d, m12Login{m12Other, u.other.password, m12AppDB}, "SELECT 1;", m12NoDatabase)
+	if got := r.super(t, d, "mysql", "SELECT CURRENT_USER();"); got != "root@localhost" {
+		t.Errorf("the superuser signs in as %q after the globals restore", got)
+	}
+	if out, err := r.sql(r.ctx, d, m12Login{"root", "wrong", "mysql"}, "SELECT 1;"); err == nil {
+		t.Errorf("root signs in over the network: %q", out)
+	}
+}
+
+// dbUpdate: the agent restarts while an update pulls the instance's image;
+// the update completes, on another image and with the data it had.
+func (r *m12Run) dbUpdate(t *testing.T, u *m12Users) {
+	want := r.must(t, m12PG, u.owner, m12Items)
+	id := r.start(t, "databases.instance.update", databases.UpdateInput{Name: m12PG.name})
+	unit := m12TaskUnit(id)
+	// A frozen unit cannot end before the agent is back.
+	freeze := func(v string) string {
+		return "echo " + v + " > /sys/fs/cgroup$(systemctl show -p ControlGroup --value " + unit + ")/cgroup.freeze"
+	}
+	r.eventually(t, time.Minute, func(ctx context.Context) error {
+		if err := r.inUnit(ctx, unit, "/"); err != nil {
+			return err
+		}
+		_, err := r.f.agent.Run(ctx, "sudo bash -c "+m3Quote(freeze("1")))
+		return err
+	})
+	t.Cleanup(func() {
+		_, _ = r.f.agent.Run(r.ctx, "sudo bash -c "+m3Quote("[ -e /run/systemd/transient/"+unit+" ] && "+freeze("0")))
+	})
+	r.restartAgent(t, unit)
+	r.root(t, freeze("0"))
+	var out databases.Updated
+	r.completed(t, id, &out)
+	if out.From == "" || out.From == out.To {
+		t.Errorf("the update went from image %q to %q, want another one", out.From, out.To)
+	}
+	if got, err := r.container(r.ctx, m12PG.container(), "{{.Image}}"); err != nil || got != out.To {
+		t.Errorf("%s runs image %q (%v), want %q", m12PG.container(), got, err, out.To)
+	}
+	m12Same(t, "the table after the update", r.must(t, m12PG, u.owner, m12Items), want)
+}

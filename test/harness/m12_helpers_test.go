@@ -1,0 +1,647 @@
+//go:build harness
+
+package harness
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/update"
+)
+
+const (
+	m12Dir = "/srv/m12"
+	// m12PGOld is the patch release the PostgreSQL instance is created from:
+	// tagged postgres:17 on the host, it leaves an update something to pull.
+	// It is also the image of the client containers, for its psql.
+	m12PGOld   = "postgres:17.5"
+	m12PGTag   = "postgres:17"
+	m12MySQL84 = "mysql:8.4"
+	m12MySQL97 = "mysql:9.7"
+
+	m12MinIO     = "m12-minio"
+	m12MinIOAddr = "127.0.0.1:9443"
+	m12MinIOData = "/var/lib/m12-minio"
+	m12Bucket    = "m12-backups"
+
+	m12BackupLock = "/run/darkpanel-backup.lock"
+	// m12StepUpFresh stays under the 15 minutes a step-up lasts, less the
+	// longest action that follows one.
+	m12StepUpFresh = 8 * time.Minute
+	m12Never       = "*-01-01 00:00:00"
+)
+
+// m12Run is what the steps of TestM12 share. The m11Run gives its state and
+// waitUsable.
+type m12Run struct {
+	m11Run
+	steppedUp            time.Time
+	accessKey, secretKey string
+	// s3 and sftp are the destinations that hold a repository of the agent's
+	// host, with their recovery kits.
+	s3, sftp       string
+	s3Kit, sftpKit controller.Kit
+}
+
+// m12Step is one subtest; later ones need a gate.
+type m12Step struct {
+	name string
+	gate bool
+	run  func(t *testing.T)
+}
+
+func m12Steps(t *testing.T, steps []m12Step) {
+	for _, s := range steps {
+		if !t.Run(s.name, s.run) && s.gate {
+			return
+		}
+	}
+}
+
+// stepUp elevates the session unless it still is.
+func (r *m12Run) stepUp(t *testing.T) {
+	t.Helper()
+	if time.Since(r.steppedUp) > m12StepUpFresh {
+		m11StepUp(r.ctx, t, r.f, r.f.api)
+		r.steppedUp = time.Now()
+	}
+}
+
+// apply runs version 1 of action on the agent's host to its end and decodes
+// the recorded output, whose secrets are redacted, into out unless out is nil.
+func (r *m12Run) apply(t *testing.T, action string, input, out any) Change {
+	t.Helper()
+	return r.applyOn(t, r.f.agentID, action, input, out)
+}
+
+// applyOn is apply on host, or on the controller when host is empty.
+func (r *m12Run) applyOn(t *testing.T, host, action string, input, out any) Change {
+	t.Helper()
+	ch := m4ApplyAsync(r.ctx, t, r.f.api, host, action, input)
+	if out != nil {
+		if err := json.Unmarshal(ch.Output, out); err != nil {
+			t.Fatalf("output of %s: %v", action, err)
+		}
+	}
+	return ch
+}
+
+// take takes the full output of the completed change id, which the API gives
+// once. Nothing it decodes may be printed.
+func (r *m12Run) take(t *testing.T, id string, out any) {
+	t.Helper()
+	var v struct {
+		Value json.RawMessage `json:"value"`
+	}
+	path := "/api/v1/changes/" + url.PathEscape(id) + "/output"
+	if err := r.f.api.do(r.ctx, http.MethodPost, path, nil, &v); err != nil {
+		t.Fatalf("take the output of change %s: %v", id, err)
+	}
+	if err := json.Unmarshal(v.Value, out); err != nil {
+		t.Fatalf("the output of change %s does not decode", id)
+	}
+	if err := r.f.api.do(r.ctx, http.MethodPost, path, nil, nil); err == nil {
+		t.Errorf("the output of change %s was given a second time", id)
+	}
+}
+
+// start applies version 1 of the long-running action on the agent's host and
+// returns the change's id without waiting for its end.
+func (r *m12Run) start(t *testing.T, action string, input any) string {
+	t.Helper()
+	p, err := m4Plan(r.ctx, r.f.api, r.f.agentID, action, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := actionPath(r.f.agentID, action+"/v1", "apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"planId": p.PlanID}
+	if p.Confirmation != "" {
+		body["confirmation"] = p.Confirmation
+	}
+	var ch Change
+	if err := r.f.api.do(r.ctx, http.MethodPost, path, body, &ch); err != nil {
+		t.Fatalf("apply %s: %v", action, err)
+	}
+	if m4xTerminal(ch.State) {
+		t.Fatalf("change %s of %s is already %s", ch.ID, action, ch.State)
+	}
+	return ch.ID
+}
+
+// completed waits until change id settles and requires it completed.
+func (r *m12Run) completed(t *testing.T, id string, out any) {
+	t.Helper()
+	ch, err := m4Settle(r.ctx, r.f.api, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch.State != core.StateCompleted {
+		t.Fatalf("change %s ended %s, want %s: %s", id, ch.State, core.StateCompleted, m3JSON(ch.Error))
+	}
+	if err := json.Unmarshal(ch.Output, out); err != nil {
+		t.Fatalf("output of change %s: %v", id, err)
+	}
+}
+
+func (r *m12Run) read(t *testing.T, action string, input, out any) {
+	t.Helper()
+	if err := r.f.api.Read(r.ctx, r.f.agentID, action+"/v1", input, out); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// root runs the shell script cmd as root on the agent's VM. A failure prints
+// cmd and its output, so neither may hold a secret.
+func (r *m12Run) root(t *testing.T, cmd string) string {
+	t.Helper()
+	return strings.TrimSpace(m3Run(r.ctx, t, r.f.agent, "sudo bash -c "+m3Quote(cmd)))
+}
+
+// rootInput is root for a script that needs a secret: the script comes on
+// standard input, and a failure prints only its standard error.
+func (r *m12Run) rootInput(t *testing.T, what, script string) string {
+	t.Helper()
+	out, err := r.f.agent.RunInput(r.ctx, "sudo bash -s", strings.NewReader(script))
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+	return strings.TrimSpace(out)
+}
+
+// put writes content to path on the agent's VM, owned by root with mode.
+func (r *m12Run) put(t *testing.T, path, mode string, content []byte) {
+	t.Helper()
+	cmd := "sudo sh -c " + m3Quote("umask 077 && cat > "+path+" && chmod "+mode+" "+path)
+	if _, err := r.f.agent.RunInput(r.ctx, cmd, bytes.NewReader(content)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// retry runs cmd as root until it succeeds: registries and package mirrors
+// fail now and then on shared runners.
+func (r *m12Run) retry(t *testing.T, cmd string) {
+	t.Helper()
+	if err := eventually(r.ctx, 5*time.Minute, func(ctx context.Context) error {
+		_, err := r.f.agent.Run(ctx, "sudo bash -c "+m3Quote(cmd))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// eventually requires check to pass within timeout.
+func (r *m12Run) eventually(t *testing.T, timeout time.Duration, check func(ctx context.Context) error) {
+	t.Helper()
+	if err := eventually(r.ctx, timeout, check); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// agentUp waits until the agent answers a read of its own.
+func (r *m12Run) agentUp(t *testing.T) {
+	t.Helper()
+	r.eventually(t, 3*time.Minute, func(ctx context.Context) error {
+		return r.f.api.Read(ctx, r.f.agentID, "backups.plan.list/v1", struct{}{}, nil)
+	})
+}
+
+// restartAgent restarts the agent while unit runs, and requires that the same
+// run of unit outlives it.
+func (r *m12Run) restartAgent(t *testing.T, unit string) {
+	t.Helper()
+	const show = "systemctl show -p InvocationID --value "
+	before := r.root(t, show+unit)
+	r.root(t, "systemctl restart "+update.AgentUnit)
+	r.agentUp(t)
+	if after := r.root(t, show+unit); before == "" || after != before {
+		t.Errorf("%s runs as invocation %q after the agent's restart, want %q", unit, after, before)
+	}
+	if err := r.inUnit(r.ctx, unit, "/"); err != nil {
+		t.Errorf("the agent's restart ended %s: %v", unit, err)
+	}
+}
+
+// inUnit reports an error unless a process of unit runs a program whose path
+// holds exe.
+func (r *m12Run) inUnit(ctx context.Context, unit, exe string) error {
+	out, err := r.f.agent.Run(ctx, "sudo bash -c "+m3Quote(
+		`cg=$(systemctl show -p ControlGroup --value `+unit+`); [ -n "$cg" ] || exit 0
+for p in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do readlink "/proc/$p/exe"; done; true`))
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(out, exe) {
+		return fmt.Errorf("harness: %s runs %q, want a program with %s in its path", unit, out, exe)
+	}
+	return nil
+}
+
+func m12TaskUnit(changeID string) string {
+	return lifecycle.TaskUnitName(changeID, core.TaskOpApply, 1)
+}
+
+func m12BackupUnit(plan string) string { return "darkpanel-backup-" + plan + ".service" }
+
+// pauseS3 freezes the S3 server: restic waits for it and tries again, so a
+// run or restore stays where it is until resumeS3.
+func (r *m12Run) pauseS3(t *testing.T) {
+	t.Helper()
+	r.root(t, "docker pause "+m12MinIO)
+	t.Cleanup(r.resumeS3)
+}
+
+// resumeS3 does nothing when the server is not paused.
+func (r *m12Run) resumeS3() {
+	_, _ = r.f.agent.Run(r.ctx, "sudo docker unpause "+m12MinIO)
+}
+
+func (r *m12Run) waitS3(t *testing.T) {
+	t.Helper()
+	r.eventually(t, 2*time.Minute, func(ctx context.Context) error {
+		_, err := r.f.agent.Run(ctx, "curl -fsS --max-time 10 https://"+m12MinIOAddr+"/minio/health/live")
+		return err
+	})
+}
+
+// container is a field of docker inspect's answer for name, as format reads it.
+func (r *m12Run) container(ctx context.Context, name, format string) (string, error) {
+	out, err := r.f.agent.Run(ctx, "sudo docker inspect -f "+m3Quote(format)+" "+name)
+	return strings.TrimSpace(out), err
+}
+
+func (r *m12Run) waitRunning(t *testing.T, name string, want bool, timeout time.Duration) {
+	t.Helper()
+	r.eventually(t, timeout, func(ctx context.Context) error {
+		got, err := r.container(ctx, name, "{{.State.Running}}")
+		if err == nil && got != fmt.Sprint(want) {
+			err = fmt.Errorf("harness: container %s runs: %s, want %t", name, got, want)
+		}
+		return err
+	})
+}
+
+// manifest lists every entry below dir with its type, mode, owner, link
+// target and, for a file, its SHA-256.
+func (r *m12Run) manifest(t *testing.T, dir string) string {
+	t.Helper()
+	return r.root(t, "set -o pipefail; cd "+dir+` && find . -mindepth 1 -printf '%P|%y|%m|%U:%G|%l\n' | LC_ALL=C sort && `+
+		"find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum")
+}
+
+func m12VolumeDir(name string) string { return "/var/lib/docker/volumes/" + name + "/_data" }
+
+// runs are plan's recorded runs, oldest first.
+func (r *m12Run) runs(ctx context.Context, plan string) ([]backups.RunRecord, error) {
+	var l backups.RunList
+	err := r.f.api.Read(ctx, r.f.agentID, "backups.run.list/v1", backups.RunListInput{Plan: plan}, &l)
+	return l.Runs, err
+}
+
+func (r *m12Run) countRuns(t *testing.T, plan string) int {
+	t.Helper()
+	l, err := r.runs(r.ctx, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(l)
+}
+
+// waitRun waits until plan has more than n recorded runs and returns the
+// newest.
+func (r *m12Run) waitRun(t *testing.T, plan string, n int, timeout time.Duration) backups.RunRecord {
+	t.Helper()
+	var rec backups.RunRecord
+	r.eventually(t, timeout, func(ctx context.Context) error {
+		l, err := r.runs(ctx, plan)
+		if err != nil {
+			return err
+		}
+		if len(l) <= n {
+			return fmt.Errorf("harness: plan %s has %d recorded runs, want more than %d", plan, len(l), n)
+		}
+		rec = l[len(l)-1]
+		return nil
+	})
+	return rec
+}
+
+// waitIdle waits until no run of plan is under way.
+func (r *m12Run) waitIdle(t *testing.T, plan string, timeout time.Duration) {
+	t.Helper()
+	r.eventually(t, timeout, func(ctx context.Context) error {
+		if st := unitState(ctx, r.f.agent, m12BackupUnit(plan)); st != "inactive" && st != "failed" {
+			return fmt.Errorf("harness: %s is %s", m12BackupUnit(plan), st)
+		}
+		return nil
+	})
+}
+
+// runNow runs plan to its end and requires that everything in it succeeded.
+func (r *m12Run) runNow(t *testing.T, plan string, timeout time.Duration) backups.RunRecord {
+	t.Helper()
+	n := r.countRuns(t, plan)
+	r.apply(t, "backups.plan.run", backups.SlugInput{Slug: plan}, nil)
+	return m12Succeeded(t, r.waitRun(t, plan, n, timeout))
+}
+
+func m12Succeeded(t *testing.T, rec backups.RunRecord) backups.RunRecord {
+	t.Helper()
+	if rec.State != backups.RunSucceeded {
+		t.Fatalf("the run of plan %s ended %s, want %s: %s", rec.Plan, rec.State, backups.RunSucceeded, m3JSON(rec))
+	}
+	return rec
+}
+
+// m12Snapshot is the id of rec's one snapshot of kind.
+func m12Snapshot(t *testing.T, rec backups.RunRecord, kind string) string {
+	t.Helper()
+	id, n := "", 0
+	for _, s := range rec.Snapshots {
+		if s.Kind == kind {
+			id, n = s.ID, n+1
+		}
+	}
+	if n != 1 || id == "" {
+		t.Fatalf("the run of plan %s took %d snapshots of kind %s: %s", rec.Plan, n, kind, m3JSON(rec.Snapshots))
+	}
+	return id
+}
+
+// m12xNextDue accepts a run whose next due time is later than its start.
+func m12xNextDue(rec backups.RunRecord) error {
+	start, err := time.Parse(time.RFC3339, rec.Start)
+	if err != nil {
+		return fmt.Errorf("harness: run %s starts at %q: %w", rec.ID, rec.Start, err)
+	}
+	due, err := time.Parse(time.RFC3339, rec.NextDue)
+	if err != nil {
+		return fmt.Errorf("harness: run %s of %s is next due at %q: %w", rec.ID, rec.Plan, rec.NextDue, err)
+	}
+	if !due.After(start) {
+		return fmt.Errorf("harness: run %s of %s started %s and is next due %s, want later", rec.ID, rec.Plan, rec.Start, rec.NextDue)
+	}
+	return nil
+}
+
+// m12xRefused are the paths of listing, one a line, at or below a root no
+// backup may read.
+func m12xRefused(listing string) []string {
+	roots := append(slices.Clone(backups.RefusedRoots), backups.CacheDir, backups.RestoresDir)
+	var out []string
+	for path := range strings.Lines(listing) {
+		path = strings.TrimSpace(path)
+		if slices.ContainsFunc(roots, func(root string) bool { return path == root || strings.HasPrefix(path, root+"/") }) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// m12Certs makes a CA and a certificate it signed for 127.0.0.1, in PEM.
+func m12Certs(now time.Time) (ca, cert, key []byte, err error) {
+	template := func(serial int64, name string) *x509.Certificate {
+		return &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: name},
+			NotBefore: now.Add(-time.Hour), NotAfter: now.Add(48 * time.Hour), BasicConstraintsValid: true}
+	}
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	root := template(1, "m12 lab CA")
+	root.IsCA, root.KeyUsage = true, x509.KeyUsageCertSign
+	caDER, err := x509.CreateCertificate(rand.Reader, root, root, caKey.Public(), caKey)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	leaf := template(2, "m12 minio")
+	leaf.IPAddresses, leaf.KeyUsage = []net.IP{net.IPv4(127, 0, 0, 1)}, x509.KeyUsageDigitalSignature
+	leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, root, leafKey.Public(), caKey)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(leafKey)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	block := func(kind string, der []byte) []byte { return pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}) }
+	return block("CERTIFICATE", caDER), block("CERTIFICATE", leafDER), block("PRIVATE KEY", keyDER), nil
+}
+
+// m12DB is a managed database instance as the scenarios reach it.
+type m12DB struct {
+	name, engine, major string
+	// client is the image whose psql or mysql connects to it.
+	client string
+	// port is the loopback port, 0 when it has none.
+	port int
+}
+
+func (d m12DB) container() string { return "darkpanel-db-" + d.name }
+
+func (d m12DB) enginePort() int {
+	if d.engine == databases.EngineMySQL {
+		return 3306
+	}
+	return 5432
+}
+
+// The clients read the password from the first line of standard input and the
+// statements from the rest, so neither a command line nor an error holds it.
+const (
+	m12PSQL = `IFS= read -r PGPASSWORD; export PGPASSWORD; ` +
+		`exec psql -X -q -At -v ON_ERROR_STOP=1 -h "$1" -p "$2" -U "$3" -d "$4"`
+	m12MySQL = `IFS= read -r MYSQL_PWD; export MYSQL_PWD; ` +
+		`exec mysql --batch --skip-column-names --connect-timeout=20 -h "$1" -P "$2" -u "$3" "$4"`
+	m12MySQLRoot = `IFS= read -r MYSQL_PWD; export MYSQL_PWD; exec mysql --batch --skip-column-names -u root`
+)
+
+func (d m12DB) script() string {
+	if d.engine == databases.EngineMySQL {
+		return m12MySQL
+	}
+	return m12PSQL
+}
+
+// m12Login is a database user's sign-in to one database.
+type m12Login struct{ user, password, db string }
+
+// sql runs statements as l from a container on the darkpanel-data network.
+func (r *m12Run) sql(ctx context.Context, d m12DB, l m12Login, statements string) (string, error) {
+	return r.client(ctx, "run --rm -i --network darkpanel-data --entrypoint sh "+d.client, d.script(), l, statements,
+		d.container(), fmt.Sprint(d.enginePort()), l.user, l.db)
+}
+
+// loopback is sql through the instance's port on the host's 127.0.0.1.
+func (r *m12Run) loopback(ctx context.Context, d m12DB, l m12Login, statements string) (string, error) {
+	return r.client(ctx, "run --rm -i --network host --entrypoint sh "+d.client, d.script(), l, statements,
+		"127.0.0.1", fmt.Sprint(d.port), l.user, l.db)
+}
+
+// from is sql from the running container name, which holds d's client.
+func (r *m12Run) from(ctx context.Context, name string, d m12DB, l m12Login, statements string) (string, error) {
+	return r.client(ctx, "exec -i "+name+" sh", d.script(), l, statements,
+		d.container(), fmt.Sprint(d.enginePort()), l.user, l.db)
+}
+
+func (r *m12Run) client(ctx context.Context, docker, script string, l m12Login, statements string, args ...string) (string, error) {
+	cmd := "sudo docker " + docker + " -c " + m3Quote(script) + " sh " + m3dxShell(args...)
+	out, err := r.f.agent.RunInput(ctx, cmd, strings.NewReader(l.password+"\n"+statements+"\n"))
+	return strings.TrimSpace(out), err
+}
+
+// super runs statements as the instance's superuser with the password
+// databases.superuser.reveal gives: over 127.0.0.1 for PostgreSQL, and on the
+// container's socket for MySQL, the only place its root may sign in.
+func (r *m12Run) super(t *testing.T, d m12DB, db, statements string) string {
+	t.Helper()
+	r.stepUp(t)
+	var s databases.SuperuserSecret
+	if err := m4Reveal(r.ctx, r.f.api, r.f.agentID, "databases.superuser.reveal", databases.NameInput{Name: d.name}, &s); err != nil {
+		t.Fatal(err)
+	}
+	l := m12Login{user: s.User, password: s.Password, db: db}
+	var out string
+	var err error
+	if d.engine == databases.EngineMySQL {
+		out, err = r.client(r.ctx, "exec -i "+d.container()+" sh", m12MySQLRoot, l, "USE `"+db+"`;\n"+statements)
+	} else {
+		out, err = r.loopback(r.ctx, d, l, statements)
+	}
+	if err != nil {
+		t.Fatalf("%s as its superuser with the revealed password: %v", d.name, err)
+	}
+	return out
+}
+
+// must requires that statements run as l and answers what they print.
+func (r *m12Run) must(t *testing.T, d m12DB, l m12Login, statements string) string {
+	t.Helper()
+	out, err := r.sql(r.ctx, d, l, statements)
+	if err != nil {
+		t.Fatalf("%s on database %s of %s: %v", l.user, l.db, d.name, err)
+	}
+	return out
+}
+
+// denied requires that the engine refuses statements as l with a message
+// want matches; a client that could not connect at all does not pass.
+func (r *m12Run) denied(t *testing.T, d m12DB, l m12Login, statements string, want *regexp.Regexp) {
+	t.Helper()
+	out, err := r.sql(r.ctx, d, l, statements)
+	if err := m12xDenied(out, err, want); err != nil {
+		t.Errorf("%s on database %s of %s: %v", l.user, l.db, d.name, err)
+	}
+}
+
+func m12xDenied(out string, err error, want *regexp.Regexp) error {
+	switch {
+	case err == nil:
+		return fmt.Errorf("harness: the statement ran and printed %q, want it refused", out)
+	case !want.MatchString(err.Error()):
+		return fmt.Errorf("harness: refused with %w, want a message matching %s", err, want)
+	}
+	return nil
+}
+
+// The engines' refusals: of a sign-in, of a whole database and of a write.
+var (
+	m12BadPassword = regexp.MustCompile(`password authentication failed|ERROR 1045 `)
+	m12NoDatabase  = regexp.MustCompile(`permission denied for database|ERROR 1044 `)
+	m12NoWrite     = regexp.MustCompile(`permission denied for table|ERROR 1142 `)
+)
+
+func TestM12xCerts(t *testing.T) {
+	now := time.Now()
+	ca, cert, key, err := m12Certs(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.X509KeyPair(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(ca) {
+		t.Fatal("the CA is no PEM certificate")
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "127.0.0.1", Roots: roots, CurrentTime: now}); err != nil {
+		t.Errorf("the certificate does not verify for 127.0.0.1: %v", err)
+	}
+}
+
+func TestM12xNextDue(t *testing.T) {
+	for _, c := range []struct {
+		start, due string
+		ok         bool
+	}{
+		{"2026-12-17T10:00:00Z", "2026-12-17T10:01:00Z", true},
+		{"2026-12-17T10:00:00Z", "2026-12-17T10:00:00Z", false},
+		{"2026-12-17T10:00:00Z", "2026-12-17T09:00:00Z", false},
+		{"2026-12-17T10:00:00Z", "", false},
+	} {
+		if err := m12xNextDue(backups.RunRecord{Start: c.start, NextDue: c.due}); (err == nil) != c.ok {
+			t.Errorf("start %s, next due %q: %v, want ok %t", c.start, c.due, err, c.ok)
+		}
+	}
+}
+
+func TestM12xRefused(t *testing.T) {
+	got := m12xRefused("/\n/etc\n/etc/darkpanel-notes\n/etc/darkpanel/agent.key\n/proc\n/procfile\n" +
+		"/var/lib/darkpanel/agent.db\n/var/lib/darkpanel-data\n/var/lib/darkpanel-data/restores/x\n")
+	want := []string{"/etc/darkpanel/agent.key", "/proc", "/var/lib/darkpanel/agent.db", "/var/lib/darkpanel-data/restores/x"}
+	if !slices.Equal(got, want) {
+		t.Errorf("refused paths %q, want %q", got, want)
+	}
+}
+
+func TestM12xDenied(t *testing.T) {
+	denied := errors.New("exit status 1: ERROR 1044 (42000): Access denied for user 'u'@'%' to database 'app'")
+	if err := m12xDenied("", denied, m12NoDatabase); err != nil {
+		t.Error(err)
+	}
+	for name, err := range map[string]error{
+		"it ran":         m12xDenied("x", nil, m12NoDatabase),
+		"no connection":  m12xDenied("", errors.New("ERROR 2005 (HY000): Unknown MySQL server host"), m12NoDatabase),
+		"a bad password": m12xDenied("", errors.New("ERROR 1045 (28000): Access denied for user"), m12NoDatabase),
+	} {
+		if err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}
