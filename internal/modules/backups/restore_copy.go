@@ -254,8 +254,9 @@ func restoreFailure(what string, err error, secrets []string) error {
 }
 
 // findSnapshot reads the Darkpanel snapshot id of the repository, which
-// must be one the snapshot list offers, as q's records tell.
-func findSnapshot(ctx context.Context, q querier, rc resticCtx, secrets []string, id string) (resticSnapshot, error) {
+// must be one the snapshot list offers, as q's records tell, and says
+// whether it is an unconfirmed one.
+func findSnapshot(ctx context.Context, q querier, rc resticCtx, repo repoRow, secrets []string, id string) (resticSnapshot, error) {
 	out := &cappedOutput{limit: maxSnapshotsOutput}
 	if err := resticPipe(ctx, rc, nil, out, "snapshots", "--json", "--no-lock", id); err != nil {
 		return resticSnapshot{}, restoreFailure("read the snapshot", err, secrets)
@@ -266,14 +267,16 @@ func findSnapshot(ctx context.Context, q querier, rc resticCtx, secrets []string
 	}
 	for _, s := range all {
 		if strings.HasPrefix(s.ID, id) && slices.Contains(s.Tags, "darkpanel") {
-			runs, preRestore, err := recorded(ctx, q)
+			recs, err := recorded(ctx, q)
 			if err != nil {
 				return resticSnapshot{}, err
 			}
-			if !offered(s, runs, preRestore) {
+			ok, confirmed := recs.offered(s, repo.CreatedAt)
+			if !ok {
 				return resticSnapshot{}, errcode.New(errcode.NotFound, "snapshot "+shortID(s.ID)+
 					" is a database dump that no backup run of this host recorded as complete, so it is not restored")
 			}
+			s.Unconfirmed = !confirmed
 			return s, nil
 		}
 	}
@@ -398,7 +401,7 @@ func (h restoreCopy) Task(ctx context.Context, env core.Env, in RestoreCopyInput
 	var out RestoredCopy
 	err = withHostLock(ctx, h.m.d.lockWait, func() error {
 		var err error
-		out, err = h.copy(ctx, env, rc, secrets, in)
+		out, err = h.copy(ctx, env, rc, repo, secrets, in)
 		return err
 	})
 	if err != nil {
@@ -407,9 +410,9 @@ func (h restoreCopy) Task(ctx context.Context, env core.Env, in RestoreCopyInput
 	return out, nil
 }
 
-func (h restoreCopy) copy(ctx context.Context, env core.Env, rc resticCtx, secrets []string, in RestoreCopyInput) (RestoredCopy, error) {
+func (h restoreCopy) copy(ctx context.Context, env core.Env, rc resticCtx, repo repoRow, secrets []string, in RestoreCopyInput) (RestoredCopy, error) {
 	id, root := env.ChangeID, h.m.d.restoresDir
-	snap, err := findSnapshot(ctx, env.DB.Read(), rc, secrets, in.Snapshot)
+	snap, err := findSnapshot(ctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
 	if err != nil {
 		return RestoredCopy{}, core.Definite(err)
 	}

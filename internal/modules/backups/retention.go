@@ -51,16 +51,21 @@ func keepArgs(k Retention) []string {
 }
 
 // retain applies the plan's retention to its repository once the run's
-// snapshots are taken, under the same host lock (spec 2.4 step 6): the keep
-// rules, with a prune when the last one is a week old; the plan's database
-// snapshots that no record names; the pre-restore snapshots older than 30
-// days; and a check when the last one is a week old. It stops at the first
-// step that fails, and the next run starts over.
+// snapshots are taken, under the same host lock (spec 2.4 step 6): first it
+// forgets the plan's database snapshots that no record names, since a dump
+// cut short would take the place of a good one in the keep rules; then come
+// the keep rules, with a prune when the last one is a week old; the
+// pre-restore snapshots older than 30 days; and a check when the last one
+// is a week old. It stops at the first step that fails, and the next run
+// starts over.
 func (r *runner) retain(ctx context.Context) error {
 	var lastPrune, lastCheck string
 	if err := r.d.DB.Read().QueryRowContext(ctx, `SELECT last_prune, last_check FROM backups_plans WHERE slug = ?`, r.plan.Slug).
 		Scan(&lastPrune, &lastCheck); err != nil {
 		return fmt.Errorf("backups: read when plan %s last pruned: %w", r.plan.Slug, err)
+	}
+	if err := r.forgetUnnamed(ctx); err != nil {
+		return err
 	}
 	now := r.d.Clock.Now()
 	args := append([]string{"forget", "--tag", "plan:" + r.plan.Slug, "--group-by", "tags"}, keepArgs(r.plan.Retention)...)
@@ -76,9 +81,6 @@ func (r *runner) retain(ctx context.Context) error {
 		if err := r.mark(ctx, now, `UPDATE backups_plans SET last_prune = ? WHERE slug = ?`, r.plan.Slug); err != nil {
 			return err
 		}
-	}
-	if err := r.forgetUnnamed(ctx); err != nil {
-		return err
 	}
 	if err := r.forgetPreRestore(ctx, now); err != nil {
 		return err
@@ -119,17 +121,15 @@ func (r *runner) forgetIDs(ctx context.Context, ids []string) error {
 // forgetUnnamed forgets the plan's database snapshots that nothing names:
 // what a dump cut short left behind when its run was killed, or could not
 // forget it, before the record was written. A snapshot is named by a run
-// record, by a restore as its pre-restore snapshot, or by this run, whose
-// record is not written yet. Records go back only so far: a snapshot from
-// before the plan's creation (a repository attached again) or from before
-// the oldest record of a plan that holds keepRuns of them (its record was
-// trimmed) is unnamed too, and is left to the keep rules.
+// record, as a finished dump, by a restore as its pre-restore snapshot, or
+// by this run, whose record is not written yet. Records go back only so
+// far: a snapshot from before recordsSince is left to the keep rules.
 func (r *runner) forgetUnnamed(ctx context.Context) error {
 	all, err := listSnapshots(ctx, r.rc, "plan:"+r.plan.Slug)
 	if err != nil {
 		return err
 	}
-	runs, preRestore, err := recorded(ctx, r.d.DB.Read())
+	recs, err := recorded(ctx, r.d.DB.Read())
 	if err != nil {
 		return err
 	}
@@ -139,10 +139,9 @@ func (r *runner) forgetUnnamed(ctx context.Context) error {
 	}
 	var ids []string
 	for _, s := range all {
-		_, named := runs[s.ID]
 		switch {
 		case !slices.Contains(s.Tags, "plan:"+r.plan.Slug), !slices.Contains(s.Tags, "kind:db"), slices.Contains(s.Tags, "pre-restore"):
-		case named, preRestore[s.ID], slices.ContainsFunc(r.snaps, func(own SnapshotRun) bool { return own.ID == s.ID }):
+		case recs.named(s.ID), slices.ContainsFunc(r.snaps, func(own SnapshotRun) bool { return own.ID == s.ID }):
 		case s.Time.Before(bound):
 		default:
 			ids = append(ids, s.ID)
@@ -151,13 +150,22 @@ func (r *runner) forgetUnnamed(ctx context.Context) error {
 	return r.forgetIDs(ctx, ids)
 }
 
-// recordsSince is the time from which the run records name every good
-// database snapshot of the plan: its creation, or, when it holds keepRuns
-// records, the start of the oldest if that is later.
+// recordsSince is the time from which the records name every good database
+// snapshot of the plan in its repository: the latest of the plan's creation,
+// the repository's attachment, which an edit that moves the plan to another
+// repository can make the later one, and, when the plan holds keepRuns
+// records, the start of the oldest.
 func (r *runner) recordsSince(ctx context.Context) (time.Time, error) {
 	bound, err := time.Parse(timeFormat, r.plan.CreatedAt)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("backups: plan %s was created at %q: %w", r.plan.Slug, r.plan.CreatedAt, err)
+	}
+	repo, err := loadRepo(ctx, r.d.DB.Read(), r.plan.Repo)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if repo.CreatedAt.After(bound) {
+		bound = repo.CreatedAt
 	}
 	var n int
 	var oldest string

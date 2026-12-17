@@ -56,6 +56,17 @@ CREATE TABLE backups_runs (
 ) STRICT;
 CREATE INDEX backups_runs_plan ON backups_runs (plan, started_at);
 
+-- The database snapshots whose dump a run finished, with the destination
+-- id of their repository. A row outlives its run record, which is trimmed,
+-- and the repository's own row, so one forgotten and attached again still
+-- has its dumps confirmed; it goes once the repository no longer holds the
+-- snapshot.
+CREATE TABLE backups_dumps (
+    snapshot TEXT PRIMARY KEY,
+    repo     TEXT NOT NULL
+) STRICT;
+CREATE INDEX backups_dumps_repo ON backups_dumps (repo);
+
 -- A restore and its outcome.
 CREATE TABLE backups_restores (
     id                  TEXT PRIMARY KEY,

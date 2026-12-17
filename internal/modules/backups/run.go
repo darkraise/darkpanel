@@ -309,7 +309,11 @@ func (r *runner) run(ctx context.Context) {
 		r.keepCode, r.keepCause = failure(err, r.secrets())
 		slog.Warn("backups: retention", "plan", r.plan.Slug, "code", r.keepCode, "cause", r.keepCause)
 	}
-	measure(ctx, r.d.DB, r.d.Clock, r.rc, r.plan.Repo, r.secrets(), runMeasureTimeout)
+	if held, ok := measure(ctx, r.d.DB, r.d.Clock, r.rc, r.plan.Repo, r.secrets(), runMeasureTimeout); ok {
+		if err := dropDumps(ctx, r.d.DB, r.plan.Repo, held); err != nil {
+			slog.Warn("backups: drop the records of forgotten dumps", "plan", r.plan.Slug, "error", err)
+		}
+	}
 }
 
 // files takes the "files" snapshot: every path source and every volume
@@ -478,11 +482,11 @@ func (r *runner) secrets() []string {
 	return out
 }
 
-// record writes rec, ended now, with plan p's next due time and the dump
-// time of each instance in dumped, and trims the plan's records to the last
-// 200, in one transaction:
-// an instance counts as dumped only once the record that makes its
-// snapshots restorable is written. A cancelled run is still recorded.
+// record writes rec, ended now, with plan p's next due time, its finished
+// dumps and the dump time of each instance in dumped, and trims the plan's
+// records to the last 200, in one transaction: an instance counts as dumped
+// only once the record that makes its snapshots restorable is written. A
+// cancelled run is still recorded.
 func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start time.Time, dumped map[string]time.Time) (RunRecord, error) {
 	end := d.Clock.Now()
 	rec.Start, rec.End = stamp(start), stamp(end)
@@ -531,6 +535,14 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 			cause, next_due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, rec.ID, rec.Plan, start.UTC().Format(timeFormat),
 			end.UTC().Format(timeFormat), rec.State, string(snaps), rec.ErrorCode, rec.Cause, rec.NextDue); err != nil {
 			return err
+		}
+		for _, s := range rec.Snapshots {
+			if s.Kind != "db" || s.State != RunSucceeded {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO backups_dumps (snapshot, repo) VALUES (?, ?)`, s.ID, p.Repo); err != nil {
+				return err
+			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(dumped)) {
 			if err := databases.RecordDump(ctx, tx, name, dumped[name]); err != nil {

@@ -63,6 +63,10 @@
           },
           "preRestoreOf": {
             "type": "string"
+          },
+          "unconfirmed": {
+            "type": "boolean",
+            "description": "A database dump from before this host attached the repository, which no record confirms as complete: it is restored only as a copy or into a new database."
           }
         },
         "type": "object",

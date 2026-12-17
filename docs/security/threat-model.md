@@ -439,6 +439,7 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - A writer of a stack's repository asking for a privileged container, a host namespace or a bind of the host's root, to take root on the host.
 - An automatic deploy or update running a bad commit or image at night, with no one watching.
 - A secret (env value, token, deploy key, database password) leaking into a plan, a read, an error, the journal, the audit or a log.
+- A database dump that was cut short restored over good data, or the owner of one database using a restore to act as the instance's superuser.
 
 #### Mitigations
 
@@ -446,12 +447,14 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - Secrets travel only in secret input fields, which every journal, audit row and log records redacted, and only in a process's environment, never on an argument vector (`internal/core/schema/redact.go`).
 - An untrusted stack's configuration is checked, raw and as Compose resolves it, before every deploy, update and undo; `stacks.restricted` refuses privileged containers, host namespaces, added capabilities, devices and binds outside the stack's directory. Trusting a stack needs a step-up, and the web UI shows it as "Trusted with root" (`internal/modules/stacks/policy.go`).
 - Automatic changes run through plan and apply as `system:auto-deploy` or `system:auto-update`, appear in the audit under those actors, roll back on failure and notify (`internal/modules/stacks/controller/service.go`, `internal/modules/docker/controller/service.go`).
+- A database dump is restored over existing data only when this host recorded that it finished. One from before the host attached the repository is offered as unconfirmed and restored only as a copy or into a new database (`internal/modules/backups/snapshots.go`, `internal/modules/backups/restore_db.go`).
 
 #### Residual risk
 
 - A destination credential is shared by every host that uses the destination, so one compromised host can delete other hosts' repositories. Turn on the storage provider's object lock or versioning with a retention period, or give each host its own destination.
 - Whoever can write to a trusted stack's repository holds root on the host.
 - Anyone holding a recovery kit can read the backups it names.
+- The statements of a restored dump run as the instance's superuser. On a PostgreSQL instance shared by several users, the owner of one database could leave code in it that runs with the superuser's rights when an admin restores that database in place or into a new name. This is inferred from how PostgreSQL restores a dump, not shown by a test. Give users who do not trust each other separate instances. The owner accepted this.
 
 ## Known residual risks
 

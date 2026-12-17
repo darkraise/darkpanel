@@ -178,7 +178,7 @@ func TestForgetKeepRules(t *testing.T) {
 	allowedByRules(t, r.pipe.ran("forget"))
 
 	// A forget that fails makes the run partial with its code, and nothing
-	// after it runs.
+	// after it runs; the plan's unnamed dumps are looked for before it.
 	r.clock.Advance(8 * day)
 	listed := func() (n int) {
 		for _, c := range r.pipe.ran("snapshots") {
@@ -198,7 +198,7 @@ func TestForgetKeepRules(t *testing.T) {
 	if prune, _, _ := r.marks("a"); prune != agentT0.Add(8*day).Format(timeFormat) {
 		t.Errorf("last prune %q after a failed prune, want day 8 still", prune)
 	}
-	if len(r.pipe.ran("check")) != checks || listed() != lists {
+	if len(r.pipe.ran("check")) != checks || listed() != lists+1 {
 		t.Errorf("restic ran on after the failed forget: %+v", r.pipe.calls)
 	}
 	if l := r.runList(RunListInput{State: RunPartial}); len(l.Runs) != 1 || l.Runs[0].ErrorCode != rec.ErrorCode {
@@ -235,8 +235,9 @@ func TestForgetUnnamedDbSnapshots(t *testing.T) {
 		t.Fatalf("record %+v, want succeeded with snapshot 1", rec)
 	}
 	forgets := r.pipe.ran("forget")
-	if want := []string{"forget", "--retry-lock", "30m", snapshotN(20), snapshotN(21)}; len(forgets) != 2 || !slices.Equal(bare(forgets[1]), want) {
-		t.Fatalf("restic forget calls %+v, want the keep rules and then %q", forgets, want)
+	if want := []string{"forget", "--retry-lock", "30m", snapshotN(20), snapshotN(21)}; len(forgets) != 2 || !slices.Equal(bare(forgets[0]), want) ||
+		!slices.Contains(forgets[1].Args, "--keep-daily") {
+		t.Fatalf("restic forget calls %+v, want %q and then the keep rules", forgets, want)
 	}
 	lists := r.pipe.ran("snapshots")
 	if want := []string{"snapshots", "--json", "--no-lock", "--tag", "plan:a"}; len(lists) != 3 || !slices.Equal(bare(lists[0]), want) {

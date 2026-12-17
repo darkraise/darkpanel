@@ -873,7 +873,7 @@ Sent in the `input` field of the request body.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `kind` | string | yes | What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, a database of a managed instance, or an instance's users and grants (globals). Values: files, volume, database, globals. |
-| `newName` | string | no | Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted. |
+| `newName` | string | no | Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted. An unconfirmed dump needs it, and it may then be the name of the dumped database, which the instance must not have. |
 | `paths` | array of string | no | Kind files: the files and directories to restore, absolute; every path of the snapshot when empty. |
 | `repo` | string | yes | The destination id of the host's repository. |
 | `snapshot` | string | yes | The snapshot's id. |
@@ -1033,6 +1033,7 @@ Returned in the `output` field of the response.
 | `snapshots[].size` | integer | yes | The bytes the snapshot holds. |
 | `snapshots[].source` | string | yes | What was backed up: paths and volumes, a volume, or instance/database. |
 | `snapshots[].time` | string (date-time) | yes |  |
+| `snapshots[].unconfirmed` | boolean | no | A database dump from before this host attached the repository, which no record confirms as complete: it is restored only as a copy or into a new database. |
 
 ## backups.snapshot.ls v1
 

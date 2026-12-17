@@ -54,7 +54,7 @@ type RestoreInplaceInput struct {
 	Snapshot string   `json:"snapshot" jsonschema:"pattern=^[0-9a-f]{8\\,64}$" jsonschema_description:"The snapshot's id."`
 	Kind     string   `json:"kind" jsonschema:"enum=files,enum=volume,enum=database,enum=globals" jsonschema_description:"What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, a database of a managed instance, or an instance's users and grants (globals)."`
 	Paths    []string `json:"paths,omitempty" jsonschema:"maxItems=100" jsonschema_description:"Kind files: the files and directories to restore, absolute; every path of the snapshot when empty."`
-	NewName  string   `json:"newName,omitempty" jsonschema:"pattern=^[a-z_][a-z0-9_]{0\\,62}$" jsonschema_description:"Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted."`
+	NewName  string   `json:"newName,omitempty" jsonschema:"pattern=^[a-z_][a-z0-9_]{0\\,62}$" jsonschema_description:"Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted. An unconfirmed dump needs it, and it may then be the name of the dumped database, which the instance must not have."`
 }
 
 // RestoredInplace is the result of a restore in place.
@@ -300,7 +300,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	}
 	rctx, cancel := context.WithTimeout(ctx, snapshotReadTimeout)
 	defer cancel()
-	snap, err := findSnapshot(rctx, env.DB.Read(), rc, secrets, in.Snapshot)
+	snap, err := findSnapshot(rctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -317,7 +317,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	switch in.Kind {
 	case restoreKindDatabase, restoreKindGlobals:
 		keys = []string{composeKeyPrefix + t.inst.Container}
-		if diff, pre, state, err = planDatabase(ctx, instanceExecer(docker), t, in, from, secrets); err != nil {
+		if diff, pre, state, err = planDatabase(ctx, instanceExecer(docker), t, in, snap, from, secrets); err != nil {
 			return core.PlanOutcome{}, err
 		}
 	case restoreKindFiles:
@@ -370,7 +370,7 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 		return RestoredInplace{}, core.Definite(errcode.New(errcode.Internal,
 			"this agent is not enrolled, so it has no host id to tag the pre-restore snapshot with"))
 	}
-	_, rc, secrets, err := h.open(ctx, env, in)
+	repo, rc, secrets, err := h.open(ctx, env, in)
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
@@ -391,7 +391,7 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 	defer docker.Close()
 	var out RestoredInplace
 	err = withHostLock(ctx, h.m.d.lockWait, func() error {
-		snap, err := findSnapshot(ctx, env.DB.Read(), rc, secrets, in.Snapshot)
+		snap, err := findSnapshot(ctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
 		if err != nil {
 			return core.Definite(err)
 		}

@@ -43,7 +43,10 @@ func listSnapshots(ctx context.Context, rc resticCtx, tags string) ([]resticSnap
 // measure records what the whole repository at destination dest holds: the
 // number of its Darkpanel snapshots, of every plan and restore, and, at most
 // once a day, its size. What cannot be read leaves the last one recorded.
-func measure(ctx context.Context, db *store.DB, clock core.Clock, rc resticCtx, dest string, secrets []string, timeout time.Duration) {
+// It answers the snapshots it counted, and false when they could not be
+// listed.
+func measure(ctx context.Context, db *store.DB, clock core.Clock, rc resticCtx, dest string, secrets []string, timeout time.Duration) (
+	held []resticSnapshot, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	warn := func(what string, err error) {
@@ -56,9 +59,10 @@ func measure(ctx context.Context, db *store.DB, clock core.Clock, rc resticCtx, 
 			return err
 		})
 	}
-	all, err := listSnapshots(ctx, rc, "darkpanel")
-	if err == nil {
-		err = write(`UPDATE backups_repos SET snapshot_count = ? WHERE destination_id = ?`, len(all))
+	held, err := listSnapshots(ctx, rc, "darkpanel")
+	ok = err == nil
+	if ok {
+		err = write(`UPDATE backups_repos SET snapshot_count = ? WHERE destination_id = ?`, len(held))
 	}
 	if err != nil {
 		warn("snapshots", err)
@@ -66,17 +70,17 @@ func measure(ctx context.Context, db *store.DB, clock core.Clock, rc resticCtx, 
 	var last string
 	if err := db.Read().QueryRowContext(ctx, `SELECT size_read FROM backups_repos WHERE destination_id = ?`, dest).Scan(&last); err != nil {
 		warn("size", err)
-		return
+		return held, ok
 	}
 	now := clock.Now()
 	if !due(last, now, sizeEvery) {
-		return
+		return held, ok
 	}
 	// The try is recorded first: one that fails or runs out of time is not
 	// made again by every run of the day.
 	if err := write(`UPDATE backups_repos SET size_read = ? WHERE destination_id = ?`, now.UTC().Format(timeFormat)); err != nil {
 		warn("size", err)
-		return
+		return held, ok
 	}
 	size, err := repositorySize(ctx, rc)
 	if err == nil {
@@ -85,6 +89,26 @@ func measure(ctx context.Context, db *store.DB, clock core.Clock, rc resticCtx, 
 	if err != nil {
 		warn("size", err)
 	}
+	return held, ok
+}
+
+// dropDumps drops the rows of the finished dumps of the repository at
+// destination dest that held, its whole listing, lacks. The caller holds
+// the host's backup lock, so no dump is recorded meanwhile.
+func dropDumps(ctx context.Context, db *store.DB, dest string, held []resticSnapshot) error {
+	ids := make([]string, len(held))
+	for i, s := range held {
+		ids[i] = s.ID
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	return db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM backups_dumps WHERE repo = ? AND snapshot NOT IN (SELECT value FROM json_each(?))`,
+			dest, string(list))
+		return err
+	})
 }
 
 // repositorySize is the bytes the repository's snapshots take at the

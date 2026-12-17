@@ -52,6 +52,7 @@ type Snapshot struct {
 	// PreRestoreOf is the plan whose restore took this snapshot of the
 	// target before overwriting it.
 	PreRestoreOf string `json:"preRestoreOf,omitempty"`
+	Unconfirmed  bool   `json:"unconfirmed,omitempty" jsonschema_description:"A database dump from before this host attached the repository, which no record confirms as complete: it is restored only as a copy or into a new database."`
 }
 
 // SnapshotList is the output of backups.snapshot.list/v1: at most 200
@@ -108,16 +109,12 @@ func decodeCursor(s string) (string, error) {
 	return string(b), nil
 }
 
-// readRestic runs one restic read of the repository at destination dest
-// with --no-lock, after Tools.Ensure and within snapshotReadTimeout,
-// handing restic's stdout to out. Its error carries no secret, and
-// restic's own words, which may name the repository's location, only for
-// an admin of the host, as backups.repo.list shows the location.
-func readRestic(ctx context.Context, env core.Env, dest string, out io.Writer, args ...string) error {
-	repo, err := loadRepo(ctx, env.DB.Read(), dest)
-	if err != nil {
-		return err
-	}
+// readRestic runs one restic read of repo with --no-lock, after Tools.Ensure
+// and within snapshotReadTimeout, handing restic's stdout to out. Its error
+// carries no secret, and restic's own words, which may name the repository's
+// location, only for an admin of the host, as backups.repo.list shows the
+// location.
+func readRestic(ctx context.Context, env core.Env, repo repoRow, out io.Writer, args ...string) error {
 	password, secret, err := opened(env, repo)
 	if err != nil {
 		return err
@@ -198,6 +195,8 @@ type resticSnapshot struct {
 	Summary struct {
 		TotalBytesProcessed int64 `json:"total_bytes_processed"`
 	} `json:"summary"`
+	// Unconfirmed is set by findSnapshot, not by restic.
+	Unconfirmed bool `json:"-"`
 }
 
 // tagValue is the value of the first tag of tags that starts with prefix.
@@ -210,58 +209,81 @@ func tagValue(tags []string, prefix string) string {
 	return ""
 }
 
-// recorded are the snapshots this host's run records name, by id, and the
-// ids its restores took as pre-restore snapshots.
-func recorded(ctx context.Context, q querier) (runs map[string]SnapshotRun, preRestore map[string]bool, err error) {
-	runs, preRestore = map[string]SnapshotRun{}, map[string]bool{}
-	rows, err := q.QueryContext(ctx, `SELECT snapshots_json FROM backups_runs`)
-	if err != nil {
-		return nil, nil, fmt.Errorf("backups: read the runs' snapshots: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var raw string
-		var snaps []SnapshotRun
-		if err := rows.Scan(&raw); err != nil {
-			return nil, nil, fmt.Errorf("backups: read the runs' snapshots: %w", err)
+// snapshotRecords are what this host knows of the snapshots of its
+// repositories.
+type snapshotRecords struct {
+	// runs are the snapshots the run records name, by id.
+	runs map[string]SnapshotRun
+	// complete are the database snapshots whose dump finished: those of the
+	// runs, whose records may be gone, and the restores' pre-restore dumps.
+	complete map[string]bool
+}
+
+// recorded reads the records of every repository.
+func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
+	recs := snapshotRecords{runs: map[string]SnapshotRun{}, complete: map[string]bool{}}
+	lines := func(query string, take func(string) error) error {
+		rows, err := q.QueryContext(ctx, query)
+		if err != nil {
+			return err
 		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				return err
+			}
+			if err := take(v); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	}
+	if err := lines(`SELECT snapshots_json FROM backups_runs`, func(raw string) error {
+		var snaps []SnapshotRun
 		if err := json.Unmarshal([]byte(raw), &snaps); err != nil {
-			return nil, nil, fmt.Errorf("backups: read the runs' snapshots: %w", err)
+			return err
 		}
 		for _, s := range snaps {
 			if s.ID != "" {
-				runs[s.ID] = s
+				recs.runs[s.ID] = s
 			}
 		}
+		return nil
+	}); err != nil {
+		return snapshotRecords{}, fmt.Errorf("backups: read the runs' snapshots: %w", err)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("backups: read the runs' snapshots: %w", err)
+	if err := lines(`SELECT snapshot FROM backups_dumps
+		UNION SELECT pre_restore_snapshot FROM backups_restores WHERE pre_restore_snapshot != ''`, func(id string) error {
+		recs.complete[id] = true
+		return nil
+	}); err != nil {
+		return snapshotRecords{}, fmt.Errorf("backups: read the finished dumps: %w", err)
 	}
-	pre, err := q.QueryContext(ctx, `SELECT pre_restore_snapshot FROM backups_restores WHERE pre_restore_snapshot != ''`)
-	if err != nil {
-		return nil, nil, fmt.Errorf("backups: read the restores' snapshots: %w", err)
-	}
-	defer func() { _ = pre.Close() }()
-	for pre.Next() {
-		var id string
-		if err := pre.Scan(&id); err != nil {
-			return nil, nil, fmt.Errorf("backups: read the restores' snapshots: %w", err)
-		}
-		preRestore[id] = true
-	}
-	return runs, preRestore, pre.Err()
+	return recs, nil
 }
 
-// offered reports whether lists and restores offer snapshot rs. restic also
-// keeps the snapshot of a dump that was cut short until a run forgets it,
-// so a database snapshot is offered only when a run record names it as
-// succeeded or a restore took it as its pre-restore dump (spec 2.4 step 5).
-func offered(rs resticSnapshot, runs map[string]SnapshotRun, preRestore map[string]bool) bool {
-	if tagValue(rs.Tags, "kind:") != "db" {
-		return true
+// named reports whether a record names snapshot id.
+func (r snapshotRecords) named(id string) bool {
+	_, ok := r.runs[id]
+	return ok || r.complete[id]
+}
+
+// offered reports whether lists and restores offer snapshot rs of a
+// repository this host attached at attached, and whether it is known to be
+// complete. restic also keeps the snapshot of a dump that was cut short
+// until a run forgets it, so a database snapshot is confirmed only when a
+// record says its dump finished. One that no record names and that is older
+// than the attachment is an earlier enrolment's: this host cannot tell
+// whether it finished, so it is offered unconfirmed.
+func (r snapshotRecords) offered(rs resticSnapshot, attached time.Time) (ok, confirmed bool) {
+	if tagValue(rs.Tags, "kind:") != "db" || r.complete[rs.ID] {
+		return true, true
 	}
-	run, named := runs[rs.ID]
-	return (named && run.State == RunSucceeded) || preRestore[rs.ID]
+	if run, named := r.runs[rs.ID]; named {
+		return run.State == RunSucceeded, true
+	}
+	return rs.Time.Before(attached), false
 }
 
 type snapshotList struct{}
@@ -281,15 +303,19 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 		}
 		afterID = id
 	}
+	repo, err := loadRepo(ctx, env.DB.Read(), in.Repo)
+	if err != nil {
+		return SnapshotList{}, err
+	}
 	out := &cappedOutput{limit: maxSnapshotsOutput}
-	if err := readRestic(ctx, env, in.Repo, out, "snapshots", "--json", "--no-lock", "--tag", "darkpanel"); err != nil {
+	if err := readRestic(ctx, env, repo, out, "snapshots", "--json", "--no-lock", "--tag", "darkpanel"); err != nil {
 		return SnapshotList{}, err
 	}
 	var all []resticSnapshot
 	if err := json.Unmarshal(out.buf.Bytes(), &all); err != nil {
 		return SnapshotList{}, errors.New("backups: restic's snapshot list is not understood")
 	}
-	runs, preRestore, err := recorded(ctx, env.DB.Read())
+	recs, err := recorded(ctx, env.DB.Read())
 	if err != nil {
 		return SnapshotList{}, err
 	}
@@ -303,10 +329,12 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 		if slices.Contains(rs.Tags, "pre-restore") {
 			s.Plan, s.PreRestoreOf = "", tagValue(rs.Tags, "restore-of:")
 		}
-		if !offered(rs, runs, preRestore) {
+		ok, confirmed := recs.offered(rs, repo.CreatedAt)
+		if !ok {
 			continue
 		}
-		run, named := runs[rs.ID]
+		s.Unconfirmed = !confirmed
+		run, named := recs.runs[rs.ID]
 		switch s.Kind {
 		case "db":
 			s.Source = tagValue(rs.Tags, "instance:") + "/" + tagValue(rs.Tags, "db:")
@@ -407,7 +435,11 @@ func (snapshotLs) Read(ctx context.Context, env core.Env, in SnapshotLsInput) (S
 		}
 		return nil
 	}}
-	if err := readRestic(ctx, env, in.Repo, out, "ls", "--json", "--no-lock", in.Snapshot, dir); err != nil {
+	repo, err := loadRepo(ctx, env.DB.Read(), in.Repo)
+	if err != nil {
+		return SnapshotLs{}, err
+	}
+	if err := readRestic(ctx, env, repo, out, "ls", "--json", "--no-lock", in.Snapshot, dir); err != nil {
 		return SnapshotLs{}, err
 	}
 	if err := out.end(); err != nil {

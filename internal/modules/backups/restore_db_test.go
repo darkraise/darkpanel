@@ -338,8 +338,11 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			says   string
 		}{
 			"a dump no run names as succeeded": {
-				before: func(r *dbRig) { r.exec(`DELETE FROM backups_runs`) },
-				code:   errcode.NotFound, says: "no backup run",
+				before: func(r *dbRig) {
+					r.exec(`DELETE FROM backups_runs`)
+					r.attachedAt(agentT0.Add(-day))
+				},
+				code: errcode.NotFound, says: "no backup run",
 			},
 			"chosen paths": {in: RestoreInplaceInput{Paths: []string{"/srv/a"}}, code: errcode.InvalidInput, says: "whole"},
 			"the globals as a database": {
@@ -634,6 +637,7 @@ func TestRestoreGlobals(t *testing.T) {
 // run forgets it.
 func TestCopyRefusesUnnamedDump(t *testing.T) {
 	r := newDBRig(t)
+	r.attachedAt(agentT0.Add(-day))
 	r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", false)
 	_, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)})
 	if e := errcode.From(err); err == nil || e.Code != errcode.NotFound || !strings.Contains(e.Detail, "no backup run") {

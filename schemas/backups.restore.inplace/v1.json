@@ -41,7 +41,7 @@
           "newName": {
             "type": "string",
             "pattern": "^[a-z_][a-z0-9_]{0,62}$",
-            "description": "Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted."
+            "description": "Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted. An unconfirmed dump needs it, and it may then be the name of the dumped database, which the instance must not have."
           }
         },
         "additionalProperties": false,

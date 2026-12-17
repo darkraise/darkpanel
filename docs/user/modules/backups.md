@@ -186,10 +186,11 @@ secret replaced by `[redacted]`. The last 200 runs of each plan are kept. A
 run refuses to start while the module is off on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
-restic forgets the plan's snapshots beyond the keep rules, counted for each
-source by itself, and removes their data (a prune) at most once in 7 days.
-The run then forgets a database snapshot that a dump cut short left behind,
-forgets the snapshots that restores took of their targets once they are 30
+It first forgets a database snapshot that a dump cut short left behind, so
+that one never takes the place of a good dump in the keep rules. restic then
+forgets the plan's snapshots beyond the keep rules, counted for each source
+by itself, and removes their data (a prune) at most once in 7 days. The run
+then forgets the snapshots that restores took of their targets once they are 30
 days old, and checks the repository's structure, without reading the data
 back, at most once in 7 days. When one of these steps fails, the run ends
 `partial` with that error and the rest waits for the next run. Each run
@@ -215,13 +216,13 @@ The snapshot list of a repository shows what restic holds for this host,
 newest first: when each snapshot was taken, the plan that took it, whether
 it holds files, a volume or a database, its source and its size. A snapshot
 a restore took of its target before overwriting it is marked with the plan
-it belongs to. A database snapshot is listed only when a run recorded it as
-succeeded, so a dump that was cut short is never offered. A database
-snapshot whose run is no longer among the plan's last 200 recorded runs, or
-that was taken before the repository was attached again, is kept by the
-plan's retention but not listed; restore it with restic and the recovery
-kit. Browsing a
-snapshot lists one directory at a time. Both reads ask restic without
+it belongs to. A database snapshot this host took is listed only when its
+dump finished, so a dump that was cut short is never offered; it stays
+listed as long as the repository holds it, also when its run is no longer
+among the plan's last 200 recorded runs. After a rebuilt host attaches its
+old repository, the database snapshots from before are listed as
+unconfirmed: the host no longer knows whether those dumps finished. Browsing
+a snapshot lists one directory at a time. Both reads ask restic without
 locking the repository, so they work while a backup runs, and give up after
 2 minutes.
 
@@ -302,9 +303,18 @@ the pre-restore snapshot fails or misses files, nothing is restored.
   Darkpanel holds. A PostgreSQL role that exists only reports an error; any
   other statement that fails fails the restore, after the rest ran.
 
-Only a database dump that a backup run of this host recorded as complete,
-or that a restore took as its pre-restore dump, can be restored, in place
-or as a copy.
+A dump of this host can be restored, in place or as a copy, only when a
+backup run or a restore recorded it as complete. An unconfirmed dump, one
+from before the host attached the repository, is never loaded over existing
+data, since a MySQL dump that was cut short can load without an error.
+Restore it as a copy, or give a new name that no database of the instance
+has, which may be the dump's own name, and check the data before you use it.
+Unconfirmed users and grants are restored only as a copy.
+
+Restore a database only from a dump whose contents you trust. Its
+statements run as the instance's superuser, so on a PostgreSQL instance that
+several users share, code the owner of one database left in it could run
+with the superuser's rights when you restore that database.
 
 A restore that fails part-way says so and names the pre-restore snapshot:
 the files it had reached are restored, the rest are as they were. Like a
@@ -342,7 +352,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.plan.list` | Read | `read` on the host | Lists the plans: schedule in words, next run, last run's state and whether one runs now. |
 | `backups.schedule.check` | Read | `admin` on the host | Checks a plan's schedule and shows its next three runs, before any random delay. |
 | `backups.run.list` | Read | `read` on the host | Lists the runs, oldest first, by plan, state and after a cursor, with each plan's last success and whether the module is on. |
-| `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source and size. |
+| `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source, size, and whether a database dump is unconfirmed. |
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
 | `backups.restore.copy` | Compensable | `admin` on the host | Restores a snapshot, or chosen paths of it, into a new directory under `/var/lib/darkpanel-data/restores`. The undo deletes the copy. |
 | `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a snapshot of files, a volume, a database or an instance's users and grants over what it was taken of, after a pre-restore snapshot, or loads a database's dump into a new database. The confirmation phrase is the plan's name. |

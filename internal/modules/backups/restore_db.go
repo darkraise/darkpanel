@@ -32,6 +32,9 @@ var (
 	createDatabase = databases.CreateDatabase
 )
 
+// unconfirmedDump follows a snapshot's id in the refusals of one.
+const unconfirmedDump = " is a dump from before this host attached the repository, and nothing here records that it finished"
+
 var errLoadEnded = errors.New("the load command ended before the dump did")
 
 // ofInstance reports whether a restore of kind writes into a database
@@ -50,6 +53,13 @@ func (h restoreInplace) database(ctx context.Context, env core.Env, t inplaceTar
 		return t, invalid("/kind", "snapshot "+short+" is the dump of a database, not of an instance's users and grants; choose database")
 	case in.Kind == restoreKindDatabase && db == "":
 		return t, invalid("/kind", "snapshot "+short+" holds an instance's users and grants, not a database; choose globals")
+	// A MySQL dump that was cut short can load without an error, so one that
+	// may be cut never runs over what the instance has.
+	case snap.Unconfirmed && in.Kind == restoreKindGlobals:
+		return t, invalid("/snapshot", "snapshot "+short+unconfirmedDump+"; restore a copy of it instead")
+	case snap.Unconfirmed && in.NewName == "":
+		return t, invalid("/newName", "snapshot "+short+unconfirmedDump+
+			"; give the name of a database the instance does not have, or restore a copy of it")
 	}
 	inst, err := databases.LoadInstance(ctx, env.DB, env.Sealer, name)
 	switch {
@@ -68,7 +78,7 @@ func (h restoreInplace) database(ctx context.Context, env core.Env, t inplaceTar
 		file = dumpFile(inst, db)
 		t.source, t.db = db, db
 		if in.NewName != "" {
-			if in.NewName == db {
+			if in.NewName == db && !snap.Unconfirmed {
 				return t, invalid("/newName", in.NewName+" is the database the snapshot was taken of; leave the new name out to restore it in place")
 			}
 			if err := databases.CheckDatabaseName(inst.Engine, "/newName", in.NewName); err != nil {
@@ -103,7 +113,7 @@ func instanceDatabases(ctx context.Context, api databases.Execer, inst databases
 
 // planDatabase is the diff of a restore into an instance, whether it takes
 // a pre-restore dump, and the state of the instance its plan depends on.
-func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in RestoreInplaceInput, from string, secrets []string) (
+func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in RestoreInplaceInput, snap resticSnapshot, from string, secrets []string) (
 	diff []core.DiffLine, pre bool, state string, err error) {
 	names, err := instanceDatabases(ctx, api, t.inst, secrets)
 	if err != nil {
@@ -130,7 +140,12 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 		return nil, false, "", invalid("/newName", fmt.Sprintf("instance %s already has a database %s; choose a name no database has", n, t.db))
 	case in.NewName != "":
 		line("+", "database %s is created in instance %s and loaded from the dump of %s in %s", t.db, n, t.source, from)
-		line(" ", "database %s is not touched", t.source)
+		if t.db != t.source {
+			line(" ", "database %s is not touched", t.source)
+		}
+		if snap.Unconfirmed {
+			line(" ", "this host has no record that the dump finished, so the new database may lack data; check it before you use it")
+		}
 	case exists:
 		line("~", "database %s of instance %s is overwritten with its state in %s", t.db, n, from)
 		line(" ", "tables and other objects that the dump does not hold stay as they are")

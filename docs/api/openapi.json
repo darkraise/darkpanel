@@ -3240,7 +3240,7 @@
             "type": "string"
           },
           "newName": {
-            "description": "Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted.",
+            "description": "Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted. An unconfirmed dump needs it, and it may then be the name of the dumped database, which the instance must not have.",
             "pattern": "^[a-z_][a-z0-9_]{0,62}$",
             "type": "string"
           },
@@ -3652,6 +3652,10 @@
           "time": {
             "format": "date-time",
             "type": "string"
+          },
+          "unconfirmed": {
+            "description": "A database dump from before this host attached the repository, which no record confirms as complete: it is restored only as a copy or into a new database.",
+            "type": "boolean"
           }
         },
         "required": [

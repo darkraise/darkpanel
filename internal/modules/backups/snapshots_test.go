@@ -132,6 +132,7 @@ func TestSnapshotListPages(t *testing.T) {
 		snaps = append(snaps, resticSnap(i, base.Add(time.Duration(i)*time.Minute), "darkpanel", "plan:nightly", "kind:files"))
 	}
 	at := func(i int) time.Time { return base.Add(time.Duration(i) * time.Minute) }
+	r.attachedAt(base)
 	// 446 a stop-marked volume; 447 a dump a run names succeeded; 448 one a
 	// run names failed; 449 one no record names; 450 a restore's
 	// pre-restore dump; 451 a pre-restore snapshot of files.
