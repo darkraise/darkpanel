@@ -9,6 +9,7 @@ import { Checkbox } from "darkraise-ui/components/checkbox"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
+import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Tabs, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
@@ -168,6 +169,44 @@ function StoredField({ id, label, stored }: { id: string; label: string; stored:
   )
 }
 
+// CopyField is a value to copy, in a box of its own.
+function CopyField({ id, label, value }: { id: string; label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="flex gap-2">
+        <Input id={id} readOnly value={value} className="font-mono text-xs" />
+        <Button variant="outline" size="icon" aria-label={`Copy ${label.toLowerCase()}`}>
+          <Copy aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function CheckField({ id, label, note, checked }: { id: string; label: string; note: string; checked: boolean }) {
+  return (
+    <div className="flex items-start gap-2">
+      <Checkbox id={id} checked={checked} aria-describedby={`${id}-note`} />
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        <p id={`${id}-note`} className="text-xs text-muted-foreground">
+          {note}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function Phrase({ id, phrase, value }: { id: string; phrase: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>{`Type ${phrase} to confirm`}</Label>
+      <Input id={id} readOnly value={value} className="font-mono" />
+    </div>
+  )
+}
+
 function Picker({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-2">
@@ -310,19 +349,13 @@ function DestinationsBoard() {
             <Field id="d-sftp-path" label="Base path" value={sftp.sftp!.basePath} mono />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="d-sftp-known">Host key line (optional)</Label>
-            <Textarea id="d-sftp-known" readOnly rows={2} className="font-mono text-xs" value="" placeholder="u12345.your-storagebox.de ssh-ed25519 AAAA…" />
-            <p className="text-xs text-muted-foreground">Left empty, the host key is trusted on first use.</p>
+            <Label htmlFor="d-sftp-known">Host key line</Label>
+            <Textarea id="d-sftp-known" readOnly rows={2} className="font-mono text-xs" value={sftp.sftp!.knownHosts} aria-describedby="d-sftp-known-note" />
+            <p id="d-sftp-known-note" className="text-xs text-muted-foreground">
+              The server's line from known_hosts; ssh-keyscan prints it.
+            </p>
           </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="d-sftp-pub">Public key</Label>
-            <div className="flex gap-2">
-              <Input id="d-sftp-pub" readOnly value={sftp.sftp!.publicKey} className="font-mono text-xs" />
-              <Button variant="outline" size="icon" aria-label="Copy public key">
-                <Copy aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
+          <CopyField id="d-sftp-pub" label="Public key" value={sftp.sftp!.publicKey} />
           <Actions>
             <Button variant="outline">Cancel</Button>
             <Button>Review change</Button>
@@ -477,8 +510,13 @@ function SnapshotsTable({ snapshots, total }: { snapshots: fx.M12Snapshot[]; tot
                 {s.preRestoreOf !== undefined ? <Badge variant="outline">Pre-restore</Badge> : <Truncated text={s.plan ?? ""} width="24ch" />}
               </TableCell>
               <TableCell>{KIND_TEXT[s.kind]}</TableCell>
-              <TableCell className="font-mono text-xs">
-                <Truncated text={s.source} />
+              <TableCell>
+                <div className="flex flex-col items-start gap-1">
+                  <span className="font-mono text-xs">
+                    <Truncated text={s.source} />
+                  </span>
+                  {s.unconfirmed === true && <StatusPill status="warn" label="Not confirmed complete" />}
+                </div>
               </TableCell>
               <TableCell>{formatBytes(s.size)}</TableCell>
               <TableCell>
@@ -555,6 +593,124 @@ function RunsList({ runs }: { runs: fx.M12Run[] }) {
   )
 }
 
+function RestoredCopies({ restores, total }: { restores: fx.M12Restore[]; total?: number }) {
+  return (
+    <>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Restored</TableHead>
+            <TableHead>Snapshot</TableHead>
+            <TableHead>What</TableHead>
+            <TableHead>Path on the host</TableHead>
+            <TableHead>Size</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {restores.map((r) => (
+            <TableRow key={r.id}>
+              <TableCell>{at(r.createdAt)}</TableCell>
+              <TableCell className="font-mono text-xs">{r.snapshot.slice(0, 8)}</TableCell>
+              <TableCell>{r.paths.length === 0 ? "Whole snapshot" : `${r.paths.length} ${r.paths.length === 1 ? "path" : "paths"}`}</TableCell>
+              <TableCell>
+                <span className="block max-w-[52ch] font-mono text-xs whitespace-normal wrap-anywhere">{r.path}</span>
+              </TableCell>
+              <TableCell>{formatBytes(r.size)}</TableCell>
+              <TableCell className="text-right">
+                <Button size="sm" variant="outline">
+                  Delete
+                </Button>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {total !== undefined && <Count shown={restores.length} total={total} thing="restored copies" />}
+    </>
+  )
+}
+
+function KitDialog({ kit }: { kit: typeof fx.recoveryKit }) {
+  const unchanged = kit.password === ""
+  const id = unchanged ? "kit-unchanged" : "kit"
+  return (
+    <DialogFrame title="Recovery kit of web-1" description="Store this outside Darkpanel; without it the backups cannot be read.">
+      <CopyField id={`${id}-location`} label="Location" value={kit.location} />
+      {unchanged ? <p className="text-sm">The password is unchanged; Reveal shows it (step-up).</p> : <CopyField id={`${id}-password`} label="Password" value={kit.password} />}
+      <CopyField id={`${id}-command`} label="Restore command" value={kit.restoreCommand} />
+      <dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
+        <dt className="text-muted-foreground">Also needed</dt>
+        <dd className="wrap-anywhere">{kit.alsoNeeded}</dd>
+        <dt className="text-muted-foreground">restic version</dt>
+        <dd className="font-mono text-xs">{kit.resticVersion}</dd>
+      </dl>
+      <Actions>
+        {unchanged && <Button variant="outline">Reveal</Button>}
+        <Button variant="outline">Download</Button>
+        <Button>Done</Button>
+      </Actions>
+    </DialogFrame>
+  )
+}
+
+function SetupState({ location }: { location: string }) {
+  return (
+    <State id="m12-bk-setup" heading="UI-2 Backups: repository setup">
+      <Frames>
+        <Frame label="UX-3 new repository">
+          <DialogFrame title="Set up a repository on web-1">
+            <Picker label="Destination" value="Offsite S3 (S3)" />
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">The repository is created at</span>
+              <span className="break-all font-mono text-xs">{location}</span>
+            </div>
+            <p className="text-sm">Darkpanel makes its password and shows it once, in the recovery kit.</p>
+            <Actions>
+              <Button variant="outline">Cancel</Button>
+              <Button>Review change</Button>
+            </Actions>
+          </DialogFrame>
+        </Frame>
+        <Frame label="UX-3 a repository is already there, the controller holds its password">
+          <DialogFrame title="Set up a repository on web-1">
+            <Alert variant="warning">
+              <AlertTitle>A repository already exists there</AlertTitle>
+              <AlertDescription>
+                <span className="block break-all font-mono text-xs">{location}</span>
+                <span className="block">Nothing was changed. Using it brings back its old snapshots.</span>
+              </AlertDescription>
+            </Alert>
+            <Actions>
+              <Button variant="outline">Cancel</Button>
+              <Button>Use the existing repository</Button>
+            </Actions>
+          </DialogFrame>
+        </Frame>
+        <Frame label="UX-3 the controller holds no password, and the pasted one is wrong">
+          <DialogFrame title="Use the existing repository" description="Darkpanel does not hold its password. Paste it from the recovery kit.">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="adopt-pw">Repository password</Label>
+              <Input id="adopt-pw" type="password" readOnly value="not-the-password" aria-invalid aria-describedby="adopt-pw-error" />
+              <FieldError id="adopt-pw-error">The password does not open the repository</FieldError>
+            </div>
+            <StepUpNote what="Using a pasted password" />
+            <Actions>
+              <Button variant="outline">Cancel</Button>
+              <Button>Use the existing repository</Button>
+            </Actions>
+          </DialogFrame>
+        </Frame>
+        <Frame label="UX-1 an admin of this host who is no fleet admin">
+          <EmptyState title="No repository on this host" description="Ask a fleet admin to set up a repository." />
+        </Frame>
+      </Frames>
+    </State>
+  )
+}
+
 function PlanForm({ invalid }: { invalid: boolean }) {
   const p = fx.plansDefault[0]!
   return (
@@ -602,7 +758,7 @@ function PlanForm({ invalid }: { invalid: boolean }) {
           <>
             <Input id={`p-sched-${invalid}`} readOnly value={p.schedule} className="font-mono" aria-describedby="p-sched-next" />
             <p id="p-sched-next" className="text-xs text-muted-foreground">
-              Next runs: Dec 13 02:30, Dec 14 02:30, Dec 15 02:30
+              {`Next runs: ${fx.scheduleNext.next.map(at).join(", ")}`}
             </p>
           </>
         )}
@@ -634,6 +790,27 @@ function BackupsBoard() {
     <>
       <State id="m12-bk-norepo" heading="UI-2 Backups: no repository">
         <EmptyState title="No repository on this host" description="A repository holds this host's snapshots at a backup destination." action={<Button>Set up a repository</Button>} />
+      </State>
+      <SetupState location={repo.location!} />
+      <State id="m12-bk-kit" heading="UI-2 Backups: recovery kit">
+        <Frames>
+          <Frame label="UX-3 shown once after setup">
+            <KitDialog kit={fx.recoveryKit} />
+          </Frame>
+          <Frame label="UX-3 existing repository, the password Darkpanel held">
+            <KitDialog kit={fx.recoveryKitUnchanged} />
+          </Frame>
+          <Frame label="UX-3 the kit was taken before">
+            <DialogFrame title="Recovery kit of web-1">
+              <p className="text-sm">This kit was already shown. Reveal shows it again.</p>
+              <StepUpNote what="Reveal" />
+              <Actions>
+                <Button variant="outline">Close</Button>
+                <Button>Reveal</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        </Frames>
       </State>
       <State id="m12-bk-noplans" heading="UI-2 Backups: no plans">
         <RepoCard repo={repo} />
@@ -709,9 +886,52 @@ function BackupsBoard() {
           <Button variant="outline">Restore this folder</Button>
         </Actions>
       </State>
+      <State id="m12-bk-unconfirmed" heading="UI-2 Backups: unconfirmed database snapshots">
+        <SectionTitle title="Snapshots" />
+        <SnapshotsTable snapshots={fx.snapshotsRebuilt} />
+        <p className="text-sm text-muted-foreground">These dumps are older than this host's record, so nothing tells whether they finished.</p>
+      </State>
+      <State id="m12-bk-copies" heading="UI-2 Backups: restored copies">
+        <SectionTitle title="Restored copies" />
+        <RestoredCopies restores={fx.restoresDefault} />
+        <DialogFrame title="Delete the restored copy" description="The copy's folder is deleted. The snapshot stays in the repository.">
+          <p className="break-all font-mono text-xs">{fx.restoreCopyResult.path}</p>
+          <Phrase id="rc-phrase" phrase={fx.restoreCopyResult.id} value="" />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button variant="destructive" disabled>
+              Delete copy
+            </Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-bk-loading" heading="UI-2 Backups: loading and error">
+        <Frames>
+          <Frame label="UX-10 every table while it loads">
+            <SectionTitle title="Plans" />
+            <div role="status" aria-label="Loading the plans" className="flex flex-col gap-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          </Frame>
+          <Frame label="UX-10 every table that could not be read">
+            <SectionTitle title="Plans" />
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-col items-start gap-2">
+                <span>Couldn't load the backup plans: the host did not answer in time</span>
+                <Button size="sm" variant="outline">
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          </Frame>
+        </Frames>
+      </State>
       <State id="m12-bk-worst" heading="UI-2 Backups: worst case">
         <PlansTable plans={fx.plansWorst.slice(0, SAMPLE)} total={fx.plansWorst.length} />
         <SnapshotsTable snapshots={fx.snapshotsWorst.slice(0, SAMPLE)} total={fx.snapshotsWorst.length} />
+        <RestoredCopies restores={fx.restoresWorst.slice(0, SAMPLE)} total={fx.restoresWorst.length} />
       </State>
       <State id="m12-plan-form" heading="UI-3 Plan form: default">
         <PlanForm invalid={false} />
@@ -740,10 +960,12 @@ function SnapshotSummary({ s }: { s: fx.M12Snapshot }) {
   )
 }
 
-function ModeChoice({ inplace }: { inplace: boolean }) {
+function ModeChoice({ inplace, newDatabase = false }: { inplace: boolean; newDatabase?: boolean }) {
   const options: [string, string, boolean][] = [
     ["Restore a copy", "Files go to a new folder; nothing on the host changes.", !inplace],
-    ["Restore in place", "Overwrites the originals after a pre-restore snapshot.", inplace],
+    newDatabase
+      ? ["Restore into a new database", "Creates a database and loads the dump; no other one changes.", inplace]
+      : ["Restore in place", "Overwrites the originals after a pre-restore snapshot.", inplace],
   ]
   return (
     <div role="radiogroup" aria-label="Mode" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -791,8 +1013,9 @@ function RestoreBoard() {
           <Alert variant="warning">
             <AlertTitle>These files are overwritten</AlertTitle>
             <AlertDescription>
-              <span className="block font-mono text-xs">/srv/www/shop/config (212 files)</span>
+              <span className="block font-mono text-xs">/srv/www/shop/config</span>
               <span className="block">Darkpanel first takes a pre-restore snapshot that holds the files replaced.</span>
+              <span className="block">It cannot be undone: that snapshot is the way back.</span>
             </AlertDescription>
           </Alert>
           <div className="flex flex-col gap-2">
@@ -810,10 +1033,12 @@ function RestoreBoard() {
         <DialogFrame title="Restore a snapshot">
           <SnapshotSummary s={db} />
           <ModeChoice inplace />
-          <Picker label="Database" value="shop on shop-db" />
+          <Field id="rs-db-new" label="New database name (optional)" mono>
+            <p className="text-xs text-muted-foreground">With a name, the dump goes into a new database and shop stays as it is.</p>
+          </Field>
           <Alert variant="warning">
             <AlertTitle>Database shop on shop-db is replaced</AlertTitle>
-            <AlertDescription>Darkpanel first dumps the current database into a pre-restore snapshot.</AlertDescription>
+            <AlertDescription>Darkpanel first dumps the current database into a pre-restore snapshot. It cannot be undone: that snapshot is the way back.</AlertDescription>
           </Alert>
           <div className="flex flex-col gap-2">
             <Label htmlFor="rs-db-phrase">Type databases to confirm</Label>
@@ -825,6 +1050,27 @@ function RestoreBoard() {
             <Button variant="destructive" disabled>
               Restore in place
             </Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-rs-unconfirmed" heading="UI-4 Restore: unconfirmed database">
+        <DialogFrame title="Restore a snapshot">
+          <SnapshotSummary s={fx.snapshotsRebuilt[1]!} />
+          <Alert variant="warning">
+            <AlertTitle>Not confirmed complete</AlertTitle>
+            <AlertDescription>This host has no record that the dump finished, so it never replaces an existing database. Check the data before you use it.</AlertDescription>
+          </Alert>
+          <ModeChoice inplace newDatabase />
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="rs-un-new">New database name</Label>
+            <Input id="rs-un-new" readOnly value="shop" className="font-mono text-xs" aria-invalid aria-describedby="rs-un-error" />
+            <FieldError id="rs-un-error">Instance shop-db already has a database shop</FieldError>
+          </div>
+          <Phrase id="rs-un-phrase" phrase="databases" value="databases" />
+          <StepUpNote what="Restoring into a new database" />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button disabled>Restore into a new database</Button>
           </Actions>
         </DialogFrame>
       </State>
@@ -853,7 +1099,9 @@ function RestoreBoard() {
         <Frames>
           <Frame label="UX-5 copy">
             <DialogFrame title="Restored a copy">
-              <StatusPill status="ok" label="Restored" />
+              <div>
+                <StatusPill status="ok" label="Restored" />
+              </div>
               <p className="text-sm">{`${formatBytes(fx.restoreCopyResult.size)} restored to:`}</p>
               <p className="break-all font-mono text-xs">{fx.restoreCopyResult.path}</p>
               <Actions>
@@ -863,8 +1111,23 @@ function RestoreBoard() {
           </Frame>
           <Frame label="UX-5 in place">
             <DialogFrame title="Restored in place">
-              <StatusPill status="ok" label="Restored" />
-              <p className="text-sm">{`Pre-restore snapshot ${fx.restoreInplaceResult.preRestore.slice(0, 8)} holds the replaced files.`}</p>
+              <div>
+                <StatusPill status="ok" label="Restored" />
+              </div>
+              <p className="text-sm">{`Pre-restore snapshot ${fx.restoreInplaceResult.preRestoreSnapshot.slice(0, 8)} holds the replaced files.`}</p>
+              <Actions>
+                <Button>Done</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+          <Frame label="UX-5 into a new database">
+            <DialogFrame title="Restored into a new database">
+              <div>
+                <StatusPill status="ok" label="Restored" />
+              </div>
+              <p className="text-sm">The dump was loaded into:</p>
+              <p className="break-all font-mono text-xs">{fx.restoreNewDatabaseResult.targets[0]}</p>
+              <p className="text-sm">No user can open it yet. Grant access in the Databases tab.</p>
               <Actions>
                 <Button>Done</Button>
               </Actions>
@@ -1104,28 +1367,86 @@ function DatabasesBoard() {
       </State>
       <State id="m12-db-once" heading="UI-5 Databases: password shown once">
         <DialogFrame title="Password for shop" description="This is the only time Darkpanel shows this password. Copy it now.">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="db-once-pw">Password</Label>
-            <div className="flex gap-2">
-              <Input id="db-once-pw" readOnly value={fx.passwordOnce.password} className="font-mono text-xs" />
-              <Button variant="outline" size="icon" aria-label="Copy password">
-                <Copy aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="db-once-conn">Connection string</Label>
-            <div className="flex gap-2">
-              <Input id="db-once-conn" readOnly value={fx.passwordOnce.connection} className="font-mono text-xs" />
-              <Button variant="outline" size="icon" aria-label="Copy connection string">
-                <Copy aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
+          <CopyField id="db-once-pw" label="Password" value={fx.instanceCreated.password} />
+          <CopyField id="db-once-conn" label="Connection string" value={fx.instanceCreated.connectionString} />
           <Actions>
             <Button>Done</Button>
           </Actions>
         </DialogFrame>
+      </State>
+      <State id="m12-db-shown" heading="UI-5 Databases: password already shown">
+        <DialogFrame title="Password for shop">
+          <p className="text-sm">This password was already shown. Reset the password to get a new one.</p>
+          <Actions>
+            <Button variant="outline">Close</Button>
+            <Button>Reset password</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-db-stopped" heading="UI-5 Databases: stopped instance sheet">
+        <SheetFrame title="analytics" description="MySQL 8.4.3, stopped">
+          <div className="flex flex-wrap gap-2">
+            <Button>Start</Button>
+            <Button variant="outline">Remove</Button>
+          </div>
+          <SheetSection title="Connection">
+            <dl className="grid grid-cols-[10rem_1fr] gap-y-1 text-sm">
+              <dt className="text-muted-foreground">From containers</dt>
+              <dd className="font-mono text-xs">darkpanel-db-analytics:3306</dd>
+              <dt className="text-muted-foreground">From the host</dt>
+              <dd>Not published</dd>
+            </dl>
+          </SheetSection>
+          <SheetSection title="Databases and users">
+            <p className="text-sm text-muted-foreground">The instance is not running. Start it to see its databases and users.</p>
+          </SheetSection>
+        </SheetFrame>
+      </State>
+      <State id="m12-db-auto" heading="UI-5 Databases: auto-update window">
+        <DialogFrame title="Automatic updates for shop-db" description="Darkpanel updates the image in this daily window, on the host's clock.">
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="db-auto-start" label="From" value={fx.instancesDefault.instances[0]!.update.autoUpdateStart} mono />
+            <Field id="db-auto-end" label="To" value={fx.instancesDefault.instances[0]!.update.autoUpdateEnd} mono />
+          </div>
+          <Alert variant="warning">
+            <AlertTitle>An update restarts the database</AlertTitle>
+            <AlertDescription>Its connections drop while the container is replaced.</AlertDescription>
+          </Alert>
+          <Actions>
+            <Button variant="outline">Turn off</Button>
+            <Button>Review change</Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-db-remove" heading="UI-5 Databases: remove an instance">
+        <Frames>
+          <Frame label="UX-6 the data volume is kept">
+            <DialogFrame title="Remove instance analytics" description="Its container and its superuser password are removed for good.">
+              <CheckField id="db-rm-keep" label="Also delete the data volume" note="Left off, the volume stays and can be deleted later." checked={false} />
+              <Phrase id="db-rm-keep-phrase" phrase="analytics" value="" />
+              <Actions>
+                <Button variant="outline">Cancel</Button>
+                <Button variant="destructive" disabled>
+                  Remove instance
+                </Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+          <Frame label="UX-6 the data volume goes too">
+            <DialogFrame title="Remove instance analytics" description="Its container and its superuser password are removed for good.">
+              <CheckField id="db-rm-all" label="Also delete the data volume" note="Every database in it is lost." checked />
+              <Alert variant="destructive">
+                <AlertTitle>The databases cannot be restored</AlertTitle>
+                <AlertDescription>No backup run has dumped this instance.</AlertDescription>
+              </Alert>
+              <Phrase id="db-rm-all-phrase" phrase="analytics" value="analytics" />
+              <Actions>
+                <Button variant="outline">Cancel</Button>
+                <Button variant="destructive">Remove instance and data</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        </Frames>
       </State>
     </>
   )
@@ -1146,6 +1467,16 @@ const FETCH: Record<string, [Status, string]> = {
   timeout: ["warn", "Timed out"],
   unreachable: ["warn", "Unreachable"],
   "": ["off", "Not fetched yet"],
+}
+
+// violation reads a refusal's field error: the JSON pointer names the service
+// and key, and the message the file.
+function violation(e: { path: string; message: string }): { file: string; service: string; key: string } {
+  const [section, name, key] = e.path
+    .split("/")
+    .slice(1)
+    .map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"))
+  return section === "services" && key !== undefined ? { file: e.message, service: name!, key } : { file: e.message, service: "—", key: [section, name].filter(Boolean).join(".") }
 }
 
 function StacksTable({ stacks, total }: { stacks: fx.M12Stack[]; total?: number }) {
@@ -1174,7 +1505,7 @@ function StacksTable({ stacks, total }: { stacks: fx.M12Stack[]; total?: number 
                   <span className="font-mono text-xs">
                     <Truncated text={s.name} width="22ch" />
                   </span>
-                  {s.trusted && <StatusPill status="warn" label="Trusted" />}
+                  {s.trusted && <StatusPill status="warn" label="Trusted with root" />}
                 </div>
               </TableCell>
               <TableCell className="font-mono text-xs">
@@ -1197,8 +1528,11 @@ function StacksTable({ stacks, total }: { stacks: fx.M12Stack[]; total?: number 
   )
 }
 
-function StackSheet({ s }: { s: fx.M12Stack }) {
+type StackDetail = typeof fx.stackDetail | typeof fx.stackDetailWorst
+
+function StackSheet({ s }: { s: StackDetail }) {
   const [fs, fl] = FETCH[s.fetchResult]!
+  const commits = s.commits.slice(0, SAMPLE)
   return (
     <SheetFrame title={s.name} description={`${s.repository}, branch ${s.branch}`}>
       <div className="flex flex-wrap gap-2">
@@ -1208,6 +1542,8 @@ function StackSheet({ s }: { s: fx.M12Stack }) {
         <Button variant="outline">Edit secrets</Button>
         <Button variant="outline">Rotate key</Button>
         <Button variant="outline">Trust</Button>
+        <Button variant="outline">Edit</Button>
+        <Button variant="outline">Delete</Button>
       </div>
       {s.auto !== null && s.auto.result !== "succeeded" && (
         <Alert variant="warning">
@@ -1221,14 +1557,19 @@ function StackSheet({ s }: { s: fx.M12Stack }) {
           <span className="text-muted-foreground">{`Last fetch ${ago(s.fetchedAt)}`}</span>
         </div>
         <ul className="flex flex-col gap-1 text-sm">
-          {fx.commitsBehind.map((c) => (
+          {commits.map((c) => (
             <li key={c.hash} className="flex gap-2">
               <span className="font-mono text-xs">{short(c.hash)}</span>
-              <span className="truncate">{c.subject}</span>
-              <span className="ml-auto shrink-0 text-muted-foreground">{c.author}</span>
+              <span className="truncate" title={c.subject}>
+                {c.subject}
+              </span>
+              <span className="ml-auto shrink-0 text-muted-foreground">
+                <Truncated text={c.author} width="16ch" />
+              </span>
             </li>
           ))}
         </ul>
+        {s.commits.length > commits.length && <Count shown={commits.length} total={s.commits.length} thing="commits" />}
       </SheetSection>
       <SheetSection title="Deploy history">
         <Table>
@@ -1241,11 +1582,11 @@ function StackSheet({ s }: { s: fx.M12Stack }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {fx.deployHistory.map((h) => (
+            {s.deploys.map((h) => (
               <TableRow key={h.changeId}>
                 <TableCell>{at(h.at)}</TableCell>
                 <TableCell>
-                  <Truncated text={h.actor === "system:auto-deploy" ? "Auto-deploy" : h.actor} width="18ch" />
+                  <Truncated text={h.actor === "system:auto-deploy" ? "Auto-deploy" : h.actor} width="12ch" />
                 </TableCell>
                 <TableCell className="font-mono text-xs">{h.from === "" ? short(h.to) : `${short(h.from)} → ${short(h.to)}`}</TableCell>
                 <TableCell>
@@ -1256,14 +1597,80 @@ function StackSheet({ s }: { s: fx.M12Stack }) {
           </TableBody>
         </Table>
       </SheetSection>
+      <SheetSection title="Repository access">
+        <CopyField id={`st-key-${s.name}`} label="Deploy key" value={s.publicKey} />
+        <dl className="grid grid-cols-[10rem_1fr] gap-y-1 text-sm">
+          <dt className="text-muted-foreground">{s.hostKey}</dt>
+          <dd className="break-all font-mono text-xs">{s.hostKeyFingerprint}</dd>
+        </dl>
+      </SheetSection>
+      <SheetSection title="Secrets">
+        <ul className="flex flex-wrap gap-1">
+          {s.envNames.map((n) => (
+            <li key={n}>
+              <Badge variant="outline" className="max-w-full font-mono text-xs">
+                <Truncated text={n} />
+              </Badge>
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-muted-foreground">Values are never shown again after you save.</p>
+      </SheetSection>
     </SheetFrame>
   )
 }
 
+function StackForm({ edit }: { edit: boolean }) {
+  const id = edit ? "st-edit" : "st-add"
+  return (
+    <DialogFrame title={edit ? "Edit stack traefik" : "Add a stack on web-1"} description={edit ? "The next fetch and deploy use the new values." : "Step 1 of 3: the repository. Next: its secrets, then the first deploy."}>
+      {!edit && <Field id={`${id}-name`} label="Name" value="shop" mono />}
+      <Field id={`${id}-repo`} label="Repository" value={edit ? "git@github.com:acme/edge-next.git" : "git@github.com:acme/shop-deploy.git"} mono />
+      <div className="grid grid-cols-2 gap-3">
+        <Field id={`${id}-branch`} label="Branch" value="main" mono />
+        <Field id={`${id}-dir`} label="Directory (optional)" mono />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-files`}>Compose files, one a line</Label>
+        <Textarea id={`${id}-files`} readOnly rows={2} className="font-mono text-xs" value={"compose.yaml\ncompose.override.yaml"} />
+      </div>
+      <Picker label="Sign-in" value="Deploy key (SSH)" />
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-known`}>Host key line (optional)</Label>
+        <Textarea id={`${id}-known`} readOnly rows={2} className="font-mono text-xs" value="" aria-describedby={`${id}-known-note`} />
+        <p id={`${id}-known-note`} className="text-xs text-muted-foreground">
+          Left empty, the first fetch trusts the key the server shows.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field id={`${id}-poll`} label="Check every (minutes)" value="15" />
+        <Field id={`${id}-health`} label="Wait for health (minutes)" value="3" />
+      </div>
+      <div className="flex items-center gap-2">
+        <Switch id={`${id}-auto`} checked={false} />
+        <Label htmlFor={`${id}-auto`}>Deploy new commits automatically</Label>
+      </div>
+      {edit && (
+        <Alert variant="warning">
+          <AlertTitle>A new repository clears the stack's trust</AlertTitle>
+          <AlertDescription>The next deploy is checked by the policy for untrusted stacks. A stored HTTPS user and token are cleared too.</AlertDescription>
+        </Alert>
+      )}
+      <Actions>
+        <Button variant="outline">Cancel</Button>
+        <Button>Review change</Button>
+      </Actions>
+    </DialogFrame>
+  )
+}
+
 function StacksBoard() {
-  const shop = fx.stacksBehind[0]!
+  const commits = fx.stackDetail.commits
   return (
     <>
+      <State id="m12-st-docker" heading="UI-6 Stacks: Docker missing">
+        <EmptyState title="Install Docker to use stacks" description="Stacks run as Compose projects on this host." />
+      </State>
       <State id="m12-st-empty" heading="UI-6 Stacks: empty">
         <EmptyState title="No stacks yet" description="A stack deploys a Compose project from a Git repository." action={<Button>Add stack</Button>} />
       </State>
@@ -1273,14 +1680,12 @@ function StacksBoard() {
         </Actions>
         <StacksTable stacks={fx.stacksDefault} />
         <Frames>
+          <Frame label="UX-7 add stack, first step">
+            <StackForm edit={false} />
+          </Frame>
           <Frame label="UX-7 add stack, after create with SSH auth">
             <DialogFrame title="Add this deploy key to the Git host" description="The first fetch works once the repository accepts this key.">
-              <div className="flex gap-2">
-                <Input readOnly aria-label="Deploy key" value={fx.deployKey} className="font-mono text-xs" />
-                <Button variant="outline" size="icon" aria-label="Copy deploy key">
-                  <Copy aria-hidden="true" />
-                </Button>
-              </div>
+              <CopyField id="st-new-key" label="Deploy key" value={fx.deployKey.publicKey} />
               <p className="text-sm">Host key trusted on first use</p>
               <Alert variant="destructive">
                 <AlertTitle>Sign-in refused</AlertTitle>
@@ -1311,13 +1716,34 @@ function StacksBoard() {
       </State>
       <State id="m12-st-behind" heading="UI-6 Stacks: behind">
         <StacksTable stacks={fx.stacksBehind} />
-        <StackSheet s={shop} />
+        <StackSheet s={fx.stackDetail} />
+      </State>
+      <State id="m12-st-edit" heading="UI-6 Stacks: edit">
+        <StackForm edit />
+      </State>
+      <State id="m12-st-delete" heading="UI-6 Stacks: delete">
+        <DialogFrame title="Delete stack shop" description="Its record, deploy key, stored secrets and checkout are removed for good.">
+          <CheckField id="st-rm-containers" label="Stop and remove the containers" note="Left off, they keep running and the name shop stays taken." checked />
+          <CheckField id="st-rm-volumes" label="Also delete the volumes" note="Everything in the stack's Docker volumes is lost." checked />
+          <CheckField id="st-rm-data" label="Also delete the data directory" note="Left off, the directory stays on the host." checked={false} />
+          <Alert variant="destructive">
+            <AlertTitle>The volumes cannot be restored</AlertTitle>
+            <AlertDescription>The review shows when each was last backed up.</AlertDescription>
+          </Alert>
+          <Phrase id="st-rm-phrase" phrase="shop" value="" />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button variant="destructive" disabled>
+              Delete stack
+            </Button>
+          </Actions>
+        </DialogFrame>
       </State>
       <State id="m12-st-deploying" heading="UI-6 Stacks: deploying">
-        <DialogFrame title={`Deploy shop at ${short(fx.commitsBehind[0]!.hash)}`}>
+        <DialogFrame title={`Deploy shop at ${short(commits[0]!.hash)}`}>
           <SheetSection title="4 commits">
             <ul className="flex flex-col gap-1 text-sm">
-              {fx.commitsBehind.map((c) => (
+              {commits.map((c) => (
                 <li key={c.hash} className="flex gap-2">
                   <span className="font-mono text-xs">{short(c.hash)}</span>
                   <span className="truncate">{c.subject}</span>
@@ -1327,9 +1753,9 @@ function StacksBoard() {
           </SheetSection>
           <SheetSection title="Services">
             <ul className="flex flex-col gap-1 text-sm">
-              <li>api: changed (healthcheck added)</li>
-              <li>worker: changed (replicas 2 → 4)</li>
-              <li>redis: image redis:7.4 → redis:7.4.1</li>
+              <li>service api: configuration changed (healthcheck, volumes)</li>
+              <li>service redis: image changed</li>
+              <li>service worker: configuration changed (deploy)</li>
             </ul>
           </SheetSection>
           <StatusPill status="info" label="Deploying: waiting for health, up to 2 min" icon={RotateCw} live />
@@ -1352,7 +1778,7 @@ function StacksBoard() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {fx.restrictedRefusal.map((v) => (
+            {fx.restrictedRefusal.errors.map(violation).map((v) => (
               <TableRow key={`${v.file} ${v.service} ${v.key}`}>
                 <TableCell className="font-mono text-xs">{v.file}</TableCell>
                 <TableCell className="font-mono text-xs">{v.service}</TableCell>
@@ -1375,6 +1801,7 @@ function StacksBoard() {
       </State>
       <State id="m12-st-worst" heading="UI-6 Stacks: worst case">
         <StacksTable stacks={fx.stacksWorst.slice(0, SAMPLE)} total={fx.stacksWorst.length} />
+        <StackSheet s={fx.stackDetailWorst} />
       </State>
     </>
   )

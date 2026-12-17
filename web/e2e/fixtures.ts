@@ -712,6 +712,25 @@ function m11Host(h: Host, scope: "admin" | "operate" | "read", enabled: Set<stri
   return { ...h, scope, modules: [...h.modules, ...added] }
 }
 
+// The M12 reads; worstCase answers each list's worst case: 200 plans, 500
+// snapshots of which a read answers 200, the longest names, 50 commits behind
+// and every image status.
+export const M12_READS: Record<string, (worstCase: boolean) => unknown> = {
+  "backups.destination.list": () => ({ destinations: m12.destinationsDefault }),
+  "backups.repo.list": () => ({ repos: m12.reposDefault }),
+  "backups.plan.list": (worstCase) => ({ plans: worstCase ? m12.plansWorst : m12.plansDefault }),
+  "backups.run.list": () => ({ runs: m12.runsDefault, cursor: m12.runsDefault[0]!.id, module: "on", plans: [] }),
+  "backups.schedule.check": () => m12.scheduleNext,
+  "backups.snapshot.list": (worstCase) => (worstCase ? { snapshots: m12.snapshotsWorst.slice(0, 200), cursor: "page-2" } : { snapshots: m12.snapshotsDefault }),
+  "backups.snapshot.ls": () => m12.snapshotLs,
+  "backups.restore.list": (worstCase) => ({ restores: worstCase ? m12.restoresWorst : m12.restoresDefault }),
+  "databases.instance.list": () => m12.instancesDefault,
+  "databases.instance.get": () => m12.instanceDetail,
+  "stacks.stack.list": (worstCase) => ({ stacks: worstCase ? m12.stacksWorst : m12.stacksDefault }),
+  "stacks.stack.get": (worstCase) => (worstCase ? m12.stackDetailWorst : m12.stackDetail),
+  "docker.images.updates": (worstCase) => (worstCase ? m12.imagesEvery : m12.imagesCurrent),
+}
+
 const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemContext, withM11: M11) => unknown> = {
   "core.host.list": (worstCase, applied, sys, withM11) => ({
     hosts: (worstCase ? worstHosts : hosts)
@@ -731,19 +750,7 @@ const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemCo
   "jobs.schedule.check": () => m11.scheduleNext,
   "tuning.swap.get": () => m11.swapDefault,
   "tuning.sysctl.get": () => m11.sysctlDefault,
-  // The M12 reads; worstCase answers each list's worst case: 200 plans, 500
-  // snapshots, the longest names, 50 commits behind and every image status.
-  "backups.destination.list": () => ({ destinations: m12.destinationsDefault }),
-  "backups.repo.list": () => ({ repos: m12.reposDefault }),
-  "backups.plan.list": (worstCase) => ({ plans: worstCase ? m12.plansWorst : m12.plansDefault }),
-  "backups.run.list": () => ({ runs: m12.runsDefault, cursor: m12.runsDefault[0]!.id, module: "on", plans: [] }),
-  "backups.snapshot.list": (worstCase) => (worstCase ? { snapshots: m12.snapshotsWorst, cursor: "page-2" } : { snapshots: m12.snapshotsDefault }),
-  "backups.snapshot.ls": () => m12.snapshotLs,
-  "backups.restore.list": () => ({ restores: [] }),
-  "databases.instance.list": () => m12.instancesDefault,
-  "databases.instance.get": () => m12.instanceDetail,
-  "stacks.stack.list": (worstCase) => ({ stacks: worstCase ? m12.stacksWorst : m12.stacksDefault }),
-  "docker.images.updates": (worstCase) => (worstCase ? m12.imagesEvery : m12.imagesCurrent),
+  ...M12_READS,
   "core.audit.list": (worstCase) => ({ entries: worstCase ? worstAudit : worstAudit.slice(0, 3), nextBefore: null }),
   "core.token.list": () => ({ tokens }),
   "core.update.status": (worstCase) => ({ transactions: worstCase ? worstTransactions : [] }),

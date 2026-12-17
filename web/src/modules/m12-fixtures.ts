@@ -2,7 +2,8 @@
 // reads answer, in their API shapes, for the state boards, the unit tests and
 // the e2e mock API. Each worst case holds what spec UX-10 asks a page to hold:
 // 200 plans, 500 snapshots, 50 commits behind and 60-character names (40 for
-// plan slugs and stack names, whose patterns stop there).
+// plan slugs and stack names, whose patterns stop there). A test holds every
+// export to the schema of the action that answers it.
 
 const NOW = "2026-12-12T09:40:00Z"
 const LONG = (prefix: string, length: number) => (prefix + "-segment".repeat(Math.ceil(length / 8))).slice(0, length)
@@ -38,6 +39,8 @@ export interface M12Destination {
 
 export const sftpPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM2kq7vXg4yJm0cS9fQbWZ1n3pR8tL6uH5dE2aYxKc0B darkpanel-backups"
 
+export const sftpKnownHosts = "[u12345.your-storagebox.de]:23 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEICWsHyHGuBV5JLd1kUQ8xT2bN4mRz0pVq7sYw3LcFa"
+
 export const destinationsDefault: M12Destination[] = [
   {
     id: "dst-01",
@@ -70,16 +73,16 @@ export const destinationsDefault: M12Destination[] = [
     hosts: [],
     outOfDate: [],
     createdAt: at(60 * 24 * 2),
-    sftp: { host: "u12345.your-storagebox.de", port: 23, user: "u12345", basePath: "/backups", knownHosts: "", publicKey: sftpPublicKey },
+    sftp: { host: "u12345.your-storagebox.de", port: 23, user: "u12345", basePath: "/backups", knownHosts: sftpKnownHosts, publicKey: sftpPublicKey },
   },
 ]
 
 // Destination test results (backups.destination.test), in words (UX-2).
 export const destinationTests = [
-  { result: "reachable", status: "ok", text: "Reachable: web-1 wrote and read back a test file" },
-  { result: "unauthorised", status: "error", text: "Unauthorised: the server refused the credentials from web-1" },
-  { result: "host_key_mismatch", status: "error", text: "Host key mismatch: the server's key is not the one stored" },
-  { result: "unreachable", status: "warn", text: "Unreachable: web-1 could not connect within 30 seconds" },
+  { result: "reachable", status: "ok", text: "Reachable: the destination accepted the credentials from web-1" },
+  { result: "unauthorised", status: "error", text: "Unauthorised: the destination refused the credentials from web-1" },
+  { result: "host_key_mismatch", status: "error", text: "Host key mismatch: the server's key as web-1 sees it is not the stored one" },
+  { result: "unreachable", status: "warn", text: "Unreachable: web-1 could not connect to the destination" },
 ] as const
 
 // ---- Repositories (backups.repo.list)
@@ -110,10 +113,18 @@ export const reposDefault: M12Repo[] = [
   },
 ]
 
+// The recovery kit (backups.repo.init, backups.repo.reveal).
 export const recoveryKit = {
   location: "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1",
   password: "tide-ochre-lantern-48-frost-velvet-quarry-91",
+  resticVersion: "0.20.0",
+  restoreCommand: "RESTIC_PASSWORD=<password> restic -r s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1 restore latest --target /restore",
+  alsoNeeded: "the access key AKIAIOSFODNN7EXAMPLE and its secret key for https://s3.eu-central-1.amazonaws.com",
 }
+
+// recoveryKitUnchanged is the kit of a repository set up again with the password
+// the controller already held, which it does not show a second time.
+export const recoveryKitUnchanged = { ...recoveryKit, password: "" }
 
 // ---- Plans (backups.plan.list) and runs (backups.run.list)
 
@@ -268,6 +279,9 @@ export const runsDefault: M12Run[] = [
   },
 ]
 
+// The next runs of a schedule (backups.schedule.check).
+export const scheduleNext = { next: ["2026-12-13T02:30:00Z", "2026-12-14T02:30:00Z", "2026-12-15T02:30:00Z"] }
+
 // ---- Snapshots (backups.snapshot.list, backups.snapshot.ls)
 
 export interface M12Snapshot {
@@ -278,6 +292,7 @@ export interface M12Snapshot {
   source: string
   size: number
   preRestoreOf?: string
+  unconfirmed?: boolean
 }
 
 export const snapshotsDefault: M12Snapshot[] = [
@@ -287,8 +302,17 @@ export const snapshotsDefault: M12Snapshot[] = [
   { id: "9e7b1c04aa3f", time: at(60 * 30), kind: "files", source: "/srv/www", size: 3_990_000_000, preRestoreOf: "nightly-files" },
 ]
 
+// snapshotsRebuilt is what a rebuilt host lists after it attached its old
+// repository: it has no record of whether the dumps from before finished.
+export const snapshotsRebuilt: M12Snapshot[] = [
+  snapshotsDefault[0]!,
+  { ...snapshotsDefault[2]!, unconfirmed: true },
+  { id: "7d20b6ce91f8", time: at(60 * 6), plan: "databases", kind: "db", source: "shop-db globals", size: 4_100, unconfirmed: true },
+]
+
 const KINDS = ["files", "volume", "db"] as const
-// snapshotsWorst is one page of 500 snapshots with 60-character sources.
+// snapshotsWorst is 500 snapshots with 60-character sources; a read answers
+// 200 of them at a time.
 export const snapshotsWorst: M12Snapshot[] = Array.from({ length: 500 }, (_, i) => {
   const kind = KINDS[i % 3]!
   return {
@@ -321,9 +345,49 @@ export const snapshotLs = {
 
 // ---- Restores (backups.restore.copy, backups.restore.inplace)
 
-export const restoreCopyResult = { path: "/var/lib/darkpanel-data/restores/01JF0000000000000000RESTOR", size: 312_000_000 }
-export const restoreInplaceResult = { preRestore: "9e7b1c04aa3f", paths: ["/srv/www/shop/config"] }
-export const restoreNoSpace = { code: "backups.no_space", detail: "The restore needs 4.2 GB; /var/lib/darkpanel-data has 1.1 GB free" }
+export interface M12Restore {
+  id: string
+  snapshot: string
+  paths: string[]
+  path: string
+  size: number
+  createdAt: string
+}
+
+const RESTORES = "/var/lib/darkpanel-data/restores"
+export const restoreCopyResult: M12Restore = {
+  id: "01JF0000000000000000RESTOR",
+  snapshot: "a81d33e0f2c4",
+  paths: ["/srv/www/shop/config"],
+  path: `${RESTORES}/01JF0000000000000000RESTOR`,
+  size: 312_000_000,
+  createdAt: at(12),
+}
+export const restoreInplaceResult = { snapshot: "a81d33e0f2c4", kind: "files", targets: ["/srv/www/shop/config"], preRestoreSnapshot: "9e7b1c04aa3f" }
+// A dump loaded into a new database replaces nothing, so it has no
+// pre-restore snapshot.
+export const restoreNewDatabaseResult = { snapshot: "4f9c2a1b7d55", kind: "database", targets: ["shop-db/shop_restored"] }
+export const restoreNoSpace = {
+  code: "backups.no_space",
+  detail: `the copy needs 4015 MiB and ${RESTORES} has 1126 MiB free, of which a restore leaves 1024 MiB`,
+}
+
+// The restored copies still on the host (backups.restore.list).
+export const restoresDefault: M12Restore[] = [
+  restoreCopyResult,
+  { id: "01JF0000000000000000DVMP01", snapshot: "4f9c2a1b7d55", paths: [], path: `${RESTORES}/01JF0000000000000000DVMP01/shop-db/shop.pgdump`, size: 48_200_000, createdAt: at(60 * 24 * 3) },
+]
+export const restoresWorst: M12Restore[] = Array.from({ length: 12 }, (_, i) => {
+  const id = `01JF000000000000000WRST${String(i).padStart(3, "0")}`
+  return {
+    id,
+    snapshot: hex(i + 600, 12),
+    paths: i % 2 === 0 ? [] : Array.from({ length: 100 }, (_, n) => `/srv/${LONG(`tenant-${n}`, 60)}`),
+    path: i % 3 === 0 ? `${RESTORES}/${id}/shop-db/${LONG("tenant", 56)}.pgdump` : `${RESTORES}/${id}`,
+    size: 9_400_000_000 * (i + 1),
+    createdAt: at(60 * 24 * i),
+  }
+})
 
 // ---- Databases (databases.instance.list, databases.instance.get)
 
@@ -351,17 +415,26 @@ export interface M12KeptVolume {
 
 const OFF = { autoUpdateStart: "", autoUpdateEnd: "" }
 
-export const instancesDefault: { instances: M12Instance[]; keptVolumes: M12KeptVolume[] } = {
+export interface M12Offered {
+  engine: "postgres" | "mysql"
+  major: string
+}
+
+export const instancesDefault: { instances: M12Instance[]; keptVolumes: M12KeptVolume[]; offered: M12Offered[] } = {
   instances: [
-    { name: "shop-db", engine: "postgres", major: "17", image: "postgres:17-alpine", version: "17.2", state: "running", health: "healthy", dataBytes: 812_000_000, loopbackPort: 15432, lastDump: at(60 * 6), update: { autoUpdateStart: "03:00", autoUpdateEnd: "05:00" }, createdAt: at(60 * 24 * 20) },
+    { name: "shop-db", engine: "postgres", major: "17", image: "postgres:17", version: "17.2", state: "running", health: "healthy", dataBytes: 812_000_000, loopbackPort: 15432, lastDump: at(60 * 6), update: { autoUpdateStart: "03:00", autoUpdateEnd: "05:00" }, createdAt: at(60 * 24 * 20) },
     { name: "analytics", engine: "mysql", major: "8.4", image: "mysql:8.4", version: "8.4.3", state: "running", health: "healthy", dataBytes: 2_340_000_000, lastDump: "", update: OFF, createdAt: at(60 * 24 * 9) },
   ],
   keptVolumes: [{ name: "darkpanel-db-legacy-data", instance: "legacy", createdAt: at(60 * 24 * 60) }],
+  offered: [
+    ...["15", "16", "17", "18", "19"].map((major) => ({ engine: "postgres" as const, major })),
+    ...["8.4", "9.7"].map((major) => ({ engine: "mysql" as const, major })),
+  ],
 }
 
 export const instancesUnhealthy: M12Instance[] = [
   { ...instancesDefault.instances[0]!, health: "unhealthy" },
-  { ...instancesDefault.instances[1]!, state: "exited", health: "", dataBytes: null, dataBytesNote: "The instance is not running" },
+  { ...instancesDefault.instances[1]!, state: "exited", health: "", dataBytes: null, dataBytesNote: "the instance is not running" },
 ]
 
 export const instanceDetail = {
@@ -379,10 +452,10 @@ export const instanceDetail = {
   ],
 }
 
-export const passwordOnce = {
-  user: "shop",
+// The owner's password, shown once (databases.instance.create).
+export const instanceCreated = {
+  connectionString: "postgresql://shop:Qm7vT2xLp9cR4wZ8nB3kH6yF@darkpanel-db-shop-db:5432/shop",
   password: "Qm7vT2xLp9cR4wZ8nB3kH6yF",
-  connection: "postgresql://shop:Qm7vT2xLp9cR4wZ8nB3kH6yF@darkpanel-db-shop-db:5432/shop",
 }
 
 // ---- Stacks (stacks.stack.list, stacks.stack.get)
@@ -402,12 +475,12 @@ export interface M12Stack {
   subdirectory: string
   composeFiles: string[]
   profiles: string[]
-  auth: "none" | "ssh" | "https"
+  auth: "none" | "token" | "key"
   pollMinutes: number
   healthWaitMinutes: number
   autoDeploy: boolean
   trusted: boolean
-  hostKey: string
+  hostKey?: "Host key pinned" | "Host key trusted on first use"
   createdAt: string
   deployed: string
   deployedAt: string
@@ -425,12 +498,12 @@ function stack(over: Partial<M12Stack> & Pick<M12Stack, "name" | "repository">):
     subdirectory: "",
     composeFiles: ["compose.yaml"],
     profiles: [],
-    auth: "ssh",
+    auth: "key",
     pollMinutes: 5,
     healthWaitMinutes: 2,
     autoDeploy: false,
     trusted: false,
-    hostKey: "pinned",
+    hostKey: "Host key pinned",
     createdAt: at(60 * 24 * 14),
     deployed: hex(3, 40),
     deployedAt: at(60 * 20),
@@ -446,8 +519,8 @@ function stack(over: Partial<M12Stack> & Pick<M12Stack, "name" | "repository">):
 
 export const stacksDefault: M12Stack[] = [
   stack({ name: "shop", repository: "git@github.com:acme/shop-deploy.git", autoDeploy: true }),
-  stack({ name: "monitoring", repository: "https://gitlab.com/acme/monitoring.git", auth: "https", behind: 3, running: 4, containers: 4 }),
-  stack({ name: "traefik", repository: "git@github.com:acme/edge.git", trusted: true, hostKey: "first use", running: 1, containers: 1 }),
+  stack({ name: "monitoring", repository: "https://gitlab.com/acme/monitoring.git", auth: "token", hostKey: undefined, behind: 3, running: 4, containers: 4 }),
+  stack({ name: "traefik", repository: "git@github.com:acme/edge.git", trusted: true, hostKey: "Host key trusted on first use", running: 1, containers: 1 }),
 ]
 
 export const stacksBehind: M12Stack[] = [
@@ -472,27 +545,54 @@ export const stacksWorst: M12Stack[] = Array.from({ length: 30 }, (_, i) =>
   }),
 )
 
-export const commitsBehind = [
-  { hash: hex(21, 40), subject: "Raise the worker count to 4", author: "Mira Lind", at: at(30) },
-  { hash: hex(22, 40), subject: "Pin redis to 7.4.1", author: "Mira Lind", at: at(55) },
-  { hash: hex(23, 40), subject: "Add the healthcheck to the api service", author: "Jon Ortega", at: at(140) },
-  { hash: hex(24, 40), subject: "Move uploads to the data directory", author: "Jon Ortega", at: at(300) },
+// ---- One stack (stacks.stack.get)
+
+const commitsBehind = [
+  { hash: hex(21, 40), subject: "Raise the worker count to 4", author: "Mira Lind", date: at(30) },
+  { hash: hex(22, 40), subject: "Pin redis to 7.4.1", author: "Mira Lind", date: at(55) },
+  { hash: hex(23, 40), subject: "Add the healthcheck to the api service", author: "Jon Ortega", date: at(140) },
+  { hash: hex(24, 40), subject: "Move uploads to the data directory", author: "Jon Ortega", date: at(300) },
 ]
 
-export const deployHistory = [
+const deployHistory = [
   { changeId: "01JF000000000000000DEPLOY3", actor: "system:auto-deploy", from: hex(2, 40), to: hex(3, 40), result: "succeeded", at: at(60 * 20) },
   { changeId: "01JF000000000000000DEPLOY2", actor: "mira@acme.example", from: hex(1, 40), to: hex(2, 40), result: "failed", at: at(60 * 26) },
   { changeId: "01JF000000000000000DEPLOY1", actor: "mira@acme.example", from: "", to: hex(1, 40), result: "succeeded", at: at(60 * 24 * 14) },
-] as const
-
-export const restrictedRefusal = [
-  { file: "compose.yaml", service: "agent", key: "privileged" },
-  { file: "compose.yaml", service: "agent", key: "volumes: /var/run/docker.sock" },
-  { file: "compose.override.yaml", service: "web", key: "network_mode: host" },
-  { file: "compose.override.yaml", service: "web", key: "cap_add: SYS_ADMIN" },
 ]
 
-export const deployKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF8sJv2QkR1mXo4b7NcW3eTq9yLh6uZaD0pGf5rKs2Vt darkpanel-stack-shop"
+// The public key that a create or a rotation answers (stacks.stack.create).
+export const deployKey = { publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF8sJv2QkR1mXo4b7NcW3eTq9yLh6uZaD0pGf5rKs2Vt darkpanel-stack-shop" }
+
+export const stackDetail = {
+  ...stacksBehind[0]!,
+  commits: commitsBehind,
+  deploys: deployHistory,
+  publicKey: deployKey.publicKey,
+  hostKeyFingerprint: "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
+  envNames: ["DATABASE_URL", "SMTP_PASSWORD"],
+  credentials: false,
+}
+
+// stackDetailWorst is a 40-character stack 50 commits behind, the most a read
+// lists, each with a long subject.
+export const stackDetailWorst = {
+  ...stackDetail,
+  ...stacksWorst[0]!,
+  commits: Array.from({ length: 50 }, (_, i) => ({ hash: hex(700 + i, 40), subject: LONG(`Commit ${i} of the`, 120), author: LONG("Author", 60), date: at(30 * i) })),
+  envNames: Array.from({ length: 12 }, (_, i) => `${"LONG_VARIABLE_NAME_".repeat(3)}${i}`),
+}
+
+// The refusal of an untrusted stack: one field error per key, whose message is
+// the file. It never names a value.
+export const restrictedRefusal = {
+  code: "stacks.restricted",
+  errors: [
+    { path: "/services/agent/privileged", message: "compose.yaml" },
+    { path: "/services/agent/volumes[0]", message: "compose.yaml" },
+    { path: "/services/web/network_mode", message: "compose.override.yaml" },
+    { path: "/services/web/cap_add", message: "compose.override.yaml" },
+  ],
+}
 
 // ---- Image updates (docker.images.updates)
 
@@ -513,6 +613,8 @@ export interface M12ProjectUpdate {
   owner: "docker" | "stacks" | "databases"
   target: string
   updateAvailable: boolean
+  windowStart: string
+  windowEnd: string
   windowOpen: boolean
   digest: string
   updateDue: boolean
@@ -535,6 +637,7 @@ export interface M12ImageUpdates {
   containers: M12ContainerUpdate[]
 }
 
+const NO_WINDOW = { windowStart: "", windowEnd: "" }
 const digest = (seed: number) => `sha256:${hex(seed, 64)}`
 
 function ref(r: string, status: M12ImageRef["status"], containers: string[], projects: string[], reason: M12ImageRef["reason"] = ""): M12ImageRef {
@@ -557,7 +660,7 @@ export const imagesNeverChecked: M12ImageUpdates = { checkedAt: "", references: 
 export const imagesCurrent: M12ImageUpdates = {
   checkedAt: at(40),
   references: [ref("nginx:1.27", "current", ["shop-web-1"], ["shop"]), ref("redis:7.4", "current", ["shop-redis-1"], ["shop"])],
-  projects: [{ project: "shop", owner: "stacks", target: "shop", updateAvailable: false, windowOpen: false, digest: "", updateDue: false, lastAttempt: null }],
+  projects: [{ project: "shop", owner: "stacks", target: "shop", updateAvailable: false, ...NO_WINDOW, windowOpen: false, digest: "", updateDue: false, lastAttempt: null }],
   containers: [
     { name: "shop-redis-1", ref: "redis:7.4", project: "shop", status: "current", update: false, updatable: true },
     { name: "shop-web-1", ref: "nginx:1.27", project: "shop", status: "current", update: false, updatable: true },
@@ -569,7 +672,7 @@ export const imagesEvery: M12ImageUpdates = {
   checkedAt: at(40),
   references: [
     ref("nginx:1.27", "update_available", ["shop-web-1"], ["shop"]),
-    ref("postgres:17-alpine", "update_available", ["darkpanel-db-shop-db"], ["darkpanel-db-shop-db"]),
+    ref("postgres:17", "update_available", ["darkpanel-db-shop-db"], ["darkpanel-db-shop-db"]),
     ref("redis:7.4", "current", ["shop-redis-1"], ["shop"]),
     ref("grafana/grafana@sha256:" + hex(7, 64), "pinned", ["grafana"], []),
     ref("shop-worker:dev", "local", ["shop-worker-1"], ["shop"]),
@@ -579,14 +682,16 @@ export const imagesEvery: M12ImageUpdates = {
     ref("registry.internal.example:5000/tools:latest", "unknown", ["tools-1"], [], "unreachable"),
   ],
   projects: [
-    { project: "api", owner: "docker", target: "api", updateAvailable: false, windowOpen: false, digest: "", updateDue: false, lastAttempt: null },
-    { project: "darkpanel-db-shop-db", owner: "databases", target: "shop-db", updateAvailable: true, windowOpen: false, digest: digest(19), updateDue: false, lastAttempt: null },
-    { project: "monitoring", owner: "stacks", target: "monitoring", updateAvailable: false, windowOpen: false, digest: "", updateDue: false, lastAttempt: null },
+    { project: "api", owner: "docker", target: "api", updateAvailable: false, ...NO_WINDOW, windowOpen: false, digest: "", updateDue: false, lastAttempt: null },
+    { project: "darkpanel-db-shop-db", owner: "databases", target: "shop-db", updateAvailable: true, ...NO_WINDOW, windowOpen: false, digest: digest(19), updateDue: false, lastAttempt: null },
+    { project: "monitoring", owner: "stacks", target: "monitoring", updateAvailable: false, ...NO_WINDOW, windowOpen: false, digest: "", updateDue: false, lastAttempt: null },
     {
       project: "shop",
       owner: "stacks",
       target: "shop",
       updateAvailable: true,
+      windowStart: "03:00",
+      windowEnd: "05:00",
       windowOpen: true,
       digest: digest(11),
       updateDue: false,
@@ -595,7 +700,7 @@ export const imagesEvery: M12ImageUpdates = {
   ],
   containers: [
     { name: "api-1", ref: "ghcr.io/acme/private-api:2.3", project: "api", status: "unknown", update: false, updatable: true },
-    { name: "darkpanel-db-shop-db", ref: "postgres:17-alpine", project: "darkpanel-db-shop-db", status: "update_available", update: true, updatable: true },
+    { name: "darkpanel-db-shop-db", ref: "postgres:17", project: "darkpanel-db-shop-db", status: "update_available", update: true, updatable: true },
     { name: "grafana", ref: "grafana/grafana@sha256:" + hex(7, 64), status: "pinned", update: false, updatable: false },
     { name: "legacy-1", ref: "acme/retired-image:1.0", status: "unknown", update: false, updatable: false },
     { name: "monitoring-prometheus-1", ref: "prom/prometheus:v3.1", project: "monitoring", status: "unknown", update: false, updatable: true },
@@ -606,4 +711,5 @@ export const imagesEvery: M12ImageUpdates = {
   ],
 }
 
+// A project's window (docker.project.autoupdate).
 export const autoUpdateWindow = { project: "shop", start: "03:00", end: "05:00" }

@@ -15,17 +15,23 @@ const STATES = [
   "UI-1 Destinations: SFTP form with key",
   "UI-1 Destinations: test results",
   "UI-2 Backups: no repository",
+  "UI-2 Backups: repository setup",
+  "UI-2 Backups: recovery kit",
   "UI-2 Backups: no plans",
   "UI-2 Backups: default",
   "UI-2 Backups: running",
   "UI-2 Backups: failed run",
   "UI-2 Backups: snapshot browser",
+  "UI-2 Backups: unconfirmed database snapshots",
+  "UI-2 Backups: restored copies",
+  "UI-2 Backups: loading and error",
   "UI-2 Backups: worst case",
   "UI-3 Plan form: default",
   "UI-3 Plan form: invalid schedule",
   "UI-4 Restore: copy",
   "UI-4 Restore: in place files",
   "UI-4 Restore: in place database",
+  "UI-4 Restore: unconfirmed database",
   "UI-4 Restore: no space",
   "UI-4 Restore: running",
   "UI-4 Restore: finished",
@@ -35,9 +41,16 @@ const STATES = [
   "UI-5 Databases: unhealthy",
   "UI-5 Databases: instance sheet",
   "UI-5 Databases: password shown once",
+  "UI-5 Databases: password already shown",
+  "UI-5 Databases: stopped instance sheet",
+  "UI-5 Databases: auto-update window",
+  "UI-5 Databases: remove an instance",
+  "UI-6 Stacks: Docker missing",
   "UI-6 Stacks: empty",
   "UI-6 Stacks: default",
   "UI-6 Stacks: behind",
+  "UI-6 Stacks: edit",
+  "UI-6 Stacks: delete",
   "UI-6 Stacks: deploying",
   "UI-6 Stacks: restricted refusal",
   "UI-6 Stacks: trusted",
@@ -69,6 +82,15 @@ describe("M12 boards", () => {
     expect(within(worst).getByText("Showing 6 of 500 snapshots")).toBeTruthy()
     expect(within(worst).getByRole("button", { name: "Show more" })).toBeTruthy()
 
+    expect(within(worst).getByText("Showing 6 of 12 restored copies")).toBeTruthy()
+
+    const rebuilt = screen.getByRole("region", { name: "UI-2 Backups: unconfirmed database snapshots" })
+    expect(within(rebuilt).getAllByText("Not confirmed complete")).toHaveLength(2)
+    const unconfirmed = screen.getByRole("region", { name: "UI-4 Restore: unconfirmed database" })
+    expect(within(unconfirmed).queryByRole("radio", { name: "Restore in place" })).toBeNull()
+    const kits = screen.getByRole("region", { name: "UI-2 Backups: recovery kit" })
+    expect(within(kits).getAllByRole("textbox", { name: "Password" })).toHaveLength(1)
+
     const invalid = screen.getByRole("region", { name: "UI-3 Plan form: invalid schedule" })
     expect(within(invalid).getByRole("textbox", { name: "Schedule" }).getAttribute("aria-invalid")).toBe("true")
 
@@ -82,6 +104,7 @@ describe("M12 boards", () => {
 
     const stacksWorst = screen.getByRole("region", { name: "UI-6 Stacks: worst case" })
     expect(within(stacksWorst).getByText("50+ behind")).toBeTruthy()
+    expect(within(stacksWorst).getByText("Showing 6 of 50 commits")).toBeTruthy()
     const refusal = screen.getByRole("region", { name: "UI-6 Stacks: restricted refusal" })
     expect(within(refusal).getAllByRole("row")).toHaveLength(5)
 
