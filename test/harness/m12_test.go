@@ -302,13 +302,26 @@ func m12Same(t *testing.T, what, got, want string) {
 	}
 }
 
-// hold starts a run of plan, whose source is the stop-marked volume, with the
-// S3 server paused: the container is stopped and restic waits.
+// hold starts a run of plan, whose source is the stop-marked volume, and
+// pauses the S3 server once the run has stopped the container, so restic
+// waits. The run asks the server before that too, so it is not paused first.
 func (r *m12Run) hold(t *testing.T, plan string) {
 	t.Helper()
-	r.pauseS3(t)
+	r.waitRunning(t, m12Stopper, true, time.Minute)
+	r.put(t, "/run/m12-hold.sh", "0600", []byte(`while [ "$(docker inspect -f '{{.State.Running}}' `+m12Stopper+`)" = true ]; do sleep 0.02; done
+docker pause `+m12MinIO+"\n"))
+	t.Cleanup(r.resumeS3)
+	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl stop m12-hold.service") })
+	r.root(t, "systemd-run --quiet --collect --unit=m12-hold bash /run/m12-hold.sh")
 	r.apply(t, "backups.plan.run", backups.SlugInput{Slug: plan}, nil)
 	r.waitRunning(t, m12Stopper, false, 2*time.Minute)
+	r.eventually(t, time.Minute, func(ctx context.Context) error {
+		st, err := r.container(ctx, m12MinIO, "{{.State.Status}}")
+		if err == nil && st != "paused" {
+			err = fmt.Errorf("harness: the S3 server is %s, want it paused", st)
+		}
+		return err
+	})
 	r.eventually(t, time.Minute, func(ctx context.Context) error { return r.inUnit(ctx, m12BackupUnit(plan), "/restic") })
 }
 
