@@ -497,6 +497,11 @@ func (r *m12Run) rebuiltHost(t *testing.T) {
 	r.applyOn(t, "", "backups.repo.adopt", controller.AdoptInput{HostID: r.f.agentID, Destination: r.s3, Password: r.s3Kit.Password}, nil)
 	r.applyOn(t, "", "backups.repo.init", controller.InitInput{HostID: r.f.agentID, Destination: r.s3, Existing: true}, nil)
 
+	// A PostgreSQL dump gives its objects to the roles they had, which a new
+	// instance lacks: the users come first, as the user page says.
+	r.user(t, m12PG, r.pg.owner.user, "fresh", "owner")
+	r.user(t, m12PG, r.pg.reader.user, "fresh", "read-only")
+
 	source := m12PG.name + "/" + m12AppDB
 	id := r.dump(t, source)
 	for _, s := range r.dbSnapshots(t) {

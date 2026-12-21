@@ -453,7 +453,12 @@ func (r *m12Run) backupKilled(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.waitRunning(t, m12Stopper, false, 10*time.Second)
-	r.root(t, "systemctl kill --signal=KILL "+unit)
+	// systemd 255 has answered "Failed to send signal SIGKILL to auxiliary
+	// processes: Invalid argument" for a run that did die; the container that
+	// comes back is what shows it.
+	if out, err := r.f.agent.Run(r.ctx, "sudo systemctl kill --signal=KILL "+unit); err != nil {
+		t.Logf("systemctl kill: %v\n%s", err, out)
+	}
 	r.waitRunning(t, m12Stopper, true, 3*time.Minute)
 	r.waitIdle(t, plan, time.Minute)
 	if left := r.root(t, "ls "+backups.StateDir); strings.Contains(left, plan+".stopped") {
