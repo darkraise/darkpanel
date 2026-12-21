@@ -447,10 +447,10 @@ func TestTaskApplySucceeds(t *testing.T) {
 	f.taskArmed()
 	svc := f.units.service(name)
 	wantExec := []string{tskBinary, "agent", "task", v.ID, core.TaskOpApply, "1"}
-	if !reflect.DeepEqual(svc.ExecStart, wantExec) || svc.RuntimeMax != tskTimeout ||
+	if !reflect.DeepEqual(svc.ExecStart, wantExec) || svc.RuntimeMax != tskTimeout+40*time.Minute ||
 		svc.CollectMode != "inactive-or-failed" || svc.OnFailure != nil || svc.Description == "" {
 		t.Errorf("unit %s = %+v, want ExecStart %v, RuntimeMax %v, CollectMode inactive-or-failed, no OnFailure",
-			name, svc, wantExec, tskTimeout)
+			name, svc, wantExec, tskTimeout+40*time.Minute)
 	}
 	f.taskPoll(func() {
 		f.units.set(name, true)

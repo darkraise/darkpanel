@@ -20,6 +20,11 @@ import (
 const (
 	TaskPoll = 2 * time.Second
 	FenceGap = 10 * time.Second
+
+	// taskGrace is how long a unit may outlive its task's deadline. A task
+	// that ran out of time still rolls back, on a time budget of its own; the
+	// longest, a stack's, is 35 minutes.
+	taskGrace = 40 * time.Minute
 )
 
 // States of a core_task_runs row.
@@ -113,7 +118,7 @@ func (e *Engine) launchTask(ctx context.Context, def core.ActionDef, changeID, o
 	err := e.cfg.Units.StartTransientService(ctx, name, core.TransientService{
 		Description: fmt.Sprintf("Darkpanel %s %s of change %s", def.Ref(), op, changeID),
 		ExecStart:   []string{e.cfg.TaskBinary, "agent", "task", changeID, op, strconv.Itoa(attempt)},
-		RuntimeMax:  e.applyTimeout(def),
+		RuntimeMax:  e.applyTimeout(def) + taskGrace,
 		CollectMode: "inactive-or-failed",
 		// A place for the secrets a task hands a program as files: systemd
 		// removes it when the unit stops, however the task ended.
