@@ -462,7 +462,7 @@ export const instanceCreated = {
 
 export interface M12AutoAttempt {
   commit: string
-  result: "succeeded" | "failed" | "refused"
+  result: "started" | "succeeded" | "failed" | "refused"
   code: string
   changeId: string
   at: string
@@ -484,12 +484,14 @@ export interface M12Stack {
   createdAt: string
   deployed: string
   deployedAt: string
+  head: string
   behind: number | null
   running: number | null
   containers: number | null
   fetchedAt: string
   fetchResult: "" | "ok" | "auth_failed" | "host_key_mismatch" | "timeout" | "unreachable"
   auto: M12AutoAttempt | null
+  autoDue: boolean
 }
 
 function stack(over: Partial<M12Stack> & Pick<M12Stack, "name" | "repository">): M12Stack {
@@ -507,12 +509,14 @@ function stack(over: Partial<M12Stack> & Pick<M12Stack, "name" | "repository">):
     createdAt: at(60 * 24 * 14),
     deployed: hex(3, 40),
     deployedAt: at(60 * 20),
+    head: over.behind ? hex(21, 40) : hex(3, 40),
     behind: 0,
     running: 3,
     containers: 3,
     fetchedAt: at(3),
     fetchResult: "ok",
     auto: null,
+    autoDue: false,
     ...over,
   }
 }
@@ -528,6 +532,7 @@ export const stacksBehind: M12Stack[] = [
     name: "shop",
     repository: "git@github.com:acme/shop-deploy.git",
     autoDeploy: true,
+    head: hex(9, 40),
     behind: 4,
     auto: { commit: hex(9, 40), result: "refused", code: "stacks.restricted", changeId: "", at: at(4) },
   }),

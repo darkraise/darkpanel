@@ -31,7 +31,14 @@
             "type": "string"
           },
           "result": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "started",
+              "succeeded",
+              "failed",
+              "refused"
+            ],
+            "description": "How the attempt ended. started: its change is still running, or was cut off before it recorded its end; the change says which."
           },
           "code": {
             "type": "string"
@@ -73,15 +80,15 @@
               "local",
               "unknown"
             ],
-            "description": "The reference's status; empty when the last check did not see it."
+            "description": "Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference."
           },
           "update": {
             "type": "boolean",
-            "description": "The container's reference has an update available."
+            "description": "The container has an update available."
           },
           "updatable": {
             "type": "boolean",
-            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only."
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only."
           }
         },
         "type": "object",
@@ -107,7 +114,8 @@
               "pinned",
               "local",
               "unknown"
-            ]
+            ],
+            "description": "update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one."
           },
           "reason": {
             "type": "string",
@@ -122,7 +130,7 @@
           },
           "localDigest": {
             "type": "string",
-            "description": "The local image's digest that the check compares."
+            "description": "The digest of the image that status describes: of the containers' images, an outdated one first."
           },
           "registryDigest": {
             "type": "string",
@@ -165,6 +173,10 @@
           "checkedAt": {
             "type": "string",
             "description": "When the last check ended; empty before the first."
+          },
+          "retryDue": {
+            "type": "boolean",
+            "description": "The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again."
           },
           "references": {
             "items": {
@@ -216,7 +228,7 @@
           },
           "updateAvailable": {
             "type": "boolean",
-            "description": "A reference one of the project's services uses has an update available."
+            "description": "A container of the project runs another image than the registry has for its reference; a one-off run does not count."
           },
           "windowStart": {
             "type": "string",
@@ -236,7 +248,7 @@
           },
           "updateDue": {
             "type": "boolean",
-            "description": "An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests."
+            "description": "An automatic update is due: the window is open and an update is available whose digest the last automatic attempt was not made for."
           },
           "lastAttempt": {
             "oneOf": [

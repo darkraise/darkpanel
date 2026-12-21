@@ -203,6 +203,7 @@ Returned in the `output` field of the response.
 | `auth` | string | yes |  |
 | `auto` | object or null | yes |  |
 | `autoDeploy` | boolean | yes |  |
+| `autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, and the head is new since the last automatic deploy and the last deploy by a person. |
 | `behind` | integer or null | yes |  |
 | `branch` | string | yes |  |
 | `commits` | array of object | yes | The commits behind counts, newest first, from the last fetch; at most 50, and empty when behind is null or 0. |
@@ -226,6 +227,7 @@ Returned in the `output` field of the response.
 | `envNames` | array of string | yes | The names of the stack's env values. |
 | `fetchResult` | string | yes | Values: , ok, auth_failed, host_key_mismatch, timeout, unreachable. |
 | `fetchedAt` | string | yes | When the last fetch ran, empty before the first. |
+| `head` | string | yes | The branch head at the last fetch that succeeded, empty before the first. |
 | `healthWaitMinutes` | integer | yes |  |
 | `hostKey` | string | no | How an SSH repository's host key is trusted: pinned, or on first use. |
 | `hostKeyFingerprint` | string | no | The SHA256 fingerprint of the SSH server key the stack checks. |
@@ -264,6 +266,7 @@ Returned in the `output` field of the response.
 | `stacks[].auth` | string | yes |  |
 | `stacks[].auto` | object or null | yes |  |
 | `stacks[].autoDeploy` | boolean | yes |  |
+| `stacks[].autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, and the head is new since the last automatic deploy and the last deploy by a person. |
 | `stacks[].behind` | integer or null | yes |  |
 | `stacks[].branch` | string | yes |  |
 | `stacks[].composeFiles` | array of string | yes |  |
@@ -273,6 +276,7 @@ Returned in the `output` field of the response.
 | `stacks[].deployedAt` | string | yes | When the stack started running that commit. |
 | `stacks[].fetchResult` | string | yes | Values: , ok, auth_failed, host_key_mismatch, timeout, unreachable. |
 | `stacks[].fetchedAt` | string | yes | When the last fetch ran, empty before the first. |
+| `stacks[].head` | string | yes | The branch head at the last fetch that succeeded, empty before the first. |
 | `stacks[].healthWaitMinutes` | integer | yes |  |
 | `stacks[].hostKey` | string | no | How an SSH repository's host key is trusted: pinned, or on first use. |
 | `stacks[].name` | string | yes |  |

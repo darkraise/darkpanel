@@ -603,30 +603,31 @@ Returned in the `output` field of the response.
 | `containers[].name` | string | yes |  |
 | `containers[].project` | string | no | The Compose project the container belongs to. |
 | `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only. |
-| `containers[].status` | string | yes | The reference's status; empty when the last check did not see it. Values: , current, update_available, pinned, local, unknown. |
-| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only. |
-| `containers[].update` | boolean | yes | The container's reference has an update available. |
+| `containers[].status` | string | yes | Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference. Values: , current, update_available, pinned, local, unknown. |
+| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only. |
+| `containers[].update` | boolean | yes | The container has an update available. |
 | `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
 | `projects[].digest` | string | yes | The registry digests of the project's references with an update available, sorted and joined by commas; empty when none. |
 | `projects[].lastAttempt` | object or null | yes |  |
 | `projects[].owner` | string | yes | The module whose action updates the project. Values: docker, stacks, databases. |
 | `projects[].project` | string | yes |  |
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
-| `projects[].updateAvailable` | boolean | yes | A reference one of the project's services uses has an update available. |
-| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests. |
+| `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; a one-off run does not count. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open and an update is available whose digest the last automatic attempt was not made for. |
 | `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
 | `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
-| `references[].localDigest` | string | no | The local image's digest that the check compares. |
+| `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
 | `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable. |
 | `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag. |
 | `references[].registryDigest` | string | no | The digest the registry served for the reference. |
 | `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
-| `references[].status` | string | yes | Values: current, update_available, pinned, local, unknown. |
+| `references[].status` | string | yes | update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one. Values: current, update_available, pinned, local, unknown. |
+| `retryDue` | boolean | no | The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again. |
 
 ## docker.images.updates v1
 
@@ -655,30 +656,31 @@ Returned in the `output` field of the response.
 | `containers[].name` | string | yes |  |
 | `containers[].project` | string | no | The Compose project the container belongs to. |
 | `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only. |
-| `containers[].status` | string | yes | The reference's status; empty when the last check did not see it. Values: , current, update_available, pinned, local, unknown. |
-| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only. |
-| `containers[].update` | boolean | yes | The container's reference has an update available. |
+| `containers[].status` | string | yes | Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference. Values: , current, update_available, pinned, local, unknown. |
+| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only. |
+| `containers[].update` | boolean | yes | The container has an update available. |
 | `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
 | `projects[].digest` | string | yes | The registry digests of the project's references with an update available, sorted and joined by commas; empty when none. |
 | `projects[].lastAttempt` | object or null | yes |  |
 | `projects[].owner` | string | yes | The module whose action updates the project. Values: docker, stacks, databases. |
 | `projects[].project` | string | yes |  |
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
-| `projects[].updateAvailable` | boolean | yes | A reference one of the project's services uses has an update available. |
-| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests. |
+| `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; a one-off run does not count. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open and an update is available whose digest the last automatic attempt was not made for. |
 | `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
 | `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
-| `references[].localDigest` | string | no | The local image's digest that the check compares. |
+| `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
 | `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable. |
 | `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag. |
 | `references[].registryDigest` | string | no | The digest the registry served for the reference. |
 | `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
-| `references[].status` | string | yes | Values: current, update_available, pinned, local, unknown. |
+| `references[].status` | string | yes | update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one. Values: current, update_available, pinned, local, unknown. |
+| `retryDue` | boolean | no | The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again. |
 
 ## docker.network.connect v1
 
