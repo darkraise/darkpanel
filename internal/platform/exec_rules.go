@@ -507,9 +507,20 @@ var resticCommands = map[string]struct {
 	check func(operands []string, given map[string][]string) error
 }{
 	"init": {check: resticNoOperands},
-	"cat": {check: func(ops []string, _ map[string][]string) error {
-		return execOneOf(ops, []string{"config"})
+	"cat": {
+		flags: map[string]resticFlag{"--no-lock": resticNoLock},
+		check: func(ops []string, given map[string][]string) error {
+			if len(ops) == 2 && ops[0] == "lock" && resticSnapshotID.MatchString(ops[1]) {
+				return resticWith(given, "--no-lock", nil)
+			}
+			return resticWith(given, "--no-lock", execOneOf(ops, []string{"config"}))
+		},
+	},
+	"list": {check: func(ops []string, _ map[string][]string) error {
+		return execOneOf(ops, []string{"locks"})
 	}},
+	// Without --remove-all, which would take the locks of running programs.
+	"unlock": {check: resticNoOperands},
 	"backup": {
 		flags: map[string]resticFlag{
 			"--tag": resticTags, "--host": resticHostFlag, "--retry-lock": resticRetryLock, "--stdin": {},

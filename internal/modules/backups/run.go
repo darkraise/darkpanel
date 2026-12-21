@@ -302,6 +302,7 @@ func (r *runner) run(ctx context.Context) {
 		_ = p.Prune("restic", resticVersion())
 	}
 	r.rc = resticCtxFor(r.d.Exec, bin, repo.Target, repo.Location, password, secret)
+	unlockStale(ctx, r.rc, r.d.Clock.Now(), r.secrets())
 	r.files(ctx)
 	r.volumes(ctx)
 	r.instances(ctx)

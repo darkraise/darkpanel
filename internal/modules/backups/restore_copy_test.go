@@ -49,6 +49,8 @@ type restoreFake struct {
 	// inputs are what each backup --stdin read.
 	dump   func(cmd core.Cmd, stdout io.Writer) error
 	inputs []string
+	// locks are the repository's locks.
+	locks lockedRepo
 	// writeUnder keeps a restore whose target is the host itself from
 	// writing anything.
 	writeUnder string
@@ -62,15 +64,16 @@ func preRestoreSummary(_ core.Cmd, stdout io.Writer) error {
 	return err
 }
 
-func (f *restoreFake) Run(context.Context, core.Cmd) (core.CmdResult, error) {
-	return core.CmdResult{}, errors.New("restoreFake: unexpected Run")
+func (f *restoreFake) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	if !slices.Contains([]string{"list", "cat", "unlock"}, cmd.Args[0]) {
+		return core.CmdResult{}, errors.New("restoreFake: unexpected Run")
+	}
+	f.record(ctx, cmd)
+	return f.locks.run(cmd)
 }
 
-func (f *restoreFake) Stream(context.Context, string, []string, func([]byte) error) error {
-	return errors.New("restoreFake: Stream")
-}
-
-func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
+// record keeps cmd and whether the host's backup lock is held now.
+func (f *restoreFake) record(ctx context.Context, cmd core.Cmd) {
 	held := false
 	if release, err := HostLock(ctx, 0); err != nil {
 		held = true
@@ -78,8 +81,18 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, s
 		release()
 	}
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, cmd)
 	f.held = append(f.held, held)
+}
+
+func (f *restoreFake) Stream(context.Context, string, []string, func([]byte) error) error {
+	return errors.New("restoreFake: Stream")
+}
+
+func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
+	f.record(ctx, cmd)
+	f.mu.Lock()
 	snap, size, listing, backup, restore, event, dump := f.snap, f.size, f.listing, f.backup, f.restore, f.event, f.dump
 	f.mu.Unlock()
 	if sub := cmd.Args[0]; event != nil && (sub == "backup" || sub == "restore") {
@@ -434,8 +447,8 @@ func TestRestoreCopy(t *testing.T) {
 			if len(sized) != 1 || !slices.Equal(resticArgs(sized[0]), tt.wantSized) {
 				t.Errorf("the copy was sized by %q, want one call of %q", sized, tt.wantSized)
 			}
-			if slices.Contains(r.fake.held, false) || len(r.fake.held) != 3 {
-				t.Errorf("host lock held at each of the restic calls: %v, want three calls, all under the lock", r.fake.held)
+			if slices.Contains(r.fake.held, false) || len(r.fake.held) != 4 {
+				t.Errorf("host lock held at each of the restic calls: %v, want four calls, all under the lock", r.fake.held)
 			}
 			if release, err := HostLock(context.Background(), 0); err != nil {
 				t.Errorf("after the restore the host lock is still held: %v", err)
@@ -592,8 +605,8 @@ func TestRestoreSFTPFiles(t *testing.T) {
 	unitDir := t.TempDir()
 	t.Setenv("RUNTIME_DIRECTORY", unitDir)
 	r.copied(RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)})
-	if len(r.fake.calls) != 3 {
-		t.Fatalf("restic ran %d times, want 3", len(r.fake.calls))
+	if len(r.fake.calls) != 4 {
+		t.Fatalf("restic ran %d times, want 4", len(r.fake.calls))
 	}
 	for _, c := range r.fake.calls {
 		o, _ := optionValue(c.Args, "-o")

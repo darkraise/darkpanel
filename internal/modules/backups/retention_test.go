@@ -132,7 +132,7 @@ func TestForgetKeepRules(t *testing.T) {
 	custom.Retention = &Retention{Last: 3, Hourly: 24, Yearly: 2}
 	r.apply("create", custom)
 	r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
-		if !r.held || len(r.pipe.ran("backup")) == 0 {
+		if !r.held || len(r.pipe.ran("backup")) == 0 && cmd.Args[0] != "list" {
 			t.Errorf("restic %q ran before the snapshot or outside the host lock", cmd.Args)
 		}
 		return core.CmdResult{}, nil

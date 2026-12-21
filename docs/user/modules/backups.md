@@ -141,6 +141,14 @@ symbolic links resolved, and a path or volume whose data lies in one of the
 refused paths, through a link or a bind, fails with
 `backups.source_refused`; the other sources are still backed up.
 
+restic locks a repository while it works on it. When a run or restore is
+killed, by a power cut for instance, its lock stays behind, and the next run
+or restore on the host removes it with `restic unlock` before it starts. If
+the process number in the lock belongs to another program by then, the lock
+is left alone until it is 30 minutes old, because restic would send that
+program a signal; until then a run can end `partial`, and a restore can
+fail.
+
 A volume with "Stop containers while reading" gets a snapshot of its own,
 tagged `kind:volume` and `volume:<name>`. The run first takes the lock key
 of each Compose project whose containers mount the volume, so no change runs

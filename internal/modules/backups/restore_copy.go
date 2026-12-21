@@ -400,6 +400,7 @@ func (h restoreCopy) Task(ctx context.Context, env core.Env, in RestoreCopyInput
 	secrets := []string{password, secret, rc.env["AWS_ACCESS_KEY_ID"]}
 	var out RestoredCopy
 	err = withHostLock(ctx, h.m.d.lockWait, func() error {
+		unlockStale(ctx, rc, env.Clock.Now(), secrets)
 		var err error
 		out, err = h.copy(ctx, env, rc, repo, secrets, in)
 		return err

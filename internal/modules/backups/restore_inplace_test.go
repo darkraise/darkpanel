@@ -203,10 +203,10 @@ func TestInplaceFiles(t *testing.T) {
 		if events := r.docker.take(); !slices.Equal(events, []string{"restic backup", "restic restore"}) {
 			t.Errorf("events %q, want the pre-restore snapshot before the restore, and no container touched", events)
 		}
-		// Three plans read the snapshot; the task runs snapshots, ls, backup
-		// and restore.
-		if n := len(r.fake.held); n != 7 || slices.Contains(r.fake.held[3:], false) || slices.Contains(r.fake.held[:3], true) {
-			t.Errorf("host lock held at the restic calls: %v, want only the task's four", r.fake.held)
+		// Three plans read the snapshot; the task runs list locks, snapshots,
+		// ls, backup and restore.
+		if n := len(r.fake.held); n != 8 || slices.Contains(r.fake.held[3:], false) || slices.Contains(r.fake.held[:3], true) {
+			t.Errorf("host lock held at the restic calls: %v, want only the task's five", r.fake.held)
 		}
 		allowedByRules(t, r.fake.calls)
 		wantOut := RestoredInplace{Snapshot: id, Kind: "files", Targets: in.Paths, PreRestoreSnapshot: preRestoreID}

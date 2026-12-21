@@ -333,7 +333,7 @@ func TestRunFilesSnapshot(t *testing.T) {
 	if len(r.pipe.ran("backup")) != 1 {
 		t.Fatalf("restic calls %+v, want one backup", r.pipe.calls)
 	}
-	c := r.pipe.calls[0]
+	c := r.pipe.ran("backup")[0]
 	if c.Path != platform.ResticPath() || c.Args[0] != "backup" || !slices.Contains(c.Args, "--json") {
 		t.Errorf("call %s %q, want restic backup --json", c.Path, c.Args)
 	}
@@ -396,7 +396,7 @@ func TestRunRefusesLinkedSource(t *testing.T) {
 	}
 	// restic reads the resolved path, so the fixed excludes match what it
 	// walks.
-	if got := operands(r.pipe.calls[0].Args); !slices.Equal(got, []string{"/data/srv"}) {
+	if got := operands(r.pipe.ran("backup")[0].Args); !slices.Equal(got, []string{"/data/srv"}) {
 		t.Errorf("backup targets %q, want /data/srv alone", got)
 	}
 	if rec.State != RunPartial || len(rec.Snapshots) != 2 || rec.Snapshots[0].ErrorCode != string(errcode.BackupsSourceRefused) ||
@@ -623,7 +623,7 @@ func TestRunRefusesBoundVolume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := operands(r.pipe.calls[0].Args); !slices.Equal(got, []string{"/srv"}) {
+	if got := operands(r.pipe.ran("backup")[0].Args); !slices.Equal(got, []string{"/srv"}) {
 		t.Errorf("backup targets %q, want /srv alone", got)
 	}
 	if rec.State != RunPartial || rec.Snapshots[0].Source != "volume keys" || rec.Snapshots[0].ErrorCode != string(errcode.BackupsSourceRefused) {

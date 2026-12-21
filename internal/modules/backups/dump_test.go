@@ -251,7 +251,7 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 		if got, wantSnap := rec.Snapshots[i], (SnapshotRun{ID: snapshotN(i + 1), Kind: "db", Source: w.source, Files: 1, BytesAdded: 512, State: RunSucceeded}); got != wantSnap {
 			t.Errorf("snapshot %d is %+v, want %+v", i, got, wantSnap)
 		}
-		in, args := r.pipe.inputs[i], r.pipe.calls[i].Args
+		in, args := r.pipe.inputs[i], r.pipe.ran("backup")[i].Args
 		if in.data != w.input || in.err != nil {
 			t.Errorf("restic read %q, %v for %s; want %q to its end", in.data, in.err, w.source, w.input)
 		}

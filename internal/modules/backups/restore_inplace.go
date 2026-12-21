@@ -391,6 +391,7 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 	defer docker.Close()
 	var out RestoredInplace
 	err = withHostLock(ctx, h.m.d.lockWait, func() error {
+		unlockStale(ctx, rc, env.Clock.Now(), secrets)
 		snap, err := findSnapshot(ctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
 		if err != nil {
 			return core.Definite(err)

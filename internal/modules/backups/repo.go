@@ -280,7 +280,7 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 	if err != nil {
 		return Repo{}, err
 	}
-	_, err = resticRun(ctx, rc, "cat", "config")
+	_, err = resticRun(ctx, rc, "cat", "config", "--no-lock")
 	switch {
 	case in.Existing && err == nil:
 	case in.Existing && wrongPassword(err):
@@ -422,7 +422,7 @@ func repoCheck(ctx context.Context, env core.Env, in CheckInput) (core.Revealed[
 	if err != nil {
 		return core.Revealed[CheckResult]{}, err
 	}
-	_, err = resticRun(ctx, rc, "cat", "config")
+	_, err = resticRun(ctx, rc, "cat", "config", "--no-lock")
 	switch {
 	case err == nil:
 	case wrongPassword(err):

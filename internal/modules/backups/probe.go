@@ -69,7 +69,7 @@ func probe(ctx context.Context, env core.Env, in ProbeInput) (core.Revealed[cont
 	}
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	_, err = resticRun(pctx, rc, "cat", "config")
+	_, err = resticRun(pctx, rc, "cat", "config", "--no-lock")
 	res, err := probeResult(err, pctx.Err() != nil)
 	if err != nil {
 		return core.Revealed[controller.ProbeResult]{}, err

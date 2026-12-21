@@ -278,7 +278,7 @@ func TestStopMarkedVolume(t *testing.T) {
 	if got := d.take(); !slices.Equal(got, wantEvents) {
 		t.Errorf("events %q, want %q", got, wantEvents)
 	}
-	if c := r.pipe.calls[0]; !slices.Equal(operands(c.Args), []string{pgdataPath}) || !slices.Contains(values(c.Args, "--exclude"), "/etc/darkpanel") {
+	if c := r.pipe.ran("backup")[0]; !slices.Equal(operands(c.Args), []string{pgdataPath}) || !slices.Contains(values(c.Args, "--exclude"), "/etc/darkpanel") {
 		t.Errorf("volume backup %q, want the mount point with the fixed excludes", c.Args)
 	}
 	if _, ok := r.stopFile("a.stopped"); ok {
@@ -617,7 +617,7 @@ func TestRunBacksUpBindDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := r.pipe.calls[0]
+	c := r.pipe.ran("backup")[0]
 	if got := operands(c.Args); !slices.Equal(got, []string{"/"}) {
 		t.Errorf("backup targets %q, want /", got)
 	}
