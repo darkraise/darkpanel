@@ -759,3 +759,23 @@ func (r *rig) offHook(t *testing.T, timer string) func(string) {
 		r.units.mu.Unlock()
 	}
 }
+
+// TestParseCalendarSystemd249: Ubuntu 22.04's systemd-analyze names the later
+// elapses "Iter. #2", and on a UTC host prints no "(in UTC)" lines.
+func TestParseCalendarSystemd249(t *testing.T) {
+	for zone, out := range map[string]string{
+		"UTC": "  Original form: *-*-* 03:30\nNormalized form: *-*-* 03:30:00\n" +
+			"    Next elapse: Tue 2026-12-22 03:30:00 UTC\n       From now: 5h 21min left\n" +
+			"       Iter. #2: Wed 2026-12-23 03:30:00 UTC\n       From now: 1 day 5h left\n" +
+			"       Iter. #3: Thu 2026-12-24 03:30:00 UTC\n       From now: 2 days left\n",
+		"+07": "  Original form: *-*-* 10:30\nNormalized form: *-*-* 10:30:00\n" +
+			"    Next elapse: Tue 2026-12-22 10:30:00 +07\n       (in UTC): Tue 2026-12-22 03:30:00 UTC\n       From now: 5h 21min left\n" +
+			"       Iter. #2: Wed 2026-12-23 10:30:00 +07\n       (in UTC): Wed 2026-12-23 03:30:00 UTC\n       From now: 1 day 5h left\n" +
+			"       Iter. #3: Thu 2026-12-24 10:30:00 +07\n       (in UTC): Thu 2026-12-24 03:30:00 UTC\n       From now: 2 days left\n",
+	} {
+		got, err := parseCalendar(out)
+		if want := []string{"2026-12-22T03:30:00Z", "2026-12-23T03:30:00Z", "2026-12-24T03:30:00Z"}; err != nil || !slices.Equal(got, want) {
+			t.Errorf("a host in %s: %q, %v; want %q", zone, got, err, want)
+		}
+	}
+}

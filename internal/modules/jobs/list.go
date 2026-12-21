@@ -301,7 +301,8 @@ func checkSchedule(ctx context.Context, env core.Env, expr string) ([]string, er
 
 // parseCalendar reads the elapses systemd-analyze calendar prints: the
 // "(in UTC)" lines, or, on a host whose zone is UTC, which prints none, the
-// "Next elapse" and "Iteration" lines. A schedule with no next elapse
+// "Next elapse" and "Iteration" lines, "Iter." on systemd 249 (Ubuntu
+// 22.04). A schedule with no next elapse
 // ("Next elapse: never") is refused.
 func parseCalendar(out string) ([]string, error) {
 	var utc, local []string
@@ -313,7 +314,7 @@ func parseCalendar(out string) ([]string, error) {
 		switch {
 		case k == "(in UTC)":
 			utc = append(utc, v)
-		case k == "Next elapse" || strings.HasPrefix(k, "Iteration #"):
+		case k == "Next elapse" || strings.HasPrefix(k, "Iteration #") || strings.HasPrefix(k, "Iter. #"):
 			local = append(local, v)
 		}
 	}
