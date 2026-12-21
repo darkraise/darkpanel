@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -821,5 +822,97 @@ func TestRestoreSurvivesAgentRestart(t *testing.T) {
 	}
 	if n := len(r.fake.ran("restore")); n != 1 {
 		t.Errorf("restic restore ran %d times, want once", n)
+	}
+}
+
+// TestRestoreCopyCutOff: a restore killed while restic writes, alone or with
+// the whole host, fails and frees backups:restore, so another can start.
+// What it wrote goes with its undo, or once a later restore has ended that,
+// with backups.restore.delete.
+func TestRestoreCopyCutOff(t *testing.T) {
+	r := newRestoreRig(t, time.Hour)
+	ctx := context.Background()
+	in := RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)}
+	cut := func(host bool) core.ChangeView {
+		t.Helper()
+		started, die := make(chan struct{}), make(chan struct{})
+		r.fake.restore = func(core.Cmd) error {
+			close(started)
+			<-die
+			goruntime.Goexit()
+			return nil
+		}
+		pv, err := r.planRestore("copy", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cv, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-started
+		if host {
+			r.eng.Close()
+		}
+		close(die)
+		if host {
+			r.eng = r.open(true)
+			if err := r.eng.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cv = r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying && v.State != core.StateRecovering })
+		r.fake.restore = nil
+		if cv.State != core.StateFailed {
+			t.Fatalf("a restore cut off (with its host: %t) ended %s: %+v, want failed", host, cv.State, cv.Error)
+		}
+		if kept := r.kept(); !slices.Contains(kept, cv.ID) {
+			t.Fatalf("the restores tree holds %q, want what restore %s wrote", kept, cv.ID)
+		}
+		return cv
+	}
+
+	for _, host := range []bool{false, true} {
+		cv := cut(host)
+		if _, err := r.eng.Undo(ctx, agentAdmin, cv.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if v := r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateUndoing }); v.State != core.StateReverted {
+			t.Errorf("the undo ended %s: %+v", v.State, v.Error)
+		}
+		if kept := r.kept(); len(kept) != 0 {
+			t.Errorf("after the undo the restores tree holds %q, want nothing", kept)
+		}
+	}
+
+	left := cut(false)
+	_, whole := r.copied(in)
+	if _, err := r.eng.Undo(ctx, agentAdmin, left.ID, nil); errcode.From(err).Code != errcode.UndoConflict {
+		t.Fatalf("an undo after a later restore: %v, want %s", err, errcode.UndoConflict)
+	}
+	if list := r.restores(); len(list) != 1 || list[0].ID != whole.ID {
+		t.Errorf("backups.restore.list = %+v, want the whole copy %s alone", list, whole.ID)
+	}
+	del, err := r.act("delete", RestoreDeleteInput{ID: left.ID})
+	if err != nil || del.State != core.StateCompleted {
+		t.Fatalf("backups.restore.delete of the cut-off restore: %s, %v", del.State, err)
+	}
+	if kept := r.kept(); !slices.Equal(kept, []string{whole.ID}) {
+		t.Errorf("after the delete the restores tree holds %q, want %s alone", kept, whole.ID)
+	}
+	if _, err := r.planRestore("delete", RestoreDeleteInput{ID: left.ID}); errcode.From(err).Code != errcode.NotFound {
+		t.Errorf("a second delete: %v, want %s", err, errcode.NotFound)
+	}
+
+	// A copy whose directory somebody removed is still undone.
+	cv, out := r.copied(in)
+	if err := os.RemoveAll(out.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.eng.Undo(ctx, agentAdmin, cv.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateUndoing }); v.State != core.StateReverted || len(r.restores()) != 1 {
+		t.Errorf("the undo of a copy without its directory ended %s: %+v, with %+v listed", v.State, v.Error, r.restores())
 	}
 }

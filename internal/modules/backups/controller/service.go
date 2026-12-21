@@ -32,10 +32,9 @@ const (
 	maxTimeout = 30 * 24 * time.Hour
 	// overdueKept is how long a sent backup.overdue row is kept.
 	overdueKept = 400 * 24 * time.Hour
-	// maxAhead is how far past the controller's clock a run id's time may
-	// lie: the id becomes the host's cursor, and one far ahead would hide
-	// the host's later runs for as long.
-	maxAhead = 24 * time.Hour
+	// pushHold is how long a host is not pushed credentials again after a
+	// push that failed, other than on a held lock.
+	pushHold = time.Hour
 	// maxEvents is how many notifications one host's answers may cause in
 	// eventWindow; the rest wait for the next window.
 	maxEvents   = 200
@@ -96,11 +95,11 @@ type watcher struct {
 	log      *slog.Logger
 	loaded   bool
 	hosts    map[string]hostView
-	// pushFailed marks a host whose push failed while it was online; it is
-	// tried again once it has been seen offline, so a failing push is not
-	// repeated every minute.
-	pushFailed map[string]bool
-	events     map[string]*eventBudget
+	// pushHeld is until when a host whose push failed is not pushed to
+	// again, so a failing push is not repeated every minute; it ends early
+	// once the host has been seen offline.
+	pushHeld map[string]time.Time
+	events   map[string]*eventBudget
 }
 
 // eventBudget counts the notifications a host caused since start.
@@ -135,7 +134,7 @@ func newWatcher(deps ext.Deps) *watcher {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &watcher{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log,
-		hosts: map[string]hostView{}, pushFailed: map[string]bool{}, events: map[string]*eventBudget{}}
+		hosts: map[string]hostView{}, pushHeld: map[string]time.Time{}, events: map[string]*eventBudget{}}
 }
 
 // run ticks every watchInterval until ctx ends; a failed tick is logged and
@@ -214,7 +213,7 @@ func (w *watcher) tick(ctx context.Context) error {
 		res := results[i]
 		if res.err != nil {
 			if errcode.From(res.err).Code == errcode.HostOffline {
-				delete(w.pushFailed, h.id)
+				delete(w.pushHeld, h.id)
 			} else {
 				w.log.Warn("backups: read a host's backup runs", "host", h.id, "error", res.err)
 			}
@@ -225,7 +224,7 @@ func (w *watcher) tick(ctx context.Context) error {
 			w.log.Warn("backups: a host's backup runs answer is not understood", "host", h.id)
 			continue
 		}
-		ans, dropped, err := accepted(ans, h.cursor, w.clock.Now())
+		ans, dropped, err := accepted(ans, h.cursor)
 		if err != nil {
 			w.log.Warn("backups: a host's backup runs answer is refused", "host", h.id, "error", err)
 			continue
@@ -246,14 +245,15 @@ func (w *watcher) tick(ctx context.Context) error {
 				behind[id] = true
 			}
 		}
-		if behind[h.id] && !w.pushFailed[h.id] {
+		if behind[h.id] && !w.clock.Now().Before(w.pushHeld[h.id]) {
 			err := PushCredentials(ctx, w.deps, h.id)
-			switch {
-			case err == nil:
-			case errcode.From(err).Code == errcode.HostOffline:
+			switch code := errcode.From(err).Code; {
+			case err == nil, code == errcode.HostOffline:
+			case code == errcode.LockHeld, code == errcode.ChangeBusy:
+				w.log.Debug("backups: a credentials push is busy; it is tried again at the next tick", "host", h.id, "error", err)
 			default:
-				w.pushFailed[h.id] = true
-				w.log.Warn("backups: push credentials", "host", h.id, "error", err)
+				w.pushHeld[h.id] = w.clock.Now().Add(pushHold)
+				w.log.Warn("backups: push credentials; it is tried again in an hour", "host", h.id, "error", err)
 			}
 		}
 	}
@@ -261,14 +261,15 @@ func (w *watcher) tick(ctx context.Context) error {
 }
 
 // accepted is ans with what the controller will store and act on. Its
-// runs must come in id order after since, none dated more than maxAhead
-// past now, or the answer is refused; the first maxRuns are taken, and the
-// cursor is the last one taken, never the host's own figure. A run whose
+// runs must come in id order after since, or the answer is refused; the
+// first maxRuns are taken, and the cursor is the last one taken, never the
+// host's own figure. An id's time is not looked at: a host whose clock was
+// ahead once gives every later run an id after that one's. A run whose
 // plan is no slug is kept under unknownPlan, so its failure is still
 // notified. Of the plans, the first maxPlans with a well-formed slug and
 // times are taken, the times rewritten in one form; dropped counts the
 // others.
-func accepted(ans runList, since string, now time.Time) (out runList, dropped int, err error) {
+func accepted(ans runList, since string) (out runList, dropped int, err error) {
 	if ans.Module != "on" && ans.Module != "off" {
 		return runList{}, 0, fmt.Errorf("module %q", ans.Module)
 	}
@@ -277,14 +278,11 @@ func accepted(ans runList, since string, now time.Time) (out runList, dropped in
 		if len(out.Runs) == maxRuns {
 			break
 		}
-		id, err := ulid.ParseStrict(r.ID)
-		switch {
+		switch _, err := ulid.ParseStrict(r.ID); {
 		case err != nil || !runID.MatchString(r.ID):
 			return runList{}, 0, errors.New("a run id that is none")
 		case r.ID <= out.Cursor:
 			return runList{}, 0, errors.New("runs that are not in order after the cursor")
-		case ulid.Time(id.Time()).After(now.Add(maxAhead)):
-			return runList{}, 0, errors.New("a run id dated in the future")
 		}
 		if !planSlug.MatchString(r.Plan) {
 			r.Plan = unknownPlan
@@ -337,9 +335,9 @@ func (w *watcher) sweep(ctx context.Context, hosts []watchedHost) error {
 			delete(w.events, id)
 		}
 	}
-	for id := range w.pushFailed {
+	for id := range w.pushHeld {
 		if !keep[id] {
-			delete(w.pushFailed, id)
+			delete(w.pushHeld, id)
 		}
 	}
 	const gone = ` WHERE host_id NOT IN (SELECT id FROM core_hosts WHERE state != 'revoked')`

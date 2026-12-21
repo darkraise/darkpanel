@@ -90,6 +90,7 @@ func (r *runRig) useStopDocker() *stopDocker {
 		"cache":    `{"Name":"cache","Driver":"local","Mountpoint":"/var/lib/docker/volumes/cache/_data"}`,
 		"appdata":  `{"Name":"appdata","Driver":"local","Mountpoint":"` + appdataPath + `"}`,
 		"rootbind": `{"Name":"rootbind","Driver":"local","Mountpoint":"/var/lib/docker/volumes/rootbind/_data","Options":{"type":"none","o":"bind","device":"/"}}`,
+		"data":     `{"Name":"data","Driver":"local","Mountpoint":"/var/lib/docker/volumes/data/_data","Options":{"type":"none","o":"bind","device":"/data/lib"}}`,
 		"disk":     `{"Name":"disk","Driver":"local","Mountpoint":"/var/lib/docker/volumes/disk/_data","Options":{"type":"ext4","device":"/dev/sdb1"}}`,
 	}
 	mux := http.NewServeMux()

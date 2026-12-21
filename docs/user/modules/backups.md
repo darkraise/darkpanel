@@ -58,7 +58,9 @@ every online host whose repository uses the destination, as a
 change is never undone, and applying it again changes nothing. A host that
 was offline keeps the older version, and `backups.destination.list` names it
 under `outOfDate` ("Credentials out of date"), until the controller reaches
-it. `backups.repo.list` on a host reports the version the host holds, and
+it. When an online host does not take them, the controller tries again: each
+minute while another change holds the host's backup lock key, and after an
+hour when it failed otherwise. `backups.repo.list` on a host reports the version the host holds, and
 what the whole repository holds at the destination: the number of its
 snapshots, of every plan, counted after each run and after an existing
 repository is attached, and the space they take, worked out at most once a
@@ -67,7 +69,9 @@ day. A number that cannot be read stays as it was and fails no run.
 `backups.destination.test` checks a destination from a host you pick:
 restic opens a new path below the destination with its credentials, and the
 answer is `reachable`, `unauthorised`, `host_key_mismatch` or `unreachable`,
-with restic's message when it is not reachable. It writes nothing.
+with restic's message when it is not reachable. It writes nothing. restic
+tries again for a while when a server refuses a key, so the answer to a wrong
+S3 key can take 20 seconds.
 
 While a host repository uses a destination, its kind, endpoint, bucket,
 prefix, region, host, port and base path stay as they are, and it cannot be
@@ -111,7 +115,9 @@ schedule. Its settings:
   instances. A path equal to or below `/proc`, `/sys`, `/dev`, `/run`,
   `/etc/darkpanel` or `/var/lib/darkpanel` is refused with
   `backups.source_refused`; the check is by path component, so
-  `/var/lib/darkpanel-data` is allowed.
+  `/var/lib/darkpanel-data` is allowed. On a host where one of them lies
+  behind a symbolic link, such as a `/var` that links to a data disk, the
+  directory on that disk is refused as well.
 - **Excludes:** up to 50 restic exclude patterns.
 - **Schedule:** a systemd calendar expression, `daily` by default, checked
   as scheduled jobs are, and a random delay of up to 6 hours, 1 hour by
@@ -126,6 +132,8 @@ Each plan is two systemd units: `darkpanel-backup-<plan>.service`, which runs
 up a run missed while the host was off. Deleting a plan removes its units and
 leaves its snapshots in the repository. While the module is off on a host,
 every plan timer is stopped; turning it on starts again the ones that ran.
+When a change of a plan fails or is cut off, its record may already be the
+new one while its units are not: undo the change, which puts both back.
 
 ### Runs
 
@@ -136,7 +144,9 @@ in one snapshot tagged `darkpanel`, `plan:<plan>` and `kind:files`, with the
 host's id as restic's host, so renaming the host never splits retention.
 Every run leaves out `/proc`, `/sys`, `/dev`, `/run`, `/etc/darkpanel`,
 `/var/lib/darkpanel`, `/var/cache/darkpanel-restic` and
-`/var/lib/darkpanel-data/restores`. restic reads each source with its
+`/var/lib/darkpanel-data/restores`, also where a symbolic link on the host
+leads them; a directory mounted a second time elsewhere is not recognised.
+restic reads each source with its
 symbolic links resolved, and a path or volume whose data lies in one of the
 refused paths, through a link or a bind, fails with
 `backups.source_refused`; the other sources are still backed up.
@@ -212,7 +222,8 @@ The controller reads each online host's new runs once a minute and sends a
 `partial`. It sends one `backup.overdue` notification (warning) when a plan
 has had no success by its next due time plus a grace of 6 hours, or of the
 plan's timeout plus 1 hour when that is longer; a plan that never succeeded
-counts from its creation. A host that went offline keeps being checked from
+counts from its creation, and the runs of a deleted plan that had its name
+do not count. A host that went offline keeps being checked from
 its last answer. The next notification for that plan comes only after a new
 success and a new gap. A disabled plan, or a plan on a host with the module
 off, is never overdue. When a host comes back online, the controller also
@@ -255,6 +266,11 @@ A path you choose must be in the snapshot, and its name must hold none of
 that holds such a file instead. A restore of any other choice is refused,
 having changed nothing.
 
+A restore that is cut off, by a power cut for instance, fails and leaves what
+it had written in its directory, which is not listed as a restored copy. Undo
+the restore to delete it; once a later restore has started, use
+`backups.restore.delete` with the id of the failed change instead.
+
 Restored copies are listed with their snapshot, path, size and time. Undoing
 the restore deletes the copy; so does deleting it later, which asks for the
 restore's id as its confirmation phrase. Uninstalling Darkpanel leaves the
@@ -272,11 +288,13 @@ the pre-restore snapshot fails or misses files, nothing is restored.
 - **Files:** the paths you choose, or every path of the snapshot, are
   written back where they were. Files and directories that the snapshot
   does not hold stay as they are. A path in or below `/proc`, `/sys`,
-  `/dev`, `/run`, `/etc/darkpanel` or `/var/lib/darkpanel` is refused with
+  `/dev`, `/run`, `/etc/darkpanel` or `/var/lib/darkpanel`, or where one of
+  them leads through a symbolic link, is refused with
   `backups.source_refused`, and so is a path below a symbolic link on the
   host, which restic would replace by a directory. A path above one of
   those directories, such as `/etc`, is restored only when the snapshot
-  holds nothing in them, which is so for every snapshot a backup plan took.
+  holds nothing in them, which is so for every snapshot a backup plan took
+  while they were where they are now.
 - **Volume:** the snapshot of a volume read with "Stop containers while
   reading" replaces the volume's contents: files that the snapshot does not
   hold are deleted. The running containers that use the volume are stopped
@@ -364,7 +382,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
 | `backups.restore.copy` | Compensable | `admin` on the host | Restores a snapshot, or chosen paths of it, into a new directory under `/var/lib/darkpanel-data/restores`. The undo deletes the copy. |
 | `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a snapshot of files, a volume, a database or an instance's users and grants over what it was taken of, after a pre-restore snapshot, or loads a database's dump into a new database. The confirmation phrase is the plan's name. |
-| `backups.restore.delete` | Irreversible | `admin` on the host | Deletes a restored copy. The confirmation phrase is the restore's id. |
+| `backups.restore.delete` | Irreversible | `admin` on the host | Deletes a restored copy, or what a restore that was cut off left. The confirmation phrase is the restore's id. |
 | `backups.restore.list` | Read | `read` on the host | Lists the restored copies on the host: id, snapshot, chosen paths, path, size and time. |
 
 Destination changes run on the controller. A later destination change ends

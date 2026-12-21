@@ -87,7 +87,11 @@ func (in RestoreInplaceInput) check() error {
 	switch in.Kind {
 	case restoreKindFiles:
 		for i, p := range in.Paths {
-			if refusedSource(p) {
+			refused, err := refusedSource(p)
+			if err != nil {
+				return err
+			}
+			if refused {
 				return fieldRefusal(errcode.BackupsSourceRefused, fmt.Sprintf("/paths/%d", i), p+" holds system or Darkpanel state and cannot be restored in place")
 			}
 		}
@@ -154,10 +158,13 @@ func (h restoreInplace) target(ctx context.Context, env core.Env, docker *docker
 			return t, invalid("/snapshot", "snapshot "+short+" names no path")
 		}
 		for _, p := range t.paths {
+			refused, err := refusedSource(p)
 			switch {
+			case err != nil:
+				return t, err
 			case !filepath.IsAbs(p) || filepath.Clean(p) != p:
 				return t, invalid("/snapshot", fmt.Sprintf("snapshot %s names the path %q, which is not understood", short, p))
-			case refusedSource(p):
+			case refused:
 				return t, errcode.New(errcode.BackupsSourceRefused, p+" holds system or Darkpanel state and cannot be restored in place")
 			case strings.ContainsAny(p, resticPatternChars):
 				return t, invalid("/paths", "snapshot "+short+" was taken of "+p+
@@ -179,7 +186,11 @@ func (h restoreInplace) target(ctx context.Context, env core.Env, docker *docker
 		// The restore deletes what the snapshot does not hold, and no
 		// snapshot holds the fixed excludes: a mount point above one of them
 		// would lose it.
-		for _, x := range fixedExcludes {
+		excluded, err := hostForms(fixedExcludes)
+		if err != nil {
+			return t, err
+		}
+		for _, x := range excluded {
 			if mount == "/" || x == mount || strings.HasPrefix(x, mount+"/") {
 				return t, errcode.New(errcode.BackupsSourceRefused, fmt.Sprintf(
 					"volume %s is the host directory %s, which holds %s; restoring it in place would delete what backups leave out", t.volume, mount, x))
@@ -251,11 +262,12 @@ func existingTargets(targets []string) ([]string, error) {
 // the restore that follows overwrites what it should hold.
 func preRestore(ctx context.Context, rc resticCtx, secrets []string, hostID, slug, kindTags string, targets []string) (string, error) {
 	args := []string{"backup", "--json", "--tag", "darkpanel,pre-restore,restore-of:" + slug + "," + kindTags, "--host", hostID, "--retry-lock", "30m"}
-	for _, x := range fixedExcludes {
-		args = append(args, "--exclude", x)
+	fixed, err := fixedExcludeArgs()
+	if err != nil {
+		return "", err
 	}
 	var out summaryWriter
-	err := resticPipe(ctx, rc, nil, &out, append(args, targets...)...)
+	err = resticPipe(ctx, rc, nil, &out, slices.Concat(args, fixed, targets)...)
 	sum, ok := out.summary()
 	switch {
 	case err != nil && ok && exitCode(err) == resticIncomplete:
@@ -502,11 +514,16 @@ func (r inplaceRun) earlier(ctx context.Context, target string) (pre string, beg
 }
 
 // refusedInSnapshot refuses a snapshot that holds anything in a refused
-// root below a target. Every Darkpanel run excludes the refused roots, so
-// only a snapshot that something else wrote to the repository holds one,
-// and restoring it would overwrite Darkpanel's or the system's own state.
+// root below a target. Every Darkpanel run excludes the refused roots where
+// they are on its host at the time, so only a snapshot that something else
+// wrote to the repository, or one from before a root moved, holds one, and
+// restoring it would overwrite Darkpanel's or the system's own state.
 func (r inplaceRun) refusedInSnapshot(ctx context.Context) error {
-	for _, root := range RefusedRoots {
+	roots, err := hostForms(RefusedRoots)
+	if err != nil {
+		return err
+	}
+	for _, root := range roots {
 		if !slices.ContainsFunc(r.t.paths, func(p string) bool { return p == "/" || strings.HasPrefix(root, p+"/") }) {
 			continue
 		}

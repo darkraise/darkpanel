@@ -63,6 +63,24 @@ const (
 // cache and restored copies.
 var fixedExcludes = append(append([]string{}, RefusedRoots...), CacheDir, RestoresDir)
 
+// literalPattern escapes what restic reads as a pattern, so a path given as
+// an exclude matches itself.
+var literalPattern = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
+
+// fixedExcludeArgs are the restic options that leave out the fixed excludes
+// wherever they are on this host.
+func fixedExcludeArgs() ([]string, error) {
+	paths, err := hostForms(fixedExcludes)
+	if err != nil {
+		return nil, err
+	}
+	var args []string
+	for _, p := range paths {
+		args = append(args, "--exclude", literalPattern.Replace(p))
+	}
+	return args, nil
+}
+
 // HostLock takes the host's backup lock, an flock on HostLockPath, waiting
 // at most wait; a lock still held then answers backups.busy. release frees
 // it.
@@ -352,12 +370,18 @@ func (r *runner) files(ctx context.Context) {
 // tags (each with a leading comma), with the plan's and the fixed excludes.
 func (r *runner) snapshot(ctx context.Context, kind, tags, source string, targets []string) SnapshotRun {
 	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",kind:" + kind + tags, "--host", r.d.HostID, "--retry-lock", "30m"}
-	for _, x := range append(append([]string{}, r.plan.Excludes...), fixedExcludes...) {
+	for _, x := range r.plan.Excludes {
 		args = append(args, "--exclude", x)
 	}
 	snap := SnapshotRun{Kind: kind, Source: source}
+	fixed, err := fixedExcludeArgs()
+	if err != nil {
+		snap.State = RunFailed
+		snap.ErrorCode, snap.Cause = failure(err, r.secrets())
+		return snap
+	}
 	var out summaryWriter
-	err := resticPipe(ctx, r.rc, nil, &out, append(args, targets...)...)
+	err = resticPipe(ctx, r.rc, nil, &out, slices.Concat(args, fixed, targets)...)
 	sum, ok := out.summary()
 	switch {
 	case err == nil && ok:
@@ -394,7 +418,11 @@ func allowedTarget(p string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve %s: %w", p, err)
 	}
-	if refusedSource(resolved) {
+	refused, err := refusedSource(resolved)
+	if err != nil {
+		return "", err
+	}
+	if refused {
 		return "", errcode.New(errcode.BackupsSourceRefused, p+" leads to "+resolved+", which no backup may read")
 	}
 	return resolved, nil
@@ -512,7 +540,7 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 	due, err := d.nextDueAfter(ctx, p, start, rec.State == RunSucceeded)
 	if err != nil {
 		slog.Warn("backups: work out when the plan is next due", "plan", p.Slug, "error", err)
-		due = d.lastNextDue(ctx, p.Slug)
+		due = d.lastNextDue(ctx, p)
 		if rec.State == RunSucceeded {
 			rec.State = RunPartial
 		}
@@ -825,10 +853,11 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	if err := rows.Err(); err != nil {
 		return RunList{}, fmt.Errorf("backups: read the runs: %w", err)
 	}
+	// Runs from before the plan's creation are of a deleted plan of its name.
 	prows, err := q.QueryContext(ctx, `SELECT p.slug, p.created_at, p.enabled, p.timeout_s,
-		COALESCE((SELECT MAX(r.started_at) FROM backups_runs r WHERE r.plan = p.slug AND r.state = 'succeeded'), ''),
-		COALESCE((SELECT r.next_due FROM backups_runs r WHERE r.plan = p.slug ORDER BY r.id DESC LIMIT 1), ''),
-		EXISTS (SELECT 1 FROM backups_runs r WHERE r.plan = p.slug)
+		COALESCE((SELECT MAX(r.started_at) FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at AND r.state = 'succeeded'), ''),
+		COALESCE((SELECT r.next_due FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at ORDER BY r.id DESC LIMIT 1), ''),
+		EXISTS (SELECT 1 FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at)
 		FROM backups_plans p ORDER BY p.slug`)
 	if err != nil {
 		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)

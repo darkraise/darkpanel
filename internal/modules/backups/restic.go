@@ -90,6 +90,16 @@ func (e *resticExit) Error() string {
 	return fmt.Sprintf("restic exited %d: %s", e.Code, strings.TrimSpace(e.Stderr))
 }
 
+// resticCut is a restic call its context ended. Stderr is what restic had
+// printed by then, redacted as a resticExit's.
+type resticCut struct {
+	err    error
+	Stderr string
+}
+
+func (e *resticCut) Error() string { return e.err.Error() }
+func (e *resticCut) Unwrap() error { return e.err }
+
 // restic's exit codes for a missing repository and a wrong password
 // (restic 0.17 and later).
 const (
@@ -112,12 +122,16 @@ func wrongPassword(err error) bool {
 }
 
 // resticRun runs restic with args and the repository's global options and
-// answers its stdout; a non-zero exit is a *resticExit.
+// answers its stdout; a non-zero exit is a *resticExit, and a call its
+// context ended after restic printed something a *resticCut.
 func resticRun(ctx context.Context, rc resticCtx, args ...string) ([]byte, error) {
 	var out []byte
 	err := rc.with(func(full []string) error {
 		res, err := rc.exec.Run(ctx, core.Cmd{Path: rc.bin, Args: full, Env: rc.env})
 		if err != nil {
+			if ctx.Err() != nil && len(res.Stderr) > 0 {
+				return &resticCut{err: err, Stderr: string(res.Stderr)}
+			}
 			return err
 		}
 		if res.ExitCode != 0 {

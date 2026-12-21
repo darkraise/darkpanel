@@ -122,9 +122,29 @@ func invalid(path, msg string) error { return fieldRefusal(errcode.InvalidInput,
 func hasControl(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
 
 // refusedSource reports whether the clean path p equals or lies below a
-// refused root, compared by path component.
-func refusedSource(p string) bool {
-	return slices.ContainsFunc(RefusedRoots, func(root string) bool { return p == root || strings.HasPrefix(p, root+"/") })
+// refused root, as written or where it is on this host, compared by path
+// component.
+func refusedSource(p string) (bool, error) {
+	roots, err := hostForms(RefusedRoots)
+	return slices.ContainsFunc(roots, func(root string) bool { return p == root || strings.HasPrefix(p, root+"/") }), err
+}
+
+// hostForms are roots and, for each that a symbolic link on this host leads
+// elsewhere, where it leads: restic walks resolved paths, where the written
+// name of a root matches nothing. A root the host lacks is only written.
+func hostForms(roots []string) ([]string, error) {
+	out := slices.Clone(roots)
+	for _, root := range roots {
+		resolved, err := evalSymlinks(root)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return nil, fmt.Errorf("backups: resolve %s: %w", root, err)
+		case !slices.Contains(out, resolved):
+			out = append(out, resolved)
+		}
+	}
+	return out, nil
 }
 
 // check validates in against the host and returns the plan it describes,
@@ -193,10 +213,13 @@ func (m module) checkSources(ctx context.Context, env core.Env, s Sources) error
 	}
 	for i, p := range s.Paths {
 		at := fmt.Sprintf("/sources/paths/%d", i)
+		refused, err := refusedSource(p)
 		switch {
+		case err != nil:
+			return err
 		case len(p) > maxSourcePathLen || hasControl(p) || !filepath.IsAbs(p) || filepath.Clean(p) != p:
 			return invalid(at, "Use an absolute path with no . or .. part and no trailing /")
-		case refusedSource(p):
+		case refused:
 			return fieldRefusal(errcode.BackupsSourceRefused, at, p+" holds system or Darkpanel state and cannot be backed up")
 		case slices.Index(s.Paths, p) != i:
 			return invalid(at, p+" is listed twice")
@@ -354,43 +377,60 @@ func digest(parts ...string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// setPlan takes plan slug from now to want: nil removes its units and
-// record; otherwise the record and changed units are written and the timer
-// started, restarted or stopped as want says.
+// setPlan takes plan slug from now to want, nil for no plan. Observe reads
+// the record alone, so a change writes it before the units, and an undo
+// after them: cut off in between, a change counts as made and can be undone,
+// and an undo is run again.
 func (m module) setPlan(ctx context.Context, env core.Env, slug string, now, want *planRecord) error {
+	if err := writePlan(ctx, env, slug, want); err != nil {
+		return err
+	}
+	return m.setUnits(ctx, env, slug, now, want)
+}
+
+// writePlan makes want the record of plan slug; nil deletes it.
+func writePlan(ctx context.Context, env core.Env, slug string, want *planRecord) error {
+	return env.DB.Write(ctx, func(tx *sql.Tx) error {
+		if want != nil {
+			return storePlan(ctx, tx, *want)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_plans WHERE slug = ?`, slug); err != nil {
+			return fmt.Errorf("backups: delete plan %s: %w", slug, err)
+		}
+		return nil
+	})
+}
+
+// setUnits takes the units of plan slug from now's to want's: nil removes
+// them; otherwise the timer runs when want is enabled. A change that failed
+// may have left other units than now's, so what the host has decides too.
+func (m module) setUnits(ctx context.Context, env core.Env, slug string, now, want *planRecord) error {
 	w, ok := env.Files.(core.UnitSetWriter)
 	if !ok {
 		return errors.New("backups: the file writer cannot write unit sets")
 	}
 	timer := timerName(slug)
-	if now != nil && now.Enabled && (want == nil || !want.Enabled) {
-		if err := errors.Join(env.Units.Stop(ctx, timer), env.Units.Disable(ctx, timer)); err != nil {
+	if want == nil {
+		if err := stopTimer(ctx, env, timer); err != nil {
 			return err
 		}
-	}
-	if want == nil {
 		for _, name := range []string{timer, serviceName(slug)} {
 			if err := w.RemoveUnitInSet(ctx, ID, name); err != nil {
 				return err
 			}
 		}
-		if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `DELETE FROM backups_plans WHERE slug = ?`, slug)
-			return err
-		}); err != nil {
-			return fmt.Errorf("backups: delete plan %s: %w", slug, err)
-		}
 		return env.Units.Reload(ctx)
 	}
-	if err := env.DB.Write(ctx, func(tx *sql.Tx) error { return storePlan(ctx, tx, *want) }); err != nil {
+	files, err := m.unitFiles(slug)
+	if err != nil {
 		return err
 	}
-	u := renderUnits(m.d.binary, *want)
 	var before planUnits
 	if now != nil {
 		before = renderUnits(m.d.binary, *now)
 	}
-	if u != before {
+	u := renderUnits(m.d.binary, *want)
+	if u != before || u != files {
 		for name, text := range map[string]string{serviceName(slug): u.Service, timer: u.Timer} {
 			if err := w.WriteUnitInSet(ctx, ID, name, []byte(text)); err != nil {
 				return err
@@ -400,14 +440,46 @@ func (m module) setPlan(ctx context.Context, env core.Env, slug string, now, wan
 			return err
 		}
 	}
-	switch {
-	case want.Enabled && (now == nil || !now.Enabled):
-		return errors.Join(env.Units.Enable(ctx, timer), env.Units.Start(ctx, timer))
-	case want.Enabled && u.Timer != before.Timer:
-		// A running timer keeps the schedule it started with.
-		return env.Units.Restart(ctx, timer)
+	if !want.Enabled {
+		return stopTimer(ctx, env, timer)
 	}
-	return nil
+	start := env.Units.Start
+	if u.Timer != before.Timer || u.Timer != files.Timer {
+		// A running timer keeps the schedule it started with.
+		start = env.Units.Restart
+	}
+	return errors.Join(env.Units.Enable(ctx, timer), start(ctx, timer))
+}
+
+// stopTimer stops timer and keeps it off at boot. systemd refuses to stop
+// or disable a unit without a file, which is stopped already.
+func stopTimer(ctx context.Context, env core.Env, timer string) error {
+	err := errors.Join(env.Units.Stop(ctx, timer), env.Units.Disable(ctx, timer))
+	if err == nil {
+		return nil
+	}
+	// Until a reload systemd still knows a unit whose file is gone.
+	if rerr := env.Units.Reload(ctx); rerr != nil {
+		return errors.Join(err, rerr)
+	}
+	if st, serr := env.Units.State(ctx, timer); serr == nil && st.LoadState == "not-found" && st.ActiveState != "active" {
+		return nil
+	}
+	return err
+}
+
+// unitFiles are the texts of plan slug's unit files on the host, "" for one
+// that is missing.
+func (m module) unitFiles(slug string) (planUnits, error) {
+	var u planUnits
+	for name, text := range map[string]*string{serviceName(slug): &u.Service, timerName(slug): &u.Timer} {
+		b, err := m.d.readFile(filepath.Join(m.d.unitDir, name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return planUnits{}, fmt.Errorf("backups: read %s: %w", name, err)
+		}
+		*text = string(b)
+	}
+	return u, nil
 }
 
 // verifyPlan checks the host holds want for slug, or nothing for nil.
@@ -423,15 +495,12 @@ func (m module) verifyPlan(ctx context.Context, env core.Env, slug string, want 
 	if want != nil {
 		u = renderUnits(m.d.binary, *want)
 	}
-	for name, text := range map[string]string{serviceName(slug): u.Service, timerName(slug): u.Timer} {
-		b, err := m.d.readFile(filepath.Join(m.d.unitDir, name))
-		switch {
-		case errors.Is(err, fs.ErrNotExist) && text == "":
-		case err != nil:
-			return fmt.Errorf("backups: read %s: %w", name, err)
-		case string(b) != text:
-			return fmt.Errorf("backups: %s differs from the change", name)
-		}
+	files, err := m.unitFiles(slug)
+	if err != nil {
+		return err
+	}
+	if files != u {
+		return fmt.Errorf("backups: the units of plan %s differ from the change", slug)
 	}
 	return nil
 }
@@ -483,7 +552,10 @@ func (u planUndo) Inverse(ctx context.Context, env core.Env, e core.Effect) (cor
 	if err != nil {
 		return core.InverseResult{}, err
 	}
-	return core.InverseResult{}, u.m.setPlan(ctx, env, slug, now, want)
+	if err := u.m.setUnits(ctx, env, slug, now, want); err != nil {
+		return core.InverseResult{}, err
+	}
+	return core.InverseResult{}, writePlan(ctx, env, slug, want)
 }
 
 func (m module) planActions() []core.ActionDef {

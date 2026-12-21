@@ -393,6 +393,53 @@ func TestInplaceFiles(t *testing.T) {
 		}
 	})
 
+	// On a host whose /var is a link to another disk, the refused roots are
+	// on that disk: they are refused, searched for and excluded there too.
+	t.Run("a refused root behind a link", func(t *testing.T) {
+		linked := func() *inplaceRig {
+			r := newInplaceRig(t)
+			r.links["/var"], r.on["/data"] = "/data", "dir"
+			r.fake.listing = `{"name":"data","type":"dir","path":"/data","size":4096,"struct_type":"node"}` + "\n"
+			return r
+		}
+		in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{"/data"}}
+
+		r := linked()
+		for _, p := range []string{"/data/lib/darkpanel", "/data/lib/darkpanel/agent/agent.db"} {
+			_, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: []string{p}})
+			if errcode.From(err).Code != errcode.BackupsSourceRefused {
+				t.Errorf("a restore in place of %s: %v, want %s", p, err, errcode.BackupsSourceRefused)
+			}
+			r.fake.snap["paths"] = []string{p}
+			_, err = r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"})
+			if errcode.From(err).Code != errcode.BackupsSourceRefused {
+				t.Errorf("a whole snapshot of %s: %v, want %s", p, err, errcode.BackupsSourceRefused)
+			}
+		}
+		r.fake.snap["tags"], r.fake.snap["paths"] = []string{"darkpanel", "plan:nightly", "kind:volume", "volume:data"}, []string{"/data/lib"}
+		if _, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "volume"}); errcode.From(err).Code != errcode.BackupsSourceRefused {
+			t.Errorf("a volume that is the directory above it: %v, want %s", err, errcode.BackupsSourceRefused)
+		}
+
+		r = linked()
+		r.restored(in)
+		want := append(slices.Clone(fixedExcludes), "/data/lib/darkpanel", "/data/cache/darkpanel-restic", "/data/lib/darkpanel-data/restores")
+		if b := r.fake.ran("backup"); len(b) != 1 || !slices.Equal(values(b[0].Args, "--exclude"), want) {
+			t.Errorf("the pre-restore snapshots %q, want one that excludes %q", b, want)
+		}
+
+		// A run that excluded the root only as written stored it.
+		r = linked()
+		r.fake.listing += `{"name":"agent.db","type":"file","path":"/data/lib/darkpanel/agent/agent.db","size":32,"struct_type":"node"}` + "\n"
+		cv, err := r.act("inplace", in)
+		if cv.State != core.StateFailed || errcode.From(err).Code != errcode.BackupsSourceRefused || !strings.Contains(fmt.Sprint(err), "/data/lib/darkpanel") {
+			t.Errorf("change %s, %v; want failed with %s naming /data/lib/darkpanel", cv.State, err, errcode.BackupsSourceRefused)
+		}
+		if got := r.changing(); len(got) != 0 {
+			t.Errorf("restic ran %q, want nothing", got)
+		}
+	})
+
 	// The record of an attempt that was cut off during its restore is put in
 	// place while the task waits for the host lock.
 	laterAttempt := func(t *testing.T, recordedSnapshot, recordedTarget, first string) (*inplaceRig, core.ChangeView) {

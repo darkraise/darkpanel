@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -28,18 +29,53 @@ import (
 )
 
 // fakeUnits is a core.Units and core.TimerReader in memory: Start makes a
-// unit active and Stop inactive at once.
+// unit active and Stop inactive at once. A plan's unit is what its file in
+// dir says: it is read when first needed and at a Reload, and one without a
+// file cannot be started, stopped or disabled, as systemd refuses it.
 type fakeUnits struct {
-	mu     sync.Mutex
-	calls  []string
-	active map[string]bool
-	timers []core.TimerInfo
+	mu      sync.Mutex
+	calls   []string
+	active  map[string]bool
+	timers  []core.TimerInfo
+	dir     string
+	enabled map[string]bool
+	// loaded are the texts of the units it knows, runs those the active
+	// ones were started with.
+	loaded, runs map[string]string
+	// hook, when set, is called at each step of a change before it is made.
+	hook func(step string) error
+}
+
+func newFakeUnits(dir string) *fakeUnits {
+	return &fakeUnits{active: map[string]bool{}, dir: dir, enabled: map[string]bool{}, loaded: map[string]string{}, runs: map[string]string{}}
 }
 
 func (u *fakeUnits) record(call string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.calls = append(u.calls, call)
+}
+
+// step records call and asks the hook.
+func (u *fakeUnits) step(call string) error {
+	u.record(call)
+	return u.ask(call)
+}
+
+func (u *fakeUnits) ask(step string) error {
+	u.mu.Lock()
+	hook := u.hook
+	u.mu.Unlock()
+	if hook == nil {
+		return nil
+	}
+	return hook(step)
+}
+
+func (u *fakeUnits) setHook(hook func(string) error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.hook = hook
 }
 
 func (u *fakeUnits) set(unit string, active bool) {
@@ -56,6 +92,24 @@ func (u *fakeUnits) take() []string {
 	return out
 }
 
+func (u *fakeUnits) file(unit string) (string, bool) {
+	b, err := os.ReadFile(filepath.Join(u.dir, unit)) //nolint:gosec // G304: the test's temporary tree
+	return string(b), err == nil
+}
+
+// known reports whether unit is loaded, loading it from its file; only the
+// units of plans have files. u.mu is held.
+func (u *fakeUnits) known(unit string) bool {
+	if _, ok := u.loaded[unit]; ok || !strings.HasPrefix(unit, unitPrefix) {
+		return true
+	}
+	text, ok := u.file(unit)
+	if ok {
+		u.loaded[unit] = text
+	}
+	return ok
+}
+
 func (u *fakeUnits) StartTransientService(context.Context, string, core.TransientService) error {
 	return errors.New("not here")
 }
@@ -63,18 +117,35 @@ func (u *fakeUnits) StartTransientTimer(context.Context, string, core.TransientT
 	return errors.New("not here")
 }
 func (u *fakeUnits) Start(_ context.Context, unit string) error {
-	u.record("Start " + unit)
-	u.set(unit, true)
+	return u.run("Start ", unit, false)
+}
+func (u *fakeUnits) Restart(_ context.Context, unit string) error {
+	return u.run("Restart ", unit, true)
+}
+func (u *fakeUnits) run(call, unit string, again bool) error {
+	if err := u.step(call + unit); err != nil {
+		return err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.known(unit) {
+		return errors.New("Unit " + unit + " not found.")
+	}
+	if again || !u.active[unit] {
+		u.active[unit], u.runs[unit] = true, u.loaded[unit]
+	}
 	return nil
 }
 func (u *fakeUnits) Stop(_ context.Context, unit string) error {
-	u.record("Stop " + unit)
-	u.set(unit, false)
-	return nil
-}
-func (u *fakeUnits) Restart(_ context.Context, unit string) error {
-	u.record("Restart " + unit)
-	u.set(unit, true)
+	if err := u.step("Stop " + unit); err != nil {
+		return err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.known(unit) {
+		return errors.New("Unit " + unit + " not loaded.")
+	}
+	u.active[unit] = false
 	return nil
 }
 func (u *fakeUnits) Kill(context.Context, string, syscall.Signal) error {
@@ -82,24 +153,49 @@ func (u *fakeUnits) Kill(context.Context, string, syscall.Signal) error {
 }
 func (u *fakeUnits) ResetFailed(context.Context, string) error { return errors.New("not here") }
 func (u *fakeUnits) Enable(_ context.Context, f ...string) error {
-	u.record("Enable " + strings.Join(f, " "))
-	return nil
+	return u.enable("Enable ", f, true)
 }
 func (u *fakeUnits) Disable(_ context.Context, f ...string) error {
-	u.record("Disable " + strings.Join(f, " "))
+	return u.enable("Disable ", f, false)
+}
+func (u *fakeUnits) enable(call string, files []string, on bool) error {
+	if err := u.step(call + strings.Join(files, " ")); err != nil {
+		return err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for _, f := range files {
+		// Disabling removes the link of a unit whose file is gone.
+		if _, ok := u.file(f); !ok && (on || !u.enabled[f]) {
+			return errors.New("Unit " + f + " does not exist")
+		}
+		u.enabled[f] = on
+	}
 	return nil
 }
-func (u *fakeUnits) Reload(context.Context) error { u.record("Reload"); return nil }
+func (u *fakeUnits) Reload(context.Context) error {
+	if err := u.step("Reload"); err != nil {
+		return err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.loaded = map[string]string{}
+	return nil
+}
 func (u *fakeUnits) List(context.Context, string) ([]core.UnitStatus, error) {
 	return nil, errors.New("not here")
 }
 func (u *fakeUnits) State(_ context.Context, unit string) (core.UnitState, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.active[unit] {
-		return core.UnitState{LoadState: "loaded", ActiveState: "active"}, nil
+	st := core.UnitState{LoadState: "loaded", ActiveState: "inactive"}
+	if !u.known(unit) {
+		st.LoadState = "not-found"
 	}
-	return core.UnitState{LoadState: "loaded", ActiveState: "inactive"}, nil
+	if u.active[unit] {
+		st.ActiveState = "active"
+	}
+	return st, nil
 }
 func (u *fakeUnits) Timers(context.Context) ([]core.TimerInfo, error) {
 	u.mu.Lock()
@@ -108,6 +204,27 @@ func (u *fakeUnits) Timers(context.Context) ([]core.TimerInfo, error) {
 }
 func (u *fakeUnits) LastRun(context.Context, string) (core.ServiceRun, error) {
 	return core.ServiceRun{}, nil
+}
+
+// hookedFiles asks the units' hook before each write and removal of a unit
+// file.
+type hookedFiles struct {
+	*platform.Files
+	units *fakeUnits
+}
+
+func (f hookedFiles) WriteUnitInSet(ctx context.Context, module, name string, data []byte) error {
+	if err := f.units.ask("write " + name); err != nil {
+		return err
+	}
+	return f.Files.WriteUnitInSet(ctx, module, name, data)
+}
+
+func (f hookedFiles) RemoveUnitInSet(ctx context.Context, module, name string) error {
+	if err := f.units.ask("remove " + name); err != nil {
+		return err
+	}
+	return f.Files.RemoveUnitInSet(ctx, module, name)
 }
 
 const (
@@ -154,15 +271,16 @@ func newPlanRig(t *testing.T) *planRig {
 		t.Fatal(err)
 	}
 	unitDir := t.TempDir()
-	r := &planRig{t: t, db: db, run: &fakeRunner{answer: calendarAnswer}, units: &fakeUnits{active: map[string]bool{}}, unitDir: unitDir,
+	r := &planRig{t: t, db: db, run: &fakeRunner{answer: calendarAnswer}, units: newFakeUnits(unitDir), unitDir: unitDir,
 		stateDir: filepath.Join(t.TempDir(), "backups"), clock: coretest.NewFakeClock(agentT0)}
-	oldTree := openStateTree
+	oldTree, oldEval := openStateTree, evalSymlinks
+	evalSymlinks = func(p string) (string, error) { return p, nil }
 	openStateTree = func() (core.TreeFiles, error) {
 		return platform.NewFiles(platform.FilesConfig{
 			Owned: map[string][]core.OwnedPath{ID: {{Path: r.stateDir, Kind: core.OwnedTree}}}, TestMode: true,
 		}).Tree(r.stateDir)
 	}
-	t.Cleanup(func() { openStateTree = oldTree })
+	t.Cleanup(func() { openStateTree, evalSymlinks = oldTree, oldEval })
 	dirInfo, err := os.Stat(unitDir)
 	if err != nil {
 		t.Fatal(err)
@@ -200,23 +318,30 @@ func newPlanRig(t *testing.T) *planRig {
 		Owned:     map[string][]core.OwnedPath{ID: {{Path: unitDir, Kind: core.OwnedUnitSet, Pattern: UnitPattern}}},
 		Ownership: platform.NewOwnership(db), Clock: coretest.NewFakeClock(agentT0), TestMode: true,
 	})
+	r.engine = r.newEngine()
+	return r
+}
+
+// newEngine is an agent's engine over the rig's database.
+func (r *planRig) newEngine() *lifecycle.Engine {
+	r.t.Helper()
 	reg, err := core.NewRegistry(r.m)
 	if err != nil {
-		t.Fatal(err)
+		r.t.Fatal(err)
 	}
-	r.engine, err = lifecycle.New(lifecycle.Config{
+	eng, err := lifecycle.New(lifecycle.Config{
 		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: &coretest.MemJournal{}, Redact: schema.Redact,
 		Base: r.env(agentAdmin), ModuleUnits: func(string) core.Units { return r.units },
 	})
 	if err != nil {
-		t.Fatal(err)
+		r.t.Fatal(err)
 	}
-	t.Cleanup(r.engine.Close)
-	return r
+	r.t.Cleanup(eng.Close)
+	return eng
 }
 
 func (r *planRig) env(p core.Principal) core.Env {
-	return core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: r.writer, Units: r.units, Tools: fakeTools{}, Sealer: coretest.Sealer{},
+	return core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: hookedFiles{r.writer, r.units}, Units: r.units, Tools: fakeTools{}, Sealer: coretest.Sealer{},
 		Principal: p, Clock: r.clock, Log: slog.New(slog.DiscardHandler)}
 }
 
@@ -254,7 +379,7 @@ func (r *planRig) applyAs(p core.Principal, verb string, in any) (core.ChangeVie
 		return core.ChangeView{}, err
 	}
 	// Time passes while somebody reads the plan.
-	r.clock.Advance(time.Second)
+	r.clock.Advance(time.Millisecond)
 	cv, err := r.engine.Apply(context.Background(), p, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
 	if err == nil && cv.Error != nil {
 		err = errcode.New(errcode.Code(cv.Error.Code), cv.Error.Message)
@@ -273,20 +398,24 @@ func (r *planRig) apply(verb string, in any) core.ChangeView {
 
 func (r *planRig) undo(id string) {
 	r.t.Helper()
-	ctx := context.Background()
-	if _, err := r.engine.Undo(ctx, agentAdmin, id, nil); err != nil {
+	if _, err := r.engine.Undo(context.Background(), agentAdmin, id, nil); err != nil {
 		r.t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		v, err := r.engine.Change(ctx, id)
+	if v := r.undone(id); v.State != core.StateReverted {
+		r.t.Fatalf("undo of %s ended %s: %+v", id, v.State, v.Error)
+	}
+}
+
+// undone waits until the undo of change id has ended.
+func (r *planRig) undone(id string) core.ChangeView {
+	r.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		v, err := r.engine.Change(context.Background(), id)
 		if err != nil {
 			r.t.Fatal(err)
 		}
 		if v.State != core.StateUndoing {
-			if v.State != core.StateReverted {
-				r.t.Fatalf("undo of %s ended %s: %+v", id, v.State, v.Error)
-			}
-			return
+			return v
 		}
 		if time.Now().After(deadline) {
 			r.t.Fatalf("undo of %s still running", id)
@@ -417,7 +546,7 @@ func TestPlanLifecycle(t *testing.T) {
 	if r.unitFile(svc) != want.Service || r.unitFile(tmr) != want.Timer || !r.owned(svc) || !r.owned(tmr) {
 		t.Fatalf("create wrote service %q and timer %q (owned %t %t)", r.unitFile(svc), r.unitFile(tmr), r.owned(svc), r.owned(tmr))
 	}
-	if calls := r.units.take(); !slices.Equal(calls, []string{"Reload", "Enable " + tmr, "Start " + tmr}) {
+	if calls := r.units.take(); !slices.Equal(calls, []string{"Reload", "Enable " + tmr, "Restart " + tmr}) {
 		t.Errorf("create: calls %q", calls)
 	}
 
@@ -454,7 +583,7 @@ func TestPlanLifecycle(t *testing.T) {
 	if !strings.Contains(r.unitFile(tmr), "OnCalendar=*-*-* 03:00:00") || !strings.Contains(r.unitFile(svc), "TimeoutStartSec=10800") {
 		t.Errorf("updated units:\n%s\n%s", r.unitFile(svc), r.unitFile(tmr))
 	}
-	if calls := r.units.take(); !slices.Equal(calls, []string{"Reload", "Restart " + tmr}) {
+	if calls := r.units.take(); !slices.Equal(calls, []string{"Reload", "Enable " + tmr, "Restart " + tmr}) {
 		t.Errorf("update: calls %q", calls)
 	}
 	r.undo(up.ID)
@@ -474,7 +603,7 @@ func TestPlanLifecycle(t *testing.T) {
 	if p := r.row("nightly"); p == nil || !p.Enabled || p.CreatedAt != got.CreatedAt || r.unitFile(svc) != want.Service || !r.owned(tmr) {
 		t.Errorf("undo of delete: record %+v, service %q", p, r.unitFile(svc))
 	}
-	if calls := r.units.take(); !slices.Equal(calls, []string{"Reload", "Enable " + tmr, "Start " + tmr}) {
+	if calls := r.units.take(); !slices.Equal(calls, []string{"Reload", "Enable " + tmr, "Restart " + tmr}) {
 		t.Errorf("undo of delete: calls %q", calls)
 	}
 	// A later change on the lock ends an earlier change's undo, so the undo
@@ -490,6 +619,203 @@ func TestPlanLifecycle(t *testing.T) {
 	}
 	if calls := r.resticCalls(); len(calls) != 0 {
 		t.Errorf("plan changes ran %v; snapshots are never touched", calls)
+	}
+}
+
+// planHost is a plan on its host: its record, its unit files, and its timer
+// with the text it runs by.
+type planHost struct {
+	record, service, timer, runs string
+	active, enabled              bool
+}
+
+func (r *planRig) host(slug string) planHost {
+	r.t.Helper()
+	h := planHost{record: string(r.m.doc(r.row(slug)).State), service: r.unitFile(serviceName(slug)), timer: r.unitFile(timerName(slug))}
+	r.units.mu.Lock()
+	defer r.units.mu.Unlock()
+	if h.active, h.enabled = r.units.active[timerName(slug)], r.units.enabled[timerName(slug)]; h.active {
+		h.runs = r.units.runs[timerName(slug)]
+	}
+	return h
+}
+
+// at makes the n-th step from now, counted from 1, do act in place of the
+// step.
+func (r *planRig) at(n int, act func() error) {
+	r.units.setHook(func(string) error {
+		if n--; n == 0 {
+			return act()
+		}
+		return nil
+	})
+}
+
+// counted are the steps do takes.
+func (r *planRig) counted(do func()) int {
+	n := 0
+	r.units.setHook(func(string) error { n++; return nil })
+	do()
+	r.units.setHook(nil)
+	return n
+}
+
+// TestPlanChangesCutOff: a plan is its record and its units, and a change
+// or an undo that fails or is cut off between any two of them is put back
+// whole by the undo.
+func TestPlanChangesCutOff(t *testing.T) {
+	ctx := context.Background()
+	changed := validPlan("a")
+	changed.Schedule, changed.TimeoutSeconds = "*-*-* 03:00:00", 7200
+	slug := SlugInput{Slug: "a"}
+	for _, tt := range []struct {
+		name     string
+		prepare  []string
+		verb     string
+		in       any
+		minSteps int
+	}{
+		{"create", nil, "create", validPlan("a"), 5},
+		{"update", []string{"create"}, "update", changed, 4},
+		{"update of a disabled plan", []string{"create", "disable"}, "update", changed, 3},
+		{"enable", []string{"create", "disable"}, "enable", slug, 2},
+		{"disable", []string{"create"}, "disable", slug, 2},
+		{"delete", []string{"create"}, "delete", slug, 5},
+		{"delete of a disabled plan", []string{"create", "disable"}, "delete", slug, 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newPlanRig(t)
+			for _, verb := range tt.prepare {
+				if verb == "create" {
+					r.apply(verb, validPlan("a"))
+				} else {
+					r.apply(verb, slug)
+				}
+			}
+			before := r.host("a")
+			back := func(what string, id string) {
+				t.Helper()
+				if v := r.undone(id); v.State != core.StateReverted {
+					t.Fatalf("%s: the undo ended %s: %+v", what, v.State, v.Error)
+				}
+				if got := r.host("a"); got != before {
+					t.Fatalf("%s: after the undo the host has\n%+v\nwant\n%+v", what, got, before)
+				}
+			}
+			var cv core.ChangeView
+			steps := r.counted(func() { cv = r.apply(tt.verb, tt.in) })
+			undoSteps := r.counted(func() { r.undo(cv.ID) })
+			back("an undisturbed change", cv.ID)
+			if steps < tt.minSteps || undoSteps < 2 {
+				t.Fatalf("the change took %d steps and its undo %d, want at least %d and 2", steps, undoSteps, tt.minSteps)
+			}
+
+			broken := errors.New("broken")
+			for n := 1; n <= steps; n++ {
+				what := fmt.Sprintf("step %d of %d failed", n, steps)
+				r.at(n, func() error { return broken })
+				cv, err := r.applyAs(agentAdmin, tt.verb, tt.in)
+				r.units.setHook(nil)
+				if err == nil || cv.State != core.StateFailed {
+					t.Fatalf("%s: change %s, %v; want failed, its locks free", what, cv.State, err)
+				}
+				effects, err := r.engine.Effects(ctx, cv.ID)
+				if err != nil || len(effects) != 1 || effects[0].State != core.EffectMade {
+					t.Fatalf("%s: effects %+v, %v; want one made", what, effects, err)
+				}
+				if _, err := r.engine.Undo(ctx, agentAdmin, cv.ID, nil); err != nil {
+					t.Fatalf("%s: undo: %v", what, err)
+				}
+				back(what, cv.ID)
+			}
+			for n := 1; n <= undoSteps; n++ {
+				what := fmt.Sprintf("step %d of %d of the undo failed", n, undoSteps)
+				cv := r.apply(tt.verb, tt.in)
+				r.at(n, func() error { return broken })
+				if _, err := r.engine.Undo(ctx, agentAdmin, cv.ID, nil); err != nil {
+					t.Fatal(err)
+				}
+				v := r.undone(cv.ID)
+				r.units.setHook(nil)
+				if v.State != core.StateNeedsRepair {
+					t.Fatalf("%s: the change is %s, want needs_repair", what, v.State)
+				}
+				if _, err := r.engine.Repair(ctx, agentAdmin, cv.ID, core.RepairRequest{}); err != nil {
+					t.Fatalf("%s: repair: %v", what, err)
+				}
+				back(what, cv.ID)
+
+				what = fmt.Sprintf("the agent died at step %d of %d of the undo", n, undoSteps)
+				cv = r.apply(tt.verb, tt.in)
+				r.at(n, func() error { goruntime.Goexit(); return nil })
+				if _, err := r.engine.Undo(ctx, agentAdmin, cv.ID, nil); err != nil {
+					t.Fatal(err)
+				}
+				r.engine.Close()
+				r.units.setHook(nil)
+				if v, err := r.engine.Change(ctx, cv.ID); err != nil || v.State != core.StateUndoing {
+					t.Fatalf("%s: the change is %s, %v; want undoing until the next start", what, v.State, err)
+				}
+				r.engine = r.newEngine()
+				if err := r.engine.Recover(ctx); err != nil {
+					t.Fatal(err)
+				}
+				back(what, cv.ID)
+			}
+		})
+	}
+}
+
+// TestPlanChangeAfterAFailedOne: a failed change that nobody undid leaves
+// units that differ from the record, which the next change puts right.
+func TestPlanChangeAfterAFailedOne(t *testing.T) {
+	failed := func(r *planRig, verb string, in any) {
+		t.Helper()
+		r.at(1, func() error { return errors.New("broken") })
+		if _, err := r.applyAs(agentAdmin, verb, in); err == nil {
+			t.Fatalf("%s did not fail", verb)
+		}
+		r.units.setHook(nil)
+	}
+	slug := SlugInput{Slug: "a"}
+
+	r := newPlanRig(t)
+	r.apply("create", validPlan("a"))
+	in := validPlan("a")
+	in.Schedule = "*-*-* 03:00:00"
+	failed(r, "update", in)
+	in.Excludes = []string{"*.tmp"}
+	r.apply("update", in)
+	want := renderUnits(testBinary, *r.row("a"))
+	if h := r.host("a"); h.service != want.Service || h.timer != want.Timer || h.runs != want.Timer {
+		t.Errorf("an update that changes no unit after one that failed: %+v, want the units of its schedule", h)
+	}
+
+	failed(r, "disable", slug)
+	r.apply("delete", slug)
+	if h := r.host("a"); h != (planHost{record: "null"}) {
+		t.Errorf("a delete after a disable that failed left %+v", h)
+	}
+
+	// Units that something else removed.
+	for _, verb := range []string{"disable", "delete"} {
+		r.apply("create", validPlan("a"))
+		for _, name := range []string{serviceName("a"), timerName("a")} {
+			if err := os.Remove(filepath.Join(r.unitDir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.units.active, r.units.enabled = map[string]bool{}, map[string]bool{}
+		if err := r.units.Reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		r.apply(verb, slug)
+		if h := r.host("a"); h.active || h.enabled {
+			t.Errorf("%s of a plan without unit files: %+v, want no timer", verb, h)
+		}
+		if verb == "disable" {
+			r.apply("delete", slug)
+		}
 	}
 }
 

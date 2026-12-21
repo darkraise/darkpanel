@@ -381,14 +381,12 @@ func TestWatchBoundsHostAnswers(t *testing.T) {
 		t.Errorf("events 6 hours on %q, want %q", got, want)
 	}
 
-	// An answer is refused whole when a run id is none, is dated far past
-	// the controller's clock, or does not follow the cursor: the cursor
-	// comes from the runs, never from the host's own figure.
+	// An answer is refused whole when a run id is none or does not follow the
+	// cursor: the cursor comes from the runs, never from the host's own
+	// figure.
 	const cursor = "01JE0000000000000000000B00"
-	ahead := ulid.MustNew(ulid.Timestamp(day(15, 3).Add(48*time.Hour)), bytes.NewReader(make([]byte, 10))).String()
 	for label, l := range map[string]backups.RunList{
 		"no run id":         {Module: "on", Runs: []backups.RunRecord{runRec("zzzz", "failed")}},
-		"a future run id":   {Module: "on", Runs: []backups.RunRecord{runRec(ahead, "failed")}},
 		"an old run":        {Module: "on", Runs: []backups.RunRecord{runRec("01JE0000000000000000000A00", "failed")}},
 		"runs out of order": {Module: "on", Runs: []backups.RunRecord{runRec("01JE0000000000000000000D00", "failed"), runRec("01JE0000000000000000000C00", "failed")}},
 		"a cursor alone":    {Module: "on", Cursor: "7ZZZZZZZZZZZZZZZZZZZZZZZZZ"},
@@ -403,6 +401,128 @@ func TestWatchBoundsHostAnswers(t *testing.T) {
 		if c := w.cursor("h1"); c != cursor {
 			t.Errorf("%s: cursor %q, want it unchanged", label, c)
 		}
+	}
+}
+
+// A host whose clock was ahead once records every later run after the id it
+// dated then, so an id from the future is taken like any other.
+func TestWatchFollowsAClockThatWasAhead(t *testing.T) {
+	w := newWatchRig(t, "h1")
+	ahead := ulid.MustNew(ulid.Timestamp(t0.Add(365*24*time.Hour)), bytes.NewReader(make([]byte, 10))).String()
+	next := ahead[:25] + "1"
+	w.disp.set("h1", backups.RunList{Module: "on", Runs: []backups.RunRecord{runRec(ahead, "succeeded")}})
+	tick := w.service()
+	w.tickAt(tick, t0)
+	if c := w.cursor("h1"); c != ahead {
+		t.Errorf("cursor %q, want the run of the wrong clock %q", c, ahead)
+	}
+	w.disp.set("h1", backups.RunList{Module: "on", Runs: []backups.RunRecord{runRec(ahead, "succeeded"), runRec(next, "failed")}})
+	w.tickAt(tick, t0.Add(time.Minute))
+	if got, want := w.notes.take(), []string{"backup.failed backup.failed:h1:" + next + " nightly h1"}; !slices.Equal(got, want) {
+		t.Errorf("events after the clock was corrected %q, want %q", got, want)
+	}
+}
+
+// pushDispatch is a rig's dispatcher whose plans, when plan is set, are
+// answered by it; it counts them.
+type pushDispatch struct {
+	*runsDispatch
+	plans int
+	plan  func(ctx context.Context) error
+}
+
+func (d *pushDispatch) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+	d.plans++
+	if d.plan != nil {
+		if err := d.plan(ctx); err != nil {
+			return core.PlanView{}, err
+		}
+	}
+	return d.runsDispatch.Plan(ctx, p, host, a, in, o)
+}
+
+// A credentials push that meets a held lock is tried again at the next
+// tick, and one that fails otherwise an hour later; neither waits for the
+// host to go offline.
+func TestPushRetries(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		err   error
+		again time.Duration // from the failed push to the next one
+	}{
+		{"a held lock", errcode.New(errcode.LockHeld, "lock backups is held"), time.Minute},
+		{"a busy change", errcode.New(errcode.ChangeBusy, "busy"), time.Minute},
+		{"another failure", errcode.New(errcode.Internal, "no"), time.Hour},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+			if _, cv := r.init(false); cv.State != core.StateCompleted {
+				t.Fatalf("init: %+v", cv)
+			}
+			if err := r.env.db.Write(ctx, func(tx *sql.Tx) error {
+				_, err := tx.ExecContext(ctx, `UPDATE backups_destinations SET credentials_version = 2 WHERE id = ?`, r.destination)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			disp := &pushDispatch{runsDispatch: newRunsDispatch(r.disp), plan: func(context.Context) error { return c.err }}
+			disp.set(repoHost, backups.RunList{Module: "on"})
+			tick := controller.NewWatchTick(ext.Deps{DB: r.env.db, Sealer: coretest.Sealer{}, Clock: r.clock,
+				Log: slog.New(slog.DiscardHandler), Dispatch: disp})
+			ticks := func(n int) {
+				t.Helper()
+				for range n {
+					if err := tick(ctx); err != nil {
+						t.Fatal(err)
+					}
+					r.clock.Advance(time.Minute)
+				}
+			}
+			ticks(1)
+			disp.plan = nil
+			ticks(int(c.again/time.Minute) - 1)
+			if disp.plans != 1 || r.pushedVersion(repoHost) != 1 {
+				t.Errorf("%d pushes and version %d before %s have passed, want the failed one alone", disp.plans, r.pushedVersion(repoHost), c.again)
+			}
+			ticks(1)
+			if v := r.pushedVersion(repoHost); v != 2 || disp.plans != 2 {
+				t.Errorf("after %s the host holds version %d after %d pushes, want 2 after 2", c.again, v, disp.plans)
+			}
+		})
+	}
+}
+
+// A host that does not answer a push holds the tick only until the push's
+// time is up.
+func TestPushTimesOut(t *testing.T) {
+	r := newRepoRig(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	if _, cv := r.init(false); cv.State != core.StateCompleted {
+		t.Fatalf("init: %+v", cv)
+	}
+	if err := r.env.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE backups_destinations SET credentials_version = 2 WHERE id = ?`, r.destination)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(controller.SetPushTimeout(50 * time.Millisecond))
+	disp := &pushDispatch{runsDispatch: newRunsDispatch(r.disp), plan: func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+	disp.set(repoHost, backups.RunList{Module: "on"})
+	tick := controller.NewWatchTick(ext.Deps{DB: r.env.db, Sealer: coretest.Sealer{}, Clock: r.clock,
+		Log: slog.New(slog.DiscardHandler), Dispatch: disp})
+	if err := tick(ctx); err != nil || ctx.Err() != nil {
+		t.Fatalf("the tick waited for a host that does not answer: %v, %v", err, ctx.Err())
+	}
+	if disp.plans != 1 {
+		t.Errorf("%d pushes, want one", disp.plans)
 	}
 }
 

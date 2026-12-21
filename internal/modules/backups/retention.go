@@ -237,13 +237,13 @@ func nextDue(ctx context.Context, exec core.Runner, p *planRecord, base time.Tim
 }
 
 // nextDueAfter is the next due time a run record of plan p holds: counted
-// from the plan's last success, which is this run when succeeded, or from
-// its creation when it never succeeded.
+// from the plan's last success since its creation, which is this run when
+// succeeded, or from its creation when it never succeeded.
 func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Time, succeeded bool) (string, error) {
 	base, err := func() (time.Time, error) {
 		var last string
 		if err := d.DB.Read().QueryRowContext(ctx, `SELECT COALESCE(MAX(started_at), '') FROM backups_runs
-			WHERE plan = ? AND state = 'succeeded'`, p.Slug).Scan(&last); err != nil {
+			WHERE plan = ? AND started_at >= ? AND state = 'succeeded'`, p.Slug, p.CreatedAt).Scan(&last); err != nil {
 			return time.Time{}, err
 		}
 		base, err := time.Parse(timeFormat, cmp.Or(last, p.CreatedAt))
@@ -259,13 +259,14 @@ func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Tim
 	return stamp(at), err
 }
 
-// lastNextDue is the next due time of plan slug's newest run record, "" when
-// it has none.
-func (d RunDeps) lastNextDue(ctx context.Context, slug string) string {
+// lastNextDue is the next due time of plan p's newest run record since its
+// creation, "" when it has none.
+func (d RunDeps) lastNextDue(ctx context.Context, p *planRecord) string {
 	var due string
-	err := d.DB.Read().QueryRowContext(ctx, `SELECT next_due FROM backups_runs WHERE plan = ? ORDER BY id DESC LIMIT 1`, slug).Scan(&due)
+	err := d.DB.Read().QueryRowContext(ctx, `SELECT next_due FROM backups_runs WHERE plan = ? AND started_at >= ?
+		ORDER BY id DESC LIMIT 1`, p.Slug, p.CreatedAt).Scan(&due)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		slog.Warn("backups: read the plan's last next due time", "plan", slug, "error", err)
+		slog.Warn("backups: read the plan's last next due time", "plan", p.Slug, "error", err)
 	}
 	return due
 }

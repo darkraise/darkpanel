@@ -143,12 +143,15 @@ const resticPatternChars = `*?[\`
 
 func shortID(id string) string { return id[:min(len(id), 8)] }
 
-// restoreDoc is a restored copy's effect state: null while there is none.
-func restoreDoc(r *RestoredCopy) core.StateDoc {
-	if r == nil {
+// restoreDoc is a restored copy's effect state: its directory, or null while
+// there is none. It does not say whether the copy is whole, so what a
+// cut-off restore left counts as made, which frees the restore's lock and
+// lets its undo delete it.
+func restoreDoc(dir string) core.StateDoc {
+	if dir == "" {
 		return core.StateDoc{State: json.RawMessage("null")}
 	}
-	b, _ := json.Marshal(map[string]any{"snapshot": r.Snapshot, "paths": r.Paths, "path": r.Path, "size": r.Size}) // always marshals
+	b, _ := json.Marshal(map[string]string{"directory": dir}) // always marshals
 	return core.StateDoc{State: b}
 }
 
@@ -439,9 +442,9 @@ func (h restoreCopy) copy(ctx context.Context, env core.Env, rc resticCtx, repo 
 	if tagValue(snap.Tags, "kind:") == "db" && len(snap.Paths) == 1 && strings.HasPrefix(snap.Paths[0], "/") && path.Clean(snap.Paths[0]) == snap.Paths[0] {
 		out.Path = filepath.Join(dir, snap.Paths[0])
 	}
-	after, resource := restoreDoc(&out), restoreEffectPrefix+id
+	after, resource := restoreDoc(dir), restoreEffectPrefix+id
 	seq, err := env.Effects.Intend(ctx, core.Effect{
-		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true, Before: restoreDoc(nil), After: &after,
+		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true, Before: restoreDoc(""), After: &after,
 	}, nil)
 	if err != nil {
 		return RestoredCopy{}, err
@@ -493,30 +496,24 @@ func (h restoreCopy) Verify(ctx context.Context, env core.Env, _ RestoreCopyInpu
 	return nil
 }
 
-// Observe reports the recorded copy, null when neither a record nor a
-// directory exists, and a directory without a record, which a cut-off
-// restore leaves, as a state of its own.
+// Observe reports the restore's directory while the directory or a record of
+// it is there, so a copy whose directory somebody removed is undone too.
 func (h restoreCopy) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
 	id := strings.TrimPrefix(e.Resource, restoreEffectPrefix)
 	if !restoreIDPattern.MatchString(id) {
 		return core.Observation{}, fmt.Errorf("backups: %q is not a restore", e.Resource)
 	}
-	obs := core.Observation{Resource: e.Resource, Matches: 1, Exclusive: true}
 	r, err := loadRestore(ctx, env.DB.Read(), id)
 	if err != nil {
 		return core.Observation{}, err
-	}
-	if r != nil {
-		obs.Current = restoreDoc(r)
-		return obs, nil
 	}
 	exists, err := h.m.restoreDir(env, id)
 	if err != nil {
 		return core.Observation{}, err
 	}
-	obs.Current = restoreDoc(nil)
-	if exists {
-		obs.Current = core.StateDoc{State: json.RawMessage(`{"partial":true}`)}
+	obs := core.Observation{Resource: e.Resource, Matches: 1, Exclusive: true, Current: restoreDoc("")}
+	if r != nil || exists {
+		obs.Current = restoreDoc(filepath.Join(h.m.d.restoresDir, id))
 	}
 	return obs, nil
 }
@@ -532,6 +529,8 @@ func (h restoreCopy) Inverse(ctx context.Context, env core.Env, e core.Effect) (
 
 type restoreDelete struct{ m module }
 
+// find is the restored copy id. One without a snapshot is what a restore
+// that was cut off left: a directory and no record.
 func (h restoreDelete) find(ctx context.Context, env core.Env, id string) (*RestoredCopy, error) {
 	if !restoreIDPattern.MatchString(id) {
 		return nil, invalid("/id", "This is not a restore's id")
@@ -540,10 +539,19 @@ func (h restoreDelete) find(ctx context.Context, env core.Env, id string) (*Rest
 	if err != nil {
 		return nil, err
 	}
-	if r == nil {
+	if r != nil {
+		return r, nil
+	}
+	// A plan looks without opening the tree, which would create it.
+	dir := filepath.Join(h.m.d.restoresDir, id)
+	info, err := lstatPath(dir)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, core.Definite(errcode.New(errcode.NotFound, "there is no restored copy "+id))
 	}
-	return r, nil
+	if err != nil {
+		return nil, fmt.Errorf("backups: look for restore %s: %w", id, err)
+	}
+	return &RestoredCopy{ID: id, Paths: []string{}, Path: dir, CreatedAt: info.ModTime().UTC()}, nil
 }
 
 func (h restoreDelete) Plan(ctx context.Context, env core.Env, in RestoreDeleteInput) (core.PlanOutcome, error) {
@@ -551,9 +559,13 @@ func (h restoreDelete) Plan(ctx context.Context, env core.Env, in RestoreDeleteI
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	dir := filepath.Join(h.m.d.restoresDir, r.ID)
+	what := fmt.Sprintf("the restored copy %s and everything in it (%d MiB)", dir, r.Size>>20)
+	if r.Snapshot == "" {
+		what = dir + ", which a restore that was cut off left, and everything in it"
+	}
 	return core.PlanOutcome{
-		Diff:   []core.DiffLine{{Op: "-", Text: fmt.Sprintf("the restored copy %s and everything in it (%d MiB)", filepath.Join(h.m.d.restoresDir, r.ID), r.Size>>20)}},
-		Guards: []core.Guard{}, StateHash: "restore " + r.ID, Confirmation: r.ID,
+		Diff: []core.DiffLine{{Op: "-", Text: what}}, Guards: []core.Guard{}, StateHash: "restore " + r.ID, Confirmation: r.ID,
 	}, nil
 }
 

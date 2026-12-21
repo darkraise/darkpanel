@@ -131,6 +131,7 @@ func TestForgetKeepRules(t *testing.T) {
 	custom := validPlan("b")
 	custom.Retention = &Retention{Last: 3, Hourly: 24, Yearly: 2}
 	r.apply("create", custom)
+	start := r.clock.Now()
 	r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
 		if !r.held || len(r.pipe.ran("backup")) == 0 && cmd.Args[0] != "list" {
 			t.Errorf("restic %q ran before the snapshot or outside the host lock", cmd.Args)
@@ -157,7 +158,7 @@ func TestForgetKeepRules(t *testing.T) {
 		"--retry-lock", "30m", "--prune"}; !slices.Equal(got, want) {
 		t.Errorf("plan b: restic %q, want %q", got, want)
 	}
-	if prune, _, _ := r.marks("a"); prune != agentT0.Format(timeFormat) {
+	if prune, _, _ := r.marks("a"); prune != start.Format(timeFormat) {
 		t.Errorf("last prune %q, want day 0", prune)
 	}
 	r.clock.Advance(3 * day)
@@ -172,7 +173,7 @@ func TestForgetKeepRules(t *testing.T) {
 	if got, want := kept("a"), append(slices.Clone(rules), "--prune"); !slices.Equal(got, want) {
 		t.Errorf("day 8: restic %q, want %q", got, want)
 	}
-	if prune, _, _ := r.marks("a"); prune != agentT0.Add(8*day).Format(timeFormat) {
+	if prune, _, _ := r.marks("a"); prune != start.Add(8*day).Format(timeFormat) {
 		t.Errorf("last prune %q, want day 8", prune)
 	}
 	allowedByRules(t, r.pipe.ran("forget"))
@@ -195,7 +196,7 @@ func TestForgetKeepRules(t *testing.T) {
 		strings.Contains(rec.Cause, repoSecret) || rec.Snapshots[0].State != RunSucceeded {
 		t.Errorf("record %+v, want partial with restic's message redacted and its snapshot succeeded", rec)
 	}
-	if prune, _, _ := r.marks("a"); prune != agentT0.Add(8*day).Format(timeFormat) {
+	if prune, _, _ := r.marks("a"); prune != start.Add(8*day).Format(timeFormat) {
 		t.Errorf("last prune %q after a failed prune, want day 8 still", prune)
 	}
 	if len(r.pipe.ran("check")) != checks || listed() != lists+1 {
@@ -211,6 +212,7 @@ func TestForgetUnnamedDbSnapshots(t *testing.T) {
 	d := r.useDumps("pg1", databases.EnginePostgres)
 	d.names["darkpanel-db-pg1"] = []string{"shop"}
 	r.apply("create", instancePlan("a", "pg1"))
+	created := r.clock.Now()
 	r.numberSnapshots()
 	r.clock.Advance(20 * day)
 	now := r.clock.Now()
@@ -229,7 +231,7 @@ func TestForgetUnnamedDbSnapshots(t *testing.T) {
 		snap(13, agentT0.Add(-time.Second), db...),
 		snap(14, agentT0.Add(3*time.Hour), "darkpanel", "plan:a", "kind:files"),
 		snap(15, agentT0.Add(3*time.Hour), "darkpanel", "plan:b", "kind:db"),
-		snap(21, agentT0.Add(4*time.Hour), db...), snap(20, agentT0, db...),
+		snap(21, agentT0.Add(4*time.Hour), db...), snap(20, created, db...),
 	)})
 	if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.Snapshots[0].ID != snapshotN(1) {
 		t.Fatalf("record %+v, want succeeded with snapshot 1", rec)
@@ -344,6 +346,7 @@ func TestPreRestoreForget(t *testing.T) {
 func TestCheckWeekly(t *testing.T) {
 	r := newRunRig(t)
 	r.apply("create", validPlan("a"))
+	start := r.clock.Now()
 	checks := func() int { return len(r.pipe.ran("check")) }
 	r.mustRun("a")
 	c := r.pipe.ran("check")
@@ -358,7 +361,7 @@ func TestCheckWeekly(t *testing.T) {
 		t.Errorf("after the check ran %q, want only the repository measured and the next due time", after)
 	}
 	allowedByRules(t, c)
-	if _, check, repo := r.marks("a"); check != agentT0.Format(timeFormat) || repo != check {
+	if _, check, repo := r.marks("a"); check != start.Format(timeFormat) || repo != check {
 		t.Errorf("last check %q, repository %q; want day 0", check, repo)
 	}
 	r.clock.Advance(3 * day)
@@ -376,24 +379,24 @@ func TestCheckWeekly(t *testing.T) {
 	if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || !strings.Contains(rec.Cause, "repository contains errors") {
 		t.Errorf("record %+v, want partial with the check's message", rec)
 	}
-	if _, check, repo := r.marks("a"); checks() != 2 || check != agentT0.Format(timeFormat) || repo != check {
+	if _, check, repo := r.marks("a"); checks() != 2 || check != start.Format(timeFormat) || repo != check {
 		t.Errorf("%d checks, last check %q, repository %q; want a second check and day 0 still", checks(), check, repo)
 	}
 	r.pipe.run = nil
 	if rec := r.mustRun("a"); rec.State != RunSucceeded || checks() != 3 {
 		t.Errorf("record %+v after %d checks, want succeeded with a third check", rec, checks())
 	}
-	if _, check, repo := r.marks("a"); check != agentT0.Add(7*day).Format(timeFormat) || repo != check {
+	if _, check, repo := r.marks("a"); check != start.Add(7*day).Format(timeFormat) || repo != check {
 		t.Errorf("last check %q, repository %q; want day 7", check, repo)
 	}
 
 	// A last check and prune in the future, left by a clock that was set
 	// back, do not put the next ones off.
-	ahead := agentT0.Add(400 * day).Format(timeFormat)
+	ahead := start.Add(400 * day).Format(timeFormat)
 	r.exec(`UPDATE backups_plans SET last_check = ?, last_prune = ?`, ahead, ahead)
 	r.mustRun("a")
 	forgets := r.pipe.ran("forget")
-	if prune, check, _ := r.marks("a"); checks() != 4 || !slices.Contains(forgets[len(forgets)-1].Args, "--prune") || check != agentT0.Add(7*day).Format(timeFormat) || prune != check {
+	if prune, check, _ := r.marks("a"); checks() != 4 || !slices.Contains(forgets[len(forgets)-1].Args, "--prune") || check != start.Add(7*day).Format(timeFormat) || prune != check {
 		t.Errorf("%d checks, last forget %q, last prune %q and check %q; want a check and a prune now", checks(), forgets[len(forgets)-1].Args, prune, check)
 	}
 }
@@ -613,6 +616,52 @@ func (r *runRig) size() (bytes int64, snapshots int) {
 		r.t.Fatalf("repo.list %s: %v", out, err)
 	}
 	return l.Repos[0].Size, l.Repos[0].Snapshots
+}
+
+// TestNextDueOfARecreatedPlan: the runs of a deleted plan stay on record,
+// and a plan created later under its name counts from its own creation.
+func TestNextDueOfARecreatedPlan(t *testing.T) {
+	r := newRunRig(t)
+	r.run.answer = func(cmd core.Cmd) (core.CmdResult, error) {
+		if len(cmd.Args) == 5 {
+			return elapseAt0300(cmd)
+		}
+		return calendarAnswer(cmd)
+	}
+	r.apply("create", validPlan("a"))
+	r.clock.Advance(time.Hour)
+	old := r.mustRun("a")
+	deleted := r.apply("delete", SlugInput{Slug: "a"})
+	r.undo(deleted.ID)
+	if p := r.runList(RunListInput{}).Plans[0]; p.LastSuccess != old.Start || p.NextDue != old.NextDue {
+		t.Errorf("a plan put back by the undo of its deletion: %+v, want its last success %s and due time %s", p, old.Start, old.NextDue)
+	}
+	r.apply("delete", SlugInput{Slug: "a"})
+	r.clock.Advance(60 * day)
+	r.apply("create", validPlan("a"))
+
+	// 03:00 UTC on the day after the creation, plus the hour of delay.
+	const want = "2027-02-05T04:00:00Z"
+	l := r.runList(RunListInput{})
+	if p := l.Plans[0]; p.LastSuccess != "" || p.NextDue != want {
+		t.Errorf("the new plan: %+v, want no success yet and due %s", p, want)
+	}
+	if len(l.Runs) != 1 || l.Runs[0].ID != old.ID {
+		t.Errorf("runs %+v, want the deleted plan's run still listed", l.Runs)
+	}
+
+	r.pipe.backup = func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: "Fatal: boom"} }
+	r.pipe.elapse = func(core.Cmd) (core.CmdResult, error) { return core.CmdResult{ExitCode: 1}, nil }
+	if rec := r.mustRun("a"); rec.NextDue != "" {
+		t.Errorf("a first run whose due time cannot be worked out is due %q, the deleted plan's", rec.NextDue)
+	}
+	r.pipe.elapse = nil
+	if rec := r.mustRun("a"); rec.State != RunFailed || rec.NextDue != want {
+		t.Errorf("a failed run: %s, due %q; want failed and due %s", rec.State, rec.NextDue, want)
+	}
+	if p := r.runList(RunListInput{}).Plans[0]; p.LastSuccess != "" || p.NextDue != want {
+		t.Errorf("the new plan after failed runs: %+v, want no success yet and due %s", p, want)
+	}
 }
 
 func TestRunMeasuresTheRepository(t *testing.T) {

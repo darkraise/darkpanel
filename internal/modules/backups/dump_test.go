@@ -290,8 +290,8 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 	}
 
 	times := r.dumpTimes()
-	if len(times) != 2 || !times["pg1"].Equal(agentT0) || !times["my1"].Equal(agentT0) {
-		t.Errorf("recorded dumps %v, want pg1 and my1 at %s", times, agentT0)
+	if now := r.clock.Now(); len(times) != 2 || !times["pg1"].Equal(now) || !times["my1"].Equal(now) {
+		t.Errorf("recorded dumps %v, want pg1 and my1 at %s", times, now)
 	}
 }
 

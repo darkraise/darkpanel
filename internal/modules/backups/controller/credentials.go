@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -100,6 +101,11 @@ func credentialsChanged() {
 	}
 }
 
+// pushTimeout bounds one host's credentials push, so a host that does not
+// answer holds back the others only that long. An apply answers within
+// lifecycle.SyncAnswer, 50 s. Tests shorten it.
+var pushTimeout = time.Minute
+
 // pusher is the service backups.credentials: woken after a destination
 // update or its undo, it pushes the new credentials to every host behind;
 // an offline host stays behind until PushCredentials reaches it.
@@ -152,8 +158,11 @@ func hostsBehind(ctx context.Context, db *store.DB) ([]string, error) {
 // PushCredentials applies backups.repo.credentials on host hostID, as
 // system:backup-credentials, for every destination whose credentials the
 // host holds an older version of, and records the version each push
-// delivered. An offline host answers host.offline and stays behind.
+// delivered. An offline host answers host.offline and stays behind, and so
+// does one that has not answered every push within pushTimeout.
 func PushCredentials(ctx context.Context, deps ext.Deps, hostID string) error {
+	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
+	defer cancel()
 	rows, err := deps.DB.Read().QueryContext(ctx, `SELECT p.destination_id FROM backups_repo_passwords p
 		JOIN backups_destinations d ON d.id = p.destination_id
 		WHERE p.host_id = ? AND p.pushed_version < d.credentials_version ORDER BY 1`, hostID)

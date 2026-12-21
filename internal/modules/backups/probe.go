@@ -14,12 +14,11 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 )
 
-const (
-	// probeTimeout bounds the probe's restic call, which retries an
-	// unreachable endpoint for longer than the read may take.
-	probeTimeout   = 20 * time.Second
-	probeDetailMax = 300
-)
+const probeDetailMax = 300
+
+// probeTimeout bounds the probe's restic call, which retries an unreachable
+// endpoint for longer than the read may take. Tests shorten it.
+var probeTimeout = 20 * time.Second
 
 // ProbeInput is the input of backups.destination.probe.
 type ProbeInput struct {
@@ -86,36 +85,42 @@ func containsAny(s string, subs ...string) bool {
 	return false
 }
 
-// probeResult classes the probe's restic outcome. A denial is checked
-// before a missing repository, which restic reports alongside it.
+// probeResult classes the probe's restic outcome. Exit 10 is the one answer
+// that proves the destination was reached: "unable to open config file" and
+// the location, whose text may hold anything, come with other failures too.
+// restic also tries a refused key again until the time is up, so what it
+// printed until then is classed as well.
 func probeResult(err error, timedOut bool) (controller.ProbeResult, error) {
 	var x *resticExit
+	var cut *resticCut
+	var stderr string
 	switch {
 	case err == nil:
 		return controller.ProbeResult{Result: controller.ProbeReachable}, nil
-	case timedOut:
+	case errors.As(err, &x):
+		stderr = x.Stderr
+	case !timedOut:
+		return controller.ProbeResult{}, err
+	case errors.As(err, &cut):
+		stderr = cut.Stderr
+	default:
 		return controller.ProbeResult{Result: controller.ProbeUnreachable,
 			Detail: fmt.Sprintf("restic had no answer within %s", probeTimeout)}, nil
-	case !errors.As(err, &x):
-		return controller.ProbeResult{}, err
 	}
-	s := strings.ToLower(x.Stderr)
-	detail := strings.TrimSpace(x.Stderr)
+	s := strings.ToLower(stderr)
+	detail := strings.TrimSpace(stderr)
 	if len(detail) > probeDetailMax {
 		detail = strings.ToValidUTF8(detail[:probeDetailMax], "")
 	}
 	switch {
+	case x != nil && x.Code == resticNoRepo, strings.Contains(s, "repository does not exist"):
+		return controller.ProbeResult{Result: controller.ProbeReachable}, nil
 	case containsAny(s, "host key verification failed", "remote host identification has changed"):
 		return controller.ProbeResult{Result: controller.ProbeHostKeyMismatch, Detail: detail}, nil
-	case containsAny(s, "access denied", "accessdenied", "403", "401 ", "unauthorized", "invalidaccesskeyid",
-		"signaturedoesnotmatch", "bad_auth_token", "permission denied (publickey"):
+	case containsAny(s, "access denied", "accessdenied", "unauthorized", "permission denied", "bad_auth_token",
+		"invalidaccesskeyid", "access key id you provided does not exist",
+		"signaturedoesnotmatch", "signature we calculated does not match"):
 		return controller.ProbeResult{Result: controller.ProbeUnauthorised, Detail: detail}, nil
-	case containsAny(s, "dial tcp", "i/o timeout", "no such host", "connection refused", "connection timed out",
-		"could not resolve hostname", "network is unreachable", "no route to host"):
-		return controller.ProbeResult{Result: controller.ProbeUnreachable, Detail: detail}, nil
-	case x.Code == resticNoRepo || containsAny(s, "unable to open config file", "is there a repository at the following location?",
-		"repository does not exist"):
-		return controller.ProbeResult{Result: controller.ProbeReachable}, nil
 	}
 	return controller.ProbeResult{Result: controller.ProbeUnreachable, Detail: detail}, nil
 }

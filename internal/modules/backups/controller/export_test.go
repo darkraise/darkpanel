@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/ext"
 )
@@ -10,4 +11,12 @@ import (
 // a controller start builds it.
 func NewWatchTick(deps ext.Deps) func(ctx context.Context) error {
 	return newWatcher(deps).tick
+}
+
+// SetPushTimeout makes a host's credentials push take at most d until
+// restore is called.
+func SetPushTimeout(d time.Duration) (restore func()) {
+	old := pushTimeout
+	pushTimeout = d
+	return func() { pushTimeout = old }
 }

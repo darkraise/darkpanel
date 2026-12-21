@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -162,7 +164,6 @@ type runRig struct {
 	*planRig
 	pipe  *pipeFake
 	tools *toolsFake
-	clock *coretest.FakeClock
 	held  bool
 	locks int
 	deps  RunDeps
@@ -171,7 +172,7 @@ type runRig struct {
 func newRunRig(t *testing.T) *runRig {
 	t.Helper()
 	pr := newPlanRig(t)
-	r := &runRig{planRig: pr, pipe: &pipeFake{backup: summaryOK}, clock: coretest.NewFakeClock(agentT0)}
+	r := &runRig{planRig: pr, pipe: &pipeFake{backup: summaryOK}}
 	r.tools = &toolsFake{held: &r.held}
 	ctx := context.Background()
 	s := coretest.Sealer{}
@@ -202,10 +203,9 @@ func newRunRig(t *testing.T) *runRig {
 			return func() { r.held = false }, nil
 		},
 	}
-	oldPolicy, oldEval := policyDenied, evalSymlinks
+	oldPolicy := policyDenied
 	policyDenied = func() bool { return false }
-	evalSymlinks = func(p string) (string, error) { return p, nil }
-	t.Cleanup(func() { policyDenied, evalSymlinks = oldPolicy, oldEval })
+	t.Cleanup(func() { policyDenied = oldPolicy })
 	return r
 }
 
@@ -402,6 +402,63 @@ func TestRunRefusesLinkedSource(t *testing.T) {
 	if rec.State != RunPartial || len(rec.Snapshots) != 2 || rec.Snapshots[0].ErrorCode != string(errcode.BackupsSourceRefused) ||
 		rec.ErrorCode != string(errcode.BackupsSourceRefused) {
 		t.Errorf("record %+v, want partial with /opt/keys refused", rec)
+	}
+}
+
+// TestRunRefusesLinkedRoots: on a host whose /var is a link to another
+// disk, restic walks the disk, so the refused roots, the cache and the
+// restored copies are excluded and refused where they really are too.
+func TestRunRefusesLinkedRoots(t *testing.T) {
+	r := newRunRig(t)
+	evalSymlinks = func(p string) (string, error) {
+		switch {
+		case p == "/opt/state":
+			return "/mnt/[d]1/lib/darkpanel/agent", nil
+		case p == CacheDir:
+			return "", &fs.PathError{Op: "lstat", Path: p, Err: fs.ErrNotExist}
+		case strings.HasPrefix(p, "/var/"):
+			return "/mnt/[d]1" + strings.TrimPrefix(p, "/var"), nil
+		}
+		return p, nil
+	}
+	for _, p := range []string{"/mnt/[d]1/lib/darkpanel", "/mnt/[d]1/lib/darkpanel/agent"} {
+		in := validPlan("x")
+		in.Sources.Paths = []string{p}
+		if _, err := r.planAs(agentAdmin, "create", in); errcode.From(err).Code != errcode.BackupsSourceRefused {
+			t.Errorf("a plan of %s: %v, want %s", p, err, errcode.BackupsSourceRefused)
+		}
+	}
+	in := validPlan("a")
+	in.Sources = Sources{Paths: []string{"/mnt/[d]1", "/opt/state"}, Volumes: []VolumeSource{{Name: "appdata"}}}
+	r.apply("create", in)
+	rec := r.mustRun("a")
+	if len(r.pipe.ran("backup")) != 1 {
+		t.Fatalf("restic calls %+v, want one backup", r.pipe.calls)
+	}
+	c := r.pipe.ran("backup")[0]
+	if got := operands(c.Args); !slices.Equal(got, []string{"/mnt/[d]1", "/mnt/[d]1/lib/docker/volumes/appdata/_data"}) {
+		t.Errorf("backup targets %q, want the disk and the volume", got)
+	}
+	// restic reads an exclude as a pattern, where [d] matches the letter d.
+	want := append(slices.Clone(fixedExcludes), `/mnt/\[d]1/lib/darkpanel`, `/mnt/\[d]1/lib/darkpanel-data/restores`)
+	if got := values(c.Args, "--exclude"); !slices.Equal(got, want) {
+		t.Errorf("excludes %q, want %q", got, want)
+	}
+	allowedByRules(t, []core.Cmd{c})
+	if rec.State != RunPartial || len(rec.Snapshots) != 2 || rec.Snapshots[0].Source != "/opt/state" ||
+		rec.Snapshots[0].ErrorCode != string(errcode.BackupsSourceRefused) {
+		t.Errorf("record %+v, want partial with /opt/state refused", rec)
+	}
+
+	// Where a root really is must be known before anything is read.
+	evalSymlinks = func(p string) (string, error) {
+		if p == "/var/lib/darkpanel" {
+			return "", &fs.PathError{Op: "lstat", Path: p, Err: syscall.EIO}
+		}
+		return p, nil
+	}
+	if rec := r.mustRun("a"); rec.State != RunFailed || len(r.pipe.ran("backup")) != 1 {
+		t.Errorf("a run that cannot tell where a refused root is: %+v after %d backups, want failed and none more", rec, len(r.pipe.ran("backup")))
 	}
 }
 
