@@ -149,7 +149,7 @@ enrollment token it shows.
 
 ## Build from source
 
-You need Go 1.27.4, Node 24, pnpm 11.17.0 and GNU make.
+You need Go 1.27.5, Node 24, pnpm 11.17.0 and GNU make.
 
 ```sh
 make build
