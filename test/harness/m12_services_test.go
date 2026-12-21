@@ -280,8 +280,9 @@ func (r *m12Run) stackAuto(t *testing.T, pushed string) {
 	if pushed == "" {
 		t.Fatal("no commit was pushed")
 	}
+	var d stacks.StackDetail
 	r.eventually(t, 10*time.Minute, func(ctx context.Context) error {
-		var d stacks.StackDetail
+		d = stacks.StackDetail{}
 		if err := r.f.api.Read(ctx, r.f.agentID, "stacks.stack.get/v1", stacks.GetInput{Name: m12Auto}, &d); err != nil {
 			return err
 		}
@@ -291,6 +292,8 @@ func (r *m12Run) stackAuto(t *testing.T, pushed string) {
 		}
 		return nil
 	})
+	// The commit shows as deployed before the change ends and frees its locks.
+	r.completed(t, d.Deploys[0].ChangeID, new(stacks.Deployed))
 	if got, err := r.container(r.ctx, m12Auto+"-app-1", "{{.State.Running}} {{.Config.WorkingDir}}"); err != nil || got != "true /tmp" {
 		t.Errorf("the container of %s is %q (%v), want it running the pushed commit", m12Auto, got, err)
 	}
@@ -323,28 +326,37 @@ func (r *m12Run) stackAgentRestart(t *testing.T, file string) {
 func (r *m12Run) images(t *testing.T) {
 	const file = "/etc/docker/daemon.json"
 	was := r.root(t, "cat "+file+" 2>/dev/null || echo '{}'")
-	t.Cleanup(func() {
-		r.put(t, file, "0644", []byte(was+"\n"))
+	uses := func(t *testing.T) bool {
+		return strings.Contains(r.root(t, "docker info --format '{{json .DriverStatus}}'"), "io.containerd.snapshotter.v1")
+	}
+	// use names the store in the file: without that, a Docker that has once
+	// run with the classic store stays with it.
+	use := func(t *testing.T, snapshotter bool) {
+		t.Helper()
+		daemon := map[string]any{}
+		if err := json.Unmarshal([]byte(was), &daemon); err != nil {
+			t.Fatal(err)
+		}
+		daemon["features"] = map[string]bool{"containerd-snapshotter": snapshotter}
+		b, err := json.Marshal(daemon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.put(t, file, "0644", b)
 		r.root(t, "systemctl restart docker")
+		if got := uses(t); got != snapshotter {
+			t.Fatalf("Docker uses the containerd image store: %t, want %t", got, snapshotter)
+		}
+	}
+	first := uses(t)
+	t.Cleanup(func() {
+		use(t, first)
 		r.waitS3(t)
 	})
 	for _, snapshotter := range m12Stores {
 		store := map[bool]string{true: "containerd", false: "classic"}[snapshotter]
 		t.Run(store, func(t *testing.T) {
-			daemon := map[string]any{}
-			if err := json.Unmarshal([]byte(was), &daemon); err != nil {
-				t.Fatal(err)
-			}
-			daemon["features"] = map[string]bool{"containerd-snapshotter": snapshotter}
-			b, err := json.Marshal(daemon)
-			if err != nil {
-				t.Fatal(err)
-			}
-			r.put(t, file, "0644", b)
-			r.root(t, "systemctl restart docker")
-			if got := strings.Contains(r.root(t, "docker info --format '{{json .DriverStatus}}'"), "io.containerd.snapshotter.v1"); got != snapshotter {
-				t.Fatalf("Docker uses the containerd image store: %t, want %t", got, snapshotter)
-			}
+			use(t, snapshotter)
 			r.imageUpdate(t, "m12-images-"+store)
 		})
 	}
