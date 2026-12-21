@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
@@ -311,6 +313,66 @@ func TestUpdateAutoAttemptRecorded(t *testing.T) {
 		refusedAttempt(ctx, env, in, errcode.New(errcode.ChangeBusy, "busy"))
 		if a, ok := attempt(t, r, "shop"); ok {
 			t.Errorf("a busy plan recorded %+v", a)
+		}
+		gone, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, err := r.updater().Plan(gone, env, in); err == nil {
+			t.Fatal("a plan whose caller is gone passed")
+		}
+		if a, ok := attempt(t, r, "shop"); ok {
+			t.Errorf("a plan whose caller is gone recorded %+v", a)
+		}
+	})
+
+	t.Run("cut off", func(t *testing.T) {
+		r, _ := deployed(t)
+		env, _ := r.changeEnv(auto)
+		ended := make(chan struct{})
+		r.w.onPull = runtime.Goexit
+		go func() {
+			defer close(ended)
+			_, _ = r.updater().Task(ctx, env, in)
+		}()
+		<-ended
+		want := autoupdate.Attempt{Project: "shop", Digest: "sha256:d", ChangeID: env.ChangeID, Result: autoupdate.Started}
+		if a, ok := attempt(t, r, "shop"); !ok || a != want {
+			t.Errorf("attempt = %+v, %t; want %+v", a, ok, want)
+		}
+	})
+
+	t.Run("failed Verify", func(t *testing.T) {
+		r, _ := deployed(t)
+		env, _ := r.changeEnv(auto)
+		out, err := r.updater().Task(ctx, env, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		succeeded, _ := attempt(t, r, "shop")
+		for id, ct := range r.w.containers {
+			ct.State.Restarting = true
+			r.w.containers[id] = ct
+		}
+		verify := func(ctx context.Context, changeID string) autoupdate.Attempt {
+			t.Helper()
+			env := env
+			env.ChangeID, env.Principal = changeID, core.Principal{Actor: lifecycle.ActorRecovery, Scope: core.ScopeAdmin}
+			if err := r.updater().Verify(ctx, env, in, out); err == nil {
+				t.Fatal("Verify passed with a restarting container")
+			}
+			a, _ := attempt(t, r, "shop")
+			return a
+		}
+		closing, cancel := context.WithCancel(ctx)
+		cancel()
+		if a := verify(closing, env.ChangeID); a != succeeded {
+			t.Errorf("a Verify the closing engine stopped recorded %+v, want %+v", a, succeeded)
+		}
+		if a := verify(ctx, "c-other"); a != succeeded {
+			t.Errorf("another change's Verify recorded %+v, want %+v", a, succeeded)
+		}
+		want := autoupdate.Attempt{Project: "shop", Digest: "sha256:d", ChangeID: env.ChangeID, Result: autoupdate.Failed, Code: string(errcode.Unavailable)}
+		if a := verify(ctx, env.ChangeID); a != want {
+			t.Errorf("attempt = %+v, want %+v", a, want)
 		}
 	})
 

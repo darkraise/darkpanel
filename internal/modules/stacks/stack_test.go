@@ -43,6 +43,7 @@ var (
 type fakeDocker struct {
 	versionErr                    error
 	containers, volumes, networks map[string]int
+	askedMu                       sync.Mutex
 	asked                         []string
 	conts                         []dockerapi.ContainerSummary
 	vols                          []dockerapi.Volume
@@ -65,7 +66,9 @@ func (d *fakeDocker) Version(context.Context) (dockerapi.VersionInfo, error) {
 }
 
 func (d *fakeDocker) labelled(kind string, counts map[string]int, f dockerapi.Filters) int {
+	d.askedMu.Lock()
 	d.asked = append(d.asked, kind+" "+strings.Join(f["label"], ","))
+	d.askedMu.Unlock()
 	n := 0
 	for _, l := range f["label"] {
 		n += counts[strings.TrimPrefix(l, projectLabel+"=")]
@@ -271,11 +274,13 @@ func newRig(t *testing.T) *rig {
 	// internal/modules holds the two together.
 	r.exec("CREATE TABLE docker_projects (name TEXT PRIMARY KEY) STRICT")
 	// The docker module's auto-update tables, which a delete clears.
-	autoSQL, err := os.ReadFile("../docker/migrations/agent/0002_image_checks.sql")
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"0002_image_checks.sql", "0003_image_updates.sql"} {
+		autoSQL, err := os.ReadFile("../docker/migrations/agent/" + name) //nolint:gosec // G304: the docker module's own migrations
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.exec(string(autoSQL))
 	}
-	r.exec(string(autoSQL))
 	writer := platform.NewFiles(platform.FilesConfig{
 		Owned: map[string][]core.OwnedPath{ID: {{Path: r.treeDir, Kind: core.OwnedTree, Keep: true}}}, TestMode: true,
 	})

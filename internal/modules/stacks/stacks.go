@@ -112,7 +112,7 @@ func (m module) Manifest() core.Manifest {
 		DefaultEnabled: true,
 		Actions:        m.stackActions(),
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
-		Migrations:     map[core.Side]fs.FS{core.SideAgent: migrations("agent")},
+		Migrations:     map[core.Side]fs.FS{core.SideAgent: migrations("agent"), core.SideController: migrations("controller")},
 		OwnedPaths:     []core.OwnedPath{{Path: TreeDir, Kind: core.OwnedTree, Keep: true}},
 	}
 }

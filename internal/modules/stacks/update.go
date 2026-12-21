@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -75,17 +76,15 @@ func deployedHead(ctx context.Context, env core.Env, st stackCtx) (string, error
 // recorded as its attempt, except a busy one, which the service tries again.
 func (h stackUpdate) Plan(ctx context.Context, env core.Env, in UpdateInput) (core.PlanOutcome, error) {
 	out, err := h.plan(ctx, env, in)
-	if err != nil {
-		refusedAttempt(ctx, env, in, err)
-	}
+	refusedAttempt(ctx, env, in, err)
 	return out, err
 }
 
-// refusedAttempt records an automatic update's refused plan, except a
-// busy one, which the service tries again at its next tick.
+// refusedAttempt records an automatic update's plan when err is its
+// refusal.
 func refusedAttempt(ctx context.Context, env core.Env, in UpdateInput, err error) {
-	if code := errcode.From(err).Code; env.Principal.Actor == core.ActorAutoUpdate && code != errcode.ChangeBusy {
-		recordAttempt(ctx, env, in, autoupdate.Refused, code, "")
+	if env.Principal.Actor == core.ActorAutoUpdate && refusal(ctx, err) {
+		recordAttempt(ctx, env, in, autoupdate.Refused, errcode.From(err).Code, "")
 	}
 }
 
@@ -180,15 +179,18 @@ func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, r
 // Task records the images, checks the checkout before the up, pulls, runs
 // up and waits. A failure after the check puts the recorded images back
 // here, before the error is returned. An automatic update records its
-// attempt once the outcome is known.
+// attempt before anything else, so one that is cut off leaves it, and again
+// once the outcome is known.
 func (h stackUpdate) Task(ctx context.Context, env core.Env, in UpdateInput) (Updated, error) {
+	if env.Principal.Actor != core.ActorAutoUpdate {
+		return h.task(ctx, env, in)
+	}
+	recordAttempt(ctx, env, in, autoupdate.Started, "", env.ChangeID)
 	out, err := h.task(ctx, env, in)
-	if env.Principal.Actor == core.ActorAutoUpdate {
-		if err != nil {
-			recordAttempt(ctx, env, in, autoupdate.Failed, errcode.From(err).Code, env.ChangeID)
-		} else {
-			recordAttempt(ctx, env, in, autoupdate.Succeeded, "", env.ChangeID)
-		}
+	if err != nil {
+		recordAttempt(ctx, env, in, autoupdate.Failed, errcode.From(err).Code, env.ChangeID)
+	} else {
+		recordAttempt(ctx, env, in, autoupdate.Succeeded, "", env.ChangeID)
 	}
 	return out, err
 }
@@ -292,9 +294,18 @@ func (h stackUpdate) failed(ctx context.Context, env core.Env, st stackCtx, r ro
 	return errcode.New(code, detail+"; the images the services ran were put back")
 }
 
-// Verify checks that the stack's containers run healthy.
-func (h stackUpdate) Verify(ctx context.Context, _ core.Env, in UpdateInput, _ Updated) error {
-	return update.WaitHealthy(ctx, h.m.d.docker, in.Name, 0)
+// Verify checks that the stack's containers run healthy. A failure is the
+// automatic update's too, whose task had recorded a success. A cancelled ctx
+// is the engine closing: Verify runs again at the next start.
+func (h stackUpdate) Verify(ctx context.Context, env core.Env, in UpdateInput, _ Updated) error {
+	err := update.WaitHealthy(ctx, h.m.d.docker, in.Name, 0)
+	if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		if aerr := autoupdate.FailAttempt(context.WithoutCancel(ctx), env.DB, in.Name, env.ChangeID, string(errcode.From(err).Code),
+			autoupdate.Stamp(env.Clock.Now())); aerr != nil {
+			env.Log.Error("stacks: record an automatic update", "stack", in.Name, "error", aerr)
+		}
+	}
+	return err
 }
 
 func (h stackUpdate) stackOf(e core.Effect) (string, error) {

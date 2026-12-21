@@ -659,6 +659,8 @@ func cleared(now row, next fields) (trust, credentials bool) {
 }
 
 // setFields writes next as stack now's fields and clears what cleared says.
+// A stack moved to another repository or branch forgets its last fetch: an
+// automatic deploy would run the head that fetch found.
 func (m module) setFields(ctx context.Context, env core.Env, now row, next fields) error {
 	trust, credentials := cleared(now, next)
 	files, _ := json.Marshal(next.ComposeFiles)
@@ -669,6 +671,10 @@ func (m module) setFields(ctx context.Context, env core.Env, now row, next field
 			trusted = CASE WHEN ? THEN 0 ELSE trusted END, https_ct = CASE WHEN ? THEN NULL ELSE https_ct END WHERE name = ?`,
 			next.URL, next.Branch, next.Subdirectory, string(files), string(profiles), next.Auth, next.KnownHosts, next.PollMinutes,
 			next.HealthWaitMinutes, next.AutoDeploy, trust, credentials, now.Name)
+		if err != nil || next.URL == now.URL && next.Branch == now.Branch {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM stacks_fetch WHERE stack = ?", now.Name)
 		return err
 	}); err != nil {
 		return fmt.Errorf("stacks: write stack %s: %w", now.Name, err)

@@ -31,6 +31,9 @@ const (
 	// maxCommits is how many commits between the deployed commit and the
 	// branch head a fetch keeps; git log is given the same number.
 	maxCommits = "50"
+	// headTimeFormat is that of the engine's times, which stacks_fetch.head_at
+	// is compared with.
+	headTimeFormat = "2006-01-02T15:04:05.000000000Z"
 )
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
@@ -270,9 +273,10 @@ func fetchCode(ctx context.Context, err error) (string, error) {
 // storeFetch caches what a fetch of stack r found, and the host key ssh
 // recorded on its first use. A failed fetch keeps the last head and
 // commits beside its time and code. Nothing is written for a stack
-// deleted meanwhile.
+// deleted, or moved to another repository or branch, meanwhile.
 func storeFetch(ctx context.Context, env core.Env, r row, f fetched, code, learned string) error {
-	at := env.Clock.Now().UTC().Format(timeFormat)
+	now := env.Clock.Now().UTC()
+	at := now.Format(timeFormat)
 	commits, err := json.Marshal(f.commits)
 	if err != nil {
 		return fmt.Errorf("stacks: encode the commits of %s: %w", r.Name, err)
@@ -286,16 +290,17 @@ func storeFetch(ctx context.Context, env core.Env, r row, f fetched, code, learn
 		}
 		if code != fetchOK {
 			_, err := tx.ExecContext(ctx, `INSERT INTO stacks_fetch (stack, fetched_at, result_code)
-				SELECT name, ?, ? FROM stacks_stacks WHERE name = ?
+				SELECT name, ?, ? FROM stacks_stacks WHERE name = ? AND url = ? AND branch = ?
 				ON CONFLICT (stack) DO UPDATE SET fetched_at = excluded.fetched_at, result_code = excluded.result_code`,
-				at, code, r.Name)
+				at, code, r.Name, r.URL, r.Branch)
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO stacks_fetch (stack, deployed, head, commits_json, fetched_at, result_code)
-			SELECT name, ?, ?, ?, ?, ? FROM stacks_stacks WHERE name = ?
-			ON CONFLICT (stack) DO UPDATE SET deployed = excluded.deployed, head = excluded.head,
+		_, err := tx.ExecContext(ctx, `INSERT INTO stacks_fetch (stack, deployed, head, head_at, commits_json, fetched_at, result_code)
+			SELECT name, ?, ?, ?, ?, ?, ? FROM stacks_stacks WHERE name = ? AND url = ? AND branch = ?
+			ON CONFLICT (stack) DO UPDATE SET deployed = excluded.deployed,
+				head_at = CASE WHEN head = excluded.head THEN head_at ELSE excluded.head_at END, head = excluded.head,
 				commits_json = excluded.commits_json, fetched_at = excluded.fetched_at, result_code = excluded.result_code`,
-			f.deployed, f.head, string(commits), at, code, r.Name)
+			f.deployed, f.head, now.Format(headTimeFormat), string(commits), at, code, r.Name, r.URL, r.Branch)
 		return err
 	}); err != nil {
 		return fmt.Errorf("stacks: cache the fetch of %s: %w", r.Name, err)

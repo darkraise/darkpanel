@@ -1251,11 +1251,7 @@ func TestAutoAttemptRecorded(t *testing.T) {
 	r := newDeployRig(t)
 	auto := func() *AutoAttempt {
 		t.Helper()
-		a, err := autoAttempt(context.Background(), r.db.Read(), "shop")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a
+		return r.list()[0].Auto
 	}
 	deployAs := func(p core.Principal, commit string) (core.Env, error) {
 		env, _ := r.changeEnv(p)
@@ -1281,8 +1277,18 @@ func TestAutoAttemptRecorded(t *testing.T) {
 	}
 
 	r.w.commit(c3, map[string]string{"compose.yaml": privilegedCompose})
+	r.exec("UPDATE stacks_stacks SET auto_deploy = 1")
 	planEnv := r.planEnv()
 	planEnv.Principal = autoDeployer
+	// As when the connection to the controller is lost during the plan.
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := r.handler().Plan(gone, planEnv, DeployInput{Name: "shop", Commit: c3}); err == nil {
+		t.Fatal("a plan whose caller is gone passed")
+	}
+	if got := auto(); got == nil || *got != *a {
+		t.Errorf("a plan whose caller is gone wrote auto %+v", got)
+	}
 	_, err = r.handler().Plan(context.Background(), planEnv, DeployInput{Name: "shop", Commit: c3})
 	wantCode(t, err, errcode.StacksRestricted)
 	if a := auto(); a == nil || a.Commit != c3 || a.Result != autoRefused || a.Code != string(errcode.StacksRestricted) || a.ChangeID != "" {

@@ -1,0 +1,553 @@
+package stacks
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"log/slog"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/core/schema"
+	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/stacks/controller"
+)
+
+const pollerTick = 20 * time.Second
+
+var refDeploy = core.ActionRef{Name: "stacks.stack.deploy", Version: 1}
+
+// procUnits runs a task unit as the agent task process in this test: the
+// unit is active until the process ends.
+type procUnits struct {
+	core.Units
+	mu     sync.Mutex
+	active map[string]bool
+	run    func(changeID, op string, attempt int)
+}
+
+func (u *procUnits) set(name string, on bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.active[name] = on
+}
+
+func (u *procUnits) StartTransientService(_ context.Context, name string, svc core.TransientService) error {
+	u.set(name, true)
+	go func() {
+		defer u.set(name, false)
+		attempt, _ := strconv.Atoi(svc.ExecStart[5])
+		u.run(svc.ExecStart[3], svc.ExecStart[4], attempt)
+	}()
+	return nil
+}
+
+func (u *procUnits) State(_ context.Context, name string) (core.UnitState, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.active[name] {
+		return core.UnitState{LoadState: "loaded", ActiveState: "active"}, nil
+	}
+	return core.UnitState{LoadState: "not-found", ActiveState: "inactive"}, nil
+}
+
+// autoRig is a deploy rig whose stack shop has auto-deploy on, with an
+// agent engine that runs task units and the stacks.poll service of a
+// controller over it.
+type autoRig struct {
+	*deployRig
+	clock *coretest.FakeClock
+	units *procUnits
+	ctl   *store.DB
+	stop  func()
+
+	callMu sync.Mutex
+	calls  int // the service's calls that have not returned
+	lists  int
+	sent   []string // the dedupe keys of the events the service sent
+}
+
+func (r *autoRig) Emit(_ context.Context, _ *sql.Tx, e core.NotifyEvent) error {
+	r.callMu.Lock()
+	defer r.callMu.Unlock()
+	r.sent = append(r.sent, e.DedupeKey)
+	return nil
+}
+
+// call runs one call of the service, counted while it runs.
+func call[T any](r *autoRig, ref core.ActionRef, f func() (T, error)) (T, error) {
+	r.callMu.Lock()
+	r.calls++
+	if ref == refList {
+		r.lists++
+	}
+	r.callMu.Unlock()
+	defer func() {
+		r.callMu.Lock()
+		r.calls--
+		r.callMu.Unlock()
+	}()
+	return f()
+}
+
+func newAutoRig(t *testing.T) *autoRig {
+	t.Helper()
+	ctx := context.Background()
+	r := &autoRig{deployRig: newDeployRig(t), units: &procUnits{active: map[string]bool{}}}
+	r.clock = r.env.Clock.(*coretest.FakeClock)
+	r.env.Exec = deployRunner{w: r.w, f: r.run}
+	r.engine.Close()
+	open := func(units core.Units) *lifecycle.Engine {
+		reg, err := core.NewRegistry(r.m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eng, err := lifecycle.New(lifecycle.Config{
+			Side: core.SideAgent, Validator: schema.NewValidator(), Journal: r.journal, Redact: schema.Redact, Base: r.env, Registry: reg,
+			Units: units, TaskBinary: "/usr/bin/darkpanel",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(eng.Close)
+		return eng
+	}
+	proc := open(nil)
+	r.units.run = func(changeID, op string, attempt int) {
+		if err := proc.RunTask(ctx, changeID, op, attempt); err != nil {
+			t.Errorf("RunTask %s %s: %v", changeID, op, err)
+		}
+	}
+	r.engine = open(r.units)
+
+	dir := t.TempDir()
+	var err error
+	if r.ctl, err = store.Open(ctx, filepath.Join(dir, "controller.db")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.ctl.Close() })
+	set, err := store.CoreMigrations(store.SideController)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var own []store.MigrationSet
+	if fsys := r.m.Manifest().Migrations[core.SideController]; fsys != nil {
+		own = append(own, store.MigrationSet{Module: ID, FS: fsys})
+	}
+	if _, err := store.Migrate(ctx, r.ctl, store.MigrateOptions{Side: store.SideController, BinaryVersion: "test",
+		BackupRoot: filepath.Join(dir, "backups"), Keep: 5, Now: rigT0}, set, own); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ctl.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO core_hosts (id, name, created_at, state) VALUES ('h1', 'one', ?, 'enrolled')`, rigT0.Format(time.RFC3339))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	r.person(c1)
+	r.done(refEdit, EditInput{Name: "shop", PollMinutes: ptr(5), AutoDeploy: ptr(true)})
+	r.serve()
+	return r
+}
+
+// serve starts the service, ending the one that runs, as a restart of the
+// controller does.
+func (r *autoRig) serve() {
+	r.t.Helper()
+	if r.stop != nil {
+		r.stop()
+	}
+	services := controller.Services(ext.Deps{DB: r.ctl, Clock: r.clock, Log: slog.New(slog.DiscardHandler), Notifier: r, Dispatch: &coretest.FakeDispatcher{
+		ReadFunc: func(ctx context.Context, p core.Principal, _ string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+			return call(r, a, func() (json.RawMessage, error) { return r.engine.Read(ctx, p, a, in) })
+		},
+		PlanFunc: func(ctx context.Context, p core.Principal, _ string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+			return call(r, a, func() (core.PlanView, error) { return r.engine.Plan(ctx, p, a, in, o) })
+		},
+		ApplyFunc: func(ctx context.Context, p core.Principal, _ string, a core.ActionRef, id string, o core.ApplyOptions) (core.ChangeView, error) {
+			return call(r, a, func() (core.ChangeView, error) { return r.engine.Apply(ctx, p, id, o) })
+		},
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := services[0].Run(ctx); err != nil {
+			r.t.Errorf("stacks.poll ended: %v", err)
+		}
+	}()
+	var once sync.Once
+	r.stop = func() { once.Do(func() { cancel(); <-done }) }
+	r.t.Cleanup(r.stop)
+	r.idle()
+}
+
+// idle waits until the service made no call for a moment.
+func (r *autoRig) idle() {
+	r.t.Helper()
+	quiet, deadline := 0, time.Now().Add(30*time.Second)
+	for last := -1; quiet < 10; time.Sleep(2 * time.Millisecond) {
+		r.callMu.Lock()
+		calls, lists := r.calls, r.lists
+		r.callMu.Unlock()
+		if quiet++; calls > 0 || lists != last {
+			quiet, last = 0, lists
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatal("the service did not come to rest")
+		}
+	}
+}
+
+// pass moves the clock d ahead, tick by tick, and lets every deploy the
+// service starts end.
+func (r *autoRig) pass(d time.Duration) {
+	r.t.Helper()
+	for ; d > 0; d -= pollerTick {
+		r.clock.Advance(pollerTick)
+		r.idle()
+		r.ended()
+	}
+}
+
+// ended lets every change end, following its task unit.
+func (r *autoRig) ended() {
+	r.t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); r.unfinished() > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			r.t.Fatal("a change does not end")
+		}
+		r.clock.Advance(lifecycle.TaskPoll)
+	}
+}
+
+func (r *autoRig) unfinished() int {
+	r.t.Helper()
+	var n int
+	if err := r.db.Read().QueryRow(`SELECT count(*) FROM core_changes WHERE state IN ('applying', 'recovering')`).Scan(&n); err != nil {
+		r.t.Fatal(err)
+	}
+	return n
+}
+
+// person deploys commit as rigAdmin and waits for the change's end.
+func (r *autoRig) person(commit string) core.ChangeView {
+	r.t.Helper()
+	pv, err := r.plan(refDeploy, DeployInput{Name: "shop", Commit: commit})
+	if err != nil {
+		r.t.Fatalf("plan a deploy of %s: %v", commit[:2], err)
+	}
+	return r.applied(pv)
+}
+
+func (r *autoRig) applied(pv core.PlanView) core.ChangeView {
+	r.t.Helper()
+	v, err := r.engine.Apply(context.Background(), rigAdmin, pv.PlanID, core.ApplyOptions{})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.ended()
+	if v, err = r.engine.Change(context.Background(), v.ID); err != nil {
+		r.t.Fatal(err)
+	}
+	return v
+}
+
+// push adds a commit with a change of its own to the branch.
+func (r *autoRig) push(commit string, images ...string) {
+	image := "nginx:1"
+	if len(images) > 0 {
+		image = images[0]
+	}
+	r.w.commit(commit, map[string]string{"compose.yaml": strings.Replace(webCompose, "nginx:1", image, 1) + "    environment:\n      A: \"" + commit[:4] + "\"\n"})
+}
+
+// attempts are the commits automatic deploys were started for, oldest
+// first.
+func (r *autoRig) attempts() []string {
+	r.t.Helper()
+	rows, err := r.db.Read().Query(`SELECT json_extract(input_json, '$.commit') FROM core_changes WHERE actor = ? ORDER BY rowid`, core.ActorAutoDeploy)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []string{}
+	for rows.Next() {
+		var commit string
+		if err := rows.Scan(&commit); err != nil {
+			r.t.Fatal(err)
+		}
+		out = append(out, commit[:2])
+	}
+	return out
+}
+
+func (r *autoRig) notices() []string {
+	r.callMu.Lock()
+	defer r.callMu.Unlock()
+	return slices.Clone(r.sent)
+}
+
+// is checks the commit shop runs and the commits automatic deploys tried.
+func (r *autoRig) is(when, deployed string, attempts ...string) StackRow {
+	r.t.Helper()
+	s := r.list()[0]
+	if got := r.attempts(); s.Deployed != deployed || !slices.Equal(got, attempts) {
+		r.t.Fatalf("%s: shop runs %.2s and automatic deploys tried %q, want %.2s and %q (auto %+v)", when, s.Deployed, got, deployed, attempts, s.Auto)
+	}
+	return s
+}
+
+var c4 = strings.Repeat("c4", 20)
+
+func TestAutoDeployAfterAPerson(t *testing.T) {
+	const interval = 6 * time.Minute
+
+	t.Run("goes back to an older commit", func(t *testing.T) {
+		r := newAutoRig(t)
+		r.push(c2)
+		r.pass(interval)
+		r.is("after a push", c2, "c2")
+		if v := r.person(c1); v.State != core.StateCompleted {
+			t.Fatalf("the deploy of c1 ended %s", v.State)
+		}
+		r.pass(interval)
+		if s := r.is("after the return to c1", c1, "c2"); s.Auto != nil {
+			t.Errorf("auto = %+v after a deploy by a person, want none", s.Auto)
+		}
+		r.push(c3)
+		r.pass(interval)
+		r.is("after the next push", c3, "c2", "c3")
+	})
+
+	t.Run("fails to deploy the head", func(t *testing.T) {
+		r := newAutoRig(t)
+		r.w.unhealthy["sha256:bad-1-1"] = true
+		r.push(c2, "bad:1")
+		if v := r.person(c2); v.State != core.StateFailed {
+			t.Fatalf("the deploy of a broken commit ended %s", v.State)
+		}
+		r.pass(interval)
+		r.is("after the failed deploy", c1)
+		r.push(c3)
+		r.pass(interval)
+		r.is("after the next push", c3, "c3")
+	})
+
+	t.Run("deploys a newer commit between polls", func(t *testing.T) {
+		r := newAutoRig(t)
+		r.push(c2)
+		r.pass(interval)
+		r.push(c3)
+		r.person(c3)
+		r.pass(interval)
+		r.is("after the deploy of c3", c3, "c2")
+		r.push(c4)
+		r.pass(interval)
+		r.is("after the next push", c4, "c2", "c4")
+	})
+
+	t.Run("applies a plan older than the head", func(t *testing.T) {
+		r := newAutoRig(t)
+		r.push(c2)
+		r.pass(interval)
+		pv, err := r.plan(refDeploy, DeployInput{Name: "shop", Commit: c1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.push(c3)
+		r.clock.Advance(time.Second)
+		if v := r.applied(pv); v.State != core.StateCompleted {
+			t.Fatalf("the deploy of c1 ended %s", v.State)
+		}
+		r.pass(interval)
+		r.is("after the person's deploy", c3, "c2", "c3")
+	})
+
+	t.Run("lifts the stop a failed one left", func(t *testing.T) {
+		r := newAutoRig(t)
+		r.w.unhealthy["sha256:bad-1-1"] = true
+		r.push(c2, "bad:1")
+		r.pass(interval)
+		if s := r.is("after the push", c1, "c2"); s.Auto == nil || s.Auto.Commit != c2 || s.Auto.Result != "failed" || s.Auto.Code != string(errcode.Unavailable) {
+			t.Errorf("auto = %+v, want c2 failed", s.Auto)
+		}
+		r.person(c1)
+		r.pass(interval)
+		if s := r.is("after the deploy of c1", c1, "c2"); s.Auto != nil {
+			t.Errorf("auto = %+v after a deploy by a person, want none", s.Auto)
+		}
+	})
+}
+
+// A deploy whose process is killed leaves its commit attempted.
+func TestAutoDeployCutOff(t *testing.T) {
+	r := newAutoRig(t)
+	var during *AutoAttempt
+	r.w.mu.Lock()
+	r.w.onPull = func() {
+		during = r.list()[0].Auto
+		runtime.Goexit()
+	}
+	r.w.mu.Unlock()
+	r.push(c2)
+	r.pass(6 * time.Minute)
+	if during == nil || during.Commit != c2 || during.Result != "started" || during.ChangeID == "" {
+		t.Errorf("while the deploy ran auto = %+v, want c2 started", during)
+	}
+	s := r.is("after the cut-off deploy", c1, "c2")
+	if s.Auto == nil || s.Auto.Commit != c2 || s.Auto.Result != "failed" || s.Auto.Code != string(errcode.Internal) {
+		t.Errorf("auto = %+v, want c2 failed with the change's code", s.Auto)
+	}
+	if got := r.notices(); len(got) != 0 {
+		t.Errorf("the service sent %q for a change, which the journal's ingest does", got)
+	}
+}
+
+// A container that dies between the task's end and the check of the agent
+// fails the change, and the attempt with it.
+func TestAutoDeployVerifyFails(t *testing.T) {
+	r := newAutoRig(t)
+	run := r.units.run
+	r.units.run = func(changeID, op string, attempt int) {
+		run(changeID, op, attempt)
+		r.w.mu.Lock()
+		defer r.w.mu.Unlock()
+		for id, ct := range r.w.containers {
+			ct.State.Restarting = true
+			r.w.containers[id] = ct
+		}
+	}
+	r.push(c2)
+	r.pass(6 * time.Minute)
+	s := r.is("after the failed check", c2, "c2")
+	if s.Auto == nil || s.Auto.Commit != c2 || s.Auto.Result != "failed" || s.Auto.Code != string(errcode.Unavailable) || s.Auto.ChangeID == "" {
+		t.Errorf("auto = %+v, want c2 failed as unavailable", s.Auto)
+	}
+}
+
+// The engine runs Verify as the recovery after a restart, and stops it
+// when it closes, to run it again at the next start.
+func TestAutoDeployVerifyAfterRestart(t *testing.T) {
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	env, _ := r.changeEnv(autoDeployer)
+	in := DeployInput{Name: "shop", Commit: c1}
+	out, err := r.handler().Task(context.Background(), env, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Principal = core.Principal{Actor: lifecycle.ActorRecovery, Scope: core.ScopeAdmin}
+	for id, ct := range r.w.containers {
+		ct.State.Restarting = true
+		r.w.containers[id] = ct
+	}
+	closing, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := r.handler().Verify(closing, env, in, out); err == nil {
+		t.Fatal("Verify passed with a restarting container")
+	}
+	if a := r.list()[0].Auto; a == nil || a.Result != autoSucceeded {
+		t.Errorf("a Verify the closing engine stopped left auto %+v, want it unchanged", a)
+	}
+	other := env
+	other.ChangeID = "c-other"
+	if err := r.handler().Verify(context.Background(), other, in, out); err == nil {
+		t.Fatal("Verify passed with a restarting container")
+	}
+	if a := r.list()[0].Auto; a == nil || a.Result != autoSucceeded {
+		t.Errorf("another change's Verify left auto %+v, want it unchanged", a)
+	}
+	if err := r.handler().Verify(context.Background(), env, in, out); err == nil {
+		t.Fatal("Verify passed with a restarting container")
+	}
+	if a := r.list()[0].Auto; a == nil || a.Result != autoFailed || a.Code != string(errcode.Unavailable) || a.ChangeID != env.ChangeID {
+		t.Errorf("after the failed Verify auto = %+v, want it failed", a)
+	}
+}
+
+func TestAutoDeployRefusedOnce(t *testing.T) {
+	r := newAutoRig(t)
+	r.w.commit(c2, map[string]string{"compose.yaml": privilegedCompose})
+	r.pass(6 * time.Minute)
+	want := []string{"stack.deploy_failed:h1:shop:" + c2}
+	if s := r.is("after the refusal", c1); s.Auto == nil || s.Auto.Commit != c2 || s.Auto.Result != autoRefused || !slices.Equal(r.notices(), want) {
+		t.Errorf("auto = %+v, notified %q; want c2 refused and %q", s.Auto, r.notices(), want)
+	}
+	r.serve()
+	r.pass(12 * time.Minute)
+	if got := r.notices(); !slices.Equal(got, want) {
+		t.Errorf("after a controller restart notified %q, want no second notice", got)
+	}
+	r.push(c3)
+	r.pass(6 * time.Minute)
+	r.is("after the next push", c3, "c3")
+}
+
+// An automatic deploy runs only while its commit is still due: the setting,
+// the branch and the deployed commit can change after the controller read
+// them.
+func TestAutoDeployPlanChecksDue(t *testing.T) {
+	r := newAutoRig(t)
+	r.stop()
+	r.push(c2)
+	r.fetch(context.Background(), "shop")
+	plan := func(commit string) error {
+		raw, _ := json.Marshal(DeployInput{Name: "shop", Commit: commit})
+		_, err := r.engine.Plan(context.Background(), autoDeployer, refDeploy, raw, core.PlanOptions{})
+		return err
+	}
+	if err := plan(c2); err != nil {
+		t.Fatalf("a plan of the head: %v", err)
+	}
+	wantCode(t, plan(c1), errcode.ChangeBusy)
+	r.push(c3)
+	wantCode(t, plan(c2), errcode.ChangeBusy)
+	r.done(refEdit, EditInput{Name: "shop", AutoDeploy: ptr(false)})
+	wantCode(t, plan(c3), errcode.ChangeBusy)
+	if s := r.list()[0]; s.Auto != nil {
+		t.Errorf("auto = %+v after plans that were not due, want none", s.Auto)
+	}
+}
+
+// A stack moved to another branch forgets the head of the branch before,
+// which would be deployed otherwise.
+func TestEditForgetsTheFetch(t *testing.T) {
+	r := newAutoRig(t)
+	r.stop()
+	r.push(c2)
+	if got := r.fetch(context.Background(), "shop"); got.Head != c2 {
+		t.Fatalf("fetch = %+v", got)
+	}
+	r.done(refEdit, EditInput{Name: "shop", PollMinutes: ptr(10)})
+	if s := r.list()[0]; s.Head != c2 || !s.AutoDue {
+		t.Errorf("after an edit of the poll interval head %.2s, due %t; want c2 due", s.Head, s.AutoDue)
+	}
+	r.done(refEdit, EditInput{Name: "shop", Branch: ptr("next")})
+	if s := r.list()[0]; s.Head != "" || s.AutoDue || s.FetchedAt != "" {
+		t.Errorf("after an edit of the branch head %.2s, due %t, fetched %q; want nothing until the next fetch", s.Head, s.AutoDue, s.FetchedAt)
+	}
+	old := *r.row("shop")
+	old.Branch = "main"
+	if err := storeFetch(context.Background(), r.env, old, fetched{head: c2, commits: []Commit{}}, fetchOK, ""); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.list()[0]; s.Head != "" {
+		t.Errorf("a fetch of the branch before stored its head %.2s", s.Head)
+	}
+}
+
+var _ core.Notifier = (*autoRig)(nil)

@@ -85,7 +85,7 @@ func TestStackReads(t *testing.T) {
 	}
 	shop := list[0]
 	if shop.URL != shopToken.URL || shop.Branch != "main" || shop.Deployed != c1 || shop.DeployedAt != "2026-12-08T12:00:00Z" ||
-		shop.Behind == nil || *shop.Behind != 3 || shop.Trusted || shop.AutoDeploy ||
+		shop.Head != c4 || shop.Behind == nil || *shop.Behind != 3 || shop.Trusted || shop.AutoDeploy || shop.AutoDue ||
 		shop.Running == nil || *shop.Running != 1 || shop.Containers == nil || *shop.Containers != 2 ||
 		shop.FetchedAt != "2026-12-08T12:05:00Z" || shop.FetchResult != fetchOK {
 		t.Errorf("shop = %+v", shop)
@@ -93,8 +93,12 @@ func TestStackReads(t *testing.T) {
 	if a := shop.Auto; a == nil || *a != (AutoAttempt{Commit: c3, Result: "failed", Code: "stacks.restricted", ChangeID: "ch-9", At: "2026-12-08T12:06:00Z"}) {
 		t.Errorf("auto = %+v, want the failed attempt at c3", shop.Auto)
 	}
+	r.exec("UPDATE stacks_stacks SET auto_deploy = 1")
+	if on := r.list(); !on[0].AutoDue || on[1].AutoDue {
+		t.Errorf("with auto-deploy on due = %t and %t, want shop's untried head alone", on[0].AutoDue, on[1].AutoDue)
+	}
 	web := list[1]
-	if web.Deployed != "" || web.Behind != nil || web.Auto != nil || web.FetchResult != "" || web.Running == nil || *web.Running != 0 {
+	if web.Head != "" || web.Deployed != "" || web.Behind != nil || web.Auto != nil || web.FetchResult != "" || web.Running == nil || *web.Running != 0 {
 		t.Errorf("web = %+v, want a stack never deployed, fetched or attempted", web)
 	}
 	raw := r.rawList()

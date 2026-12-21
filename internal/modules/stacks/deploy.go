@@ -45,10 +45,16 @@ const (
 	deployFailed    = "failed"
 	deployUndone    = "undone"
 
-	// The results of an automatic deploy (stacks_auto.result).
+	// The results of an automatic deploy (stacks_auto.result). A row stays
+	// started when its task was cut off; lastAuto then reads its end from the
+	// change.
+	autoStarted   = "started"
 	autoSucceeded = "succeeded"
 	autoFailed    = "failed"
 	autoRefused   = "refused"
+	// autoSeen is no attempt: it marks the head a deploy by a person found,
+	// so no automatic deploy tries it.
+	autoSeen = "seen"
 )
 
 // DeployInput names the stack and the commit to deploy.
@@ -144,17 +150,24 @@ func short(commit string) string {
 // Plan fetches the stack's branch, extracts the commit into a directory of
 // its own, previews the policy and compares the services with those the
 // stack runs. The extract is removed when the plan ends: what deploys is
-// the checkout, which the task checks again.
+// the checkout, which the task checks again. An automatic deploy's refusal
+// is recorded as its attempt, except a busy one, which the service tries
+// again.
 func (h deploy) Plan(ctx context.Context, env core.Env, in DeployInput) (core.PlanOutcome, error) {
 	out, err := h.plan(ctx, env, in)
-	if err != nil && env.Principal.Actor == core.ActorAutoDeploy {
-		if code := errcode.From(err).Code; code != errcode.ChangeBusy {
-			if aerr := recordAuto(ctx, env, in.Name, in.Commit, autoRefused, code, ""); aerr != nil {
-				env.Log.Error("stacks: record a refused automatic deploy", "stack", in.Name, "error", aerr)
-			}
+	if env.Principal.Actor == core.ActorAutoDeploy && refusal(ctx, err) {
+		if aerr := recordAuto(ctx, env, in.Name, in.Commit, autoRefused, errcode.From(err).Code, ""); aerr != nil {
+			env.Log.Error("stacks: record a refused automatic deploy", "stack", in.Name, "error", aerr)
 		}
 	}
 	return out, err
+}
+
+// refusal reports whether err, how an automatic plan ended, is its answer: a
+// busy one is tried again, and a plan whose caller went away, as when the
+// connection to the controller is lost, was cut short and refused nothing.
+func refusal(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() == nil && errcode.From(err).Code != errcode.ChangeBusy
 }
 
 func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.PlanOutcome, error) {
@@ -182,6 +195,11 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
+	if env.Principal.Actor == core.ActorAutoDeploy {
+		if err := stillDue(ctx, env.DB.Read(), r, from, in.Commit); err != nil {
+			return core.PlanOutcome{}, err
+		}
+	}
 	var diff []core.DiffLine
 	if code != fetchOK {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "the fetch of branch " + r.Branch + " ended " + code +
@@ -200,6 +218,26 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	fields, _ := json.Marshal(r.fields)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t\x00%s", r.Name, from, in.Commit, r.Trusted, fields))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
+}
+
+// stillDue refuses an automatic deploy of a commit that is no longer due.
+// The controller asked for it from an earlier read, since when auto-deploy
+// may have been turned off, a person may have deployed, or the branch may
+// have moved, as the plan's own fetch can find. The refusal is a busy one,
+// so it is no attempt and the next read decides.
+func stillDue(ctx context.Context, q querier, r row, deployed, commit string) error {
+	f, err := cachedFetch(ctx, q, r.Name)
+	if err != nil {
+		return core.Definite(err)
+	}
+	last, err := lastAuto(ctx, q, r.Name)
+	if err != nil {
+		return core.Definite(err)
+	}
+	if commit != f.Head || !autoDue(r, f.Head, deployed, last) {
+		return refuse(errcode.ChangeBusy, "commit %s is no longer due for an automatic deploy of stack %s", short(commit), r.Name)
+	}
+	return nil
 }
 
 // commitLines are the plan's lines for the range from..to.
@@ -650,20 +688,24 @@ func deployDetail(name string, err error) (errcode.Code, string) {
 // Task records the images the stack runs, checks the commit out, checks it,
 // pulls and runs up, and waits for the containers. A failure after the
 // checkout puts the previous commit and images back here, before the error
-// is returned; the deploy's row records how it ended.
+// is returned; the deploy's row records how it ended. The automatic deploy
+// state is written before anything else, so a task that is cut off leaves it.
 func (h deploy) Task(ctx context.Context, env core.Env, in DeployInput) (Deployed, error) {
-	out, err := h.task(ctx, env, in)
-	var aerr error
-	switch {
-	case env.Principal.Actor != core.ActorAutoDeploy:
-		aerr = clearAuto(ctx, env, in.Name)
-	case err != nil:
-		aerr = recordAuto(ctx, env, in.Name, in.Commit, autoFailed, errcode.From(err).Code, env.ChangeID)
-	default:
-		aerr = recordAuto(ctx, env, in.Name, in.Commit, autoSucceeded, "", env.ChangeID)
+	record := func(err error) {
+		if err != nil {
+			env.Log.Error("stacks: record the automatic deploy state", "stack", in.Name, "error", err)
+		}
 	}
-	if aerr != nil {
-		env.Log.Error("stacks: record the automatic deploy state", "stack", in.Name, "error", aerr)
+	if env.Principal.Actor != core.ActorAutoDeploy {
+		record(seenByPerson(ctx, env, in.Name))
+		return h.task(ctx, env, in)
+	}
+	record(recordAuto(ctx, env, in.Name, in.Commit, autoStarted, "", env.ChangeID))
+	out, err := h.task(ctx, env, in)
+	if err != nil {
+		record(recordAuto(ctx, env, in.Name, in.Commit, autoFailed, errcode.From(err).Code, env.ChangeID))
+	} else {
+		record(recordAuto(ctx, env, in.Name, in.Commit, autoSucceeded, "", env.ChangeID))
 	}
 	return out, err
 }
@@ -683,12 +725,36 @@ func recordAuto(ctx context.Context, env core.Env, name, commit, result string, 
 	})
 }
 
-// clearAuto removes stack name's automatic deploy row: a deploy by a person
-// lifts the stop a failed or refused automatic one left.
-func clearAuto(ctx context.Context, env core.Env, name string) error {
+// seenByPerson makes stack name's automatic deploy row a seen one: a deploy
+// by a person lifts the stop a failed or refused automatic one left, and the
+// branch head stays as it is until it moves. A head found after the person's
+// plan was made is left due.
+func seenByPerson(ctx context.Context, env core.Env, name string) error {
 	ctx = context.WithoutCancel(ctx)
+	at := env.Clock.Now().UTC().Format(timeFormat)
 	return env.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM stacks_auto WHERE stack = ?", name)
+		if _, err := tx.ExecContext(ctx, `UPDATE stacks_auto SET result = ?, code = '', change_id = '', at = ? WHERE stack = ?`,
+			autoSeen, at, name); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO stacks_auto (stack, commit_hash, result, at)
+			SELECT f.stack, f.head, ?, ? FROM stacks_fetch f WHERE f.stack = ? AND f.head != '' AND NOT EXISTS (
+				SELECT 1 FROM core_changes c JOIN core_plans p ON p.id = c.plan_id WHERE c.id = ? AND p.created_at < f.head_at)
+			ON CONFLICT (stack) DO UPDATE SET commit_hash = excluded.commit_hash`, autoSeen, at, name, env.ChangeID)
+		return err
+	})
+}
+
+// failAuto turns stack name's automatic deploy into a failed one when it is
+// the attempt of env's change. A Verify calls it: after an agent restart its
+// principal is the recovery's, so only the row tells that the change was an
+// automatic deploy.
+func failAuto(ctx context.Context, env core.Env, name string, code errcode.Code) error {
+	ctx = context.WithoutCancel(ctx)
+	at := env.Clock.Now().UTC().Format(timeFormat)
+	return env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE stacks_auto SET result = ?, code = ?, at = ? WHERE stack = ? AND change_id = ? AND change_id != ''`,
+			autoFailed, string(code), at, name, env.ChangeID)
 		return err
 	})
 }
@@ -798,8 +864,20 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 }
 
 // Verify checks that the stack's newest deploy row names the commit and
-// that its containers run healthy.
+// that its containers run healthy. A failure is the automatic deploy's too,
+// whose task had recorded a success. A cancelled ctx is the engine closing:
+// Verify runs again at the next start.
 func (h deploy) Verify(ctx context.Context, env core.Env, in DeployInput, _ Deployed) error {
+	err := h.verify(ctx, env, in)
+	if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		if aerr := failAuto(ctx, env, in.Name, errcode.From(err).Code); aerr != nil {
+			env.Log.Error("stacks: record the automatic deploy state", "stack", in.Name, "error", aerr)
+		}
+	}
+	return err
+}
+
+func (h deploy) verify(ctx context.Context, env core.Env, in DeployInput) error {
 	commit, err := deployedCommit(ctx, env.DB.Read(), in.Name)
 	if err != nil {
 		return err

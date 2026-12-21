@@ -23,7 +23,7 @@ type GetInput struct {
 // AutoAttempt is the last automatic deploy of a stack.
 type AutoAttempt struct {
 	Commit   string `json:"commit"`
-	Result   string `json:"result" jsonschema:"enum=succeeded,enum=failed,enum=refused"`
+	Result   string `json:"result" jsonschema:"enum=started,enum=succeeded,enum=failed,enum=refused" jsonschema_description:"How the attempt ended; started while its change is still running."`
 	Code     string `json:"code" jsonschema_description:"The error code of a failed or refused attempt."`
 	ChangeID string `json:"changeId" jsonschema_description:"The deploy change; empty for a refused plan, which made none."`
 	At       string `json:"at"`
@@ -43,11 +43,13 @@ type StackRow struct {
 	PollMinutes       int      `json:"pollMinutes"`
 	HealthWaitMinutes int      `json:"healthWaitMinutes"`
 	AutoDeploy        bool     `json:"autoDeploy"`
+	AutoDue           bool     `json:"autoDue" jsonschema_description:"The branch head waits for an automatic deploy: auto-deploy is on, and the head is new since the last automatic deploy and the last deploy by a person."`
 	Trusted           bool     `json:"trusted" jsonschema_description:"The untrusted stack policy is off for the stack: its containers can hold root on the host."`
 	HostKey           string   `json:"hostKey,omitempty" jsonschema_description:"How an SSH repository's host key is trusted: pinned, or on first use."`
 	CreatedAt         string   `json:"createdAt"`
 	Deployed          string   `json:"deployed" jsonschema_description:"The commit the stack runs, empty before its first deploy."`
 	DeployedAt        string   `json:"deployedAt" jsonschema_description:"When the stack started running that commit."`
+	Head              string   `json:"head" jsonschema_description:"The branch head at the last fetch that succeeded, empty before the first."`
 	Behind            *int     `json:"behind" jsonschema:"nullable" jsonschema_description:"The commits of the branch after the deployed one, from the last fetch; 50 means 50 or more. Null when unknown until the next fetch."`
 	Running           *int     `json:"running" jsonschema:"nullable" jsonschema_description:"The stack's containers that run; null when Docker did not answer."`
 	Containers        *int     `json:"containers" jsonschema:"nullable" jsonschema_description:"The stack's containers, running or not; null when Docker did not answer."`
@@ -156,11 +158,24 @@ func stackRow(ctx context.Context, q querier, r row, n map[string]counts) (Stack
 	if err != nil {
 		return StackRow{}, err
 	}
-	s.FetchedAt, s.FetchResult, s.Behind = f.FetchedAt, f.Result, behind(f, s.Deployed)
-	if s.Auto, err = autoAttempt(ctx, q, r.Name); err != nil {
+	s.Head, s.FetchedAt, s.FetchResult, s.Behind = f.Head, f.FetchedAt, f.Result, behind(f, s.Deployed)
+	last, err := lastAuto(ctx, q, r.Name)
+	if err != nil {
 		return StackRow{}, err
 	}
+	s.AutoDue = autoDue(r, f.Head, s.Deployed, last)
+	if last != nil && last.Result != autoSeen {
+		s.Auto = last
+	}
 	return s, nil
+}
+
+// autoDue reports whether an automatic deploy of head, the branch head the
+// last fetch of stack r found, is due: auto-deploy is on, and head is not
+// what the stack runs nor the commit of last, which an automatic deploy
+// tried or a person's deploy found.
+func autoDue(r row, head, deployed string, last *AutoAttempt) bool {
+	return r.AutoDeploy && head != "" && head != deployed && (last == nil || head != last.Commit)
 }
 
 // deployedAt is when stack name started running its deployed commit: the
@@ -205,15 +220,25 @@ func behind(f FetchOutput, deployed string) *int {
 	return &n
 }
 
-func autoAttempt(ctx context.Context, q querier, name string) (*AutoAttempt, error) {
+// lastAuto is stack name's stacks_auto row, a seen one included, nil when it
+// has none. A started row whose change is over was cut off before it could
+// record its end, and reads as the change ended.
+func lastAuto(ctx context.Context, q querier, name string) (*AutoAttempt, error) {
 	var a AutoAttempt
-	err := q.QueryRowContext(ctx, `SELECT commit_hash, result, code, change_id, at FROM stacks_auto WHERE stack = ?`, name).
-		Scan(&a.Commit, &a.Result, &a.Code, &a.ChangeID, &a.At)
+	var state, code string
+	err := q.QueryRowContext(ctx, `SELECT a.commit_hash, a.result, a.code, a.change_id, a.at, coalesce(c.state, ''), coalesce(c.error_code, '')
+		FROM stacks_auto a LEFT JOIN core_changes c ON c.id = a.change_id WHERE a.stack = ?`, name).
+		Scan(&a.Commit, &a.Result, &a.Code, &a.ChangeID, &a.At, &state, &code)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, nil
 	case err != nil:
 		return nil, fmt.Errorf("stacks: read the automatic deploy of %s: %w", name, err)
+	case a.Result != autoStarted || state == core.StateApplying || state == core.StateRecovering:
+	case state == core.StateCompleted:
+		a.Result = autoSucceeded
+	default:
+		a.Result, a.Code = autoFailed, code
 	}
 	return &a, nil
 }

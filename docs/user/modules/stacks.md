@@ -30,7 +30,8 @@ its first fetch. A trusted stack shows "Trusted with root".
 A stack with automatic deploy on is deployed by the controller when a fetch
 finds a new commit, as `system:auto-deploy`; the change, its audit row and its
 undo are like any other. A failed automatic deploy rolls back and sends
-`stack.deploy_failed`.
+`stack.deploy_failed`; [Automatic deploys](#automatic-deploys) says when one
+runs.
 
 ### Creating a stack
 
@@ -92,8 +93,10 @@ secret, and the next fetch and deploy use the new values.
   token: both were given for the repository of before.
 - A new branch, subdirectory or list of Compose files clears a trusted
   stack's trust.
+- A new repository or branch forgets what the last fetch found; the
+  controller fetches the stack again within a minute.
 
-The plan lists what the change clears. Setting auth to `key` needs a stack
+The plan lists the trust and credentials the change clears. Setting auth to `key` needs a stack
 that has a deploy key.
 
 ### Secrets
@@ -200,6 +203,25 @@ Every deploy and every undo of one adds a row to the stack's history, which
 keeps the last 20: who, the commit range, and `succeeded`, `failed` or
 `undone`. The deployed commit is the one the newest row leaves running.
 
+### Automatic deploys
+
+With auto-deploy on, the controller fetches the stack at its poll interval and
+deploys the head of its branch when the branch moved. It always deploys the
+newest commit the last fetch found, whoever ran that fetch.
+
+- **One try for each commit:** a commit whose automatic deploy failed, was cut
+  off, or whose plan was refused is not tried again. The stack shows
+  "Auto-deploy stopped at `<short hash>`" with the error code, and
+  `stack.deploy_failed` is sent once. Only a deploy that could not start, because
+  another change or a fetch of the stack was running or the host went offline,
+  is tried again.
+- **After a deploy by a person:** a deploy you start clears that state, and the
+  stack stays at what you deployed, whichever commit it is and also when your
+  deploy fails, until the branch moves. A commit pushed after you made the plan
+  is deployed automatically.
+- **Turned on later:** when the last fetch found a commit newer than your last
+  deploy, it is deployed within a minute.
+
 ### Updating
 
 `stacks.stack.update` pulls the images of the commit a stack runs and
@@ -235,12 +257,15 @@ Compose files clears the trust.
 
 `stacks.stack.list` needs `read` on the host and shows, per stack: the
 repository, branch and settings, the deployed commit and when it started
-running, how many commits of the branch follow it at the last fetch (unknown
-after a deploy of a commit that fetch did not list, until the next fetch),
-whether auto-deploy is on and the stack is trusted, its containers and how
+running, the branch head and how many commits of the branch follow the deployed
+one at the last fetch (unknown after a deploy of a commit that fetch did not
+list, until the next fetch), whether auto-deploy is on, whether the head waits
+for an automatic deploy, whether the stack is trusted, its containers and how
 many run, when the last fetch ran and how it ended, and the last automatic
-deploy with its commit, result and code. The web shows "Auto-deploy stopped
-at `<short hash>`" from that when it failed or was refused.
+deploy with its commit, result and code. The result is `started` while the
+deploy runs, then `succeeded` or `failed`, or `refused` when its plan was. The
+web shows "Auto-deploy stopped at `<short hash>`" from that when it failed or was
+refused. There is no last automatic deploy after a deploy by a person.
 
 `stacks.stack.get` shows one stack: the same, the commits it is behind as the
 last fetch found them, at most 50, its last 20 deploys, the public half of its
