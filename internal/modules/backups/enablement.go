@@ -63,7 +63,7 @@ func (m module) OnEnabled(ctx context.Context, env core.Env, enabled bool) error
 				continue
 			}
 		}
-		errs = append(errs, markActive(ctx, env, p.slug, false))
+		errs = append(errs, resumed(ctx, env, p.slug))
 	}
 	return errors.Join(errs...)
 }
@@ -76,18 +76,26 @@ func pausePlan(ctx context.Context, env core.Env, slug string) error {
 	timer := timerName(slug)
 	st, err := env.Units.State(ctx, timer)
 	if err == nil && (st.ActiveState == "active" || st.ActiveState == "activating" || (st.PendingJob != "" && st.PendingJob != "stop")) {
-		err = markActive(ctx, env, slug, true)
+		err = markActive(ctx, env, slug)
 	}
 	return errors.Join(err, env.Units.Stop(ctx, timer), env.Units.Disable(ctx, timer))
 }
 
-func markActive(ctx context.Context, env core.Env, slug string, active bool) error {
-	v := 0
-	if active {
-		v = 1
-	}
+func markActive(ctx context.Context, env core.Env, slug string) error {
+	return updatePlan(ctx, env, slug, `UPDATE backups_plans SET was_active = 1 WHERE slug = ?`, slug)
+}
+
+// resumed takes the mark off plan slug and, when its timer was started
+// again, records when.
+func resumed(ctx context.Context, env core.Env, slug string) error {
+	return updatePlan(ctx, env, slug, `UPDATE backups_plans SET was_active = 0,
+		enabled_at = CASE WHEN enabled = 1 THEN ? ELSE enabled_at END WHERE slug = ?`,
+		env.Clock.Now().UTC().Format(timeFormat), slug)
+}
+
+func updatePlan(ctx context.Context, env core.Env, slug, query string, args ...any) error {
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE backups_plans SET was_active = ? WHERE slug = ?`, v, slug)
+		_, err := tx.ExecContext(ctx, query, args...)
 		return err
 	}); err != nil {
 		return fmt.Errorf("backups: mark plan %s: %w", slug, err)

@@ -3443,6 +3443,9 @@
           "enabled": {
             "type": "boolean"
           },
+          "enabledAt": {
+            "type": "string"
+          },
           "lastSuccess": {
             "type": "string"
           },
@@ -3459,6 +3462,7 @@
         "required": [
           "slug",
           "created",
+          "enabledAt",
           "enabled",
           "timeout",
           "lastSuccess",

@@ -238,7 +238,8 @@ func nextDue(ctx context.Context, exec core.Runner, p *planRecord, base time.Tim
 
 // nextDueAfter is the next due time a run record of plan p holds: counted
 // from the plan's last success since its creation, which is this run when
-// succeeded, or from its creation when it never succeeded.
+// succeeded, or from when its timer was last turned on when that is later
+// or it never succeeded.
 func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Time, succeeded bool) (string, error) {
 	base, err := func() (time.Time, error) {
 		var last string
@@ -246,7 +247,7 @@ func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Tim
 			WHERE plan = ? AND started_at >= ? AND state = 'succeeded'`, p.Slug, p.CreatedAt).Scan(&last); err != nil {
 			return time.Time{}, err
 		}
-		base, err := time.Parse(timeFormat, cmp.Or(last, p.CreatedAt))
+		base, err := time.Parse(timeFormat, max(last, p.onSince()))
 		if err == nil && succeeded && start.After(base) {
 			base = start
 		}
@@ -260,11 +261,11 @@ func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Tim
 }
 
 // lastNextDue is the next due time of plan p's newest run record since its
-// creation, "" when it has none.
+// timer was last turned on, "" when it has none.
 func (d RunDeps) lastNextDue(ctx context.Context, p *planRecord) string {
 	var due string
 	err := d.DB.Read().QueryRowContext(ctx, `SELECT next_due FROM backups_runs WHERE plan = ? AND started_at >= ?
-		ORDER BY id DESC LIMIT 1`, p.Slug, p.CreatedAt).Scan(&due)
+		ORDER BY id DESC LIMIT 1`, p.Slug, p.onSince()).Scan(&due)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		slog.Warn("backups: read the plan's last next due time", "plan", p.Slug, "error", err)
 	}

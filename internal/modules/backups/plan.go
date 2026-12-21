@@ -111,7 +111,14 @@ type planRecord struct {
 	TimeoutSeconds     int       `json:"timeoutSeconds"`
 	Enabled            bool      `json:"enabled"`
 	CreatedAt          string    `json:"createdAt"`
+	// EnabledAt is when the plan's timer was last turned on. The row alone
+	// has it: a clock value in the state document would refuse every apply.
+	EnabledAt string `json:"-"`
 }
+
+// onSince is when the plan's timer was last turned on, by its creation at
+// the earliest.
+func (p *planRecord) onSince() string { return max(p.CreatedAt, p.EnabledAt) }
 
 func fieldRefusal(code errcode.Code, path, msg string) error {
 	return core.Definite(&errcode.Error{Code: code, Detail: msg, Fields: []errcode.FieldError{{Path: path, Message: msg}}})
@@ -272,8 +279,9 @@ func loadPlan(ctx context.Context, q querier, slug string) (*planRecord, error) 
 	var sources, excludes, retention, delay string
 	var enabled int
 	err := q.QueryRowContext(ctx, `SELECT slug, repo, sources_json, excludes_json, schedule, random_delay, retention_json,
-		timeout_s, enabled, created_at FROM backups_plans WHERE slug = ?`, slug).
-		Scan(&p.Slug, &p.Repo, &sources, &excludes, &p.Schedule, &delay, &retention, &p.TimeoutSeconds, &enabled, &p.CreatedAt)
+		timeout_s, enabled, created_at, enabled_at FROM backups_plans WHERE slug = ?`, slug).
+		Scan(&p.Slug, &p.Repo, &sources, &excludes, &p.Schedule, &delay, &retention, &p.TimeoutSeconds, &enabled, &p.CreatedAt,
+			&p.EnabledAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -313,8 +321,9 @@ func planSlugs(ctx context.Context, q querier) ([]string, error) {
 	return out, rows.Err()
 }
 
-// storePlan writes p's record, keeping the run state a run wrote.
-func storePlan(ctx context.Context, tx *sql.Tx, p planRecord) error {
+// storePlan writes p's record at the time now, keeping the run state a run
+// wrote. A plan that was off or not there and is on now was turned on now.
+func storePlan(ctx context.Context, tx *sql.Tx, p planRecord, now time.Time) error {
 	sources, err := json.Marshal(p.Sources)
 	if err != nil {
 		return err
@@ -327,18 +336,19 @@ func storePlan(ctx context.Context, tx *sql.Tx, p planRecord) error {
 	if err != nil {
 		return err
 	}
-	enabled := 0
+	enabled, enabledAt := 0, ""
 	if p.Enabled {
-		enabled = 1
+		enabled, enabledAt = 1, now.UTC().Format(timeFormat)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO backups_plans (slug, repo, sources_json, excludes_json, schedule, random_delay,
-		retention_json, timeout_s, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		retention_json, timeout_s, enabled, created_at, enabled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (slug) DO UPDATE SET repo = excluded.repo, sources_json = excluded.sources_json,
 		excludes_json = excluded.excludes_json, schedule = excluded.schedule, random_delay = excluded.random_delay,
 		retention_json = excluded.retention_json, timeout_s = excluded.timeout_s, enabled = excluded.enabled,
-		created_at = excluded.created_at`,
+		created_at = excluded.created_at,
+		enabled_at = CASE WHEN excluded.enabled = 1 AND backups_plans.enabled = 0 THEN excluded.enabled_at ELSE backups_plans.enabled_at END`,
 		p.Slug, p.Repo, string(sources), string(excludes), p.Schedule, strconv.Itoa(p.RandomDelaySeconds), string(retention),
-		p.TimeoutSeconds, enabled, p.CreatedAt)
+		p.TimeoutSeconds, enabled, p.CreatedAt, enabledAt)
 	if err != nil {
 		return fmt.Errorf("backups: write plan %s: %w", p.Slug, err)
 	}
@@ -392,7 +402,7 @@ func (m module) setPlan(ctx context.Context, env core.Env, slug string, now, wan
 func writePlan(ctx context.Context, env core.Env, slug string, want *planRecord) error {
 	return env.DB.Write(ctx, func(tx *sql.Tx) error {
 		if want != nil {
-			return storePlan(ctx, tx, *want)
+			return storePlan(ctx, tx, *want, env.Clock.Now())
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_plans WHERE slug = ?`, slug); err != nil {
 			return fmt.Errorf("backups: delete plan %s: %w", slug, err)

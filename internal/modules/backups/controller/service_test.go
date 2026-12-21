@@ -270,6 +270,43 @@ func TestOverdue(t *testing.T) {
 	}
 }
 
+// TestOverdueAfterBeingTurnedOn: a plan turned on again opens a new gap
+// that counts from then, also when its last gap was notified already.
+func TestOverdueAfterBeingTurnedOn(t *testing.T) {
+	w := newWatchRig(t, "h1")
+	plan := backups.RunPlanInfo{Slug: "nightly", Created: stamp(day(-48, 0)), EnabledAt: stamp(day(-48, 0)), Enabled: true,
+		TimeoutSeconds: 3600, LastSuccess: stamp(day(-21, 0)), NextDue: stamp(day(3, 0))}
+	set := func() { w.disp.set("h1", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{plan}}) }
+	set()
+	tick := w.service()
+	w.tickAt(tick, day(9, 1))
+	want := []string{"backup.overdue backup.overdue:h1:nightly:" + plan.LastSuccess + " nightly h1"}
+	if got := w.notes.take(); !slices.Equal(got, want) {
+		t.Fatalf("events before the pause %q, want %q", got, want)
+	}
+
+	plan.EnabledAt, plan.NextDue = stamp(day(72+12, 0)), stamp(day(72+27, 0))
+	set()
+	w.tickAt(tick, day(72+12, 1))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events a minute after the plan was turned on: %q", got)
+	}
+	w.tickAt(tick, day(72+33, 1)) // past 03:00 and the 6 h grace
+	want = []string{"backup.overdue backup.overdue:h1:nightly:" + plan.EnabledAt + " nightly h1"}
+	if got := w.notes.take(); !slices.Equal(got, want) {
+		t.Errorf("events once the new gap is overdue %q, want %q", got, want)
+	}
+
+	// A host whose agent does not say when counts from the last success.
+	plan.EnabledAt, plan.LastSuccess, plan.NextDue = "", stamp(day(72+40, 0)), stamp(day(72+51, 0))
+	set()
+	w.tickAt(tick, day(72+57, 1))
+	want = []string{"backup.overdue backup.overdue:h1:nightly:" + plan.LastSuccess + " nightly h1"}
+	if got := w.notes.take(); !slices.Equal(got, want) {
+		t.Errorf("events without the time it was turned on %q, want %q", got, want)
+	}
+}
+
 func TestOverdueIrregularCalendar(t *testing.T) {
 	w := newWatchRig(t, "h1")
 	// Mon,Thu 03:00: the success on Monday makes Thursday 03:00 next.
@@ -343,11 +380,13 @@ func TestWatchBoundsHostAnswers(t *testing.T) {
 	}
 	badTime := plan("bad-time")
 	badTime.NextDue = "soon"
+	badOn := plan("bad-on")
+	badOn.EnabledAt = "soon"
 	bad := runRec("01JE0000000000000000000A00", "failed")
 	bad.Plan = "Not A Slug"
 	w.disp.set("h1", backups.RunList{Module: "on",
 		Runs:  []backups.RunRecord{bad, runRec("01JE0000000000000000000B00", "failed")},
-		Plans: []backups.RunPlanInfo{plan("Not A Slug"), badTime, plan("nightly")}})
+		Plans: []backups.RunPlanInfo{plan("Not A Slug"), badTime, badOn, plan("nightly")}})
 	w.disp.set("h2", backups.RunList{Module: "on", Plans: []backups.RunPlanInfo{plan("nightly")}})
 	tick := w.service()
 	w.tickAt(tick, day(9, 1))

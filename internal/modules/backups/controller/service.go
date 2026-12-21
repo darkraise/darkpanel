@@ -72,6 +72,7 @@ type runList struct {
 type planInfo struct {
 	Slug        string `json:"slug"`
 	Created     string `json:"created"`
+	EnabledAt   string `json:"enabledAt"`
 	Enabled     bool   `json:"enabled"`
 	Timeout     int    `json:"timeout"`
 	LastSuccess string `json:"lastSuccess"`
@@ -296,7 +297,7 @@ func accepted(ans runList, since string) (out runList, dropped int, err error) {
 			continue
 		}
 		ok := planSlug.MatchString(p.Slug)
-		for _, t := range []*string{&p.Created, &p.LastSuccess, &p.NextDue} {
+		for _, t := range []*string{&p.Created, &p.EnabledAt, &p.LastSuccess, &p.NextDue} {
 			if *t == "" {
 				continue
 			}
@@ -469,8 +470,9 @@ func (w *watcher) overdue(ctx context.Context, hosts []watchedHost) error {
 }
 
 // overdueSince is the success a plan's gap counts from (its creation when
-// it never succeeded) and the time the gap becomes overdue; ok is false
-// for a disabled plan and one with no next due time.
+// it never succeeded, and when it was turned on when that is later) and the
+// time the gap becomes overdue; ok is false for a disabled plan and one with
+// no next due time.
 func overdueSince(p planInfo) (base string, overdueAt time.Time, ok bool) {
 	if !p.Enabled || p.NextDue == "" {
 		return "", time.Time{}, false
@@ -478,6 +480,11 @@ func overdueSince(p planInfo) (base string, overdueAt time.Time, ok bool) {
 	base = p.LastSuccess
 	if base == "" {
 		base = p.Created
+	}
+	if on, err := time.Parse(time.RFC3339, p.EnabledAt); err == nil {
+		if at, err := time.Parse(time.RFC3339, base); err != nil || on.After(at) {
+			base = p.EnabledAt
+		}
 	}
 	due, err := time.Parse(time.RFC3339, p.NextDue)
 	if err != nil || base == "" {

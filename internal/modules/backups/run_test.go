@@ -617,8 +617,8 @@ func TestRunListShape(t *testing.T) {
 		t.Errorf("run.list of a's failures: %+v", l.Runs)
 	}
 	want := []RunPlanInfo{
-		{Slug: "a", Created: "2026-12-06T12:00:00Z", Enabled: true, TimeoutSeconds: 21600, LastSuccess: success.Start, NextDue: "2026-12-07T04:00:00Z"},
-		{Slug: "b", Created: "2026-12-06T12:00:00Z", Enabled: false, TimeoutSeconds: 21600, NextDue: "2026-12-07T04:00:00Z"},
+		{Slug: "a", Created: "2026-12-06T12:00:00Z", EnabledAt: "2026-12-06T12:00:00Z", Enabled: true, TimeoutSeconds: 21600, LastSuccess: success.Start, NextDue: "2026-12-07T04:00:00Z"},
+		{Slug: "b", Created: "2026-12-06T12:00:00Z", EnabledAt: "2026-12-06T12:00:00Z", Enabled: false, TimeoutSeconds: 21600, NextDue: "2026-12-07T04:00:00Z"},
 	}
 	if !slices.Equal(l.Plans, want) || success.Start != "2026-12-06T14:00:00Z" {
 		t.Errorf("plans %+v, want %+v", l.Plans, want)
@@ -627,7 +627,7 @@ func TestRunListShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"runs"`, `"cursor"`, `"module"`, `"plans"`, `"lastSuccess"`, `"nextDue"`, `"timeout"`, `"created"`,
+	for _, key := range []string{`"runs"`, `"cursor"`, `"module"`, `"plans"`, `"lastSuccess"`, `"nextDue"`, `"timeout"`, `"created"`, `"enabledAt"`,
 		`"snapshots"`, `"start"`, `"end"`, `"state"`} {
 		if !strings.Contains(string(raw), key) {
 			t.Errorf("run.list answer lacks %s: %s", key, raw)

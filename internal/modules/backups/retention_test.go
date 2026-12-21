@@ -664,6 +664,82 @@ func TestNextDueOfARecreatedPlan(t *testing.T) {
 	}
 }
 
+// TestNextDueAfterBeingTurnedOn: a plan is not late for the runs it could
+// not make while it was off, however it was turned on again.
+func TestNextDueAfterBeingTurnedOn(t *testing.T) {
+	ctx := context.Background()
+	enable := func(r *runRig, _ core.ChangeView) { r.apply("enable", SlugInput{Slug: "a"}) }
+	disable := func(r *runRig) core.ChangeView { return r.apply("disable", SlugInput{Slug: "a"}) }
+	undo := func(r *runRig, cv core.ChangeView) { r.undo(cv.ID) }
+	module := func(on bool) func(r *runRig) {
+		return func(r *runRig) {
+			r.setFlag(on)
+			if err := r.m.OnEnabled(ctx, r.env(agentAdmin), on); err != nil {
+				r.t.Fatal(err)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		off func(r *runRig) core.ChangeView
+		on  func(r *runRig, off core.ChangeView)
+	}{
+		"enabled":                    {disable, enable},
+		"the undo of a disable":      {disable, undo},
+		"the undo of a delete":       {func(r *runRig) core.ChangeView { return r.apply("delete", SlugInput{Slug: "a"}) }, undo},
+		"the module turned on again": {func(r *runRig) core.ChangeView { module(false)(r); return core.ChangeView{} }, func(r *runRig, _ core.ChangeView) { module(true)(r) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRunRig(t)
+			r.run.answer = func(cmd core.Cmd) (core.CmdResult, error) {
+				if len(cmd.Args) == 5 {
+					return elapseAt0300(cmd)
+				}
+				return calendarAnswer(cmd)
+			}
+			r.apply("create", validPlan("a"))
+			r.clock.Advance(time.Hour)
+			success := r.mustRun("a")
+			before := r.runList(RunListInput{}).Plans[0]
+			if before.LastSuccess != success.Start || before.NextDue != success.NextDue || before.EnabledAt != before.Created {
+				t.Fatalf("before the pause: %+v, want the run's times and enabled at its creation", before)
+			}
+			// An edit turns nothing on.
+			edited := validPlan("a")
+			edited.TimeoutSeconds = 7200
+			r.apply("update", edited)
+			if p := r.runList(RunListInput{}).Plans[0]; p.EnabledAt != before.EnabledAt || p.NextDue != before.NextDue {
+				t.Errorf("after an edit: %+v, want enabled at %s and due %s as before", p, before.EnabledAt, before.NextDue)
+			}
+
+			off := c.off(r)
+			r.clock.Advance(60 * day)
+			c.on(r, off)
+			on := stamp(r.clock.Now())
+			// 03:00 UTC on the day after, plus the hour of delay.
+			const want = "2027-02-05T04:00:00Z"
+			if p := r.runList(RunListInput{}).Plans[0]; p.LastSuccess != success.Start || p.EnabledAt != on || p.NextDue != want {
+				t.Errorf("turned on again: %+v, want its last success %s, enabled at %s and due %s", p, success.Start, on, want)
+			}
+
+			r.pipe.backup = func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: "Fatal: boom"} }
+			r.pipe.elapse = func(core.Cmd) (core.CmdResult, error) { return core.CmdResult{ExitCode: 1}, nil }
+			if rec := r.mustRun("a"); rec.NextDue != "" {
+				t.Errorf("a first run whose due time cannot be worked out is due %q, from before the pause", rec.NextDue)
+			}
+			r.pipe.elapse = nil
+			r.clock.Advance(3 * day)
+			rec := r.mustRun("a")
+			if p := r.runList(RunListInput{}).Plans[0]; rec.State != RunFailed || rec.NextDue != want || p.NextDue != want {
+				t.Errorf("a failed run: %s, due %q, the plan %q; want failed and due %s", rec.State, rec.NextDue, p.NextDue, want)
+			}
+			r.pipe.backup = summaryOK
+			if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.NextDue != "2027-02-08T04:00:00Z" {
+				t.Errorf("a success: %s, due %q; want succeeded and due the day after it", rec.State, rec.NextDue)
+			}
+		})
+	}
+}
+
 func TestRunMeasuresTheRepository(t *testing.T) {
 	r := newRunRig(t)
 	r.apply("create", validPlan("a"))

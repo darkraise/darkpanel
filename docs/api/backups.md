@@ -950,6 +950,7 @@ Returned in the `output` field of the response.
 | `plans` | array of object | yes |  |
 | `plans[].created` | string | yes |  |
 | `plans[].enabled` | boolean | yes |  |
+| `plans[].enabledAt` | string | yes |  |
 | `plans[].lastSuccess` | string | yes |  |
 | `plans[].nextDue` | string | yes |  |
 | `plans[].slug` | string | yes |  |

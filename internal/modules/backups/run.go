@@ -785,8 +785,11 @@ type RunList struct {
 // RunPlanInfo is what the controller needs of a plan to tell when it is
 // overdue. Times are RFC 3339 in UTC, "" when there is none.
 type RunPlanInfo struct {
-	Slug           string `json:"slug"`
-	Created        string `json:"created"`
+	Slug    string `json:"slug"`
+	Created string `json:"created"`
+	// EnabledAt is when the plan's timer was last turned on, by its creation
+	// too.
+	EnabledAt      string `json:"enabledAt"`
 	Enabled        bool   `json:"enabled"`
 	TimeoutSeconds int    `json:"timeout"`
 	LastSuccess    string `json:"lastSuccess"`
@@ -853,11 +856,13 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	if err := rows.Err(); err != nil {
 		return RunList{}, fmt.Errorf("backups: read the runs: %w", err)
 	}
-	// Runs from before the plan's creation are of a deleted plan of its name.
-	prows, err := q.QueryContext(ctx, `SELECT p.slug, p.created_at, p.enabled, p.timeout_s,
+	// Runs from before the plan's creation are of a deleted plan of its name,
+	// and one from before its timer was last turned on holds an old due time.
+	prows, err := q.QueryContext(ctx, `SELECT p.slug, p.created_at, p.enabled_at, p.enabled, p.timeout_s,
 		COALESCE((SELECT MAX(r.started_at) FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at AND r.state = 'succeeded'), ''),
-		COALESCE((SELECT r.next_due FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at ORDER BY r.id DESC LIMIT 1), ''),
-		EXISTS (SELECT 1 FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at)
+		COALESCE((SELECT r.next_due FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at)
+			ORDER BY r.id DESC LIMIT 1), ''),
+		EXISTS (SELECT 1 FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at))
 		FROM backups_plans p ORDER BY p.slug`)
 	if err != nil {
 		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
@@ -866,13 +871,16 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	var neverRan []int
 	for prows.Next() {
 		var p RunPlanInfo
-		var created, success string
+		var created, enabledAt, success string
 		var ran bool
-		if err := prows.Scan(&p.Slug, &created, &p.Enabled, &p.TimeoutSeconds, &success, &p.NextDue, &ran); err != nil {
+		if err := prows.Scan(&p.Slug, &created, &enabledAt, &p.Enabled, &p.TimeoutSeconds, &success, &p.NextDue, &ran); err != nil {
 			return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 		}
 		if p.Created, err = parseStamp(created); err == nil {
 			p.LastSuccess, err = parseStamp(success)
+		}
+		if err == nil {
+			p.EnabledAt, err = parseStamp(enabledAt)
 		}
 		if err != nil {
 			return RunList{}, fmt.Errorf("backups: read plan %s: %w", p.Slug, err)
@@ -889,10 +897,11 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	if len(neverRan) == 0 {
 		return out, nil
 	}
-	// A plan with no run record has no due time on record, and one whose
-	// timer never fires would never be overdue: it counts from its creation,
-	// as its first record will. A time that cannot be worked out stays
-	// empty, since failing the read would hold back every run of the host.
+	// A plan with no run record since its timer was turned on has no due time
+	// on record, and one whose timer never fires would never be overdue: it
+	// counts from then, as its next record will. A time that cannot be worked
+	// out stays empty, since failing the read would hold back every run of
+	// the host.
 	dctx, cancel := context.WithTimeout(ctx, neverRanTimeout)
 	defer cancel()
 	d := RunDeps{DB: env.DB, Exec: env.Exec}

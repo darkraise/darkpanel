@@ -82,6 +82,9 @@
           "created": {
             "type": "string"
           },
+          "enabledAt": {
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -99,6 +102,7 @@
         "required": [
           "slug",
           "created",
+          "enabledAt",
           "enabled",
           "timeout",
           "lastSuccess",
