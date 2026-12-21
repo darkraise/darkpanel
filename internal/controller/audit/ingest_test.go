@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"reflect"
@@ -456,46 +457,65 @@ func TestIngestStoresTheLifecyclePhasesAndResults(t *testing.T) {
 	}
 }
 
-// recordingNotifier keeps every event it is given.
-type recordingNotifier struct{ events []core.NotifyEvent }
+// recordingNotifier keeps every event it is given but those about refuse.
+type recordingNotifier struct {
+	events []core.NotifyEvent
+	refuse string
+}
 
 func (r *recordingNotifier) Emit(_ context.Context, _ *sql.Tx, e core.NotifyEvent) error {
+	if r.refuse != "" && e.Facts.Subject == r.refuse {
+		return errors.New("refused")
+	}
 	r.events = append(r.events, e)
 	return nil
 }
 
-// An automatic deploy or update that failed sends its own notification
-// (spec 1.7), so its apply error sends no change.failed; a failed revert
-// of one, which leaves it needing repair, still does, as does a person's.
+// An automatic change's own kind says that it failed, whoever ended it, and
+// change.failed is added only when the change was left needing repair.
 func TestNoChangeFailedForAutoActors(t *testing.T) {
 	_, db, _ := newTestStore(t)
 	ctx := context.Background()
-	failed := func(seq int64, change, actor, phase string) core.JournalEntry {
+	failed := func(seq int64, change, actor, phase, code, input string) core.JournalEntry {
 		e := journalEntry(seq, t0)
-		e.ChangeID, e.Actor, e.Phase, e.Action, e.Result, e.ErrorCode = change, actor, phase, "stacks.stack.deploy", "error", "docker.compose_failed"
+		e.ChangeID, e.Actor, e.Phase, e.Action, e.Result, e.ErrorCode = change, actor, phase, "stacks.stack.deploy", "error", code
+		e.Input = json.RawMessage(input)
 		return e
 	}
+	const composeFailed, repair = "docker.compose_failed", string(errcode.NeedsRepair)
 	entries := []core.JournalEntry{
-		failed(1, "c1", core.ActorAutoDeploy, "apply"),
-		failed(2, "c2", core.ActorAutoUpdate, "apply"),
-		failed(3, "c3", "user:u1", "apply"),
-		failed(4, "c4", core.ActorAutoUpdate, "apply"),
-		failed(5, "c4", core.ActorAutoUpdate, "revert"),
+		failed(1, "c1", core.ActorAutoDeploy, "apply", composeFailed, `{"name":"shop","commit":"c0ffee"}`),
+		failed(2, "c2", core.ActorAutoUpdate, "apply", composeFailed, `{"project":"blog","autoDigest":"sha256:1"}`),
+		failed(3, "c3", "user:u1", "apply", composeFailed, `{"name":"shop"}`),
+		failed(4, "c4", core.ActorAutoUpdate, "apply", repair, `{"name":"pg"}`),
+		failed(5, "c5", core.ActorAutoDeploy, "apply", repair, `{"name":"shop"}`),
+		failed(6, "c6", "user:u1", "apply", repair, `{"name":"shop"}`),
+		// A subject the kind's template refuses may not hold the journal up.
+		failed(7, "c7", core.ActorAutoDeploy, "apply", composeFailed, `{"name":"No Such/Name"}`),
+		failed(8, "c8", core.ActorAutoDeploy, "apply", composeFailed, `{}`),
 	}
-	n := &recordingNotifier{}
+	n := &recordingNotifier{refuse: "No Such/Name"}
 	if err := db.Write(ctx, func(tx *sql.Tx) error { return notifyEntries(ctx, tx, n, "h1", entries) }); err != nil {
 		t.Fatal(err)
 	}
-	type sent struct{ kind, key, state string }
+	type sent struct{ kind, key, state, subject string }
 	var got []sent
 	for _, e := range n.events {
-		got = append(got, sent{e.Kind, e.DedupeKey, e.Facts.State})
+		got = append(got, sent{e.Kind, e.DedupeKey, e.Facts.State, e.Facts.Subject})
 	}
 	want := []sent{
-		{core.NotifyChangeFailed, "change.failed:h1:c3", core.StateFailed},
-		{core.NotifyChangeFailed, "change.failed:h1:c4", core.StateNeedsRepair},
+		{core.NotifyStackDeployFailed, "stack.deploy_failed:h1:c1", "", "shop"},
+		{core.NotifyImageAutoUpdateFailed, "image.auto_update_failed:h1:c2", "", "blog"},
+		{core.NotifyChangeFailed, "change.failed:h1:c3", core.StateFailed, ""},
+		{core.NotifyImageAutoUpdateFailed, "image.auto_update_failed:h1:c4", "", "pg"},
+		{core.NotifyChangeFailed, "change.failed:h1:c4", core.StateNeedsRepair, ""},
+		{core.NotifyStackDeployFailed, "stack.deploy_failed:h1:c5", "", "shop"},
+		{core.NotifyChangeFailed, "change.failed:h1:c5", core.StateNeedsRepair, ""},
+		{core.NotifyChangeFailed, "change.failed:h1:c6", core.StateNeedsRepair, ""},
+		{core.NotifyChangeFailed, "change.failed:h1:c7", core.StateFailed, ""},
+		{core.NotifyChangeFailed, "change.failed:h1:c8", core.StateFailed, ""},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("emitted %+v, want %+v", got, want)
+		t.Errorf("emitted\n%+v\nwant\n%+v", got, want)
 	}
 }

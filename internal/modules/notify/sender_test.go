@@ -470,6 +470,17 @@ func TestRoutingAndDedupe(t *testing.T) {
 		DedupeKey: "change.failed:c"}); id != "" {
 		t.Errorf("a repeated change key stored event %s", id)
 	}
+	// So is the key of an automatic change that failed, however late the
+	// repeat: a host whose journal starts over sends its old entries again.
+	for _, kind := range []string{core.NotifyStackDeployFailed, core.NotifyImageAutoUpdateFailed} {
+		ev := core.NotifyEvent{Kind: kind, Severity: core.SeverityInfo, Title: "t", Body: "b", DedupeKey: kind + ":h1:c1"}
+		first := x.emit(ev)
+		x.drain(x.o)
+		x.clock.Advance(time.Hour)
+		if id := x.emit(ev); first == "" || id != "" {
+			t.Errorf("%s stored event %q and, repeated an hour later, %q; want one event", kind, first, id)
+		}
+	}
 
 	// Dedupe: a repeat within 10 minutes of a sent or pending delivery is
 	// stored and not delivered; one after 10 minutes is delivered.

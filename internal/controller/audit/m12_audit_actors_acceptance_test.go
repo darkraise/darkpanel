@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,8 +185,12 @@ func TestM12AuditActors(t *testing.T) {
 			t.Errorf("the audit filtered by %s holds %d rows, want %d", actor, len(byActor), want)
 		}
 	}
-	// Their failures are announced by the services, not as change.failed.
-	if len(n.events) != 0 {
-		t.Errorf("automatic changes emitted %+v, want no change.failed", n.events)
+	// Their failures are announced as their own kinds, not as change.failed.
+	var kinds []string
+	for _, ev := range n.events {
+		kinds = append(kinds, ev.Kind+" "+ev.Facts.Subject)
+	}
+	if want := []string{core.NotifyStackDeployFailed + " shop", core.NotifyImageAutoUpdateFailed + " pg1"}; !slices.Equal(kinds, want) {
+		t.Errorf("automatic changes emitted %q, want %q", kinds, want)
 	}
 }

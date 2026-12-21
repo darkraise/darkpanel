@@ -37,8 +37,8 @@ func newNotifier(clock core.Clock) *notifier {
 }
 
 // Emit stores e and one pending delivery per enabled channel whose routing
-// matches it, in tx. An event with Facts gets its kind's fixed text. A change's key (change.failed, change.auto_reverted) is
-// stored once: a repeat stores nothing and returns nil. A channel with a
+// matches it, in tx. An event with Facts gets its kind's fixed text. A change's key (change.failed, change.auto_reverted,
+// stack.deploy_failed, image.auto_update_failed) is stored once: a repeat stores nothing and returns nil. A channel with a
 // sent or pending delivery of an event with the same key from the last 10
 // minutes gets no delivery.
 func (n *notifier) Emit(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) error {
@@ -70,7 +70,8 @@ func (n *notifier) emit(ctx context.Context, tx *sql.Tx, e core.NotifyEvent, ski
 	at := now.Format(timeFormat)
 	res, err := tx.ExecContext(ctx, `INSERT INTO notify_events (id, kind, severity, host_id, title, body, dedupe_key, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (dedupe_key) WHERE kind IN ('change.failed', 'change.auto_reverted') DO NOTHING`,
+		ON CONFLICT (dedupe_key) WHERE kind IN ('change.failed', 'change.auto_reverted') DO NOTHING
+		ON CONFLICT (dedupe_key) WHERE kind IN ('stack.deploy_failed', 'image.auto_update_failed') DO NOTHING`,
 		id.String(), e.Kind, e.Severity, e.HostID, e.Title, e.Body, e.DedupeKey, at)
 	if err != nil {
 		return fmt.Errorf("notify: store the %s event: %w", e.Kind, err)

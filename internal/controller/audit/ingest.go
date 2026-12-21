@@ -1,8 +1,10 @@
 package audit
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -392,20 +394,26 @@ func (s *Store) advance(ctx context.Context, hostID, epoch string, entries []cor
 // (the failed revert of a failed apply is journaled as a revert), is
 // change.failed too; a revert by the revert timer that succeeded, or a
 // revert-watchdog entry, is change.auto_reverted. The failed apply of an
-// automatic deploy or update sends none: its controller service sends
-// stack.deploy_failed or image.auto_update_failed. Keys name the host, so an
-// agent's change ids never meet another host's; a change's key is stored
-// once, so entries ingested again emit nothing.
+// automatic deploy or update is stack.deploy_failed or
+// image.auto_update_failed instead, and change.failed as well when it left
+// the change needing repair. Keys name the host, so an agent's change ids
+// never meet another host's; a change's key is stored once, so entries
+// ingested again emit nothing.
 func notifyEntries(ctx context.Context, tx *sql.Tx, n core.Notifier, hostID string, entries []core.JournalEntry) error {
 	for _, e := range entries {
 		var kind, state string
 		switch {
 		case e.ChangeID == "":
 			continue
-		case e.Phase == "apply" && e.Result == "error" && (e.Actor == core.ActorAutoDeploy || e.Actor == core.ActorAutoUpdate):
-			continue
 		case e.Phase == "apply" && e.Result == "error":
+			repair := e.ErrorCode == string(errcode.NeedsRepair)
+			if notifyAutomatic(ctx, tx, n, hostID, e) && !repair {
+				continue
+			}
 			kind, state = core.NotifyChangeFailed, core.StateFailed
+			if repair {
+				state = core.StateNeedsRepair
+			}
 		case e.Phase == "revert" && e.Result != "ok":
 			kind, state = core.NotifyChangeFailed, core.StateNeedsRepair
 		case e.Phase == "revert" && e.Actor == lifecycle.ActorRevertTimer, e.Phase == lifecycle.PhaseRevertWatchdog:
@@ -420,4 +428,31 @@ func notifyEntries(ctx context.Context, tx *sql.Tx, n core.Notifier, hostID stri
 		}
 	}
 	return nil
+}
+
+// notifyAutomatic emits the own kind of a failed automatic deploy or
+// update, naming the stack, project or instance its input names. It reports
+// false for any other actor, and for a subject the kind refuses: the host
+// wrote it, and an error here would keep the whole journal from being
+// stored, so the caller sends change.failed.
+func notifyAutomatic(ctx context.Context, tx *sql.Tx, n core.Notifier, hostID string, e core.JournalEntry) bool {
+	var kind string
+	switch e.Actor {
+	case core.ActorAutoDeploy:
+		kind = core.NotifyStackDeployFailed
+	case core.ActorAutoUpdate:
+		kind = core.NotifyImageAutoUpdateFailed
+	default:
+		return false
+	}
+	var in struct {
+		Name    string `json:"name"`
+		Project string `json:"project"`
+	}
+	if err := json.Unmarshal(e.Input, &in); err != nil {
+		return false
+	}
+	subject := cmp.Or(in.Project, in.Name)
+	return subject != "" && n.Emit(ctx, tx, core.NotifyEvent{Kind: kind, HostID: hostID, DedupeKey: kind + ":" + hostID + ":" + e.ChangeID,
+		Facts: &core.NotifyFacts{Subject: subject}}) == nil
 }
