@@ -573,7 +573,10 @@ func (h planWrite) Plan(ctx context.Context, env core.Env, in PlanInput) (core.P
 		{Op: op, Text: filepath.Join(h.m.d.unitDir, serviceName(c.slug))},
 		{Op: op, Text: filepath.Join(h.m.d.unitDir, timerName(c.slug))},
 	}
-	return core.PlanOutcome{Diff: diff, StateHash: digest(string(h.m.doc(c.now).State), string(h.m.doc(c.want).State))}, nil
+	// The apply plans again and gives a new plan its own creation time.
+	want := *c.want
+	want.CreatedAt = ""
+	return core.PlanOutcome{Diff: diff, StateHash: digest(string(h.m.doc(c.now).State), string(h.m.doc(&want).State))}, nil
 }
 
 func (h planWrite) Apply(ctx context.Context, env core.Env, in PlanInput) (PlanChanged, error) {

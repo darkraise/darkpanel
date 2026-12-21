@@ -131,6 +131,7 @@ type planRig struct {
 	// stateDir is the rig's stop-state tree, in place of StateDir.
 	stateDir string
 	writer   *platform.Files
+	clock    *coretest.FakeClock
 	engine   *lifecycle.Engine
 }
 
@@ -154,7 +155,7 @@ func newPlanRig(t *testing.T) *planRig {
 	}
 	unitDir := t.TempDir()
 	r := &planRig{t: t, db: db, run: &fakeRunner{answer: calendarAnswer}, units: &fakeUnits{active: map[string]bool{}}, unitDir: unitDir,
-		stateDir: filepath.Join(t.TempDir(), "backups")}
+		stateDir: filepath.Join(t.TempDir(), "backups"), clock: coretest.NewFakeClock(agentT0)}
 	oldTree := openStateTree
 	openStateTree = func() (core.TreeFiles, error) {
 		return platform.NewFiles(platform.FilesConfig{
@@ -216,7 +217,7 @@ func newPlanRig(t *testing.T) *planRig {
 
 func (r *planRig) env(p core.Principal) core.Env {
 	return core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: r.writer, Units: r.units, Tools: fakeTools{}, Sealer: coretest.Sealer{},
-		Principal: p, Clock: coretest.NewFakeClock(agentT0), Log: slog.New(slog.DiscardHandler)}
+		Principal: p, Clock: r.clock, Log: slog.New(slog.DiscardHandler)}
 }
 
 // calendarAnswer is systemd-analyze calendar, with or without a base time:
@@ -252,6 +253,8 @@ func (r *planRig) applyAs(p core.Principal, verb string, in any) (core.ChangeVie
 	if err != nil {
 		return core.ChangeView{}, err
 	}
+	// Time passes while somebody reads the plan.
+	r.clock.Advance(time.Second)
 	cv, err := r.engine.Apply(context.Background(), p, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
 	if err == nil && cv.Error != nil {
 		err = errcode.New(errcode.Code(cv.Error.Code), cv.Error.Message)
