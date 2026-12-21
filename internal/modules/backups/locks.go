@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -54,8 +55,15 @@ func unlockStale(ctx context.Context, rc resticCtx, now time.Time, secrets []str
 			if l.Hostname != host || now.Sub(l.Time) > staleLockAge {
 				continue
 			}
-			// No program to read is a process that is gone.
-			if exe, err := processExe(l.PID); err == nil && !strings.HasPrefix(filepath.Base(exe), "restic") {
+			// A signal to an id below 1 goes to a whole process group.
+			if l.PID <= 1 {
+				return fmt.Errorf("the lock of %s names process %d, which no restic is", l.Time.UTC().Format(time.RFC3339), l.PID)
+			}
+			switch exe, err := processExe(l.PID); {
+			case errors.Is(err, fs.ErrNotExist):
+			case err != nil:
+				return fmt.Errorf("read the program of process %d: %w", l.PID, err)
+			case !strings.HasPrefix(filepath.Base(exe), "restic"):
 				return fmt.Errorf("the lock of %s names process %d, which is %s now", l.Time.UTC().Format(time.RFC3339), l.PID, exe)
 			}
 		}

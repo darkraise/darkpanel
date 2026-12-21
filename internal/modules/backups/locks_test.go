@@ -45,13 +45,16 @@ func lockFile(host string, pid int, at time.Time) string {
 }
 
 // useProcesses makes this host web-1, whose processes run the programs of
-// exes, by process id.
+// exes, by process id; one with no name cannot be read.
 func useProcesses(t *testing.T, exes map[int]string) {
 	t.Helper()
 	oldHost, oldExe := hostname, processExe
 	hostname = func() (string, error) { return "web-1", nil }
 	processExe = func(pid int) (string, error) {
 		if exe, ok := exes[pid]; ok {
+			if exe == "" {
+				return "", fs.ErrPermission
+			}
 			return exe, nil
 		}
 		return "", fs.ErrNotExist
@@ -76,10 +79,14 @@ func TestUnlockStale(t *testing.T) {
 		{"the id of another program, too old to be asked", lockedRepo{lockA: lockFile("web-1", 300, old)}, true},
 		{"the same id on another host", lockedRepo{lockA: lockFile("db-1", 300, young)}, true},
 		{"one gone, one the id of another program", lockedRepo{lockA: lockFile("web-1", 100, young), lockB: lockFile("web-1", 300, young)}, false},
+		{"a process that cannot be read", lockedRepo{lockA: lockFile("web-1", 400, young)}, false},
+		{"the id of init", lockedRepo{lockA: lockFile("web-1", 1, young)}, false},
+		{"no process id", lockedRepo{lockA: lockFile("web-1", 0, young)}, false},
+		{"the id of a process group", lockedRepo{lockA: lockFile("web-1", -300, young)}, false},
 		{"not a lock file", lockedRepo{lockA: "{"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			useProcesses(t, map[int]string{200: "/var/lib/darkpanel/tools/restic-0.20.0", 201: "/usr/bin/restic (deleted)", 300: "/usr/sbin/sshd"})
+			useProcesses(t, map[int]string{200: "/var/lib/darkpanel/tools/restic-0.20.0", 201: "/usr/bin/restic (deleted)", 300: "/usr/sbin/sshd", 400: ""})
 			fake := &pipeFake{run: tt.locks.run}
 			unlockStale(context.Background(), resticCtxFor(fake, "/restic", s3Target(), "s3:https://x/y", repoPassword, repoSecret), agentT0, nil)
 			var ran [][]string
