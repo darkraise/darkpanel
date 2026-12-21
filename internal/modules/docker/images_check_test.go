@@ -449,6 +449,38 @@ func icMoveTag(t *testing.T, h *dkHost, ref, id string) {
 // TestUpdatesFollowTheContainers: projects a and b share redis:7. What a
 // container runs decides whether it is current, whatever the tag names, and
 // an update and its undo show at once.
+// An image that an update replaced is still known after a later check, so
+// the undo that runs it again shows the update at once.
+func TestUndoAfterACheckShowsTheUpdate(t *testing.T) {
+	h, k := icHost(t)
+	h.docker.store = icContainerd
+	put := func(c byte, tags ...string) {
+		h.docker.putImage(dockerapi.ImageSummary{ID: icDigest(c), RepoTags: tags, RepoDigests: []string{"redis@" + icDigest(c)}})
+	}
+	put('1', "redis:7")
+	h.docker.registry["redis:7"] = dockerapi.Descriptor{Digest: icDigest('2')}
+	icContainer(h, "a-cache-1", "redis:7", icLabels("a"))
+	icCheck(t, h, k, `{}`)
+	put('2')
+	icMoveTag(t, h, "redis:7", icDigest('2'))
+	icRun(t, h, "a-cache-1", icDigest('2'))
+	icCheck(t, h, k, `{"force":true}`)
+	answer := h.docker.registry["redis:7"]
+	delete(h.docker.registry, "redis:7")
+	icCheck(t, h, k, `{"force":true}`)
+	h.docker.registry["redis:7"] = answer
+	icCheck(t, h, k, `{"force":true}`)
+	if c := icContainerOf(icUpdates(t, h, k), "a-cache-1"); c.Status != "current" {
+		t.Fatalf("after the update: %+v, want current", c)
+	}
+	icMoveTag(t, h, "redis:7", icDigest('1'))
+	icRun(t, h, "a-cache-1", icDigest('1'))
+	u := icUpdates(t, h, k)
+	if c, p := icContainerOf(u, "a-cache-1"), icProject(u, "a"); c.Status != "update_available" || !p.UpdateAvailable {
+		t.Errorf("after the undo: container %+v, project %+v; want the update shown without a new check", c, p)
+	}
+}
+
 func TestUpdatesFollowTheContainers(t *testing.T) {
 	for name, store := range map[string][][2]string{"containerd": icContainerd, "classic": {{"Backing Filesystem", "extfs"}}} {
 		t.Run(name, func(t *testing.T) {

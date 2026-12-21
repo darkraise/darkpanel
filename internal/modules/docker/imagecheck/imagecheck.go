@@ -45,6 +45,9 @@ const (
 	Interval = 23 * time.Hour
 	// RateLimitWait is how long a rate-limited reference waits.
 	RateLimitWait = 6 * time.Hour
+
+	// maxImages is how many images a Result keeps for a reference.
+	maxImages = 50
 )
 
 // Store names the image store /info describes: the containerd store reports
@@ -171,7 +174,7 @@ func IsPinned(ref string) bool { return strings.Contains(ref, "@") }
 type Result struct {
 	Ref, Status, Reason         string
 	LocalDigest, RegistryDigest string
-	Images                      []string  // the IDs of the images the host had for the reference when the registry answered
+	Images                      []string  // the IDs of the images the host has had for the reference up to the registry's answer
 	CheckedAt                   time.Time // the last registry request, or the check of a pinned or local image
 	RetryAfter                  time.Time // zero unless the registry rate-limited the reference
 }
@@ -221,6 +224,19 @@ func isLocal(img dockerapi.ImageInspect) bool {
 		return len(id.Pull) == 0
 	}
 	return len(img.RepoDigests) == 0
+}
+
+// known is the images of now and those an earlier answer knew, newest first
+// and at most maxImages: an undo runs an earlier image again, which is no
+// newer for it.
+func known(now, before []string) []string {
+	out := make([]string, 0, len(now)+len(before))
+	for _, id := range slices.Concat(now, before) {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out[:min(len(out), max(len(now), maxImages))]
 }
 
 // due reports whether a check of ref asks the registry: always with force,
@@ -282,7 +298,7 @@ func Check(ctx context.Context, api API, ref string, running []string, store str
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return Result{}, false, err
 		}
-		r.Status, r.Reason = Unknown, ReasonUnreachable
+		r.Status, r.Reason, r.Images = Unknown, ReasonUnreachable, prev.Images
 		var re *dockerapi.RegistryError
 		if errors.As(err, &re) {
 			switch re.Status {
@@ -297,7 +313,7 @@ func Check(ctx context.Context, api API, ref string, running []string, store str
 		return r, true, nil
 	}
 	r.RegistryDigest = desc.Digest
-	r.Images = slices.Compact(slices.Sorted(slices.Values(append([]string{local.ID}, running...))))
+	r.Images = known(append([]string{local.ID}, running...), prev.Images)
 	r.Status = Compare(local, ref, desc, store)
 	return r, true, nil
 }
