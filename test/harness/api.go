@@ -18,6 +18,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/controller/api"
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
 // apiTimeout bounds one API request; every call of the scenarios also has
@@ -53,6 +54,8 @@ type APIError struct {
 	Status int
 	Code   string
 	Detail string
+	// Fields are the problem's field errors.
+	Fields []errcode.FieldError
 }
 
 func (e *APIError) Error() string {
@@ -255,11 +258,12 @@ func (a *API) do(ctx context.Context, method, path string, body, out any) error 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		e := &APIError{Status: resp.StatusCode}
 		var p struct {
-			Code   string `json:"code"`
-			Detail string `json:"detail"`
+			Code   string               `json:"code"`
+			Detail string               `json:"detail"`
+			Errors []errcode.FieldError `json:"errors"`
 		}
 		if json.Unmarshal(data, &p) == nil && p.Code != "" {
-			e.Code, e.Detail = p.Code, p.Detail
+			e.Code, e.Detail, e.Fields = p.Code, p.Detail, p.Errors
 		} else {
 			e.Detail = string(data[:min(len(data), maxProblemBody)])
 		}

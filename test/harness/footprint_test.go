@@ -18,6 +18,9 @@ import (
 	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/modules/stacks"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/update"
 	"github.com/darkraise/darkpanel/test/harness/vm"
@@ -36,7 +39,7 @@ const (
 	fpExtraAgents   = 9
 	// fpDeadline bounds TestFootprint. The workflow step that runs it must keep its -timeout at least fpDeadline
 	// plus 10 minutes, for the cleanups that stop the VMs.
-	fpDeadline = 45 * time.Minute
+	fpDeadline = 55 * time.Minute
 )
 
 // fpRun is what the steps of TestFootprint share.
@@ -52,8 +55,8 @@ type fpRun struct {
 }
 
 // TestFootprint is the footprint gate of spec section 9 (R76, S6) and of the M10 spec's OP-5 (A46): the real agent
-// of an enrolled VM, idle with every module enabled, the metrics sampler among them, stays within fpAgentMax of
-// resident memory, and the controller, which manages its own host, that VM and fpExtraAgents harness-only agents
+// of an enrolled VM, idle with every module enabled, the metrics sampler among them, and with one backup plan, one
+// database instance and one stack, stays within fpAgentMax of resident memory, and the controller, which manages its own host, that VM and fpExtraAgents harness-only agents
 // on that VM, holds fpFixtureMinutes minute rows and fpFixtureHours hour rows of metrics for each of those
 // fpExtraAgents+1 hosts and has its host list requested every fpHostsEvery, stays within fpControllerMax. Both are sampled every fpSampleEvery for fpWindow after fpWarmup. The workflow
 // selects it with -run, -os, -m2 and -fp.
@@ -77,6 +80,7 @@ func TestFootprint(t *testing.T) {
 		run  func(t *testing.T)
 	}{
 		{"extra-agents", true, r.extraAgents},
+		{"data-services", true, r.dataServices},
 		{"metrics-fixture", true, r.metricsFixture},
 		{"warm-up", true, r.warmUp},
 		{"window", true, r.window},
@@ -158,6 +162,29 @@ func (r *fpRun) extraAgents(t *testing.T) {
 	if err := fpFleetOnline(hosts, fpExtraAgents+2); err != nil {
 		t.Error(err)
 	}
+}
+
+// dataServices gives the real agent one of each data service: a database instance, a stack from a Git repository and
+// a backup plan of both, which ran once.
+func (r *fpRun) dataServices(t *testing.T) {
+	m := &m12Run{m11Run: m11Run{ctx: r.ctx, f: r.f}}
+	for _, id := range []string{"docker", "backups", "databases", "stacks"} {
+		m.waitUsable(t, id)
+	}
+	m.root(t, "mkdir -p "+m12Dir)
+	m.gitServer(t)
+	m.sftp = m.sftpDestination(t)
+	m.reachable(t, m.sftp)
+	m.repository(t, m.sftp)
+	for _, image := range []string{m12PGTag, m12Busybox} {
+		m.retry(t, "docker pull --quiet "+image)
+	}
+	m.instance(t, m12DB{name: "fp-pg", engine: databases.EnginePostgres, major: "17"})
+	commit := m.commit(t, "fp", m12StackFile(m12Busybox, "    entrypoint: "+m12Forever, `    volumes: ["data:/m12"]`)+"volumes:\n  data: {}\n")
+	m.stack(t, "fp", stacks.CreateInput{Name: "fp-stack"})
+	m.deploy(t, "fp-stack", commit)
+	m.plan(t, "fp-plan", m.sftp, m12Never, backups.Sources{Instances: []string{"fp-pg"}, Volumes: []backups.VolumeSource{{Name: "fp-stack_data"}}})
+	m.runNow(t, "fp-plan", 10*time.Minute)
 }
 
 // metricsFixture preloads the metrics history of the real agent's host and the extra hosts through the controller

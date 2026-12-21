@@ -797,7 +797,7 @@ jobs:
     # The footprint test's job. The limit is the step's -timeout plus 20 minutes of setup.
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -838,11 +838,11 @@ jobs:
       - run: go vet -tags harness ./test/...
       # TestFootprint boots a lab of its own with one agent, adds nine agents of the
       # footprint build on the agent VM, and samples the resident memory of the real
-      # agent and of the controller. Its own deadline is 45 minutes, and the extra 15
+      # agent and of the controller. Its own deadline is 55 minutes, and the extra 15
       # leave its VM cleanups time to finish.
       - name: Run the footprint harness
         run: >-
-          go test -tags harness -timeout 60m -v -run '^TestFootprint$' ./test/harness/
+          go test -tags harness -timeout 70m -v -run '^TestFootprint$' ./test/harness/
           -args -os ${{ matrix.os }} -fp
           -bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"
           -m2 "$GITHUB_WORKSPACE/bin/harness"
@@ -1167,11 +1167,11 @@ jobs:
     # the containerd image store and then the classic one, records which local
     # field of an image pulled by tag equals the registry's digest; the image
     # update check compares against these recordings. TestM12 then boots a lab
-    # of its own for backups and databases. The limit is both steps' -timeout
-    # plus 20 minutes of setup.
+    # of its own for backups, databases, stacks, image updates and the
+    # uninstall. The limit is both steps' -timeout plus 20 minutes of setup.
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 140
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -1217,12 +1217,12 @@ jobs:
           -m12-record "$RUNNER_TEMP/m12-recordings"
           -workdir "$RUNNER_TEMP/harness-m12"
           -cache "$HOME/.cache/darkpanel-harness"
-      # Its own deadline is 80 minutes, and the extra 10 leave its VM cleanups
+      # Its own deadline is 120 minutes, and the extra 10 leave its VM cleanups
       # time to finish.
       - name: Run the M12 harness
         if: ${{ !cancelled() }}
         run: >-
-          go test -tags harness -timeout 90m -v -run '^TestM12$' ./test/harness/
+          go test -tags harness -timeout 130m -v -run '^TestM12$' ./test/harness/
           -args -os ${{ matrix.os }} -m12
           -bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"
           -m2 "$GITHUB_WORKSPACE/bin/harness"

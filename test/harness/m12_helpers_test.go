@@ -65,6 +65,8 @@ type m12Run struct {
 	// host, with their recovery kits.
 	s3, sftp       string
 	s3Kit, sftpKit controller.Kit
+	// pg are the sign-ins of the instance m12PG.
+	pg *m12Users
 }
 
 // m12Step is one subtest; later ones need a gate.
@@ -261,6 +263,36 @@ for p in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do readlink "/proc
 		return fmt.Errorf("harness: %s runs %q, want a program with %s in its path", unit, out, exe)
 	}
 	return nil
+}
+
+// acrossRestart starts action, restarts the agent while the action's task unit
+// runs, and requires the change completed. The unit is frozen from its start,
+// so it cannot end before the agent is back. No other task may run meanwhile.
+func (r *m12Run) acrossRestart(t *testing.T, action string, input, out any) (changeID string) {
+	t.Helper()
+	const cgroups = "/sys/fs/cgroup/system.slice/"
+	r.put(t, "/run/m12-freeze.sh", "0600", []byte(`until u=$(compgen -G '`+cgroups+`darkpanel-task-*.service/cgroup.procs') &&
+	for p in $(cat "$u"); do readlink "/proc/$p/exe"; done | grep -q /darkpanel; do sleep 0.02; done
+echo 1 > "${u%procs}freeze"
+`))
+	r.root(t, "systemd-run --quiet --collect --unit=m12-freeze bash /run/m12-freeze.sh")
+	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl stop m12-freeze.service") })
+	id := r.start(t, action, input)
+	unit := m12TaskUnit(id)
+	file := cgroups + unit + "/cgroup.freeze"
+	thaw := "[ ! -e " + file + " ] || echo 0 > " + file
+	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo bash -c "+m3Quote(thaw)) })
+	r.eventually(t, time.Minute, func(ctx context.Context) error {
+		got, err := r.f.agent.Run(ctx, "sudo cat "+file)
+		if err == nil && strings.TrimSpace(got) != "1" {
+			err = fmt.Errorf("harness: %s is not frozen", unit)
+		}
+		return err
+	})
+	r.restartAgent(t, unit)
+	r.root(t, thaw)
+	r.completed(t, id, out)
+	return id
 }
 
 func m12TaskUnit(changeID string) string {

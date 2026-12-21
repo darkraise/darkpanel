@@ -27,11 +27,12 @@ import (
 
 // m12Deadline bounds TestM12. The workflow step's -timeout keeps 10 minutes
 // more for the cleanups that stop the VMs.
-const m12Deadline = 80 * time.Minute
+const m12Deadline = 120 * time.Minute
 
 // TestM12 is the M12 harness job: backups with the pinned restic to a real S3
-// server and a real sshd, and managed PostgreSQL and MySQL instances, through
-// the API on a real agent of -os. The workflow selects it with -run, -os, -m2
+// server and a real sshd, managed PostgreSQL and MySQL instances, Compose
+// stacks from a Git server, image updates from a registry, and an uninstall
+// with a rebuilt host, through the API on a real agent of -os. The workflow selects it with -run, -os, -m2
 // and -m12.
 func TestM12(t *testing.T) {
 	if *osFlag == "" || *m2Flag == "" || !*m12Flag {
@@ -44,6 +45,10 @@ func TestM12(t *testing.T) {
 		{"setup", true, r.setup},
 		{"backups", false, r.backups},
 		{"databases", false, r.databases},
+		{"stacks", false, r.stacks},
+		{"images", false, r.images},
+		// Last: it takes the agent's host apart and enrolls it anew.
+		{"uninstall", false, r.uninstall},
 	})
 }
 
@@ -73,7 +78,7 @@ func (r *m12Run) setup(t *testing.T) {
 	for _, m := range []string{"docker", "backups", "databases", "stacks"} {
 		r.waitUsable(t, m)
 	}
-	r.retry(t, "command -v git >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -q git >/dev/null")
+	r.gitServer(t)
 	minio, err := m3dxImage("minio")
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +104,25 @@ func (r *m12Run) setup(t *testing.T) {
 	r.waitS3(t)
 	r.s3 = r.s3Destination(t, "m12-s3", "fleet")
 
+	r.sftp = r.sftpDestination(t)
+
+	for _, id := range []string{r.s3, r.sftp} {
+		r.reachable(t, id)
+	}
+	r.s3Kit, r.sftpKit = r.repository(t, r.s3), r.repository(t, r.sftp)
+}
+
+// gitServer makes the account m12git, whose home holds the repositories that
+// commit writes and sshd serves.
+func (r *m12Run) gitServer(t *testing.T) {
+	t.Helper()
+	r.retry(t, "command -v git >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -q git >/dev/null")
+	r.root(t, "useradd -m -s /bin/bash m12git && install -d -m 0700 -o m12git -g m12git /home/m12git/.ssh")
+}
+
+// sftpDestination creates a destination that the agent's own sshd serves.
+func (r *m12Run) sftpDestination(t *testing.T) string {
+	t.Helper()
 	r.root(t, "useradd -m -s /bin/bash m12sftp && install -d -m 0700 -o m12sftp -g m12sftp /home/m12sftp/.ssh")
 	var d controller.Destination
 	r.applyOn(t, "", "backups.destination.create", controller.DestinationInput{Name: "m12-sftp", Kind: controller.KindSFTP,
@@ -107,23 +131,24 @@ func (r *m12Run) setup(t *testing.T) {
 		t.Fatal("the SFTP destination shows no public key")
 	}
 	r.authorize(t, "m12sftp", d.SFTP.PublicKey)
-	r.sftp = d.ID
+	return d.ID
+}
 
-	for _, id := range []string{r.s3, r.sftp} {
-		// The first test downloads the pinned restic.
-		r.eventually(t, 5*time.Minute, func(ctx context.Context) error {
-			var p controller.ProbeResult
-			in := controller.DestinationTestInput{Destination: id, HostID: r.f.agentID}
-			if err := r.f.api.Read(ctx, "", "backups.destination.test/v1", in, &p); err != nil {
-				return err
-			}
-			if p.Result != "reachable" {
-				return fmt.Errorf("harness: destination %s is %s: %s", id, p.Result, p.Detail)
-			}
-			return nil
-		})
-	}
-	r.s3Kit, r.sftpKit = r.repository(t, r.s3), r.repository(t, r.sftp)
+// reachable waits until the agent reaches destination. The first test on a
+// host downloads the pinned restic.
+func (r *m12Run) reachable(t *testing.T, destination string) {
+	t.Helper()
+	r.eventually(t, 5*time.Minute, func(ctx context.Context) error {
+		var p controller.ProbeResult
+		in := controller.DestinationTestInput{Destination: destination, HostID: r.f.agentID}
+		if err := r.f.api.Read(ctx, "", "backups.destination.test/v1", in, &p); err != nil {
+			return err
+		}
+		if p.Result != "reachable" {
+			return fmt.Errorf("harness: destination %s is %s: %s", destination, p.Result, p.Detail)
+		}
+		return nil
+	})
 }
 
 // s3Destination creates a destination in the lab's bucket below prefix.
@@ -572,6 +597,7 @@ func (r *m12Run) databases(t *testing.T) {
 		}
 	}
 	pg, my := users[m12PG.name], users[m12My84.name]
+	r.pg = pg
 	m12Steps(t, []m12Step{
 		{"network", false, func(t *testing.T) { r.dbNetwork(t, pg) }},
 		{"dumps", true, r.dbDumps},
@@ -717,18 +743,14 @@ func (r *m12Run) dbNetwork(t *testing.T, u *m12Users) {
 	})
 	t.Run("stack", func(t *testing.T) {
 		const name = "m12-stack"
-		r.root(t, "useradd -m -s /bin/bash m12git && install -d -m 0700 -o m12git -g m12git /home/m12git/.ssh")
 		r.commit(t, "app", joined)
-		var made stacks.CreateOutput
-		r.apply(t, "stacks.stack.create", stacks.CreateInput{Name: name, URL: "ssh://m12git@127.0.0.1/home/m12git/app.git",
-			Auth: "key", KnownHosts: r.hostKey(t)}, &made)
-		r.authorize(t, "m12git", made.PublicKey)
+		r.stack(t, "app", stacks.CreateInput{Name: name})
 		var f stacks.FetchOutput
 		r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: name}, &f)
 		if f.Head == "" {
 			t.Fatalf("the fetch of %s found no commit: %s", name, f.Result)
 		}
-		r.apply(t, "stacks.stack.deploy", stacks.DeployInput{Name: name, Commit: f.Head}, nil)
+		r.deploy(t, name, f.Head)
 		reaches(t, name+"-app-1")
 	})
 	_, err := m4Plan(r.ctx, r.f.api, r.f.agentID, "docker.network.remove", docker.NetworkInput{Network: network})
@@ -737,16 +759,18 @@ func (r *m12Run) dbNetwork(t *testing.T, u *m12Users) {
 	}
 }
 
-// commit commits compose as compose.yaml to branch main of m12git's bare
-// repository name, which it makes when missing.
-func (r *m12Run) commit(t *testing.T, name, compose string) {
+// commit commits compose as compose.yaml, after running edits in the work
+// tree, to branch main of m12git's bare repository name, which it makes when
+// missing, and returns the commit.
+func (r *m12Run) commit(t *testing.T, name, compose string, edits ...string) string {
 	t.Helper()
 	bare, work := "/home/m12git/"+name+".git", m12Dir+"/work-"+name
 	r.root(t, "[ -d "+work+" ] || { git init -q -b main "+work+" && git init -q --bare -b main "+bare+"; }")
 	m4cWrite(r.ctx, t, r.f.agent, work+"/compose.yaml", compose)
 	// git refuses a repository of another user, so root owns it for the push.
-	r.root(t, "chown -R root: "+bare+" && cd "+work+" && git add -A && "+
-		"git -c user.name=m12 -c user.email=m12@example.com commit -q -m update && git push -q "+bare+" main && chown -R m12git: "+bare)
+	return r.root(t, "chown -R root: "+bare+" && cd "+work+" && "+strings.Join(append(edits, "git add -A"), " && ")+
+		" && git -c user.name=m12 -c user.email=m12@example.com commit -q -m update && git push -q "+bare+" main && chown -R m12git: "+bare+
+		" && git rev-parse HEAD")
 }
 
 // dbDumps runs a plan of every instance twice, keeping one dump of each: the
@@ -853,26 +877,8 @@ func (r *m12Run) dbNewInstance(t *testing.T, u *m12Users) {
 // the update completes, on another image and with the data it had.
 func (r *m12Run) dbUpdate(t *testing.T, u *m12Users) {
 	want := r.must(t, m12PG, u.owner, m12Items)
-	id := r.start(t, "databases.instance.update", databases.UpdateInput{Name: m12PG.name})
-	unit := m12TaskUnit(id)
-	// A frozen unit cannot end before the agent is back.
-	freeze := func(v string) string {
-		return "echo " + v + " > /sys/fs/cgroup$(systemctl show -p ControlGroup --value " + unit + ")/cgroup.freeze"
-	}
-	r.eventually(t, time.Minute, func(ctx context.Context) error {
-		if err := r.inUnit(ctx, unit, "/"); err != nil {
-			return err
-		}
-		_, err := r.f.agent.Run(ctx, "sudo bash -c "+m3Quote(freeze("1")))
-		return err
-	})
-	t.Cleanup(func() {
-		_, _ = r.f.agent.Run(r.ctx, "sudo bash -c "+m3Quote("[ -e /run/systemd/transient/"+unit+" ] && "+freeze("0")))
-	})
-	r.restartAgent(t, unit)
-	r.root(t, freeze("0"))
 	var out databases.Updated
-	r.completed(t, id, &out)
+	r.acrossRestart(t, "databases.instance.update", databases.UpdateInput{Name: m12PG.name}, &out)
 	if out.From == "" || out.From == out.To {
 		t.Errorf("the update went from image %q to %q, want another one", out.From, out.To)
 	}

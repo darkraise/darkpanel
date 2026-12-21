@@ -20,8 +20,8 @@ const (
 	fpYmlJob       = "vm-fp"
 	// fpYmlStepTimeout is the -timeout in minutes of the TestFootprint step and fpYmlJobLimit the job's
 	// timeout-minutes.
-	fpYmlStepTimeout = 60
-	fpYmlJobLimit    = 80
+	fpYmlStepTimeout = 70
+	fpYmlJobLimit    = 90
 )
 
 var (
@@ -195,7 +195,7 @@ jobs:
   vm-fp:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -216,7 +216,7 @@ jobs:
       - run: go vet -tags harness ./test/...
       - name: Run the footprint harness
         run: >-
-          go test -tags harness -timeout 60m -v -run '^TestFootprint$' ./test/harness/
+          go test -tags harness -timeout 70m -v -run '^TestFootprint$' ./test/harness/
           -args -os ${{ matrix.os }} -fp
           -bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"
           -m2 "$GITHUB_WORKSPACE/bin/harness"
@@ -252,9 +252,9 @@ func TestFpwUnitWorkflow(t *testing.T) {
 		{"cmd test without the tag", "go test -tags harness ./cmd/darkpanel/", "go test ./cmd/darkpanel/", "go test -tags harness ./cmd/darkpanel/"},
 		{"no harness package tests", "go test -tags harness ./test/harness/...", "go test ./test/harness/...", "./test/harness/..."},
 		{"no vm-fp job", "  vm-fp:\n", "  vm-other:\n", "no vm-fp job"},
-		{"limit of vm-m5d", "timeout-minutes: 80", "timeout-minutes: 60", "timeout-minutes 60, want 80"},
-		{"limit past 120", "timeout-minutes: 80", "timeout-minutes: 130", "timeout-minutes 130, want 80"},
-		{"no needs", "    needs: build\n    runs-on: ubuntu-24.04\n    timeout-minutes: 80", "    runs-on: ubuntu-24.04\n    timeout-minutes: 80", "needs: build"},
+		{"limit of vm-m5d", "timeout-minutes: 90", "timeout-minutes: 60", "timeout-minutes 60, want 90"},
+		{"limit past 120", "timeout-minutes: 90", "timeout-minutes: 130", "timeout-minutes 130, want 90"},
+		{"no needs", "    needs: build\n    runs-on: ubuntu-24.04\n    timeout-minutes: 90", "    runs-on: ubuntu-24.04\n    timeout-minutes: 90", "needs: build"},
 		{"os matrix without debian-13", "os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]", "os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12]", "debian-13"},
 		{"no KVM", "/dev/kvm", "/dev/none", "/dev/kvm"},
 		{"no run step", "Run the footprint harness", "Run footprint", `no step named "Run the footprint harness"`},
@@ -265,8 +265,8 @@ func TestFpwUnitWorkflow(t *testing.T) {
 		{"no image cache", "          -cache \"$HOME/.cache/darkpanel-harness\"\n", "", "-cache"},
 		{"no workdir", "          -workdir \"$RUNNER_TEMP/harness-fp\"\n", "", "-workdir"},
 		{"workdir of another job", "-workdir \"$RUNNER_TEMP/harness-fp\"", "-workdir \"$RUNNER_TEMP/harness-m5d\"", "harness-fp"},
-		{"short timeout", "-timeout 60m -v -run", "-timeout 50m -v -run", "-timeout 50m"},
-		{"long timeout", "-timeout 60m -v -run", "-timeout 70m -v -run", "-timeout 70m"},
+		{"short timeout", "-timeout 70m -v -run", "-timeout 50m -v -run", "-timeout 50m"},
+		{"long timeout", "-timeout 70m -v -run", "-timeout 80m -v -run", "-timeout 80m"},
 		{"no failure logs", "          path: ${{ runner.temp }}/harness-fp/**/*.log\n", "", "harness-fp/**/*.log"},
 		{"artifact name of another job", "name: logs-fp-${{ matrix.os }}", "name: logs-m5d-${{ matrix.os }}", "logs-fp-"},
 		{"test added to vm-m5d", "-run '^TestM5DERP$'", "-run '^TestM5DERP$|^TestFootprint$'", "vm-m5d job holds TestFootprint"},
