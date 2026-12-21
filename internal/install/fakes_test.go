@@ -100,7 +100,11 @@ func (f *fakeSystemd) Start(_ context.Context, unit string) error {
 	return f.record("Start", []string{unit}, "active")
 }
 
-func (f *fakeSystemd) Stop(_ context.Context, unit string) error {
+// Stop leaves a failed unit failed, as systemd does.
+func (f *fakeSystemd) Stop(ctx context.Context, unit string) error {
+	if st, err := f.State(ctx, unit); err == nil && st.ActiveState == "failed" {
+		return f.record("Stop", []string{unit}, "")
+	}
 	return f.record("Stop", []string{unit}, "inactive")
 }
 

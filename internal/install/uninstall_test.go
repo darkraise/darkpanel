@@ -1013,6 +1013,8 @@ func TestUninstallUnitSet(t *testing.T) {
 		}
 	}
 	h.systemd.failOn("Disable darkpanel-job-b.timer", nil)
+	// b's last run failed, which systemd would go on listing without the unit.
+	h.systemd.setState("darkpanel-job-b.service", "failed")
 	h.systemd.calls = nil
 	out, err := runUninstall(t, cfg)
 	if err != nil {
@@ -1022,7 +1024,7 @@ func TestUninstallUnitSet(t *testing.T) {
 	jobCalls := slices.DeleteFunc(slices.Clone(got), func(c string) bool { return !strings.Contains(c, "darkpanel-job-") })
 	want := []string{
 		"Stop darkpanel-job-a.timer", "Disable darkpanel-job-a.timer", "Stop darkpanel-job-b.timer", "Disable darkpanel-job-b.timer",
-		"Stop darkpanel-job-a.service", "Disable darkpanel-job-a.service", "Stop darkpanel-job-b.service", "Disable darkpanel-job-b.service",
+		"Stop darkpanel-job-a.service", "Disable darkpanel-job-a.service", "Stop darkpanel-job-b.service", "ResetFailed darkpanel-job-b.service", "Disable darkpanel-job-b.service",
 	}
 	if !reflect.DeepEqual(jobCalls, want) {
 		t.Errorf("job unit calls\n got %v\nwant %v", jobCalls, want)

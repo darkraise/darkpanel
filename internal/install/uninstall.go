@@ -884,6 +884,15 @@ func (u *Uninstall) stopUnit(ctx context.Context, unit string) error {
 	if err := u.waitStopped(ctx, unit); err != nil {
 		return err
 	}
+	// systemd goes on listing a failed unit after its file is gone.
+	if st, err = u.cfg.Systemd.State(ctx, unit); err != nil {
+		return err
+	}
+	if st.ActiveState == "failed" {
+		if err := u.cfg.Systemd.ResetFailed(ctx, unit); err != nil {
+			return err
+		}
+	}
 	return u.cfg.Systemd.Disable(ctx, unit)
 }
 

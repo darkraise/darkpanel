@@ -36,6 +36,7 @@ type fakeUnits struct {
 	mu      sync.Mutex
 	calls   []string
 	active  map[string]bool
+	failed  map[string]bool // units whose last run failed
 	timers  []core.TimerInfo
 	dir     string
 	enabled map[string]bool
@@ -47,7 +48,7 @@ type fakeUnits struct {
 }
 
 func newFakeUnits(dir string) *fakeUnits {
-	return &fakeUnits{active: map[string]bool{}, dir: dir, enabled: map[string]bool{}, loaded: map[string]string{}, runs: map[string]string{}}
+	return &fakeUnits{active: map[string]bool{}, failed: map[string]bool{}, dir: dir, enabled: map[string]bool{}, loaded: map[string]string{}, runs: map[string]string{}}
 }
 
 func (u *fakeUnits) record(call string) {
@@ -151,7 +152,18 @@ func (u *fakeUnits) Stop(_ context.Context, unit string) error {
 func (u *fakeUnits) Kill(context.Context, string, syscall.Signal) error {
 	return errors.New("not here")
 }
-func (u *fakeUnits) ResetFailed(context.Context, string) error { return errors.New("not here") }
+func (u *fakeUnits) ResetFailed(_ context.Context, unit string) error {
+	if err := u.step("ResetFailed " + unit); err != nil {
+		return err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.failed[unit] {
+		return errors.New("Unit " + unit + " not loaded.")
+	}
+	delete(u.failed, unit)
+	return nil
+}
 func (u *fakeUnits) Enable(_ context.Context, f ...string) error {
 	return u.enable("Enable ", f, true)
 }
@@ -192,8 +204,11 @@ func (u *fakeUnits) State(_ context.Context, unit string) (core.UnitState, error
 	if !u.known(unit) {
 		st.LoadState = "not-found"
 	}
-	if u.active[unit] {
+	switch {
+	case u.active[unit]:
 		st.ActiveState = "active"
+	case u.failed[unit]:
+		st.ActiveState = "failed"
 	}
 	return st, nil
 }
@@ -907,5 +922,19 @@ func TestScheduleCheck(t *testing.T) {
 	e := errcode.From(err)
 	if e.Code != errcode.InvalidInput || len(e.Fields) != 1 || e.Fields[0].Path != "/schedule" || e.Fields[0].Message != badScheduleText {
 		t.Errorf("schedule.check of %q: %+v, want systemd's words at /schedule", badSchedule, e)
+	}
+}
+
+// TestPlanDeleteAfterAFailedRun: systemd goes on listing a failed unit whose
+// file is gone, so the delete clears its state.
+func TestPlanDeleteAfterAFailedRun(t *testing.T) {
+	r := newPlanRig(t)
+	r.apply("create", validPlan("nightly"))
+	svc, tmr := serviceName("nightly"), timerName("nightly")
+	r.units.failed[svc] = true
+	r.units.take()
+	r.apply("delete", SlugInput{Slug: "nightly"})
+	if calls := r.units.take(); !slices.Equal(calls, []string{"Stop " + tmr, "Disable " + tmr, "ResetFailed " + svc, "Reload"}) || r.units.failed[svc] {
+		t.Errorf("delete: calls %q, the service still failed: %t", calls, r.units.failed[svc])
 	}
 }

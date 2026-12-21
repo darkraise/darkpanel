@@ -429,6 +429,12 @@ func (m module) setUnits(ctx context.Context, env core.Env, slug string, now, wa
 				return err
 			}
 		}
+		// systemd goes on listing a failed unit after its file is gone.
+		if st, err := env.Units.State(ctx, serviceName(slug)); err == nil && st.ActiveState == "failed" {
+			if err := env.Units.ResetFailed(ctx, serviceName(slug)); err != nil {
+				env.Log.Warn("backups: clear the failed state of a deleted plan", "plan", slug, "error", err)
+			}
+		}
 		return env.Units.Reload(ctx)
 	}
 	files, err := m.unitFiles(slug)
