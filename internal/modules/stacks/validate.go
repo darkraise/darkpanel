@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,18 +14,19 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // The patterns of spec section 4. A Git user, host or branch never starts
 // with "-" and holds no space or quote: each becomes an argument of git or
 // of the ssh it starts.
 var (
-	namePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-	gitUserPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
-	gitHostPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
-	branchPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
-	profilePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	scpLikePattern = regexp.MustCompile(`^([^@/:]+)@([^@/:]+):(.+)$`)
+	namePattern    = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	gitUserPattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
+	gitHostPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
+	branchPattern  = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	profilePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	scpLikePattern = lazyregexp.New(`^([^@/:]+)@([^@/:]+):(.+)$`)
 )
 
 // The auth kinds of a stack.

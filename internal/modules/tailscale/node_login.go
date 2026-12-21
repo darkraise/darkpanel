@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/link"
 	"github.com/darkraise/darkpanel/internal/platform/tslocal"
 )
@@ -32,8 +32,8 @@ const (
 )
 
 var (
-	nodeLoginTag      = regexp.MustCompile(`^tag:[a-z0-9][a-z0-9-]{0,62}$`)
-	nodeLoginHostname = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+	nodeLoginTag      = lazyregexp.New(`^tag:[a-z0-9][a-z0-9-]{0,62}$`)
+	nodeLoginHostname = lazyregexp.New(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 )
 
 // nodeLogin is tailscale.node.login: it logs the node in with an auth key, or logs it in again with relogin. Its

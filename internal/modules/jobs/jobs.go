@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -49,7 +49,7 @@ const (
 	maxRandomDelay = 3600
 )
 
-var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+var slugPattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 //go:embed migrations/agent/*.sql
 var migrationsFS embed.FS

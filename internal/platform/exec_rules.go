@@ -3,10 +3,11 @@ package platform
 import (
 	"errors"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // TailscaleDebDir is the tailscale module's managed-dir of staged packages
@@ -16,11 +17,11 @@ const TailscaleDebDir = "/var/lib/darkpanel/agent/tailscale-debs"
 const aptLockTimeout = "DPkg::Lock::Timeout=120"
 
 var (
-	aptVersionPattern = regexp.MustCompile(`^[0-9][0-9A-Za-z.+~-]{0,63}$`)
+	aptVersionPattern = lazyregexp.New(`^[0-9][0-9A-Za-z.+~-]{0,63}$`)
 	// aptDebStemPattern is the managed-dir default name pattern, which a
 	// staged package's name before ".deb" matches.
-	aptDebStemPattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	execNftNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$`)
+	aptDebStemPattern  = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	execNftNamePattern = lazyregexp.New(`^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$`)
 )
 
 // errExecVector is a Match refusal; the runner reports it without the
@@ -107,13 +108,13 @@ func gitConfigPairs(n int) []string {
 
 var (
 	// gitCheckout is a stack's checkout: <tree>/<stack>/repo.
-	gitCheckout = regexp.MustCompile(`^/var/lib/darkpanel-data/stacks/[a-z0-9][a-z0-9-]{0,39}/repo$`)
-	gitBranch   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
-	gitCommit   = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+	gitCheckout = lazyregexp.New(`^/var/lib/darkpanel-data/stacks/[a-z0-9][a-z0-9-]{0,39}/repo$`)
+	gitBranch   = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	gitCommit   = lazyregexp.New(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	// gitURL is an https:// or ssh:// URL, or an SSH user@host:path; the
 	// stacks module checks the parts, and this keeps every other transport
 	// and anything git would read as an option off the vector.
-	gitURL = regexp.MustCompile(`^(https://|ssh://)[!-~]+$|^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}@[A-Za-z0-9.:\[\]-]+:[!-~]+$`)
+	gitURL = lazyregexp.New(`^(https://|ssh://)[!-~]+$|^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}@[A-Za-z0-9.:\[\]-]+:[!-~]+$`)
 )
 
 func gitBranchOK(b string) bool { return gitBranch.MatchString(b) && !strings.Contains(b, "..") }
@@ -348,9 +349,9 @@ const (
 const SudoGroup = "sudo"
 
 var (
-	loginNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	loginShellPath   = regexp.MustCompile(`^/[A-Za-z0-9_.+/-]{1,255}$`)
-	expiryDate       = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	loginNamePattern = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
+	loginShellPath   = lazyregexp.New(`^/[A-Za-z0-9_.+/-]{1,255}$`)
+	expiryDate       = lazyregexp.New(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
 // LoginName reports whether name is a login name the users module may manage:
@@ -457,20 +458,20 @@ const ResticCacheDir = "/var/cache/darkpanel-restic"
 func ResticPath() string { return ToolsDir + "/restic-" + ToolPins["restic"].Version }
 
 var (
-	resticRepo       = regexp.MustCompile(`^(s3|sftp):[^\s]+$`)
-	resticSnapshotID = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
-	resticTag        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._@-]{0,127}$`)
-	resticHost       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	resticRepo       = lazyregexp.New(`^(s3|sftp):[^\s]+$`)
+	resticSnapshotID = lazyregexp.New(`^[0-9a-f]{8,64}$`)
+	resticTag        = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9:._@-]{0,127}$`)
+	resticHost       = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	// A plain file name, or a database dump's: <instance>/<database>.<ext>,
 	// whose extension keeps the file part from being . or ..
-	resticFileName   = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]{0,127}|[a-z0-9][a-z0-9-]{0,30}/[A-Za-z0-9_.-]{1,63}\.(pgdump|sql))$`)
-	resticKeepCount  = regexp.MustCompile(`^[0-9]{1,6}$`)
-	resticKeepWithin = regexp.MustCompile(`^([0-9]{1,6}[ymdh]){1,4}$`)
-	resticGroupBy    = regexp.MustCompile(`^(host|paths|tags)(,(host|paths|tags)){0,2}$`)
+	resticFileName   = lazyregexp.New(`^([A-Za-z0-9][A-Za-z0-9._-]{0,127}|[a-z0-9][a-z0-9-]{0,30}/[A-Za-z0-9_.-]{1,63}\.(pgdump|sql))$`)
+	resticKeepCount  = lazyregexp.New(`^[0-9]{1,6}$`)
+	resticKeepWithin = lazyregexp.New(`^([0-9]{1,6}[ymdh]){1,4}$`)
+	resticGroupBy    = lazyregexp.New(`^(host|paths|tags)(,(host|paths|tags)){0,2}$`)
 	// resticSFTPCommand is the one -o restic is given: ssh with no user
 	// configuration, a key and known_hosts written into a runtime directory,
 	// and strict host key checking (spec 2.3).
-	resticSFTPCommand = regexp.MustCompile(`^sftp\.command=ssh -F /dev/null [a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9.:-]{1,253} ` +
+	resticSFTPCommand = lazyregexp.New(`^sftp\.command=ssh -F /dev/null [a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9.:-]{1,253} ` +
 		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes ` +
 		`-o UserKnownHostsFile=(/run/[A-Za-z0-9._/-]+) -s sftp$`)
 )

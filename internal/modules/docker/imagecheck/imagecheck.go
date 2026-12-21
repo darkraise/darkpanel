@@ -7,11 +7,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -110,11 +110,11 @@ const (
 )
 
 var (
-	namePattern = regexp.MustCompile(`^(?:` + domainPart + `(?:\.` + domainPart + `)*(?::[0-9]+)?/)?` +
+	namePattern = lazyregexp.New(`^(?:` + domainPart + `(?:\.` + domainPart + `)*(?::[0-9]+)?/)?` +
 		nameComponent + `(?:/` + nameComponent + `)*$`)
-	tagPattern    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
-	digestPattern = regexp.MustCompile(`^[a-z0-9]+:[0-9a-f]{32,}$`)
-	idPattern     = regexp.MustCompile(`^(sha256:)?[0-9a-f]{64}$`)
+	tagPattern    = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+	digestPattern = lazyregexp.New(`^[a-z0-9]+:[0-9a-f]{32,}$`)
+	idPattern     = lazyregexp.New(`^(sha256:)?[0-9a-f]{64}$`)
 )
 
 // Normalize returns ref in Docker's familiar form with its tag, "latest"

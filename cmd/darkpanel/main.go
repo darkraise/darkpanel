@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -21,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/cli"
 	"github.com/darkraise/darkpanel/internal/controller/listen"
 	"github.com/darkraise/darkpanel/internal/controller/server"
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/install"
 	"github.com/darkraise/darkpanel/internal/registry"
 	"github.com/darkraise/darkpanel/internal/update"
@@ -133,6 +135,33 @@ func newRoot(opts cli.Options) (*cobra.Command, error) {
 	return root, nil
 }
 
+// serviceCommands are the processes that stay up.
+var serviceCommands = [][]string{{"serve"}, {"agent", "run"}, {"agent", "task"}, {"agent", "backup"}}
+
+// commandTree returns the command tree for the command line args: newRoot's,
+// or for a service only the services' own commands. A service would hold the
+// tree with every generated command until it ends, at the cost of megabytes
+// (TestFootprint).
+func commandTree(args []string, opts cli.Options) (*cobra.Command, error) {
+	if !slices.ContainsFunc(serviceCommands, func(c []string) bool {
+		return len(args) >= len(c) && slices.Equal(args[:len(c)], c)
+	}) {
+		return newRoot(opts)
+	}
+	var err error
+	if opts.Registry, err = core.NewRegistry(); err != nil {
+		return nil, err
+	}
+	opts.Commands = []*cobra.Command{newServeCmd(), newAgentCmd()}
+	opts.SelectPaths = selectPaths
+	root, err := cli.NewRoot(opts)
+	if err != nil {
+		return nil, err
+	}
+	addRootFlags(root)
+	return root, nil
+}
+
 func newVersionCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -237,7 +266,7 @@ func run(args []string, opts cli.Options) int {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	root, err := newRoot(opts)
+	root, err := commandTree(args, opts)
 	if err != nil {
 		cli.PrintError(stderr, err)
 		return cli.ExitError

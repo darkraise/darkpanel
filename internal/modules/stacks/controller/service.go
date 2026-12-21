@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 const (
@@ -38,8 +38,8 @@ const (
 )
 
 var (
-	stackName  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-	commitHash = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+	stackName  = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	commitHash = lazyregexp.New(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 )
 
 var (

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 const (
@@ -33,8 +33,8 @@ var (
 )
 
 var (
-	accountTailnetPattern = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,253}$`)
-	accountTagPattern     = regexp.MustCompile(`^tag:[A-Za-z][A-Za-z0-9-]*$`)
+	accountTailnetPattern = lazyregexp.New(`^[A-Za-z0-9._@-]{1,253}$`)
+	accountTagPattern     = lazyregexp.New(`^tag:[A-Za-z][A-Za-z0-9-]*$`)
 )
 
 // connected loads the one account, opens its secret and builds its api;

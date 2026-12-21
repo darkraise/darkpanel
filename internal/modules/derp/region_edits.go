@@ -15,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/derp/server"
 	"github.com/darkraise/darkpanel/internal/modules/tailnet/policy"
 )
@@ -25,10 +26,10 @@ const (
 )
 
 var (
-	editCodePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-	editPinPattern  = regexp.MustCompile(`^` + regexp.QuoteMeta(server.PinPrefix) + `[0-9a-f]{64}$`)
+	editCodePattern = lazyregexp.New(`^[a-z][a-z0-9-]{0,31}$`)
+	editPinPattern  = lazyregexp.New(`^` + regexp.QuoteMeta(server.PinPrefix) + `[0-9a-f]{64}$`)
 	// editTagPattern accepts the tags the fleet and tailnet modules accept, and no wildcard, autogroup or address.
-	editTagPattern = regexp.MustCompile(`^tag:[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
+	editTagPattern = lazyregexp.New(`^tag:[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
 )
 
 // regionEdits declares derp.region.edits: the tailnet policy edits that publish, withdraw or re-pin a DERP region,

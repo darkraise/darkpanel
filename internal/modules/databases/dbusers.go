@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -28,7 +28,7 @@ const (
 // connectable is a database name psql takes as its -d argument without
 // reading it as a connection string. A database made outside Darkpanel may
 // have any name.
-var connectable = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,63}$`)
+var connectable = lazyregexp.New(`^[A-Za-z0-9_.-]{1,63}$`)
 
 // dockerClient is the daemon CreateDatabase reaches; tests replace it.
 var dockerClient = func() Execer { return dockerapi.New(dockerapi.DefaultSocket) }

@@ -13,12 +13,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -249,13 +249,13 @@ var (
 	// wider than identPattern, so a database an application made is dumped
 	// too, and has no character an option, a connection string or a file
 	// name reads as more than a name.
-	dumpNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,63}$`)
+	dumpNamePattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,63}$`)
 	// The MySQL account names GlobalsDump writes between quotes: none holds
 	// a quote or a backslash.
-	accountUserPattern = regexp.MustCompile(`^[A-Za-z0-9_.@$-]{1,32}$`)
-	accountHostPattern = regexp.MustCompile(`^[A-Za-z0-9_.%:/-]{1,255}$`)
+	accountUserPattern = lazyregexp.New(`^[A-Za-z0-9_.@$-]{1,32}$`)
+	accountHostPattern = lazyregexp.New(`^[A-Za-z0-9_.%:/-]{1,255}$`)
 	// The roles of a DEFAULT ROLE clause as SHOW CREATE USER prints them.
-	roleListPattern = regexp.MustCompile("^`[^`]+`@`[^`]+`(,`[^`]+`@`[^`]+`)*$")
+	roleListPattern = lazyregexp.New("^`[^`]+`@`[^`]+`(,`[^`]+`@`[^`]+`)*$")
 )
 
 // DumpableName reports whether DumpCmd takes database db.
@@ -303,10 +303,10 @@ const (
 
 // pgExpectedError is what psql prints for a role or tablespace of the
 // globals file that the instance already has.
-var pgExpectedError = regexp.MustCompile(`^ERROR:\s+(role|tablespace) ".*" already exists$`)
+var pgExpectedError = lazyregexp.New(`^ERROR:\s+(role|tablespace) ".*" already exists$`)
 
 // pgHash is a role's password hash as PostgreSQL stores and dumps it.
-var pgHash = regexp.MustCompile(`SCRAM-SHA-256\$[^\s"']*|md5[0-9a-f]{32}`)
+var pgHash = lazyregexp.New(`SCRAM-SHA-256\$[^\s"']*|md5[0-9a-f]{32}`)
 
 // pgGlobalsErrors is the failure of a PostgreSQL globals load that psql
 // ended with exit 0: any error but one for a role or tablespace that

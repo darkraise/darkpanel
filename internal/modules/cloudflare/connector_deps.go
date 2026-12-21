@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
-	"regexp"
 	"testing"
 	"time"
 	"unicode"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -28,9 +28,9 @@ const (
 
 var (
 	// tunnelIDPattern is a tunnel id: a lower-case UUID.
-	tunnelIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	tunnelIDPattern = lazyregexp.New(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	// networkNamePattern is a Docker network or container name.
-	networkNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	networkNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 )
 
 // connectorName is the name of the tunnel's connector container.

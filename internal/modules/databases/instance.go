@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"maps"
 	"math/big"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
@@ -43,8 +43,8 @@ const (
 )
 
 var (
-	namePattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
-	identPattern = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+	namePattern  = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,30}$`)
+	identPattern = lazyregexp.New(`^[a-z_][a-z0-9_]{0,62}$`)
 )
 
 // The names an engine keeps for itself: its superuser and system databases.

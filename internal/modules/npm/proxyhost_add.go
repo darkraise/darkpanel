@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/npm/npmapi"
 	"github.com/darkraise/darkpanel/internal/modules/npm/proxy"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -32,10 +32,10 @@ const (
 
 var (
 	// proxyhostAddLabel is one label of a proxy host's domain.
-	proxyhostAddLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	proxyhostAddLabel = lazyregexp.New(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 	// proxyhostAddHostName is a forward host that is a name. The charset keeps the host from carrying anything into
 	// the nginx configuration NPM writes from it.
-	proxyhostAddHostName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,252}$`)
+	proxyhostAddHostName = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,252}$`)
 )
 
 // proxyhostAdd is npm.proxyhost.add: it creates a proxy host through NPM's API, refusing the reserved upstreams outside

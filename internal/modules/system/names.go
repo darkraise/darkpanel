@@ -3,11 +3,11 @@ package system
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -16,7 +16,7 @@ const aptCache = "/usr/bin/apt-cache"
 // namePattern is what a package name must look like before any program
 // sees it; the leading character also keeps a name from reading as an
 // option.
-var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,63}$`)
+var namePattern = lazyregexp.New(`^[a-z0-9][a-z0-9+.-]{1,63}$`)
 
 // nameKind is the set a name must belong to.
 type nameKind int

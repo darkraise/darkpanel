@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 const (
@@ -32,7 +32,7 @@ const (
 	maxLsPath = 4096
 )
 
-var snapshotIDPattern = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+var snapshotIDPattern = lazyregexp.New(`^[0-9a-f]{8,64}$`)
 
 // SnapshotListInput is the input of backups.snapshot.list/v1.
 type SnapshotListInput struct {

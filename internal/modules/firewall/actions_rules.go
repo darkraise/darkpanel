@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/predict"
@@ -34,8 +34,8 @@ type RulesApplyInput struct {
 const maxBatch = 256
 
 var (
-	ruleIDRe = regexp.MustCompile(`^([0-9A-HJKMNP-TV-Z]{26}|manual-[0-9a-f]{16})$`)
-	ulidIDRe = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
+	ruleIDRe = lazyregexp.New(`^([0-9A-HJKMNP-TV-Z]{26}|manual-[0-9a-f]{16})$`)
+	ulidIDRe = lazyregexp.New(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 )
 
 // labelProblem says why label cannot be a rule's comment, or "" when it can.

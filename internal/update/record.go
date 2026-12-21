@@ -9,13 +9,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/paths"
 )
 
@@ -25,11 +25,11 @@ import (
 const RecordFormat = 1
 
 // recordID bounds transaction ids, which name files under UpdateDir.
-var recordID = regexp.MustCompile(`^[0-9A-Za-z]{1,64}$`)
+var recordID = lazyregexp.New(`^[0-9A-Za-z]{1,64}$`)
 
 // recordFile matches a record's file name; the lock and temporary files never
 // match.
-var recordFile = regexp.MustCompile(`^([0-9A-Za-z]{1,64})\.json$`)
+var recordFile = lazyregexp.New(`^([0-9A-Za-z]{1,64})\.json$`)
 
 // Record is one transaction of an update or rollback operation, stored as
 // UpdateDir/<id>.json: the transaction fields core.update.status reports,

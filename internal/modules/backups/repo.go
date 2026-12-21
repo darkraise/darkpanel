@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
@@ -27,7 +27,7 @@ const (
 )
 
 // hostNamePattern is a host name as a repository location's last segment.
-var hostNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+var hostNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 
 // AttachInput is the input of backups.repo.attach, a step of
 // backups.repo.init: the controller's secret step fills Password and Secret.

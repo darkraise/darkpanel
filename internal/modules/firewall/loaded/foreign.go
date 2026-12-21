@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"regexp"
 	"slices"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 )
@@ -24,7 +24,7 @@ const (
 
 // nftSafeName is a table name nft reads as a name: the exec allowlist's
 // name pattern without a leading dash, which nft would read as an option.
-var nftSafeName = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$`)
+var nftSafeName = lazyregexp.New(`^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$`)
 
 // nftFamilies are the families the exec allowlist lets nft list.
 var nftFamilies = []string{"ip", "ip6", "inet", "arp", "bridge", "netdev"}

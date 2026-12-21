@@ -5,10 +5,11 @@ package system
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // The refusals of ParseSim; a plan that meets either is refused with
@@ -34,8 +35,8 @@ type Sim struct {
 }
 
 var (
-	simSummary = regexp.MustCompile(`^(\d+) upgraded, (\d+) newly installed, (\d+) to remove and (\d+) not upgraded\.$`)
-	simAction  = regexp.MustCompile(`^[A-Z][a-z]{3} `)
+	simSummary = lazyregexp.New(`^(\d+) upgraded, (\d+) newly installed, (\d+) to remove and (\d+) not upgraded\.$`)
+	simAction  = lazyregexp.New(`^[A-Z][a-z]{3} `)
 )
 
 // ParseSim parses the output of apt-get -s. It knows the action lines Inst,

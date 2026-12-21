@@ -2,12 +2,13 @@ package platform
 
 import (
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // DpkgQueryFormat is the fixed dpkg-query format of the system module: one
@@ -27,7 +28,7 @@ const (
 // "+" or "-" as an action and a name with "." that matches no package as a
 // regular expression, so the module admits only names it finds in
 // apt-cache pkgnames or among the installed packages.
-var systemPackageNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,63}$`)
+var systemPackageNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9+.-]{1,63}$`)
 
 // systemAptEnv is the environment of every system apt and dpkg run.
 // NEEDRESTART_SUSPEND keeps Ubuntu's needrestart hook from restarting
@@ -198,7 +199,7 @@ func NextElapseArgs(base time.Time, expr string) []string {
 	return []string{"calendar", "--iterations=1", "--base-time=@" + strconv.FormatInt(base.Unix(), 10), "--", expr}
 }
 
-var calendarBaseTime = regexp.MustCompile(`^--base-time=@[0-9]{1,12}$`)
+var calendarBaseTime = lazyregexp.New(`^--base-time=@[0-9]{1,12}$`)
 
 // execMatchCalendar allows CalendarArgs and NextElapseArgs of one non-empty
 // expression of at most 256 bytes without a control character.
@@ -347,11 +348,11 @@ func JournalctlProbe() []string {
 
 var (
 	// JournalUnitPattern is a unit name with its type, as systemd prints it.
-	JournalUnitPattern = regexp.MustCompile(`^[A-Za-z0-9:_.\\@-]{1,240}\.(service|socket|timer|mount|path|target|swap|slice|scope|device|automount)$`)
+	JournalUnitPattern = lazyregexp.New(`^[A-Za-z0-9:_.\\@-]{1,240}\.(service|socket|timer|mount|path|target|swap|slice|scope|device|automount)$`)
 	// JournalCursorPattern is a journal cursor: s=…;i=…;b=…;m=…;t=…;x=….
-	JournalCursorPattern = regexp.MustCompile(`^[a-z]=[0-9a-f]{1,64}(;[a-z]=[0-9a-f]{1,64}){0,7}$`)
-	journalSecondsArg    = regexp.MustCompile(`^@[0-9]{1,12}$`)
-	journalLinesArg      = regexp.MustCompile(`^[0-9]{1,4}$`)
+	JournalCursorPattern = lazyregexp.New(`^[a-z]=[0-9a-f]{1,64}(;[a-z]=[0-9a-f]{1,64}){0,7}$`)
+	journalSecondsArg    = lazyregexp.New(`^@[0-9]{1,12}$`)
+	journalLinesArg      = lazyregexp.New(`^[0-9]{1,4}$`)
 )
 
 // journalMaxLines is the most --lines a query or follow asks for.
@@ -424,7 +425,7 @@ const (
 var Fail2banPackages = []string{"fail2ban", "python3-systemd"}
 
 // fail2banJail is a jail name: never an option, never a path.
-var fail2banJail = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
+var fail2banJail = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 
 // Fail2banVersion prints the installed fail2ban's version without asking
 // the server.

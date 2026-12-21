@@ -10,13 +10,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // Params are argon2id parameters. Memory is in KiB.
@@ -43,7 +43,7 @@ const (
 	MaxPasswordLength = 128
 )
 
-var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+var usernamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 var b64 = base64.RawStdEncoding
 

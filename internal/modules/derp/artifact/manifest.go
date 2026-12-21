@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // DerperVersion is the derper release this Darkpanel builds, publishes and installs; release/derper.version holds
@@ -24,11 +25,11 @@ const ManifestName = "derper.json"
 var Arches = []string{"amd64", "arm64"}
 
 var (
-	derperVersionPattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
-	hashPattern          = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	derperVersionPattern = lazyregexp.New(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	hashPattern          = lazyregexp.New(`^[0-9a-f]{64}$`)
 	// semverPattern is versionPattern of internal/update, copied so that the release tool, which reads manifests,
 	// does not link the updater.
-	semverPattern = regexp.MustCompile(
+	semverPattern = lazyregexp.New(
 		`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$`)
 )
 

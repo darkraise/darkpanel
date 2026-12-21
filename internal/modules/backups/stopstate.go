@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -45,8 +45,8 @@ type stopState struct {
 
 // The stop-state files a run and a restore write.
 var (
-	runStopFile     = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{0,39})\.stopped$`)
-	restoreStopFile = regexp.MustCompile(`^restore-[0-9A-Za-z-]{1,64}\.restore-stopped$`)
+	runStopFile     = lazyregexp.New(`^([a-z0-9][a-z0-9-]{0,39})\.stopped$`)
+	restoreStopFile = lazyregexp.New(`^restore-[0-9A-Za-z-]{1,64}\.restore-stopped$`)
 )
 
 // Seams for tests.

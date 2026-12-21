@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // listTypes are the unit types services.unit.list shows.
@@ -20,7 +20,7 @@ var listTypes = []string{"service", "socket", "timer", "mount", "path", "target"
 var activeStates = []string{"active", "reloading", "inactive", "failed", "activating", "deactivating", "maintenance"}
 
 // unitName is a systemd unit name with its type suffix.
-var unitName = regexp.MustCompile(`^[A-Za-z0-9:_.\\@-]{1,240}\.(service|socket|timer|mount|path|target|swap|slice|scope|device|automount)$`)
+var unitName = lazyregexp.New(`^[A-Za-z0-9:_.\\@-]{1,240}\.(service|socket|timer|mount|path|target|swap|slice|scope|device|automount)$`)
 
 // ListInput filters services.unit.list.
 type ListInput struct {

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -18,10 +17,11 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // groupNamePattern is a host group's name (M10 spec section 1.1).
-var groupNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$`)
+var groupNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$`)
 
 // GroupQuerier is the transaction or reader pool a GroupReferrer reads
 // through.

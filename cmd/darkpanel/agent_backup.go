@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"regexp"
 	"syscall"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/agent/daemon"
 	"github.com/darkraise/darkpanel/internal/cli"
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -31,7 +31,7 @@ var (
 )
 
 // backupSlug is a plan name, as backups.plan.create takes it.
-var backupSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+var backupSlug = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 // newAgentBackupCmd is the commands a backup plan's units run (spec 1.4):
 // run takes one backup in the plan's service, finish is its ExecStopPost.

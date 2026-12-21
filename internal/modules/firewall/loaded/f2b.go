@@ -4,8 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"net/netip"
-	"regexp"
 	"strings"
+
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // f2bTable is the table fail2ban's nftables actions create.
@@ -30,10 +31,10 @@ const (
 )
 
 var (
-	f2bSetOpen = regexp.MustCompile(`^set (addr6?-set-` + f2bJail + `) \{$`)
+	f2bSetOpen = lazyregexp.New(`^set (addr6?-set-` + f2bJail + `) \{$`)
 	// f2bRule is a rule of nftables-multiport (a port match) or of
 	// nftables-allports (a protocol match), with an optional counter.
-	f2bRule = regexp.MustCompile(`^(?:(?:tcp|udp) dport (?:` + f2bPort + `|\{ ` + f2bPort + `(?:, ` + f2bPort + `)* \})` +
+	f2bRule = lazyregexp.New(`^(?:(?:tcp|udp) dport (?:` + f2bPort + `|\{ ` + f2bPort + `(?:, ` + f2bPort + `)* \})` +
 		`|meta l4proto (?:` + f2bProto + `|\{ ` + f2bProto + `(?:, ` + f2bProto + `)* \}))` +
 		` (ip6?) saddr @(addr6?-set-` + f2bJail + `)(?: counter packets [0-9]+ bytes [0-9]+)? (?:` + f2bVerdict + `)$`)
 )

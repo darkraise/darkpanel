@@ -7,12 +7,12 @@ import (
 	"cmp"
 	"errors"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // Action is what a rule does with a matching packet.
@@ -104,11 +104,11 @@ const (
 )
 
 var (
-	ulidRe     = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
-	manualIDRe = regexp.MustCompile(`^manual-[0-9a-f]{16}$`)
-	portRe     = regexp.MustCompile(portPattern)
-	ifaceRe    = regexp.MustCompile(ifacePattern)
-	commentRe  = regexp.MustCompile(commentPattern)
+	ulidRe     = lazyregexp.New(`^[0-9A-HJKMNP-TV-Z]{26}$`)
+	manualIDRe = lazyregexp.New(`^manual-[0-9a-f]{16}$`)
+	portRe     = lazyregexp.New(portPattern)
+	ifaceRe    = lazyregexp.New(ifacePattern)
+	commentRe  = lazyregexp.New(commentPattern)
 )
 
 // maxPortSlots is iptables' multiport limit: a port takes one slot, a

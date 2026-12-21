@@ -12,12 +12,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
@@ -262,7 +262,7 @@ func readEntry(root, path string) (core.RestoreEntry, error) {
 	return e, nil
 }
 
-var shellAssignRe = regexp.MustCompile(`^([A-Z_][A-Z0-9_]*)=([A-Za-z0-9_./:@%+,-]*|"[A-Za-z0-9_./:@%+, -]*")[ \t]*$`)
+var shellAssignRe = lazyregexp.New(`^([A-Z_][A-Z0-9_]*)=([A-Za-z0-9_./:@%+,-]*|"[A-Za-z0-9_./:@%+, -]*")[ \t]*$`)
 
 // parseShell accepts only the forms that UFW's init script and its Python
 // _get_defaults both read the same way: blank lines, comment lines and
@@ -329,8 +329,8 @@ func SysctlKey(name string) string {
 }
 
 var (
-	supportedSysctlRe = regexp.MustCompile(`^(net/ipv4/ip_forward|net/ipv6/conf/[^/]+/(forwarding|accept_ra)|net/ipv4/conf/[^/]+/(rp_filter|accept_source_route))$`)
-	filteringSysctlRe = regexp.MustCompile(`^(net/ipv4/conf/[^/]+/forwarding|.*/route_localnet|net/bridge/bridge-nf-call-.*)$`)
+	supportedSysctlRe = lazyregexp.New(`^(net/ipv4/ip_forward|net/ipv6/conf/[^/]+/(forwarding|accept_ra)|net/ipv4/conf/[^/]+/(rp_filter|accept_source_route))$`)
+	filteringSysctlRe = lazyregexp.New(`^(net/ipv4/conf/[^/]+/forwarding|.*/route_localnet|net/bridge/bridge-nf-call-.*)$`)
 )
 
 // SupportedSysctl reports whether key (in /proc/sys form) is one of the

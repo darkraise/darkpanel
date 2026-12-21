@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/modules/jobs"
 )
@@ -42,9 +42,9 @@ const (
 )
 
 var (
-	slugPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-	volumePattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
-	instancePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
+	slugPattern     = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	volumePattern   = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+	instancePattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,30}$`)
 )
 
 // RefusedRoots are the paths no source may equal or lie below: the

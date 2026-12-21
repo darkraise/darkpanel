@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/tslocal"
 )
@@ -38,10 +38,10 @@ const (
 
 var (
 	// pinTxVersionPattern is a tailscale package version the exec allowlist admits in APT-3 and APT-4.
-	pinTxVersionPattern = regexp.MustCompile(`^[0-9][0-9A-Za-z.+~-]{0,63}$`)
+	pinTxVersionPattern = lazyregexp.New(`^[0-9][0-9A-Za-z.+~-]{0,63}$`)
 	// pinTxStemPattern is the exec allowlist's pattern of the part before ".deb" of an APT-5 package path, which
 	// the platform package does not export.
-	pinTxStemPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	pinTxStemPattern = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 )
 
 // packagePin is tailscale.package.pin: it installs exactly one tailscale version and holds it, as an agent-local

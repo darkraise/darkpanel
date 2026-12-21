@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // serviceDirMode is the mode of a service directory and its subdirectories.
@@ -23,7 +24,7 @@ const serviceDirMode = 0o700
 
 // serviceDefaultName is a service directory's file-name pattern when the
 // declaration sets none; it admits a certificate named after an IPv6 address.
-var serviceDefaultName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+var serviceDefaultName = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 
 // EnsureServiceDir creates dir, which module declares as kind service-dir, and
 // its declared subdirectories with mode 0700, owned by the declaration's User
@@ -371,7 +372,7 @@ func serviceEntry(op core.OwnedPath, rel string) (sub, name string, err error) {
 			return "", "", fmt.Errorf("platform: %q: %s declares no subdirectory %q", rel, op.Path, sub)
 		}
 	}
-	pattern := serviceDefaultName
+	var pattern interface{ MatchString(string) bool } = serviceDefaultName
 	if op.Pattern != "" {
 		if pattern, err = regexp.Compile(op.Pattern); err != nil {
 			return "", "", fmt.Errorf("platform: service directory %s: pattern: %w", op.Path, err)

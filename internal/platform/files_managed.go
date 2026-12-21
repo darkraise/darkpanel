@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // managedDirMode is the mode of a managed directory: its files may be
@@ -19,7 +20,7 @@ const managedDirMode = 0o700
 
 // managedDefaultName is a managed directory's file-name pattern when the
 // declaration sets none.
-var managedDefaultName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+var managedDefaultName = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // WriteManaged writes the regular file name directly inside dir, which module
 // declares as kind managed-dir, with data, mode's permission bits and the
@@ -93,7 +94,7 @@ func (f *Files) RemoveManaged(ctx context.Context, module, dir, name string) err
 // managedName refuses a name that is not one flat entry matching the
 // declaration's Pattern, or the default pattern without one.
 func managedName(op core.OwnedPath, name string) error {
-	pattern := managedDefaultName
+	var pattern interface{ MatchString(string) bool } = managedDefaultName
 	if op.Pattern != "" {
 		var err error
 		if pattern, err = regexp.Compile(op.Pattern); err != nil {

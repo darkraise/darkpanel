@@ -8,19 +8,19 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 var (
-	manageNamePattern   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
-	manageDriverPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+	manageNamePattern   = lazyregexp.New(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+	manageDriverPattern = lazyregexp.New(`^[a-z][a-z0-9_.-]{0,63}$`)
 )
 
 // manageInvalid is the refusal of one input field. Nothing has changed when

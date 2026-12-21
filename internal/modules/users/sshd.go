@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -43,8 +43,8 @@ const dropInHeader = "# Written by Darkpanel (users.sshd.apply); Darkpanel rewri
 var dropInIncludes = []string{dropInDir + "/*.conf", "sshd_config.d/*.conf"}
 
 var (
-	sshdUserPattern  = regexp.MustCompile(`^[a-z_*?][a-z0-9_*?-]{0,31}(@[A-Za-z0-9.:/*?-]{1,253})?$`)
-	sshdGroupPattern = regexp.MustCompile(`^[a-z_*?][a-z0-9_*?-]{0,31}$`)
+	sshdUserPattern  = lazyregexp.New(`^[a-z_*?][a-z0-9_*?-]{0,31}(@[A-Za-z0-9.:/*?-]{1,253})?$`)
+	sshdGroupPattern = lazyregexp.New(`^[a-z_*?][a-z0-9_*?-]{0,31}$`)
 )
 
 // The permitRootLogin values Darkpanel writes.
@@ -477,7 +477,7 @@ func (s SshdSettings) check(f sshdFiles) error {
 	return nil
 }
 
-func checkPatterns(path string, patterns []string, re *regexp.Regexp) error {
+func checkPatterns(path string, patterns []string, re *lazyregexp.Regexp) error {
 	if len(patterns) > 64 {
 		return invalid(path, "at most 64 patterns")
 	}

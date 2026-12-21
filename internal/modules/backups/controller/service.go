@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"sync"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/oklog/ulid/v2"
 )
 
@@ -44,8 +44,8 @@ const (
 )
 
 var (
-	planSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-	runID    = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
+	planSlug = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	runID    = lazyregexp.New(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 )
 
 var refRunList = core.ActionRef{Name: moduleID + ".run.list", Version: 1}

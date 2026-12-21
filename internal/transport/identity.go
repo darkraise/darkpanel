@@ -12,8 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"regexp"
 	"strings"
+
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // Application protocols of the agent listener. The controller picks its TLS
@@ -38,7 +39,7 @@ const (
 
 // idPattern is a host or controller id as a URI SAN carries it: ULIDs in
 // production, short ids in tests, never anything a URI would escape.
-var idPattern = regexp.MustCompile(`^[0-9A-Za-z]{1,64}$`)
+var idPattern = lazyregexp.New(`^[0-9A-Za-z]{1,64}$`)
 
 // HostURI is the URI SAN of an agent certificate.
 func HostURI(hostID string) string { return hostURIPrefix + hostID }

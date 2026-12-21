@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // Violation is one key the untrusted stack policy refuses (spec 4): the
@@ -74,7 +74,7 @@ func restricted(vs []Violation) error {
 		Detail: "the untrusted stack policy refuses " + strings.Join(names, "; ") + "; an admin can trust the stack to lift it"})
 }
 
-var dataSubPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+var dataSubPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func keySet(keys ...string) map[string]bool {
 	m := map[string]bool{}

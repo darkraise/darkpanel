@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/link"
 	"github.com/darkraise/darkpanel/internal/platform/tslocal"
 )
@@ -28,7 +28,7 @@ const (
 )
 
 // prefsSetNodeID is a node's stable ID, the other form an exit node may take besides a Tailscale address.
-var prefsSetNodeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+var prefsSetNodeID = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 var (
 	prefsSetDefault4 = netip.MustParsePrefix("0.0.0.0/0")
