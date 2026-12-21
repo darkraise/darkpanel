@@ -509,3 +509,46 @@ func TestAutoDeployRefusedPlan(t *testing.T) {
 		})
 	}
 }
+
+// A host may send what it likes: its answer starts no work for names no stack
+// has, causes at most maxNotices notices a day, and leaves no state behind.
+func TestHostAnswersAreBounded(t *testing.T) {
+	r := newRig(t, "h1", "h2")
+	refused := func(from, n int) []hostStack {
+		var out []hostStack
+		for i := range n {
+			out = append(out, hostStack{Name: fmt.Sprintf("s%d", from+i), PollMinutes: 1e6, FetchedAt: t0.Format(timeFormat),
+				Auto: &hostAttempt{Commit: c1, Result: "refused", At: t0.Format(timeFormat)}})
+		}
+		return out
+	}
+	r.f.set("h1", append(refused(0, maxNotices+50), hostStack{Name: "../etc"}, hostStack{Name: strings.Repeat("a", 41)},
+		hostStack{Name: "odd", PollMinutes: 1e6, FetchedAt: t0.Format(timeFormat), Auto: &hostAttempt{Commit: "not a commit", Result: "refused"}})...)
+	r.f.set("h2", refused(0, 1)...)
+	r.tickAt(0)
+	fetches, _, notified, _ := r.f.take()
+	if len(fetches) != 0 || len(notified) != maxNotices+1 || !slices.Contains(notified, "stack.deploy_failed:h2:s0:"+c1) {
+		t.Errorf("fetches %q and %d notices; want no fetch, %d notices of h1 and the one of h2", fetches, len(notified), maxNotices)
+	}
+	r.f.set("h1", refused(1000, 50)...)
+	r.tickAt(tick)
+	if _, _, notified, _ := r.f.take(); len(notified) != 0 {
+		t.Errorf("%d notices of h1 after its budget ran out", len(notified))
+	}
+	r.tickAt(noticeWindow)
+	if _, _, notified, _ := r.f.take(); len(notified) != 50 {
+		t.Errorf("%d notices of h1 a day later, want the 50 that waited", len(notified))
+	}
+
+	r.f.set("h1", refused(0, maxStacks+100)...)
+	r.f.set("h2")
+	r.tickAt(noticeWindow + tick)
+	if len(r.p.stacks) != maxStacks {
+		t.Errorf("the service keeps %d stacks of an answer of %d, want %d", len(r.p.stacks), maxStacks+100, maxStacks)
+	}
+	r.f.set("h1")
+	r.tickAt(noticeWindow + 2*tick)
+	if len(r.p.stacks) != 0 {
+		t.Errorf("the service keeps %d stacks that no host lists", len(r.p.stacks))
+	}
+}

@@ -77,6 +77,8 @@ type deps struct {
 	// healthPoll is how often a deploy's wait inspects the containers, and
 	// healthWait, when set, replaces every stack's health wait.
 	healthPoll, healthWait time.Duration
+	// planFetch, when set, replaces planFetchTimeout.
+	planFetch time.Duration
 	// resolved checks a resolved configuration; CheckResolved when nil.
 	resolved func(cfg []byte, repoDir, dataDir string) []Violation
 }

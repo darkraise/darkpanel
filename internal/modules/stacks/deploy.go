@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -31,6 +32,10 @@ const (
 	// context of its own, so a deploy that failed because the change's
 	// deadline passed still puts the previous commit back.
 	rollbackBudget = 5 * time.Minute
+	// planFetchTimeout bounds the fetch of a deploy's plan. The plan and the
+	// apply's own plan share the caller's time, and one that a server which
+	// hangs uses up would hold the stack's mutex and end without an answer.
+	planFetchTimeout = time.Minute
 	// lockPoll is how often a deploy or an undo tries the stack's mutex
 	// while a fetch holds it.
 	lockPoll = 500 * time.Millisecond
@@ -187,7 +192,9 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
-	code, err := h.m.refresh(ctx, env, st, r)
+	fctx, cancel := context.WithTimeout(ctx, cmp.Or(h.m.d.planFetch, planFetchTimeout))
+	code, err := h.m.refresh(fctx, env, st, r)
+	cancel()
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
@@ -746,9 +753,7 @@ func seenByPerson(ctx context.Context, env core.Env, name string) error {
 }
 
 // failAuto turns stack name's automatic deploy into a failed one when it is
-// the attempt of env's change. A Verify calls it: after an agent restart its
-// principal is the recovery's, so only the row tells that the change was an
-// automatic deploy.
+// the attempt of env's change, which a Verify of any deploy calls.
 func failAuto(ctx context.Context, env core.Env, name string, code errcode.Code) error {
 	ctx = context.WithoutCancel(ctx)
 	at := env.Clock.Now().UTC().Format(timeFormat)

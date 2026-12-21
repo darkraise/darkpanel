@@ -551,3 +551,36 @@ func TestEditForgetsTheFetch(t *testing.T) {
 }
 
 var _ core.Notifier = (*autoRig)(nil)
+
+// hangingGit is a runner whose git fetch gets no answer.
+type hangingGit struct{ deployRunner }
+
+func (h hangingGit) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	if slices.Contains(cmd.Args, "fetch") {
+		<-ctx.Done()
+		return core.CmdResult{}, ctx.Err()
+	}
+	return h.deployRunner.Run(ctx, cmd)
+}
+
+// A Git server that stopped answering after the head was found does not keep
+// the automatic deploy planning: the plan deploys what is on the host.
+func TestAutoDeployPlansPastAHangingFetch(t *testing.T) {
+	r := newAutoRig(t)
+	r.stop()
+	r.push(c2)
+	r.fetch(context.Background(), "shop")
+	env := r.planEnv()
+	env.Exec, env.Principal = hangingGit{deployRunner{w: r.w, f: r.run}}, autoDeployer
+	h := r.handler()
+	h.m.d.planFetch = 50 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := h.Plan(ctx, env, DeployInput{Name: "shop", Commit: c2})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if !slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "ended "+fetchTimeout) }) {
+		t.Errorf("the plan does not say that the fetch timed out: %+v", out.Diff)
+	}
+}

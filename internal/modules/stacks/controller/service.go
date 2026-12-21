@@ -7,8 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -26,6 +29,17 @@ const (
 	// fetchBudget is a fetch's own budget, its ApplyTimeout on the agent.
 	fetchBudget = 5 * time.Minute
 	timeFormat  = "2006-01-02T15:04:05Z"
+
+	// maxStacks, and maxNotices in each noticeWindow, bound what one host's
+	// answers can start, store and announce.
+	maxStacks    = 500
+	maxNotices   = 200
+	noticeWindow = 24 * time.Hour
+)
+
+var (
+	stackName  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	commitHash = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 )
 
 var (
@@ -67,6 +81,12 @@ type state struct {
 	applied string
 }
 
+// noticeBudget counts the notices of refusals a host caused since start.
+type noticeBudget struct {
+	start time.Time
+	n     int
+}
+
 // Services returns the stacks.poll service.
 func Services(deps ext.Deps) []ext.Service {
 	p := newPoller(deps)
@@ -83,9 +103,10 @@ type poller struct {
 	notifier core.Notifier
 	log      *slog.Logger
 
-	mu     sync.Mutex
-	stacks map[key]*state
-	wg     sync.WaitGroup
+	mu      sync.Mutex
+	stacks  map[key]*state
+	notices map[string]*noticeBudget // by host
+	wg      sync.WaitGroup
 }
 
 func newPoller(deps ext.Deps) *poller {
@@ -97,7 +118,7 @@ func newPoller(deps ext.Deps) *poller {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &poller{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, stacks: map[key]*state{}}
+	return &poller{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, stacks: map[key]*state{}, notices: map[string]*noticeBudget{}}
 }
 
 func (p *poller) run(ctx context.Context) error {
@@ -159,17 +180,28 @@ func (p *poller) tick(ctx context.Context) error {
 				p.log.Warn("stacks: a host's stack list cannot be read", "host", h, "error", err)
 				return
 			}
-			p.host(ctx, h, ans.Stacks)
+			p.host(ctx, h, p.checked(h, ans.Stacks))
 		})
 	}
 	wg.Wait()
 	return nil
 }
 
+// checked is what of host's answer the service works with: the host is not
+// trusted to name only stacks it can have.
+func (p *poller) checked(host string, stacks []stack) []stack {
+	out := slices.DeleteFunc(stacks, func(s stack) bool { return !stackName.MatchString(s.Name) })
+	if dropped := len(stacks) - len(out); dropped > 0 || len(out) > maxStacks {
+		p.log.Warn("stacks: a host's stack list holds names no stack has, or too many stacks", "host", host, "invalid", dropped, "stacks", len(out))
+	}
+	return out[:min(len(out), maxStacks)]
+}
+
 func (p *poller) host(ctx context.Context, host string, stacks []stack) {
 	now := p.clock.Now()
+	p.forget(host, stacks)
 	for _, s := range stacks {
-		if a := s.Auto; a != nil && a.Result == "refused" {
+		if a := s.Auto; a != nil && a.Result == "refused" && commitHash.MatchString(a.Commit) {
 			p.refused(ctx, host, s.Name, a)
 		}
 		k := key{host, s.Name}
@@ -181,6 +213,39 @@ func (p *poller) host(ctx context.Context, host string, stacks []stack) {
 			p.wg.Go(func() { p.fetch(context.WithoutCancel(ctx), k) })
 		}
 	}
+}
+
+// forget drops the state of host's stacks that its answer no longer lists.
+func (p *poller) forget(host string, listed []stack) {
+	names := make(map[string]bool, len(listed))
+	for _, s := range listed {
+		names[s.Name] = true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k, st := range p.stacks {
+		if k.host == host && !names[k.stack] && !st.fetching && !st.planning {
+			delete(p.stacks, k)
+		}
+	}
+}
+
+// allow takes one notice from host's budget and reports whether there was
+// one left.
+func (p *poller) allow(host string) bool {
+	now := p.clock.Now()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	b := p.notices[host]
+	if b == nil || now.Sub(b.start) >= noticeWindow {
+		b = &noticeBudget{start: now}
+		p.notices[host] = b
+	}
+	if b.n >= maxNotices {
+		return false
+	}
+	b.n++
+	return true
 }
 
 // due takes in what the host reports of stack s and claims the fetch and the
@@ -219,6 +284,10 @@ func (p *poller) due(k key, s stack, now time.Time) (fetch, deploy bool) {
 	return fetch, deploy
 }
 
+// errNoBudget undoes the record of a refusal that is not announced now, so
+// that it is once the host has a budget again.
+var errNoBudget = errors.New("the host's notification budget ran out")
+
 // refused sends stack.deploy_failed for a refused automatic deploy unless it
 // was sent for that refusal already, recording it in the same transaction.
 func (p *poller) refused(ctx context.Context, host, name string, a *auto) {
@@ -231,6 +300,9 @@ func (p *poller) refused(ctx context.Context, host, name string, a *auto) {
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return err
+		}
+		if !p.allow(host) {
+			return errNoBudget
 		}
 		return p.notifier.Emit(ctx, tx, core.NotifyEvent{Kind: core.NotifyStackDeployFailed, HostID: host,
 			DedupeKey: core.NotifyStackDeployFailed + ":" + host + ":" + name + ":" + a.Commit, Facts: &core.NotifyFacts{Subject: name}})
