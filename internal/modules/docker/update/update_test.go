@@ -496,6 +496,59 @@ func TestWaitHealthy(t *testing.T) {
 		})
 	}
 
+	// started is a container without a healthcheck, up since ago.
+	started := func(ago time.Duration) dockerapi.ContainerState {
+		return dockerapi.ContainerState{Status: "running", Running: true, StartedAt: time.Now().Add(-ago).UTC().Format(time.RFC3339Nano)}
+	}
+	t.Run("a container seen running before it crashes is no pass", func(t *testing.T) {
+		api := newFakeAPI()
+		api.add("shop", "web", "c0", "sha256:i", "img", started(0), "no")
+		api.inspected = func(n int) {
+			if n == 3 {
+				api.setState("c0", exit(1))
+			}
+		}
+		err := waitHealthy(context.Background(), api, "shop", 30*time.Second, time.Millisecond)
+		if e := errcode.From(err); err == nil || !strings.Contains(e.Detail, "exit status 1") {
+			t.Errorf("err = %v, want the container's exit status", err)
+		}
+	})
+	t.Run("a container that starts again and again is never ready", func(t *testing.T) {
+		api := newFakeAPI()
+		api.add("shop", "web", "c0", "sha256:i", "img", started(0), "always")
+		api.inspected = func(int) { api.setState("c0", started(0)) }
+		err := waitHealthy(context.Background(), api, "shop", 30*time.Millisecond, time.Millisecond)
+		if e := errcode.From(err); err == nil || !strings.Contains(e.Detail, "service web") || !strings.Contains(e.Detail, "less than 10s") {
+			t.Errorf("err = %v, want that service web has not run long enough", err)
+		}
+	})
+	t.Run("a container that has run long enough is ready", func(t *testing.T) {
+		for name, ago := range map[string]time.Duration{"for long": time.Hour, "in a moment": settle - 50*time.Millisecond, "a clock set back": -time.Hour} {
+			api := newFakeAPI()
+			api.add("shop", "web", "c0", "sha256:i", "img", started(ago), "always")
+			begin := time.Now()
+			if err := waitHealthy(context.Background(), api, "shop", 30*time.Second, time.Millisecond); err != nil || time.Since(begin) > 5*time.Second {
+				t.Errorf("%s: %v after %s, want ready at once", name, err, time.Since(begin))
+			}
+		}
+	})
+	t.Run("a healthcheck that passes needs no more time", func(t *testing.T) {
+		api := newFakeAPI()
+		st := started(0)
+		st.Health = &dockerapi.ContainerHealth{Status: "healthy"}
+		api.add("shop", "db", "c0", "sha256:i", "img", st, "always")
+		if err := waitHealthy(context.Background(), api, "shop", 30*time.Millisecond, time.Millisecond); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("a look without a wait takes a container that just started", func(t *testing.T) {
+		api := newFakeAPI()
+		api.add("shop", "web", "c0", "sha256:i", "img", started(0), "always")
+		if err := WaitHealthy(context.Background(), api, "shop", 0); err != nil {
+			t.Error(err)
+		}
+	})
+
 	t.Run("a failed inspection is an error, not a pass", func(t *testing.T) {
 		api := newFakeAPI()
 		api.add("shop", "web", "c0", "sha256:i", "img", running, "always")

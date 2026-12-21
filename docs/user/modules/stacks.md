@@ -190,9 +190,9 @@ writable bind mounts is created as a directory owned by root, and a deploy
 whose data directory entry is anything but a directory, a symlink included,
 is refused the same way. The deploy pulls the images, runs
 `docker compose up -d --no-build --remove-orphans` and waits up to the
-stack's health wait for every container to run and, when it has a
-healthcheck, to report healthy; a container that exited 0 under restart
-policy `no` or `on-failure` counts as done.
+stack's health wait for every container to report healthy or, when it has no
+healthcheck, to have run for 10 seconds; a container that exited 0 under
+restart policy `no` or `on-failure` counts as done.
 
 When the containers do not get there, the deploy puts the previous commit and
 the images the services ran back before it reports the failure. A first

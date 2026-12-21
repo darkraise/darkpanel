@@ -327,9 +327,10 @@ A registry that answered with a rate limit is asked again after 6 hours.
 `docker.compose.update` updates the images of a recorded project with its
 stored profiles. It needs the `operate` scope, runs for up to 30 minutes, and
 records the image each service runs, pulls, runs `up -d --no-build` and waits
-up to 3 minutes for the containers to run, healthy when they have a
-healthcheck. When they do not, it tags the recorded images again and runs
-`up` again before it reports the failure. A recreated container loses its
+up to 3 minutes for the containers to report healthy or, without a
+healthcheck, to have run for 10 seconds. When they do not, it tags the
+recorded images again and runs `up` again before it reports the failure. A
+recreated container loses its
 writable layer, and the plan says so, with the image each service runs.
 
 The update applies no configuration you have not reviewed: it refuses with

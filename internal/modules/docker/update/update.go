@@ -34,6 +34,12 @@ const (
 // no other interval.
 const defaultPoll = 2 * time.Second
 
+// settle is how long a container without a healthcheck has to have run
+// before a wait counts it as running: one that crashes right after its start
+// is seen running too. Docker, too, takes a start as successful after 10
+// seconds.
+const settle = 10 * time.Second
+
 // API is the part of the Docker Engine API the routine calls;
 // *dockerapi.Client has it.
 type API interface {
@@ -256,7 +262,8 @@ func (d Deps) poll() time.Duration {
 }
 
 // WaitHealthy waits up to wait until every service container of project
-// runs and, when it has a healthcheck, reports healthy. A container that
+// reports healthy or, when it has no healthcheck, has run for settle; with
+// no wait one that runs now is enough. A container that
 // exited 0 under restart policy no or on-failure counts as done. Any other
 // stopped container is an error at once, and so is a project that has no
 // container, or one not ready, when the wait ends.
@@ -267,7 +274,7 @@ func WaitHealthy(ctx context.Context, api API, project string, wait time.Duratio
 func waitHealthy(ctx context.Context, api API, project string, wait, poll time.Duration) error {
 	deadline := time.Now().Add(wait)
 	for {
-		pending, err := notReady(ctx, api, project)
+		pending, err := notReady(ctx, api, project, wait > 0)
 		if err != nil {
 			return err
 		}
@@ -289,9 +296,10 @@ func waitHealthy(ctx context.Context, api API, project string, wait, poll time.D
 }
 
 // notReady describes the first container of project that is not yet
-// running and healthy, "" when all are. A container that will not get
+// running and healthy, "" when all are; with settled set, one without a
+// healthcheck has to have run for settle. A container that will not get
 // there by waiting is an error.
-func notReady(ctx context.Context, api API, project string) (string, error) {
+func notReady(ctx context.Context, api API, project string, settled bool) (string, error) {
 	cs, err := containers(ctx, api, project)
 	if err != nil {
 		return "", err
@@ -307,6 +315,8 @@ func notReady(ctx context.Context, api API, project string) (string, error) {
 		switch {
 		case st.Restarting:
 			return what + " keeps restarting" + logs, nil
+		case st.Running && st.Health == nil && settled && justStarted(st):
+			return fmt.Sprintf("%s has run for less than %s%s", what, settle, logs), nil
 		case st.Running && (st.Health == nil || st.Health.Status == "healthy"):
 		case st.Running:
 			return what + " is " + st.Health.Status + ", not healthy" + logs, nil
@@ -318,4 +328,12 @@ func notReady(ctx context.Context, api API, project string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// justStarted reports whether a running container started less than settle
+// ago. A start in the future is a clock set back, which says nothing.
+func justStarted(st dockerapi.ContainerState) bool {
+	at, err := time.Parse(time.RFC3339Nano, st.StartedAt)
+	ago := time.Since(at)
+	return err == nil && ago >= 0 && ago < settle
 }
