@@ -93,6 +93,54 @@ func TestTaskApplyOutlivesARestartAndItsDeadline(t *testing.T) {
 	}
 }
 
+// The end of an apply that outlived a restart is journaled as its starter's:
+// the audit and the notifications tell an automatic change by its actor.
+func TestTaskEndAfterARestartKeepsItsActor(t *testing.T) {
+	for _, c := range []struct {
+		row, out, code, state, result string
+	}{
+		{taskRowSucceeded, `{"value":"1","token":"tok-a"}`, "", core.StateCompleted, resultOK},
+		{taskRowFailed, "", "docker.compose_failed", core.StateFailed, resultError},
+	} {
+		t.Run(c.row, func(t *testing.T) {
+			f := newTaskFixture(t)
+			ctx := context.Background()
+			v := f.taskApplyStart(refTskInstall, `{"name":"a","value":"1"}`)
+			name := TaskUnitName(v.ID, core.TaskOpApply, 1)
+			f.taskPoll(func() {
+				f.units.set(name, true)
+				f.taskRowTo(v.ID, core.TaskOpApply, 1, taskRowRunning, "", "", "")
+			})
+			f.taskArmed()
+			f.restartTask()
+			if err := f.eng.Recover(ctx); err != nil {
+				t.Fatalf("Recover: %v", err)
+			}
+			f.taskPoll(func() {
+				if c.row == taskRowSucceeded {
+					f.tsk.set("a", "1")
+				}
+				f.taskRowTo(v.ID, core.TaskOpApply, 1, c.row, c.out, c.code, "it ended")
+				f.units.set(name, false)
+			})
+			f.taskUntil(v.ID, c.state)
+			entries, err := f.journal.Entries(ctx, 0, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, e := range entries {
+				if e.ChangeID == v.ID && e.Phase == phaseApply {
+					got = append(got, e.Actor+" "+e.Result+" "+e.ErrorCode)
+				}
+			}
+			if want := []string{alice.Actor + " " + c.result + " " + c.code}; !reflect.DeepEqual(got, want) {
+				t.Errorf("journaled apply ends %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestTaskUndoRetriesAfterACancelledAttempt(t *testing.T) {
 	f := newTaskFixture(t)
 	ctx := context.Background()

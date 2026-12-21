@@ -327,7 +327,8 @@ func (e *Engine) recoverOne(ctx context.Context, c recoverClaim) error {
 // recoverTask resumes a re-claimed task change's unit sequence on its
 // newest attempt (1.3c, agent restart): a recover attempt's end is decided
 // by the recovery handler's recorded outcome, and an apply attempt's as at
-// apply.
+// apply, in the name of the change's own actor: that end is all the journal
+// says of the apply, and it tells an automatic change by its actor.
 func (e *Engine) recoverTask(ctx context.Context, c recoverClaim) error {
 	op, attempt, err := e.taskNewest(ctx, c.id, c.state)
 	if err != nil {
@@ -341,7 +342,12 @@ func (e *Engine) recoverTask(ctx context.Context, c recoverClaim) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.taskApplyEnd(ctx, recoveryPrincipal, c.def, c.id, end)
+	p := core.Principal{Scope: core.ScopeAdmin}
+	if err := e.cfg.Base.DB.Read().QueryRowContext(context.WithoutCancel(ctx),
+		"SELECT actor FROM core_changes WHERE id = ?", c.id).Scan(&p.Actor); err != nil {
+		return fmt.Errorf("lifecycle: read the actor of change %s: %w", c.id, err)
+	}
+	_, err = e.taskApplyEnd(ctx, p, c.def, c.id, end)
 	return err
 }
 
