@@ -69,11 +69,13 @@ var templateSeverity = map[string]string{
 // other kind has no subject.
 var subjectPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
 	slug := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	// A tag may hold uppercase letters, a repository's name none.
+	image := regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]{0,254}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@[a-z0-9]+:[0-9a-f]{1,64})?$`)
 	return map[string]*regexp.Regexp{
 		core.NotifyBackupFailed:          slug,
 		core.NotifyBackupOverdue:         slug,
 		core.NotifyStackDeployFailed:     slug,
-		core.NotifyImageUpdateAvailable:  regexp.MustCompile(`^[a-z0-9][a-z0-9._/:@-]{0,254}$`),
+		core.NotifyImageUpdateAvailable:  image,
 		core.NotifyImageAutoUpdateFailed: regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,254}$`),
 	}
 })

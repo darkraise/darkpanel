@@ -130,8 +130,8 @@ of the Docker actions has a revert timer.
 | `docker.networks` | `darkpanel docker networks get` | Read | `read` | Lists networks with their subnets and containers. |
 | `docker.volumes` | `darkpanel docker volumes get` | Read | `read` | Lists volumes with the containers that use them. |
 | `docker.projects` | `darkpanel docker projects get` | Read | `read` | Lists the Compose projects Darkpanel has seen. |
-| `docker.images.check` | `darkpanel docker images check` | Read | `operate` | Checks each image the host's containers and Compose projects use against its registry and keeps the answers. With `--force` (Check now) it asks the registry for every image; otherwise at most once a day per image. Creates no change. |
-| `docker.images.updates` | `darkpanel docker images updates` | Read | `read` | Shows the last image check: each image's status (current, update available, pinned, local or unknown with its reason) and the containers and projects that use it, and each project's automatic update window. |
+| `docker.images.check` | `darkpanel docker images check` | Read | `operate` | Checks each image the host's containers and Compose projects use against its registry and keeps the answers. With `--force` (Check now) it asks the registry for every image; otherwise at most once a day per image, and 6 hours after a registry's rate limit. Creates no change. |
+| `docker.images.updates` | `darkpanel docker images updates` | Read | `read` | Shows the last image check held against the images the containers run now: the status of each image, container and project (current, update available, pinned, local or unknown with its reason), and each project's automatic update window and last automatic attempt. |
 | `docker.project.autoupdate` | `darkpanel docker project autoupdate` | Undone by an inverse | `admin` | Sets or turns off a Compose project's daily window for automatic image updates, at least 1 hour, on the host's clock. Undo restores the previous window. |
 | `docker.container.inspect` | `darkpanel docker container inspect` | Read | `read` | Shows a container's configuration and state, with environment values hidden. |
 | `docker.container.logs` | `darkpanel docker container logs` | Read | `read` | Reads the last lines of a container's logs. |
@@ -305,6 +305,25 @@ automatic update puts the previous images back and sends
 `image.auto_update_failed`. Projects take no window until an admin sets one
 with `docker.project.autoupdate`.
 
+A container is current when it runs the image the registry has for its tag,
+whatever image the host's tag names. So a container that still runs an older
+image shows an update available after another project's update or a
+`docker pull` moved the tag, and an update or its undo shows at once, without
+a new check. A container that `docker compose run` left behind shows its
+state but does not count for its project, because an update does not recreate
+it.
+
+An image the host built itself is `local`, and no registry is asked for it.
+Under Docker's containerd image store Darkpanel can tell such an image only
+when Docker reports where it came from. That needs Docker API 1.53 or later,
+and even then Docker reports nothing for some local builds. Darkpanel then
+asks the registry for the image's name as for any other. That usually shows
+as `unknown`, but when the registry has an image of the same name it shows
+as an update available, and an update pulls that image in place of yours.
+Set no automatic update window on a project with such an image.
+
+A registry that answered with a rate limit is asked again after 6 hours.
+
 `docker.compose.update` updates the images of a recorded project with its
 stored profiles. It needs the `operate` scope, runs for up to 30 minutes, and
 records the image each service runs, pulls, runs `up -d --no-build` and waits
@@ -329,17 +348,20 @@ the undo is refused with `docker.image_gone` and changes nothing.
 
 Image tags are host-wide. An update's pull and its rollback's re-tag move
 the tag, such as `nginx:1.27`, for every Compose project on the host that
-names it. Another project that was not updated picks up the moved tag at
-its next recreation.
+names it. Another project that was not updated shows an update available and
+picks up the moved tag at its next recreation.
 
 With a window set by `docker.project.autoupdate`, the controller updates the
 project inside the window once the daily check finds an update, as a change
 by `system:auto-update`. A Git stack's project is updated with
 `stacks.stack.update` and a database instance with
-`databases.instance.update`. Each project gets one automatic attempt per set
-of new image digests, whatever its result: a refused plan counts. A failed
+`databases.instance.update`. The window is read on the host's clock in the
+time zone the host has at that moment. Each project gets one automatic
+attempt per new image, whatever its result: a refused plan counts, and so
+does an update that was cut off, which shows as `started`. A failed
 automatic update is rolled back and sends one `image.auto_update_failed`
-notification; the next attempt waits for newer images.
+notification; the next attempt waits for a newer image than those of the
+last one.
 
 ## Exposure in container views
 

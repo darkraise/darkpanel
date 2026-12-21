@@ -134,8 +134,8 @@ nothing.
 
 Image tags are host-wide. An update's pull and its rollback's re-tag move
 the tag, such as `postgres:16`, for every Compose project on the host that
-names it. Another project that was not updated picks up the moved tag at
-its next recreation.
+names it. Another project that was not updated shows an update available and
+picks up the moved tag at its next recreation.
 
 The plan warns when no successful dump of the instance is younger than 24
 hours.
@@ -145,9 +145,12 @@ daily window in which Darkpanel may update the instance's image by itself:
 a start and an end as `HH:MM` on the host's clock, at least one hour apart.
 An end before the start is on the next day, so `23:30` to `00:30` is one
 hour. Leaving out both turns automatic updates off, which is the default.
-An automatic update restarts the database, as an update you run does. The
-undo restores the previous setting, and `databases.instance.list` shows the
-window as `update.autoUpdateStart` and `update.autoUpdateEnd`.
+An automatic update restarts the database, as an update you run does. Each
+new image is tried once by itself, whatever the result: an update that
+failed, was refused or was cut off is not tried again until a newer image
+comes. The undo restores the previous setting, and
+`databases.instance.list` shows the window as `update.autoUpdateStart` and
+`update.autoUpdateEnd`.
 
 ### Removing an instance
 

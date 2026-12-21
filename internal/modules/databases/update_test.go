@@ -824,8 +824,18 @@ func TestAutoAttemptRecorded(t *testing.T) {
 	t.Run("succeeded", func(t *testing.T) {
 		r, _, _, env := updateRig(t)
 		env.Principal.Actor = core.ActorAutoUpdate
+		// An update cut off at its pull leaves its digest attempted.
+		var during autoupdate.Attempt
+		pull := r.run.onPull
+		r.run.onPull = func(cmd core.Cmd) {
+			during, _ = attempt(t, r, "darkpanel-db-pg1")
+			pull(cmd)
+		}
 		if _, err := (updateHandler{m: r.m}).Task(ctx, env, in); err != nil {
 			t.Fatal(err)
+		}
+		if want := (autoupdate.Attempt{Project: "darkpanel-db-pg1", Digest: "sha256:d", ChangeID: "c-update", Result: "started"}); during != want {
+			t.Errorf("while the update pulls the attempt is %+v, want %+v", during, want)
 		}
 		want := autoupdate.Attempt{Project: "darkpanel-db-pg1", Digest: "sha256:d", ChangeID: "c-update", Result: "succeeded"}
 		if a, ok := attempt(t, r, "darkpanel-db-pg1"); !ok || a != want {
@@ -855,6 +865,34 @@ func TestAutoAttemptRecorded(t *testing.T) {
 		}
 	})
 
+	t.Run("failed Verify", func(t *testing.T) {
+		r, _, _, env := updateRig(t)
+		h := updateHandler{m: r.m}
+		env.Principal.Actor = core.ActorAutoUpdate
+		out, err := h.Task(ctx, env, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := autoupdate.Attempt{Project: "darkpanel-db-pg1", Digest: "sha256:d", ChangeID: "c-update", Result: "succeeded"}
+		verify := func(step string, ctx context.Context, out Updated, passes bool) {
+			t.Helper()
+			if err := h.Verify(ctx, env, in, out); (err == nil) != passes {
+				t.Errorf("%s: Verify = %v, want it to pass: %t", step, err, passes)
+			}
+			if a, ok := attempt(t, r, "darkpanel-db-pg1"); !ok || a != want {
+				t.Errorf("%s: attempt = %+v, %t; want %+v", step, a, ok, want)
+			}
+		}
+		other := out
+		other.To = "sha256:other"
+		closing, cancel := context.WithCancel(ctx)
+		cancel()
+		verify("a healthy container", ctx, out, true)
+		verify("a closing engine, which verifies again", closing, other, false)
+		want.Result, want.Code = "failed", string(errcode.Internal)
+		verify("another image than the update's", ctx, other, false)
+	})
+
 	t.Run("refused plan", func(t *testing.T) {
 		r, _, _, env := updateRig(t)
 		env.Principal.Actor = core.ActorAutoUpdate
@@ -870,6 +908,12 @@ func TestAutoAttemptRecorded(t *testing.T) {
 		refusedAttempt(ctx, env, in, errcode.New(errcode.ChangeBusy, "busy"))
 		if a, ok := attempt(t, r, "darkpanel-db-pg1"); ok {
 			t.Errorf("a busy plan recorded %+v", a)
+		}
+		gone, cancel := context.WithCancel(ctx)
+		cancel()
+		refusedAttempt(gone, env, in, context.Canceled)
+		if a, ok := attempt(t, r, "darkpanel-db-pg1"); ok {
+			t.Errorf("a plan whose caller went away recorded %+v", a)
 		}
 	})
 

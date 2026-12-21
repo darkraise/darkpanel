@@ -315,9 +315,11 @@ type fakeDocker struct {
 	networks   map[string]dockerapi.Network       // by id
 	volumes    map[string]dockerapi.Volume        // by name
 	failures   map[string][]error
-	registry   map[string]dockerapi.Descriptor // DistributionInspect's answers by reference
-	regErr     map[string]error                // DistributionInspect's failures by reference
-	store      [][2]string                     // Info's DriverStatus
+	registry   map[string]dockerapi.Descriptor     // DistributionInspect's answers by reference
+	regErr     map[string]error                    // DistributionInspect's failures by reference
+	imageErr   map[string]error                    // InspectImage's and InspectImageIdentity's failures by reference
+	identity   map[string]*dockerapi.ImageIdentity // InspectImageIdentity's, by image id
+	store      [][2]string                         // Info's DriverStatus
 	called     []string
 	counter    int
 
@@ -338,6 +340,8 @@ func newFakeDocker(clock *coretest.FakeClock) *fakeDocker {
 		failures:   map[string][]error{},
 		registry:   map[string]dockerapi.Descriptor{},
 		regErr:     map[string]error{},
+		imageErr:   map[string]error{},
+		identity:   map[string]*dockerapi.ImageIdentity{},
 		pulls:      map[string][]dockerapi.PullMessage{},
 		logs:       map[string][]dockerapi.LogFrame{},
 		stats:      map[string][]dockerapi.Stats{},
@@ -668,7 +672,22 @@ func (f *fakeDocker) ListImages(_ context.Context, o dockerapi.ListImagesOptions
 func (f *fakeDocker) InspectImage(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.enter("InspectImage"); err != nil {
+	return f.inspectImage("InspectImage", ref)
+}
+
+func (f *fakeDocker) InspectImageIdentity(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	img, err := f.inspectImage("InspectImageIdentity", ref)
+	img.Identity = f.identity[img.ID]
+	return img, err
+}
+
+func (f *fakeDocker) inspectImage(method, ref string) (dockerapi.ImageInspect, error) {
+	if err := f.enter(method); err != nil {
+		return dockerapi.ImageInspect{}, err
+	}
+	if err := f.imageErr[ref]; err != nil {
 		return dockerapi.ImageInspect{}, err
 	}
 	id, ok := f.findImage(ref)

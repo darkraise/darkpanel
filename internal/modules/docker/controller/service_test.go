@@ -35,6 +35,7 @@ type fakeHosts struct {
 	mu       sync.Mutex
 	refs     map[string][]reference
 	projects map[string][]project // docker.images.updates' answer per host
+	retryDue map[string]bool      // hosts with a rate-limited reference whose wait is over; a check clears it
 	offline  map[string]bool
 	planErr  error
 	checks   []string
@@ -64,7 +65,7 @@ func (f *fakeHosts) Read(_ context.Context, p core.Principal, host string, a cor
 		if ps == nil {
 			ps = []project{}
 		}
-		return json.Marshal(map[string][]project{"projects": ps})
+		return json.Marshal(map[string]any{"projects": ps, "retryDue": f.retryDue[host]})
 	}
 	if a != refCheck {
 		return nil, errors.New("fakeHosts: read " + a.Name)
@@ -74,6 +75,7 @@ func (f *fakeHosts) Read(_ context.Context, p core.Principal, host string, a cor
 	if f.offline[host] {
 		return nil, errors.New("fakeHosts: host offline")
 	}
+	delete(f.retryDue, host)
 	return json.Marshal(map[string][]reference{"references": f.refs[host]})
 }
 
@@ -111,8 +113,8 @@ func (f *fakeHosts) Apply(_ context.Context, p core.Principal, _ string, a core.
 func (f *fakeHosts) Emit(_ context.Context, _ *sql.Tx, e core.NotifyEvent) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if e.Kind != core.NotifyImageUpdateAvailable && e.Kind != core.NotifyImageAutoUpdateFailed || e.Facts == nil {
-		return errors.New("fakeHosts: unexpected event " + e.Kind)
+	if e.Facts == nil {
+		return errors.New("fakeHosts: event without facts " + e.Kind)
 	}
 	f.notified = append(f.notified, e.DedupeKey)
 	f.subjects = append(f.subjects, e.Facts.Subject)
@@ -186,7 +188,7 @@ func newRig(t *testing.T, hosts ...string) *rig {
 			t.Fatal(err)
 		}
 	}
-	r := &rig{t: t, db: db, f: &fakeHosts{refs: map[string][]reference{}, projects: map[string][]project{}, offline: map[string]bool{}},
+	r := &rig{t: t, db: db, f: &fakeHosts{refs: map[string][]reference{}, projects: map[string][]project{}, retryDue: map[string]bool{}, offline: map[string]bool{}},
 		clock: coretest.NewFakeClock(t0)}
 	r.restart()
 	return r
@@ -282,6 +284,50 @@ func TestCheckRetriesAnOfflineHost(t *testing.T) {
 	}
 }
 
+func TestRateLimitedReferenceIsAskedAgain(t *testing.T) {
+	r := newRig(t, "h1", "h2")
+	m := minuteOf("h1")
+	r.tickAt(m)
+	if checks, _ := r.f.take(); !slices.Contains(checks, "h1") {
+		t.Fatalf("the daily check: %v", checks)
+	}
+	ask := func(step string, d time.Duration, want ...string) {
+		t.Helper()
+		r.tickAt(d)
+		if checks, _ := r.f.take(); !slices.Equal(checks, want) {
+			t.Errorf("%s: checks %v, want %v", step, checks, want)
+		}
+	}
+	base := m + time.Minute
+	ask("while the reference waits", base)
+	// The host says when the wait is over; its answer to the check ends it.
+	r.f.set("h1", reference{Ref: "redis:7", Status: "update_available", RegistryDigest: digest('f')})
+	r.f.mu.Lock()
+	r.f.retryDue["h1"] = true
+	r.f.mu.Unlock()
+	r.tickAt(base + 20*time.Second)
+	if checks, notified := r.f.take(); !slices.Equal(checks, []string{"h1"}) || !slices.Equal(notified, []string{"image.update_available:h1:redis:7:" + digest('f')}) {
+		t.Errorf("once the wait is over: checks %v, notified %v; want h1 checked and its update announced", checks, notified)
+	}
+	ask("after the retry", base+40*time.Second)
+	// An unanswered retry is tried again, and the daily slot stays.
+	r.f.mu.Lock()
+	r.f.retryDue["h1"] = true
+	r.f.mu.Unlock()
+	r.c.mu.Lock()
+	r.c.checking["h1"] = true
+	r.c.mu.Unlock()
+	ask("while a check runs", base+60*time.Second)
+	r.c.mu.Lock()
+	delete(r.c.checking, "h1")
+	r.c.mu.Unlock()
+	ask("after it ended", base+80*time.Second, "h1")
+	r.tickAt(24*time.Hour + m)
+	if checks, _ := r.f.take(); !slices.Contains(checks, "h1") {
+		t.Errorf("the next day's checks %v lack h1", checks)
+	}
+}
+
 func TestStartIsNoCheck(t *testing.T) {
 	// A service started after a host's minute waits for the next day.
 	start := minuteOf("h1") + time.Hour
@@ -368,11 +414,9 @@ func TestAutoUpdateOneAttempt(t *testing.T) {
 		r.tickAt(time.Minute + time.Duration(i)*20*time.Second)
 	}
 	plans, notified := r.f.takePlans()
-	if len(plans) != 0 {
-		t.Errorf("plans for an attempted digest: %+v", plans)
-	}
-	if !slices.Equal(notified, []string{"image.auto_update_failed:h1:c7"}) || r.f.subjects[0] != "shop" {
-		t.Errorf("notified %v (subjects %v), want image.auto_update_failed:h1:c7 once", notified, r.f.subjects)
+	// The audit ingest sends image.auto_update_failed from the change itself.
+	if len(plans) != 0 || len(notified) != 0 {
+		t.Errorf("after a failed attempt: plans %+v, notified %v; want neither", plans, notified)
 	}
 
 	// A refused plan has no change: nothing is sent and the digest is not tried again.
@@ -425,25 +469,14 @@ func TestAutoUpdateOneAttempt(t *testing.T) {
 		t.Errorf("plans an hour later: %+v, want one more", plans)
 	}
 
-	// After a restart within the notifier's window, the failure is not sent twice beyond its dedupe key.
-	r.f.planErr = nil
-	fresh := *failed
-	fresh.ChangeID, fresh.At = "c8", t0.Add(2*time.Hour-time.Minute).Format(time.RFC3339)
-	shop.UpdateDue, shop.LastAttempt = false, &fresh
+	// A part of the held digests is held too.
+	shop.Digest = digest('h') + "," + digest('i')
 	r.f.setProjects("h1", shop)
-	r.tickAt(2 * time.Hour)
-	r.restart()
-	r.tickAt(2*time.Hour + 20*time.Second)
-	r.tickAt(2*time.Hour + 40*time.Second)
-	if _, notified := r.f.takePlans(); !slices.Equal(notified, []string{"image.auto_update_failed:h1:c8", "image.auto_update_failed:h1:c8"}) {
-		t.Errorf("around a restart: notified %v, want the key once before and once after, which the notifier dedupes", notified)
-	}
-	// A failure older than the notifier's window before the start is not sent after a restart.
-	shop.LastAttempt = failed
+	r.tickAt(3 * time.Hour)
+	shop.Digest = digest('i')
 	r.f.setProjects("h1", shop)
-	r.restart()
-	r.tickAt(2*time.Hour + time.Minute)
-	if _, notified := r.f.takePlans(); len(notified) != 0 {
-		t.Errorf("an old failure after a restart: notified %v", notified)
+	r.tickAt(3*time.Hour + 20*time.Second)
+	if plans, _ := r.f.takePlans(); len(plans) != 1 {
+		t.Errorf("plans while one registry is silent: %+v, want the first alone", plans)
 	}
 }

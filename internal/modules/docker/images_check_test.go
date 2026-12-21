@@ -3,9 +3,11 @@ package docker
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -40,11 +43,66 @@ func icImage(h *dkHost, ref, digest, served string) {
 	}
 }
 
+// icContainer puts a container of ref on the host that runs the image ref
+// tags now.
 func icContainer(h *dkHost, name, ref string, labels map[string]string) {
 	h.docker.put(dkContainer(name, func(c *dockerapi.ContainerJSON) {
 		c.Config.Image = ref
 		c.Config.Labels = labels
+		familiar, _ := imagecheck.Normalize(ref)
+		if id, ok := h.docker.findImage(familiar); ok {
+			c.Image = id
+		}
 	}))
+}
+
+// icRun has the container name run the image id, as a recreation does.
+func icRun(t *testing.T, h *dkHost, name, id string) {
+	t.Helper()
+	c, ok := h.docker.container(name)
+	if !ok {
+		t.Fatalf("no container %s", name)
+	}
+	c.Image = id
+	h.docker.put(c)
+}
+
+func icProject(u ImageUpdates, name string) ProjectUpdate {
+	for _, p := range u.Projects {
+		if p.Project == name {
+			return p
+		}
+	}
+	return ProjectUpdate{}
+}
+
+func icContainerOf(u ImageUpdates, name string) ContainerUpdate {
+	for _, c := range u.Containers {
+		if c.Name == name {
+			return c
+		}
+	}
+	return ContainerUpdate{}
+}
+
+func icLabels(project string) map[string]string {
+	return map[string]string{projectLabelName: project, projectLabelDir: "/srv/" + project, projectLabelFiles: "/srv/" + project + "/compose.yaml"}
+}
+
+// icBuilt puts the image that the client's recording of a local build under
+// the containerd store describes on the host.
+func icBuilt(t *testing.T, h *dkHost) {
+	t.Helper()
+	b, err := os.ReadFile("../../platform/dockerapi/testdata/image-inspect-1.53-built.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var img dockerapi.ImageInspect
+	if err := json.Unmarshal(b, &img); err != nil {
+		t.Fatal(err)
+	}
+	h.docker.putImage(dockerapi.ImageSummary{ID: img.ID, RepoTags: img.RepoTags, RepoDigests: img.RepoDigests})
+	h.docker.identity[img.ID] = img.Identity
 }
 
 func icCheck(t *testing.T, h *dkHost, k dk, input string) ImageUpdates {
@@ -98,7 +156,7 @@ func icRegistryCalls(h *dkHost) int {
 func icStatuses(t *testing.T, h *dkHost) {
 	t.Helper()
 	icContainer(h, "pinned", "app@"+icDigest('a'), nil)
-	h.docker.putImage(dockerapi.ImageSummary{ID: icDigest('b'), RepoTags: []string{"built:1"}})
+	icBuilt(t, h)
 	icContainer(h, "built", "built:1", nil)
 	for i, ref := range []string{"ghcr.io/acme/private:1", "ghcr.io/acme/denied:1", "ghcr.io/acme/gone:1", "ghcr.io/acme/busy:1", "ghcr.io/acme/far:1"} {
 		icImage(h, ref, icDigest(byte('4'+i)), "")
@@ -123,6 +181,8 @@ func TestCheckStatuses(t *testing.T) {
 	p := ccProject(t, h, "shop")
 	ccConfig(h, p, p.Profiles, `{"name":"shop","services":{"web":{"image":"caddy:2"},"job":{"build":{"context":"/srv/shop"}}}}`)
 	icImage(h, "caddy:2", icDigest('g'), icDigest('g'))
+	icImage(h, "pgsty/minio:RELEASE.2026-08-04T00-00-00Z", icDigest('h'), icDigest('i'))
+	icContainer(h, "minio", "pgsty/minio:RELEASE.2026-08-04T00-00-00Z", nil)
 
 	u := icCheck(t, h, k, `{}`)
 	want := map[string][2]string{
@@ -136,6 +196,7 @@ func TestCheckStatuses(t *testing.T) {
 		"nginx:1.27":             {"current", ""},
 		"redis:7":                {"update_available", ""},
 		"caddy:2":                {"current", ""},
+		"pgsty/minio:RELEASE.2026-08-04T00-00-00Z": {"update_available", ""},
 	}
 	if len(u.References) != len(want) {
 		t.Errorf("%d references, want %d: %+v", len(u.References), len(want), u.References)
@@ -160,9 +221,9 @@ func TestCheckStatuses(t *testing.T) {
 	if web := icRef(t, u, "nginx:1.27"); !slices.Equal(web.Containers, []string{"web"}) {
 		t.Errorf("the stopped container's reference = %+v", web)
 	}
-	// Eight references ask the registry, each once; pinned and local ones never.
-	if n := icRegistryCalls(h); n != 8 {
-		t.Errorf("%d registry requests, want 8", n)
+	// Nine references ask the registry, each once; pinned and local ones never.
+	if n := icRegistryCalls(h); n != 9 {
+		t.Errorf("%d registry requests, want 9", n)
 	}
 	if u.CheckedAt != checkTime(now) {
 		t.Errorf("checkedAt %q, want %q", u.CheckedAt, checkTime(now))
@@ -208,11 +269,13 @@ func TestCheckRateLimit(t *testing.T) {
 	if r := icRef(t, u, "redis:7"); r.CheckedAt != checkTime(h.clock.Now()) {
 		t.Errorf("Check now: redis:7 checked at %s", r.CheckedAt)
 	}
-	asked = icRegistryCalls(h)
-	h.clock.Advance(24 * time.Hour)
-	icCheck(t, h, k, `{}`)
-	if n := icRegistryCalls(h) - asked; n != 7 {
-		t.Errorf("a day later: %d registry requests, want 7", n)
+	for day := range 2 {
+		asked = icRegistryCalls(h)
+		h.clock.Advance(24*time.Hour - 10*time.Second)
+		icCheck(t, h, k, `{}`)
+		if n := icRegistryCalls(h) - asked; n != 7 {
+			t.Errorf("daily check %d, 10 s earlier in the day: %d registry requests, want 7", day+1, n)
+		}
 	}
 
 	def := k.imagesCheck()
@@ -371,5 +434,287 @@ func TestUpdatesAutoFields(t *testing.T) {
 	h.clock.Advance(31 * time.Minute)
 	if p := projects()["shop"]; p.WindowOpen || p.UpdateDue {
 		t.Errorf("shop at 12:31: %+v, want the window closed and nothing due", p)
+	}
+}
+
+// icMoveTag has ref tag the image id alone, as a pull or a re-tag does.
+func icMoveTag(t *testing.T, h *dkHost, ref, id string) {
+	t.Helper()
+	repo, tag, _ := strings.Cut(ref, ":")
+	if err := h.docker.TagImage(context.Background(), id, repo, tag); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUpdatesFollowTheContainers: projects a and b share redis:7. What a
+// container runs decides whether it is current, whatever the tag names, and
+// an update and its undo show at once.
+func TestUpdatesFollowTheContainers(t *testing.T) {
+	for name, store := range map[string][][2]string{"containerd": icContainerd, "classic": {{"Backing Filesystem", "extfs"}}} {
+		t.Run(name, func(t *testing.T) {
+			h, k := icHost(t)
+			h.docker.store = store
+			// id is the image of a registry digest: the same under containerd.
+			id := func(c byte) string {
+				if name == "containerd" {
+					return icDigest(c)
+				}
+				return "sha256:1d" + strings.Repeat(string(c), 62)
+			}
+			put := func(c byte, tags ...string) {
+				h.docker.putImage(dockerapi.ImageSummary{ID: id(c), RepoTags: tags, RepoDigests: []string{"redis@" + icDigest(c)}})
+			}
+			want := func(step string, ref, a, b bool) {
+				t.Helper()
+				u := icUpdates(t, h, k)
+				status := map[bool]string{true: "update_available", false: "current"}
+				if r := icRef(t, u, "redis:7"); r.Status != status[ref] {
+					t.Errorf("%s: redis:7 = %+v, want %s", step, r, status[ref])
+				}
+				for p, outdated := range map[string]bool{"a": a, "b": b} {
+					c, pu := icContainerOf(u, p+"-cache-1"), icProject(u, p)
+					if c.Status != status[outdated] || c.Update != outdated {
+						t.Errorf("%s: %s's container = %+v, want %s", step, p, c, status[outdated])
+					}
+					if pu.UpdateAvailable != outdated || (pu.Digest != "") != outdated || pu.UpdateDue != outdated {
+						t.Errorf("%s: project %s = %+v, want an update due: %t", step, p, pu, outdated)
+					}
+				}
+			}
+
+			put('1', "redis:7")
+			h.docker.registry["redis:7"] = dockerapi.Descriptor{Digest: icDigest('2')}
+			for _, p := range []string{"a", "b"} {
+				icContainer(h, p+"-cache-1", "redis:7", icLabels(p))
+			}
+			icCheck(t, h, k, `{}`)
+			for _, p := range []string{"a", "b"} {
+				if err := autoupdate.SetWindow(context.Background(), h.db, p, autoupdate.Window{Start: "11:30", End: "12:30"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want("before the update", true, true, true)
+
+			put('2')
+			icMoveTag(t, h, "redis:7", id('2'))
+			icRun(t, h, "a-cache-1", id('2'))
+			want("a updated", true, false, true)
+			if r := icRef(t, icUpdates(t, h, k), "redis:7"); r.LocalDigest != icDigest('1') || r.RegistryDigest != icDigest('2') {
+				t.Errorf("a updated: redis:7 = %+v, want the digest b's container runs beside the registry's", r)
+			}
+			icCheck(t, h, k, `{"force":true}`)
+			want("a updated, then checked", true, false, true)
+			icRun(t, h, "b-cache-1", id('2'))
+			want("both updated", false, false, false)
+
+			icMoveTag(t, h, "redis:7", id('1'))
+			icRun(t, h, "a-cache-1", id('1'))
+			want("a undone", true, true, false)
+			icCheck(t, h, k, `{"force":true}`)
+			want("a undone, then checked", true, true, false)
+
+			// The registry moved on between the check and the pull.
+			put('3')
+			icMoveTag(t, h, "redis:7", id('3'))
+			icRun(t, h, "a-cache-1", id('3'))
+			want("a updated past the last check", false, false, false)
+			h.docker.registry["redis:7"] = dockerapi.Descriptor{Digest: icDigest('3')}
+			icCheck(t, h, k, `{"force":true}`)
+			want("a updated past the last check, then checked", true, false, true)
+
+			// The image is deleted under b's container.
+			h.docker.mu.Lock()
+			delete(h.docker.images, id('2'))
+			h.docker.mu.Unlock()
+			want("b's image deleted", true, false, true)
+		})
+	}
+}
+
+func TestUpdatesOfAProjectWithoutContainers(t *testing.T) {
+	h, k := icHost(t)
+	icImage(h, "redis:7", icDigest('1'), icDigest('2'))
+	icContainer(h, "a-cache-1", "redis:7", icLabels("a"))
+	p := ccProject(t, h, "shop")
+	ccConfig(h, p, p.Profiles, `{"name":"shop","services":{"cache":{"image":"redis:7"}}}`)
+	if u := icCheck(t, h, k, `{}`); !icProject(u, "shop").UpdateAvailable {
+		t.Errorf("shop = %+v, want the update its tag has", icProject(u, "shop"))
+	}
+	// a's update moves the tag that shop starts from.
+	h.docker.putImage(dockerapi.ImageSummary{ID: icDigest('2'), RepoDigests: []string{"redis@" + icDigest('2')}})
+	icMoveTag(t, h, "redis:7", icDigest('2'))
+	icRun(t, h, "a-cache-1", icDigest('2'))
+	u := icUpdates(t, h, k)
+	if icProject(u, "shop").UpdateAvailable || icRef(t, u, "redis:7").Status != "current" {
+		t.Errorf("after the tag moved: shop %+v, redis:7 %+v; want both current", icProject(u, "shop"), icRef(t, u, "redis:7"))
+	}
+}
+
+// An update recreates no container of `docker compose run`, so one left on
+// an old image does not make its project outdated for good.
+func TestUpdatesLeaveOneOffRunsOut(t *testing.T) {
+	h, k := icHost(t)
+	icImage(h, "redis:7", icDigest('1'), icDigest('2'))
+	icContainer(h, "shop-cache-1", "redis:7", icLabels("shop"))
+	run := icLabels("shop")
+	run[oneOffLabel] = "True"
+	icContainer(h, "shop-cache-run-1", "redis:7", run)
+	icCheck(t, h, k, `{}`)
+	icRun(t, h, "shop-cache-1", icDigest('2'))
+	u := icUpdates(t, h, k)
+	if p := icProject(u, "shop"); p.UpdateAvailable || p.Digest != "" {
+		t.Errorf("shop = %+v, want nothing to update", p)
+	}
+	if c := icContainerOf(u, "shop-cache-run-1"); !c.Update || c.Updatable {
+		t.Errorf("the one-off run = %+v, want its update reported and updatable false", c)
+	}
+}
+
+func TestCheckSkipsAReferenceTheEngineRefuses(t *testing.T) {
+	h, k := icHost(t)
+	for _, ref := range []string{"app:1", "odd:1", "odd:1..2", "zeta:1"} {
+		icImage(h, ref, icDigest(ref[0]), icDigest(ref[0]))
+		icContainer(h, strings.NewReplacer(":", "-", ".", "-").Replace(ref), ref, nil)
+	}
+	h.docker.imageErr["odd:1"] = &dockerapi.APIError{StatusCode: 400, Message: "invalid reference format"}
+	h.docker.imageErr["odd:1..2"] = dockerapi.ErrInvalidReference
+	u := icCheck(t, h, k, `{}`)
+	var got []string
+	for _, r := range u.References {
+		got = append(got, r.Ref+" "+r.Status)
+	}
+	if want := []string{"app:1 current", "zeta:1 current"}; !slices.Equal(got, want) || u.CheckedAt == "" {
+		t.Errorf("references %v checked at %q, want %v", got, u.CheckedAt, want)
+	}
+	icCheck(t, h, k, `{}`)
+	if n := icRegistryCalls(h); n != 2 {
+		t.Errorf("%d registry requests over two checks, want one per good reference", n)
+	}
+}
+
+func TestCheckKeepsItsAnswersWhenTheEngineFails(t *testing.T) {
+	h, k := icHost(t)
+	for _, ref := range []string{"app:1", "odd:1", "zeta:1"} {
+		icImage(h, ref, icDigest(ref[0]), icDigest(ref[0]))
+		icContainer(h, strings.Replace(ref, ":", "-", 1), ref, nil)
+	}
+	h.docker.imageErr["odd:1"] = &dockerapi.APIError{StatusCode: 500, Message: "broken"}
+	for range 3 {
+		if _, err := rdRead(t, k.imagesCheck(), h, `{}`); err == nil {
+			t.Fatal("a check of a failing Engine succeeded")
+		}
+	}
+	if n := icRegistryCalls(h); n != 2 {
+		t.Errorf("%d registry requests over three failed checks, want one per reference the Engine showed", n)
+	}
+	delete(h.docker.imageErr, "odd:1")
+	if u := icUpdates(t, h, k); u.CheckedAt != "" || len(u.References) != 2 {
+		t.Errorf("after failed checks: %+v, want their two answers and no check time", u)
+	}
+	if u := icCheck(t, h, k, `{}`); len(u.References) != 3 || icRegistryCalls(h) != 3 {
+		t.Errorf("once the Engine answers: %+v after %d registry requests, want three references and requests", u.References, icRegistryCalls(h))
+	}
+}
+
+func TestUpdatesNotDueForAttemptedDigests(t *testing.T) {
+	ctx := context.Background()
+	h, k := icHost(t)
+	icImage(h, "redis:7", icDigest('1'), icDigest('2'))
+	icContainer(h, "shop-cache-1", "redis:7", icLabels("shop"))
+	icImage(h, "caddy:2", icDigest('3'), icDigest('4'))
+	icContainer(h, "shop-web-1", "caddy:2", icLabels("shop"))
+	icCheck(t, h, k, `{}`)
+	if err := autoupdate.SetWindow(ctx, h.db, "shop", autoupdate.Window{Start: "11:00", End: "13:00"}); err != nil {
+		t.Fatal(err)
+	}
+	both := icDigest('2') + "," + icDigest('4')
+	want := func(step, digest string, due bool) {
+		t.Helper()
+		if p := icProject(icUpdates(t, h, k), "shop"); p.Digest != digest || p.UpdateDue != due || !p.WindowOpen {
+			t.Errorf("%s: %+v, want digest %s, due %t", step, p, digest, due)
+		}
+	}
+	want("before an attempt", both, true)
+	for _, result := range []string{autoupdate.Started, autoupdate.Failed} {
+		if err := autoupdate.RecordAttempt(ctx, h.db, autoupdate.Attempt{Project: "shop", Digest: both, ChangeID: "c1", Result: result}); err != nil {
+			t.Fatal(err)
+		}
+		want("after an attempt that "+result, both, false)
+	}
+	if a := icProject(icUpdates(t, h, k), "shop").LastAttempt; a == nil || a.Result != "failed" || a.ChangeID != "c1" {
+		t.Errorf("the last attempt = %+v", a)
+	}
+
+	h.docker.regErr["redis:7"] = &dockerapi.RegistryError{Status: 429}
+	icCheck(t, h, k, `{"force":true}`)
+	want("one registry silent", icDigest('4'), false)
+	delete(h.docker.regErr, "redis:7")
+	icCheck(t, h, k, `{"force":true}`)
+	want("both registries back", both, false)
+	h.docker.registry["caddy:2"] = dockerapi.Descriptor{Digest: icDigest('5')}
+	icCheck(t, h, k, `{"force":true}`)
+	want("a newer image of one", icDigest('2')+","+icDigest('5'), true)
+}
+
+func TestUpdatesReportAWaitThatIsOver(t *testing.T) {
+	h, k := icHost(t)
+	icImage(h, "redis:7", icDigest('1'), "")
+	h.docker.regErr["redis:7"] = &dockerapi.RegistryError{Status: 429}
+	icContainer(h, "cache", "redis:7", nil)
+	if u := icCheck(t, h, k, `{}`); u.RetryDue {
+		t.Error("a retry is due at once")
+	}
+	h.clock.Advance(6*time.Hour - time.Second)
+	if icUpdates(t, h, k).RetryDue {
+		t.Error("a retry is due before its time")
+	}
+	h.clock.Advance(time.Second)
+	if !icUpdates(t, h, k).RetryDue {
+		t.Error("no retry is due 6 h after the rate limit")
+	}
+	if u := icCheck(t, h, k, `{}`); u.RetryDue {
+		t.Error("a retry is due right after one was rate limited again")
+	}
+	delete(h.docker.regErr, "redis:7")
+	h.clock.Advance(6 * time.Hour)
+	if u := icCheck(t, h, k, `{}`); u.RetryDue || icRef(t, u, "redis:7").RetryAfter != "" {
+		t.Errorf("after an answer: %+v", u)
+	}
+}
+
+// tzif is a time zone file with the one offset hours east of UTC.
+func tzif(hours int32) []byte {
+	b := append([]byte("TZif"), make([]byte, 16)...)
+	for _, n := range []uint32{0, 0, 0, 0, 1, 4} { // one type, four characters of names
+		b = binary.BigEndian.AppendUint32(b, n)
+	}
+	b = binary.BigEndian.AppendUint32(b, uint32(hours*3600)) //nolint:gosec // G115: the format's two's complement
+	return append(b, 0, 0, 'T', 'S', 'T', 0)
+}
+
+func TestWindowFollowsTheHostsTimeZone(t *testing.T) {
+	ctx := context.Background()
+	h, k := icHost(t) // the clock reads 12:00 UTC
+	icImage(h, "redis:7", icDigest('1'), icDigest('2'))
+	icContainer(h, "shop-cache-1", "redis:7", icLabels("shop"))
+	icCheck(t, h, k, `{}`)
+	if err := autoupdate.SetWindow(ctx, h.db, "shop", autoupdate.Window{Start: "02:00", End: "04:00"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		zone string
+		data []byte
+		open bool
+	}{
+		{"none, which is UTC", nil, false}, {"UTC+14", tzif(14), true}, {"UTC+1", tzif(1), false}, {"UTC-9", tzif(-9), true},
+		{"a file that is no zone, so the clock's own", []byte("TZif"), false},
+	} {
+		delete(h.files, "/etc/localtime")
+		if step.data != nil {
+			h.files["/etc/localtime"] = dkFile{Mode: 0o644, Data: step.data}
+		}
+		if p := icProject(icUpdates(t, h, k), "shop"); p.WindowOpen != step.open || p.UpdateDue != step.open {
+			t.Errorf("zone %s: %+v, want the window open: %t", step.zone, p, step.open)
+		}
 	}
 }

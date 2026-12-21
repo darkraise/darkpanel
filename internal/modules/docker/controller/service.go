@@ -38,12 +38,8 @@ const (
 	// holdFor is how long the digests of a project whose automatic plan or
 	// apply failed before its action recorded an attempt, other than as
 	// busy, are not planned again.
-	holdFor = time.Hour
-	// noticeWindow is the notifier's dedupe window: a failure first seen
-	// after a restart is notified only when it is newer, so a restart sends
-	// none twice.
-	noticeWindow = 10 * time.Minute
-	timeFormat   = "2006-01-02T15:04:05Z"
+	holdFor    = time.Hour
+	timeFormat = "2006-01-02T15:04:05Z"
 )
 
 var (
@@ -119,7 +115,9 @@ func Minute(host string) int {
 // each host whose minute of the day passed since its last check, and
 // announces each reference that moved to a new registry digest with an
 // update available; and it reads each host's project update states,
-// creates the automatic updates due and announces the failed ones.
+// creates the automatic updates due and starts the check a rate-limited
+// reference waited for. The audit ingest announces an automatic update
+// that failed, from the change's own journal entry.
 type checker struct {
 	deps     ext.Deps
 	clock    core.Clock
@@ -132,7 +130,6 @@ type checker struct {
 	checking map[string]bool
 	reading  map[string]bool // hosts whose update states are being read
 	flights  map[projectKey]flight
-	seen     map[string]bool // the failed automatic changes already notified, by host and change
 	wg       sync.WaitGroup
 }
 
@@ -146,8 +143,7 @@ func newChecker(deps ext.Deps) *checker {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &checker{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, start: clock.Now(),
-		last: map[string]time.Time{}, checking: map[string]bool{}, reading: map[string]bool{}, flights: map[projectKey]flight{},
-		seen: map[string]bool{}}
+		last: map[string]time.Time{}, checking: map[string]bool{}, reading: map[string]bool{}, flights: map[projectKey]flight{}}
 }
 
 func (c *checker) run(ctx context.Context) error {
@@ -228,31 +224,36 @@ func (c *checker) tick(ctx context.Context) error {
 		s := slot(h, now)
 		c.mu.Lock()
 		last, ok := c.last[h]
+		c.mu.Unlock()
 		if !ok {
 			last = c.start
 		}
-		due := !c.checking[h] && s.After(last)
-		if due {
-			c.checking[h] = true
+		if s.After(last) {
+			c.startCheck(ctx, h, func() { c.last[h] = s })
 		}
-		c.mu.Unlock()
-		if !due {
-			continue
-		}
-		c.wg.Go(func() {
-			defer func() {
-				c.mu.Lock()
-				delete(c.checking, h)
-				c.mu.Unlock()
-			}()
-			if c.check(context.WithoutCancel(ctx), h) {
-				c.mu.Lock()
-				c.last[h] = s
-				c.mu.Unlock()
-			}
-		})
 	}
 	return nil
+}
+
+// startCheck checks host in the background, unless a check of it still
+// runs. It calls answered, under c.mu, once the host answered.
+func (c *checker) startCheck(ctx context.Context, host string, answered func()) {
+	c.mu.Lock()
+	busy := c.checking[host]
+	c.checking[host] = true
+	c.mu.Unlock()
+	if busy {
+		return
+	}
+	c.wg.Go(func() {
+		ok := c.check(context.WithoutCancel(ctx), host)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.checking, host)
+		if ok {
+			answered()
+		}
+	})
 }
 
 // check runs docker.images.check on host and announces its updates; ok is
@@ -314,8 +315,9 @@ func subject(r reference) string {
 	return r.Ref + "@" + r.RegistryDigest[:min(len(r.RegistryDigest), len("sha256:")+12)]
 }
 
-// updates reads host's project update states, announces each failed
-// automatic update and creates the automatic updates due.
+// updates reads host's project update states, creates the automatic updates
+// due, and starts a check when a rate-limited reference waited long enough:
+// the agent asks the registry only for the references that are due.
 func (c *checker) updates(ctx context.Context, host string) {
 	rctx, cancel := context.WithTimeout(ctx, readTimeout)
 	raw, err := c.deps.Dispatch.Read(rctx, checkPrincipal, host, refUpdates, json.RawMessage(`{}`))
@@ -326,15 +328,16 @@ func (c *checker) updates(ctx context.Context, host string) {
 	}
 	var ans struct {
 		Projects []project `json:"projects"`
+		RetryDue bool      `json:"retryDue"`
 	}
 	if err := json.Unmarshal(raw, &ans); err != nil {
 		c.log.Warn("docker: a host's image updates cannot be read", "host", host, "error", err)
 		return
 	}
+	if ans.RetryDue {
+		c.startCheck(ctx, host, func() {})
+	}
 	for _, p := range ans.Projects {
-		if a := p.LastAttempt; a != nil && a.Result == autoupdate.Failed && a.ChangeID != "" {
-			c.failed(ctx, host, p.Project, a)
-		}
 		c.update(ctx, host, p)
 	}
 }
@@ -357,7 +360,7 @@ func (c *checker) update(ctx context.Context, host string, p project) {
 		flying = false
 	}
 	ref, known := updateRefs[p.Owner]
-	due := p.UpdateDue && known && (!flying || f.digest != p.Digest)
+	due := p.UpdateDue && known && (!flying || !autoupdate.Attempt{Digest: f.digest}.Covers(p.Digest))
 	if due {
 		c.flights[k] = flight{digest: p.Digest, until: now.Add(flightFor)}
 	}
@@ -393,32 +396,4 @@ func (c *checker) update(ctx context.Context, host string, p project) {
 	}
 	c.log.Warn("docker: an automatic update was not started; it is tried again in an hour", "host", host, "project", p.Project,
 		"owner", p.Owner, "code", code, "error", err)
-}
-
-// failed sends image.auto_update_failed once for the failed automatic
-// change a.
-func (c *checker) failed(ctx context.Context, host, name string, a *autoupdate.Attempt) {
-	key := host + ":" + a.ChangeID
-	c.mu.Lock()
-	sent := c.seen[key]
-	c.mu.Unlock()
-	if sent {
-		return
-	}
-	if at, err := time.Parse(timeFormat, a.At); err != nil || at.Before(c.start.Add(-noticeWindow)) {
-		c.mu.Lock()
-		c.seen[key] = true
-		c.mu.Unlock()
-		return
-	}
-	if err := c.deps.DB.Write(ctx, func(tx *sql.Tx) error {
-		return c.notifier.Emit(ctx, tx, core.NotifyEvent{Kind: core.NotifyImageAutoUpdateFailed, HostID: host,
-			DedupeKey: core.NotifyImageAutoUpdateFailed + ":" + host + ":" + a.ChangeID, Facts: &core.NotifyFacts{Subject: name}})
-	}); err != nil {
-		c.log.Warn("docker: send image.auto_update_failed", "host", host, "project", name, "error", err)
-		return
-	}
-	c.mu.Lock()
-	c.seen[key] = true
-	c.mu.Unlock()
 }

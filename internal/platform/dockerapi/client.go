@@ -27,11 +27,16 @@ const DefaultSocket = "/var/run/docker.sock"
 // range. 1.44 is Docker 25, the oldest daemon the docker module supports.
 // 1.49 (Docker 28.1) is the first version whose /info reports
 // FirewallBackend; newer versions change shapes this client does not model
-// (1.54 adds a JSON log format), so the client never asks for more.
+// (1.54 adds a JSON log format), so the client asks for more only in
+// InspectImageIdentity.
 const (
 	MinAPIVersion = "1.44"
 	MaxAPIVersion = "1.49"
 )
+
+// identityAPIVersion is the first version whose image inspect reports
+// Identity: Docker 29.5.3 leaves it out of a 1.52 answer.
+const identityAPIVersion = "1.53"
 
 // maxBody bounds a JSON response read into memory; maxErrorBody bounds the
 // text kept from an error answer.
@@ -49,6 +54,9 @@ var (
 	// ErrEmptyID is wrapped by the error of a call given an empty object id,
 	// name or reference.
 	ErrEmptyID = errors.New("dockerapi: empty id")
+	// ErrInvalidReference is wrapped by the error of a call given an image
+	// reference the client does not send.
+	ErrInvalidReference = errors.New("dockerapi: invalid image reference")
 )
 
 // requireID refuses an empty id before any request: an empty path segment
@@ -125,7 +133,8 @@ type Client struct {
 	negotiating chan struct{}
 
 	mu      sync.Mutex
-	version string
+	version string // the negotiated version
+	daemon  string // the daemon's own version, which may be newer
 }
 
 // New returns a client for the daemon listening on socket.
@@ -186,7 +195,7 @@ func (c *Client) APIVersion(ctx context.Context) (string, error) {
 		negotiated = v.APIVersion
 	}
 	c.mu.Lock()
-	c.version = negotiated
+	c.version, c.daemon = negotiated, v.APIVersion
 	c.mu.Unlock()
 	return negotiated, nil
 }
@@ -199,8 +208,16 @@ func (c *Client) cachedVersion() string {
 
 func (c *Client) forgetVersion() {
 	c.mu.Lock()
-	c.version = ""
+	c.version, c.daemon = "", ""
 	c.mu.Unlock()
+}
+
+// offers reports whether the daemon negotiated with serves version.
+func (c *Client) offers(version string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cmp, err := compareVersions(c.daemon, version)
+	return err == nil && cmp >= 0
 }
 
 // compareVersions compares two "major.minor" API versions.
@@ -242,14 +259,18 @@ type request struct {
 	query       url.Values
 	body        any
 	contentType string
+	version     string // the API version of this call alone; empty is the negotiated one
 }
 
-// do sends r under the negotiated version and returns the response when its
-// status is 2xx or 304; the caller closes its body.
+// do sends r under its version or the negotiated one and returns the
+// response when its status is 2xx or 304; the caller closes its body.
 func (c *Client) do(ctx context.Context, r request) (*http.Response, error) {
 	v, err := c.APIVersion(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if r.version != "" {
+		v = r.version
 	}
 	r.path = "/v" + v + r.path
 	res, err := c.send(ctx, r)

@@ -3,10 +3,11 @@ package docker
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -43,6 +44,7 @@ type ImagesCheckInput struct {
 // ImageUpdates is what docker.images.check and docker.images.updates answer.
 type ImageUpdates struct {
 	CheckedAt  string            `json:"checkedAt" jsonschema_description:"When the last check ended; empty before the first."`
+	RetryDue   bool              `json:"retryDue,omitempty" jsonschema_description:"The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again."`
 	References []ImageReference  `json:"references" jsonschema_description:"Each image reference the last check found in use, ordered by reference."`
 	Projects   []ProjectUpdate   `json:"projects" jsonschema_description:"Each recorded Compose project, ordered by name."`
 	Containers []ContainerUpdate `json:"containers" jsonschema_description:"Each container, running or stopped, ordered by name."`
@@ -51,9 +53,9 @@ type ImageUpdates struct {
 // ImageReference is one reference's last check.
 type ImageReference struct {
 	Ref            string   `json:"ref" jsonschema_description:"The reference in Docker's familiar form, with its tag."`
-	Status         string   `json:"status" jsonschema:"enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown"`
+	Status         string   `json:"status" jsonschema:"enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown" jsonschema_description:"update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one."`
 	Reason         string   `json:"reason,omitempty" jsonschema:"enum=,enum=needs registry sign-in,enum=not found,enum=rate limited,enum=unreachable" jsonschema_description:"Why the status is unknown."`
-	LocalDigest    string   `json:"localDigest,omitempty" jsonschema_description:"The local image's digest that the check compares."`
+	LocalDigest    string   `json:"localDigest,omitempty" jsonschema_description:"The digest of the image that status describes: of the containers' images, an outdated one first."`
 	RegistryDigest string   `json:"registryDigest,omitempty" jsonschema_description:"The digest the registry served for the reference."`
 	CheckedAt      string   `json:"checkedAt" jsonschema_description:"When the registry was last asked, or a pinned or local image last checked."`
 	RetryAfter     string   `json:"retryAfter,omitempty" jsonschema_description:"When a rate-limited reference is asked again."`
@@ -66,12 +68,12 @@ type ProjectUpdate struct {
 	Project         string              `json:"project"`
 	Owner           string              `json:"owner" jsonschema:"enum=docker,enum=stacks,enum=databases" jsonschema_description:"The module whose action updates the project."`
 	Target          string              `json:"target" jsonschema_description:"What the owner's update action names: the project, the stack or the database instance."`
-	UpdateAvailable bool                `json:"updateAvailable" jsonschema_description:"A reference one of the project's services uses has an update available."`
+	UpdateAvailable bool                `json:"updateAvailable" jsonschema_description:"A container of the project runs another image than the registry has for its reference; a one-off run does not count."`
 	WindowStart     string              `json:"windowStart" jsonschema_description:"The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off."`
 	WindowEnd       string              `json:"windowEnd" jsonschema_description:"The end of that window, on the next day when before the start; empty when off."`
 	WindowOpen      bool                `json:"windowOpen" jsonschema_description:"The project's automatic update window is open now on the host's clock."`
 	Digest          string              `json:"digest" jsonschema_description:"The registry digests of the project's references with an update available, sorted and joined by commas; empty when none."`
-	UpdateDue       bool                `json:"updateDue" jsonschema_description:"An automatic update is due: the window is open, an update is available and no automatic attempt was made for these digests."`
+	UpdateDue       bool                `json:"updateDue" jsonschema_description:"An automatic update is due: the window is open and an update is available whose digest the last automatic attempt was not made for."`
 	LastAttempt     *autoupdate.Attempt `json:"lastAttempt" jsonschema:"nullable" jsonschema_description:"The project's last automatic update; null when none."`
 }
 
@@ -80,9 +82,9 @@ type ContainerUpdate struct {
 	Name      string `json:"name"`
 	Ref       string `json:"ref" jsonschema_description:"The container's image reference; empty when it names its image by ID only."`
 	Project   string `json:"project,omitempty" jsonschema_description:"The Compose project the container belongs to."`
-	Status    string `json:"status" jsonschema:"enum=,enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown" jsonschema_description:"The reference's status; empty when the last check did not see it."`
-	Update    bool   `json:"update" jsonschema_description:"The container's reference has an update available."`
-	Updatable bool   `json:"updatable" jsonschema_description:"An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose is reported only."`
+	Status    string `json:"status" jsonschema:"enum=,enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown" jsonschema_description:"Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference."`
+	Update    bool   `json:"update" jsonschema_description:"The container has an update available."`
+	Updatable bool   `json:"updatable" jsonschema_description:"An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only."`
 }
 
 func (k dk) imagesCheck() core.ActionDef {
@@ -107,7 +109,9 @@ type imagesCheckHandler struct{ k dk }
 
 // Read checks each reference in use, writes the answers to
 // docker_image_checks and answers what docker.images.updates would. A
-// reference that ran out of time keeps its last row.
+// reference that ran out of time, or whose image the Engine failed to show,
+// keeps its last row, and one the Engine refuses gets none. A failed check
+// stores its answers too, so the next one asks no registry again.
 func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesCheckInput) (ImageUpdates, error) {
 	k := h.k
 	info, err := k.d.docker.Info(ctx)
@@ -131,40 +135,65 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 	if err != nil {
 		return ImageUpdates{}, err
 	}
-	var results []imagecheck.Result
+	var (
+		results []imagecheck.Result
+		failed  error
+	)
 	for _, ref := range slices.Sorted(maps.Keys(users)) {
 		p, ok := prev[ref]
-		r, present, err := imagecheck.Check(ctx, k.d.docker, ref, st, p.Result, ok, now, in.Force)
-		if err != nil {
-			if ctx.Err() != nil {
-				if ok {
-					results = append(results, p.Result)
-				}
-				continue
+		r, present, err := imagecheck.Check(ctx, k.d.docker, ref, users[ref].images, st, p.Result, ok, now, in.Force)
+		switch {
+		case refusedReference(err):
+			env.Log.Warn("docker: the Engine refuses an image reference", "reference", ref, "error", err)
+		case err != nil:
+			if ok {
+				results = append(results, p.Result)
 			}
-			return ImageUpdates{}, engineError("image", ref, err)
-		}
-		if present {
+			if ctx.Err() == nil && failed == nil {
+				failed = engineError("image", ref, err)
+			}
+		case present:
 			results = append(results, r)
 		}
 	}
-	if err := storeChecks(context.WithoutCancel(ctx), env.DB, results, users, now); err != nil {
+	ended := now
+	if failed != nil {
+		ended = time.Time{}
+	}
+	if err := storeChecks(context.WithoutCancel(ctx), env.DB, results, users, ended); err != nil {
 		return ImageUpdates{}, err
+	}
+	if failed != nil {
+		return ImageUpdates{}, failed
 	}
 	return k.updates(context.WithoutCancel(ctx), env)
 }
 
+// refusedReference reports whether err refuses the image reference itself.
+func refusedReference(err error) bool {
+	var ae *dockerapi.APIError
+	return errors.Is(err, dockerapi.ErrInvalidReference) || errors.As(err, &ae) && ae.StatusCode == http.StatusBadRequest
+}
+
+// refUsers is who uses a reference: the projects, and the IDs of the images
+// its containers run.
+type refUsers struct {
+	projects map[string]bool
+	images   []string
+}
+
 // referenceUsers returns each normalised reference the containers and the
-// container-less recorded projects use, with the projects that use it.
-func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []dockerapi.ContainerSummary) (map[string]map[string]bool, error) {
-	users := map[string]map[string]bool{}
-	add := func(ref, project string) {
+// container-less recorded projects use, with its users.
+func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []dockerapi.ContainerSummary) (map[string]*refUsers, error) {
+	users := map[string]*refUsers{}
+	add := func(ref, project string, images ...string) {
 		if users[ref] == nil {
-			users[ref] = map[string]bool{}
+			users[ref] = &refUsers{projects: map[string]bool{}}
 		}
 		if project != "" {
-			users[ref][project] = true
+			users[ref].projects[project] = true
 		}
+		users[ref].images = append(users[ref].images, images...)
 	}
 	withContainers := map[string]bool{}
 	for _, c := range containers {
@@ -175,7 +204,7 @@ func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []docke
 			return nil, err
 		}
 		if ref != "" {
-			add(ref, project)
+			add(ref, project, c.ImageID)
 		}
 	}
 	rows, err := listProjects(ctx, env.DB)
@@ -269,13 +298,36 @@ func (h imagesUpdatesHandler) Read(ctx context.Context, env core.Env, _ NoInput)
 	return h.k.updates(ctx, env)
 }
 
-// updates joins the last check with the containers and recorded projects
-// as they are now. It writes nothing and asks no registry.
+// refState is what the users of a checked reference make of it now.
+type refState struct {
+	status, digest string
+	containers     []string
+	projects       map[string]bool
+}
+
+// see adds a user's image to s, an outdated one before any other.
+func (s *refState) see(status, digest string) {
+	if s.status == "" || status == imagecheck.UpdateAvailable && s.status != imagecheck.UpdateAvailable {
+		s.status, s.digest = status, digest
+	}
+}
+
+// updates joins the last check with the containers, their images and the
+// recorded projects as they are now. It writes nothing and asks no
+// registry.
 func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
+	info, err := k.d.docker.Info(ctx)
+	if err != nil {
+		return ImageUpdates{}, engineError("engine", "", err)
+	}
+	st := imagecheck.Store(info)
 	containers, err := k.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true})
 	if err != nil {
 		return ImageUpdates{}, engineError("containers", "", err)
 	}
+	slices.SortFunc(containers, func(a, b dockerapi.ContainerSummary) int {
+		return strings.Compare(projectContainerName(a.Names), projectContainerName(b.Names))
+	})
 	checks, err := loadChecks(ctx, env.DB)
 	if err != nil {
 		return ImageUpdates{}, err
@@ -289,64 +341,76 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		return ImageUpdates{}, err
 	}
 	out := ImageUpdates{CheckedAt: at, References: []ImageReference{}, Projects: []ProjectUpdate{}, Containers: []ContainerUpdate{}}
-	refContainers := map[string][]string{}
-	refProjects := map[string]map[string]bool{}
-	for ref, c := range checks {
-		refProjects[ref] = map[string]bool{}
-		for _, p := range c.Projects {
-			refProjects[ref][p] = true
-		}
+	states := map[string]*refState{}
+	for ref := range checks {
+		states[ref] = &refState{containers: []string{}, projects: map[string]bool{}}
 	}
 	projectDigests := map[string]map[string]bool{}
+	outdated := func(project, digest string) {
+		if projectDigests[project] == nil {
+			projectDigests[project] = map[string]bool{}
+		}
+		projectDigests[project][digest] = true
+	}
+	withContainers := map[string]bool{}
 	for _, c := range containers {
 		name := projectContainerName(c.Names)
 		project := c.Labels[projectLabelName]
+		withContainers[project] = true
+		// An update recreates no container of docker compose run.
+		service := project != "" && !strings.EqualFold(c.Labels[oneOffLabel], "true")
 		ref, err := k.containerRef(ctx, c)
 		if err != nil {
 			return ImageUpdates{}, err
 		}
-		cu := ContainerUpdate{Name: name, Ref: ref, Project: project,
-			Updatable: project != "" && projectUpdatable(project, c.Labels[projectLabelDir])}
+		cu := ContainerUpdate{Name: name, Ref: ref, Project: project, Updatable: service && projectUpdatable(project, c.Labels[projectLabelDir])}
 		if chk, ok := checks[ref]; ok {
-			cu.Status = chk.Status
-			cu.Update = chk.Status == imagecheck.UpdateAvailable
-			refContainers[ref] = append(refContainers[ref], name)
+			status, digest, err := chk.Image(ctx, k.d.docker, c.ImageID, st)
+			if err != nil {
+				return ImageUpdates{}, engineError("image", c.ImageID, err)
+			}
+			cu.Status, cu.Update = status, status == imagecheck.UpdateAvailable
+			s := states[ref]
+			s.see(status, digest)
+			s.containers = append(s.containers, name)
 			if project != "" {
-				refProjects[ref][project] = true
+				s.projects[project] = true
+			}
+			if cu.Update && service {
+				outdated(project, chk.RegistryDigest)
 			}
 		}
 		out.Containers = append(out.Containers, cu)
 	}
-	slices.SortFunc(out.Containers, func(a, b ContainerUpdate) int { return strings.Compare(a.Name, b.Name) })
+	now := k.hostTime(env)
 	for _, ref := range slices.Sorted(maps.Keys(checks)) {
-		c := checks[ref]
-		names := refContainers[ref]
-		slices.Sort(names)
-		if names == nil {
-			names = []string{}
-		}
-		projects := slices.Sorted(maps.Keys(refProjects[ref]))
-		if projects == nil {
-			projects = []string{}
-		}
-		if c.Status == imagecheck.UpdateAvailable {
-			for _, p := range projects {
-				if projectDigests[p] == nil {
-					projectDigests[p] = map[string]bool{}
+		c, s := checks[ref], states[ref]
+		// A project without containers starts from the image the tag names.
+		idle := slices.DeleteFunc(slices.Clone(c.Projects), func(p string) bool { return withContainers[p] })
+		if len(idle) > 0 || len(s.containers) == 0 {
+			status, digest, err := k.taggedImage(ctx, c, st)
+			if err != nil {
+				return ImageUpdates{}, err
+			}
+			s.see(status, digest)
+			for _, p := range idle {
+				s.projects[p] = true
+				if status == imagecheck.UpdateAvailable {
+					outdated(p, c.RegistryDigest)
 				}
-				projectDigests[p][c.RegistryDigest] = true
 			}
 		}
+		out.RetryDue = out.RetryDue || !c.RetryAfter.IsZero() && !now.Before(c.RetryAfter)
 		out.References = append(out.References, ImageReference{
-			Ref: ref, Status: c.Status, Reason: c.Reason, LocalDigest: c.LocalDigest, RegistryDigest: c.RegistryDigest,
-			CheckedAt: checkTime(c.CheckedAt), RetryAfter: checkTime(c.RetryAfter), Containers: names, Projects: projects,
+			Ref: ref, Status: s.status, Reason: c.Reason, LocalDigest: s.digest, RegistryDigest: c.RegistryDigest,
+			CheckedAt: checkTime(c.CheckedAt), RetryAfter: checkTime(c.RetryAfter), Containers: s.containers,
+			Projects: append([]string{}, slices.Sorted(maps.Keys(s.projects))...),
 		})
 	}
 	windows, err := projectWindows(ctx, env.DB)
 	if err != nil {
 		return ImageUpdates{}, err
 	}
-	now := env.Clock.Now()
 	for _, row := range rows {
 		owner, window := projectOwnerOf(row.Name, row.Directory), windows[row.Name]
 		pu := ProjectUpdate{
@@ -364,10 +428,52 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		if ok {
 			pu.LastAttempt = &a
 		}
-		pu.UpdateDue = pu.WindowOpen && pu.Digest != "" && projectUpdatable(row.Name, row.Directory) && (!ok || a.Digest != pu.Digest)
+		pu.UpdateDue = pu.WindowOpen && pu.Digest != "" && projectUpdatable(row.Name, row.Directory) && !a.Covers(pu.Digest)
 		out.Projects = append(out.Projects, pu)
 	}
 	return out, nil
+}
+
+// taggedImage holds the image c's reference tags now against c. A tag that
+// is gone leaves what the check found.
+func (k dk) taggedImage(ctx context.Context, c storedCheck, st string) (status, digest string, err error) {
+	if c.Status != imagecheck.Current && c.Status != imagecheck.UpdateAvailable {
+		return c.Status, c.LocalDigest, nil
+	}
+	img, err := k.d.docker.InspectImage(ctx, c.Ref)
+	if dockerapi.IsNotFound(err) {
+		return c.Status, c.LocalDigest, nil
+	}
+	if err == nil {
+		status, digest, err = c.Image(ctx, k.d.docker, img.ID, st)
+	}
+	if err != nil {
+		return "", "", engineError("image", c.Ref, err)
+	}
+	return status, digest, nil
+}
+
+// localtimePath names the host's time zone; without it the host is on UTC
+// (localtime(5)).
+const localtimePath = "/etc/localtime"
+
+// hostTime is the time now on the host's clock. The zone is read each time,
+// because Go loads the local one once and the agent outlives a change of it.
+func (k dk) hostTime(env core.Env) time.Time {
+	now := env.Clock.Now()
+	data, err := k.d.readFile(localtimePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return now.UTC()
+	}
+	var zone *time.Location
+	if err == nil {
+		zone, err = time.LoadLocationFromTZData("Local", data)
+	}
+	if err != nil {
+		env.Log.Warn("docker: the host's time zone cannot be read", "path", localtimePath, "error", err)
+		return now
+	}
+	return now.In(zone)
 }
 
 // projectWindows is each project's automatic update window: a database
@@ -410,7 +516,7 @@ func parseCheckTime(s string) (time.Time, error) {
 
 // loadChecks returns every docker_image_checks row by reference.
 func loadChecks(ctx context.Context, db *store.DB) (map[string]storedCheck, error) {
-	rows, err := db.Read().QueryContext(ctx, `SELECT ref, status, reason, local_digest, registry_digest, checked_at, retry_after, projects_json
+	rows, err := db.Read().QueryContext(ctx, `SELECT ref, status, reason, local_digest, registry_digest, checked_at, retry_after, projects_json, images_json
 		FROM docker_image_checks`)
 	if err != nil {
 		return nil, fmt.Errorf("docker: read image checks: %w", err)
@@ -419,10 +525,10 @@ func loadChecks(ctx context.Context, db *store.DB) (map[string]storedCheck, erro
 	out := map[string]storedCheck{}
 	for rows.Next() {
 		var (
-			c                 storedCheck
-			checked, retry, p string
+			c                         storedCheck
+			checked, retry, p, images string
 		)
-		if err := rows.Scan(&c.Ref, &c.Status, &c.Reason, &c.LocalDigest, &c.RegistryDigest, &checked, &retry, &p); err != nil {
+		if err := rows.Scan(&c.Ref, &c.Status, &c.Reason, &c.LocalDigest, &c.RegistryDigest, &checked, &retry, &p, &images); err != nil {
 			return nil, fmt.Errorf("docker: read image checks: %w", err)
 		}
 		if c.CheckedAt, err = parseCheckTime(checked); err != nil {
@@ -434,6 +540,9 @@ func loadChecks(ctx context.Context, db *store.DB) (map[string]storedCheck, erro
 		if c.Projects, err = projectStrings(p); err != nil {
 			return nil, fmt.Errorf("docker: read image checks: %w", err)
 		}
+		if c.Images, err = projectStrings(images); err != nil {
+			return nil, fmt.Errorf("docker: read image checks: %w", err)
+		}
 		out[c.Ref] = c
 	}
 	if err := rows.Err(); err != nil {
@@ -443,25 +552,30 @@ func loadChecks(ctx context.Context, db *store.DB) (map[string]storedCheck, erro
 }
 
 // storeChecks replaces docker_image_checks with results, so a reference no
-// longer in use leaves the table, and records the pass's time.
-func storeChecks(ctx context.Context, db *store.DB, results []imagecheck.Result, users map[string]map[string]bool, at time.Time) error {
+// longer in use leaves the table, and records when the pass ended, unless
+// at is zero.
+func storeChecks(ctx context.Context, db *store.DB, results []imagecheck.Result, users map[string]*refUsers, at time.Time) error {
 	err := db.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM docker_image_checks`); err != nil {
 			return err
 		}
 		for _, r := range results {
-			projects, err := json.Marshal(slices.Sorted(maps.Keys(users[r.Ref])))
+			projects, err := projectJSON(append([]string{}, slices.Sorted(maps.Keys(users[r.Ref].projects))...))
 			if err != nil {
 				return err
 			}
-			if string(projects) == "null" {
-				projects = []byte("[]")
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO docker_image_checks
-				(ref, status, reason, local_digest, registry_digest, checked_at, retry_after, projects_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-				r.Ref, r.Status, r.Reason, r.LocalDigest, r.RegistryDigest, checkTime(r.CheckedAt), checkTime(r.RetryAfter), string(projects)); err != nil {
+			images, err := projectJSON(append([]string{}, r.Images...))
+			if err != nil {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO docker_image_checks
+				(ref, status, reason, local_digest, registry_digest, checked_at, retry_after, projects_json, images_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				r.Ref, r.Status, r.Reason, r.LocalDigest, r.RegistryDigest, checkTime(r.CheckedAt), checkTime(r.RetryAfter), projects, images); err != nil {
+				return err
+			}
+		}
+		if at.IsZero() {
+			return nil
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO docker_image_check_pass (id, at) VALUES (1, ?)
 			ON CONFLICT (id) DO UPDATE SET at = excluded.at`, checkTime(at))

@@ -152,11 +152,11 @@ func (k dk) checkConfigHash(ctx context.Context, env core.Env, r composeRun, cs 
 
 // Plan names the services whose images are pulled. An automatic update's
 // refusal is recorded as its attempt, except a busy one, which the service
-// tries again.
+// tries again, and a plan whose caller went away, which refused nothing.
 func (h composeUpdateHandler) Plan(ctx context.Context, env core.Env, in ComposeUpdateInput) (core.PlanOutcome, error) {
 	out, err := h.plan(ctx, env, in)
 	if err != nil {
-		if code := errcode.From(err).Code; env.Principal.Actor == core.ActorAutoUpdate && code != errcode.ChangeBusy {
+		if code := errcode.From(err).Code; env.Principal.Actor == core.ActorAutoUpdate && ctx.Err() == nil && code != errcode.ChangeBusy {
 			recordComposeAttempt(ctx, env, in, autoupdate.Refused, code, "")
 		}
 	}
@@ -191,10 +191,15 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 
 // Task records the images, pulls, runs up and waits. A failure after the
 // record puts the recorded images back here, before the error is returned.
-// An automatic update records its attempt once the outcome is known.
+// An automatic update records its attempt before it starts, so that one cut
+// off is not tried again for the same digests, and again at its end.
 func (h composeUpdateHandler) Task(ctx context.Context, env core.Env, in ComposeUpdateInput) (ComposeUpdated, error) {
+	automatic := env.Principal.Actor == core.ActorAutoUpdate
+	if automatic {
+		recordComposeAttempt(ctx, env, in, autoupdate.Started, "", env.ChangeID)
+	}
 	out, err := h.task(ctx, env, in)
-	if env.Principal.Actor == core.ActorAutoUpdate {
+	if automatic {
 		if err != nil {
 			recordComposeAttempt(ctx, env, in, autoupdate.Failed, errcode.From(err).Code, env.ChangeID)
 		} else {
@@ -299,9 +304,18 @@ func (h composeUpdateHandler) failed(ctx context.Context, env core.Env, p update
 	return errcode.New(code, detail+"; the images the services ran were put back")
 }
 
-// Verify checks that the project's containers run healthy.
-func (h composeUpdateHandler) Verify(ctx context.Context, _ core.Env, in ComposeUpdateInput, _ ComposeUpdated) error {
-	return update.WaitHealthy(ctx, h.k.d.docker, in.Project, 0)
+// Verify checks that the project's containers run healthy. A failure fails
+// the attempt of an automatic update too, unless the engine is closing: it
+// runs Verify again at its next start.
+func (h composeUpdateHandler) Verify(ctx context.Context, env core.Env, in ComposeUpdateInput, _ ComposeUpdated) error {
+	err := update.WaitHealthy(ctx, h.k.d.docker, in.Project, 0)
+	if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		code, at := string(errcode.From(err).Code), autoupdate.Stamp(env.Clock.Now())
+		if err := autoupdate.FailAttempt(context.WithoutCancel(ctx), env.DB, in.Project, env.ChangeID, code, at); err != nil {
+			env.Log.Error("docker: record a failed automatic update", "project", in.Project, "error", err)
+		}
+	}
+	return err
 }
 
 func updatedProject(e core.Effect) (string, error) {

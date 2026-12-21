@@ -36,6 +36,26 @@ type ImageInspect struct {
 	Architecture string
 	Os           string
 	Config       *ContainerConfig
+	// Identity is set by InspectImageIdentity alone, and nil when the daemon
+	// is too old to report it or knows no origin of the image.
+	Identity *ImageIdentity
+}
+
+// ImageIdentity is where the containerd image store knows an image came
+// from. A pushed image counts as pulled from the repository it went to.
+type ImageIdentity struct {
+	Build []ImageBuild
+	Pull  []ImagePull
+}
+
+// ImageBuild is a build of the image by this daemon.
+type ImageBuild struct {
+	Ref string
+}
+
+// ImagePull is a repository the image was pulled from or pushed to.
+type ImagePull struct {
+	Repository string
 }
 
 // PullMessage is one progress message of an image pull.
@@ -112,6 +132,27 @@ func (c *Client) InspectImage(ctx context.Context, ref string) (ImageInspect, er
 	return out, err
 }
 
+// InspectImageIdentity is InspectImage with the image's Identity, which a
+// daemon reports from API version 1.53 on. An older daemon is asked under
+// the negotiated version and its answer has none.
+func (c *Client) InspectImageIdentity(ctx context.Context, ref string) (ImageInspect, error) {
+	if err := checkImageRef(ref); err != nil {
+		return ImageInspect{}, err
+	}
+	if _, err := c.APIVersion(ctx); err != nil {
+		return ImageInspect{}, err
+	}
+	if !c.offers(identityAPIVersion) {
+		return c.InspectImage(ctx, ref)
+	}
+	var out ImageInspect
+	_, err := c.call(ctx, request{method: http.MethodGet, path: "/images/" + ref + "/json", version: identityAPIVersion}, &out)
+	if tooNew(err) {
+		return c.InspectImage(ctx, ref)
+	}
+	return out, err
+}
+
 // PullStream reads the progress of an image pull.
 type PullStream struct {
 	s *Stream[PullMessage]
@@ -185,10 +226,10 @@ func (c *Client) RemoveImage(ctx context.Context, ref string, opts RemoveImageOp
 // splits into an empty tag, which the daemon reads as "pull every tag".
 func checkImageRef(ref string) error {
 	if ref == "" {
-		return fmt.Errorf("dockerapi: invalid image reference: %w", ErrEmptyID)
+		return fmt.Errorf("%w: %w", ErrInvalidReference, ErrEmptyID)
 	}
 	if strings.ContainsAny(ref, "?#% \t\r\n") || strings.Contains(ref, "..") || strings.HasSuffix(ref, ":") {
-		return errors.New("dockerapi: invalid image reference")
+		return ErrInvalidReference
 	}
 	return nil
 }

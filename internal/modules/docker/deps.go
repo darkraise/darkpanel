@@ -43,6 +43,7 @@ type dockerAPI interface {
 	RemoveContainer(ctx context.Context, id string, o dockerapi.RemoveContainerOptions) error
 	ListImages(ctx context.Context, o dockerapi.ListImagesOptions) ([]dockerapi.ImageSummary, error)
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
+	InspectImageIdentity(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	TagImage(ctx context.Context, id, repo, tag string) error
 	DistributionInspect(ctx context.Context, ref string) (dockerapi.Descriptor, error)
 	PullImage(ctx context.Context, ref string) (pullStream, error)

@@ -9,6 +9,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/store"
@@ -17,8 +19,10 @@ import (
 // MinWindow is the shortest window.
 const MinWindow = time.Hour
 
-// The results of an attempt.
+// The results of an attempt. A change is Started until its end is recorded;
+// one that was cut off before it could record it stays so.
 const (
+	Started   = "started"
 	Succeeded = "succeeded"
 	Failed    = "failed"
 	Refused   = "refused"
@@ -155,9 +159,21 @@ type Attempt struct {
 	Project  string `json:"project"`
 	Digest   string `json:"digest"`
 	ChangeID string `json:"changeId"`
-	Result   string `json:"result"`
+	Result   string `json:"result" jsonschema:"enum=started,enum=succeeded,enum=failed,enum=refused" jsonschema_description:"How the attempt ended. started: its change is still running, or was cut off before it recorded its end; the change says which."`
 	Code     string `json:"code"`
 	At       string `json:"at"` // RFC 3339 UTC to the second; RecordAttempt stamps the system clock when empty
+}
+
+// Covers reports whether a was made for every one of digests, joined by
+// commas as a.Digest is.
+func (a Attempt) Covers(digests string) bool {
+	made := strings.Split(a.Digest, ",")
+	for d := range strings.SplitSeq(digests, ",") {
+		if d != "" && !slices.Contains(made, d) {
+			return false
+		}
+	}
+	return true
 }
 
 // RecordAttempt replaces the project's attempt with a.
@@ -174,6 +190,24 @@ func RecordAttempt(ctx context.Context, db *store.DB, a Attempt) error {
 	})
 	if err != nil {
 		return fmt.Errorf("autoupdate: record the attempt of %s: %w", a.Project, err)
+	}
+	return nil
+}
+
+// FailAttempt turns project's attempt into a failed one when it is the
+// attempt of change changeID, and changes nothing otherwise, so that a
+// change by a person has none to fail.
+func FailAttempt(ctx context.Context, db *store.DB, project, changeID, code, at string) error {
+	if changeID == "" {
+		return nil
+	}
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE docker_auto_attempts SET result = ?, code = ?, at = ? WHERE project = ? AND change_id = ?`,
+			Failed, code, at, project, changeID)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("autoupdate: record the failed attempt of %s: %w", project, err)
 	}
 	return nil
 }

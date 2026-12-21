@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -69,6 +71,87 @@ func TestImageCalls(t *testing.T) {
 		if _, err := c.InspectImage(ctx, bad); err == nil || !strings.Contains(err.Error(), "invalid image reference") {
 			t.Errorf("InspectImage(%q) err = %v", bad, err)
 		}
+	}
+}
+
+// identityDaemon answers both recorded images, with their Identity only at
+// API 1.53 and later as Docker 29.5.3 does, and refuses a version above newest.
+func identityDaemon(t *testing.T, newest string) (*Client, *[]string) {
+	t.Helper()
+	mux := http.NewServeMux()
+	var seen []string
+	mux.HandleFunc("GET /{version}/images/{name}/json", func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.Path)
+		version := strings.TrimPrefix(r.PathValue("version"), "v")
+		if cmp, err := compareVersions(version, newest); err != nil || cmp > 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"message":"client version `+version+` is too new. Maximum supported API version is `+newest+`"}`) //nolint:gosec // G705: a test fake answering JSON
+			return
+		}
+		name, _, _ := strings.Cut(r.PathValue("name"), ":")
+		body, err := os.ReadFile("testdata/image-inspect-1.53-" + map[string]string{"built": "built", "alpine": "pulled"}[name] + ".json")
+		if err != nil {
+			t.Error(err)
+		}
+		if cmp, _ := compareVersions(version, "1.53"); cmp < 0 {
+			var doc map[string]any
+			if err := json.Unmarshal(body, &doc); err != nil {
+				t.Error(err)
+			}
+			delete(doc, "Identity")
+			body, _ = json.Marshal(doc)
+		}
+		_, _ = w.Write(body)
+	})
+	return newFakeDaemon(t, newest, mux), &seen
+}
+
+func TestInspectImageIdentity(t *testing.T) {
+	ctx := t.Context()
+	c, seen := identityDaemon(t, "1.54")
+	built, err := c.InspectImageIdentity(ctx, "built:1")
+	if err != nil || built.Identity == nil || len(built.Identity.Build) != 1 || len(built.Identity.Pull) != 0 ||
+		built.ID != "sha256:"+strings.Repeat("b01d", 16) || len(built.RepoDigests) != 1 {
+		t.Errorf("a built image = %+v, %v; want its digests and a build alone", built, err)
+	}
+	pulled, err := c.InspectImageIdentity(ctx, "alpine:3")
+	if err != nil || pulled.Identity == nil || len(pulled.Identity.Build) != 0 || len(pulled.Identity.Pull) != 1 ||
+		pulled.Identity.Pull[0].Repository != "docker.io/library/alpine" {
+		t.Errorf("a pulled image = %+v, %v; want its repository", pulled, err)
+	}
+	// Every other call keeps the version the client models.
+	if img, err := c.InspectImage(ctx, "built:1"); err != nil || img.Identity != nil {
+		t.Errorf("InspectImage = %+v, %v; want no identity", img, err)
+	}
+	want := []string{"/v1.53/images/built:1/json", "/v1.53/images/alpine:3/json", "/v1.49/images/built:1/json"}
+	if !slices.Equal(*seen, want) {
+		t.Errorf("requests %q, want %q", *seen, want)
+	}
+
+	for newest, version := range map[string]string{"1.52": "1.49", "1.49": "1.49", "1.44": "1.44"} {
+		c, seen := identityDaemon(t, newest)
+		img, err := c.InspectImageIdentity(ctx, "built:1")
+		if err != nil || img.Identity != nil || len(img.RepoDigests) != 1 || !slices.Equal(*seen, []string{"/v" + version + "/images/built:1/json"}) {
+			t.Errorf("a daemon at %s: %+v, %v, requests %q; want one request at %s and no identity", newest, img, err, *seen, version)
+		}
+	}
+	if _, err := c.InspectImageIdentity(ctx, "a?b"); err == nil || !strings.Contains(err.Error(), "invalid image reference") {
+		t.Errorf("InspectImageIdentity of a bad reference = %v", err)
+	}
+}
+
+func TestInspectImageIdentityAfterADowngrade(t *testing.T) {
+	c, seen := identityDaemon(t, "1.52")
+	if _, err := c.APIVersion(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The daemon the client negotiated with was newer than this one.
+	c.mu.Lock()
+	c.daemon = "1.54"
+	c.mu.Unlock()
+	img, err := c.InspectImageIdentity(t.Context(), "built:1")
+	if err != nil || img.Identity != nil || !slices.Equal(*seen, []string{"/v1.53/images/built:1/json", "/v1.49/images/built:1/json"}) {
+		t.Errorf("inspect = %+v, %v, requests %q; want the older daemon asked again at its version", img, err, *seen)
 	}
 }
 
@@ -143,8 +226,11 @@ func TestImageRefGuardsEveryCall(t *testing.T) {
 	c := newFakeDaemon(t, "1.49", mux)
 	ctx := t.Context()
 	for _, bad := range []string{"", "a?b", "a b", "../../containers/x", "a#b", "a%2Fb", "alpine:"} {
-		if _, err := c.InspectImage(ctx, bad); err == nil || !strings.Contains(err.Error(), "invalid image reference") {
+		if _, err := c.InspectImage(ctx, bad); !errors.Is(err, ErrInvalidReference) || !strings.Contains(err.Error(), "invalid image reference") {
 			t.Errorf("InspectImage(%q) err = %v", bad, err)
+		}
+		if _, err := c.InspectImageIdentity(ctx, bad); !errors.Is(err, ErrInvalidReference) {
+			t.Errorf("InspectImageIdentity(%q) err = %v", bad, err)
 		}
 		if _, err := c.RemoveImage(ctx, bad, RemoveImageOptions{}); err == nil || !strings.Contains(err.Error(), "invalid image reference") {
 			t.Errorf("RemoveImage(%q) err = %v", bad, err)

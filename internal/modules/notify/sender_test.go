@@ -882,6 +882,25 @@ func TestDataServiceTemplates(t *testing.T) {
 			}
 		})
 	}
+	longest := strings.Repeat("a", 255) + ":" + strings.Repeat("T", 128) + "@sha256:ab12"
+	for subject, ok := range map[string]bool{
+		"mcr.microsoft.com/mssql/server:2022-CU14@sha256:ab12":         true,
+		"pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc": true,
+		"localhost:5000/app:1.0-RC1@sha256:ab12":                       true,
+		"app@sha256:ab12":                                              true,
+		longest:                                                        true,
+		"UPPER/app:1@sha256:ab12":                                      false,
+		"app:RC1/x@sha256:ab12":                                        false,
+		"app:RC1:x@sha256:ab12":                                        false,
+		"app:1@sha256:AB12":                                            false,
+		"app:1 <x>@sha256:ab12":                                        false,
+		strings.Repeat("a", 256) + ":1@sha256:ab12":                    false,
+		"app:" + strings.Repeat("T", 129) + "@sha256:ab12":             false,
+	} {
+		if got, err := rendered(core.NotifyImageUpdateAvailable, subject); (err == nil) != ok || ok && !strings.Contains(got.Body, subject) {
+			t.Errorf("image reference %q: body %q, %v; want it rendered: %t", subject, got.Body, err, ok)
+		}
+	}
 	for kind, phrase := range map[string]string{core.NotifyStackDeployFailed: "An automatic deploy failed",
 		core.NotifyImageAutoUpdateFailed: "An automatic update failed"} {
 		if got, err := rendered(kind, "shop"); err != nil || !strings.Contains(got.Body, phrase) {

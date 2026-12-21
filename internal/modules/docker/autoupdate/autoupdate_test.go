@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/store"
@@ -24,14 +23,9 @@ func testDB(t *testing.T) *store.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The docker module's agent migration holds this package's tables.
-	sql, err := os.ReadFile("../migrations/agent/0002_image_checks.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sub := fstest.MapFS{"0002_image_checks.sql": {Data: sql}}
+	// The docker module's agent migrations hold this package's tables.
 	res, err := store.Migrate(ctx, db, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: "test",
-		BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: time.Now()}, set, []store.MigrationSet{{Module: "docker", FS: sub}})
+		BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: time.Now()}, set, []store.MigrationSet{{Module: "docker", FS: os.DirFS("../migrations/agent")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +105,54 @@ func TestAttempts(t *testing.T) {
 	}
 	if ok, _ := Attempted(ctx, db, "shop", "sha256:a,sha256:b"); ok {
 		t.Error("the replaced attempt still counts")
+	}
+}
+
+func TestAttemptCovers(t *testing.T) {
+	a := Attempt{Digest: "sha256:a,sha256:b"}
+	for digests, want := range map[string]bool{
+		"sha256:a,sha256:b": true, "sha256:a": true, "sha256:b": true, "": true,
+		"sha256:a,sha256:c": false, "sha256:c": false, "sha256:": false,
+	} {
+		if got := a.Covers(digests); got != want {
+			t.Errorf("an attempt for %q covers %q: %t, want %t", a.Digest, digests, got, want)
+		}
+	}
+	if (Attempt{}).Covers("sha256:a") {
+		t.Error("an attempt without a digest covers one")
+	}
+}
+
+func TestFailAttempt(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	started := Attempt{Project: "shop", Digest: "sha256:a", ChangeID: "c1", Result: Started, At: "2026-12-12T02:00:00Z"}
+	if err := RecordAttempt(ctx, db, started); err != nil {
+		t.Fatal(err)
+	}
+	last := func() Attempt {
+		t.Helper()
+		a, _, err := LastAttempt(ctx, db, "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	// A change that recorded no attempt was no automatic update.
+	for _, change := range []string{"c0", ""} {
+		if err := FailAttempt(ctx, db, "shop", change, "unavailable", "2026-12-12T02:05:00Z"); err != nil {
+			t.Fatal(err)
+		}
+		if a := last(); a != started {
+			t.Errorf("after change %q failed the attempt is %+v, want c1's untouched", change, a)
+		}
+	}
+	if err := FailAttempt(ctx, db, "shop", "c1", "unavailable", "2026-12-12T02:05:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	want := Attempt{Project: "shop", Digest: "sha256:a", ChangeID: "c1", Result: Failed, Code: "unavailable", At: "2026-12-12T02:05:00Z"}
+	if a := last(); a != want {
+		t.Errorf("after c1 failed the attempt is %+v, want %+v", a, want)
 	}
 }
 

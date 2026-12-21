@@ -311,15 +311,17 @@ func newRig(t *testing.T) *rig {
 	}
 	// The docker module's auto-update tables, which an update and a removal
 	// write; this package cannot import the docker module, which imports it.
-	autoSQL, err := os.ReadFile("../docker/migrations/agent/0002_image_checks.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, string(autoSQL))
-		return err
-	}); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"0002_image_checks.sql", "0003_image_updates.sql"} {
+		autoSQL, err := os.ReadFile("../docker/migrations/agent/" + name) //nolint:gosec // G304: a migration of this repository
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.db.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, string(autoSQL))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	writer := platform.NewFiles(platform.FilesConfig{
 		Owned: map[string][]core.OwnedPath{ID: {{Path: r.treeDir, Kind: core.OwnedTree, Keep: true}}}, TestMode: true,

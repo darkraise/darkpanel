@@ -149,9 +149,10 @@ func (h updateHandler) Plan(ctx context.Context, env core.Env, in UpdateInput) (
 }
 
 // refusedAttempt records an automatic update's refused plan, except a
-// busy one, which the service tries again at its next tick.
+// busy one, which the service tries again at its next tick, and one whose
+// caller went away, which refused nothing.
 func refusedAttempt(ctx context.Context, env core.Env, in UpdateInput, err error) {
-	if code := errcode.From(err).Code; env.Principal.Actor == core.ActorAutoUpdate && code != errcode.ChangeBusy {
+	if code := errcode.From(err).Code; env.Principal.Actor == core.ActorAutoUpdate && ctx.Err() == nil && code != errcode.ChangeBusy {
 		recordAttempt(ctx, env, in, autoupdate.Refused, code, "")
 	}
 }
@@ -236,10 +237,16 @@ func (h updateHandler) failed(ctx context.Context, env core.Env, name string, se
 // the container and waits for it. A failure after the record is rolled
 // back here, before the error is returned: the effect is skipped only when
 // the previous image runs healthy again, and is left for the engine to
-// settle otherwise.
+// settle otherwise. An automatic update records its attempt before it
+// starts, so that one cut off is not tried again for the same digest, and
+// again at its end.
 func (h updateHandler) Task(ctx context.Context, env core.Env, in UpdateInput) (Updated, error) {
+	automatic := env.Principal.Actor == core.ActorAutoUpdate
+	if automatic {
+		recordAttempt(ctx, env, in, autoupdate.Started, "", env.ChangeID)
+	}
 	out, err := h.task(ctx, env, in)
-	if env.Principal.Actor == core.ActorAutoUpdate {
+	if automatic {
 		if err != nil {
 			recordAttempt(ctx, env, in, autoupdate.Failed, errcode.From(err).Code, env.ChangeID)
 		} else {
@@ -250,8 +257,7 @@ func (h updateHandler) Task(ctx context.Context, env core.Env, in UpdateInput) (
 }
 
 // recordAttempt records an automatic update of the instance in its own
-// write, after the outcome is known; a failed record is logged and never
-// changes the outcome.
+// write; a failed record is logged and never changes the outcome.
 func recordAttempt(ctx context.Context, env core.Env, in UpdateInput, result string, code errcode.Code, changeID string) {
 	a := autoupdate.Attempt{Project: projectName(in.Name), Digest: in.AutoDigest, ChangeID: changeID, Result: result,
 		Code: string(code), At: autoupdate.Stamp(env.Clock.Now())}
@@ -293,9 +299,23 @@ func (h updateHandler) task(ctx context.Context, env core.Env, in UpdateInput) (
 	return Updated{Name: in.Name, Image: was.Ref, From: was.ID, To: now.Services[serviceName].ID}, nil
 }
 
-// Verify checks the container from in alone when out is recovery's zero
+// Verify checks that the container runs the update's image healthy. A
+// failure fails the attempt of an automatic update too, unless the engine
+// is closing: it runs Verify again at its next start.
+func (h updateHandler) Verify(ctx context.Context, env core.Env, in UpdateInput, out Updated) error {
+	err := h.verify(ctx, in, out)
+	if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		code, at := string(errcode.From(err).Code), autoupdate.Stamp(env.Clock.Now())
+		if err := autoupdate.FailAttempt(context.WithoutCancel(ctx), env.DB, projectName(in.Name), env.ChangeID, code, at); err != nil {
+			env.Log.Error("databases: record a failed automatic update", "instance", in.Name, "error", err)
+		}
+	}
+	return err
+}
+
+// verify checks the container from in alone when out is recovery's zero
 // value.
-func (h updateHandler) Verify(ctx context.Context, _ core.Env, in UpdateInput, out Updated) error {
+func (h updateHandler) verify(ctx context.Context, in UpdateInput, out Updated) error {
 	container := projectName(in.Name)
 	c, err := h.m.d.docker.InspectContainer(ctx, container)
 	if err != nil {

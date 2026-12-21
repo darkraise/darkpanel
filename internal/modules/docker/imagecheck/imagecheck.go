@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,8 +40,9 @@ const (
 
 const (
 	// Interval is how long a registry answer stands before a check without
-	// force asks the registry again.
-	Interval = 24 * time.Hour
+	// force asks the registry again. It is an hour short of a day because a
+	// daily check may come earlier in the day than the one before.
+	Interval = 23 * time.Hour
 	// RateLimitWait is how long a rate-limited reference waits.
 	RateLimitWait = 6 * time.Hour
 )
@@ -96,9 +98,20 @@ func localDigest(local dockerapi.ImageInspect, ref, store string) string {
 	return ""
 }
 
+// The grammar of a reference, as Docker's own parser has it: names are
+// lowercase, tags are not.
+const (
+	domainPart    = `[a-z0-9](?:[a-z0-9-]*[a-z0-9])?`
+	nameComponent = `[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*`
+	maxName       = 255
+)
+
 var (
-	refPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:@-]*$`)
-	idPattern  = regexp.MustCompile(`^(sha256:)?[0-9a-f]{64}$`)
+	namePattern = regexp.MustCompile(`^(?:` + domainPart + `(?:\.` + domainPart + `)*(?::[0-9]+)?/)?` +
+		nameComponent + `(?:/` + nameComponent + `)*$`)
+	tagPattern    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+	digestPattern = regexp.MustCompile(`^[a-z0-9]+:[0-9a-f]{32,}$`)
+	idPattern     = regexp.MustCompile(`^(sha256:)?[0-9a-f]{64}$`)
 )
 
 // Normalize returns ref in Docker's familiar form with its tag, "latest"
@@ -106,27 +119,28 @@ var (
 // nginx:latest, so one image is checked once. ok is false for an image ID
 // or a string that is no reference.
 func Normalize(ref string) (string, bool) {
-	if !refPattern.MatchString(ref) || idPattern.MatchString(ref) {
+	if idPattern.MatchString(ref) {
 		return "", false
 	}
 	name, digest, pinned := strings.Cut(ref, "@")
 	tag := ""
-	if slash := strings.LastIndex(name, "/"); !pinned {
-		if colon := strings.LastIndex(name, ":"); colon > slash {
-			name, tag = name[:colon], name[colon+1:]
-		}
-		if tag == "" {
-			tag = "latest"
+	if colon := strings.LastIndex(name, ":"); colon > strings.LastIndex(name, "/") {
+		name, tag = name[:colon], name[colon:]
+		if !tagPattern.MatchString(tag[1:]) {
+			return "", false
 		}
 	}
-	name = familiar(name)
-	if name == "" {
+	if len(name) > maxName || !namePattern.MatchString(name) || pinned && !digestPattern.MatchString(digest) {
 		return "", false
 	}
-	if pinned {
-		return name + "@" + digest, true
+	switch name = familiar(name); {
+	case pinned:
+		return name + tag + "@" + digest, true
+	case tag == "":
+		return name + ":latest", true
+	default:
+		return name + tag, true
 	}
-	return name + ":" + tag, true
 }
 
 // familiar drops Docker Hub's domain and its library/ namespace.
@@ -157,6 +171,7 @@ func IsPinned(ref string) bool { return strings.Contains(ref, "@") }
 type Result struct {
 	Ref, Status, Reason         string
 	LocalDigest, RegistryDigest string
+	Images                      []string  // the IDs of the images the host had for the reference when the registry answered
 	CheckedAt                   time.Time // the last registry request, or the check of a pinned or local image
 	RetryAfter                  time.Time // zero unless the registry rate-limited the reference
 }
@@ -164,12 +179,53 @@ type Result struct {
 // API is the part of the Engine a check reads.
 type API interface {
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
+	InspectImageIdentity(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	DistributionInspect(ctx context.Context, ref string) (dockerapi.Descriptor, error)
+}
+
+// Image holds the image id, which a container runs or a tag names now,
+// against r: its status, and its digest in the registry's terms, "" when it
+// has none. Without a registry answer that is r's own status. It asks no
+// registry; the error is the Engine's.
+func (r Result) Image(ctx context.Context, api API, id, store string) (status, digest string, err error) {
+	if r.Status != Current && r.Status != UpdateAvailable {
+		return r.Status, r.LocalDigest, nil
+	}
+	local := dockerapi.ImageInspect{ID: id}
+	if store != StoreContainerd {
+		// An image deleted under its container has no digest left to match.
+		got, err := api.InspectImage(ctx, id)
+		if err != nil && !dockerapi.IsNotFound(err) {
+			return "", "", err
+		}
+		local.RepoDigests = got.RepoDigests
+	}
+	return r.compare(local, store), localDigest(local, r.Ref, store), nil
+}
+
+// compare is Compare with r's registry digest, except that an image which
+// came to the host after the registry answered is Current: a pull brought
+// it, and the registry may have moved on since.
+func (r Result) compare(local dockerapi.ImageInspect, store string) string {
+	if len(r.Images) > 0 && !slices.Contains(r.Images, local.ID) {
+		return Current
+	}
+	return Compare(local, r.Ref, dockerapi.Descriptor{Digest: r.RegistryDigest}, store)
+}
+
+// isLocal reports whether no registry has img. The containerd store gives
+// every image RepoDigests, a local build too, so there only the identity
+// tells; an Engine that reports none leaves the RepoDigests to decide.
+func isLocal(img dockerapi.ImageInspect) bool {
+	if id := img.Identity; id != nil && len(id.Build)+len(id.Pull) > 0 {
+		return len(id.Pull) == 0
+	}
+	return len(img.RepoDigests) == 0
 }
 
 // due reports whether a check of ref asks the registry: always with force,
 // otherwise when no registry answer stands, a rate limit's wait is over, or
-// the last answer is a day old.
+// the last answer is older than Interval.
 func due(prev Result, havePrev bool, now time.Time, force bool) bool {
 	switch {
 	case force || !havePrev || prev.Status == Pinned || prev.Status == Local:
@@ -181,35 +237,39 @@ func due(prev Result, havePrev bool, now time.Time, force bool) bool {
 	}
 }
 
-// Check answers ref's status under store. prev is the reference's last
-// result, havePrev false when there is none. present is false when no image
-// of ref is on the host, which has nothing to update. A registry request is
-// made only when due; otherwise the last registry digest is held against
-// the local image as it is now, so a pulled update shows as current at once.
-// The error is the Engine's or the context's, never the registry's.
-func Check(ctx context.Context, api API, ref, store string, prev Result, havePrev bool, now time.Time, force bool) (Result, bool, error) {
+// Check answers ref's status under store. running holds the IDs of the
+// images the containers of ref run: one of them stands in for an image
+// whose tag was removed. prev is the reference's last result, havePrev
+// false when there is none. present is false when no image of ref is on the
+// host, which has nothing to update. A registry request is made only when
+// due; otherwise the last registry answer is held against the local image
+// as it is now, so a pulled update shows as current at once. The error is
+// the Engine's or the context's, never the registry's.
+func Check(ctx context.Context, api API, ref string, running []string, store string, prev Result, havePrev bool, now time.Time, force bool) (Result, bool, error) {
 	if IsPinned(ref) {
 		_, digest, _ := strings.Cut(ref, "@")
 		return Result{Ref: ref, Status: Pinned, LocalDigest: digest, CheckedAt: now}, true, nil
 	}
-	local, err := api.InspectImage(ctx, ref)
-	var ae *dockerapi.APIError
-	if errors.As(err, &ae) && ae.StatusCode == http.StatusNotFound {
+	local, err := api.InspectImageIdentity(ctx, ref)
+	for i := 0; dockerapi.IsNotFound(err) && i < len(running); i++ {
+		local, err = api.InspectImageIdentity(ctx, running[i])
+	}
+	if dockerapi.IsNotFound(err) {
 		return Result{}, false, nil
 	}
 	if err != nil {
 		return Result{}, false, err
 	}
-	if len(local.RepoDigests) == 0 {
+	if isLocal(local) {
 		return Result{Ref: ref, Status: Local, CheckedAt: now}, true, nil
 	}
 	r := Result{Ref: ref, LocalDigest: localDigest(local, ref, store)}
 	if !due(prev, havePrev, now, force) {
-		r.CheckedAt, r.RetryAfter, r.RegistryDigest = prev.CheckedAt, prev.RetryAfter, prev.RegistryDigest
+		r.CheckedAt, r.RetryAfter, r.RegistryDigest, r.Images = prev.CheckedAt, prev.RetryAfter, prev.RegistryDigest, prev.Images
 		if prev.Status == Unknown {
 			r.Status, r.Reason = Unknown, prev.Reason
 		} else {
-			r.Status = Compare(local, ref, dockerapi.Descriptor{Digest: prev.RegistryDigest}, store)
+			r.Status = r.compare(local, store)
 		}
 		return r, true, nil
 	}
@@ -237,6 +297,7 @@ func Check(ctx context.Context, api API, ref, store string, prev Result, havePre
 		return r, true, nil
 	}
 	r.RegistryDigest = desc.Digest
+	r.Images = slices.Compact(slices.Sorted(slices.Values(append([]string{local.ID}, running...))))
 	r.Status = Compare(local, ref, desc, store)
 	return r, true, nil
 }

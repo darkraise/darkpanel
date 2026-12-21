@@ -263,9 +263,21 @@ func TestComposeUpdate(t *testing.T) {
 			return a
 		}
 
+		// An update cut off at its pull leaves its digests attempted.
 		w := newUpWorld(t)
-		if _, err := w.task(t, w.env("chg1", core.ActorAutoUpdate), in); err != nil {
+		env := w.env("chg1", core.ActorAutoUpdate)
+		var during autoupdate.Attempt
+		env.Exec = cuExec{Runner: w.h, before: func(cmd core.Cmd) {
+			if slices.Contains(cmd.Args, "pull") {
+				during = attempt(w)
+			}
+			w.before(cmd)
+		}}
+		if _, err := w.task(t, env, in); err != nil {
 			t.Fatal(err)
+		}
+		if during.Result != autoupdate.Started || during.Digest != "sha256:d1" || during.ChangeID != "chg1" || during.Code != "" {
+			t.Errorf("while the update pulls the attempt is %+v, want chg1 started", during)
 		}
 		if a := attempt(w); a.Result != autoupdate.Succeeded || a.Digest != "sha256:d1" || a.ChangeID != "chg1" || a.Code != "" {
 			t.Errorf("attempt %+v", a)
@@ -282,11 +294,60 @@ func TestComposeUpdate(t *testing.T) {
 
 		w = newUpWorld(t)
 		w.hashes("web " + strings.Repeat("b", 64) + "\n")
+		gone, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, err := w.h.dk().composeUpdate().Handler.Plan(gone, w.env("", core.ActorAutoUpdate), json.RawMessage(in)); err == nil {
+			t.Fatal("the plan was not refused")
+		}
+		if a, ok, err := autoupdate.LastAttempt(ctx, w.h.db, "shop"); err != nil || ok {
+			t.Errorf("a plan whose caller went away recorded %+v, %v", a, err)
+		}
 		if _, err := w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", core.ActorAutoUpdate), json.RawMessage(in)); err == nil {
 			t.Fatal("the plan was not refused")
 		}
 		if a := attempt(w); a.Result != autoupdate.Refused || a.ChangeID != "" || a.Code != string(errcode.DockerComposeConfigChanged) {
 			t.Errorf("attempt %+v", a)
+		}
+
+		// A failed Verify corrects the attempt.
+		verify := func(ctx context.Context, w *upWorld, changeID string) error {
+			return w.h.dk().composeUpdate().Handler.Verify(ctx, w.env(changeID, core.ActorAutoUpdate), json.RawMessage(in), json.RawMessage(`{"project":"shop","changed":["web"]}`))
+		}
+		crash := func(w *upWorld) {
+			c, _ := w.h.docker.container("shop-web-1")
+			c.State = dockerapi.ContainerState{Status: "exited", ExitCode: 1}
+			w.h.docker.put(c)
+		}
+		w = newUpWorld(t)
+		if _, err := w.task(t, w.env("chg1", core.ActorAutoUpdate), in); err != nil {
+			t.Fatal(err)
+		}
+		if err := verify(ctx, w, "chg1"); err != nil {
+			t.Fatal(err)
+		}
+		if a := attempt(w); a.Result != autoupdate.Succeeded {
+			t.Errorf("after a Verify that passed: attempt %+v", a)
+		}
+		crash(w)
+		closing, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := verify(closing, w, "chg1"); err == nil {
+			t.Error("Verify passed with its container stopped")
+		}
+		if a := attempt(w); a.Result != autoupdate.Succeeded {
+			t.Errorf("after a Verify that the engine's end cut off, to run again: attempt %+v", a)
+		}
+		if err := verify(ctx, w, "chg9"); err == nil {
+			t.Error("Verify passed with its container stopped")
+		}
+		if a := attempt(w); a.Result != autoupdate.Succeeded {
+			t.Errorf("after another change's failed Verify: attempt %+v", a)
+		}
+		if err := verify(ctx, w, "chg1"); err == nil {
+			t.Error("Verify passed with its container stopped")
+		}
+		if a := attempt(w); a.Result != autoupdate.Failed || a.Code != string(errcode.Unavailable) || a.ChangeID != "chg1" || a.Digest != "sha256:d1" {
+			t.Errorf("after a failed Verify: attempt %+v, want it failed", a)
 		}
 
 		// A person's update records nothing.

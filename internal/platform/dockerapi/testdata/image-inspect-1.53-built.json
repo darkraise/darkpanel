@@ -1,0 +1,28 @@
+{
+  "Id": "sha256:b01db01db01db01db01db01db01db01db01db01db01db01db01db01db01db01d",
+  "RepoTags": ["built:1"],
+  "RepoDigests": ["built@sha256:b01db01db01db01db01db01db01db01db01db01db01db01db01db01db01db01d"],
+  "Comment": "buildkit.dockerfile.v0",
+  "Created": "2026-10-12T16:03:17.890308016Z",
+  "Config": {
+    "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
+    "Cmd": ["/bin/sh"],
+    "WorkingDir": "/"
+  },
+  "Architecture": "amd64",
+  "Os": "linux",
+  "Size": 89514433,
+  "RootFS": {
+    "Type": "layers",
+    "Layers": ["sha256:75f1d9657d880da5f75298e8f40e9928bb6e260c50d26f97af196845307e3064"]
+  },
+  "Metadata": {"LastTagTime": "2026-10-12T16:03:18.937496948Z"},
+  "Descriptor": {
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "digest": "sha256:b01db01db01db01db01db01db01db01db01db01db01db01db01db01db01db01d",
+    "size": 856
+  },
+  "Identity": {
+    "Build": [{"Ref": "aaaaaaaaaaaaaaaaaaaaaaaaa", "CreatedAt": "2026-10-12T16:03:19.292724312Z"}]
+  }
+}

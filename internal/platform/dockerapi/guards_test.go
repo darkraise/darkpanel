@@ -32,6 +32,7 @@ func TestEgEmptyIDRefusedBeforeAnyRequest(t *testing.T) {
 		{"RestartContainer", "container", func() error { return c.RestartContainer(ctx, "", time.Second) }},
 		{"RemoveContainer", "container", func() error { return c.RemoveContainer(ctx, "", RemoveContainerOptions{}) }},
 		{"InspectImage", "image", func() error { _, err := c.InspectImage(ctx, ""); return err }},
+		{"InspectImageIdentity", "image", func() error { _, err := c.InspectImageIdentity(ctx, ""); return err }},
 		{"PullImage", "image", func() error { _, err := c.PullImage(ctx, ""); return err }},
 		{"RemoveImage", "image", func() error { _, err := c.RemoveImage(ctx, "", RemoveImageOptions{}); return err }},
 		{"InspectNetwork", "network", func() error { _, err := c.InspectNetwork(ctx, ""); return err }},
