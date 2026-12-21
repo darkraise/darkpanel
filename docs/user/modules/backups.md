@@ -317,7 +317,12 @@ the pre-restore snapshot fails or misses files, nothing is restored.
   instance has. A PostgreSQL database the restore creates is closed to
   every user until you grant it; in MySQL, users whose grants name the
   database or match its name have access to it at once, so check its
-  grants afterwards. The statements of a dump run in the instance with its
+  grants afterwards. A PostgreSQL dump gives its tables and other objects
+  back to the roles that owned them and repeats their grants, so the
+  instance must have those roles: otherwise the restore fails and its error
+  names the roles to create. On a host you rebuilt, create them first with
+  `databases.user.create`, then restore into a name no database has.
+  The statements of a dump run in the instance with its
   superuser's rights. The restore holds the instance's lock, so no update
   or other change of the instance runs meanwhile. It fails when restic
   cannot read the whole dump or the load reports an error.
@@ -337,7 +342,9 @@ from before the host attached the repository, is never loaded over existing
 data, since a MySQL dump that was cut short can load without an error.
 Restore it as a copy, or give a new name that no database of the instance
 has, which may be the dump's own name, and check the data before you use it.
-Unconfirmed users and grants are restored only as a copy.
+Unconfirmed users and grants are restored only as a copy: its `globals.sql`
+lists the roles a PostgreSQL dump needs, which you create before you restore
+the database.
 
 Restore a database only from a dump whose contents you trust. Its
 statements run as the instance's superuser, so on a PostgreSQL instance that

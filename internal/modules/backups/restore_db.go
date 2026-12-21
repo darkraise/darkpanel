@@ -12,6 +12,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -276,10 +277,35 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 		_, cause := failure(loadErr, secrets)
 		parts = append(parts, fmt.Sprintf("%s in %s did not take the dump: %s", cmd.Cmd[0], t.inst.Container, cause))
 	}
+	if roles := missingRoles(tail); code != 0 && len(roles) > 0 {
+		parts = append(parts, fmt.Sprintf("instance %s has no role %s, which the dump gives objects or rights to: create them, then restore again",
+			t.inst.Name, strings.Join(roles, ", ")))
+	}
 	if len(parts) == 0 {
 		return nil
 	}
 	return errcode.New(out, strings.Join(parts, "; "))
+}
+
+// maxMissingRoles is how many roles a restore's error names.
+const maxMissingRoles = 10
+
+// missingRole is what pg_restore prints for a statement that names a role
+// the instance lacks. The name is one of a plain identifier's characters, so
+// an error text the dump made up shows no row through it.
+var missingRole = lazyregexp.New(`^pg_restore: error: could not execute query: ERROR:\s+role "([A-Za-z0-9_.-]{1,63})" does not exist$`)
+
+// missingRoles are the roles pg_restore found missing, each once, in the
+// order it named them.
+func missingRoles(stderr []byte) []string {
+	var out []string
+	for line := range strings.Lines(string(stderr)) {
+		m := missingRole.FindStringSubmatch(strings.TrimSpace(line))
+		if m != nil && !slices.Contains(out, m[1]) && len(out) < maxMissingRoles {
+			out = append(out, m[1])
+		}
+	}
+	return out
 }
 
 // engineError is the first line of a load command's stderr that names an

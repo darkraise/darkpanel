@@ -252,6 +252,27 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		}
 	})
 
+	t.Run("a load names the roles the instance lacks", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) {
+			r.inst.fail["load"] = 1
+			missing := func(role, command string) string {
+				return "pg_restore: while PROCESSING TOC:\npg_restore: from TOC entry 215; 1259 16386 TABLE users app\n" +
+					"pg_restore: error: could not execute query: ERROR:  role \"" + role + "\" does not exist\nCommand was: " + command + "\n"
+			}
+			r.inst.loadTail = missing("app", "ALTER TABLE public.users OWNER TO app;") + missing("app", "ALTER TABLE public.orders OWNER TO app;") +
+				missing("row hunter2", "SELECT 1;") + missing("reader", "GRANT SELECT ON TABLE public.users TO reader;") +
+				"pg_restore: warning: errors ignored on restore: 4\n"
+		})
+		_, err := r.failed(in)
+		msg := err.Error()
+		if !strings.Contains(msg, "exited 1") || !strings.Contains(msg, "has no role app, reader") || !strings.Contains(msg, "create them") {
+			t.Errorf("error %q, want both roles named once and what to do", msg)
+		}
+		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "TABLE") {
+			t.Errorf("error %q holds a name that is no role's, or a statement", msg)
+		}
+	})
+
 	t.Run("the plan says whose rights the dump runs with", func(t *testing.T) {
 		r, in := start(t, nil)
 		pv, err := r.planRestore("inplace", in)
