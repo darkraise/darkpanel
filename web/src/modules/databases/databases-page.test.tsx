@@ -189,11 +189,15 @@ describe("the instances", () => {
     expect(await screen.findByRole("table", { name: "Database instances" })).toBeTruthy()
   })
 
-  test("with none, an admin is offered the first one and others are not", async () => {
-    const empty = { [LIST]: ok({ instances: [], keptVolumes: [], offered: instancesDefault.offered }) }
-    setup({ routes: empty })
-    expect(await screen.findByText("No database instances yet")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Add database instance" })).toBeTruthy()
+  test.each<[Scope, string[]]>([
+    ["admin", ["Add database instance"]],
+    ["operate", []],
+    ["read", []],
+  ])("with none, %s is offered %j", async (scope, offered) => {
+    setup({ scope, routes: { [LIST]: ok({ instances: [], keptVolumes: [], offered: instancesDefault.offered }) } })
+    const empty = (await screen.findByText("No database instances yet")).closest("div")!
+    expect(within(empty).queryAllByRole("button").map((b) => b.textContent)).toEqual(offered)
+    expect(screen.queryAllByRole("button", { name: /^Add/ })).toHaveLength(offered.length)
   })
 })
 
@@ -207,6 +211,13 @@ describe("roles", () => {
     expect(within(sheet).getByText("shop (read-only), shop_staging (read-only)")).toBeTruthy()
     expect(within(sheet).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close"])
     expect(calls.some((c) => c.path.includes("reveal"))).toBe(false)
+  })
+
+  test("a viewer is not offered to start a stopped instance", async () => {
+    const { user } = setup({ scope: "read", routes: { [LIST]: ok({ ...instancesDefault, instances: instancesUnhealthy }) } })
+    const sheet = await openSheet(user, "analytics")
+    expect(within(sheet).getByText("The instance is not running, so its databases and users cannot be read.")).toBeTruthy()
+    expect(within(sheet).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close"])
   })
 
   test("an operator starts, stops, restarts and updates, and no more", async () => {
