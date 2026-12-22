@@ -224,7 +224,7 @@ func TestHostList(t *testing.T) {
 // and supported only when its last Hello is inside the window.
 func TestHostListReportsAgents(t *testing.T) {
 	e := newTestEnvWith(t, func(_ *testEnv, d *Deps) { d.Version = "1.3.0" })
-	e.addHost("h1", "alpha", true)
+	e.addHost("h1", "omega", true)
 	e.addHost("h2", "beta", false)
 	e.addHost("h3", "gamma", false)
 	e.addHost("h4", "delta", false)
@@ -246,11 +246,49 @@ func TestHostListReportsAgents(t *testing.T) {
 			Supported: supported, Modules: []core.ModuleState{}, Scope: core.ScopeAdmin}
 	}
 	want := []core.Host{
-		reported("h1", "alpha", core.HostEnrolled, "1.3.0", "amd64", true, true, true),
+		reported("h1", "omega", core.HostEnrolled, "1.3.0", "amd64", true, true, true),
 		reported("h2", "beta", core.HostEnrolled, "1.2.4", "arm64", false, false, true),
 		{ID: "h4", Name: "delta", State: core.HostPending, Modules: []core.ModuleState{}, Scope: core.ScopeAdmin},
 		reported("h3", "gamma", core.HostRevoked, "1.4.0", "amd64", false, false, false),
 	}
+	if !reflect.DeepEqual(got.Hosts, want) {
+		t.Errorf("hosts = %+v\nwant    %+v", got.Hosts, want)
+	}
+}
+
+// greetingDirectory greets a host as the real directory does: what the agent
+// says is stored before Agent returns. The host gone is deleted meanwhile.
+type greetingDirectory struct {
+	e    *testEnv
+	gone string
+}
+
+func (d greetingDirectory) Agent(_ context.Context, hostID string) (core.AgentClient, error) {
+	if hostID == d.gone {
+		d.e.exec(`DELETE FROM core_hosts WHERE id = ?`, hostID)
+		return nil, errcode.New(errcode.NotFound, "no host "+hostID)
+	}
+	d.e.exec(`UPDATE core_hosts SET last_seen_at = ?, agent_version = '1.3.0', protocol_version = 1, os = 'linux', arch = 'arm64'
+		WHERE id = ?`, formatTime(t0.Add(time.Minute)), hostID)
+	return &coretest.FakeAgent{}, nil
+}
+
+// TestHostListAfterGreeting: the first list that shows a host online already
+// holds what its agent has just said, because the web reads the list once when
+// a host comes online.
+func TestHostListAfterGreeting(t *testing.T) {
+	e := newTestEnv(t)
+	e.addHost("h1", "alpha", false)
+	e.addHost("h2", "beta", false)
+	e.exec(`UPDATE core_hosts SET state = 'enrolled', agent_version = '1.2.0', os = 'plan9'`)
+	got, err := hostList{module{d: Deps{Version: "1.3.0"}}}.Read(context.Background(),
+		core.Env{DB: e.db, Agents: greetingDirectory{e, "h2"}, Principal: root}, NoInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []core.Host{{ID: "h1", Name: "alpha", State: core.HostEnrolled, Online: true, LastSeenAt: ptr(t0.Add(time.Minute)),
+		AgentVersion: ptr("1.3.0"), ProtocolVersion: ptr(1), OS: ptr("linux"), Arch: ptr("arm64"), Supported: true,
+		Modules: []core.ModuleState{}, Scope: core.ScopeAdmin}}
 	if !reflect.DeepEqual(got.Hosts, want) {
 		t.Errorf("hosts = %+v\nwant    %+v", got.Hosts, want)
 	}

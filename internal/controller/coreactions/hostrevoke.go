@@ -46,22 +46,6 @@ func readHost(ctx context.Context, q querier, hostID string) (hostRecord, error)
 	return r, nil
 }
 
-// hostView returns hostID as core.host.list shows it, or not_found.
-func (m module) hostView(ctx context.Context, env core.Env, hostID string) (core.Host, error) {
-	q := env.DB.Read()
-	h, err := scanHost(q.QueryRowContext(ctx, `SELECT `+hostColumns+` FROM core_hosts WHERE id = ?`, hostID))
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return core.Host{}, errcode.New(errcode.NotFound, fmt.Sprintf("no host %s", hostID))
-	case err != nil:
-		return core.Host{}, fmt.Errorf("coreactions: read host: %w", err)
-	}
-	if err := m.complete(ctx, env, q, &h); err != nil {
-		return core.Host{}, err
-	}
-	return h, nil
-}
-
 // disconnect closes hostID's live session once its revocation or deletion
 // has committed, so the agent's next dial meets the new state.
 func (m module) disconnect(hostID string) {

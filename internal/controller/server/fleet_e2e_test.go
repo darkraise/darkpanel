@@ -267,9 +267,11 @@ func TestFleetEndToEnd(t *testing.T) {
 	agent := newFleetAgent(t, buildinfo.Version)
 	agent.enroll(grant.Token)
 	agent.run()
-	eventually(t, "the enrolled agent online", agent.skipWaits, online)
+	// The web reads the list once when a host comes online, so the first
+	// answer that says so has to hold what the agent has said.
+	var h core.Host
+	eventually(t, "the enrolled agent online", agent.skipWaits, func() bool { h = e.host(hostID); return h.Online })
 	pubWant(t, hostEvents, events.TypeHost, events.HostEvent{HostID: hostID, Online: true})
-	h := e.host(hostID)
 	if h.State != core.HostEnrolled || h.AgentVersion == nil || *h.AgentVersion != buildinfo.Version ||
 		h.ProtocolVersion == nil || *h.ProtocolVersion != runtime.ProtocolVersion || h.OS == nil || *h.OS == "" || h.Arch == nil || *h.Arch == "" ||
 		!h.Supported {

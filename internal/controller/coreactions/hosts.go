@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -44,32 +43,45 @@ func (m module) hostActions() []core.ActionDef {
 type hostList struct{ m module }
 
 func (h hostList) Read(ctx context.Context, env core.Env, _ NoInput) (core.HostList, error) {
-	q := env.DB.Read()
-	rows, err := q.QueryContext(ctx, `SELECT `+hostColumns+` FROM core_hosts ORDER BY is_local DESC, name, id`)
+	ids, err := hostIDs(ctx, env.DB.Read())
 	if err != nil {
 		return core.HostList{}, fmt.Errorf("coreactions: list hosts: %w", err)
 	}
 	out := core.HostList{Hosts: []core.Host{}}
-	for rows.Next() {
-		host, err := scanHost(rows)
-		if err != nil {
-			_ = rows.Close()
-			return core.HostList{}, fmt.Errorf("coreactions: list hosts: %w", err)
-		}
-		out.Hosts = append(out.Hosts, host)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return core.HostList{}, fmt.Errorf("coreactions: list hosts: %w", err)
-	}
 	access := env.Principal.HostAccess()
-	out.Hosts = slices.DeleteFunc(out.Hosts, func(host core.Host) bool { return !access.Sees(host.ID) })
-	for i := range out.Hosts {
-		out.Hosts[i].Scope = access.On(out.Hosts[i].ID)
-		if err := h.m.complete(ctx, env, q, &out.Hosts[i]); err != nil {
+	for _, id := range ids {
+		if !access.Sees(id) {
+			continue
+		}
+		host, err := h.m.hostView(ctx, env, id)
+		switch {
+		case errcode.From(err).Code == errcode.NotFound: // deleted since
+			continue
+		case err != nil:
 			return core.HostList{}, err
 		}
+		host.Scope = access.On(id)
+		out.Hosts = append(out.Hosts, host)
 	}
 	return out, nil
+}
+
+// hostIDs returns the id of every host, the local one first and then by name.
+func hostIDs(ctx context.Context, q querier) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id FROM core_hosts ORDER BY is_local DESC, name, id`)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, errors.Join(rows.Err(), rows.Close())
 }
 
 // hostColumns are the core_hosts columns scanHost reads, in its order.
@@ -105,19 +117,29 @@ func nullable(s sql.NullString) *string {
 	return &s.String
 }
 
-// complete fills in the half of h that core_hosts does not store: whether
-// its agent is online, whether its version is supported, its modules and its
-// journal ingestion health.
-func (m module) complete(ctx context.Context, env core.Env, q querier, h *core.Host) error {
-	h.Online = online(ctx, env, h.ID)
+// hostView returns hostID as core.host.list shows it, or not_found. It asks
+// for the host's agent before it reads the row: that greets an agent that has
+// just connected, and the greeting stores what the agent says of itself.
+func (m module) hostView(ctx context.Context, env core.Env, hostID string) (core.Host, error) {
+	live := online(ctx, env, hostID)
+	q := env.DB.Read()
+	h, err := scanHost(q.QueryRowContext(ctx, `SELECT `+hostColumns+` FROM core_hosts WHERE id = ?`, hostID))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return core.Host{}, errcode.New(errcode.NotFound, fmt.Sprintf("no host %s", hostID))
+	case err != nil:
+		return core.Host{}, fmt.Errorf("coreactions: read host: %w", err)
+	}
+	h.Online = live
 	h.Supported = h.AgentVersion != nil && h.ProtocolVersion != nil &&
 		(m.d.Version == "" || Supported(m.d.Version, *h.AgentVersion, *h.ProtocolVersion))
-	var err error
-	if h.Modules, err = m.moduleStates(ctx, q, h.ID); err != nil {
-		return err
+	if h.Modules, err = m.moduleStates(ctx, q, hostID); err != nil {
+		return core.Host{}, err
 	}
-	h.Ingestion, err = ingestion(ctx, q, h.ID)
-	return err
+	if h.Ingestion, err = ingestion(ctx, q, hostID); err != nil {
+		return core.Host{}, err
+	}
+	return h, nil
 }
 
 // ingestion reads hostID's core_ingest_status row; a host without one has
