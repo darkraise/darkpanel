@@ -385,7 +385,7 @@ describe("snapshots", () => {
   test("a dump nothing confirms says so", async () => {
     render("read", { [SNAPSHOTS]: ok({ snapshots: snapshotsRebuilt }) })
     expect(await screen.findAllByText("Not confirmed complete")).toHaveLength(2)
-    expect(screen.getByText("These dumps are older than this host's record, so nothing tells whether they finished.")).toBeTruthy()
+    expect(screen.getByText("This host has no record of these dumps, so nothing tells whether they finished.")).toBeTruthy()
   })
 
   test("Show more reads the next page with the cursor, and a failed page keeps the rows", async () => {

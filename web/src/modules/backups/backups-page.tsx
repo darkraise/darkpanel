@@ -331,7 +331,7 @@ function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]
         <SnapshotsTable hostId={hostId} repo={repo} snapshots={snapshots} onRestore={onRestore && ((snapshot) => onRestore({ repo, snapshot }))} />
       )}
       {snapshots.some((s) => s.unconfirmed === true) && (
-        <p className="text-sm text-muted-foreground">These dumps are older than this host's record, so nothing tells whether they finished.</p>
+        <p className="text-sm text-muted-foreground">This host has no record of these dumps, so nothing tells whether they finished.</p>
       )}
       {list.isFetchNextPageError && <LoadError what="more snapshots" error={list.error} onRetry={() => void list.fetchNextPage()} />}
       {list.hasNextPage && !list.isFetchNextPageError && <ShowMore shown={snapshots.length} thing="snapshots" busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} />}

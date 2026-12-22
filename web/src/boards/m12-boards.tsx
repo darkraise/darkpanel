@@ -890,7 +890,7 @@ function BackupsBoard() {
       <State id="m12-bk-unconfirmed" heading="UI-2 Backups: unconfirmed database snapshots">
         <SectionTitle title="Snapshots" />
         <SnapshotsTable snapshots={fx.snapshotsRebuilt} />
-        <p className="text-sm text-muted-foreground">These dumps are older than this host's record, so nothing tells whether they finished.</p>
+        <p className="text-sm text-muted-foreground">This host has no record of these dumps, so nothing tells whether they finished.</p>
       </State>
       <State id="m12-bk-copies" heading="UI-2 Backups: restored copies">
         <SectionTitle title="Restored copies" />
