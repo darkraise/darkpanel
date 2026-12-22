@@ -13,18 +13,36 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
-// Which hosts have a repository at a destination, and which of the repository
-// passwords the controller holds a host may still need. When a host is lost,
-// only that copy and the recovery kit open its backups, so a password counts
-// as forgotten only once its host says that it gave the repository up. That
-// the host no longer has the repository is not enough: one that was rebuilt
-// or put back to an older image lacks it too, and needs the password to
-// attach it again.
+// Which hosts have a repository at a destination, which of the repository
+// passwords the controller holds a host may still need, and which hosts are
+// sent the destination's credentials.
 //
-// A held password also says that an admin wants the host at the destination,
-// since only a setup and an adoption store one. Without it there is only the
-// host's word, which is enough to show the host there, but not to send it the
-// credentials, which every host at the destination shares.
+// When a host is lost, only the controller's copy of the password and the
+// recovery kit open its backups, so a password counts as forgotten only once
+// its host says that it gave the repository up. That the host no longer has
+// the repository is not enough: one that was rebuilt or put back to an older
+// image lacks it too, and needs the password to attach it again.
+//
+// Every host at the destination shares its credentials, so these go only to a
+// host an admin of the fleet put there, as long as its repository was not given
+// up since. Whoever controls a host can make it say that it has a repository,
+// or that it still has one. That is enough to show the host at the destination.
+
+// setupOver is the SQL condition that the change by which an admin set the
+// repository of p up has not completed, or was undone.
+const setupOver = `EXISTS (SELECT 1 FROM core_changes c WHERE c.id = p.set_up_by AND c.state != 'completed')`
+
+// stands is the SQL condition that an admin's setup of the repository of p, or
+// the adoption of its password, stands. The host's word can end it too, but
+// nothing waits for that. The ids of the controller's changes rise, so they
+// tell whether the host was told to give the repository up before the setup
+// began: a setup that was running then is over as well.
+const stands = `(p.set_up_by != '' AND NOT ` + setupOver + `
+	AND NOT EXISTS (SELECT 1 FROM backups_given_up g
+		WHERE g.host_id = p.host_id AND g.destination_id = p.destination_id AND g.at >= p.set_up_by))`
+
+// newestChange is the SQL value that backups_given_up.at takes.
+const newestChange = `(SELECT max(id) FROM core_changes)`
 
 // The states of a host's repository, as migration 0002 defines them.
 const (
@@ -134,19 +152,82 @@ func notInSetup(ctx context.Context, q querier, r row) error {
 		fmt.Sprintf("change %s is still setting up the repository of %s at destination %s; let it end or settle it first", s.Change, name, r.Name))
 }
 
-// setRepo records the repository at location that the password held for hostID
-// at destination destID opens, and the attachment as which the host has it.
-// Without one the host has yet to attach it, and a forget of an earlier
-// attachment says nothing of that.
-func setRepo(ctx context.Context, tx *sql.Tx, hostID, destID, location, attachment string) error {
+// setRepo records that change set up the repository at location that the
+// password held for hostID at destination destID opens, and the attachment as
+// which the host has it. Without one the host has yet to attach it, and a
+// forget of an earlier attachment says nothing of that.
+func setRepo(ctx context.Context, tx *sql.Tx, hostID, destID, location, attachment, change string) error {
 	state := repoAttached
 	if attachment == "" {
 		state = repoMissing
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, location = ?, revision = revision + 1
-		WHERE host_id = ? AND destination_id = ?`, state, attachment, location, hostID, destID)
+	_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, location = ?, set_up_by = ?, revision = revision + 1
+		WHERE host_id = ? AND destination_id = ?`, state, attachment, location, change, hostID, destID)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `DELETE FROM backups_given_up WHERE host_id = ? AND destination_id = ? AND at != '' AND at < ?`,
+			hostID, destID, change)
+	}
 	if err != nil {
 		return fmt.Errorf("backups: record the repository of %s at %s: %w", hostID, destID, err)
+	}
+	return nil
+}
+
+// ForgetPlanned records that plan planID asks host hostID to forget its
+// repository.
+func ForgetPlanned(ctx context.Context, tx *sql.Tx, hostID, planID string, input json.RawMessage) error {
+	var in struct {
+		Destination string `json:"destination"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return fmt.Errorf("backups: read what plan %s forgets: %w", planID, err)
+	}
+	// A plan that was not applied in time leaves the index, and one the host
+	// failed to carry out is not sent again.
+	_, err := tx.ExecContext(ctx, `DELETE FROM backups_given_up WHERE at = '' AND origin NOT IN (SELECT plan_id FROM core_plan_index WHERE applied = 0)`)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO backups_given_up (origin, host_id, destination_id) VALUES (?, ?, ?)`,
+			planID, hostID, in.Destination)
+	}
+	if err != nil {
+		return fmt.Errorf("backups: record what plan %s forgets: %w", planID, err)
+	}
+	return nil
+}
+
+// ForgetSent ends the setup of the repository that plan planID asks host hostID
+// to forget, from before the host is asked: whatever it answers, it is sent no
+// credentials. When it did not do so, by the answer the caller gets, the setup
+// stands as before. The host chooses when it says that, so it comes too late
+// once the credentials changed: whoever changed them was told that the host is
+// not sent them. The host counts as without the repository until it lists it
+// again, since what it said of it was before it was asked.
+func ForgetSent(ctx context.Context, tx *sql.Tx, hostID, planID string, sent bool) error {
+	const version = `(SELECT credentials_version FROM backups_destinations WHERE id = destination_id)`
+	if !sent {
+		if _, err := tx.ExecContext(ctx, `UPDATE backups_given_up SET at = '' WHERE origin = ? AND host_id = ? AND version = `+version,
+			planID, hostID); err != nil {
+			return fmt.Errorf("backups: record that plan %s forgot nothing: %w", planID, err)
+		}
+		return nil
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE backups_given_up SET at = `+newestChange+`, version = coalesce(`+version+`, 0)
+		WHERE origin = ? AND host_id = ?`, planID, hostID)
+	var n int64
+	if err == nil {
+		n, err = res.RowsAffected()
+	}
+	if err == nil && n == 0 {
+		return errcode.New(errcode.PlanNotFound, "the controller has no record of what plan "+planID+" forgets; plan again")
+	}
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, revision = revision + 1
+			WHERE state = ? AND password_ct IS NOT NULL AND host_id = ?
+				AND destination_id = (SELECT destination_id FROM backups_given_up WHERE origin = ? AND host_id = ?)`,
+			repoMissing, repoAttached, hostID, planID, hostID)
+	}
+	if err != nil {
+		return fmt.Errorf("backups: record that plan %s was sent: %w", planID, err)
 	}
 	return nil
 }
@@ -160,10 +241,16 @@ type knownRepo struct {
 	attachment, state string
 	location          string // where it lies, "" when that is not known
 	undone            bool   // the setup that attached it failed and was undone
+	setUp, stands     bool   // an admin's setup of it is recorded, and stands
+	over              bool   // the setup recorded did not complete or was undone
 	pushed, version   int    // the credentials version delivered, and the one the host lists
 	revision          int
 	password          bool // the controller holds its password
 }
+
+// withheld reports whether the host has the repository although no setup of it
+// stands, and so is sent no credentials.
+func (k knownRepo) withheld() bool { return k.state == repoAttached && !k.stands }
 
 func (k knownRepo) elsewhere() bool { return k.target.elsewhere(k.password, k.location) }
 
@@ -171,7 +258,8 @@ func (k knownRepo) elsewhere() bool { return k.target.elsewhere(k.password, k.lo
 func knownRepos(ctx context.Context, q querier, hostID string) ([]knownRepo, error) {
 	rows, err := q.QueryContext(ctx, `SELECT d.id, d.kind, d.fields_json, coalesce(p.attachment, ''), coalesce(p.state, ''), coalesce(p.location, ''),
 			EXISTS (SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
-				WHERE s.child_change_id = p.attachment AND c.state = 'reverted' AND c.output_json IS NULL),
+				WHERE s.child_change_id = p.attachment AND s.host_id = p.host_id AND c.state = 'reverted' AND c.output_json IS NULL),
+			coalesce(p.set_up_by != '', 0), coalesce(`+stands+`, 0), `+setupOver+`,
 			coalesce(p.pushed_version, 0), coalesce(p.host_version, 0), coalesce(p.revision, 0), p.password_ct IS NOT NULL
 		FROM backups_destinations d LEFT JOIN backups_repo_passwords p ON p.destination_id = d.id AND p.host_id = ?`, hostID)
 	if err != nil {
@@ -183,7 +271,8 @@ func knownRepos(ctx context.Context, q querier, hostID string) ([]knownRepo, err
 		var k knownRepo
 		var d row
 		var f string
-		if err := rows.Scan(&d.ID, &d.Kind, &f, &k.attachment, &k.state, &k.location, &k.undone, &k.pushed, &k.version, &k.revision, &k.password); err != nil {
+		if err := rows.Scan(&d.ID, &d.Kind, &f, &k.attachment, &k.state, &k.location, &k.undone, &k.setUp, &k.stands, &k.over,
+			&k.pushed, &k.version, &k.revision, &k.password); err != nil {
 			return nil, fmt.Errorf("backups: read the known repositories of %s: %w", hostID, err)
 		}
 		if err := json.Unmarshal([]byte(f), &d.Fields); err != nil {
@@ -246,8 +335,12 @@ func (t Target) elsewhere(password bool, location string) bool {
 // failed gives up an attachment too, but nobody gave up the repository then.
 // Without a password there is nothing to keep of one the host does not have.
 // An image also brings back the credentials of its time, so these are pushed
-// again.
+// again. An admin's setup ends with the attachment that was given up, whatever
+// the host has instead by now, and nothing in l brings it back.
 func (k knownRepo) after(l repoList) knownRepo {
+	forgot := k.attachment != "" && !k.undone && slices.Contains(l.Forgotten, k.attachment)
+	k.stands = k.stands && !forgot
+	k.setUp = k.setUp && !k.over && !forgot
 	for _, r := range l.Repos {
 		if r.Destination != k.destination {
 			continue
@@ -262,7 +355,7 @@ func (k knownRepo) after(l repoList) knownRepo {
 	switch {
 	case !k.password:
 		k.state, k.attachment, k.location = "", "", ""
-	case k.attachment != "" && !k.undone && slices.Contains(l.Forgotten, k.attachment):
+	case forgot:
 		k.state = repoForgotten
 	case k.state == repoAttached:
 		k.state = repoMissing
@@ -312,6 +405,10 @@ func (w *watcher) checkRepos(ctx context.Context, hostID string) error {
 			if err := k.record(ctx, tx, hostID, next); err != nil {
 				return fmt.Errorf("backups: record the repositories of %s: %w", hostID, err)
 			}
+			if next.withheld() && !k.withheld() {
+				w.log.Warn("backups: a host has a repository at a destination where no setup by an admin stands; it is sent no credentials",
+					"host", hostID, "destination", k.destination)
+			}
 			if next.elsewhere() && !k.elsewhere() {
 				w.log.Warn("backups: a host's repository is not where its destination is, as after a restore of the controller to before the destination was moved",
 					"host", hostID, "destination", k.destination)
@@ -359,10 +456,10 @@ func (k knownRepo) record(ctx context.Context, tx *sql.Tx, hostID string, next k
 			SELECT h.id, d.id, h.name, ?, ?, ?, ? FROM core_hosts h, backups_destinations d WHERE h.id = ? AND d.id = ?
 			ON CONFLICT DO NOTHING`, next.version, next.location, next.attachment, next.state, hostID, k.destination)
 	default:
-		_, err = tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, location = ?,
+		_, err = tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, location = ?, set_up_by = iif(?, set_up_by, ''),
 			pushed_version = min(pushed_version, ?), host_version = ?, revision = revision + 1
 			WHERE host_id = ? AND destination_id = ? AND revision = ?`,
-			next.state, next.attachment, next.location, next.pushed, next.version, hostID, k.destination, k.revision)
+			next.state, next.attachment, next.location, next.setUp, next.pushed, next.version, hostID, k.destination, k.revision)
 	}
 	return err
 }
@@ -370,10 +467,11 @@ func (k knownRepo) record(ctx context.Context, tx *sql.Tx, hostID string, next k
 // AfterRestore makes every held password of a restored controller database
 // count as needed: the host may have attached a repository again that it had
 // forgotten when the backup was taken. Its next list says whether the forget
-// still stands. The hosts may also hold newer credentials than those of the
-// backup, so it records the version of these and forgets the hosts'. A
-// database without the module's schema, because its migrations failed, has
-// nothing to change.
+// still stands. Credentials stay withheld from it, since nothing in the backup
+// says that an admin set it up again. The hosts may also hold newer credentials
+// than those of the backup, so it records the version of these and forgets the
+// hosts'. A database without the module's schema, because its migrations
+// failed, has nothing to change.
 func AfterRestore(ctx context.Context, tx *sql.Tx) error {
 	var states int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('backups_repo_passwords') WHERE name = 'state'`).Scan(&states); err != nil {

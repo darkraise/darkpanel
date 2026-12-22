@@ -176,8 +176,8 @@ func repoActions() []core.ActionDef {
 		}, repoCheck),
 		core.DefineMutating[RepoInput, Repo](core.ActionSpec{
 			Name: ID + ".repo.forget", Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true,
-			LockKeys: []string{LockKey},
-			Summary:  "Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted.",
+			LockKeys: []string{LockKey}, Planned: controller.ForgetPlanned, Sent: controller.ForgetSent,
+			Summary: "Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted.",
 		}, repoForget{}),
 		core.DefineReveal[RepoInput, controller.Kit](core.ActionSpec{
 			Name: ID + ".repo.reveal", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true, StepUp: true,

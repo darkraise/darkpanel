@@ -156,6 +156,7 @@ type hostRepo struct {
 	dest     row
 	hostName string
 	location string
+	setUp    bool // an admin's setup of it stands
 }
 
 func loadHostRepo(ctx context.Context, q querier, hostID, destID string) (hostRepo, error) {
@@ -166,9 +167,11 @@ func loadHostRepo(ctx context.Context, q querier, hostID, destID string) (hostRe
 	if err != nil {
 		return hostRepo{}, err
 	}
-	var name, location string
-	err = q.QueryRowContext(ctx, `SELECT h.name, coalesce(p.location, '') FROM core_hosts h
-		LEFT JOIN backups_repo_passwords p ON p.host_id = h.id AND p.destination_id = ? WHERE h.id = ?`, d.ID, hostID).Scan(&name, &location)
+	hr := hostRepo{dest: d}
+	var location string
+	err = q.QueryRowContext(ctx, `SELECT h.name, coalesce(p.location, ''), coalesce(`+stands+`, 0) FROM core_hosts h
+		LEFT JOIN backups_repo_passwords p ON p.host_id = h.id AND p.destination_id = ? WHERE h.id = ?`, d.ID, hostID).
+		Scan(&hr.hostName, &location, &hr.setUp)
 	target := d.target()
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -176,11 +179,13 @@ func loadHostRepo(ctx context.Context, q querier, hostID, destID string) (hostRe
 	case err != nil:
 		return hostRepo{}, fmt.Errorf("backups: read host %s: %w", hostID, err)
 	case target.holds(location):
-		return hostRepo{dest: d, hostName: name, location: target.Location(path.Base(location))}, nil
-	case !repoHostPattern().MatchString(name):
-		return hostRepo{}, errcode.New(errcode.InvalidInput, "the host name "+name+" cannot end a repository location")
+		hr.location = target.Location(path.Base(location))
+	case !repoHostPattern().MatchString(hr.hostName):
+		return hostRepo{}, errcode.New(errcode.InvalidInput, "the host name "+hr.hostName+" cannot end a repository location")
+	default:
+		hr.location = target.Location(hr.hostName)
 	}
-	return hostRepo{dest: d, hostName: name, location: target.Location(name)}, nil
+	return hr, nil
 }
 
 func passwordAD(hostID, destID string) string {
@@ -376,12 +381,23 @@ func storeOutsideInit(env core.Env) error {
 	return nil
 }
 
-func (repoStore) Plan(ctx context.Context, env core.Env, in StoreInput) (core.PlanOutcome, error) {
+func (in StoreInput) check(env core.Env) error {
 	if err := storeOutsideInit(env); err != nil {
-		return core.PlanOutcome{}, err
+		return err
 	}
 	if in.Password == "" {
-		return core.PlanOutcome{}, invalid("/password", "is required")
+		return invalid("/password", "is required")
+	}
+	if in.Attachment == "" || len(in.Attachment) > maxAttachment {
+		return errcode.New(errcode.InvalidInput,
+			fmt.Sprintf("the host did not answer with the id of the change that attached the repository, of 1 to %d characters", maxAttachment))
+	}
+	return nil
+}
+
+func (repoStore) Plan(ctx context.Context, env core.Env, in StoreInput) (core.PlanOutcome, error) {
+	if err := in.check(env); err != nil {
+		return core.PlanOutcome{}, err
 	}
 	if _, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination); err != nil {
 		return core.PlanOutcome{}, err
@@ -393,7 +409,7 @@ func (repoStore) Plan(ctx context.Context, env core.Env, in StoreInput) (core.Pl
 }
 
 func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored, error) {
-	if err := storeOutsideInit(env); err != nil {
+	if err := in.check(env); err != nil {
 		return Stored{}, core.Definite(err)
 	}
 	var created bool
@@ -409,7 +425,7 @@ func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored
 		if err != nil {
 			return err
 		}
-		return setRepo(ctx, tx, in.HostID, in.Destination, in.Location, in.Attachment)
+		return setRepo(ctx, tx, in.HostID, in.Destination, in.Location, in.Attachment, env.Call.ParentChangeID)
 	})
 	return Stored{RepoRef: RepoRef{HostID: in.HostID, Destination: in.Destination, Location: in.Location}, New: created}, err
 }
@@ -450,15 +466,14 @@ type adoption struct {
 	// location is then the one the host recorded.
 	attached   bool
 	attachment string
-	// held says that the controller holds a password, which the pasted one
-	// replaces: the host does not use it, and the paste is one that opens the
-	// repository.
-	held bool
+	// replaces says that the controller holds another password, which the
+	// pasted one takes the place of.
+	replaces bool
 }
 
-// check refuses while the host uses the repository with a password the
-// controller holds. It asks the host, since the controller learns only a
-// while later that a host no longer has a repository.
+// check refuses while the host has the repository as an admin set it up, with
+// a password the controller holds. It asks the host, since the controller
+// learns only a while later that a host no longer has a repository.
 func (repoAdopt) check(ctx context.Context, env core.Env, in AdoptInput) (adoption, error) {
 	hr, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination)
 	if err != nil {
@@ -467,10 +482,11 @@ func (repoAdopt) check(ctx context.Context, env core.Env, in AdoptInput) (adopti
 	if in.Password == "" {
 		return adoption{}, invalid("/password", "is required")
 	}
-	a := adoption{hostRepo: hr}
-	if _, a.held, err = heldPassword(ctx, env.DB.Read(), env.Sealer, in.HostID, hr.dest.ID); err != nil {
+	held, ok, err := heldPassword(ctx, env.DB.Read(), env.Sealer, in.HostID, hr.dest.ID)
+	if err != nil {
 		return adoption{}, err
 	}
+	a := adoption{hostRepo: hr, replaces: ok && held != in.Password}
 	d, err := dispatcher()
 	if err != nil {
 		return adoption{}, err
@@ -497,7 +513,7 @@ func (repoAdopt) check(ctx context.Context, env core.Env, in AdoptInput) (adopti
 		}
 		a.attached, a.attachment, a.location = true, r.Attachment, target.Location(path.Base(r.Location))
 	}
-	if a.attached && a.held {
+	if a.attached && a.setUp {
 		return adoption{}, invalid("/password", "the controller already holds this repository's password; to replace it, forget the repository on "+
 			hr.hostName+" first")
 	}
@@ -510,13 +526,13 @@ func (h repoAdopt) Plan(ctx context.Context, env core.Env, in AdoptInput) (core.
 		return core.PlanOutcome{}, err
 	}
 	diff := []core.DiffLine{{Op: " ", Text: "check the pasted password on " + a.hostName + " with restic cat config at " + a.location}}
-	if a.held {
+	if a.replaces {
 		diff = append(diff, core.DiffLine{Op: "-", Text: "the password the controller holds for it now; keep that one while it still opens the repository"})
 	}
 	return core.PlanOutcome{
 		Diff: append(diff, core.DiffLine{Op: "+", Text: "the controller holds the pasted password of the repository " + a.location},
 			core.DiffLine{Op: "+", Text: a.hostName + " is given the credentials of destination " + a.dest.Name + ", now and whenever they change"}),
-		Guards: []core.Guard{}, StateHash: fmt.Sprintf("password of %s for the repository %s: held %t, attached %t", in.HostID, a.location, a.held, a.attached),
+		Guards: []core.Guard{}, StateHash: fmt.Sprintf("password of %s for the repository %s: replaces %t, attached %t", in.HostID, a.location, a.replaces, a.attached),
 	}, nil
 }
 
@@ -542,10 +558,10 @@ func (h repoAdopt) Apply(ctx context.Context, env core.Env, in AdoptInput) (Repo
 		return RepoRef{}, core.Definite(err)
 	}
 	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := holdPassword(ctx, tx, env.Sealer, in.HostID, a.dest.ID, in.Password, 0, !a.attached); err != nil {
+		if _, err := holdPassword(ctx, tx, env.Sealer, in.HostID, a.dest.ID, in.Password, 0, a.replaces); err != nil {
 			return err
 		}
-		return setRepo(ctx, tx, in.HostID, a.dest.ID, a.location, a.attachment)
+		return setRepo(ctx, tx, in.HostID, a.dest.ID, a.location, a.attachment, env.ChangeID)
 	})
 	return RepoRef{HostID: in.HostID, Destination: a.dest.ID, Location: a.location}, err
 }

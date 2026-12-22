@@ -476,7 +476,8 @@ func load(ctx context.Context, q querier, id string) (row, error) {
 type user struct {
 	Name     string
 	Password bool // the controller holds the password of its repository
-	Attached bool // it has its repository there, as far as the controller knows
+	SetUp    bool // an admin's setup of its repository stands
+	Attached bool // it has its repository there; what it said before its setup was undone does not count
 	Enrolled bool
 	Pushed   int // the credentials version the controller delivered to it
 	Version  int // the credentials version it last said it holds
@@ -493,11 +494,15 @@ func (u user) newer(r row) bool {
 	return u.Attached && (u.Version > r.Version || r.Restored > 0 && u.Version > max(r.Restored, u.Pushed))
 }
 
-// behind reports whether u holds older credentials than r. Nothing is
-// delivered without a held password, so then only u's own word tells.
+// withheld reports whether u has a repository although no setup of it stands,
+// so that it is sent no credentials.
+func (u user) withheld() bool { return u.Attached && !u.SetUp }
+
+// behind reports whether u holds older credentials than r. What is not sent to
+// it only its own word tells.
 func (u user) behind(r row) bool {
 	holds := u.Pushed
-	if !u.Password {
+	if u.withheld() {
 		holds = u.Version
 	}
 	return u.Attached && holds < r.Version && !u.newer(r)
@@ -508,13 +513,15 @@ func (u user) behind(r row) bool {
 // and so left nothing: it may have left the repository on the host, which only
 // the host can say.
 func users(ctx context.Context, q querier, id string) ([]user, error) {
-	rows, err := q.QueryContext(ctx, `SELECT h.name, p.password_ct IS NOT NULL, p.state = ?, h.state = ?, p.pushed_version, p.host_version
+	rows, err := q.QueryContext(ctx, `SELECT h.name, p.password_ct IS NOT NULL, `+stands+`,
+			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.pushed_version, p.host_version
 		FROM backups_repo_passwords p JOIN core_hosts h ON h.id = p.host_id
 		WHERE p.destination_id = ? AND (p.state != ? OR EXISTS (
 			SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
 			WHERE s.host_id = p.host_id AND s.action = ? AND c.input_json ->> '$.destination' = p.destination_id
 				AND c.output_json IS NULL AND c.state != ?
-				AND c.id > coalesce((SELECT change_id FROM core_composite_steps WHERE child_change_id = p.attachment), '')))
+				AND c.id > coalesce((SELECT change_id FROM core_composite_steps
+					WHERE child_change_id = p.attachment AND host_id = p.host_id), '')))
 		ORDER BY 1 COLLATE NOCASE`, repoAttached, core.HostEnrolled, id, repoForgotten, refAttach.String(), core.StateFailed)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
@@ -523,7 +530,7 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 	var out []user
 	for rows.Next() {
 		var u user
-		if err := rows.Scan(&u.Name, &u.Password, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version); err != nil {
+		if err := rows.Scan(&u.Name, &u.Password, &u.SetUp, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version); err != nil {
 			return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 		}
 		out = append(out, u)
@@ -574,6 +581,9 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 		}
 		if !u.Password {
 			d.WithoutPassword = append(d.WithoutPassword, u.Name)
+		}
+		if u.withheld() {
+			d.CredentialsWithheld = append(d.CredentialsWithheld, u.Name)
 		}
 		if !u.canForget() {
 			d.CannotForget = append(d.CannotForget, u.Name)
@@ -1275,8 +1285,13 @@ func (h destinationDelete) Apply(ctx context.Context, env core.Env, in IDInput) 
 				"destination "+d.r.Name+" or the passwords held for it changed since the plan was made; plan again"))
 		}
 		out = view(d.r)
-		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_repo_passwords WHERE destination_id = ?`, d.r.ID); err != nil {
-			return fmt.Errorf("backups: delete the passwords held for the destination: %w", err)
+		for _, q := range []string{
+			`DELETE FROM backups_repo_passwords WHERE destination_id = ?`,
+			`DELETE FROM backups_given_up WHERE destination_id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, d.r.ID); err != nil {
+				return fmt.Errorf("backups: delete what is held for the destination: %w", err)
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_destinations WHERE id = ?`, d.r.ID); err != nil {
 			return fmt.Errorf("backups: delete the destination: %w", err)
@@ -1453,20 +1468,21 @@ type SFTPView struct {
 // OutOfDate names the hosts in Hosts the controller has not yet delivered
 // CredentialsVersion to: "Credentials out of date".
 type Destination struct {
-	ID                 string    `json:"id"`
-	Name               string    `json:"name"`
-	Kind               string    `json:"kind"`
-	Location           string    `json:"location"`
-	CredentialsVersion int       `json:"credentialsVersion"`
-	Hosts              []string  `json:"hosts"`
-	OutOfDate          []string  `json:"outOfDate"`
-	NewerCredentials   []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp."`
-	WithoutPassword    []string  `json:"withoutPassword,omitempty" jsonschema_description:"Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups."`
-	CannotForget       []string  `json:"cannotForget,omitempty" jsonschema_description:"Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp."`
-	CreatedAt          time.Time `json:"createdAt"`
-	S3                 *S3View   `json:"s3,omitempty" jsonschema:"nullable"`
-	B2                 *B2View   `json:"b2,omitempty" jsonschema:"nullable"`
-	SFTP               *SFTPView `json:"sftp,omitempty" jsonschema:"nullable"`
+	ID                  string    `json:"id"`
+	Name                string    `json:"name"`
+	Kind                string    `json:"kind"`
+	Location            string    `json:"location"`
+	CredentialsVersion  int       `json:"credentialsVersion"`
+	Hosts               []string  `json:"hosts"`
+	OutOfDate           []string  `json:"outOfDate"`
+	NewerCredentials    []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp."`
+	CredentialsWithheld []string  `json:"credentialsWithheld,omitempty" jsonschema_description:"Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp."`
+	WithoutPassword     []string  `json:"withoutPassword,omitempty" jsonschema_description:"Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups."`
+	CannotForget        []string  `json:"cannotForget,omitempty" jsonschema_description:"Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp."`
+	CreatedAt           time.Time `json:"createdAt"`
+	S3                  *S3View   `json:"s3,omitempty" jsonschema:"nullable"`
+	B2                  *B2View   `json:"b2,omitempty" jsonschema:"nullable"`
+	SFTP                *SFTPView `json:"sftp,omitempty" jsonschema:"nullable"`
 }
 
 // DestinationList is the output of backups.destination.list/v1.

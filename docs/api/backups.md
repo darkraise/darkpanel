@@ -48,9 +48,10 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
-| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp. |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
+| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
@@ -60,7 +61,7 @@ Returned in the `output` field of the change that apply returns.
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
-| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups. |
+| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups. |
 
 ## backups.destination.delete v1
 
@@ -89,9 +90,10 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
-| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp. |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
+| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
@@ -101,7 +103,7 @@ Returned in the `output` field of the change that apply returns.
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
-| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups. |
+| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups. |
 
 ## backups.destination.list v1
 
@@ -127,9 +129,10 @@ Returned in the `output` field of the response.
 |---|---|---|---|
 | `destinations` | array of object | yes |  |
 | `destinations[].b2` | object or null | no |  |
-| `destinations[].cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp. |
+| `destinations[].cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp. |
 | `destinations[].createdAt` | string (date-time) | yes |  |
 | `destinations[].credentialsVersion` | integer | yes |  |
+| `destinations[].credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
 | `destinations[].hosts` | array of string | yes |  |
 | `destinations[].id` | string | yes |  |
 | `destinations[].kind` | string | yes |  |
@@ -139,7 +142,7 @@ Returned in the `output` field of the response.
 | `destinations[].outOfDate` | array of string | yes |  |
 | `destinations[].s3` | object or null | no |  |
 | `destinations[].sftp` | object or null | no |  |
-| `destinations[].withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups. |
+| `destinations[].withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups. |
 
 ## backups.destination.names v1
 
@@ -245,9 +248,10 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
-| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp. |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
+| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
@@ -257,7 +261,7 @@ Returned in the `output` field of the change that apply returns.
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
-| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups. |
+| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups. |
 
 ## backups.plan.create v1
 

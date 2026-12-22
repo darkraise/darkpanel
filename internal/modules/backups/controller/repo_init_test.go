@@ -882,6 +882,43 @@ func TestRepoAdoptOfAnAttachedRepository(t *testing.T) {
 	}
 }
 
+// A host that has its repository again by itself is sent no credentials. It
+// keeps the repository and what uses it when the admin gives the controller
+// the password from its kit, as for a host the controller did not set up.
+func TestRepoAdoptOfARepositoryThatCameBack(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{}
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	pw, _ := r.held()
+	image := r.image(repoHost)
+	r.forget(repoHost)
+	r.watch(&hostReads{})
+	r.putBack(repoHost, image)
+	r.wantWithheld("back from an image", "S3CRET-new")
+
+	if _, cv, err := r.adopt(repoHost, "wrong"); err != nil || cv.State == core.StateCompleted || len(r.listed().CredentialsWithheld) != 1 {
+		t.Errorf("adopt of a wrong password: %v, state %s, withheld from %v; want it refused", err, cv.State, r.listed().CredentialsWithheld)
+	}
+	pv, cv, err := r.adopt(repoHost, r.kit(repoHost).Password)
+	if err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt of the kit's password: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	if text := diffText(pv); strings.Contains(text, "- the password the controller holds for it now") {
+		t.Errorf("the plan says that the held password goes, which is the same:\n%s", text)
+	}
+	r.watch(&hostReads{})
+	if d := r.listed(); r.hostSecret(repoHost) != "S3CRET-new" || r.agentRows() != 1 || len(d.CredentialsWithheld) != 0 {
+		t.Errorf("once adopted the host holds %q in %d repositories, withheld from %v; want the credentials of now in the one it had",
+			r.hostSecret(repoHost), r.agentRows(), d.CredentialsWithheld)
+	}
+	if got, ok := r.held(); !ok || got != pw {
+		t.Error("the held password changed")
+	}
+	_, _, err = r.adopt(repoHost, "another-one")
+	wantField(t, "adopt while a setup stands", err, "/password")
+}
+
 // A repository stays under the name its host had when it was made, and the
 // password of one belongs to that place. A new machine under the host's record
 // finds it there, and a password for another place does not replace it.
@@ -930,6 +967,118 @@ func TestRepositoryUnderAnOlderHostName(t *testing.T) {
 	r.watch(&hostReads{})
 	if cv := setUp(true); cv.State != core.StateCompleted || r.kit("h9").Location != older {
 		t.Errorf("attached again after a forget: %s, error %+v, at %s; want it at %s", cv.State, cv.Error, r.kit("h9").Location, older)
+	}
+}
+
+// answered lets edit rewrite what web-1 answers to the attach step.
+type answered struct {
+	kids
+	edit func(output map[string]any)
+	ids  func(change string) string
+	plan *string
+}
+
+func (l answered) output(raw json.RawMessage) json.RawMessage {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return raw
+	}
+	l.edit(m)
+	out, _ := json.Marshal(m)
+	return out
+}
+
+func (l answered) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+	v, err := l.kids.Plan(ctx, p, host, a, in, o)
+	if a == repoRef("attach") && host == repoHost {
+		*l.plan = v.PlanID
+	}
+	return v, err
+}
+
+func (l answered) Apply(ctx context.Context, p core.Principal, host string, a core.ActionRef, planID string, o core.ApplyOptions) (core.ChangeView, error) {
+	v, err := l.kids.Apply(ctx, p, host, a, planID, o)
+	if planID == *l.plan {
+		v.ID, v.Output = l.ids(v.ID), l.output(v.Output)
+	}
+	return v, err
+}
+
+func (l answered) Lookup(ctx context.Context, host, planID string, private bool) (core.PlanLookup, error) {
+	lk, err := l.kids.Lookup(ctx, host, planID, private)
+	if planID == *l.plan {
+		lk.ChangeID, lk.Output = l.ids(lk.ChangeID), l.output(lk.Output)
+	}
+	return lk, err
+}
+
+func (l answered) Undo(ctx context.Context, p core.Principal, host, id string, call *core.CallContext) (core.ChangeView, error) {
+	if host == repoHost {
+		return core.ChangeView{ID: id, HostID: host, State: core.StateReverted}, nil
+	}
+	return l.kids.Undo(ctx, p, host, id, call)
+}
+
+func (r *repoRig) answering(edit func(output map[string]any), ids func(change string) string) answered {
+	return answered{kids: kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}, edit: edit, ids: ids, plan: new(string)}
+}
+
+func sameID(id string) string { return id }
+
+// The attachment a host answers is bounded as those in its lists are, and it is
+// not left out.
+func TestStoreWantsAnAttachment(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(m map[string]any)
+		says string
+	}{
+		"a long one":   {func(m map[string]any) { m["attachment"] = strings.Repeat("A", 65) }, "the host did not answer with the id"},
+		"an empty one": {func(m map[string]any) { m["attachment"] = "" }, "the host did not answer with the id"},
+		"none":         {func(m map[string]any) { delete(m, "attachment") }, "has no attachment"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.ctrl.SetChildren(r.answering(c.edit, sameID))
+			r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+			if _, cv := r.init(false); cv.State != core.StateReverted || cv.Error == nil || !strings.Contains(cv.Error.Message, c.says) {
+				t.Errorf("init: %s, error %+v; want it undone because %s", cv.State, cv.Error, c.says)
+			}
+			if _, ok := r.held(); ok {
+				t.Error("the password is held")
+			}
+		})
+	}
+}
+
+// The ids of a host's changes are its own word, and any reader sees those of
+// the others. A setup that failed on web-1 says nothing of web-2, whatever
+// change of web-2 web-1 names in it.
+func TestAttachmentOfAnotherHost(t *testing.T) {
+	r := newRepoRig(t)
+	r.addHost("h2", "web-2")
+	r.setUp("h2", false)
+	r.watch(&hostReads{})
+	var attachment string
+	if err := r.env.db.Read().QueryRow(`SELECT attachment FROM backups_repo_passwords WHERE host_id = 'h2'`).Scan(&attachment); err != nil {
+		t.Fatal(err)
+	}
+	r.ctrl.SetChildren(r.answering(func(m map[string]any) { delete(m, "attachment") }, func(id string) string {
+		if id == "" {
+			return id
+		}
+		return attachment
+	}))
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	if _, cv := r.init(false); cv.State != core.StateReverted {
+		t.Fatalf("the setup of web-1: %s, error %+v; want it undone", cv.State, cv.Error)
+	}
+	if _, err := r.agentDB.Writer().Exec(`DELETE FROM backups_repos`); err != nil {
+		t.Fatal(err)
+	}
+	r.forget("h2")
+	r.watch(&hostReads{})
+	if got := r.usedBy(); len(got) != 0 {
+		t.Errorf("once web-2 forgot its repository the destination is used by %v", got)
 	}
 }
 

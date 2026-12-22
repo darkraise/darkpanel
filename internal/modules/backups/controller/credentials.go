@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -142,11 +143,10 @@ func (p pusher) run(ctx context.Context) error {
 }
 
 // pushDue is the SQL condition that the host of p is sent the credentials of
-// destination d: it has its repository there, an admin gave the controller the
-// password of it, and its credentials are older. user.newer says when they are
-// not, which after a restore only the host's list tells. A host's own word that
-// it has a repository brings it nothing, since all hosts at d share the secret.
-const pushDue = `p.password_ct IS NOT NULL AND p.state = 'attached'
+// destination d: it has its repository there, an admin's setup of it stands,
+// and its credentials are older. user.newer says when they are not, which after
+// a restore only the host's list tells.
+const pushDue = stands + ` AND p.state = 'attached'
 	AND p.pushed_version < d.credentials_version AND p.host_version <= d.credentials_version
 	AND (d.restored_version = 0 OR p.host_version BETWEEN 1 AND max(d.restored_version, p.pushed_version))`
 
@@ -177,23 +177,9 @@ func hostsBehind(ctx context.Context, db *store.DB) ([]string, error) {
 func PushCredentials(ctx context.Context, deps ext.Deps, hostID string) error {
 	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
-	rows, err := deps.DB.Read().QueryContext(ctx, `SELECT p.destination_id FROM backups_repo_passwords p
-		JOIN backups_destinations d ON d.id = p.destination_id WHERE p.host_id = ? AND `+pushDue+` ORDER BY 1`, hostID)
+	dests, err := behindOn(ctx, deps.DB, hostID)
 	if err != nil {
-		return fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
-	}
-	var dests []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
-		}
-		dests = append(dests, id)
-	}
-	_ = rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
+		return err
 	}
 	var errs []error
 	for _, id := range dests {
@@ -208,6 +194,28 @@ func PushCredentials(ctx context.Context, deps ext.Deps, hostID string) error {
 	return errors.Join(errs...)
 }
 
+// behindOn are the destinations whose newer credentials hostID is to be sent.
+func behindOn(ctx context.Context, db *store.DB, hostID string) ([]string, error) {
+	rows, err := db.Read().QueryContext(ctx, `SELECT p.destination_id FROM backups_repo_passwords p
+		JOIN backups_destinations d ON d.id = p.destination_id WHERE p.host_id = ? AND `+pushDue+` ORDER BY 1`, hostID)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var dests []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
+		}
+		dests = append(dests, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
+	}
+	return dests, nil
+}
+
 func pushOne(ctx context.Context, deps ext.Deps, hostID, destID string) error {
 	r, err := load(ctx, deps.DB.Read(), destID)
 	if err != nil {
@@ -215,6 +223,11 @@ func pushOne(ctx context.Context, deps ext.Deps, hostID, destID string) error {
 	}
 	secret, err := destinationSecret(deps.Sealer, r)
 	if err != nil {
+		return err
+	}
+	// Asked once the secret is read: whoever gave the repository up before the
+	// secret was changed is not sent it, however long the pushes before took.
+	if due, err := behindOn(ctx, deps.DB, hostID); err != nil || !slices.Contains(due, destID) {
 		return err
 	}
 	in, err := json.Marshal(map[string]any{"destination": r.ID, "target": r.target(), "credentialsVersion": r.Version,

@@ -102,6 +102,15 @@ each addition.
   `backups.repo.reveal` shows the password again under step-up. Adopting an
   existing repository takes its pasted password through `backups.repo.adopt`,
   under step-up, because `ActionSpec.StepUp` is static.
+- **Who is sent a destination's credentials.** Every host at a destination
+  shares them, so the controller sends them only to a host whose repository a
+  fleet admin set up or adopted there, until that repository is given up. A
+  host's list of its repositories never brings this back. That a host was asked
+  to forget one the controller keeps itself, through `ActionSpec.Planned` and
+  `ActionSpec.Sent`, because a host that is no longer trusted need not say so.
+  The host's refusal counts only as long as the credentials did not change.
+  The ids of the controller's changes tell whether it was asked before or after
+  a setup began.
 - **Automatic changes.** Two controller services change hosts with no person
   acting: the stacks poller deploys new commits of a stack with automatic
   deploy on as `system:auto-deploy`, and the image check service updates

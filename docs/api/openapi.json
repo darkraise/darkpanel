@@ -959,7 +959,7 @@
             ]
           },
           "cannotForget": {
-            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp.",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp.",
             "items": {
               "type": "string"
             },
@@ -971,6 +971,13 @@
           },
           "credentialsVersion": {
             "type": "integer"
+          },
+          "credentialsWithheld": {
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "hosts": {
             "items": {
@@ -1024,7 +1031,7 @@
             ]
           },
           "withoutPassword": {
-            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups.",
+            "description": "Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups.",
             "items": {
               "type": "string"
             },
@@ -1172,7 +1179,7 @@
             ]
           },
           "cannotForget": {
-            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp.",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1184,6 +1191,13 @@
           },
           "credentialsVersion": {
             "type": "integer"
+          },
+          "credentialsWithheld": {
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "hosts": {
             "items": {
@@ -1237,7 +1251,7 @@
             ]
           },
           "withoutPassword": {
-            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups.",
+            "description": "Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups.",
             "items": {
               "type": "string"
             },
@@ -1369,7 +1383,7 @@
             ]
           },
           "cannotForget": {
-            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp.",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1381,6 +1395,13 @@
           },
           "credentialsVersion": {
             "type": "integer"
+          },
+          "credentialsWithheld": {
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "hosts": {
             "items": {
@@ -1434,7 +1455,7 @@
             ]
           },
           "withoutPassword": {
-            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups.",
+            "description": "Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups.",
             "items": {
               "type": "string"
             },
@@ -1831,7 +1852,7 @@
             ]
           },
           "cannotForget": {
-            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp.",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1843,6 +1864,13 @@
           },
           "credentialsVersion": {
             "type": "integer"
+          },
+          "credentialsWithheld": {
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "hosts": {
             "items": {
@@ -1896,7 +1924,7 @@
             ]
           },
           "withoutPassword": {
-            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups.",
+            "description": "Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups.",
             "items": {
               "type": "string"
             },

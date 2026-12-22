@@ -295,12 +295,13 @@ func TestMkRepositoryPasswordsAreNeededAgain(t *testing.T) {
 	db := fxDB(t, "")
 	mkExec(t, db, `INSERT INTO backups_destinations (id, name, kind, fields_json, secret_ct, secrets_tag, credentials_version, restored_version, created_at)
 		VALUES ('D1', 'offsite', 's3', '{}', x'00', 'tag', 4, 0, ''), ('D2', 'restored before', 's3', '{}', x'00', 'tag', 7, 5, '')`)
-	mkExec(t, db, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, attachment, state, host_version) VALUES
-		('h-attached', 'D1', x'01', 'A1', 'attached', 4), ('h-forgotten', 'D1', x'02', 'A2', 'forgotten', 3),
-		('h-missing', 'D1', x'03', 'A3', 'missing', 4), ('h-no-password', 'D1', NULL, 'A4', 'attached', 4)`)
+	mkExec(t, db, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, attachment, state, set_up_by, host_version) VALUES
+		('h-attached', 'D1', x'01', 'A1', 'attached', 'C1', 4), ('h-forgotten', 'D1', x'02', 'A2', 'forgotten', '', 3),
+		('h-missing', 'D1', x'03', 'A3', 'missing', 'C3', 4), ('h-no-password', 'D1', NULL, 'A4', 'attached', '', 4)`)
 	mkMark(t, db)
-	want := []string{"h-attached|01|A1|attached|1|0", "h-forgotten|02|A2|missing|2|0", "h-missing|03|A3|missing|1|0", "h-no-password||A4|attached|1|0"}
-	if got := mkDump(t, db, `SELECT host_id, coalesce(hex(password_ct), ''), attachment, state, revision, host_version FROM backups_repo_passwords ORDER BY host_id`); !slices.Equal(got, want) {
+	// Nothing in the backup says that an admin set the forgotten one up again.
+	want := []string{"h-attached|01|A1|attached|C1|1|0", "h-forgotten|02|A2|missing||2|0", "h-missing|03|A3|missing|C3|1|0", "h-no-password||A4|attached||1|0"}
+	if got := mkDump(t, db, `SELECT host_id, coalesce(hex(password_ct), ''), attachment, state, set_up_by, revision, host_version FROM backups_repo_passwords ORDER BY host_id`); !slices.Equal(got, want) {
 		t.Errorf("repositories after marking:\n got %v\nwant %v", got, want)
 	}
 	want = []string{"D1|4|4", "D2|7|5"}

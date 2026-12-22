@@ -123,17 +123,84 @@ func (r *repoRig) setUp(host string, existing bool) {
 	}
 }
 
-// forget applies backups.repo.forget on host.
-func (r *repoRig) forget(host string) {
+// planForget plans backups.repo.forget on host.
+func (r *repoRig) planForget(host string) core.PlanView {
 	r.t.Helper()
-	ctx, in := context.Background(), json.RawMessage(`{"destination":"`+r.destination+`"}`)
-	pv, err := r.agents[host].Plan(ctx, admin, repoRef("forget"), in, core.PlanOptions{})
+	pv, err := r.agents[host].Plan(context.Background(), admin, repoRef("forget"), json.RawMessage(`{"destination":"`+r.destination+`"}`), core.PlanOptions{})
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	cv, err := r.agents[host].Apply(ctx, admin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+	return pv
+}
+
+// index records pv on the controller as the dispatcher does.
+func (r *repoRig) index(host string, pv core.PlanView) {
+	r.t.Helper()
+	ctx := context.Background()
+	def, _ := r.reg.Action(repoRef("forget"))
+	if err := r.env.db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO core_plan_index (plan_id, host_id, action, version, expires_at) VALUES (?, ?, ?, ?, '')`,
+			pv.PlanID, host, pv.Action, pv.Version); err != nil {
+			return err
+		}
+		return def.Spec.Planned(ctx, tx, host, pv.PlanID, json.RawMessage(`{"destination":"`+r.destination+`"}`))
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *repoRig) applyForget(host string, pv core.PlanView) {
+	r.t.Helper()
+	cv, err := r.agents[host].Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
 	if err != nil || cv.State != core.StateCompleted {
 		r.t.Fatalf("forget on %s: %v, state %s", host, err, cv.State)
+	}
+}
+
+// sent records that the forget pv was sent to its host, or that the host did
+// nothing, as the dispatcher does.
+func (r *repoRig) sent(pv core.PlanView, sent bool) {
+	r.t.Helper()
+	ctx := context.Background()
+	def, _ := r.reg.Action(repoRef("forget"))
+	if err := r.env.db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE core_plan_index SET applied = ? WHERE plan_id = ?`, sent, pv.PlanID); err != nil {
+			return err
+		}
+		return def.Spec.Sent(ctx, tx, pv.HostID, pv.PlanID, sent)
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// forget applies backups.repo.forget on host through the controller.
+func (r *repoRig) forget(host string) {
+	r.t.Helper()
+	pv := r.planForget(host)
+	r.index(host, pv)
+	r.sent(pv, true)
+	r.applyForget(host, pv)
+}
+
+// forgetLocally applies backups.repo.forget on the host itself, of which only
+// its list tells the controller.
+func (r *repoRig) forgetLocally(host string) {
+	r.t.Helper()
+	r.applyForget(host, r.planForget(host))
+}
+
+// undoSetup undoes the last setup, which had completed.
+func (r *repoRig) undoSetup() {
+	r.t.Helper()
+	var id string
+	if err := r.env.db.Read().QueryRow(`SELECT max(id) FROM core_changes WHERE action = 'backups.repo.init' AND state = 'completed'`).Scan(&id); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.ctrl.Undo(context.Background(), admin, id, nil); err != nil {
+		r.t.Fatal(err)
+	}
+	if v := r.await(id); v.State != core.StateReverted {
+		r.t.Fatalf("undo of the setup: %s, error %+v", v.State, v.Error)
 	}
 }
 
@@ -584,14 +651,22 @@ func (r *repoRig) hostSecret(host string) string {
 	return string(s)
 }
 
+// holdStore keeps the store step of web-1's setup from its lock, and freeStore
+// ends that.
+func (r *repoRig) holdStore() {
+	r.sql(`INSERT INTO core_locks (key, owner) VALUES ('backups', 'another change')`)
+}
+
+func (r *repoRig) freeStore() { r.sql(`DELETE FROM core_locks WHERE owner = 'another change'`) }
+
 // abandonSetup sets web-1's repository up until its store step fails and the
 // setup cannot be undone, runs stuck, and gives the setup up. The host keeps
 // the repository.
 func (r *repoRig) abandonSetup(existing bool, stuck func()) {
 	r.t.Helper()
 	plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
-	r.ctrl.SetChildren(childHook{kids: plain, action: "backups.repo.store", undo: errcode.UndoConflict,
-		before: func() { r.sql(`INSERT INTO core_locks (key, owner) VALUES ('backups', 'another change')`) }})
+	r.ctrl.SetChildren(childHook{kids: plain, step: "store", undo: errcode.UndoConflict,
+		before: r.holdStore})
 	defer r.ctrl.SetChildren(plain)
 	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
 	if existing {
@@ -601,7 +676,7 @@ func (r *repoRig) abandonSetup(existing bool, stuck func()) {
 	if err != nil || cv.State != core.StateNeedsRepair {
 		r.t.Fatalf("init: %v, state %s, error %+v; want it stuck", err, cv.State, cv.Error)
 	}
-	r.sql(`DELETE FROM core_locks WHERE key = 'backups'`)
+	r.freeStore()
 	stuck()
 	if _, err := r.ctrl.Release(context.Background(), admin, cv.ID, "not worth a repair", nil); err != nil {
 		r.t.Fatal(err)
@@ -649,29 +724,36 @@ func TestAbandonedSetupNeedsItsPassword(t *testing.T) {
 	free("set up again since")
 }
 
-// A controller that stops between the commit of the store step and the end of
-// its change undoes the setup. The host then says that it gave that attachment
-// up, which is no word on a password that a rebuilt host needs.
+// interruptSetup sets the repository of web-1 up again. The controller stops
+// between the commit of the store step and the end of the setup, and so undoes
+// it.
+func (r *repoRig) interruptSetup() {
+	r.t.Helper()
+	plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
+	r.ctrl.SetChildren(childHook{kids: plain, step: "store", after: func() {
+		r.sql(`UPDATE core_changes SET state = 'interrupted', output_json = NULL WHERE id = (SELECT max(id) FROM core_changes WHERE action = 'backups.repo.store')`)
+	}})
+	defer r.ctrl.SetChildren(plain)
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	if _, cv := r.init(true); cv.State != core.StateReverted || r.agentRows() != 0 {
+		r.t.Fatalf("the interrupted setup is %s, %d host rows, error %+v; want it undone", cv.State, r.agentRows(), cv.Error)
+	}
+}
+
+// After an interrupted setup the host says that it gave that attachment up,
+// which is no word on a password that a rebuilt host needs.
 func TestInterruptedSetupIsNoForget(t *testing.T) {
 	r := newRepoRig(t)
 	r.setUp(repoHost, false)
 	r.addAgent(repoHost, &coretest.MemJournal{})
 	r.watch(&hostReads{})
-	plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
-	r.ctrl.SetChildren(childHook{kids: plain, action: "backups.repo.store", after: func() {
-		r.sql(`UPDATE core_changes SET state = 'interrupted', output_json = NULL WHERE id = (SELECT max(id) FROM core_changes WHERE action = 'backups.repo.store')`)
-	}})
-	r.run.set(map[string]core.CmdResult{"cat config": opened})
-	if _, cv := r.init(true); cv.State != core.StateReverted || r.agentRows() != 0 {
-		t.Fatalf("the interrupted setup is %s, %d host rows, error %+v; want it undone", cv.State, r.agentRows(), cv.Error)
-	}
+	r.interruptSetup()
 	for range 2 {
 		r.watch(&hostReads{})
 		r.wantUsed("after the interrupted setup", "web-1")
 	}
 
 	// An admin who undoes a setup that had completed gives the repository up.
-	r.ctrl.SetChildren(plain)
 	_, cv := r.init(true)
 	if _, err := r.ctrl.Undo(context.Background(), admin, cv.ID, nil); err != nil {
 		t.Fatal(err)
@@ -746,6 +828,400 @@ func TestClaimedRepositoryGetsNoCredentials(t *testing.T) {
 	r.watch(&hostReads{})
 	if got := r.hostSecret(repoHost); got != "TEAM-B-rotated" {
 		t.Errorf("once an admin adopted its password the host holds %q, want the destination's credentials", got)
+	}
+}
+
+// here is the rig's destination as its repositories are claimed there.
+func (r *repoRig) here() controller.Target {
+	return controller.Target{Kind: controller.KindS3, Endpoint: "https://minio:9000", Bucket: "b", Prefix: "p", AccessKeyID: "AKIA1"}
+}
+
+// wantWithheld changes the destination's key and wants none of it sent to
+// web-1, which counts as using the destination all the same.
+func (r *repoRig) wantWithheld(label, key string) {
+	r.t.Helper()
+	r.env.run("update", updateOf(r.destination, rotated("AKIA2", key)))
+	r.disp.plans = nil
+	for range 2 {
+		if err := r.push(repoHost); err != nil {
+			r.t.Errorf("%s: push: %v", label, err)
+		}
+		r.watch(&hostReads{})
+	}
+	if got := r.hostSecret(repoHost); got == key || len(r.disp.plans) != 0 {
+		r.t.Errorf("%s: the host holds %q after %v; want nothing sent to it", label, got, r.disp.plans)
+	}
+	r.wantUsed(label, "web-1")
+	if got := r.listed().CredentialsWithheld; !slices.Equal(got, []string{"web-1"}) {
+		r.t.Errorf("%s: the credentials are withheld from %v, want web-1", label, got)
+	}
+}
+
+// An admin who takes a repository from a host takes the destination's
+// credentials from it too. The host can have the repository again by itself,
+// from an older image of its disk, or say so without having it, and it may
+// never have said that it forgot. It then counts as using the destination, but
+// only a setup by an admin brings the credentials back.
+func TestNoCredentialsForARepositoryGivenUp(t *testing.T) {
+	forget := func(r *repoRig) { r.forget(repoHost) }
+	heard := func(r *repoRig) { r.forget(repoHost); r.watch(&hostReads{}) }
+	for _, c := range []struct {
+		name    string
+		giveUp  func(r *repoRig)
+		claimed bool // the host claims another repository in place of an older image
+	}{
+		{"back from an image", heard, false},
+		{"claimed anew", heard, true},
+		{"claimed anew before the forget was heard of", forget, true},
+		{"back from an image, forgotten on the host itself", func(r *repoRig) { r.forgetLocally(repoHost); r.watch(&hostReads{}) }, false},
+		{"a forget the host never told", forget, false},
+		{"an undone setup the host never told", (*repoRig).undoSetup, false},
+		{"set up again, but never completed", func(r *repoRig) { heard(r); r.interruptSetup() }, true},
+		{"forgotten when the controller's backup was taken", func(r *repoRig) { heard(r); r.restored(func() {}) }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			r.watch(&hostReads{})
+			pw, _ := r.held()
+			image := r.image(repoHost)
+			c.giveUp(r)
+			if c.claimed {
+				r.claim(r.destination, r.here())
+			} else {
+				r.putBack(repoHost, image)
+			}
+			r.wantWithheld("back by itself", "S3CRET-second")
+			r.wantWithheld("back by itself, at the next change", "S3CRET-third")
+			if got, ok := r.held(); !ok || got != pw || len(r.listed().WithoutPassword) != 0 {
+				t.Errorf("held %q, %v, without a password %v; want the password kept", got, ok, r.listed().WithoutPassword)
+			}
+
+			r.forget(repoHost)
+			r.setUp(repoHost, true)
+			r.watch(&hostReads{})
+			if d := r.listed(); r.hostSecret(repoHost) != "S3CRET-third" || len(d.CredentialsWithheld) != 0 {
+				t.Errorf("set up again the host holds %q, withheld from %v; want the credentials of now", r.hostSecret(repoHost), d.CredentialsWithheld)
+			}
+			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-fourth")))
+			r.watch(&hostReads{})
+			if got := r.hostSecret(repoHost); got != "S3CRET-fourth" {
+				t.Errorf("after the next change the host holds %q, want the new credentials", got)
+			}
+		})
+	}
+}
+
+// A repository that no admin set up is logged when the host first says that it
+// has it, and not at every list. Its location is for admins only.
+func TestWithheldCredentialsAreLogged(t *testing.T) {
+	for name, begin := range map[string]func(r *repoRig){
+		"never set up": func(r *repoRig) { r.claim(r.destination, r.here()) },
+		"a forget the host never told": func(r *repoRig) {
+			r.setUp(repoHost, false)
+			r.watch(&hostReads{})
+			image := r.image(repoHost)
+			r.forget(repoHost)
+			r.putBack(repoHost, image)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			begin(r)
+			var log bytes.Buffer
+			tick := r.watcher(&hostReads{}, &log)
+			for range 3 {
+				if err := tick(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if text := log.String(); strings.Count(text, "sent no credentials") != 1 || !strings.Contains(text, "host="+repoHost) || strings.Contains(text, "minio") {
+				t.Errorf("the log says\n%s\nwant the host named once, without its location", text)
+			}
+		})
+	}
+}
+
+// The key of a destination is changed as soon as a host gave its repository
+// up, before any list of the host says so. The host is not even asked to take
+// the new one, since the question carries it.
+func TestGivingUpTakesTheCredentialsAtOnce(t *testing.T) {
+	for name, giveUp := range map[string]func(r *repoRig){
+		"a forget":        func(r *repoRig) { r.forget(repoHost) },
+		"an undone setup": (*repoRig).undoSetup,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			r.watch(&hostReads{})
+			giveUp(r)
+			r.disp.plans = nil
+			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+			if err := r.push(repoHost); err != nil || len(r.disp.plans) != 0 {
+				t.Errorf("before the next list the host was asked for %v, %v; want nothing", r.disp.plans, err)
+			}
+			// What the host said before counts no more: it is not known to have
+			// a repository without a setup, nor older credentials.
+			r.wantUsed("before the next list", "web-1")
+			if d := r.listed(); len(d.CredentialsWithheld) != 0 || len(d.OutOfDate) != 0 || !slices.Equal(d.CannotForget, []string{"web-1"}) {
+				t.Errorf("before the next list: withheld from %v, out of date on %v, cannot forget %v; want web-1 in the last alone", d.CredentialsWithheld, d.OutOfDate, d.CannotForget)
+			}
+			r.watch(&hostReads{})
+			if d := r.listed(); len(d.Hosts) != 0 || len(d.CannotForget) != 0 {
+				t.Errorf("once the host said that it forgot: used by %v, cannot forget %v; want none", d.Hosts, d.CannotForget)
+			}
+		})
+	}
+	t.Run("a forget that was only planned", func(t *testing.T) {
+		r := newRepoRig(t)
+		r.setUp(repoHost, false)
+		r.index(repoHost, r.planForget(repoHost))
+		r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+		r.watch(&hostReads{})
+		if got := r.hostSecret(repoHost); got != "S3CRET-new" {
+			t.Errorf("the host holds %q, want the new credentials", got)
+		}
+	})
+}
+
+// A forget ends the setup of its host at its destination alone.
+func TestForgetEndsOneSetup(t *testing.T) {
+	r := newRepoRig(t)
+	r.addHost("h2", "web-2")
+	r.setUp(repoHost, false)
+	r.setUp("h2", false)
+	first := r.destination
+	in := rotated("AKIA1", secret)
+	in.Name, in.S3.Prefix = "second", "second"
+	second, _ := r.env.run("create", in)
+	r.destination = second.ID
+	r.setUp(repoHost, false)
+	r.destination = first
+	r.forget(repoHost)
+
+	r.env.run("update", updateOf(first, rotated("AKIA1", "S3CRET-new")))
+	in = rotated("AKIA1", "S3CRET-new")
+	in.Name, in.S3.Prefix = "second", "second"
+	r.env.run("update", updateOf(second.ID, in))
+	for _, at := range []struct{ host, destination string }{{"h2", first}, {repoHost, second.ID}} {
+		if err := r.push(at.host); err != nil {
+			t.Errorf("push to %s: %v", at.host, err)
+		}
+		r.destination = at.destination
+		if got := r.hostSecret(at.host); got != "S3CRET-new" {
+			t.Errorf("%s holds %q at %s, where nobody gave its repository up; want the new credentials", at.host, got, at.destination)
+		}
+	}
+}
+
+// The record of a planned forget goes with its plan, which leaves the index
+// when it is not applied.
+func TestForgetPlansDoNotPileUp(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.index(repoHost, r.planForget(repoHost))
+	r.sql(`DELETE FROM core_plan_index`)
+	next := r.planForget(repoHost)
+	r.index(repoHost, next)
+	var recorded string
+	if err := r.env.db.Read().QueryRow(`SELECT group_concat(origin) FROM backups_given_up`).Scan(&recorded); err != nil || recorded != next.PlanID {
+		t.Errorf("recorded: %q, %v; want %s alone", recorded, err, next.PlanID)
+	}
+}
+
+// A forget can be planned before an admin gives the controller the password and
+// be applied after that. It ends what the adoption began, also when the host
+// only says that it forgot.
+func TestForgetPlannedBeforeAnAdoption(t *testing.T) {
+	r := newRepoRig(t)
+	r.claim(r.destination, r.here())
+	r.watch(&hostReads{})
+	pv := r.planForget(repoHost)
+	r.index(repoHost, pv)
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	if _, cv, err := r.adopt(repoHost, "made-up-password"); err != nil || cv.State != core.StateCompleted || len(r.listed().CredentialsWithheld) != 0 {
+		t.Fatalf("adopt: %v, state %s, error %+v, withheld from %v", err, cv.State, cv.Error, r.listed().CredentialsWithheld)
+	}
+	r.sent(pv, true)
+	r.wantWithheld("forgotten by its word alone", "S3CRET-new")
+}
+
+// A repository can be forgotten while a setup or an adoption of it still runs,
+// however the host answers either. The admin took it away after that began, so
+// it does not count when it ends.
+func TestForgottenWhileItIsSetUp(t *testing.T) {
+	for name, begin := range map[string]func(r *repoRig, during func()){
+		"a setup": func(r *repoRig, during func()) {
+			plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
+			r.ctrl.SetChildren(childHook{kids: plain, step: "store", before: during})
+			defer r.ctrl.SetChildren(plain)
+			r.setUp(repoHost, false)
+		},
+		"an adoption": func(r *repoRig, during func()) {
+			r.claim(r.destination, r.here())
+			r.watch(&hostReads{})
+			r.run.set(map[string]core.CmdResult{"cat config": opened})
+			controller.UseDispatcher(checkHook{r.disp, func(string) { during() }})
+			defer controller.UseDispatcher(r.disp)
+			if _, cv, err := r.adopt(repoHost, "made-up-password"); err != nil || cv.State != core.StateCompleted {
+				r.t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			var image string
+			begin(r, func() {
+				image = r.image(repoHost)
+				r.forget(repoHost)
+			})
+			r.putBack(repoHost, image)
+			r.watch(&hostReads{})
+			r.wantWithheld("forgotten meanwhile", "S3CRET-new")
+
+			r.forget(repoHost)
+			r.setUp(repoHost, true)
+			if d := r.listed(); r.hostSecret(repoHost) != "S3CRET-new" || len(d.CredentialsWithheld) != 0 {
+				t.Errorf("set up again the host holds %q, withheld from %v; want the credentials of now", r.hostSecret(repoHost), d.CredentialsWithheld)
+			}
+		})
+	}
+}
+
+// checkHook runs after a host checked a password, before the answer arrives.
+type checkHook struct {
+	*hostDispatch
+	during func(host string)
+}
+
+func (d checkHook) ReadInternal(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+	raw, err := d.hostDispatch.ReadInternal(ctx, p, host, a, in)
+	if a == repoRef("check") {
+		d.during(host)
+	}
+	return raw, err
+}
+
+// A forget that its host refused or failed at took nothing: the host is sent
+// the next credentials like any other, also when a list of it came in between.
+func TestForgetThatDidNothing(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	pv := r.planForget(repoHost)
+	r.index(repoHost, pv)
+	for _, heard := range []bool{false, true} {
+		r.sent(pv, true)
+		if heard {
+			r.watch(&hostReads{})
+			if got := r.listed().CredentialsWithheld; !slices.Equal(got, []string{"web-1"}) {
+				t.Errorf("asked to forget it: withheld from %v, want web-1", got)
+			}
+		}
+		r.sent(pv, false)
+		key := fmt.Sprintf("S3CRET-%v", heard)
+		r.env.run("update", updateOf(r.destination, rotated("AKIA2", key)))
+		r.watch(&hostReads{})
+		if d := r.listed(); r.hostSecret(repoHost) != key || len(d.CredentialsWithheld) != 0 || len(d.CannotForget) != 0 {
+			t.Errorf("heard of in between %v: the host holds %q, withheld from %v, cannot forget %v; want the new credentials and none",
+				heard, r.hostSecret(repoHost), d.CredentialsWithheld, d.CannotForget)
+		}
+	}
+	// A plan the controller has no record of, as one from before an update of
+	// the controller, is not sent.
+	r.sql(`DELETE FROM backups_given_up`)
+	def, _ := r.reg.Action(repoRef("forget"))
+	err := r.env.db.Write(context.Background(), func(tx *sql.Tx) error { return def.Spec.Sent(context.Background(), tx, repoHost, pv.PlanID, true) })
+	wantCode(t, "a forget without a record", err, errcode.PlanNotFound)
+}
+
+// A host decides when it refuses to forget its repository. Once the
+// credentials changed without it, that comes too late to be sent them.
+func TestForgetRefusedAfterAnUpdate(t *testing.T) {
+	update := func(r *repoRig) core.ChangeView {
+		_, cv := r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+		return cv
+	}
+	for name, prepare := range map[string]func(r *repoRig) (change func()){
+		"whose plan left it out": func(r *repoRig) func() { return func() { update(r) } },
+		"which was undone":       func(r *repoRig) func() { cv := update(r); return func() { r.env.undo(cv.ID) } },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			change := prepare(r)
+			r.setUp(repoHost, false)
+			r.watch(&hostReads{})
+			pv := r.planForget(repoHost)
+			r.index(repoHost, pv)
+			r.sent(pv, true)
+			change()
+			r.sent(pv, false)
+			r.watch(&hostReads{})
+			r.wantWithheld("refused after the update", "S3CRET-third")
+		})
+	}
+}
+
+// A list can tell of the forget and of another repository at once. The setup
+// was of the one that was given up.
+func TestForgottenAndClaimedInOneList(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	r.forgetLocally(repoHost)
+	r.claim(r.destination, r.here())
+	r.watch(&hostReads{})
+	r.wantWithheld("forgotten and claimed", "S3CRET-new")
+}
+
+// planHook runs before a plan is made on a host.
+type planHook struct {
+	*hostDispatch
+	before func(input json.RawMessage)
+}
+
+func (d planHook) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+	d.before(in)
+	return d.hostDispatch.Plan(ctx, p, host, a, in, o)
+}
+
+// The credentials of several destinations are sent one after the other, which
+// takes as long as the host does. What is given up meanwhile is sent nothing.
+func TestGivenUpWhileOthersAreSent(t *testing.T) {
+	r := newRepoRig(t)
+	first := r.destination
+	r.setUp(repoHost, false)
+	in := rotated("AKIA1", secret)
+	in.Name, in.S3.Prefix = "second", "second"
+	second, _ := r.env.run("create", in)
+	r.destination = second.ID
+	r.setUp(repoHost, false)
+	changed := func(key string) map[string]controller.DestinationUpdateInput {
+		other := rotated("AKIA1", key)
+		other.Name, other.S3.Prefix = "second", "second"
+		return map[string]controller.DestinationUpdateInput{first: updateOf(first, rotated("AKIA1", key)), second.ID: updateOf(second.ID, other)}
+	}
+	for _, u := range changed("S3CRET-2") {
+		r.env.run("update", u)
+	}
+
+	var sent []string
+	d := planHook{hostDispatch: r.disp, before: func(raw json.RawMessage) {
+		if sent = append(sent, string(raw)); len(sent) > 1 {
+			return
+		}
+		r.destination = first
+		if strings.Contains(string(raw), first) {
+			r.destination = second.ID
+		}
+		r.forget(repoHost)
+		r.env.run("update", changed("S3CRET-3")[r.destination])
+	}}
+	if err := controller.PushCredentials(context.Background(), ext.Deps{DB: r.env.db, Sealer: coretest.Sealer{}, Dispatch: d}, repoHost); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 || !strings.Contains(sent[0], "S3CRET-2") {
+		t.Errorf("the host was sent %q; want the credentials of the destination it still uses alone", sent)
 	}
 }
 
@@ -899,12 +1375,15 @@ func TestCredentialsForAHostTheControllerDidNotKnow(t *testing.T) {
 // it was when f was called, as a restore from a backup taken then does.
 func (r *repoRig) restored(since func()) {
 	r.t.Helper()
-	var state, attachment string
-	if err := r.env.db.Read().QueryRow(`SELECT state, attachment FROM backups_repo_passwords WHERE host_id = ?`, repoHost).Scan(&state, &attachment); err != nil {
+	var state, attachment, setUpBy string
+	if err := r.env.db.Read().QueryRow(`SELECT state, attachment, set_up_by FROM backups_repo_passwords WHERE host_id = ?`, repoHost).
+		Scan(&state, &attachment, &setUpBy); err != nil {
 		r.t.Fatal(err)
 	}
+	r.sql(`CREATE TABLE given_up AS SELECT origin FROM backups_given_up`)
 	since()
-	r.sql(`UPDATE backups_repo_passwords SET state = ?, attachment = ? WHERE host_id = ?`, state, attachment, repoHost)
+	r.sql(`UPDATE backups_repo_passwords SET state = ?, attachment = ?, set_up_by = ? WHERE host_id = ?`, state, attachment, setUpBy, repoHost)
+	r.sql(`DELETE FROM backups_given_up WHERE origin NOT IN (SELECT origin FROM given_up)`)
 	r.mark()
 }
 
@@ -1399,11 +1878,11 @@ func TestCredentialsOfAnOlderImage(t *testing.T) {
 	}
 }
 
-// childHook runs before the composite plans its step action, and after once
-// that step was applied; undo, when set, refuses the undo of every step.
+// childHook runs before the composite plans its step, and after once that step
+// was applied; undo, when set, refuses the undo of every step.
 type childHook struct {
 	kids
-	action        string
+	step          string
 	before, after func()
 	undo          errcode.Code
 }
@@ -1416,7 +1895,7 @@ func (h childHook) Undo(ctx context.Context, p core.Principal, host, id string, 
 }
 
 func (h childHook) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
-	if a.Name == h.action && h.before != nil {
+	if o.Call != nil && o.Call.StepID == h.step && h.before != nil {
 		h.before()
 	}
 	return h.kids.Plan(ctx, p, host, a, in, o)
@@ -1424,7 +1903,7 @@ func (h childHook) Plan(ctx context.Context, p core.Principal, host string, a co
 
 func (h childHook) Apply(ctx context.Context, p core.Principal, host string, a core.ActionRef, planID string, o core.ApplyOptions) (core.ChangeView, error) {
 	v, err := h.kids.Apply(ctx, p, host, a, planID, o)
-	if a.Name == h.action && h.after != nil {
+	if o.Call != nil && o.Call.StepID == h.step && h.after != nil {
 		h.after()
 	}
 	return v, err
@@ -1443,7 +1922,7 @@ func (r *repoRig) deleteNow() error {
 func TestSetupInProgressKeepsTheDestination(t *testing.T) {
 	r := newRepoRig(t)
 	var during []error
-	r.ctrl.SetChildren(childHook{kids: kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}, action: "backups.repo.store", before: func() {
+	r.ctrl.SetChildren(childHook{kids: kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}, step: "store", before: func() {
 		if r.agentRows() != 1 {
 			r.t.Error("the host lacks the repository before the store step")
 		}
@@ -1491,21 +1970,12 @@ func TestFailedSetupLeavesAnAdoptedPassword(t *testing.T) {
 	}
 	// The credentials push that follows an adoption, so none meets the setup.
 	r.watch(&hostReads{})
-	ctx := context.Background()
-	lock := func(q string) {
-		if err := r.env.db.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, q)
-			return err
-		}); err != nil {
-			t.Error(err)
-		}
-	}
 	answered, unwound, ticked := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	r.ctrl.SetChildren(childHook{kids: kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}, action: "backups.repo.store", before: func() {
+	r.ctrl.SetChildren(childHook{kids: kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}, step: "store", before: func() {
 		r.watch(&hostReads{})
 		go func() { ticked <- r.tick(&hostReads{read: func() { close(answered); <-unwound }}) }()
 		<-answered
-		lock(`INSERT INTO core_locks (key, owner) VALUES ('backups', 'another change')`)
+		r.holdStore()
 	}})
 	_, cv, err := r.apply(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination, Existing: true})
 	if err != nil || cv.State != core.StateReverted || r.agentRows() != 0 {
@@ -1515,7 +1985,7 @@ func TestFailedSetupLeavesAnAdoptedPassword(t *testing.T) {
 	if err := <-ticked; err != nil {
 		t.Fatal(err)
 	}
-	lock(`DELETE FROM core_locks WHERE key = 'backups'`)
+	r.freeStore()
 	r.watch(&hostReads{})
 	r.wantUsed("after the failed setup", "web-1")
 }
@@ -1687,10 +2157,21 @@ func TestHeldPasswordsMigrate(t *testing.T) {
 	migrate("before", fstest.MapFS{"0001_destinations.sql": {Data: first}})
 	if err := db.Write(ctx, func(tx *sql.Tx) error {
 		for _, q := range []string{
-			`INSERT INTO core_hosts (id, name, created_at) VALUES ('h1', 'web-1', '')`,
+			`INSERT INTO core_hosts (id, name, created_at) VALUES ('h1', 'web-1', ''), ('h2', 'web-2', ''), ('h3', 'web-3', '')`,
 			`INSERT INTO backups_destinations (id, name, kind, fields_json, secret_ct, secrets_tag, credentials_version, created_at)
 				VALUES ('D1', 'offsite', 's3', '{}', x'00', 'tag', 1, '')`,
-			`INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version) VALUES ('h1', 'D1', x'01', 1), ('gone', 'D1', x'02', 1)`,
+			`INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version) VALUES ('h1', 'D1', x'01', 1), ('gone', 'D1', x'02', 1),
+				('h2', 'D1', x'03', 1), ('h3', 'D1', x'04', 1)`,
+			`CREATE TEMP TABLE done AS SELECT * FROM (SELECT '' AS id, '' AS action, '' AS state, '' AS input WHERE false UNION ALL VALUES
+				('C1', 'backups.repo.init', 'completed', '{"hostId":"h1","destination":"D1"}'), ('C2', 'backups.repo.init', 'reverted', '{"hostId":"h1","destination":"D1"}'),
+				('C3', 'backups.repo.init', 'completed', '{"hostId":"h1","destination":"D2"}'), ('C4', 'core.host.create', 'completed', '{}'),
+				('C5', 'backups.repo.init', 'completed', '{"hostId":"h2","destination":"D1"}'), ('C6', 'backups.repo.init', 'completed', '{"hostId":"h3","destination":"D1"}'))`,
+			`INSERT INTO core_plan_index (plan_id, host_id, action, version, expires_at, applied) VALUES ('F1', 'h2', 'backups.repo.forget', 1, '', 1),
+				('F2', 'h3', 'backups.repo.forget', 1, '', 0), ('F3', 'h3', 'backups.repo.credentials', 1, '', 1)`,
+			`INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash, diff_json, guards_json, confirmation, created_at, expires_at)
+				SELECT 'P' || id, '', action, 1, '', '', '', '', '', '', '', '' FROM done`,
+			`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by, actor, state, input_json, created_at, updated_at)
+				SELECT id, 'P' || id, '', action, 1, '', '', '', state, input, '', '' FROM done`,
 		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
 				return err
@@ -1703,8 +2184,8 @@ func TestHeldPasswordsMigrate(t *testing.T) {
 	migrate("after", all)
 	var rows, inUse int
 	if err := db.Read().QueryRow(`SELECT count(*), count(*) FILTER (WHERE state = 'attached') FROM backups_repo_passwords
-		WHERE length(password_ct) = 1`).Scan(&rows, &inUse); err != nil || rows != 2 || inUse != 2 {
-		t.Errorf("after the migration %d passwords, %d of them in use, %v; want both", rows, inUse, err)
+		WHERE length(password_ct) = 1`).Scan(&rows, &inUse); err != nil || rows != 4 || inUse != 4 {
+		t.Errorf("after the migration %d passwords, %d of them in use, %v; want all 4", rows, inUse, err)
 	}
 	// A host deleted later is still named by the plan that takes its password;
 	// nothing knows the name of one deleted before.
@@ -1712,6 +2193,19 @@ func TestHeldPasswordsMigrate(t *testing.T) {
 	if err := db.Read().QueryRow(`SELECT max(host_name) FILTER (WHERE host_id = 'h1'), max(host_name) FILTER (WHERE host_id = 'gone')
 		FROM backups_repo_passwords`).Scan(&h1, &gone); err != nil || h1 != "web-1" || gone != "" {
 		t.Errorf("after the migration the hosts are named %q and %q, %v; want web-1 and none", h1, gone, err)
+	}
+	// The setup that made a password is the one that stands, not one that was
+	// undone or is of another destination.
+	if err := db.Read().QueryRow(`SELECT max(set_up_by) FILTER (WHERE host_id = 'h1'), max(set_up_by) FILTER (WHERE host_id = 'gone')
+		FROM backups_repo_passwords`).Scan(&h1, &gone); err != nil || h1 != "C1" || gone != "" {
+		t.Errorf("after the migration the hosts were set up by %q and %q, %v; want C1 and none", h1, gone, err)
+	}
+	// Whoever was asked to forget its repository is sent nothing, and the plans
+	// of before do not say which repository that was.
+	var h2, h3 string
+	if err := db.Read().QueryRow(`SELECT max(set_up_by) FILTER (WHERE host_id = 'h2'), max(set_up_by) FILTER (WHERE host_id = 'h3')
+		FROM backups_repo_passwords`).Scan(&h2, &h3); err != nil || h2 != "" || h3 != "C6" {
+		t.Errorf("after the migration a host that was asked to forget is set up by %q, one that was not by %q, %v; want none and C6", h2, h3, err)
 	}
 }
 

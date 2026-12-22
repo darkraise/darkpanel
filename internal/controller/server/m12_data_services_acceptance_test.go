@@ -23,6 +23,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/controller/events"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
@@ -65,8 +66,8 @@ func (m12Tools) Ensure(context.Context, string) (string, error) { return "/resti
 
 // m12Host enrolls host and connects its agent: a real engine over the
 // backups module with run as its programs, behind the agent API and a
-// transport session.
-func m12Host(e *e2e, host string, run core.Runner) {
+// transport session. alter changes what the agent answers.
+func m12Host(e *e2e, host string, run core.Runner, alter ...func(*coretest.FakeAgent)) {
 	t := e.t
 	t.Helper()
 	ctx := context.Background()
@@ -117,12 +118,16 @@ func m12Host(e *e2e, host string, run core.Runner) {
 			return eng.Reveal(ctx, p, a, in)
 		},
 	}
+	for _, f := range alter {
+		f(agent)
+	}
 
+	serial := "m12-" + host
 	qaHost(e, host)
 	exec(t, e.s, `UPDATE core_hosts SET state = 'enrolled' WHERE id = ?`, host)
 	at := e.clock.Now().UTC()
-	exec(t, e.s, `INSERT INTO core_agent_certs (serial, host_id, not_before, not_after, created_at) VALUES ('m12', ?, ?, ?, ?)`,
-		host, at.Format(qaTimeFormat), at.AddDate(1, 0, 0).Format(qaTimeFormat), at.Format(qaTimeFormat))
+	exec(t, e.s, `INSERT INTO core_agent_certs (serial, host_id, not_before, not_after, created_at) VALUES (?, ?, ?, ?, ?)`,
+		serial, host, at.Format(qaTimeFormat), at.AddDate(1, 0, 0).Format(qaTimeFormat), at.Format(qaTimeFormat))
 	near, far := net.Pipe()
 	agentSide := make(chan *transport.Session, 1)
 	go func() {
@@ -143,7 +148,7 @@ func m12Host(e *e2e, host string, run core.Runner) {
 	srv := &http.Server{Handler: agentapi.NewHandler(agentapi.Config{Agent: agent, Log: quiet}), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(session) }()
 	t.Cleanup(func() { _ = srv.Close(); _ = session.Close() })
-	if err := e.s.sessions.Register(ctx, host, "m12", ctrl); err != nil {
+	if err := e.s.sessions.Register(ctx, host, serial, ctrl); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -336,5 +341,291 @@ func TestM12LocationsAreForAdmins(t *testing.T) {
 		if !tells(got[what]) {
 			t.Errorf("an admin no longer reads where the backups are in %s: %s", what, got[what])
 		}
+	}
+}
+
+// m12Destination is a destination as backups.destination.list answers it.
+type m12Destination struct {
+	ID           string   `json:"id"`
+	Hosts        []string `json:"hosts"`
+	OutOfDate    []string `json:"outOfDate"`
+	Withheld     []string `json:"credentialsWithheld"`
+	CannotForget []string `json:"cannotForget"`
+}
+
+func m12Settings(key string) map[string]any {
+	return map[string]any{"name": "offsite", "kind": "s3",
+		"s3": map[string]any{"endpoint": "https://s3.example.com", "bucket": "backups", "accessKeyId": "KEY", "secretKey": key}}
+}
+
+// m12Listed is the one destination there is.
+func m12Listed(e *e2e) m12Destination {
+	e.t.Helper()
+	var out struct {
+		Output struct {
+			Destinations []m12Destination `json:"destinations"`
+		} `json:"output"`
+	}
+	e.want(e.qaRead(e.admin(), "backups.destination.list", nil), 200, &out)
+	if len(out.Output.Destinations) != 1 {
+		e.t.Fatalf("%d destinations, want one", len(out.Output.Destinations))
+	}
+	return out.Output.Destinations[0]
+}
+
+// m12Rotate gives destination id another key.
+func m12Rotate(e *e2e, id, key string) {
+	e.t.Helper()
+	in := m12Settings(key)
+	in["id"] = id
+	m12Run(e, e.admin(), "", "backups.destination.update", in)
+}
+
+// TestM12ForgetTakesTheCredentials: an admin forgets the repository on a host
+// that is no longer trusted and changes the destination's key at once. The
+// host answers that it forgot the repository, but goes on listing it. It is
+// not even asked to take the new key, which the other host is sent.
+func TestM12ForgetTakesTheCredentials(t *testing.T) {
+	const silent, other = "h-1-silent", "h-2-other"
+	var mu sync.Mutex
+	asked := map[string][]string{} // the credentials each host was asked to take
+	var list json.RawMessage       // the first list of silent with a repository, which it answers from then on
+	host := func(id string) func(a *coretest.FakeAgent) {
+		return func(a *coretest.FakeAgent) {
+			read, plan := a.ReadFunc, a.PlanFunc
+			a.PlanFunc = func(ctx context.Context, p core.Principal, ref core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+				if ref.Name == "backups.repo.credentials" {
+					mu.Lock()
+					asked[id] = append(asked[id], string(in))
+					mu.Unlock()
+				}
+				return plan(ctx, p, ref, in, o)
+			}
+			a.ReadFunc = func(ctx context.Context, p core.Principal, ref core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+				raw, err := read(ctx, p, ref, in)
+				if id != silent || ref.Name != "backups.repo.list" || err != nil {
+					return raw, err
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if list == nil && strings.Contains(string(raw), `"destination":`) {
+					list = raw
+				}
+				if list != nil {
+					raw = list
+				}
+				return raw, nil
+			}
+		}
+	}
+	e := qaStart(t)
+	restic := &m12Restic{made: map[string]bool{}}
+	for _, id := range []string{silent, other} {
+		m12Host(e, id, restic, host(id))
+	}
+	m12Run(e, e.admin(), "", "backups.destination.create", m12Settings("first-key"))
+	listed := func() m12Destination { t.Helper(); return m12Listed(e) }
+	id := listed().ID
+	sent := func(host, key string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.ContainsFunc(asked[host], func(in string) bool { return strings.Contains(in, key) })
+	}
+	update := func(key string) { t.Helper(); m12Rotate(e, id, key) }
+	// Slow enough for a push to end before its plan expires.
+	pass := func() { e.clock.Advance(10 * time.Second) }
+	for _, h := range []string{silent, other} {
+		m12Run(e, e.admin(), "", "backups.repo.init", map[string]any{"hostId": h, "destination": id})
+	}
+	update("second-key")
+	// A push that is still running holds the host's lock from the forget.
+	eventually(t, "the second key on both hosts", pass, func() bool {
+		return sent(silent, "second-key") && sent(other, "second-key") && len(listed().OutOfDate) == 0
+	})
+	eventually(t, "a list of the host", pass, func() bool { mu.Lock(); defer mu.Unlock(); return list != nil })
+
+	m12Run(e, e.admin(), silent, "backups.repo.forget", map[string]any{"destination": id})
+	for _, key := range []string{"third-key", "fourth-key"} {
+		update(key)
+		eventually(t, "the "+key+" on the other host", pass, func() bool { return sent(other, key) })
+		if sent(silent, key) {
+			t.Errorf("the host whose repository was forgotten was sent the %s", key)
+		}
+	}
+	eventually(t, "the host that goes on listing its repository named as sent nothing", pass, func() bool { return slices.Equal(listed().Withheld, []string{silent}) })
+	if d := listed(); !slices.Equal(d.Hosts, []string{silent, other}) {
+		t.Errorf("the destination is used by %v, want both hosts", d.Hosts)
+	}
+}
+
+// TestM12ForgetIsNotLost: the host names a time long past for the forget's plan
+// and holds the apply up until somebody planned something else, which clears
+// old plans away. The admin is told that the repository was forgotten, so the
+// host is not sent the key made after that, however long it goes on listing it.
+func TestM12ForgetIsNotLost(t *testing.T) {
+	const host = "h-1"
+	var mu sync.Mutex
+	var asked []string
+	var list json.RawMessage
+	var stall chan struct{}
+	stalled := make(chan struct{}, 8)
+	e := qaStart(t)
+	m12Host(e, host, &m12Restic{made: map[string]bool{}}, func(a *coretest.FakeAgent) {
+		read, plan := a.ReadFunc, a.PlanFunc
+		a.PlanFunc = func(ctx context.Context, p core.Principal, ref core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+			v, err := plan(ctx, p, ref, in, o)
+			mu.Lock()
+			defer mu.Unlock()
+			switch ref.Name {
+			case "backups.repo.credentials":
+				asked = append(asked, string(in))
+			case "backups.repo.forget":
+				v.ExpiresAt, stall = v.ExpiresAt.Add(-3*time.Hour), make(chan struct{})
+			}
+			return v, err
+		}
+		a.AvailabilityFunc = func(ctx context.Context, module string) (core.ModuleAvailability, error) {
+			mu.Lock()
+			until := stall
+			mu.Unlock()
+			if until != nil {
+				stalled <- struct{}{}
+				select {
+				case <-until:
+				case <-ctx.Done():
+				}
+			}
+			return core.ModuleAvailability{Module: module, Available: true}, nil
+		}
+		a.ReadFunc = func(ctx context.Context, p core.Principal, ref core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+			raw, err := read(ctx, p, ref, in)
+			if ref.Name != "backups.repo.list" || err != nil {
+				return raw, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if list == nil && strings.Contains(string(raw), `"destination":`) {
+				list = raw
+			}
+			if list != nil {
+				raw = list
+			}
+			return raw, nil
+		}
+	})
+	m12Run(e, e.admin(), "", "backups.destination.create", m12Settings("first-key"))
+	id := m12Listed(e).ID
+	m12Run(e, e.admin(), "", "backups.repo.init", map[string]any{"hostId": host, "destination": id})
+	pass := func() { e.clock.Advance(10 * time.Second) }
+	eventually(t, "a list of the host", pass, func() bool { mu.Lock(); defer mu.Unlock(); return list != nil })
+
+	base := "/api/v1/hosts/" + host + "/actions/backups.repo.forget/v1/"
+	var plan struct {
+		PlanID       string `json:"planId"`
+		Confirmation string `json:"confirmation"`
+	}
+	e.want(e.do("POST", base+"plan", map[string]any{"input": map[string]any{"destination": id}}, e.admin()), 200, &plan)
+	e.clock.Advance(61 * time.Second) // past the answer about the module that is still used
+	done := make(chan reply, 1)
+	go func() {
+		done <- e.do("POST", base+"apply", map[string]any{"planId": plan.PlanID, "confirmation": plan.Confirmation}, e.admin())
+	}()
+	<-stalled
+	renamed := m12Settings("")
+	renamed["id"], renamed["name"] = id, "renamed"
+	e.want(e.do("POST", "/api/v1/actions/backups.destination.update/v1/plan", map[string]any{"input": renamed}, e.admin()), 200, nil)
+	mu.Lock()
+	close(stall)
+	stall = nil
+	mu.Unlock()
+	var ch change
+	if e.want(<-done, 200, &ch); ch.State != core.StateCompleted {
+		t.Fatalf("the forget is %s, want it completed", ch.State)
+	}
+	m12Rotate(e, id, "key-after-the-forget")
+	eventually(t, "the host named as sent nothing", pass, func() bool { return slices.Equal(m12Listed(e).Withheld, []string{host}) })
+	for range 12 {
+		pass()
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Contains(strings.Join(asked, " "), "key-after-the-forget") {
+		t.Error("the host was sent the key made after its repository was forgotten")
+	}
+}
+
+// TestM12ForgetThatDidNothing: the host refuses a forget, so it backs up as
+// before and is sent the next key. When its answer is lost nobody knows, and it
+// is sent none until an admin has settled that.
+func TestM12ForgetThatDidNothing(t *testing.T) {
+	const host = "h-1"
+	for name, c := range map[string]struct {
+		answer error
+		status int
+		sent   bool
+	}{
+		"a backup plan uses the repository": {errcode.New(errcode.BackupsRepoInUse, "the plans nightly use the repository"), 409, true},
+		"the agent is starting":             {errcode.New(errcode.Recovering, "recovery is still starting"), 409, true},
+		"the answer is lost":                {context.Canceled, 500, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			var asked, forget string
+			e := qaStart(t)
+			m12Host(e, host, &m12Restic{made: map[string]bool{}}, func(a *coretest.FakeAgent) {
+				plan, apply := a.PlanFunc, a.ApplyFunc
+				a.PlanFunc = func(ctx context.Context, p core.Principal, ref core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+					v, err := plan(ctx, p, ref, in, o)
+					mu.Lock()
+					defer mu.Unlock()
+					switch ref.Name {
+					case "backups.repo.credentials":
+						asked += string(in)
+					case "backups.repo.forget":
+						forget = v.PlanID
+					}
+					return v, err
+				}
+				a.ApplyFunc = func(ctx context.Context, p core.Principal, id string, o core.ApplyOptions) (core.ChangeView, error) {
+					mu.Lock()
+					refused := id == forget
+					mu.Unlock()
+					if refused {
+						return core.ChangeView{}, c.answer
+					}
+					return apply(ctx, p, id, o)
+				}
+			})
+			m12Run(e, e.admin(), "", "backups.destination.create", m12Settings("first-key"))
+			id := m12Listed(e).ID
+			m12Run(e, e.admin(), "", "backups.repo.init", map[string]any{"hostId": host, "destination": id})
+			base := "/api/v1/hosts/" + host + "/actions/backups.repo.forget/v1/"
+			var plan struct {
+				PlanID       string `json:"planId"`
+				Confirmation string `json:"confirmation"`
+			}
+			e.want(e.do("POST", base+"plan", map[string]any{"input": map[string]any{"destination": id}}, e.admin()), 200, &plan)
+			if r := e.do("POST", base+"apply", map[string]any{"planId": plan.PlanID, "confirmation": plan.Confirmation}, e.admin()); r.status != c.status {
+				t.Fatalf("the forget answers %d %s, want %d", r.status, r.body, c.status)
+			}
+			m12Rotate(e, id, "second-key")
+			pass := func() { e.clock.Advance(10 * time.Second) }
+			if c.sent {
+				eventually(t, "the second key on the host", pass, func() bool {
+					d := m12Listed(e)
+					mu.Lock()
+					defer mu.Unlock()
+					return strings.Contains(asked, "second-key") && len(d.OutOfDate)+len(d.Withheld)+len(d.CannotForget) == 0
+				})
+				return
+			}
+			eventually(t, "the host named as sent nothing", pass, func() bool { return slices.Equal(m12Listed(e).Withheld, []string{host}) })
+			mu.Lock()
+			defer mu.Unlock()
+			if strings.Contains(asked, "second-key") {
+				t.Error("the host was sent the second key although it may have been told to forget its repository")
+			}
+		})
 	}
 }
