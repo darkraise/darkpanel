@@ -183,6 +183,9 @@ func TestFpUnitExtraAgentCommands(t *testing.T) {
 	if got := fpRSSCmd(77); got != "awk '/^VmRSS/{print $2}' /proc/77/status" {
 		t.Errorf("fpRSSCmd = %q", got)
 	}
+	if got := fpHugePagesCmd(77); !strings.Contains(got, "/proc/77/status") || !strings.Contains(got, "/proc/77/smaps_rollup") {
+		t.Errorf("fpHugePagesCmd = %q", got)
+	}
 }
 
 func fpModules(enabled map[string]bool) []core.ModuleState {

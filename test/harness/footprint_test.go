@@ -226,6 +226,8 @@ func (r *fpRun) warmUp(t *testing.T) {
 // window runs the sampling plan: the RSS of the real agent and of the controller every fpSampleEvery and the
 // controller's host list every fpHostsEvery, for fpWindow.
 func (r *fpRun) window(t *testing.T) {
+	r.hugePages(t)
+	defer r.hugePages(t)
 	start := time.Now()
 	for _, ev := range fpSchedule(fpWindow, fpSampleEvery, fpHostsEvery) {
 		select {
@@ -271,6 +273,27 @@ func (r *fpRun) sample(t *testing.T, at time.Duration) {
 		}
 		*s.into = append(*s.into, rss)
 		t.Logf("%s at %s: %d bytes", s.name, at, rss)
+	}
+}
+
+// hugePages logs how much of both processes' memory is transparent huge pages: where the kernel gives them to every
+// process, as on Debian, a process can hold far more than it uses.
+func (r *fpRun) hugePages(t *testing.T) {
+	for _, s := range []struct {
+		name string
+		v    *vm.VM
+		unit string
+	}{{"agent", r.f.agent, update.AgentUnit}, {"controller", r.f.controller, update.ControllerUnit}} {
+		pid, err := fpMainPID(r.ctx, s.v, s.unit)
+		var out string
+		if err == nil {
+			out, err = s.v.Run(r.ctx, fpHugePagesCmd(pid))
+		}
+		if err != nil {
+			t.Logf("%s: no huge page figures: %v", s.name, err)
+			continue
+		}
+		t.Logf("%s huge pages: %s", s.name, strings.Join(strings.Fields(out), " "))
 	}
 }
 
@@ -343,6 +366,12 @@ func fpPIDCmd(unit string) string { return "systemctl show -p MainPID --value " 
 
 // fpRSSCmd prints the resident memory of pid in kB.
 func fpRSSCmd(pid int) string { return fmt.Sprintf("awk '/^VmRSS/{print $2}' /proc/%d/status", pid) }
+
+// fpHugePagesCmd prints the host's transparent huge page mode, whether pid may use them, and how much of its
+// resident memory they are, in kB.
+func fpHugePagesCmd(pid int) string {
+	return fmt.Sprintf("cat /sys/kernel/mm/transparent_hugepage/enabled; sudo grep -hE '^(THP_enabled|Rss|Anonymous|AnonHugePages):' /proc/%d/status /proc/%d/smaps_rollup", pid, pid)
+}
 
 // fpSocketProblem fails when the agent socket under the state directory dir is longer than a Unix socket path
 // may be.
