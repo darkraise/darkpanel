@@ -8,12 +8,13 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { toast } from "darkraise-ui/components/sonner"
-import { changeError, changeInProgress, changeQueryKey, type ApiError, errorMessage, getChange, listSteps } from "@/api/client"
+import { changeError, changeInProgress, changeQueryKey, errorMessage } from "@/api/client"
 import type { Change, ChangeError, Plan } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
 import { Loading, ReadState } from "@/components/section"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, listDestinations, type BackupDestination } from "@/lib/backup-destinations"
+import { endError, type Failure } from "@/lib/change-failure"
 import { takeChangeOutput, useChangeEnd } from "@/lib/change-output"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { useFormPlan } from "@/lib/form-plan"
@@ -48,14 +49,6 @@ type Op = "create" | "existing" | "adopt"
 type Stage = { at: "pick" } | { at: "exists" } | { at: "password"; problem?: Problem } | { at: "change"; op: Op; plan?: Plan }
 
 const BEFORE: Record<Op, Stage> = { create: { at: "pick" }, existing: { at: "exists" }, adopt: { at: "password" } }
-
-// endError is the error a change ended with. A composite's own says only that a
-// step failed; the step's child change has the reason.
-async function endError(change: Change): Promise<ChangeError | null> {
-  if (change.class !== "composite") return change.error
-  const failed = (await listSteps(change.id)).find((s) => s.error !== null && s.childChangeId !== "")
-  return failed === undefined ? change.error : (await getChange(failed.childChangeId)).error
-}
 
 // openProblem is why the host could not open the repository, which names the
 // one it looked for, and what to try next. location is the one entered.
@@ -312,7 +305,7 @@ function PasswordForm({ title, description, action, hint, children, hostId, host
 
 // passwordRefusal leads on from a setup that was refused since the controller
 // keeps no password for the repository.
-function passwordRefusal(error: ApiError, onEnter: () => void) {
+function passwordRefusal(error: Failure, onEnter: () => void) {
   if (error.code !== "backups.wrong_password") return null
   return (
     <Alert variant="warning" role="alert">

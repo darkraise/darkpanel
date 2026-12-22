@@ -11,9 +11,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import {
-  ApiError,
   applyPlan,
-  changeError,
   changeQueryKey,
   confirmChange,
   errorMessage,
@@ -28,6 +26,8 @@ import type { Change, DiffLine, Guard, Plan, Step } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
+import { isBlank } from "@/lib/blank"
+import { failureOf, useChangeFailure, type Failure } from "@/lib/change-failure"
 
 export interface ChangeTarget {
   name: string
@@ -64,7 +64,10 @@ export interface ChangeDialogProps {
   input?: Record<string, unknown>
   plan?: Plan // a plan already made, such as a form's or a repair's: applied as it is unless a guard is overridden
   doing?: string // said while the applied change runs, such as what it waits for
-  refusal?: (error: ApiError) => ReactNode // shown in place of a refused plan's error, unless it is null
+  // What a page says of a refused plan or apply and of a failed change, unless it
+  // is nothing. Words stand in the alert in place of the error's own; an element
+  // takes the place of the alert, so it has to bring one.
+  refusal?: (failure: Failure) => ReactNode
   onApplied?: (change: Change) => void
 }
 
@@ -162,6 +165,17 @@ function GuardList({ guards, overrides, canOverride, onToggle }: {
   )
 }
 
+function FailureAlert({ failure, refusal }: { failure: Failure } & Pick<ChangeDialogProps, "refusal">) {
+  const own = refusal?.(failure)
+  const told = isBlank(own) ? failure.message : own
+  if (typeof told !== "string") return told
+  return (
+    <Alert variant="destructive" role="alert">
+      <AlertDescription>{told}</AlertDescription>
+    </Alert>
+  )
+}
+
 function Steps({ changeId }: { changeId: string }) {
   const steps = useQuery({ queryKey: stepsQueryKey(changeId), queryFn: () => listSteps(changeId) })
   if (steps.isPending) return <Spinner aria-label="Loading the steps" />
@@ -193,12 +207,13 @@ type Outcome = "running" | "done" | "failed"
 const DONE_STATES = new Set(["completed", "confirmed", "kept", "repaired"])
 const FAILED_STATES = new Set(["failed", "reverted", "needs_repair", "interrupted", "abandoned"])
 
-function Applied({ applied, confirmLabel, doing, closeButton, onError, onProgress, onOutcome }: {
+function Applied({ applied, confirmLabel, doing, refusal, closeButton, onError, onProgress, onOutcome }: {
   applied: Change
   confirmLabel: string
   doing?: string
+  refusal: ChangeDialogProps["refusal"]
   closeButton: RefObject<HTMLButtonElement | null>
-  onError: (message: string | null) => void
+  onError: (error: Failure | null) => void
   onProgress: (text: string) => void
   onOutcome: (outcome: Outcome) => void
 }) {
@@ -240,15 +255,14 @@ function Applied({ applied, confirmLabel, doing, closeButton, onError, onProgres
       const next = await (confirm ? confirmChange(current.id) : revertChange(current.id))
       client.setQueryData(changeQueryKey(current.id), { ...next, output: null })
       if (current.class === "composite") void client.invalidateQueries({ queryKey: stepsQueryKey(current.id) })
-      onError(changeError(next))
     } catch (err) {
-      onError(errorMessage(err))
+      onError(failureOf(err))
     } finally {
       setBusy(false)
     }
   }
 
-  const failure = changeError(current)
+  const failure = useChangeFailure(current)
   const outcome: Outcome =
     FAILED_STATES.has(current.state) || (failure !== null && current.state !== "applying" && current.state !== "awaiting_confirmation")
       ? "failed"
@@ -289,11 +303,7 @@ function Applied({ applied, confirmLabel, doing, closeButton, onError, onProgres
           <StatusPill status="info" label={doing} icon={RotateCw} />
         </div>
       )}
-      {failure !== null && current.state !== "applying" && current.state !== "awaiting_confirmation" && (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription>{failure}</AlertDescription>
-        </Alert>
-      )}
+      {failure !== null && failure !== undefined && <FailureAlert failure={failure} refusal={refusal} />}
       {waits && (
         <div className="flex flex-col gap-2">
           {left !== null && <Countdown left={left} />}
@@ -364,7 +374,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Failure | null>(null)
   const [applied, setApplied] = useState<Change | null>(null)
   const [progress, setProgress] = useState("")
   const [outcome, setOutcome] = useState<Outcome>("running")
@@ -403,8 +413,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
   if (current !== undefined && current !== lastPlan) setLastPlan(current)
   const plan = current ?? lastPlan
   const replanning = applied === null && plan !== null && planned.isFetching
-  const planError = plansItself && planned.isError ? errorMessage(planned.error) : null
-  const refused = planError !== null && planned.error instanceof ApiError ? refusal?.(planned.error) : null
+  const planError = plansItself && planned.isError ? failureOf(planned.error) : null
 
   function toggleOverride(id: string, on: boolean) {
     setOverrides((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)))
@@ -435,7 +444,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
       setApplied(change)
       onApplied?.(change)
     } catch (err) {
-      setError(errorMessage(err))
+      setError(failureOf(err))
     } finally {
       setBusy(false)
     }
@@ -471,7 +480,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
         </Alert>
       )}
       {applied !== null ? (
-        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} closeButton={closeButton} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
+        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
       ) : plan === null ? (
         shownError === null && <Spinner aria-label="Planning the change" />
       ) : (
@@ -517,12 +526,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
       <p role="status" aria-label="Change progress" aria-live="polite" className="sr-only">
         {replanning ? "Planning the change" : progress}
       </p>
-      {shownError !== null &&
-        ((error === null ? refused : null) ?? (
-          <Alert variant="destructive" role="alert">
-            <AlertDescription>{shownError}</AlertDescription>
-          </Alert>
-        ))}
+      {shownError !== null && <FailureAlert failure={shownError} refusal={refusal} />}
       <DialogFooter>
         {/* One button, so the focus stays in the dialog when Apply turns into Close. */}
         <BusyButton

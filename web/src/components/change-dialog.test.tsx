@@ -309,6 +309,58 @@ test("a page can show a refused plan in its own way, and leaves other errors as 
   expect((await screen.findByRole("alert")).textContent).toBe("the plan is refused")
 })
 
+const cdxRefusal: ChangeDialogProps["refusal"] = ({ code, message, cause, fields }) => (code.startsWith("cdx.") || cause?.startsWith("cdx.") ? <p>{JSON.stringify([code, message, cause, fields])}</p> : null)
+const CDX_TEXT = "ufw refused the rule"
+
+test.each<[string, StubHandler, unknown[]]>([
+  ["a refused apply", { status: 422, body: { type: "about:blank", title: "Refused", status: 422, detail: CDX_TEXT, code: "cdx.refused", errors: [{ path: "/port", message: "in use" }] } }, ["cdx.refused", CDX_TEXT, null, [{ path: "/port", message: "in use" }]]],
+  ["a failed change", { body: cdxChange({ state: "failed", error: { code: "cdx.refused", message: CDX_TEXT } }) }, ["cdx.refused", CDX_TEXT, null, []]],
+  ["a change that needs repair", { body: cdxChange({ state: "needs_repair", error: { code: "core.needs_repair", message: CDX_TEXT, cause: "cdx.uncertain" } }) }, ["core.needs_repair", CDX_TEXT, "cdx.uncertain", []]],
+])("a page can show %s in its own way too, and leaves other errors as they are", async (_, answer, want) => {
+  const user = userEvent.setup()
+  const { unmount } = cdxRender({ [PLAN]: { body: cdxPlan() }, [APPLY]: answer }, { refusal: cdxRefusal })
+  await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
+  await user.click(cdxApplyButton())
+  expect(await screen.findByText(JSON.stringify(want))).toBeTruthy()
+  expect(screen.queryByText(CDX_TEXT)).toBeNull()
+  expect(screen.queryByRole("alert")).toBeNull()
+  unmount()
+  cdxRender({ [PLAN]: { body: cdxPlan() }, [APPLY]: answer }, { refusal: () => null })
+  await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
+  await user.click(cdxApplyButton())
+  expect((await screen.findByRole("alert")).textContent).toBe(CDX_TEXT)
+})
+
+const cdxRefused: StubHandler = { status: 422, body: { type: "about:blank", title: "Refused", status: 422, detail: CDX_TEXT, code: "cdx.refused" } }
+
+test("words of a page's own stand in the alert", async () => {
+  cdxRender({ [PLAN]: cdxRefused }, { refusal: () => "Port 443 is in use. Pick another one." })
+  expect((await screen.findByRole("alert")).textContent).toBe("Port 443 is in use. Pick another one.")
+  expect(screen.queryByText(CDX_TEXT)).toBeNull()
+})
+
+test.each([undefined, null, false, "", [[]]])("a page that has nothing to say of a failure leaves its text: %j", async (nothing) => {
+  cdxRender({ [PLAN]: cdxRefused }, { refusal: () => nothing })
+  expect((await screen.findByRole("alert")).textContent).toBe(CDX_TEXT)
+})
+
+test("a change that fails when it is confirmed says so once", async () => {
+  const failed = cdxChange({ state: "failed", error: { code: "cdx.refused", message: CDX_TEXT } })
+  const pending = cdxChange({ state: "pending", revertDeadline: "2099-01-01T00:00:00Z" })
+  const { calls } = cdxRender({
+    [PLAN]: { body: cdxPlan() },
+    [APPLY]: { body: pending },
+    "POST /api/v1/changes/c1/confirm": { body: failed },
+    "GET /api/v1/changes/c1": () => ({ body: calls.some((c) => c.path.endsWith("/confirm")) ? failed : pending }),
+  })
+  const user = userEvent.setup()
+  await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
+  await user.click(cdxApplyButton())
+  await user.click(await screen.findByRole("button", { name: "Confirm" }))
+  expect(await screen.findByText(CDX_TEXT)).toBeTruthy()
+  expect(screen.getAllByRole("alert")).toHaveLength(1)
+})
+
 test("says what a running change waits for until it ends", async () => {
   const user = userEvent.setup()
   let state = "applying"
@@ -569,6 +621,77 @@ test("a composite awaiting confirmation counts down to its last step's deadline 
   expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/changes/c1/confirm")).toBe(true)
   expect(within(dialog).queryByRole("timer")).toBeNull()
   expect(within(dialog).queryByRole("button", { name: "Confirm" })).toBeNull()
+})
+
+const CDX_SENTENCE = "step ports (cdx.ports.open/v1 on host h1): child k2 is failed: cdx.refused: ufw refused the rule"
+
+// cdxFailedComposite applies a composite that ends as change says, with steps, and
+// answers what its alert reads.
+async function cdxFailedComposite(change: Partial<Change>, steps: Partial<Step>[], routes: Record<string, StubHandler> = {}, props: Partial<ChangeDialogProps> = {}) {
+  const failed = cdxChange({ class: "composite", state: "reverted", error: { code: "core.child_failed", message: CDX_SENTENCE }, ...change })
+  const { calls } = cdxRender(
+    { [PLAN]: { body: cdxPlan() }, [APPLY]: { body: failed }, "GET /api/v1/changes/c1/steps": { body: { steps: steps.map(cdxStep) } }, ...routes },
+    props,
+  )
+  await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
+  await userEvent.setup().click(cdxApplyButton())
+  await within(await screen.findByRole("list", { name: "Steps" })).findAllByRole("listitem")
+  return calls
+}
+
+const cdxNetwork = { id: "network", ordinal: 1, action: "cdx.net.create/v1", childChangeId: "k1" }
+const cdxPorts = { id: "ports", ordinal: 2, state: "undone", childChangeId: "k2", error: { code: "core.child_failed", message: CDX_SENTENCE } }
+const CDX_CHILD = "GET /api/v1/changes/k2"
+
+test("a failed composite shows the words of the step that failed, and the list of steps the engine's", async () => {
+  const child = cdxChange({ id: "k2", state: "failed", error: { code: "cdx.refused", message: CDX_TEXT } })
+  await cdxFailedComposite({}, [cdxNetwork, cdxPorts], { [CDX_CHILD]: { body: child } })
+  expect((await screen.findByRole("alert")).textContent).toBe(CDX_TEXT)
+  expect(screen.getAllByText(CDX_SENTENCE).map((e) => e.closest("li")?.textContent)).toEqual([`ports (cdx.ports.open/v1)undone${CDX_SENTENCE}`])
+  expect(stepStates()).toEqual(["ok", "ok", "error"])
+})
+
+test("a page is asked about the error of the step that failed", async () => {
+  const child = cdxChange({ id: "k2", state: "needs_repair", error: { code: "core.needs_repair", message: CDX_TEXT, cause: "cdx.uncertain" } })
+  await cdxFailedComposite({ state: "needs_repair" }, [cdxNetwork, cdxPorts], { [CDX_CHILD]: { body: child } }, { refusal: cdxRefusal })
+  expect(await screen.findByText(JSON.stringify(["core.needs_repair", CDX_TEXT, "cdx.uncertain", []]))).toBeTruthy()
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
+test("nothing is said of a failed composite before its step's error is read", async () => {
+  let answer: () => void = () => {}
+  const child = cdxChange({ id: "k2", state: "failed", error: { code: "cdx.refused", message: CDX_TEXT } })
+  const calls = await cdxFailedComposite({}, [cdxNetwork, cdxPorts], { [CDX_CHILD]: () => new Promise((resolve) => (answer = () => resolve({ body: child }))) })
+  await waitFor(() => expect(calls.some((c) => c.path.endsWith("/k2"))).toBe(true))
+  expect(screen.queryByRole("alert")).toBeNull()
+  await act(async () => answer())
+  expect((await screen.findByRole("alert")).textContent).toBe(CDX_TEXT)
+})
+
+const CDX_STUCK = "step network: the undo of child k1 was refused: lock docker is held by change c9"
+
+test.each<[string, Partial<Change>, Partial<Step>[], Record<string, StubHandler>, string]>([
+  ["a step that was refused before it was a change", {}, [cdxNetwork, { ...cdxPorts, childChangeId: "" }], {}, CDX_SENTENCE],
+  ["a step whose change cannot be read", {}, [cdxNetwork, cdxPorts], {}, CDX_SENTENCE],
+  ["a step whose change has no error", {}, [cdxNetwork, cdxPorts], { [CDX_CHILD]: { body: cdxChange({ id: "k2", state: "interrupted" }) } }, CDX_SENTENCE],
+  ["a step that ended with an internal error", {}, [cdxNetwork, cdxPorts], { [CDX_CHILD]: { body: cdxChange({ id: "k2", state: "failed", error: { code: "internal", message: "Internal error" } }) } }, CDX_SENTENCE],
+  [
+    "a step that needs repair after an internal error",
+    { state: "needs_repair" },
+    [cdxNetwork, cdxPorts],
+    { [CDX_CHILD]: { body: cdxChange({ id: "k2", state: "needs_repair", error: { code: "core.needs_repair", message: "Internal error; unresolved effects: 1 cdx.port:443 (no answer)", cause: "internal" } }) } },
+    CDX_SENTENCE,
+  ],
+  [
+    "an undo that stopped at another step",
+    { state: "needs_repair", error: { code: "core.needs_repair", message: CDX_STUCK, cause: "lock.held" } },
+    [{ ...cdxNetwork, error: { code: "lock.held", message: CDX_STUCK } }, cdxPorts],
+    { [CDX_CHILD]: { body: cdxChange({ id: "k2", state: "failed", error: { code: "cdx.refused", message: CDX_TEXT } }) }, "GET /api/v1/changes/k1": { body: cdxChange({ id: "k1" }) } },
+    CDX_STUCK,
+  ],
+])("the engine's sentence stands for %s", async (_, change, steps, routes, want) => {
+  await cdxFailedComposite(change, steps, routes)
+  expect((await screen.findByRole("alert")).textContent).toBe(want)
 })
 
 test("a composite awaiting confirmation can be reverted", async () => {

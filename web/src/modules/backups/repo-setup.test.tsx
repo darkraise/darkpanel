@@ -78,7 +78,7 @@ function setup(ends: Ends[], routes: Record<string, StubHandler> = {}, repos: un
       const failed = how !== "done" && how !== "running"
       return { body: { steps: [{ id: "attach", ordinal: 2, host: "h1", action: "backups.repo.attach/v1", state: "applying", attempt: 1, childChangeId: `${id}-child`, earlierChildChangeIds: null, childDeadline: null, error: failed ? { code: "core.child_failed", message: how } : null }] } }
     }
-    answers[`GET /api/v1/changes/${id}-child`] = () => ({ body: makeChange("backups.repo.attach", null, { id: `${id}-child`, state: "failed", error: { code: changes.get(id)!.how, message: SAID[changes.get(id)!.how] ?? "refused" } }) })
+    answers[`GET /api/v1/changes/${id}-child`] = () => ({ body: makeChange("backups.repo.attach", null, { id: `${id}-child`, state: "failed", error: { code: changes.get(id)!.how, message: SAID[changes.get(id)!.how] ?? `refused: ${changes.get(id)!.how}` } }) })
     answers[`POST /api/v1/changes/${id}/output`] = { body: { value: recoveryKit } }
   }
   const calls = stubFetch({
@@ -227,7 +227,7 @@ describe("a new repository", () => {
     const user = userEvent.setup()
     await openSetup(user)
     await review(user)
-    expect(await screen.findByText("step attach: backups.unreachable")).toBeTruthy()
+    expect(await screen.findByText("refused: backups.unreachable")).toBeTruthy()
     await user.keyboard("{Escape}")
     expect(await screen.findByRole("combobox", { name: "Destination" })).toBeTruthy()
   })

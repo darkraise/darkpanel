@@ -1147,6 +1147,9 @@ function answer(method: string, path: string, route: Route, signedIn: boolean, s
           // The install's package step is a change on the host, naming the composite.
           if (system.action === "system.docker.install") {
             changes.set("child-1", change({ id: "child-1", hostId: HOST_ID, action: "system.docker.engine-install", class: "compensable", state: "completed", parentChangeId: system.id }))
+            if (sys.state === "installFailed") {
+              changes.set("child-2", change({ id: "child-2", hostId: HOST_ID, action: "firewall.docker.enable", class: "revertible", state: "failed", error: { code: "firewall.unsupported_integration", message: FIREWALL_REFUSAL }, parentChangeId: system.id }))
+            }
           }
           return { json: system }
         }
