@@ -139,4 +139,18 @@ describe.each([
     expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Why Docker is unavailable"])
     expect(calls.some((c) => c.path.includes(`${id}.`))).toBe(false)
   })
+
+  test("a tab that is unavailable for another reason gives that reason and does not blame Docker", async () => {
+    const reason = "Turned off on this host by its policy file"
+    const host = makeHost({ modules: [{ id, version: 1, enabled: true, available: false, reason, checkedAt: null }] })
+    stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [host] } } } })
+    renderWithProviders(
+      <Routes>
+        <Route path="/hosts/:hostId/:moduleId/*" element={<HostPage />} />
+      </Routes>,
+      { path: `/hosts/h1/${id}`, session: adminSession },
+    )
+    expect(await screen.findByText(reason)).toBeTruthy()
+    expect(screen.queryByText(/Install Docker/)).toBeNull()
+  })
 })
