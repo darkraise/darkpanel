@@ -83,6 +83,28 @@ const probes: [string, string | undefined][] = [
   ["unreachable", `Fatal: unable to open repository at s3:https://s3.eu-central-1.amazonaws.com/acme-backups/${"nightly-".repeat(12)}: dial tcp: i/o timeout`],
 ]
 
+// One stack for each thing a row says in words.
+const stackStates: m12.M12Stack[] = Object.entries<Partial<m12.M12Stack>>({
+  new: { deployed: "", head: "", behind: null, running: 0, containers: 0, fetchedAt: "", fetchResult: "" },
+  ready: { deployed: "", behind: null, running: 0, containers: 0 },
+  deploying: { ...m12.stacksBehind[0]!, auto: { ...m12.stacksBehind[0]!.auto!, result: "started" } },
+  stopped: { ...m12.stacksBehind[0]!, running: 1 },
+  "key-revoked": { fetchResult: "auth_failed" },
+  "went-back": { head: m12.stackDetail.head, behind: 0, fetchResult: "timeout" },
+  blind: { deployed: m12.stackDetail.head, behind: null, running: null, containers: null, trusted: true },
+}).map(([name, over]) => ({ ...m12.stacksDefault[0]!, ...over, name }))
+
+const short = (commit: string) => commit.slice(0, 7)
+// The agent's plan of a deploy: the commits, newest first, then the services.
+const deployPlan = (commits: { hash: string; subject: string }[]) => [
+  { op: "+", text: `commit ${short(m12.stackDetail.deployed)} → ${short(commits[0]!.hash)}: ${commits.length} commits` },
+  ...commits.map((c) => ({ op: " ", text: `${short(c.hash)} ${c.subject}` })),
+  { op: "+", text: "service api: configuration changed (healthcheck, volumes)" },
+  { op: "+", text: "service redis: image changed" },
+  { op: " ", text: "service web is unchanged" },
+  { op: " ", text: `when the containers do not run healthy within 2m0s, commit ${short(m12.stackDetail.deployed)} and the images the services ran are put back; an undo does the same` },
+]
+
 for (const theme of THEMES) {
   for (const vp of VIEWPORTS) {
     const here = { vp, theme }
@@ -649,6 +671,221 @@ for (const theme of THEMES) {
       await page.goto(url(`/hosts/${HOST_ID}/databases`))
       await expect(page.getByRole("heading", { name: "Install Docker to use databases" })).toBeVisible()
       await snap(page, here, "databases", "docker-missing")
+    })
+
+    // UI-6, UX-10: the Stacks tab.
+    test(`stacks ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "stacks", state)
+      const tab = async (list: m12.M12Stack[] | "hang" | "error" = m12.stacksDefault) => {
+        await answerRead(page, "stacks.stack.list", typeof list === "string" ? list : { stacks: list })
+        await page.goto(url(`/hosts/${HOST_ID}/stacks`))
+      }
+      await boot(page, here, true)
+
+      await tab("hang")
+      await expect(page.getByLabel("Loading the stacks")).toBeVisible()
+      await shot("loading")
+      await tab("error")
+      await expect(page.getByRole("button", { name: "Retry" })).toBeVisible()
+      await shot("error")
+      await tab([])
+      await expect(page.getByText("No stacks yet")).toBeVisible()
+      await shot("empty")
+      await tab()
+      await expect(page.getByText("3 behind")).toBeVisible()
+      await shot("default")
+      await page.route(/\/actions\/stacks\.stack\.fetch\/v1\/read$/, () => undefined)
+      await page.getByRole("button", { name: "Actions for monitoring" }).click()
+      await page.getByRole("menuitem", { name: "Check now" }).click()
+      await expect(page.getByText("Checking")).toBeVisible()
+      await shot("checking")
+      await tab(stackStates)
+      await expect(page.getByText("Branch moved back")).toBeVisible()
+      await shot("states")
+      await tab(m12.stacksWorst)
+      await expect(page.getByText("50+ behind")).toBeVisible()
+      if (vp.width === 1440) await expect(page.getByRole("button", { name: `Actions for ${m12.stacksWorst[0]!.name}` }), "the row menu needs no sideways scroll").toBeInViewport({ ratio: 1 })
+      await shot("worst")
+    })
+
+    // UI-6: the sheet of a stack.
+    test(`stacks sheet ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "stacks", state)
+      // A sheet taller than the window is shot whole in a tall one.
+      const tall = async (state: string) => {
+        await page.setViewportSize({ width: vp.width, height: 1600 })
+        await shot(state)
+        await page.setViewportSize(vp)
+      }
+      const sheet = async (output: unknown = m12.stackDetail) => {
+        await answerRead(page, "stacks.stack.get", output)
+        await page.goto(url(`/hosts/${HOST_ID}/stacks`))
+        await page.getByRole("button", { name: "shop", exact: true }).click()
+      }
+      await boot(page, here, true)
+      await answerRead(page, "stacks.stack.list", { stacks: m12.stacksBehind })
+
+      await sheet("hang")
+      await expect(page.getByLabel("Loading the stack")).toBeVisible()
+      await shot("sheet-loading")
+      await sheet("error")
+      await expect(page.getByRole("dialog").getByRole("button", { name: "Retry" })).toBeVisible()
+      await shot("sheet-error")
+      await sheet(m12.stackDetailWorst)
+      await expect(page.getByText("Commits behind: 50+ behind")).toBeVisible()
+      expect(await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth), "the sheet does not scroll sideways").toBe(true)
+      await tall("sheet-worst")
+      await sheet({ ...m12.stackDetail, deployed: "", head: "", behind: null, running: 0, containers: 0, fetchResult: "auth_failed", hostKey: "Host key trusted on first use", hostKeyFingerprint: undefined, commits: [], deploys: [], envNames: [], auto: null })
+      await expect(page.getByText("Known after the first fetch")).toBeVisible()
+      await tall("sheet-new")
+      await sheet({ ...m12.stackDetail, trusted: true, auto: { ...m12.stackDetail.auto!, result: "started" } })
+      await expect(page.getByText(`Auto-deploy of ${short(m12.stackDetail.head)} is running`)).toBeVisible()
+      await shot("sheet-deploying")
+      await page.route(/\/actions\/stacks\.stack\.fetch\/v1\/read$/, () => undefined)
+      await sheet()
+      await expect(page.getByRole("table", { name: "Deploy history" })).toBeVisible()
+      await shot("sheet")
+      await tall("sheet-whole")
+      await page.getByRole("button", { name: "Check now" }).click()
+      await expect(page.getByRole("button", { name: "Check now" })).toHaveAttribute("aria-busy", "true")
+      await shot("sheet-checking")
+    })
+
+    // UX-7: a deploy and how it ends or is refused, trust, an edit and a
+    // removal.
+    test(`stacks forms ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "stacks", state)
+      const tall = async (state: string) => {
+        await page.setViewportSize({ width: vp.width, height: 1500 })
+        await shot(state)
+        await page.setViewportSize(vp)
+      }
+      const list = [m12.stacksBehind[0]!, ...m12.stacksDefault.slice(1)]
+      let commits = m12.stackDetail.commits
+      let refused = false
+      let elevated = false
+      let state = "applying"
+      const change = () => ({ id: "change-st", hostId: HOST_ID, action: "stacks.stack.deploy", version: 1, class: "compensable", state, actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null, error: state === "failed" ? { code: "unavailable", message: `after 2m0s, service api of project shop is unhealthy, not healthy; its log says why: docker logs shop-api-1; commit ${short(m12.stackDetail.deployed)} and the images the services ran were put back` } : null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null })
+      const diffs: Record<string, { op: string; text: string }[]> = {
+        "stacks.stack.trust": [
+          { op: "+", text: "stack shop is trusted with root: the untrusted stack policy is not checked for it" },
+          { op: " ", text: "its deploys, updates, rollbacks and undos run its Compose files as they are, so its containers can hold root on this host" },
+          { op: " ", text: "a new repository, branch, subdirectory or Compose file list clears the trust; an undo checks the policy again" },
+        ],
+        "stacks.stack.delete": [
+          { op: "-", text: "stack shop from git@github.com:acme/shop-deploy.git: its record, its deploy key and its stored secrets" },
+          { op: "-", text: "3 containers of project shop, stopped and removed with the project's networks" },
+          { op: "-", text: "volume shop_uploads and everything in it; it cannot be restored" },
+          { op: " ", text: "last successful backup of volume shop_uploads: never backed up" },
+          { op: "-", text: "/var/lib/darkpanel-agent/stacks/shop/data and everything in it; it cannot be restored" },
+          { op: " ", text: "last successful backup of /var/lib/darkpanel-agent/stacks/shop/data: 2026-12-12 02:31 UTC" },
+        ],
+      }
+      await boot(page, here, true)
+      await answerRead(page, "stacks.stack.list", { stacks: list })
+      await page.unroute(/\/api\/v1\/events$/)
+      await page.route(/\/api\/v1\/events$/, (r) => r.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-st" })}\n\n` }))
+      await page.route(/\/actions\/stacks\.[^/]+\/v1\/plan$/, (r) => {
+        const action = /actions\/([^/]+)/.exec(r.request().url())![1]!
+        if (action === "stacks.stack.trust" && !elevated) return r.fulfill(json({ type: "about:blank", title: "Step-up required", status: 403, detail: "Enter a fresh authenticator code", code: "auth.step_up_required" }, 403))
+        if (refused) return r.fulfill(json({ type: "about:blank", title: "Refused", status: 422, detail: "the untrusted stack policy refuses compose.yaml", ...m12.restrictedRefusal }, 422))
+        return r.fulfill(json({ planId: "plan-st", hostId: HOST_ID, action, version: 1, inputHash: "sha256:fixture", diff: diffs[action] ?? deployPlan(commits), guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: action === "stacks.stack.delete" ? "shop" : null }))
+      })
+      await page.route(/\/actions\/stacks\.[^/]+\/v1\/apply$/, (r) => r.fulfill(json(change(), 202)))
+      await page.route(/\/api\/v1\/changes\/change-st$/, (r) => r.fulfill(json(change())))
+      await page.route(/\/api\/v1\/auth\/step-up$/, (r) => {
+        elevated = true
+        return r.fulfill(json({ elevatedUntil: "2099-01-01T00:00:00Z" }))
+      })
+      const tab = () => page.goto(url(`/hosts/${HOST_ID}/stacks`))
+      const menu = async (of: string, item: string) => {
+        await page.getByRole("button", { name: `Actions for ${of}` }).click()
+        await page.getByRole("menuitem", { name: item, exact: true }).click()
+      }
+
+      await tab()
+      await page.getByRole("button", { name: "Actions for shop" }).click()
+      await expect(page.getByRole("menuitem", { name: "Trust" })).toBeVisible()
+      await shot("menu")
+      await page.keyboard.press("Escape")
+      await menu("shop", "Deploy")
+      await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
+      await shot("deploy")
+      await page.getByRole("button", { name: "Apply" }).click()
+      await expect(page.getByText("Deploying: waits up to 2 min for health")).toBeVisible()
+      await shot("deploy-runs")
+      state = "failed"
+      await expect(page.getByRole("dialog").getByRole("alert")).toContainText("docker logs shop-api-1")
+      await shot("deploy-failed")
+      commits = m12.stackDetailWorst.commits
+      await tab()
+      await menu("shop", "Deploy")
+      await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
+      await shot("deploy-worst")
+      await page.getByRole("button", { name: "Apply" }).scrollIntoViewIfNeeded()
+      await shot("deploy-worst-end")
+      refused = true
+      await tab()
+      await menu("shop", "Deploy")
+      await expect(page.getByRole("table", { name: "Refused keys" })).toBeVisible()
+      await shot("refused")
+      refused = false
+
+      await tab()
+      await menu("shop", "Trust")
+      await expect(page.getByText("Trust asks for your authenticator code first.")).toBeVisible()
+      await shot("trust")
+      await page.getByRole("button", { name: "Review change" }).click()
+      await page.getByLabel("Authenticator code", { exact: true }).fill("123456")
+      await page.keyboard.press("Enter")
+      await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
+      await shot("trust-review")
+
+      await tab()
+      await menu("traefik", "Edit")
+      await page.getByLabel("Repository").fill("git@github.com:acme/edge-next.git")
+      await expect(page.getByText("A new repository clears the stack's trust")).toBeVisible()
+      await tall("edit")
+      await page.getByLabel("Check every (minutes)").fill("3")
+      await page.getByLabel("Wait for health (minutes)").fill("")
+      await page.getByRole("button", { name: "Review change" }).click()
+      await expect(page.getByText("Use 1 to 30")).toBeVisible()
+      await tall("edit-invalid")
+
+      await tab()
+      await menu("shop", "Delete")
+      await shot("delete")
+      await page.getByRole("checkbox", { name: "Also delete the volumes" }).click()
+      await page.getByRole("checkbox", { name: "Also delete the data directory" }).click()
+      await expect(page.getByText("The volumes and the data directory cannot be restored")).toBeVisible()
+      await shot("delete-data")
+      await page.getByRole("button", { name: "Review change" }).click()
+      await expect(page.getByLabel("Type shop to confirm")).toBeVisible()
+      await shot("delete-review")
+    })
+
+    // UX-1, UX-9: the Stacks tab of a viewer and an operator, and of a host
+    // without Docker.
+    test(`stacks roles ${vp.width} ${theme}`, async ({ page }) => {
+      for (const [scope, who] of [["read", "viewer"], ["operate", "operator"]] as const) {
+        await page.unrouteAll({ behavior: "ignoreErrors" })
+        await boot(page, here, scope)
+        await page.goto(url(`/hosts/${HOST_ID}/stacks`))
+        await expect(page.getByRole("table", { name: "Stacks" })).toBeVisible()
+        await expect(page.getByRole("button", { name: /^Actions for/ })).toHaveCount(scope === "read" ? 0 : 3)
+        await snap(page, here, "stacks", who)
+        await page.getByRole("button", { name: "shop", exact: true }).click()
+        await expect(page.getByRole("table", { name: "Deploy history" })).toBeVisible()
+        await expect(page.getByRole("dialog").getByRole("button", { name: /^(Deploy|Check now|Update)$/ })).toHaveCount(scope === "read" ? 0 : 3)
+        await expect(page.getByRole("dialog").getByRole("button", { name: /^(Trust|Untrust|Edit|Delete)$/ })).toHaveCount(0)
+        await expect(page.getByLabel("Deploy key", { exact: true })).toHaveCount(scope === "read" ? 0 : 1)
+        await snap(page, here, "stacks", `sheet-${who}`)
+      }
+      await page.unrouteAll({ behavior: "ignoreErrors" })
+      await boot(page, here, true, (h) => ({ ...h, modules: h.modules.map((m) => (m.id === "stacks" ? { ...m, available: false, reason: "Install Docker to use stacks: the Docker Engine does not answer" } : m)) }))
+      await page.goto(url(`/hosts/${HOST_ID}/stacks`))
+      await expect(page.getByRole("heading", { name: "Install Docker to use stacks" })).toBeVisible()
+      await snap(page, here, "stacks", "docker-missing")
     })
 
     // UX-1: what a viewer, an operator and an admin of this host only see of

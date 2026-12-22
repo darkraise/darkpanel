@@ -1,0 +1,235 @@
+import { useEffect, useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Layers, MoreHorizontal, RotateCw } from "lucide-react"
+import { Button } from "darkraise-ui/components/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
+import { EmptyState } from "darkraise-ui/components/empty-state"
+import { toast } from "darkraise-ui/components/sonner"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { errorMessage, readAction } from "@/api/client"
+import { ReviewDialog } from "@/components/review-dialog"
+import { Loading, LoadError, Truncated } from "@/components/section"
+import { StatusPill } from "@/components/visual/status-pill"
+import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
+import { useReviews, type Review } from "@/lib/reviews"
+import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
+import { useCanOnHost } from "@/session/can"
+import { DeleteForm, EditForm, TrustForm } from "./forms"
+import { PolicyRefusal } from "./policy-refusal"
+import { StackSheet } from "./stack-sheet"
+import { actionsOf, autoDeploying, behindText, DEPLOY, fetchFailed, fetchWords, isWaiting, short, stacksKey, stoppedAt, type Commit, type FetchResult, type Stack, type StackPick } from "./stacks"
+
+const DEPLOYING_REFRESH_MS = 5000
+const IDLE_REFRESH_MS = 60_000
+
+const refreshMs = (busy: boolean) => (busy ? DEPLOYING_REFRESH_MS : IDLE_REFRESH_MS)
+
+type OnPick = (stack: Stack, pick: StackPick) => void
+
+function StackMenu({ stack, admin, onPick }: { stack: Stack; admin: boolean; onPick: OnPick }) {
+  const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((p: StackPick) => onPick(stack, p))
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button ref={trigger} variant="ghost" size="icon" aria-label={`Actions for ${stack.name}`}>
+          <MoreHorizontal aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+        {actionsOf(stack, admin).map(([label, item]) => (
+          // A check opens no dialog, so the menu gives the focus back itself.
+          <DropdownMenuItem key={label} onSelect={() => (item === "check" ? onPick(stack, item) : pick(item))}>
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+interface StacksTableProps {
+  stacks: Stack[]
+  operator: boolean
+  admin: boolean
+  isDeploying: (s: Stack) => boolean
+  isChecking: (s: Stack) => boolean
+  onOpen: (name: string) => void
+  onPick: OnPick
+}
+
+function StacksTable({ stacks, operator, admin, isDeploying, isChecking, onOpen, onPick }: StacksTableProps) {
+  return (
+    <div className={STACKED_FRAME}>
+      <Table aria-label="Stacks" ref={focusableScroller("Stacks table")} className={STACKED_TABLE}>
+        <TableHeader className={STACKED_HEAD}>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Repository</TableHead>
+            <TableHead>Branch</TableHead>
+            <TableHead>Deployed</TableHead>
+            <TableHead>Behind</TableHead>
+            <TableHead>Auto-deploy</TableHead>
+            <TableHead>Running</TableHead>
+            {operator && (
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            )}
+          </TableRow>
+        </TableHeader>
+        <TableBody className={STACKED_BODY}>
+          {stacks.map((s) => (
+            <TableRow key={s.name} className={STACKED_ROW}>
+              <TableCell data-label="Name" className={STACKED_CELL}>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 @max-3xl:justify-end">
+                  <Button variant="link" className="h-auto justify-start p-0 font-mono text-xs" onClick={() => onOpen(s.name)}>
+                    <Truncated text={s.name} width="22ch" />
+                  </Button>
+                  {s.trusted && <StatusPill status="warn" label="Trusted with root" />}
+                </div>
+              </TableCell>
+              <TableCell data-label="Repository" className={STACKED_CELL}>
+                <span className="font-mono text-xs">
+                  <Truncated text={s.repository} width="28ch" />
+                </span>
+              </TableCell>
+              <TableCell data-label="Branch" className={STACKED_CELL}>
+                <span className="font-mono text-xs">
+                  <Truncated text={s.branch} width="16ch" />
+                </span>
+              </TableCell>
+              <TableCell data-label="Deployed" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-1 @max-3xl:justify-end">
+                  {s.deployed === "" ? "Not deployed" : <span className="font-mono text-xs">{short(s.deployed)}</span>}
+                  {isDeploying(s) && <StatusPill status="info" label="Deploying" icon={RotateCw} />}
+                </div>
+              </TableCell>
+              <TableCell data-label="Behind" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-1 @max-3xl:justify-end">
+                  {isWaiting(s) ? <StatusPill status="info" label={behindText(s)} /> : behindText(s)}
+                  {isChecking(s) ? (
+                    <StatusPill status="info" label="Checking" icon={RotateCw} />
+                  ) : (
+                    fetchFailed(s) && <StatusPill status={fetchWords(s.fetchResult).status} label="Fetch failed" />
+                  )}
+                </div>
+              </TableCell>
+              <TableCell data-label="Auto-deploy" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                {stoppedAt(s) !== null ? <StatusPill status="warn" label="Stopped" /> : s.autoDeploy ? "On" : "Off"}
+              </TableCell>
+              <TableCell data-label="Running" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                {s.running === null ? "Unknown" : `${s.running} of ${s.containers}`}
+              </TableCell>
+              {operator && (
+                <TableCell className={STACKED_CELL}>
+                  <div className="flex w-full justify-end">
+                    <StackMenu stack={s} admin={admin} onPick={onPick} />
+                  </div>
+                </TableCell>
+              )}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+// StacksPage is the Stacks tab (UI-6): the host's stacks and the sheet of one.
+export function StacksPage({ hostId }: { hostId: string }) {
+  const admin = useCanOnHost("admin")
+  const operator = useCanOnHost("operate")
+  const client = useQueryClient()
+  const list = useQuery({
+    queryKey: stacksKey(hostId, "stack.list"),
+    queryFn: () => readAction<{ stacks: Stack[] }>("stacks.stack.list", 1, {}, hostId),
+    refetchInterval: (q) => refreshMs(q.state.data?.stacks.some(autoDeploying) === true),
+  })
+
+  const [sheet, setSheet] = useState<string | null>(null)
+  const [form, setForm] = useState<{ kind: "trust" | "edit" | "delete"; stack: Stack } | null>(null)
+  const [checking, setChecking] = useState<string[]>([])
+  const reviews = useReviews<Review>({ queryKey: stacksKey(hostId), onLeave: () => setForm(null) })
+  const { review } = reviews
+  const opened = list.data?.stacks.find((s) => s.name === sheet)
+  const covered = form !== null || review !== null
+  useFocusFallback(covered)
+  useFocusFallback(opened !== undefined)
+
+  // A fetch can outlast the page, and the next host's page tells nothing of it.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+
+  async function check(name: string) {
+    if (checking.includes(name)) return
+    setChecking((all) => [...all, name])
+    let tell: () => void
+    try {
+      const { result, deployed, head, commits } = await readAction<{ result: FetchResult; deployed: string; head: string; commits: Commit[] }>("stacks.stack.fetch", 1, { name }, hostId)
+      const { hint } = fetchWords(result)
+      if (hint !== undefined) tell = () => toast.error(`Couldn't fetch ${name}`, { description: hint })
+      else tell = () => toast(`${name} checked`, { description: behindText({ deployed, head, behind: commits.length }) })
+    } catch (err) {
+      tell = () => toast.error(`Couldn't fetch ${name}`, { description: errorMessage(err) })
+    }
+    if (!here.current) return
+    tell()
+    setChecking((all) => all.filter((n) => n !== name))
+    void client.invalidateQueries({ queryKey: stacksKey(hostId) })
+  }
+
+  function pick(stack: Stack, p: StackPick) {
+    if (p === "check") void check(stack.name)
+    else if (typeof p === "string") setForm({ kind: p, stack })
+    else reviews.open(p)
+  }
+
+  const deployingHere = (s: Stack) => reviews.running.some((r) => r.review.action === DEPLOY && r.review.input.name === s.name)
+
+  let body
+  if (list.isPending) body = <Loading label="Loading the stacks" />
+  else if (list.data === undefined) body = <LoadError what="the stacks" error={list.error} onRetry={() => void list.refetch()} />
+  else if (list.data.stacks.length === 0) body = <EmptyState icon={<Layers aria-hidden />} title="No stacks yet" description="A stack deploys a Compose project from a Git repository." />
+  else body = <StacksTable stacks={list.data.stacks} operator={operator} admin={admin} isDeploying={(s) => deployingHere(s) || autoDeploying(s)} isChecking={(s) => checking.includes(s.name)} onOpen={setSheet} onPick={pick} />
+
+  const frame = { hostId, hidden: review !== null, onCancel: () => setForm(null), onReview: reviews.open }
+  return (
+    <div className="flex flex-col gap-6">
+      <h2 className="sr-only" tabIndex={-1} {...(opened === undefined && { [FALLBACK_FOCUS]: "" })}>
+        Stacks
+      </h2>
+      {body}
+      {opened !== undefined && (
+        <StackSheet
+          key={opened.name}
+          hostId={hostId}
+          stack={opened}
+          operator={operator}
+          admin={admin}
+          covered={covered}
+          deploying={deployingHere(opened)}
+          checking={checking.includes(opened.name)}
+          refreshMs={refreshMs}
+          onClose={() => setSheet(null)}
+          onPick={pick}
+        />
+      )}
+      {form?.kind === "trust" && <TrustForm {...frame} stack={form.stack} />}
+      {form?.kind === "edit" && <EditForm {...frame} stack={form.stack} />}
+      {form?.kind === "delete" && <DeleteForm {...frame} stack={form.stack} />}
+      <ReviewDialog
+        reviews={reviews}
+        hostId={hostId}
+        module="stacks"
+        refusal={({ code, fields }) =>
+          code === "stacks.restricted" && fields.length > 0 ? <PolicyRefusal fields={fields} change={review?.action === DEPLOY ? "deploy" : "update"} admin={admin} /> : null
+        }
+      />
+    </div>
+  )
+}

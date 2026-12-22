@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Globe,
   Info,
+  Layers,
   Network,
   RadioTower,
   Server,
@@ -57,6 +58,13 @@ export const moduleRegistry: ModuleEntry[] = [
     icon: Database,
     routes: lazy(() => import("./databases/routes")),
     unavailable: lazy(() => import("./databases/docker-missing").then((m) => ({ default: m.DockerMissing }))),
+  },
+  {
+    id: "stacks",
+    label: "Stacks",
+    icon: Layers,
+    routes: lazy(() => import("./stacks/routes")),
+    unavailable: lazy(() => import("./stacks/docker-missing").then((m) => ({ default: m.DockerMissing }))),
   },
   { id: "tailscale", label: "Tailscale", icon: Network, routes: lazy(() => import("./tailscale/routes")) },
   {

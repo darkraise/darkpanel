@@ -116,24 +116,27 @@ describe("M11 tabs by role", () => {
   })
 })
 
-describe("Databases without Docker", () => {
+describe.each([
+  ["Databases", "databases", "Database instances run as containers on this host."],
+  ["Stacks", "stacks", "Stacks run as Compose projects on this host."],
+])("%s without Docker", (_tab, id, description) => {
   test.each<[string, Scope, Session]>([
     ["a viewer", "read", memberSession()],
     ["an operator", "operate", memberSession()],
     ["an admin", "admin", adminSession],
   ])("%s reads what is missing and is offered no action", async (_, scope, session) => {
-    const reason = "Install Docker to use databases: the Docker Engine does not answer"
-    const host = makeHost({ scope, modules: [{ id: "databases", version: 1, enabled: true, available: false, reason, checkedAt: null }] })
+    const reason = `Install Docker to use ${id}: the Docker Engine does not answer`
+    const host = makeHost({ scope, modules: [{ id, version: 1, enabled: true, available: false, reason, checkedAt: null }] })
     const calls = stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [host] } } } })
     renderWithProviders(
       <Routes>
         <Route path="/hosts/:hostId/:moduleId/*" element={<HostPage />} />
       </Routes>,
-      { path: "/hosts/h1/databases", session },
+      { path: `/hosts/h1/${id}`, session },
     )
-    expect(await screen.findByRole("heading", { name: "Install Docker to use databases" })).toBeTruthy()
-    expect(screen.getByText("Database instances run as containers on this host.")).toBeTruthy()
+    expect(await screen.findByRole("heading", { name: `Install Docker to use ${id}` })).toBeTruthy()
+    expect(screen.getByText(description)).toBeTruthy()
     expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Why Docker is unavailable"])
-    expect(calls.some((c) => c.path.includes("databases."))).toBe(false)
+    expect(calls.some((c) => c.path.includes(`${id}.`))).toBe(false)
   })
 })
