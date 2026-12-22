@@ -231,6 +231,15 @@ describe("in place", () => {
     expect(planned[0]!.input).toEqual({ repo: "dst-01", snapshot: "c02e9f17b8a1", kind: "volume" })
   })
 
+  test("a folder of a volume is told that the whole volume is replaced", async () => {
+    const volume = snapshotsDefault.find((s) => s.kind === "volume")!
+    const { user } = setup()
+    const form = await restore(user, volume.id.slice(0, 8))
+    await user.type(within(form).getByLabelText("Paths to restore"), "/2026/12")
+    await user.click(mode("Restore in place"))
+    expect(within(form).getByText("The whole volume, not only /2026/12: a folder is restored alone only as a copy.")).toBeTruthy()
+  })
+
   test("a database goes over itself, or into a new one when it is named", async () => {
     const { user, planned, finish } = setup()
     const form = await restore(user, "4f9c2a1b")
@@ -294,6 +303,19 @@ describe("from the snapshot browser", () => {
     await review(user)
     await screen.findByRole("button", { name: "Apply" })
     expect(planned[0]!.input).toEqual({ repo: "dst-01", snapshot: "a81d33e0f2c4", paths: ["/config"] })
+  }, 20_000)
+
+  test("a folder of a volume is restored only as a copy", async () => {
+    const { user, planned } = setup()
+    await user.click(await screen.findByRole("link", { name: "Browse snapshot c02e9f17" }))
+    await user.click(await screen.findByRole("link", { name: "config/" }))
+    await user.click(await screen.findByRole("button", { name: "Restore this folder" }))
+    const form = await screen.findByRole("dialog", { name: "Restore a snapshot" })
+    expect(within(form).queryByRole("radio")).toBeNull()
+    expect(within(form).getByText("A folder of a volume is restored as a copy. Only the whole volume can be restored in place.")).toBeTruthy()
+    await review(user)
+    await screen.findByRole("button", { name: "Apply" })
+    expect(planned).toEqual([{ action: "backups.restore.copy", input: { repo: "dst-01", snapshot: "c02e9f17b8a1", paths: ["/config"] } }])
   }, 20_000)
 
   test("a page opened by its address offers a copy, since it does not know the snapshot's kind", async () => {

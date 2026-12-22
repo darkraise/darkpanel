@@ -95,8 +95,9 @@ function ModeChoice({ modes, mode, onMode }: { modes: Mode[]; mode: Mode; onMode
   )
 }
 
-// Overwritten says what a restore in place takes away.
-function Overwritten({ snapshot, kind, paths }: { snapshot: Snapshot; kind: RestoreKind; paths: string[] }) {
+// Overwritten says what a restore in place takes away. folder is what the form
+// was asked for as a copy, which a volume cannot be restored to in place.
+function Overwritten({ snapshot, kind, paths, folder }: { snapshot: Snapshot; kind: RestoreKind; paths: string[]; folder?: string }) {
   const name = sourceName(snapshot)
   const slash = name.indexOf("/")
   const listed = kind !== "files" ? [] : paths.length === 0 ? [name] : paths.slice(0, LISTED)
@@ -104,6 +105,7 @@ function Overwritten({ snapshot, kind, paths }: { snapshot: Snapshot; kind: Rest
     files: ["These files are overwritten", "Darkpanel first takes a pre-restore snapshot that holds the files replaced."],
     volume: [
       `Volume ${name} is replaced`,
+      ...(folder === undefined ? [] : [`The whole volume, not only ${folder}: a folder is restored alone only as a copy.`]),
       "Files the snapshot does not hold are deleted.",
       "Containers that use the volume stop meanwhile.",
       "Darkpanel first takes a pre-restore snapshot of the volume.",
@@ -149,8 +151,10 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   const full = known(snapshot) ? snapshot : null
   const kind = full === null ? null : restoreKind(full)
   const unconfirmed = snapshot.unconfirmed === true
+  // A volume goes back in place only whole.
+  const partOfVolume = kind === "volume" && folder !== undefined && folder !== "/"
   // Unconfirmed users and grants are restored only as a copy.
-  const other: Mode | null = kind === null || (unconfirmed && kind === "globals") ? null : unconfirmed && kind === "database" ? "new" : "inplace"
+  const other: Mode | null = kind === null || partOfVolume || (unconfirmed && kind === "globals") ? null : unconfirmed && kind === "database" ? "new" : "inplace"
 
   const [picked, setPicked] = useState<Mode>("copy")
   const [pathsText, setPathsText] = useState(folder === undefined || folder === "/" ? "" : folder)
@@ -229,6 +233,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
               </AlertDescription>
             </Alert>
           )}
+          {partOfVolume && <p className="text-sm">A folder of a volume is restored as a copy. Only the whole volume can be restored in place.</p>}
           {other !== null && (
             <ModeChoice
               modes={["copy", other]}
@@ -282,7 +287,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
             </div>
           )}
           {mode === "copy" && <p className="text-sm wrap-anywhere">The copy goes to a new folder under /var/lib/darkpanel-data/restores.</p>}
-          {mode === "inplace" && full !== null && kind !== null && <Overwritten snapshot={full} kind={kind} paths={paths} />}
+          {mode === "inplace" && full !== null && kind !== null && <Overwritten snapshot={full} kind={kind} paths={paths} folder={kind === "volume" ? distinct(pathsText)[0] : undefined} />}
           {mode !== "copy" && <p className="text-xs text-muted-foreground">{`${WORDS[mode].doing} asks for your authenticator code first.`}</p>}
           {refused[""] !== undefined && (
             <Alert variant="destructive" role="alert">
