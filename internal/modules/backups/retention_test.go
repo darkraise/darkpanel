@@ -16,6 +16,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
@@ -552,6 +553,63 @@ func TestPruneMarkMovesToTheRepository(t *testing.T) {
 	}
 	exec(plan + `('e', 'D2', '{}', 'daily', '{}', 600, '', '')`)
 	exec(`UPDATE backups_plans SET last_prune = '2026-12-06T00:00:00Z', last_check = '2026-12-06T00:00:00Z' WHERE slug = 'e'`)
+}
+
+// TestUpkeepFailureBesideAFailedSource: a failed retention or check is told
+// in the run's record also when a source failed, whatever the length of the
+// two messages.
+func TestUpkeepFailureBesideAFailedSource(t *testing.T) {
+	r := newRunRig(t)
+	in := validPlan("a")
+	in.Sources.Paths = []string{"/srv", "/opt/app"}
+	r.apply("create", in)
+	denied := "permission denied"
+	evalSymlinks = func(p string) (string, error) {
+		if p == "/srv" {
+			return "", errors.New(denied)
+		}
+		return p, nil
+	}
+	damaged := "Fatal: repository contains errors"
+	r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) { return resticFails("check", damaged)(cmd) }
+	check := func(what string) RunRecord {
+		t.Helper()
+		rec := r.mustRun("a")
+		s := rec.Snapshots
+		if rec.State != RunPartial || len(s) != 2 || s[0].State != RunFailed || s[1].State != RunSucceeded || rec.ErrorCode != s[0].ErrorCode {
+			t.Errorf("%s: record %+v, want partial with the code of the source that failed", what, rec)
+		}
+		if len(rec.Cause) > maxCause || !strings.HasPrefix(rec.Cause, "resolve /srv: ") || !strings.Contains(rec.Cause, "; retention or check: Fatal: ") {
+			t.Errorf("%s: cause %q (%d bytes), want the source's failure and the check's in %d", what, rec.Cause, len(rec.Cause), maxCause)
+		}
+		if l := r.runList(RunListInput{}); l.Runs[len(l.Runs)-1].Cause != rec.Cause {
+			t.Errorf("%s: run.list has the cause %q", what, l.Runs[len(l.Runs)-1].Cause)
+		}
+		return rec
+	}
+	if rec := check("both short"); rec.Cause != "resolve /srv: permission denied; retention or check: Fatal: repository contains errors" {
+		t.Errorf("cause %q, want both messages whole", rec.Cause)
+	}
+	// The longer message gives way to the shorter one, two long ones share
+	// the room, and no character is cut in two.
+	denied = strings.Repeat("é", 300)
+	if rec := check("a long cause of the source"); !strings.HasSuffix(rec.Cause, damaged) {
+		t.Errorf("cause %q, want the check's message whole", rec.Cause)
+	}
+	damaged = "Fatal: " + strings.Repeat("ü", 300)
+	if rec := check("both long"); strings.Count(rec.Cause, "é") < 50 || strings.Count(rec.Cause, "ü") < 50 || !utf8.ValidString(rec.Cause) {
+		t.Errorf("cause %q, want a good part of both messages", rec.Cause)
+	}
+	denied = "permission denied"
+	if rec := check("a long message of the check"); !strings.HasPrefix(rec.Cause, "resolve /srv: permission denied; ") || len(rec.Cause) < maxCause-1 {
+		t.Errorf("cause %q, want the source's message whole and the check's as far as it fits", rec.Cause)
+	}
+
+	// Without a failed upkeep the record is the source's alone.
+	r.pipe.run = nil
+	if rec := r.mustRun("a"); rec.Cause != "resolve /srv: permission denied" {
+		t.Errorf("cause %q with a good check, want the source's alone", rec.Cause)
+	}
 }
 
 func TestNextDue(t *testing.T) {

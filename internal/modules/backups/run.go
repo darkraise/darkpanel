@@ -265,10 +265,8 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 	}
 	r := runner{d: d, plan: p, snaps: []SnapshotRun{}, dumped: map[string]time.Time{}}
 	r.run(ctx)
-	rec.Snapshots, rec.State, rec.ErrorCode, rec.Cause = r.snaps, r.state(), r.code, r.cause
-	if rec.ErrorCode == "" && !slices.ContainsFunc(r.snaps, func(s SnapshotRun) bool { return s.State != RunSucceeded }) {
-		rec.ErrorCode, rec.Cause = r.keepCode, r.keepCause
-	}
+	rec.Snapshots, rec.State = r.snaps, r.state()
+	rec.ErrorCode, rec.Cause = r.why()
 	return d.record(ctx, p, rec, start, r.dumped)
 }
 
@@ -509,6 +507,28 @@ func (r *runner) state() string {
 	}
 }
 
+// why is the code and cause of the run's record: the run's own failure or
+// that of its first snapshot that did not succeed, with what retention or
+// the check failed on after it, or alone.
+func (r *runner) why() (code, cause string) {
+	code, cause = r.code, r.cause
+	if i := slices.IndexFunc(r.snaps, func(s SnapshotRun) bool { return s.State != RunSucceeded }); code == "" && i >= 0 {
+		code, cause = r.snaps[i].ErrorCode, r.snaps[i].Cause
+	}
+	switch {
+	case code == "":
+		return r.keepCode, r.keepCause
+	case r.keepCause == "", r.keepCause == cause:
+		// The plan's timeout ends both for the same reason.
+		return code, cause
+	}
+	// Two long causes share the room.
+	const also = "; retention or check: "
+	room := maxCause - len(also)
+	keep := clipTo(r.keepCause, max(room/2, room-len(cause)))
+	return code, clipTo(cause, room-len(keep)) + also + keep
+}
+
 // secrets are the values no record may hold: every secret restic is given.
 func (r *runner) secrets() []string {
 	var out []string
@@ -533,14 +553,6 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 		start = end
 	}
 	rec.Start, rec.End = stamp(start), stamp(end)
-	if rec.State != RunSucceeded && rec.ErrorCode == "" {
-		for _, s := range rec.Snapshots {
-			if s.State != RunSucceeded {
-				rec.ErrorCode, rec.Cause = s.ErrorCode, s.Cause
-				break
-			}
-		}
-	}
 	snaps, err := json.Marshal(rec.Snapshots)
 	if err != nil {
 		return rec, fmt.Errorf("backups: record run of %s: %w", rec.Plan, err)
@@ -733,11 +745,13 @@ func redact(s string, secrets []string) string {
 }
 
 // clip cuts s to at most maxCause bytes on a character boundary.
-func clip(s string) string {
-	if len(s) <= maxCause {
+func clip(s string) string { return clipTo(s, maxCause) }
+
+func clipTo(s string, n int) string {
+	if len(s) <= n {
 		return s
 	}
-	s = s[:maxCause]
+	s = s[:n]
 	for !utf8.ValidString(s) {
 		s = s[:len(s)-1]
 	}

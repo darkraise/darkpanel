@@ -279,7 +279,8 @@ days for each repository, whichever of its plans runs. The run then forgets
 the snapshots that restores took of their targets once they are 30 days old,
 and checks the repository's structure, without reading the data back, at most
 once in 7 days for each repository as well. When one of these steps fails,
-the run ends `partial` with that error and the rest waits for the next run. Each run record also holds when the plan is next due: the first time on
+the run ends `partial` with that error, after that of a source that failed as
+well, and the rest waits for the next run. Each run record also holds when the plan is next due: the first time on
 its schedule after the plan's last success, or after the plan was last turned
 on when that is later, plus the random delay. A run whose next due time cannot
 be worked out also ends `partial`, and the plan keeps the due time it had.
