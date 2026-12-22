@@ -22,6 +22,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -311,12 +312,13 @@ func (m module) nameFree(ctx context.Context, env core.Env, name string) error {
 	case !errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("stacks: look for %s: %w", dir, err)
 	}
-	// docker_projects is the docker module's table of the Compose projects
-	// it ran. An agent runs every module's migrations, so it is there.
-	if err := q.QueryRowContext(ctx, "SELECT count(*) FROM docker_projects WHERE name = ?", name).Scan(&n); err != nil {
+	// The docker module records each project whose containers it sees, those a
+	// deleted stack left included. One recorded in this directory was a stack
+	// of this name, and what is left of it is found by its label below.
+	switch recorded, ok, err := docker.ProjectDir(ctx, env.DB, name); {
+	case err != nil:
 		return fmt.Errorf("stacks: look for a recorded Compose project %s: %w", name, err)
-	}
-	if n > 0 {
+	case ok && !strings.HasPrefix(recorded, dir+"/"):
 		return taken("a Compose project of that name is recorded on this host")
 	}
 	label := dockerapi.Filters{"label": {projectLabel + "=" + name}}
@@ -521,6 +523,9 @@ func unrecord(ctx context.Context, env core.Env, name string) error {
 		return fmt.Errorf("stacks: delete the record of %s: %w", name, err)
 	}
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		if err := docker.ForgetProject(ctx, tx, name); err != nil {
+			return err
+		}
 		for _, stmt := range []string{
 			"DELETE FROM stacks_auto WHERE stack = ?", "DELETE FROM stacks_deploys WHERE stack = ?",
 			"DELETE FROM stacks_fetch WHERE stack = ?", "DELETE FROM stacks_stacks WHERE name = ?",

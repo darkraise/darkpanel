@@ -101,6 +101,13 @@ func loadProject(ctx context.Context, db *store.DB, name string) (projectRow, bo
 	return p, true, nil
 }
 
+// ProjectDir returns the directory project name is recorded in; ok is false
+// when it is not recorded.
+func ProjectDir(ctx context.Context, db *store.DB, name string) (dir string, ok bool, err error) {
+	p, ok, err := loadProject(ctx, db, name)
+	return p.Directory, ok, err
+}
+
 // listProjects returns every recorded project ordered by name.
 func listProjects(ctx context.Context, db *store.DB) ([]projectRow, error) {
 	rows, err := db.Read().QueryContext(ctx, "SELECT "+projectColumns+" FROM docker_projects ORDER BY name")
@@ -143,6 +150,16 @@ func setProjectRun(ctx context.Context, tx *sql.Tx, name string, profiles []stri
 	}
 	if n == 0 {
 		return fmt.Errorf("docker: record run of project %s: no such project", name)
+	}
+	return nil
+}
+
+// ForgetProject deletes the record of project name in the caller's
+// transaction, for the module that removed the project; nil when there is
+// none. Discovery records the project again while containers of it are left.
+func ForgetProject(ctx context.Context, tx *sql.Tx, name string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM docker_projects WHERE name = ?", name); err != nil {
+		return fmt.Errorf("docker: forget project %s: %w", name, err)
 	}
 	return nil
 }

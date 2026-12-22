@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"maps"
 	"reflect"
 	"regexp"
@@ -456,35 +455,6 @@ func TestRegistry(t *testing.T) {
 			t.Errorf("module %s: DefaultEnabled = %v, want %v", id, got, want)
 		}
 	}
-}
-
-// TestStacksReadsDockerProjects holds the stacks module to the one table of
-// the docker module it reads: stacks.stack.create looks a name up in
-// docker_projects by its name column, without importing the docker package.
-func TestStacksReadsDockerProjects(t *testing.T) {
-	for _, m := range built(t).Modules() {
-		if m.ID != "docker" {
-			continue
-		}
-		fsys := m.Migrations[core.SideAgent]
-		files, err := fs.Glob(fsys, "*.sql")
-		if err != nil || len(files) == 0 {
-			t.Fatalf("the docker module's agent migrations: %v, %v", files, err)
-		}
-		var all strings.Builder
-		for _, f := range files {
-			b, err := fs.ReadFile(fsys, f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			all.Write(b)
-		}
-		if !regexp.MustCompile(`CREATE TABLE docker_projects \(\s*name\s+TEXT PRIMARY KEY`).MatchString(all.String()) {
-			t.Error("the docker module's migrations no longer make docker_projects with the name column stacks reads")
-		}
-		return
-	}
-	t.Fatal("the registry has no docker module")
 }
 
 // sysctlOverlaps lists every pair of modules that declare one sysctl key:

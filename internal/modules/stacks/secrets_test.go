@@ -864,3 +864,74 @@ func TestDeleteForgetsAutoUpdate(t *testing.T) {
 		}
 	})
 }
+
+// The docker module records the project of every stack whose containers it
+// sees. That record holds the name no longer than the stack or what is left
+// of it does.
+func TestDeletedNameIsFree(t *testing.T) {
+	seed := func(t *testing.T) *rig {
+		t.Helper()
+		r := deleteRig(t)
+		r.discovered("shop", r.treeDir+"/shop/repo")
+		r.discovered("other", "/srv/other")
+		return r
+	}
+	recorded := func(r *rig) []string {
+		r.t.Helper()
+		var names string
+		if err := r.db.Read().QueryRow("SELECT coalesce(group_concat(name), '') FROM docker_projects").Scan(&names); err != nil {
+			r.t.Fatal(err)
+		}
+		return strings.Split(names, ",")
+	}
+
+	t.Run("deleted with its volumes and data", func(t *testing.T) {
+		r := seed(t)
+		r.deleted(DeleteInput{Name: "shop", DeleteVolumes: true, DeleteData: true})
+		if got := recorded(r); !slices.Equal(got, []string{"other"}) {
+			t.Errorf("the docker module still records %q, want the other project alone", got)
+		}
+		r.done(refCreate, shopSSH)
+	})
+
+	t.Run("with its volumes kept", func(t *testing.T) {
+		r := seed(t)
+		r.deleted(DeleteInput{Name: "shop", DeleteData: true})
+		_, err := r.plan(refCreate, shopSSH)
+		wantRefusal(t, err, errcode.StacksNameTaken, "")
+		if !strings.Contains(err.Error(), "2 volumes") {
+			t.Errorf("refusal %q, want it to name the volumes", err)
+		}
+	})
+
+	// The docker module records the project again when it next sees the
+	// containers the delete left.
+	t.Run("with its containers kept and removed by hand", func(t *testing.T) {
+		r := seed(t)
+		r.deleted(DeleteInput{Name: "shop", RemoveContainers: ptr(false)})
+		r.discovered("shop", r.treeDir+"/shop/repo")
+		if err := os.RemoveAll(filepath.Join(r.treeDir, "shop")); err != nil {
+			t.Fatal(err)
+		}
+		r.docker.vols, r.docker.nets = nil, nil
+		_, err := r.plan(refCreate, shopSSH)
+		wantRefusal(t, err, errcode.StacksNameTaken, "")
+		if !strings.Contains(err.Error(), "2 containers") {
+			t.Errorf("refusal %q, want it to name the containers", err)
+		}
+		r.docker.conts = nil
+		r.done(refCreate, shopSSH)
+	})
+
+	t.Run("the record of the stack stays when the docker module's cannot go", func(t *testing.T) {
+		r := seed(t)
+		r.exec("DROP TABLE docker_projects")
+		_, v, err := r.remove(DeleteInput{Name: "shop"}, "shop")
+		if err == nil && v.State == core.StateCompleted {
+			t.Fatal("the delete completed without the docker module's table")
+		}
+		if r.row("shop") == nil {
+			t.Error("the stack's record is gone, so the delete cannot run again")
+		}
+	})
+}

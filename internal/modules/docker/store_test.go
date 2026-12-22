@@ -246,3 +246,33 @@ func TestPjConfigHash(t *testing.T) {
 		}
 	}
 }
+
+func TestPjForgetProject(t *testing.T) {
+	ctx := context.Background()
+	db := pjDB(t)
+	cs := []dockerapi.ContainerSummary{
+		pjSummary("blog-web", "blog", "/srv/blog", "/srv/blog/compose.yaml", ""),
+		pjSummary("shop-web", "shop", "/srv/shop", "/srv/shop/compose.yaml", ""),
+	}
+	if err := discoverProjects(ctx, db, pjNow, cs); err != nil {
+		t.Fatal(err)
+	}
+	dir := func(name, want string) {
+		t.Helper()
+		if got, ok, err := ProjectDir(ctx, db, name); err != nil || ok != (want != "") || got != want {
+			t.Errorf("ProjectDir(%s) = %q, %v, %v; want %q", name, got, ok, err, want)
+		}
+	}
+	dir("shop", "/srv/shop")
+	for range 2 {
+		if err := db.Write(ctx, func(tx *sql.Tx) error { return ForgetProject(ctx, tx, "shop") }); err != nil {
+			t.Fatal(err)
+		}
+		dir("shop", "")
+	}
+	dir("blog", "/srv/blog")
+	if err := discoverProjects(ctx, db, pjNow, cs); err != nil {
+		t.Fatal(err)
+	}
+	dir("shop", "/srv/shop")
+}

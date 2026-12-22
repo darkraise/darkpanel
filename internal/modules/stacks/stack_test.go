@@ -24,6 +24,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/docker"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -264,22 +265,12 @@ func newRig(t *testing.T) *rig {
 	}, set, []store.MigrationSet{
 		{Module: ID, FS: r.m.Manifest().Migrations[core.SideAgent]},
 		// The agent runs every module's migrations; a delete reads the backups
-		// module's run records.
+		// module's run records and clears what the docker module keeps of the
+		// stack's project.
 		{Module: backups.ID, FS: backups.Module().Manifest().Migrations[core.SideAgent]},
+		{Module: docker.ID, FS: docker.Module().Manifest().Migrations[core.SideAgent]},
 	}); err != nil {
 		t.Fatal(err)
-	}
-	// The docker module's table of recorded projects, as its migration
-	// declares the column the module reads; TestStacksReadsDockerProjects in
-	// internal/modules holds the two together.
-	r.exec("CREATE TABLE docker_projects (name TEXT PRIMARY KEY) STRICT")
-	// The docker module's auto-update tables, which a delete clears.
-	for _, name := range []string{"0002_image_checks.sql", "0003_image_updates.sql"} {
-		autoSQL, err := os.ReadFile("../docker/migrations/agent/" + name) //nolint:gosec // G304: the docker module's own migrations
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.exec(string(autoSQL))
 	}
 	writer := platform.NewFiles(platform.FilesConfig{
 		Owned: map[string][]core.OwnedPath{ID: {{Path: r.treeDir, Kind: core.OwnedTree, Keep: true}}}, TestMode: true,
@@ -306,6 +297,14 @@ func (r *rig) exec(query string, args ...any) {
 	}); err != nil {
 		r.t.Fatal(err)
 	}
+}
+
+// discovered records Compose project name in dir, as the docker module does
+// when it sees a container of it.
+func (r *rig) discovered(name, dir string) {
+	r.t.Helper()
+	r.exec(`INSERT OR IGNORE INTO docker_projects (name, directory, files_json, env_files_json, first_seen)
+		VALUES (?, ?, ?, '[]', '2026-12-08T12:00:00.000000000Z')`, name, dir, `["`+dir+`/compose.yaml"]`)
 }
 
 func (r *rig) plan(ref core.ActionRef, in any) (core.PlanView, error) {
@@ -569,7 +568,7 @@ func TestCreateLayout(t *testing.T) {
 
 func TestCreateNameTaken(t *testing.T) {
 	for name, take := range map[string]func(r *rig){
-		"a recorded Compose project": func(r *rig) { r.exec("INSERT INTO docker_projects (name) VALUES ('shop')") },
+		"a recorded Compose project": func(r *rig) { r.discovered("shop", "/srv/shop") },
 		"a container":                func(r *rig) { r.docker.containers["shop"] = 1 },
 		"a volume":                   func(r *rig) { r.docker.volumes["shop"] = 2 },
 		"a network":                  func(r *rig) { r.docker.networks["shop"] = 1 },
