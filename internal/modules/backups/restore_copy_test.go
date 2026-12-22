@@ -228,7 +228,7 @@ func newRestoreRig(t *testing.T, lockWait time.Duration) *restoreRig {
 	t.Helper()
 	rr := newRunRig(t)
 	r := &restoreRig{runRig: rr, clock: coretest.NewFakeClock(agentT0), dir: filepath.Join(t.TempDir(), "restores"), free: 100 << 30}
-	r.fake = &restoreFake{snap: resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "kind:files"), size: 4096,
+	r.fake = &restoreFake{snap: resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "run", "kind:files"), size: 4096,
 		writeUnder: r.dir}
 	oldLock := HostLockPath
 	HostLockPath = filepath.Join(t.TempDir(), "backup.lock")

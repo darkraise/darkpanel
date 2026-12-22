@@ -269,7 +269,7 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, 
 		code, cause := failureIn(ctx, err, secrets)
 		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
-	tags := "darkpanel,plan:" + r.plan.Slug + ",kind:db,instance:" + instance
+	tags := "darkpanel,plan:" + r.plan.Slug + ",run,kind:db,instance:" + instance
 	if db != "" {
 		tags += ",db:" + db
 	}

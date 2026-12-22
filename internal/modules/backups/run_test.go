@@ -367,7 +367,7 @@ func TestRunFilesSnapshot(t *testing.T) {
 	if got := operands(c.Args); !slices.Equal(got, []string{"/srv", "/", appdataPath}) {
 		t.Errorf("backup targets %q, want /srv, / and the volume's mount point", got)
 	}
-	if got := values(c.Args, "--tag"); !slices.Equal(got, []string{"darkpanel,plan:a,kind:files"}) {
+	if got := values(c.Args, "--tag"); !slices.Equal(got, []string{"darkpanel,plan:a,run,kind:files"}) {
 		t.Errorf("tags %q", got)
 	}
 	if got := values(c.Args, "--host"); !slices.Equal(got, []string{runHost}) {

@@ -53,7 +53,7 @@ func newDBRig(t *testing.T) *dbRig {
 // a run record names as succeeded when named; db is "" for the globals.
 func (r *dbRig) dumpSnapshot(instance, db, file string, named bool) {
 	r.t.Helper()
-	tags := []string{"darkpanel", "plan:nightly", "kind:db", "instance:" + instance}
+	tags := []string{"darkpanel", "plan:nightly", "run", "kind:db", "instance:" + instance}
 	if db != "" {
 		tags = append(tags, "db:"+db)
 	}

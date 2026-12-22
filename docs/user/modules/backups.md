@@ -125,10 +125,12 @@ copy and runs `restic init`. The result is the **recovery kit**, shown once:
 the location, the password, the restic version, a one-line restore command
 and what else a restore needs, the provider's credentials for S3 and B2 or
 SSH access to the SFTP path, with its port when that is not 22. The command
-restores the newest snapshot of files; volumes and database dumps have
-snapshots of their own, and the
-[runbook](../../runbook.md#restoring-a-host-from-its-backups) restores those
-too. Copy the kit or download it as
+restores one snapshot: the newest of files that a backup plan took, never what
+a restore in place overwrote. Each plan has files snapshots of its own, and
+volumes and database dumps have theirs: the kit says how to list them and
+restore another, and the
+[runbook](../../runbook.md#restoring-a-host-from-its-backups) goes through them
+all. Copy the kit or download it as
 `<host>-recovery-kit.txt`, and keep it outside Darkpanel. When you close the
 dialog while the repository is still being made, the kit opens once it is
 ready, as long as you stay on the tab; after that, "Reveal recovery kit" in the
@@ -211,9 +213,10 @@ never overlap; a run that waits an hour for it is recorded `skipped`. A
 restore in place that waits for a run does not hold it up: it changes nothing
 before it has the lock, and lends the run the keys of the projects and
 instances it holds. The run backs up the paths and the volumes without "Stop
-containers while reading" in one snapshot tagged `darkpanel`, `plan:<plan>`
-and `kind:files`, with the host's id as restic's host, so renaming the host
-never splits retention.
+containers while reading" in one snapshot tagged `darkpanel`, `plan:<plan>`,
+`run` and `kind:files`, with the host's id as restic's host, so renaming the
+host never splits retention. Every snapshot of a run has the tag `run`, and none
+that a restore takes.
 Every run leaves out `/proc`, `/sys`, `/dev`, `/run`, `/etc/darkpanel`,
 `/var/lib/darkpanel`, `/var/cache/darkpanel-restic` and
 `/var/lib/darkpanel-data/restores`, also where a symbolic link on the host

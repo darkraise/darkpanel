@@ -83,11 +83,17 @@ type Kit struct {
 	AlsoNeeded     string `json:"alsoNeeded"`
 }
 
+// latestRunFiles is the newest snapshot of files that a run took, as restic
+// restore finds it. A run stores its dumps last, so its latest snapshot is
+// normally one dump, and what a restore in place is about to overwrite is
+// stored as kind:files too, but without the tag run.
+const latestRunFiles = "latest --tag run,kind:files"
+
 // KitOf is the recovery kit of the repository at location of the
 // destination t, opened with password, made with restic version. Its
 // restore command names the password as the literal text <password>, so
-// Password is the kit's only secret. The command asks for the latest files:
-// a run stores its dumps last, so the latest snapshot is normally one dump.
+// Password is the kit's only secret. The kit is made before any backup plan,
+// so it names none: it tells how to find what each of them stored.
 func KitOf(t Target, location, password, version string) Kit {
 	repo := location
 	if strings.Contains(repo, "[") {
@@ -102,8 +108,10 @@ func KitOf(t Target, location, password, version string) Kit {
 		needed += " on port " + port
 	}
 	return Kit{Location: location, Password: password, ResticVersion: version,
-		RestoreCommand: restic + " restore latest --tag kind:files --target /restore",
-		AlsoNeeded:     needed + "; volumes and database dumps have snapshots of their own: list them with restic snapshots"}
+		RestoreCommand: restic + " restore " + latestRunFiles + " --target /restore",
+		AlsoNeeded: needed + "; the command restores one snapshot, the newest of files. Each backup plan has files snapshots of its own, " +
+			"and volumes and database dumps have theirs: to list them, put snapshots --tag run in place of restore and what follows it; " +
+			"to restore another, put its id in place of " + latestRunFiles}
 }
 
 // alsoNeeded says what else restoring needs besides the kit.

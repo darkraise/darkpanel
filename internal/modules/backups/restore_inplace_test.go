@@ -19,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -89,7 +90,7 @@ func newInplaceRig(t *testing.T) *inplaceRig {
 // volumeSnapshot makes the rig's snapshot one of volume pgdata, read at
 // mount.
 func (r *inplaceRig) volumeSnapshot(mount string) {
-	r.fake.snap = resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "kind:volume", "volume:pgdata")
+	r.fake.snap = resticSnap(0, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "run", "kind:volume", "volume:pgdata")
 	r.fake.snap["paths"] = []string{mount}
 }
 
@@ -518,6 +519,36 @@ func TestInplaceFiles(t *testing.T) {
 			t.Errorf("the restore's record %q, want %q", got, want)
 		}
 	})
+}
+
+// restic's latest is the newest snapshot that has every tag it is asked for,
+// and what a restore in place is about to overwrite is stored as files too.
+func TestRecoveryKitTakesARunsFiles(t *testing.T) {
+	r := newInplaceRig(t)
+	r.apply("create", validPlan("a"))
+	if _, err := Run(context.Background(), r.deps, "a"); err != nil {
+		t.Fatal(err)
+	}
+	r.fake.listing = inplaceListing
+	r.on["/srv/a"] = "dir"
+	r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "files", Paths: []string{"/srv/a"}})
+	runs, restores := r.pipe.ran("backup"), r.fake.ran("backup")
+	if len(runs) != 1 || len(restores) != 1 {
+		t.Fatalf("the run took %d snapshots and the restore %d, want one of each", len(runs), len(restores))
+	}
+
+	kit := controller.KitOf(s3Target(), s3Target().Location("web-1"), repoPassword, resticVersion())
+	asked := strings.Split(strings.Join(values(strings.Fields(kit.RestoreCommand), "--tag"), " "), ",")
+	takes := func(c core.Cmd) bool {
+		tags := strings.Split(strings.Join(values(c.Args, "--tag"), " "), ",")
+		return !slices.ContainsFunc(asked, func(tag string) bool { return !slices.Contains(tags, tag) })
+	}
+	if !takes(runs[0]) {
+		t.Errorf("the kit asks for the tags %q, which a run's files lack: %q", asked, values(runs[0].Args, "--tag"))
+	}
+	if takes(restores[0]) {
+		t.Errorf("the kit asks for the tags %q, which what a restore overwrote has too: %q", asked, values(restores[0].Args, "--tag"))
+	}
 }
 
 func TestInplaceVolume(t *testing.T) {

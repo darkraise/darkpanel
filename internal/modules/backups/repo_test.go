@@ -386,7 +386,7 @@ func TestRepoRevealAndForget(t *testing.T) {
 		t.Errorf("kit %+v\nwant %+v", kit, want)
 	}
 	if kit.Password != repoPassword || strings.Contains(kit.RestoreCommand, repoPassword) ||
-		kit.RestoreCommand != "RESTIC_PASSWORD=<password> restic -r s3:https://minio:9000/b/p/web-1 restore latest --tag kind:files --target /restore" ||
+		kit.RestoreCommand != "RESTIC_PASSWORD=<password> restic -r s3:https://minio:9000/b/p/web-1 restore latest --tag run,kind:files --target /restore" ||
 		!strings.Contains(kit.AlsoNeeded, "AKIA1") {
 		t.Errorf("kit %+v: want the restore command and the access key named", kit)
 	}

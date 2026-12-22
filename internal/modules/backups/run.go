@@ -376,9 +376,11 @@ func (r *runner) files(ctx context.Context) {
 }
 
 // snapshot takes one restic backup of from, tagged kind and the extra tags
-// (each with a leading comma), with the plan's and the fixed excludes.
+// (each with a leading comma), with the plan's and the fixed excludes. The
+// tag run is on every snapshot of a run and on no other: the recovery kit
+// finds a run's files by it.
 func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from []place) SnapshotRun {
-	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",kind:" + kind + tags, "--host", r.d.HostID, "--retry-lock", "30m"}
+	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",run,kind:" + kind + tags, "--host", r.d.HostID, "--retry-lock", "30m"}
 	args = append(args, planExcludeArgs(r.plan.Excludes, from)...)
 	targets := make([]string, len(from))
 	for i, p := range from {

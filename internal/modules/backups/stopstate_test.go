@@ -378,7 +378,7 @@ func TestStopMarkedVolume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantEvents := []string{"stop c1 t=60", "stop c2 t=60", "restic darkpanel,plan:a,kind:volume,volume:pgdata", "start c1", "start c2"}
+	wantEvents := []string{"stop c1 t=60", "stop c2 t=60", "restic darkpanel,plan:a,run,kind:volume,volume:pgdata", "start c1", "start c2"}
 	if got := d.take(); !slices.Equal(got, wantEvents) {
 		t.Errorf("events %q, want %q", got, wantEvents)
 	}
@@ -475,7 +475,7 @@ func TestStopMarkedVolumesShareFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"stop c1 t=60", "stop c2 t=60", "restic darkpanel,plan:a,kind:volume,volume:pgdata", "start c1", "start c2", "start c2"}
+	want := []string{"stop c1 t=60", "stop c2 t=60", "restic darkpanel,plan:a,run,kind:volume,volume:pgdata", "start c1", "start c2", "start c2"}
 	if got := d.take(); !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
@@ -578,14 +578,14 @@ func TestRunPastItsTimeout(t *testing.T) {
 	r.apply("create", in)
 	r.exec(`UPDATE backups_plans SET timeout_s = 2`)
 	r.pipe.hangs = func(cmd core.Cmd) bool {
-		if tags := values(cmd.Args, "--tag"); !slices.Contains(tags, "darkpanel,plan:a,kind:volume,volume:pgdata") {
+		if tags := values(cmd.Args, "--tag"); !slices.Contains(tags, "darkpanel,plan:a,run,kind:volume,volume:pgdata") {
 			return false
 		}
 		d.add("restic hangs")
 		return true
 	}
 	rec := r.mustRun("a")
-	want := []string{"restic darkpanel,plan:a,kind:files", "stop c1 t=60", "stop c2 t=60", "restic hangs", "start c1", "start c2"}
+	want := []string{"restic darkpanel,plan:a,run,kind:files", "stop c1 t=60", "stop c2 t=60", "restic hangs", "start c1", "start c2"}
 	if got := d.take(); !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}

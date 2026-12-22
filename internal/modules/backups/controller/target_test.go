@@ -51,7 +51,8 @@ func TestLocationAsResticReadsIt(t *testing.T) {
 }
 
 // The kit's command has to work with nothing but restic and ssh, and bring
-// back the files although a run writes its dumps after them.
+// back the files although a run writes its dumps after them. The kit is made
+// before any plan is, so it tells how to find what each plan stored.
 func TestKitOf(t *testing.T) {
 	sftp := controller.Target{Kind: controller.KindSFTP, Host: "box.example", Port: 22, User: "bk", BasePath: "/srv/backups"}
 	otherPort := sftp
@@ -59,8 +60,10 @@ func TestKitOf(t *testing.T) {
 	ipv6 := otherPort
 	ipv6.Host = "2001:db8::1"
 	const (
-		files = " restore latest --tag kind:files --target /restore"
-		own   = "; volumes and database dumps have snapshots of their own: list them with restic snapshots"
+		files = " restore latest --tag run,kind:files --target /restore"
+		own   = "; the command restores one snapshot, the newest of files. Each backup plan has files snapshots of its own, and volumes and " +
+			"database dumps have theirs: to list them, put snapshots --tag run in place of restore and what follows it; to restore another, " +
+			"put its id in place of latest --tag run,kind:files"
 	)
 	for _, c := range []struct {
 		name            string

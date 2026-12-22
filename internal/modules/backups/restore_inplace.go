@@ -272,8 +272,9 @@ func existingTargets(targets []string) ([]string, error) {
 // preRestore takes the snapshot a restore in place can be restored back
 // from: targets as they are now, tagged pre-restore and restore-of:<slug>
 // with no plan: tag, so no plan's keep rules touch it and a run forgets it
-// after 30 days. Anything short of a complete snapshot is an error, since
-// the restore that follows overwrites what it should hold.
+// after 30 days, and no run tag, so the recovery kit does not restore it.
+// Anything short of a complete snapshot is an error, since the restore that
+// follows overwrites what it should hold.
 func preRestore(ctx context.Context, rc resticCtx, secrets []string, hostID, slug, kindTags string, targets []string) (string, error) {
 	args := []string{"backup", "--json", "--tag", "darkpanel,pre-restore,restore-of:" + slug + "," + kindTags, "--host", hostID, "--retry-lock", "30m"}
 	fixed, err := fixedExcludeArgs()

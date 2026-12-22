@@ -470,8 +470,9 @@ darkpanel host create --name <old-name>
 ### Without Darkpanel
 
 The recovery kit, upstream restic and what the kit names under "Also needed"
-are enough. The kit's own command restores the newest snapshot of files alone;
-this restores the rest too. Run it as root, so that files keep their owners.
+are enough. The kit's own command restores one snapshot, the newest of files that
+a backup plan took; this restores the rest too. Run it as root, so that files
+keep their owners.
 
 1. Install restic from its
    [releases](https://github.com/restic/restic/releases), at least the version
@@ -494,8 +495,8 @@ export AWS_ACCESS_KEY_ID='<key-id>' AWS_SECRET_ACCESS_KEY='<secret-key>'
 restic -r <location> snapshots
 ```
 
-   Each run of a backup plan leaves several, and their tags say what each
-   holds:
+   Each run of a backup plan leaves several, all tagged `run`, and their other
+   tags say what each holds:
    - `kind:files`: the paths of the plan in `plan:<plan>`, and the volumes it
      read without stopping their containers.
    - `kind:volume`: the volume in `volume:<name>`.

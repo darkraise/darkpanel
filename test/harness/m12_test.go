@@ -816,10 +816,16 @@ func (r *m12Run) dbDumps(t *testing.T) {
 }
 
 // kitAfterDump: the recovery kit's own command gives the files back although
-// the repository's newest snapshot is a database dump.
+// the repository's newest snapshot is a database dump, and its newest one of
+// files is what a restore in place overwrote.
 func (r *m12Run) kitAfterDump(t *testing.T) {
-	m12Succeeded(t, r.runNow(t, "m12-files", 10*time.Minute))
-	m12Succeeded(t, r.runNow(t, "m12-db", 10*time.Minute))
+	files := m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files")
+	want := r.manifest(t, m12Files)
+	r.root(t, "echo damaged > "+m12Files+"/note.txt")
+	r.stepUp(t)
+	r.apply(t, "backups.restore.inplace", backups.RestoreInplaceInput{Repo: r.s3, Snapshot: files, Kind: "files", Paths: []string{m12Files}}, nil)
+	m12Same(t, "the files restored in place before the kit's command", r.manifest(t, m12Files), want)
+	r.runNow(t, "m12-db", 10*time.Minute)
 	before, after, ok := strings.Cut(r.s3Kit.RestoreCommand, "<password>")
 	if !ok {
 		t.Fatalf("the kit's command has no place for the password: %s", r.s3Kit.RestoreCommand)
@@ -827,7 +833,7 @@ func (r *m12Run) kitAfterDump(t *testing.T) {
 	r.root(t, "rm -rf /restore")
 	r.rootInput(t, "the recovery kit's command", "set -eu\nexport PATH=/root:$PATH AWS_ACCESS_KEY_ID="+m3Quote(r.accessKey)+
 		" AWS_SECRET_ACCESS_KEY="+m3Quote(r.secretKey)+"\n"+before+m3Quote(r.s3Kit.Password)+after+" >/dev/null\n")
-	m12Same(t, "the files the kit's command restored", r.manifest(t, "/restore"+m12Files), r.manifest(t, m12Files))
+	m12Same(t, "the files the kit's command restored", r.manifest(t, "/restore"+m12Files), want)
 	r.root(t, "rm -rf /restore")
 }
 
