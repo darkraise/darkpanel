@@ -33,8 +33,8 @@ const agentRuntimeDir = "/run/darkpanel-agent"
 var (
 	statSSH     = os.Stat
 	runtimeBase = func() string {
-		// systemd sets RUNTIME_DIRECTORY for a unit with RuntimeDirectory=:
-		// the backup run unit and a task unit. Several are colon-separated.
+		// systemd sets RUNTIME_DIRECTORY for a unit with RuntimeDirectory=,
+		// as the agent's is. Several are colon-separated.
 		if d, _, _ := strings.Cut(os.Getenv("RUNTIME_DIRECTORY"), ":"); d != "" {
 			return d
 		}
@@ -53,7 +53,8 @@ type resticCtx struct {
 	sftp     *controller.Target
 	key      string
 	// runtime is where the SFTP files of each call go, in a directory of
-	// their own; runtimeBase() when empty.
+	// their own: that of the unit a run or restore has; runtimeBase() when
+	// empty.
 	runtime string
 	// hides is the destination whose settings no cause shows; nil for a
 	// caller that may see them.

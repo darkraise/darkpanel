@@ -806,6 +806,99 @@ func (r *runRig) moveRepo(target controller.Target) {
 	r.exec(`UPDATE backups_repos SET target_json = ?, location = ? WHERE destination_id = 'D1'`, string(raw), target.Location("web-1"))
 }
 
+// TestRunSFTPKey: the SFTP key and known_hosts of every restic call of a run
+// go to the runtime directory of the run's own unit, no argument and no
+// other file holds a secret, and a run outside its unit calls no restic
+// rather than write them elsewhere.
+func TestRunSFTPKey(t *testing.T) {
+	r := newRunRig(t)
+	withSSH(t, true)
+	r.moveRepo(hiddenSFTP)
+	stop := r.useStopDocker()
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop"}
+	in := stopPlan("a", "/srv")
+	in.Sources.Instances = []string{"pg1"}
+	r.apply("create", in)
+	elsewhere, unitDir := withRuntimeBase(t), t.TempDir()
+	holds := func(cmd core.Cmd) {
+		o, _ := optionValue(cmd.Args, "-o")
+		_, rest, _ := strings.Cut(o, " -i ")
+		key, _, _ := strings.Cut(rest, " ")
+		if b, err := os.ReadFile(key); err != nil || string(b) != repoSecret { //nolint:gosec // G304: a path under the test's temporary directory
+			t.Errorf("restic %s reads the key from %q, which holds %q, %v", cmd.Args[0], key, b, err)
+		}
+		for _, dir := range []string{r.unitDir, r.stateDir, elsewhere} {
+			for _, e := range files(t, dir) {
+				if strings.Contains(e, repoPassword) || strings.Contains(e, repoSecret) {
+					t.Errorf("during restic %s a file under %s holds a secret: %s", cmd.Args[0], dir, e)
+				}
+			}
+		}
+	}
+	r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
+		holds(cmd)
+		return core.CmdResult{}, nil
+	}
+	r.pipe.list = func(cmd core.Cmd) (string, error) { holds(cmd); return "[]", nil }
+	store := r.pipe.backup
+	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error { holds(cmd); return store(cmd, stdout) }
+	restic := func() []core.Cmd {
+		return slices.DeleteFunc(slices.Clone(r.pipe.calls), func(c core.Cmd) bool { return c.Path != platform.ResticPath() })
+	}
+
+	t.Setenv("RUNTIME_DIRECTORY", "")
+	rec := r.mustRun("a")
+	if rec.State != RunFailed || !strings.Contains(rec.Cause, serviceName("a")) || len(rec.Snapshots) != 0 {
+		t.Errorf("a run outside its unit: %+v, want failed with the unit it runs in", rec)
+	}
+	if calls, events := restic(), stop.take(); len(calls) != 0 || len(events) != 0 || len(d.execs) != 0 {
+		t.Errorf("a run outside its unit made %d restic calls, %q in Docker and %d execs; want none", len(calls), events, len(d.execs))
+	}
+
+	t.Setenv("RUNTIME_DIRECTORY", unitDir)
+	if rec := r.mustRun("a"); rec.State != RunSucceeded || len(rec.Snapshots) != 4 {
+		t.Fatalf("record %+v, want the files, the volume, shop and the globals stored", rec)
+	}
+	calls := restic()
+	for _, sub := range []string{"list", "backup", "forget", "snapshots", "check", "stats"} {
+		if len(r.pipe.ran(sub)) == 0 {
+			t.Errorf("the run made no restic %s, so this test checks none", sub)
+		}
+	}
+	for _, c := range calls {
+		o, _ := optionValue(c.Args, "-o")
+		if !strings.Contains(o, " -i "+unitDir+"/backups-sftp-") || !strings.Contains(o, "UserKnownHostsFile="+unitDir+"/backups-sftp-") {
+			t.Errorf("restic %s reads its SFTP files from %q, want them under %s", c.Args[0], o, unitDir)
+		}
+		if args := strings.Join(c.Args, " "); strings.Contains(args, repoPassword) || strings.Contains(args, repoSecret) {
+			t.Errorf("restic %s has a secret among its arguments", c.Args[0])
+		}
+	}
+	for _, dir := range []string{unitDir, elsewhere} {
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("%d entries remain under %s after the run", len(entries), dir)
+		}
+	}
+}
+
+// files are the contents of the files under dir.
+func files(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	if err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p) //nolint:gosec // G304, G122: the test's temporary directory
+		out = append(out, string(b))
+		return err
+	}); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Error(err)
+	}
+	return out
+}
+
 // lost is what restic says of a repository of hiddenS3 it cannot reach,
 // with everything that tells where that is.
 var lost = gone(`Stat: Get "https://nas.example.com:9000/shop-backups/?location=": dial tcp 203.0.113.7:9000: connect: connection refused, for fleet/a/web-1`,

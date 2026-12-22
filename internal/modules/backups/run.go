@@ -322,6 +322,14 @@ func (r *runner) run(ctx context.Context) {
 		_ = p.Prune("restic", resticVersion())
 	}
 	r.rc = resticCtxFor(r.d.Exec, bin, repo.Target, repo.Location, password, secret)
+	if r.rc.sftp != nil {
+		// The key exists only in the run unit's own runtime directory while
+		// the unit runs, never in the agent's.
+		if r.rc.runtime, err = core.TaskRuntimeDir(); err != nil {
+			r.fail(ctx, errcode.New(errcode.Internal, "this run has no runtime directory for its SFTP key, since it does not run in its unit "+serviceName(r.plan.Slug)))
+			return
+		}
+	}
 	unlockStale(ctx, r.rc, r.d.Clock.Now(), r.secrets())
 	r.files(ctx)
 	r.volumes(ctx)
