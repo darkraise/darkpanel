@@ -29,6 +29,9 @@ interface Rig {
   finish: (id: string, how: Ends) => Promise<void>
 }
 
+// The destinations when web-1 has no repository.
+const unused = destinationsDefault.map((d) => ({ ...d, hosts: d.hosts.filter((h) => h !== "web-1"), outOfDate: [] }))
+
 // setup renders the tab of a host without a repository; ends are the changes'
 // ends in the order the page applies them.
 function setup(ends: Ends[], routes: Record<string, StubHandler> = {}, repos: unknown[] = []): Rig {
@@ -66,7 +69,7 @@ function setup(ends: Ends[], routes: Record<string, StubHandler> = {}, repos: un
   }
   const calls = stubFetch({
     [`${ACTIONS}/core.host.list/v1/read`]: ok({ hosts: [makeHost()] }),
-    [`${ACTIONS}/backups.destination.list/v1/read`]: ok({ destinations: destinationsDefault }),
+    [`${ACTIONS}/backups.destination.list/v1/read`]: ok({ destinations: repos.length === 0 ? unused : destinationsDefault }),
     [`${ACTIONS}/backups.destination.names/v1/read`]: ok({ destinations: destinationsDefault.map(({ id, name, kind, credentialsVersion }) => ({ id, name, kind, credentialsVersion })) }),
     [`${HOST}/backups.repo.list/v1/read`]: ok({ repos }),
     [`${HOST}/backups.plan.list/v1/read`]: ok({ plans: repos.length === 0 ? [] : plansDefault }),
@@ -136,6 +139,32 @@ describe("a new repository", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(document.body.innerHTML).not.toContain(recoveryKit.password)
     expect(taken(calls)).toBe(1)
+  })
+
+  test("a repository the host had before keeps its place, which the page cannot always know of", async () => {
+    setup([])
+    const dialog = await openSetup(userEvent.setup())
+    expect(await within(dialog).findByText("If Darkpanel holds the password of an earlier one, its place and password are used.")).toBeTruthy()
+  })
+
+  test("one whose password Darkpanel holds is not called new, nor given a place it may not have", async () => {
+    // The controller goes by the name the host had when the repository was made.
+    const [s3] = destinationsDefault
+    setup([], { [`${ACTIONS}/backups.destination.list/v1/read`]: ok({ destinations: [{ ...s3, hosts: ["web-1"], cannotForget: ["web-1"] }] }) })
+    const dialog = await openSetup(userEvent.setup())
+    expect(await within(dialog).findByText("Darkpanel holds the password of the repository this host had here.")).toBeTruthy()
+    expect(within(dialog).getByText("The setup uses its place and password.")).toBeTruthy()
+    expect(within(dialog).queryByText(LOCATION)).toBeNull()
+    expect(within(dialog).queryByText(/Darkpanel makes its password/)).toBeNull()
+  })
+
+  test("one it just gave up, whose password Darkpanel does not hold, makes place for a new one", async () => {
+    // The controller notices a forget up to a minute later.
+    const [s3] = destinationsDefault
+    setup([], { [`${ACTIONS}/backups.destination.list/v1/read`]: ok({ destinations: [{ ...s3, hosts: ["web-1"], credentialsWithheld: ["web-1"], withoutPassword: ["web-1"] }] }) })
+    const dialog = await openSetup(userEvent.setup())
+    expect(await within(dialog).findByText("A new repository is created at")).toBeTruthy()
+    expect(within(dialog).getByText(LOCATION)).toBeTruthy()
   })
 
   test("goes to the destination picked", async () => {
@@ -259,7 +288,8 @@ describe("a repository that is already there", () => {
     await openSetup(user)
     await review(user)
     expect(await screen.findByText("A repository already exists there")).toBeTruthy()
-    expect(screen.getByText(LOCATION)).toBeTruthy()
+    expect(screen.getByText("It is at Offsite S3, under this host's name or the one it had when the repository was made.")).toBeTruthy()
+    expect(screen.queryByText(LOCATION)).toBeNull()
     await user.click(screen.getByRole("button", { name: "Use the existing repository" }))
     await apply(user)
     const kit = await kitDialog()
@@ -287,7 +317,7 @@ describe("a repository that is already there", () => {
 
     const field = async () => (await screen.findByLabelText("Repository password")) as HTMLInputElement
     expect((await field()).type).toBe("password")
-    expect(screen.getByText("Paste the password from its recovery kit.")).toBeTruthy()
+    expect(screen.getByText("Darkpanel holds no password that opens it. Paste the one from the recovery kit.")).toBeTruthy()
     const use = () => user.click(screen.getByRole("button", { name: "Use the existing repository" }))
     await use()
     expect(await screen.findByText("Paste the password from the recovery kit")).toBeTruthy()
