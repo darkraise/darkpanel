@@ -226,8 +226,11 @@ describe("a new plan", () => {
     const user = userEvent.setup()
     const form = await add(user)
     await nextRuns()
-    await user.click(within(form).getByRole("combobox", { name: "Repository" }))
+    const repository = within(form).getByRole("combobox", { name: "Repository" })
+    await user.click(repository)
     await user.click(await screen.findByRole("option", { name: /^Storage box/ }))
+    // The select takes focus back a tick after it closes; text typed before that is lost.
+    await waitFor(() => expect(document.activeElement).toBe(repository))
     await user.type(screen.getByLabelText("Name"), "etc")
     await user.type(screen.getByLabelText("Paths"), "/etc")
     await review(user)
