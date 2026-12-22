@@ -7,18 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 const probeDetailMax = 300
 
-// probeTimeout bounds the probe's restic call, which retries an unreachable
-// endpoint for longer than the read may take. Tests shorten it.
-var probeTimeout = 20 * time.Second
+// probeTimeout bounds the probe's restic call. Tests shorten it.
+var probeTimeout = controller.ProbeTimeout
 
 // ProbeInput is the input of backups.destination.probe.
 type ProbeInput struct {
@@ -62,7 +61,10 @@ func probe(ctx context.Context, env core.Env, in ProbeInput) (core.Revealed[cont
 	if err != nil {
 		return core.Revealed[controller.ProbeResult]{}, err
 	}
-	rc, err := newResticCtx(ctx, env, in.Target, base+"/.darkpanel-probe-"+name, password, in.Secret)
+	// Another call's download, which this one waits for, counts too.
+	dctx, cancel := context.WithTimeout(ctx, platform.ToolDownloadTimeout)
+	defer cancel()
+	rc, err := newResticCtx(dctx, env, in.Target, base+"/.darkpanel-probe-"+name, password, in.Secret)
 	if err != nil {
 		return core.Revealed[controller.ProbeResult]{}, err
 	}

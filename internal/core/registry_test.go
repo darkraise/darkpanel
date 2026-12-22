@@ -1165,6 +1165,41 @@ func TestRefreshesValidation(t *testing.T) {
 	}
 }
 
+// An AnswerTimeout is how long the API waits for a read or a plan, so an
+// action whose answer comes by another route, or whose budget the API knows
+// already, declares none.
+func TestAnswerTimeoutValidation(t *testing.T) {
+	reveal := func(context.Context, Env, echoIn) (Revealed[echoOut], error) { return Revealed[echoOut]{}, nil }
+	with := func(def ActionDef) ActionDef {
+		def.Spec.AnswerTimeout = 2 * time.Minute
+		return def
+	}
+	refreshing := readAction("demo.cache.fetch")
+	refreshing.Spec.Refreshes, refreshing.Spec.MinScope, refreshing.Spec.ApplyTimeout = true, ScopeOperate, 5*time.Minute
+	for name, def := range map[string]ActionDef{
+		"a refreshing read": with(refreshing),
+		"a reveal":          with(DefineReveal(ActionSpec{Name: "demo.secret.reveal", Version: 1, Side: SideAgent, MinScope: ScopeAdmin}, reveal)),
+		"an internal read":  with(DefineInternalRead(ActionSpec{Name: "demo.secret.check", Version: 1, Side: SideAgent}, reveal)),
+	} {
+		if _, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{def}}); err == nil || !strings.Contains(err.Error(), "takes no AnswerTimeout") {
+			t.Errorf("%s with an AnswerTimeout: %v, want it refused", name, err)
+		}
+	}
+
+	read, change := with(readAction("demo.tree.list")), with(regTask("demo.tree.restore", ClassIrreversible))
+	reg, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{read, change, refreshing, readAction("demo.tree.get")}})
+	if err != nil {
+		t.Fatalf("NewRegistry refused a read and a change that may take 2 min to answer: %v", err)
+	}
+	for name, want := range map[string]time.Duration{
+		"demo.tree.list": 2 * time.Minute, "demo.tree.restore": 2 * time.Minute, "demo.cache.fetch": 5 * time.Minute, "demo.tree.get": 0,
+	} {
+		if def, _ := reg.Action(ActionRef{Name: name, Version: 1}); def.Spec.AnswerLimit() != want {
+			t.Errorf("%s may take %s to answer, want %s", name, def.Spec.AnswerLimit(), want)
+		}
+	}
+}
+
 // AnyHostScope lowers "MinScope on every host" to "on one host", so only a
 // controller read of no host data that raises its scope may declare it.
 func TestAnyHostScopeValidation(t *testing.T) {

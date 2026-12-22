@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	// snapshotReadTimeout bounds the restic call of a snapshot read (spec 2.5).
+	// snapshotReadTimeout bounds a snapshot read (spec 2.5): restic's call and,
+	// when the pinned restic is not there yet, its download.
 	snapshotReadTimeout = 2 * time.Minute
 	snapshotPage        = 200
 	lsPage              = 2000
@@ -89,11 +90,11 @@ type SnapshotLs struct {
 func snapshotActions() []core.ActionDef {
 	return []core.ActionDef{
 		core.DefineRead[SnapshotListInput, SnapshotList](core.ActionSpec{
-			Name: ID + ".snapshot.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
+			Name: ID + ".snapshot.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead, AnswerTimeout: snapshotReadTimeout,
 			Summary: "List a repository's snapshots, newest first, 200 a page.",
 		}, snapshotList{}),
 		core.DefineRead[SnapshotLsInput, SnapshotLs](core.ActionSpec{
-			Name: ID + ".snapshot.ls", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
+			Name: ID + ".snapshot.ls", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead, AnswerTimeout: snapshotReadTimeout,
 			Summary: "List one directory of a snapshot, 2000 entries a page.",
 		}, snapshotLs{}),
 	}
@@ -109,8 +110,8 @@ func decodeCursor(s string) (string, error) {
 	return string(b), nil
 }
 
-// readRestic runs one restic read of repo with --no-lock, after Tools.Ensure
-// and within snapshotReadTimeout, handing restic's stdout to out. Its error
+// readRestic runs Tools.Ensure and one restic read of repo with --no-lock
+// within snapshotReadTimeout, handing restic's stdout to out. Its error
 // carries no secret, and restic's own words, which may name the repository's
 // location, only for an admin of the host, as backups.repo.list shows the
 // location.
@@ -119,7 +120,9 @@ func readRestic(ctx context.Context, env core.Env, repo repoRow, out io.Writer, 
 	if err != nil {
 		return err
 	}
-	rc, err := newResticCtx(ctx, env, repo.Target, repo.Location, password, secret)
+	rctx, cancel := context.WithTimeout(ctx, snapshotReadTimeout)
+	defer cancel()
+	rc, err := newResticCtx(rctx, env, repo.Target, repo.Location, password, secret)
 	if err != nil {
 		return err
 	}
@@ -127,8 +130,6 @@ func readRestic(ctx context.Context, env core.Env, repo repoRow, out io.Writer, 
 	if admin {
 		rc.hides = nil
 	}
-	rctx, cancel := context.WithTimeout(ctx, snapshotReadTimeout)
-	defer cancel()
 	err = resticPipe(rctx, rc, nil, out, args...)
 	switch {
 	case err == nil:

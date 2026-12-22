@@ -62,14 +62,26 @@ func (f *readFake) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, stdout i
 	return nil
 }
 
-// ensureFake is the pinned restic at path.
+// ensureFake is the pinned restic at path. budget is how long the last call's
+// context allows. With wait set, another caller is downloading restic, and
+// the call's context ends in wait.
 type ensureFake struct {
 	events *[]string
 	path   string
+	budget time.Duration
+	wait   func()
 }
 
-func (e *ensureFake) Ensure(context.Context, string) (string, error) {
+func (e *ensureFake) Ensure(ctx context.Context, _ string) (string, error) {
 	*e.events = append(*e.events, "ensure")
+	e.budget = 0
+	if dl, ok := ctx.Deadline(); ok {
+		e.budget = time.Until(dl)
+	}
+	if e.wait != nil {
+		e.wait()
+		return "", ctx.Err()
+	}
 	return e.path, nil
 }
 
@@ -357,5 +369,85 @@ func TestSnapshotReadsNoLockAndEnsure(t *testing.T) {
 	_, err = snapshotLs{}.Read(context.Background(), env, SnapshotLsInput{Repo: "D1", Snapshot: snapshotA})
 	if d := errcode.From(err).Detail; strings.Contains(d, repoPassword) || !strings.Contains(d, location) {
 		t.Errorf("an admin's failed ls: %v, want restic's words without the password", err)
+	}
+}
+
+// TestSlowRepositoriesAreWaitedFor: the API waits for the answer of an action
+// as long as it declares, which covers the limits of the handler. The time
+// limit of restic counts from before its download, which nothing else bounds
+// as short.
+func TestSlowRepositoriesAreWaitedFor(t *testing.T) {
+	specs := map[string]core.ActionSpec{}
+	for _, d := range Module().Manifest().Actions {
+		specs[d.Spec.Name] = d.Spec
+	}
+	limited := func(what string, tools *ensureFake) {
+		t.Helper()
+		if tools.budget <= 110*time.Second || tools.budget > snapshotReadTimeout {
+			t.Errorf("%s: restic's download had %s, want what is left of %s", what, tools.budget, snapshotReadTimeout)
+		}
+	}
+	r := newSnapRig(t)
+	r.fake.out = func(cmd core.Cmd) (string, error) {
+		if cmd.Args[0] == "snapshots" {
+			return "[]", nil
+		}
+		return "", nil
+	}
+	r.list("")
+	limited("backups.snapshot.list", r.tools)
+	r.ls(snapshotA, "/", "")
+	limited("backups.snapshot.ls", r.tools)
+
+	p := newInplaceRig(t)
+	env := p.env(agentAdmin)
+	tools := &ensureFake{events: new([]string), path: platform.ResticPath()}
+	env.Exec, env.Tools = p.fake, tools
+	in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "files"}
+	if _, err := (restoreInplace{m: p.mod}).Plan(context.Background(), env, in); err != nil {
+		t.Fatal(err)
+	}
+	limited("the plan of backups.restore.inplace", tools)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	r.tools.wait = cancel
+	_, err := snapshotList{}.Read(ctx, r.readEnv(), SnapshotListInput{Repo: "D1"})
+	if e := errcode.From(err); e.Code != errcode.DeadlineExceeded || !strings.Contains(e.Detail, "download") {
+		t.Errorf("a list that ran out of time while restic was downloaded: %v, want an error that says so", err)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	tools.wait = cancel
+	_, err = restoreInplace{m: p.mod}.Plan(ctx, env, in)
+	if e := errcode.From(err); e.Code != errcode.DeadlineExceeded || !strings.Contains(e.Detail, "download") {
+		t.Errorf("a plan that ran out of time while restic was downloaded: %v, want an error that says so", err)
+	}
+
+	// The first test of a destination on a host is where restic is downloaded,
+	// so it gets the whole time of a download: one cut short starts anew.
+	tools.wait = nil
+	env = core.Env{Exec: &fakeRunner{answer: answers(map[string]core.CmdResult{"cat config": noRepo})}, Tools: tools}
+	test := ProbeInput{Target: s3Target(), Secret: repoSecret}
+	if _, err := probe(context.Background(), env, test); err != nil {
+		t.Fatal(err)
+	}
+	if most := platform.ToolDownloadTimeout; tools.budget <= most-10*time.Second || tools.budget > most {
+		t.Errorf("the test of a destination: restic's download had %s, want %s", tools.budget, most)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	tools.wait = cancel
+	_, err = probe(ctx, env, test)
+	if e := errcode.From(err); e.Code != errcode.DeadlineExceeded || !strings.Contains(e.Detail, "download") {
+		t.Errorf("a test that ran out of time while restic was downloaded: %v, want an error that says so", err)
+	}
+
+	for name, takes := range map[string]time.Duration{
+		"backups.snapshot.list": snapshotReadTimeout, "backups.snapshot.ls": snapshotReadTimeout,
+		// It also asks the instance of a dump for its databases.
+		"backups.restore.inplace":  snapshotReadTimeout + instanceAskTimeout,
+		"backups.destination.test": platform.ToolDownloadTimeout + probeTimeout,
+	} {
+		if s, ok := specs[name]; !ok || s.AnswerLimit() < takes {
+			t.Errorf("%s declares that it may take %s to answer, and its own limits let it take %s", name, s.AnswerLimit(), takes)
+		}
 	}
 }

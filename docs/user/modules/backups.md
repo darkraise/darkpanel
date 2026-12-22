@@ -88,7 +88,9 @@ restic opens a new path below the destination with its credentials, and the
 answer is `reachable`, `unauthorised`, `host_key_mismatch` or `unreachable`,
 with restic's message when it is not reachable. It writes nothing. restic
 tries again for a while when a server refuses a key, so the answer to a wrong
-S3 key can take 20 seconds.
+S3 key can take 20 seconds. The first test from a host downloads restic to it,
+which can take minutes on a slow connection: the test waits up to 10 minutes
+for that.
 
 A destination's kind, endpoint, bucket, prefix, region, host, port and base
 path stay as they are while the controller holds the password of a repository

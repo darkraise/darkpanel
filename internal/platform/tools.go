@@ -24,11 +24,13 @@ import (
 // ToolsDir holds the downloaded tools, each as <name>-<version>.
 const ToolsDir = "/var/lib/darkpanel/tools"
 
+// ToolDownloadTimeout bounds the download of one tool.
+const ToolDownloadTimeout = 10 * time.Minute
+
 const (
-	toolDownloadTimeout = 10 * time.Minute
-	toolMaxAsset        = 64 << 20
-	toolMaxBinary       = 128 << 20
-	toolLockPoll        = 100 * time.Millisecond
+	toolMaxAsset  = 64 << 20
+	toolMaxBinary = 128 << 20
+	toolLockPoll  = 100 * time.Millisecond
 )
 
 // Tools installs pinned tools into Dir on first use. One Tools serialises
@@ -98,7 +100,7 @@ func (t *Tools) Ensure(ctx context.Context, name string) (string, error) {
 }
 
 func (t *Tools) download(ctx context.Context, pin ToolPin, asset ToolAsset, final string) error {
-	ctx, cancel := context.WithTimeout(ctx, toolDownloadTimeout)
+	ctx, cancel := context.WithTimeout(ctx, ToolDownloadTimeout)
 	defer cancel()
 	failed := func(err error) error {
 		return errcode.Wrap(errcode.ToolsDownloadFailed, err, "download "+asset.Name)

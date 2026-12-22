@@ -453,7 +453,7 @@ func TestRefreshingReadRoute(t *testing.T) {
 	operate := h.token(core.ScopeOperate)
 	rec := newSSERecorder()
 	h.srv.Handler().ServeHTTP(rec, withToken(request("POST", host+"rfr.cache.fetch/v1/read", body), operate))
-	if rec.status != 200 || len(rec.deadlines) != 1 || rec.deadlines[0] <= 5*time.Minute || rec.deadlines[0] > 5*time.Minute+refreshWriteMargin {
+	if rec.status != 200 || len(rec.deadlines) != 1 || rec.deadlines[0] <= 5*time.Minute || rec.deadlines[0] > 5*time.Minute+answerWriteMargin {
 		t.Errorf("refreshing read: status %d, write deadlines %v; want 200 and one about 5 min ahead", rec.status, rec.deadlines)
 	}
 	plain := newSSERecorder()

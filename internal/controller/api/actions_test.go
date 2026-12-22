@@ -4,16 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 )
 
 // call records what the fake dispatcher received.
@@ -145,6 +148,135 @@ func TestActionRoutesDispatch(t *testing.T) {
 		}
 	}
 	noCredentials(t, h, recs, map[string]string{"token secret": tokenSecret(token)})
+}
+
+// slowModule has a read and a change whose handlers may take two minutes, and
+// one of each that declares nothing.
+type slowModule struct{}
+
+func (slowModule) Manifest() core.Manifest {
+	h := demoHandler[demoInput, demoOutput]{}
+	change := func(name string, answer time.Duration) core.ActionDef {
+		return core.DefineMutating(core.ActionSpec{Name: name, Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent, AnswerTimeout: answer}, h)
+	}
+	return core.Manifest{ID: "slow", Version: 1, Actions: []core.ActionDef{
+		core.DefineRead(core.ActionSpec{Name: "slow.tree.list", Version: 1, Side: core.SideAgent, AnswerTimeout: 2 * time.Minute}, h),
+		core.DefineRead(core.ActionSpec{Name: "slow.tree.get", Version: 1, Side: core.SideAgent}, h),
+		change("slow.tree.restore", 2*time.Minute),
+		change("slow.tree.remove", 0),
+	}}
+}
+
+// TestSlowAnswersOutlastTheWriteTimeout: a read, a plan and an apply, which
+// plans again first, reach the client although they take longer than the
+// listener's write timeout, when their action says that it may take so long.
+// Any other answer still ends with the listener's.
+func TestSlowAnswersOutlastTheWriteTimeout(t *testing.T) {
+	const timeout, takes = 500 * time.Millisecond, 800 * time.Millisecond
+	for _, h2 := range []bool{false, true} {
+		h := newHarnessWith(t, slowModule{})
+		var last call
+		h.stubDispatcher(&last)
+		var mu sync.Mutex
+		slow := func(ctx context.Context) error {
+			time.Sleep(takes)
+			// HTTP/2 also cancels a request whose answer is too late.
+			return ctx.Err()
+		}
+		read, plan, apply := h.disp.ReadFunc, h.disp.PlanFunc, h.disp.ApplyFunc
+		h.disp.ReadFunc = func(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+			if err := slow(ctx); err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return read(ctx, p, host, a, in)
+		}
+		h.disp.PlanFunc = func(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, opts core.PlanOptions) (core.PlanView, error) {
+			if err := slow(ctx); err != nil {
+				return core.PlanView{}, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return plan(ctx, p, host, a, in, opts)
+		}
+		h.disp.ApplyFunc = func(ctx context.Context, p core.Principal, host string, a core.ActionRef, id string, opts core.ApplyOptions) (core.ChangeView, error) {
+			if err := slow(ctx); err != nil {
+				return core.ChangeView{}, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return apply(ctx, p, host, a, id, opts)
+		}
+		b := newBrowserTimeouts(t, h, timeout, h2)
+		for _, c := range []struct {
+			path, body string
+			answers    string // "" when the connection ends without one
+		}{
+			{"slow.tree.list/v1/read", `{"input":{"name":"x"}}`, `{"output":{"ok":true}}`},
+			{"slow.tree.restore/v1/plan", `{"input":{"name":"x"}}`, `"planId":"plan1"`},
+			{"slow.tree.restore/v1/apply", `{"planId":"plan1"}`, `"id":"change1"`},
+			{"slow.tree.get/v1/read", `{"input":{"name":"x"}}`, ""},
+			{"slow.tree.remove/v1/plan", `{"input":{"name":"x"}}`, ""},
+			{"slow.tree.remove/v1/apply", `{"planId":"plan1"}`, ""},
+		} {
+			t.Run(fmt.Sprintf("HTTP/2 %t %s", h2, c.path), func(t *testing.T) {
+				t.Parallel()
+				r, err := http.NewRequest(http.MethodPost, b.ts.URL+"/api/v1/hosts/h1/actions/"+c.path, strings.NewReader(c.body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Cookie", b.cookie+"="+b.session)
+				r.Header.Set(CSRFHeader, b.csrf)
+				var got []byte
+				res, err := b.client.Do(r)
+				if err == nil {
+					got, err = io.ReadAll(res.Body)
+					_ = res.Body.Close()
+				}
+				if c.answers == "" && err == nil {
+					t.Errorf("answered %s, want the write timeout to end it", got)
+				}
+				if c.answers != "" && (err != nil || !strings.Contains(string(got), c.answers)) {
+					t.Errorf("answered %q, %v; want one with %s", got, err, c.answers)
+				}
+			})
+		}
+	}
+}
+
+// TestSlowAnswersKeepAWriteDeadline: a client that does not read holds the
+// connection for the action's own time and a margin, not for ever.
+func TestSlowAnswersKeepAWriteDeadline(t *testing.T) {
+	h := newHarnessWith(t, slowModule{})
+	var last call
+	h.stubDispatcher(&last)
+	token := h.token(core.ScopeAdmin)
+	const input = `{"input":{"name":"x"}}`
+	for _, c := range []struct {
+		path, body string
+		atLeast    time.Duration // 0 leaves the listener's own
+	}{
+		{"slow.tree.list/v1/read", input, 2 * time.Minute},
+		{"slow.tree.restore/v1/plan", input, 2 * time.Minute},
+		{"slow.tree.restore/v1/apply", `{"planId":"plan1"}`, 2*time.Minute + lifecycle.SyncAnswer},
+		{"slow.tree.get/v1/read", input, 0},
+		{"slow.tree.remove/v1/plan", input, 0},
+		{"slow.tree.remove/v1/apply", `{"planId":"plan1"}`, 0},
+	} {
+		rec := newSSERecorder()
+		h.srv.Handler().ServeHTTP(rec, withToken(request("POST", "/api/v1/hosts/h1/actions/"+c.path, c.body), token))
+		if rec.status != 200 {
+			t.Fatalf("%s: %d %s", c.path, rec.status, rec.text())
+		}
+		if c.atLeast == 0 && len(rec.deadlines) != 0 {
+			t.Errorf("%s: write deadlines %v ahead, want the listener's", c.path, rec.deadlines)
+		}
+		if c.atLeast != 0 && (len(rec.deadlines) != 1 || rec.deadlines[0] <= c.atLeast || rec.deadlines[0] > c.atLeast+answerWriteMargin) {
+			t.Errorf("%s: write deadlines %v ahead, want one %v ahead and at most %v later", c.path, rec.deadlines, c.atLeast, answerWriteMargin)
+		}
+	}
 }
 
 func TestActionRouteRefusals(t *testing.T) {

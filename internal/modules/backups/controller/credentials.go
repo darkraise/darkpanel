@@ -13,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // The answers of backups.destination.test.
@@ -22,6 +23,10 @@ const (
 	ProbeHostKeyMismatch = "host_key_mismatch"
 	ProbeUnreachable     = "unreachable"
 )
+
+// ProbeTimeout is how long restic has to reach a destination that is tested:
+// it retries an unreachable one for longer than a person waits.
+const ProbeTimeout = 20 * time.Second
 
 var (
 	refProbe       = core.ActionRef{Name: moduleID + ".destination.probe", Version: 1}
@@ -49,7 +54,9 @@ func credentialsActions() []core.ActionDef {
 		core.DefineRead[DestinationTestInput, ProbeResult](core.ActionSpec{
 			Name: moduleID + ".destination.test", Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin,
 			HostData: core.HostDataFleet,
-			Summary:  "Check from a host that restic reaches a backup destination with its credentials; changes nothing.",
+			// A host's first test is what downloads restic there.
+			AnswerTimeout: platform.ToolDownloadTimeout + ProbeTimeout,
+			Summary:       "Check from a host that restic reaches a backup destination with its credentials; changes nothing.",
 		}, destinationTest{}),
 	}
 }

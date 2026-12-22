@@ -70,7 +70,12 @@ func newResticCtx(ctx context.Context, env core.Env, t controller.Target, locati
 		return resticCtx{}, errors.New("backups: no tool installer")
 	}
 	bin, err := env.Tools.Ensure(ctx, "restic")
-	if err != nil {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		// A call that waited for another one's download has nothing but
+		// the context's error, which tells the operator no reason.
+		return resticCtx{}, errcode.Wrap(errcode.DeadlineExceeded, err, "restic was not downloaded to this host in time; try again")
+	case err != nil:
 		return resticCtx{}, err
 	}
 	return resticCtxFor(env.Exec, bin, t, location, password, secret), nil

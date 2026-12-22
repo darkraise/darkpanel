@@ -440,6 +440,12 @@ type ActionSpec struct {
 	// dispatcher, the agent and the API answer, and may pass the
 	// synchronous limit without LongRunning.
 	Refreshes bool
+	// AnswerTimeout is how long the action's Read or Plan may take, by limits
+	// of its own, when that is more than the API servers' 60 s write timeout.
+	// The API and the CLI then wait that long for the answer, and for the plan
+	// that an apply makes again. 0 leaves the write timeout; a refreshing read
+	// has its ApplyTimeout for this.
+	AnswerTimeout time.Duration
 	// Available is the action's own availability check; the error text is
 	// the reason. nil means available whenever the module is.
 	Available func(ctx context.Context, env Env) error
@@ -468,6 +474,15 @@ type ActionSpec struct {
 	// Rechecks lists the modules whose availability a change of this action
 	// can change; the controller rechecks them when the change ends.
 	Rechecks []string
+}
+
+// AnswerLimit is how long the action's Read or Plan may take when it may
+// outlast the API servers' write timeout, 0 when it may not.
+func (s ActionSpec) AnswerLimit() time.Duration {
+	if s.Refreshes {
+		return s.ApplyTimeout
+	}
+	return s.AnswerTimeout
 }
 
 // Reader is the handler of a read action.

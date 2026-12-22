@@ -40,6 +40,9 @@ const (
 	planFetchTimeout = time.Minute
 	// planLockWait is how long a plan waits for the stack's mutex.
 	planLockWait = 10 * time.Second
+	// planAnswerTimeout is how long a deploy's plan may take: that wait, that
+	// fetch, and git and Compose, which then read the commit.
+	planAnswerTimeout = 2 * time.Minute
 	// lockPoll is how often a plan, a deploy or an undo tries the stack's
 	// mutex while a fetch holds it.
 	lockPoll = 500 * time.Millisecond
@@ -89,7 +92,7 @@ func (m module) deployAction() core.ActionDef {
 		Summary: "Deploy a commit of a stack's branch: check it out, pull its images and recreate its containers; when they do " +
 			"not run healthy, the previous commit and images are put back.",
 		LockKeysFor: stackLockKeys, LockKeyPrefixes: []string{composeKeyPrefix, stackKeyPrefix},
-		MinScope: core.ScopeOperate, ApplyTimeout: deployTimeout,
+		MinScope: core.ScopeOperate, ApplyTimeout: deployTimeout, AnswerTimeout: planAnswerTimeout,
 	}, deploy{m: m})
 }
 

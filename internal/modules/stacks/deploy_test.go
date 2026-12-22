@@ -709,6 +709,11 @@ func TestDeploySpec(t *testing.T) {
 		t.Fatal("stacks.stack.deploy is not registered")
 	}
 	s := def.Spec
+	// A Git server that hangs uses the fetch's whole time, and the plan then
+	// still reads the commit with git and Compose.
+	if took := planLockWait + planFetchTimeout; s.AnswerLimit() < took+30*time.Second {
+		t.Errorf("the plan may take %s to answer, and its wait and its fetch alone can take %s", s.AnswerLimit(), took)
+	}
 	if s.Class != core.ClassCompensable || !s.Task || !s.LongRunning || s.ApplyTimeout != 30*time.Minute || s.MinScope != core.ScopeOperate ||
 		s.Side != core.SideAgent || s.StepUp || s.UndoStepUp || s.TypedConfirmation {
 		t.Errorf("spec = %+v, want a compensable operate task action of 30 minutes", s)

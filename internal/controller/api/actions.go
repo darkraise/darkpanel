@@ -25,9 +25,9 @@ const (
 	opReveal = "reveal"
 )
 
-// refreshWriteMargin is how long past a refreshing read's ApplyTimeout its
-// answer may still be written.
-const refreshWriteMargin = 30 * time.Second
+// answerWriteMargin is how long past an action's AnswerLimit its answer may
+// still be written.
+const answerWriteMargin = 30 * time.Second
 
 // maxChangeLimit is the largest limit of GET /api/v1/changes; the engine
 // lists no more. defaultChangeLimit is the limit when the query names none,
@@ -244,6 +244,22 @@ func (s *Server) requireElevated(ctx context.Context, c caller) error {
 	return nil
 }
 
+// awaitAnswer moves the write deadline past what the listener's write timeout
+// leaves an operation of action s that may take longer. Every other answer
+// keeps the listener's, which bounds how long a client that does not read
+// holds its connection.
+func awaitAnswer(w http.ResponseWriter, s core.ActionSpec, op string) {
+	limit := s.AnswerLimit()
+	if limit == 0 {
+		return
+	}
+	if op == opApply {
+		// It plans again before it starts the change.
+		limit += lifecycle.SyncAnswer
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit + answerWriteMargin))
+}
+
 // runAction decodes op's body and dispatches it. Apply answers the change
 // with 200 whatever its outcome (spec section 12), or with 202 while it is
 // still applying: an asynchronous action, or a synchronous one still running
@@ -261,6 +277,7 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request, p core.Princi
 			writeProblem(w, s.log, err)
 			return
 		}
+		awaitAnswer(w, def.Spec, op)
 		v, err := s.cfg.Dispatcher.Apply(ctx, p, hostID, def.Ref(), in.PlanID, opts)
 		if err != nil {
 			writeProblem(w, s.log, err)
@@ -287,11 +304,7 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request, p core.Princi
 			writeProblem(w, s.log, err)
 			return
 		}
-		if def.Spec.Refreshes {
-			// The listener's write timeout would end the answer of a read
-			// that may run for its whole ApplyTimeout.
-			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(def.Spec.ApplyTimeout + refreshWriteMargin))
-		}
+		awaitAnswer(w, def.Spec, op)
 		out, err := s.cfg.Dispatcher.Read(ctx, p, hostID, def.Ref(), in.Input)
 		if err != nil {
 			writeProblem(w, s.log, err)
@@ -304,6 +317,7 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request, p core.Princi
 		writeProblem(w, s.log, invalidField("/input/"+key, "the controller fills the guard context; leave it out"))
 		return
 	}
+	awaitAnswer(w, def.Spec, op)
 	v, err := s.cfg.Dispatcher.Plan(ctx, p, hostID, def.Ref(), in.Input, core.PlanOptions{})
 	if err != nil {
 		writeProblem(w, s.log, err)

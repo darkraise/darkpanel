@@ -80,6 +80,8 @@ func (m module) restoreInplaceAction() core.ActionDef {
 			"is taken first. A database's dump can instead be loaded into a new database.",
 		LockKeys: []string{RestoreLockKey}, LockKeyPrefixes: []string{composeKeyPrefix}, StepUp: true,
 		MinScope: core.ScopeAdmin, ApplyTimeout: restoreTimeout,
+		// The plan reads the snapshot, then asks the instance of a dump.
+		AnswerTimeout: snapshotReadTimeout + instanceAskTimeout,
 	}, restoreInplace{m: m})
 }
 
@@ -338,12 +340,12 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	if err := in.check(); err != nil {
 		return core.PlanOutcome{}, err
 	}
-	repo, rc, secrets, err := h.open(ctx, env, in)
+	rctx, cancel := context.WithTimeout(ctx, snapshotReadTimeout)
+	defer cancel()
+	repo, rc, secrets, err := h.open(rctx, env, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	rctx, cancel := context.WithTimeout(ctx, snapshotReadTimeout)
-	defer cancel()
 	snap, err := findSnapshot(rctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
 	if err != nil {
 		return core.PlanOutcome{}, err

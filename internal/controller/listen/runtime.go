@@ -23,8 +23,9 @@ import (
 )
 
 // RevokeGrace bounds how long a revoked listener lets its running responses
-// finish before it cuts the connections. A response cannot outlast the
-// write timeout anyway; streams end as soon as the listener is revoked.
+// finish before it cuts the connections. That is as long as the write timeout
+// leaves a response; the answer of an action that declares a longer time (its
+// AnswerLimit) is cut too. Streams end as soon as the listener is revoked.
 const RevokeGrace = WriteTimeout
 
 var errRuntimeShutDown = errors.New("listen: the runtime listeners are shut down")

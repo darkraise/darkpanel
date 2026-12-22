@@ -72,6 +72,7 @@ An action is a typed, versioned operation. Its name is `<module>.<noun>.<verb>`:
 | `RepairedBy` | The repair action of a revertible action. |
 | `ApplyTimeout`, `LongRunning` | One time budget for apply and verify (0 means 30 seconds), and whether apply answers once the intent is stored. |
 | `Refreshes` | A read that may write its own module's tables, such as a cache it refreshes. Its `ApplyTimeout` is its time budget. |
+| `AnswerTimeout` | How long `Read` or `Plan` may take, by limits of its own, when that is more than the API's write timeout of 60 seconds, which otherwise ends the answer. |
 | `Unwind` | A composite's failure direction, `core.UnwindReverse` or `core.UnwindForward`. |
 | `CompositeUndo` | Lets an operator undo a completed reverse composite: the engine undoes its steps newest first, as after a failed step, and the change ends `reverted`, or `needs_repair` when a step's undo is refused. |
 | `Guards` | The safety checks the plan may report. The input type then embeds `core.Guarded`. |
@@ -274,6 +275,7 @@ Classes and lifecycle:
 - A read action takes no locks.
 - An `ApplyTimeout` above 45 seconds requires `LongRunning`, except on a refreshing read.
 - A refreshing read is an agent-side read action, neither a reveal nor an internal read, and declares `MinScope` operate or admin and an `ApplyTimeout`.
+- A refreshing read, a reveal and an internal read declare no `AnswerTimeout`.
 - A task action is compensable or irreversible, agent-side, takes lock keys, has an `ApplyTimeout`, and has a `Task` handler and no `Apply`.
 - Each class has exactly its own handlers: a read action only `Read`, a compensable or irreversible action `Plan`, `Apply` (or `Task`) and `Verify`, a revertible action those plus `Snapshot` and `Revert`, a composite only `Steps` and `Output`.
 
