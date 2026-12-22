@@ -17,6 +17,9 @@ type m12Row struct {
 	// adminRecord says that the action records where a destination or a
 	// repository is, or its key id, which section 0 shows to admins only.
 	adminRecord bool
+	// anyHost says that the scope is needed on one host, not on every host: a
+	// host admin who is a member may call the action.
+	anyHost bool
 	// stepOf names the composite whose plan carries this action as a step.
 	stepOf string
 }
@@ -39,7 +42,7 @@ func m12Table() map[string]m12Row {
 		"backups.destination.update": {scope: admin, adminRecord: true},
 		"backups.destination.delete": {scope: admin, adminRecord: true},
 		"backups.destination.list":   {scope: admin},
-		"backups.destination.names":  {scope: admin},
+		"backups.destination.names":  {scope: admin, anyHost: true},
 		"backups.destination.test":   {scope: admin},
 		"backups.destination.probe":  {scope: admin, internal: true, adminRecord: true},
 		"backups.repo.init":          {scope: admin, adminRecord: true},
@@ -141,6 +144,9 @@ func TestM12Scopes(t *testing.T) {
 			}
 			if s.AdminRecord != want.adminRecord {
 				t.Errorf("%s AdminRecord = %v; want %v", s.Name, s.AdminRecord, want.adminRecord)
+			}
+			if s.AnyHostScope != want.anyHost {
+				t.Errorf("%s AnyHostScope = %v; want %v", s.Name, s.AnyHostScope, want.anyHost)
 			}
 			if s.Internal != want.internal {
 				t.Errorf("%s Internal = %v; want %v (an internal read has no API route)", s.Name, s.Internal, want.internal)
