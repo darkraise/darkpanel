@@ -7,11 +7,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -595,6 +597,114 @@ func TestCredentialsMoveTheUser(t *testing.T) {
 	}
 	if pv, err := r.plan("forget", RepoInput{Destination: "D1"}); err != nil || pv.Confirmation != "web-1" {
 		t.Errorf("forget asks for %q (%v), want the host name web-1 still", pv.Confirmation, err)
+	}
+}
+
+// The list names what attached each repository and what this host gave up. A
+// repository that is only missing, as from an older image of the disk, is not
+// among those, and one attached again is another attachment.
+func TestRepoListNamesAttachments(t *testing.T) {
+	r := newAgentRig(t)
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": noRepo})
+	want := func(label, attached string, forgotten ...string) {
+		t.Helper()
+		out, err := r.engine.Read(context.Background(), agentAdmin, core.ActionRef{Name: ID + ".repo.list", Version: 1}, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list RepoList
+		if err := json.Unmarshal(out, &list); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for _, e := range list.Repos {
+			got += e.Attachment
+		}
+		slices.Sort(list.Forgotten)
+		slices.Sort(forgotten)
+		if got != attached || !slices.Equal(list.Forgotten, forgotten) {
+			t.Errorf("%s: attached %q and forgotten %q, want %q and %q", label, got, list.Forgotten, attached, forgotten)
+		}
+	}
+	attach := func() string {
+		t.Helper()
+		cv, err := r.apply("attach", attachInput(false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cv.ID
+	}
+	first := attach()
+	want("attached", first)
+	if _, err := r.apply("forget", RepoInput{Destination: "D1"}); err != nil {
+		t.Fatal(err)
+	}
+	want("forgotten", "", first)
+	second := attach()
+	want("attached again", second, first)
+	cv, err := r.engine.Undo(context.Background(), agentAdmin, second,
+		&core.CallContext{ParentChangeID: "init-2", ParentAction: ID + ".repo.init", StepID: "attach"})
+	for deadline := time.Now().Add(10 * time.Second); err == nil && cv.State == core.StateUndoing && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		cv, err = r.engine.Change(context.Background(), second)
+	}
+	if err != nil || cv.State != core.StateReverted {
+		t.Fatalf("undo of the second setup: %v, state %s", err, cv.State)
+	}
+	want("the setup undone", "", first, second)
+
+	attach()
+	if err := r.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM backups_repos`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want("missing without a forget", "", first, second)
+}
+
+// Repositories attached before attachments were kept each get one of their
+// own, so a forget of theirs can be told.
+func TestAttachmentsMigrate(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	db, err := store.Open(ctx, filepath.Join(dir, "agent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	coreSet, err := store.CoreMigrations(store.SideAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, before := Module().Manifest().Migrations[core.SideAgent], fstest.MapFS{}
+	files, err := fs.Glob(all, "000[123]_*.sql")
+	if err != nil || len(files) != 3 {
+		t.Fatalf("the migrations from before: %v, %v", files, err)
+	}
+	for _, name := range files {
+		data, err := fs.ReadFile(all, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = &fstest.MapFile{Data: data}
+	}
+	migrate := func(version string, set fs.FS) {
+		t.Helper()
+		res, err := store.Migrate(ctx, db, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: version,
+			BackupRoot: filepath.Join(dir, "backups"), Keep: 5, Now: agentT0}, coreSet, []store.MigrationSet{{Module: ID, FS: set}})
+		if err != nil || len(res.Failed) > 0 {
+			t.Fatalf("migrate to %s: %v, %+v", version, err, res.Failed)
+		}
+	}
+	migrate("before", before)
+	if _, err := db.Writer().Exec(`INSERT INTO backups_repos (destination_id, destination_name, location, target_json, credentials_version,
+		password_ct, secret_ct, created_at) VALUES ('D1', 'a', 'l', '{}', 1, x'00', x'00', ''), ('D2', 'b', 'l', '{}', 1, x'00', x'00', '')`); err != nil {
+		t.Fatal(err)
+	}
+	migrate("after", all)
+	var distinct int
+	if err := db.Read().QueryRow(`SELECT count(DISTINCT attachment) FROM backups_repos WHERE length(attachment) >= 26`).Scan(&distinct); err != nil || distinct != 2 {
+		t.Errorf("%d attachments after the migration, %v; want one for each repository", distinct, err)
 	}
 }
 

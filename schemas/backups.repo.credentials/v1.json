@@ -105,6 +105,9 @@
           "location": {
             "type": "string"
           },
+          "attachment": {
+            "type": "string"
+          },
           "credentialsVersion": {
             "type": "integer"
           },
@@ -122,6 +125,7 @@
           "destinationName",
           "kind",
           "location",
+          "attachment",
           "credentialsVersion",
           "resticVersion",
           "createdAt"

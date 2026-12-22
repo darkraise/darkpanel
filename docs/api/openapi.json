@@ -958,6 +958,13 @@
               }
             ]
           },
+          "cannotForget": {
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -1090,6 +1097,13 @@
       "backups.destination.delete.v1.input.IDInput": {
         "additionalProperties": false,
         "properties": {
+          "giveUp": {
+            "description": "Hosts from the destination's cannotForget to give up: their repository passwords are deleted too, though they may still need them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "id": {
             "description": "The destination's id.",
             "minLength": 1,
@@ -1142,6 +1156,13 @@
                 "type": "null"
               }
             ]
+          },
+          "cannotForget": {
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "createdAt": {
             "format": "date-time",
@@ -1318,6 +1339,13 @@
                 "type": "null"
               }
             ]
+          },
+          "cannotForget": {
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "createdAt": {
             "format": "date-time",
@@ -1759,6 +1787,13 @@
                 "type": "null"
               }
             ]
+          },
+          "cannotForget": {
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "createdAt": {
             "format": "date-time",
@@ -2650,6 +2685,9 @@
       },
       "backups.repo.attach.v1.output.Repo": {
         "properties": {
+          "attachment": {
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -2678,6 +2716,7 @@
           "destinationName",
           "kind",
           "location",
+          "attachment",
           "credentialsVersion",
           "resticVersion",
           "createdAt"
@@ -2769,6 +2808,9 @@
       },
       "backups.repo.credentials.v1.output.Repo": {
         "properties": {
+          "attachment": {
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -2797,6 +2839,7 @@
           "destinationName",
           "kind",
           "location",
+          "attachment",
           "credentialsVersion",
           "resticVersion",
           "createdAt"
@@ -2823,6 +2866,9 @@
       },
       "backups.repo.forget.v1.output.Repo": {
         "properties": {
+          "attachment": {
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -2851,6 +2897,7 @@
           "destinationName",
           "kind",
           "location",
+          "attachment",
           "credentialsVersion",
           "resticVersion",
           "createdAt"
@@ -2923,6 +2970,13 @@
       },
       "backups.repo.list.v1.output.RepoList": {
         "properties": {
+          "forgotten": {
+            "description": "The attachments of the repositories this host gave up, by backups.repo.forget or the undo of a setup.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "repos": {
             "items": {
               "$ref": "#/components/schemas/backups.repo.list.v1.output.RepoListEntry"
@@ -2937,6 +2991,10 @@
       },
       "backups.repo.list.v1.output.RepoListEntry": {
         "properties": {
+          "attachment": {
+            "description": "The id of the change that attached the repository.",
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -3039,6 +3097,9 @@
       "backups.repo.store.v1.input.StoreInput": {
         "additionalProperties": false,
         "properties": {
+          "attachment": {
+            "type": "string"
+          },
           "credentialsVersion": {
             "minimum": 1,
             "type": "integer"
@@ -3062,6 +3123,7 @@
           "hostId",
           "destination",
           "location",
+          "attachment",
           "credentialsVersion",
           "password"
         ],

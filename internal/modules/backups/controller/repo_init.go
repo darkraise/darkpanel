@@ -112,11 +112,13 @@ type RepoSecrets struct {
 	Secret   string `json:"secret" secret:"true"`
 }
 
-// StoreInput is the input of backups.repo.store.
+// StoreInput is the input of backups.repo.store. Attachment is the host's
+// change that attached the repository.
 type StoreInput struct {
 	HostID             string `json:"hostId"`
 	Destination        string `json:"destination"`
 	Location           string `json:"location"`
+	Attachment         string `json:"attachment"`
 	CredentialsVersion int    `json:"credentialsVersion" jsonschema:"minimum=1"`
 	Password           string `json:"password" secret:"true"`
 }
@@ -218,8 +220,8 @@ func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, d
 	if err != nil {
 		return false, fmt.Errorf("backups: seal the repository password: %w", err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version, host_name)
-		VALUES (?, ?, ?, ?, coalesce((SELECT name FROM core_hosts WHERE id = ?), ''))`, hostID, destID, ct, pushed, hostID)
+	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version, host_name, state)
+		VALUES (?, ?, ?, ?, coalesce((SELECT name FROM core_hosts WHERE id = ?), ''), ?)`, hostID, destID, ct, pushed, hostID, repoMissing)
 	if err != nil {
 		return false, fmt.Errorf("backups: store the repository password: %w", err)
 	}
@@ -279,7 +281,7 @@ func (initComposer) Steps(ctx context.Context, env core.Env, in InitInput) ([]co
 	}
 	const password = "${steps.secret.output.password}" //nolint:gosec // G101: a reference to the secret step's output
 	attach["password"], attach["secret"] = password, "${steps.secret.output.secret}"
-	store["password"] = password
+	store["password"], store["attachment"] = password, "${steps.attach.output.attachment}"
 	steps := []core.Step{
 		{ID: "secret", Action: refSecret, Input: nil},
 		{ID: "attach", Host: in.HostID, Action: refAttach, After: []string{"secret"}},
@@ -385,7 +387,6 @@ func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored
 	if err := storeOutsideInit(env); err != nil {
 		return Stored{}, core.Definite(err)
 	}
-	epoch := agentEpoch(env.Agents, in.HostID)
 	var created bool
 	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
 		hr, err := loadHostRepo(ctx, tx, in.HostID, in.Destination)
@@ -399,7 +400,7 @@ func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored
 		if err != nil {
 			return err
 		}
-		return attached(ctx, tx, in.HostID, in.Destination, epoch)
+		return attached(ctx, tx, in.HostID, in.Destination, in.Attachment)
 	})
 	return Stored{RepoRef: RepoRef{HostID: in.HostID, Destination: in.Destination, Location: in.Location}, New: created}, err
 }

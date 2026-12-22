@@ -89,7 +89,7 @@ type hostView struct {
 // each online host's new run records and sends backup.failed for a failed
 // or partial one, sends backup.overdue from every host's last answer,
 // online or not, pushes pending credentials to a host that is online and
-// marks the held passwords of the repositories it has forgotten.
+// records which of the held repository passwords it may still need.
 type watcher struct {
 	deps     ext.Deps
 	clock    core.Clock
@@ -165,9 +165,9 @@ type watchedHost struct {
 }
 
 type readResult struct {
-	raw  json.RawMessage
-	err  error
-	held error // of checkHeld
+	raw   json.RawMessage
+	err   error
+	repos error // of checkRepos
 }
 
 func (w *watcher) tick(ctx context.Context) error {
@@ -199,7 +199,7 @@ func (w *watcher) tick(ctx context.Context) error {
 			res.raw, res.err = w.deps.Dispatch.Read(rctx, watchPrincipal, h.id, refRunList, in)
 			var on struct{ Module string }
 			if res.err == nil && json.Unmarshal(res.raw, &on) == nil && on.Module == "on" {
-				res.held = w.checkHeld(rctx, h.id)
+				res.repos = w.checkRepos(rctx, h.id)
 			}
 		})
 	}
@@ -227,8 +227,8 @@ func (w *watcher) tick(ctx context.Context) error {
 			}
 			continue
 		}
-		if res.held != nil && errcode.From(res.held).Code != errcode.HostOffline {
-			w.log.Warn("backups: check which repositories a host has", "host", h.id, "error", res.held)
+		if res.repos != nil && errcode.From(res.repos).Code != errcode.HostOffline {
+			w.log.Warn("backups: check which repositories a host has", "host", h.id, "error", res.repos)
 		}
 		var ans runList
 		if err := json.Unmarshal(res.raw, &ans); err != nil {

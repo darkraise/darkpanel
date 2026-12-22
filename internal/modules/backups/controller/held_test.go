@@ -14,7 +14,6 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/darkraise/darkpanel/internal/controller/dispatch"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -59,16 +58,35 @@ func (d *hostReads) Read(ctx context.Context, p core.Principal, host string, a c
 	return raw, err
 }
 
-// watch ticks a new backups.watch service that reads the hosts through d
-// once.
+// tick ticks a new backups.watch service that reads the hosts through d once.
+func (r *repoRig) tick(d *hostReads) error {
+	d.hostDispatch = r.disp
+	return controller.NewWatchTick(ext.Deps{DB: r.env.db, Sealer: coretest.Sealer{}, Clock: r.clock,
+		Log: slog.New(slog.DiscardHandler), Dispatch: d})(context.Background())
+}
+
 func (r *repoRig) watch(d *hostReads) {
 	r.t.Helper()
-	d.hostDispatch = r.disp
-	tick := controller.NewWatchTick(ext.Deps{DB: r.env.db, Sealer: coretest.Sealer{}, Clock: r.clock,
-		Log: slog.New(slog.DiscardHandler), Dispatch: d, Hosts: r.hosts})
-	if err := tick(context.Background()); err != nil {
+	if err := r.tick(d); err != nil {
 		r.t.Fatal(err)
 	}
+}
+
+// image is a copy of host's agent database as it is now.
+func (r *repoRig) image(host string) string {
+	r.t.Helper()
+	path := filepath.Join(r.t.TempDir(), "image.db")
+	if _, err := r.agentDBs[host].Writer().Exec(`VACUUM INTO ?`, path); err != nil {
+		r.t.Fatal(err)
+	}
+	return path
+}
+
+// putBack starts host's agent on image, as on a disk that was put back to it.
+// An image serves once.
+func (r *repoRig) putBack(host, image string) {
+	r.t.Helper()
+	r.startAgent(host, &coretest.MemJournal{}, image)
 }
 
 // setUp makes host's repository, or uses the one that exists.
@@ -104,7 +122,7 @@ func (r *repoRig) addHost(id, name string) {
 	r.t.Helper()
 	ctx := context.Background()
 	if err := r.env.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO core_hosts (id, name, created_at) VALUES (?, ?, ?)`, id, name, t0.Format(time.RFC3339))
+		_, err := tx.ExecContext(ctx, `INSERT INTO core_hosts (id, name, state, created_at) VALUES (?, ?, 'enrolled', ?)`, id, name, t0.Format(time.RFC3339))
 		return err
 	}); err != nil {
 		r.t.Fatal(err)
@@ -139,9 +157,9 @@ func (r *repoRig) sql(query string, args ...any) {
 	}
 }
 
-func (r *repoRig) planDelete() (core.PlanView, error) {
+func (r *repoRig) planDelete(giveUp ...string) (core.PlanView, error) {
 	r.t.Helper()
-	return r.env.plan("delete", controller.IDInput{ID: r.destination})
+	return r.env.plan("delete", controller.IDInput{ID: r.destination, GiveUp: giveUp})
 }
 
 // applyLater applies pv a minute after it was made.
@@ -151,17 +169,23 @@ func (e *env) applyLater(pv core.PlanView) (core.ChangeView, error) {
 	return e.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
 }
 
-// usedBy are the hosts the destination list says use the rig's destination.
-func (r *repoRig) usedBy() []string {
+// listed is the rig's destination in the destination list.
+func (r *repoRig) listed() controller.Destination {
 	r.t.Helper()
 	list, _ := r.env.list()
 	for _, d := range list.Destinations {
 		if d.ID == r.destination {
-			return d.Hosts
+			return d
 		}
 	}
 	r.t.Fatalf("the list %+v lacks the destination", list.Destinations)
-	return nil
+	return controller.Destination{}
+}
+
+// usedBy are the hosts the destination list says use the rig's destination.
+func (r *repoRig) usedBy() []string {
+	r.t.Helper()
+	return r.listed().Hosts
 }
 
 // wantUsed wants the destination in use by hosts, and so its delete refused
@@ -337,6 +361,13 @@ func TestHeldForAHostThatHasYetToAttach(t *testing.T) {
 			r.setUp(repoHost, false)
 			r.addAgent(repoHost, &coretest.MemJournal{})
 		}},
+		{"gone from the host's database", func(r *repoRig) {
+			r.setUp(repoHost, false)
+			r.watch(&hostReads{})
+			if _, err := r.agentDB.Writer().Exec(`DELETE FROM backups_repos`); err != nil {
+				r.t.Fatal(err)
+			}
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRepoRig(t)
@@ -369,24 +400,272 @@ func TestRepoListReadBeforeAChange(t *testing.T) {
 	r.forget(repoHost)
 	r.watch(&hostReads{read: func() { r.setUp(repoHost, true) }})
 	r.wantUsed("attached again since the list", "web-1")
-
-	r.forget(repoHost)
-	r.watch(&hostReads{read: func() { r.hosts.newDatabase(repoHost) }})
-	r.wantUsed("on another agent database since the list", "web-1")
 }
 
-// childHook runs before the composite plans its step action.
+// A disk put back to an older image knows nothing of what came after, the
+// setup and the forget included. A forget counts once the host has said it,
+// for the attachment it was said of, and as long as the host is not back at a
+// time before it.
+func TestHostPutBackToAnOlderImage(t *testing.T) {
+	setUp := func(r *repoRig) {
+		_, held := r.held()
+		r.setUp(repoHost, held)
+		r.watch(&hostReads{})
+	}
+	forget := func(r *repoRig) {
+		r.forget(repoHost)
+		r.watch(&hostReads{})
+	}
+	for _, c := range []struct {
+		image         string // when it was taken
+		before, after []func(r *repoRig)
+		used          bool
+	}{
+		{"before the setup", nil, []func(*repoRig){setUp}, true},
+		{"between the setup and the forget", []func(*repoRig){setUp}, []func(*repoRig){forget}, true},
+		{"after the forget", []func(*repoRig){setUp, forget}, nil, false},
+		{"after the forget, before a second setup", []func(*repoRig){setUp, forget}, []func(*repoRig){setUp}, true},
+		{"after two forgets, before a third setup", []func(*repoRig){setUp, forget, setUp, forget}, []func(*repoRig){setUp}, true},
+		{"before the setup, put back after the forget", nil, []func(*repoRig){setUp, forget}, false},
+	} {
+		t.Run(c.image, func(t *testing.T) {
+			r := newRepoRig(t)
+			for _, do := range c.before {
+				do(r)
+			}
+			image := r.image(repoHost)
+			for _, do := range c.after {
+				do(r)
+			}
+			pw, _ := r.held()
+			r.putBack(repoHost, image)
+			for range 3 {
+				r.watch(&hostReads{})
+				if got := r.usedBy(); len(got) != 0 && !c.used {
+					t.Errorf("the destination is used by %v", got)
+				}
+				if c.used {
+					r.wantUsed("put back", "web-1")
+				}
+			}
+			if got, ok := r.held(); !ok || got != pw {
+				t.Error("the held password is gone or changed")
+			}
+			if !c.used {
+				return
+			}
+			if r.agentRows() == 0 {
+				setUp(r)
+				r.wantUsed("attached again", "web-1")
+			}
+			forget(r)
+			if got := r.usedBy(); len(got) != 0 {
+				t.Errorf("after a forget the destination is used by %v", got)
+			}
+		})
+	}
+}
+
+// A host that cannot forget its repository would hold the destination for
+// good. Whether it will need its password again only the admin can say: the
+// refusal names the way, and the plan the host.
+func TestDeleteGivesUpWhoCannotForget(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		lose func(r *repoRig)
+	}{
+		{"rebuilt", func(r *repoRig) {
+			r.setUp(repoHost, false)
+			r.addAgent(repoHost, &coretest.MemJournal{})
+		}},
+		{"put back to an image from before the setup", func(r *repoRig) {
+			image := r.image(repoHost)
+			r.setUp(repoHost, false)
+			r.putBack(repoHost, image)
+		}},
+		{"gone for good", func(r *repoRig) {
+			r.setUp(repoHost, false)
+			r.disp.setOffline(repoHost, true)
+			r.hostAction("revoke", repoHost)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.addHost("h2", "web-2")
+			r.setUp("h2", false)
+			c.lose(r)
+			r.watch(&hostReads{})
+			r.wantUsed("with a host that cannot forget", "web-1", "web-2")
+			if got := r.listed().CannotForget; !slices.Equal(got, []string{"web-1"}) {
+				t.Errorf("the list says that %v cannot forget their repositories, want web-1 alone", got)
+			}
+
+			_, err := r.planDelete("web-1", "web-2")
+			wantCode(t, "a delete that gives up a host with its repository", err, errcode.BackupsDestinationInUse)
+			if err == nil || strings.Contains(err.Error(), "web-1") || strings.Contains(err.Error(), "giveUp") {
+				t.Errorf("a delete that gives up a host with its repository: %v; want web-2 alone named, and its forget", err)
+			}
+			r.forget("h2")
+			r.watch(&hostReads{})
+			_, err = r.planDelete("web-2")
+			wantCode(t, "a delete that gives up another host", err, errcode.BackupsDestinationInUse)
+			for _, want := range []string{"web-1", "giveUp"} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("a delete that gives up another host: %v; want %q in it", err, want)
+				}
+			}
+
+			pv, err := r.planDelete("web-1")
+			if err != nil {
+				t.Fatalf("a delete that gives up the host: %v", err)
+			}
+			text := diffText(pv)
+			for _, want := range []string{"\n- the repository passwords the controller still holds for web-1, web-2\n",
+				"given up without having forgotten their repository, so they may need the password again: web-1\n"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("the delete's plan lacks %q:\n%s", want, text)
+				}
+			}
+			if cv, err := r.env.applyLater(pv); err != nil || cv.State != core.StateCompleted {
+				t.Fatalf("delete: %v, state %s, error %+v", err, cv.State, cv.Error)
+			}
+			if _, ok := r.held(); ok {
+				t.Error("the delete left the password")
+			}
+		})
+	}
+}
+
+// abandonSetup sets web-1's repository up until its store step fails and the
+// setup cannot be undone, runs stuck, and gives the setup up. The host keeps
+// the repository.
+func (r *repoRig) abandonSetup(existing bool, stuck func()) {
+	r.t.Helper()
+	plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
+	r.ctrl.SetChildren(childHook{kids: plain, action: "backups.repo.store", undo: errcode.UndoConflict,
+		before: func() { r.sql(`INSERT INTO core_locks (key, owner) VALUES ('backups', 'another change')`) }})
+	defer r.ctrl.SetChildren(plain)
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	if existing {
+		r.run.set(map[string]core.CmdResult{"cat config": opened})
+	}
+	_, cv, err := r.apply(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination, Existing: existing})
+	if err != nil || cv.State != core.StateNeedsRepair {
+		r.t.Fatalf("init: %v, state %s, error %+v; want it stuck", err, cv.State, cv.Error)
+	}
+	r.sql(`DELETE FROM core_locks WHERE key = 'backups'`)
+	stuck()
+	if _, err := r.ctrl.Release(context.Background(), admin, cv.ID, "not worth a repair", nil); err != nil {
+		r.t.Fatal(err)
+	}
+	if v := r.await(cv.ID); v.State != core.StateAbandoned {
+		r.t.Fatalf("the released setup is %s, error %+v", v.State, v.Error)
+	}
+}
+
+// A setup that was given up on may have left the repository on its host, which
+// then needs the password. What the host forgot before that setup frees
+// nothing until the host is heard of again.
+func TestAbandonedSetupNeedsItsPassword(t *testing.T) {
+	r := newRepoRig(t)
+	free := func(label string) {
+		t.Helper()
+		r.forget(repoHost)
+		r.watch(&hostReads{})
+		if got := r.usedBy(); len(got) != 0 {
+			t.Errorf("%s: after the forget the destination is used by %v", label, got)
+		}
+	}
+	r.setUp(repoHost, false)
+	free("set up")
+	r.run.set(map[string]core.CmdResult{"cat config": wrongPwd})
+	if _, cv := r.init(true); cv.State != core.StateFailed || len(r.usedBy()) != 0 {
+		t.Errorf("a setup that left nothing on the host is %s, and the destination used by %v; want it failed, and none", cv.State, r.usedBy())
+	}
+	r.abandonSetup(true, func() {
+		if _, err := r.planDelete(); err == nil || !strings.Contains(err.Error(), "still setting up") {
+			t.Errorf("a delete while the setup is stuck: %v; want the setup named", err)
+		}
+	})
+	r.disp.setOffline(repoHost, true)
+	r.watch(&hostReads{})
+	r.wantUsed("abandoned, with the host offline", "web-1")
+	if got := r.listed().CannotForget; !slices.Equal(got, []string{"web-1"}) {
+		t.Errorf("the list says that %v cannot forget their repositories, want web-1", got)
+	}
+	r.disp.setOffline(repoHost, false)
+	r.watch(&hostReads{})
+	r.wantUsed("abandoned, once the host answered", "web-1")
+	free("abandoned")
+	r.setUp(repoHost, true)
+	free("set up again since")
+}
+
+// A controller that stops between the commit of the store step and the end of
+// its change undoes the setup. The host then says that it gave that attachment
+// up, which is no word on a password that a rebuilt host needs.
+func TestInterruptedSetupIsNoForget(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.addAgent(repoHost, &coretest.MemJournal{})
+	r.watch(&hostReads{})
+	plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
+	r.ctrl.SetChildren(childHook{kids: plain, action: "backups.repo.store", after: func() {
+		r.sql(`UPDATE core_changes SET state = 'interrupted', output_json = NULL WHERE id = (SELECT max(id) FROM core_changes WHERE action = 'backups.repo.store')`)
+	}})
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	if _, cv := r.init(true); cv.State != core.StateReverted || r.agentRows() != 0 {
+		t.Fatalf("the interrupted setup is %s, %d host rows, error %+v; want it undone", cv.State, r.agentRows(), cv.Error)
+	}
+	for range 2 {
+		r.watch(&hostReads{})
+		r.wantUsed("after the interrupted setup", "web-1")
+	}
+
+	// An admin who undoes a setup that had completed gives the repository up.
+	r.ctrl.SetChildren(plain)
+	_, cv := r.init(true)
+	if _, err := r.ctrl.Undo(context.Background(), admin, cv.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := r.await(cv.ID); v.State != core.StateReverted {
+		t.Fatalf("undo: %s, error %+v", v.State, v.Error)
+	}
+	r.watch(&hostReads{})
+	if got := r.usedBy(); len(got) != 0 {
+		t.Errorf("after the undo of a setup the destination is used by %v", got)
+	}
+}
+
+// childHook runs before the composite plans its step action, and after once
+// that step was applied; undo, when set, refuses the undo of every step.
 type childHook struct {
 	kids
-	action string
-	before func()
+	action        string
+	before, after func()
+	undo          errcode.Code
+}
+
+func (h childHook) Undo(ctx context.Context, p core.Principal, host, id string, call *core.CallContext) (core.ChangeView, error) {
+	if h.undo != "" {
+		return core.ChangeView{}, errcode.New(h.undo, "childHook: undo")
+	}
+	return h.kids.Undo(ctx, p, host, id, call)
 }
 
 func (h childHook) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
-	if a.Name == h.action {
+	if a.Name == h.action && h.before != nil {
 		h.before()
 	}
 	return h.kids.Plan(ctx, p, host, a, in, o)
+}
+
+func (h childHook) Apply(ctx context.Context, p core.Principal, host string, a core.ActionRef, planID string, o core.ApplyOptions) (core.ChangeView, error) {
+	v, err := h.kids.Apply(ctx, p, host, a, planID, o)
+	if a.Name == h.action && h.after != nil {
+		h.after()
+	}
+	return v, err
 }
 
 // deleteNow runs the delete's own transaction, past the engine's checks.
@@ -440,7 +719,8 @@ func TestSetupInProgressKeepsTheDestination(t *testing.T) {
 }
 
 // A setup that fails after the host attached the repository leaves an
-// adopted password as it was, whatever a list said in between.
+// adopted password as it was, whatever a list said in between, and however
+// late the controller has that list.
 func TestFailedSetupLeavesAnAdoptedPassword(t *testing.T) {
 	r := newRepoRig(t)
 	r.run.set(map[string]core.CmdResult{"cat config": opened})
@@ -458,13 +738,20 @@ func TestFailedSetupLeavesAnAdoptedPassword(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	answered, unwound, ticked := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	r.ctrl.SetChildren(childHook{kids: kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}, action: "backups.repo.store", before: func() {
 		r.watch(&hostReads{})
+		go func() { ticked <- r.tick(&hostReads{read: func() { close(answered); <-unwound }}) }()
+		<-answered
 		lock(`INSERT INTO core_locks (key, owner) VALUES ('backups', 'another change')`)
 	}})
 	_, cv, err := r.apply(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination, Existing: true})
 	if err != nil || cv.State != core.StateReverted || r.agentRows() != 0 {
 		t.Fatalf("init beside a held lock: %v, state %s, %d host rows, error %+v; want it unwound", err, cv.State, r.agentRows(), cv.Error)
+	}
+	close(unwound)
+	if err := <-ticked; err != nil {
+		t.Fatal(err)
 	}
 	lock(`DELETE FROM core_locks WHERE key = 'backups'`)
 	r.watch(&hostReads{})
@@ -498,8 +785,8 @@ func TestDeleteTakesOnlyWhatItsPlanNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.sql(`CREATE TRIGGER meanwhile AFTER INSERT ON core_changes BEGIN
-		INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, host_name, forgotten)
-		SELECT 'h2', id, x'00', 'web-2', 1 FROM backups_destinations; END`)
+		INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, host_name, state)
+		SELECT 'h2', id, x'00', 'web-2', 'forgotten' FROM backups_destinations; END`)
 	cv, err := r.env.applyLater(pv)
 	if err != nil || cv.State != core.StateFailed || cv.Error == nil || cv.Error.Code != string(errcode.PlanStateChanged) {
 		t.Errorf("the delete ended %s with %+v, %v; want it refused with %s", cv.State, cv.Error, err, errcode.PlanStateChanged)
@@ -609,21 +896,6 @@ func TestForgottenHostIsNotOutOfDate(t *testing.T) {
 	}
 }
 
-// An agent whose journal was made anew still has its repository, so it can
-// still forget it.
-func TestForgottenAfterANewJournal(t *testing.T) {
-	r := newRepoRig(t)
-	r.setUp(repoHost, false)
-	r.hosts.newDatabase(repoHost)
-	r.watch(&hostReads{})
-	r.wantUsed("with a new journal", "web-1")
-	r.forget(repoHost)
-	r.watch(&hostReads{})
-	if got := r.usedBy(); len(got) != 0 {
-		t.Errorf("after the forget the destination is used by %v", got)
-	}
-}
-
 // A controller from before the forgotten mark keeps its passwords, all of
 // them in use until a host's list says otherwise.
 func TestHeldPasswordsMigrate(t *testing.T) {
@@ -668,7 +940,7 @@ func TestHeldPasswordsMigrate(t *testing.T) {
 	}
 	migrate("after", all)
 	var rows, inUse int
-	if err := db.Read().QueryRow(`SELECT count(*), count(*) FILTER (WHERE forgotten = 0 AND agent_epoch = '') FROM backups_repo_passwords
+	if err := db.Read().QueryRow(`SELECT count(*), count(*) FILTER (WHERE state = 'attached') FROM backups_repo_passwords
 		WHERE length(password_ct) = 1`).Scan(&rows, &inUse); err != nil || rows != 2 || inUse != 2 {
 		t.Errorf("after the migration %d passwords, %d of them in use, %v; want both", rows, inUse, err)
 	}
@@ -680,9 +952,5 @@ func TestHeldPasswordsMigrate(t *testing.T) {
 		t.Errorf("after the migration the hosts are named %q and %q, %v; want web-1 and none", h1, gone, err)
 	}
 }
-
-// Without the epochs of the controller's own host directory no forget would
-// ever count, silently.
-var _ controller.Epochs = (*dispatch.Hosts)(nil)
 
 var _ lifecycle.Children = childHook{}

@@ -19,6 +19,9 @@
           "location": {
             "type": "string"
           },
+          "attachment": {
+            "type": "string"
+          },
           "credentialsVersion": {
             "type": "integer",
             "minimum": 1
@@ -35,6 +38,7 @@
           "hostId",
           "destination",
           "location",
+          "attachment",
           "credentialsVersion",
           "password"
         ]

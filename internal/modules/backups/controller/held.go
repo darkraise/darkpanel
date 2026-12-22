@@ -15,29 +15,26 @@ import (
 
 // Which of the repository passwords the controller holds a host may still
 // need. When a host is lost, only that copy and the recovery kit open its
-// backups, so a password counts as forgotten only once the agent database
-// that had the repository no longer lists it.
+// backups, so a password counts as forgotten only once its host says that it
+// gave the repository up. That the host no longer has the repository is not
+// enough: one that was rebuilt or put back to an older image lacks it too, and
+// needs the password to attach it again.
+
+// The states of the repository of a held password on its host.
+const (
+	repoAttached  = "attached"
+	repoMissing   = "missing"
+	repoForgotten = "forgotten"
+)
+
+// maxAttachment bounds what a host's answer makes the controller store.
+const maxAttachment = 64
 
 // setupLock is the lock key the engine holds for backups.repo.init, the
 // module's one composite, until it or its undo has ended.
 const setupLock = "composite:" + moduleID
 
 var refRepoList = core.ActionRef{Name: moduleID + ".repo.list", Version: 1}
-
-// epochs tells one agent database of a host from the next by its journal
-// epoch; *dispatch.Hosts implements it.
-type epochs interface {
-	JournalEpoch(hostID string) string
-}
-
-// agentEpoch is the journal epoch of the agent database that hostID last
-// answered from, "" when hosts cannot tell.
-func agentEpoch(hosts core.HostDirectory, hostID string) string {
-	if e, ok := hosts.(epochs); ok {
-		return e.JournalEpoch(hostID)
-	}
-	return ""
-}
 
 // holder is a host the controller holds a repository password for; Name is
 // its last one once its record is gone.
@@ -80,6 +77,8 @@ func holderNames(held []holder) string {
 // setup is a backups.repo.init, or its undo, that has not ended.
 type setup struct{ Change, Host, Destination string }
 
+func (s setup) at(hostID, destID string) bool { return s.Host == hostID && s.Destination == destID }
+
 // unfinished is the setup in progress, its fields empty when there is none:
 // the engine runs one at a time.
 func unfinished(ctx context.Context, q querier) (setup, error) {
@@ -117,95 +116,128 @@ func notInSetup(ctx context.Context, q querier, r row) error {
 		fmt.Sprintf("change %s is still setting up the repository of %s at destination %s; let it end or settle it first", s.Change, name, r.Name))
 }
 
-// attached records that hostID has the repository at destination destID, in
-// the agent database that epoch names.
-func attached(ctx context.Context, tx *sql.Tx, hostID, destID, epoch string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET forgotten = 0, agent_epoch = ?, revision = revision + 1
-		WHERE host_id = ? AND destination_id = ?`, epoch, hostID, destID)
+// attached records that hostID has the repository at destination destID, as
+// attachment.
+func attached(ctx context.Context, tx *sql.Tx, hostID, destID, attachment string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, revision = revision + 1
+		WHERE host_id = ? AND destination_id = ?`, repoAttached, attachment, hostID, destID)
 	if err != nil {
 		return fmt.Errorf("backups: record the repository of %s at %s: %w", hostID, destID, err)
 	}
 	return nil
 }
 
-// heldRepo is a held password of one host as it was before the host was
-// asked for its repositories.
-type heldRepo struct {
-	destination, epoch string
-	forgotten          bool
-	revision           int
+// knownRepo is what the controller knew of a host's repository before it
+// asked the host for its list.
+type knownRepo struct {
+	destination, attachment, state string
+	undone                         bool // the setup that attached it failed and was undone
+	revision                       int
 }
 
-func heldRepos(ctx context.Context, q querier, hostID string) ([]heldRepo, error) {
-	rows, err := q.QueryContext(ctx, `SELECT destination_id, agent_epoch, forgotten, revision FROM backups_repo_passwords
-		WHERE host_id = ?`, hostID)
+func knownRepos(ctx context.Context, q querier, hostID string) ([]knownRepo, error) {
+	rows, err := q.QueryContext(ctx, `SELECT p.destination_id, p.attachment, p.state, p.revision,
+			EXISTS (SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
+				WHERE s.child_change_id = p.attachment AND c.state = 'reverted' AND c.output_json IS NULL)
+		FROM backups_repo_passwords p WHERE p.host_id = ?`, hostID)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the passwords held for %s: %w", hostID, err)
 	}
 	defer func() { _ = rows.Close() }()
-	var out []heldRepo
+	var out []knownRepo
 	for rows.Next() {
-		var h heldRepo
-		if err := rows.Scan(&h.destination, &h.epoch, &h.forgotten, &h.revision); err != nil {
+		var k knownRepo
+		if err := rows.Scan(&k.destination, &k.attachment, &k.state, &k.revision, &k.undone); err != nil {
 			return nil, fmt.Errorf("backups: read the passwords held for %s: %w", hostID, err)
 		}
-		out = append(out, h)
+		out = append(out, k)
 	}
 	return out, rows.Err()
 }
 
-// checkHeld asks hostID for its repositories and marks the held passwords
-// of those it has forgotten, or has again. A password whose repository was
-// not known to be in the agent database that answered stays in use, and so
-// do all of a host whose list cannot be read. What a setup changed since
-// the list was asked for, or is still changing, is left for the next tick.
-func (w *watcher) checkHeld(ctx context.Context, hostID string) error {
-	held, err := heldRepos(ctx, w.deps.DB.Read(), hostID)
-	if err != nil || len(held) == 0 {
+// repoList is the part of a host's backups.repo.list the controller reads.
+type repoList struct {
+	Repos []struct {
+		Destination string `json:"destination"`
+		Attachment  string `json:"attachment"`
+	} `json:"repos"`
+	Forgotten []string `json:"forgotten"`
+}
+
+func readRepoList(raw json.RawMessage) (repoList, error) {
+	var l repoList
+	bad := errors.New("the answer is no repository list")
+	if err := json.Unmarshal(raw, &l); err != nil || l.Repos == nil {
+		return repoList{}, bad
+	}
+	for _, r := range l.Repos {
+		if r.Destination == "" || len(r.Attachment) > maxAttachment {
+			return repoList{}, bad
+		}
+	}
+	return l, nil
+}
+
+// after is k once its host answered l. A repository the host neither has nor
+// gave up as the attachment the controller knows is missing: what the host
+// says it forgot may be an earlier attachment, when it was put back to an
+// image from before it attached the repository again. The undo of a setup that
+// failed gives up an attachment too, but nobody gave up the repository then.
+func (k knownRepo) after(l repoList) knownRepo {
+	for _, r := range l.Repos {
+		if r.Destination == k.destination {
+			k.state, k.attachment = repoAttached, r.Attachment
+			return k
+		}
+	}
+	switch {
+	case k.attachment != "" && !k.undone && slices.Contains(l.Forgotten, k.attachment):
+		k.state = repoForgotten
+	case k.state == repoAttached:
+		k.state = repoMissing
+	}
+	return k
+}
+
+// checkRepos asks hostID for its repositories and records which of the held
+// passwords it may still need. All of a host whose list cannot be read stay
+// as they are. What a setup changed since the list was asked for, or is still
+// changing, is left for the next tick: a setup that fails takes the
+// repository from the host again, which is no forget.
+func (w *watcher) checkRepos(ctx context.Context, hostID string) error {
+	before, err := unfinished(ctx, w.deps.DB.Read())
+	if err != nil {
 		return err
 	}
-	epoch := agentEpoch(w.deps.Hosts, hostID)
+	known, err := knownRepos(ctx, w.deps.DB.Read(), hostID)
+	if err != nil || len(known) == 0 {
+		return err
+	}
 	raw, err := w.deps.Dispatch.Read(ctx, watchPrincipal, hostID, refRepoList, json.RawMessage(`{}`))
 	if err != nil {
 		return err
 	}
-	var list struct {
-		Repos []struct {
-			Destination string `json:"destination"`
-		} `json:"repos"`
+	list, err := readRepoList(raw)
+	if err != nil {
+		return err
 	}
-	err = json.Unmarshal(raw, &list)
-	has := map[string]bool{}
-	for _, r := range list.Repos {
-		has[r.Destination] = true
-	}
-	if err != nil || list.Repos == nil || has[""] {
-		return errors.New("the answer is no repository list")
-	}
-	if epoch == "" || agentEpoch(w.deps.Hosts, hostID) != epoch {
-		return nil
-	}
-	held = slices.DeleteFunc(held, func(h heldRepo) bool {
-		if has[h.destination] {
-			return !h.forgotten && h.epoch == epoch
-		}
-		return h.forgotten || h.epoch != epoch
-	})
-	if len(held) == 0 {
+	known = slices.DeleteFunc(known, func(k knownRepo) bool { return k.after(list) == k })
+	if len(known) == 0 {
 		return nil
 	}
 	return w.deps.DB.Write(ctx, func(tx *sql.Tx) error {
-		s, err := unfinished(ctx, tx)
+		now, err := unfinished(ctx, tx)
 		if err != nil {
 			return err
 		}
-		for _, h := range held {
-			if s.Host == hostID && s.Destination == h.destination {
+		for _, k := range known {
+			if before.at(hostID, k.destination) || now.at(hostID, k.destination) {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET forgotten = ?, agent_epoch = ?, revision = revision + 1
+			next := k.after(list)
+			if _, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, revision = revision + 1
 				WHERE host_id = ? AND destination_id = ? AND revision = ?`,
-				!has[h.destination], epoch, hostID, h.destination, h.revision); err != nil {
+				next.state, next.attachment, hostID, k.destination, k.revision); err != nil {
 				return fmt.Errorf("backups: record the repositories of %s: %w", hostID, err)
 			}
 		}

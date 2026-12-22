@@ -75,6 +75,13 @@
             },
             "type": "array"
           },
+          "cannotForget": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"

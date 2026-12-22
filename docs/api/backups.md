@@ -48,6 +48,7 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `hosts` | array of string | yes |  |
@@ -76,6 +77,7 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `giveUp` | array of string | no | Hosts from the destination's cannotForget to give up: their repository passwords are deleted too, though they may still need them. |
 | `id` | string | yes | The destination's id. |
 
 ### Output
@@ -85,6 +87,7 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `hosts` | array of string | yes |  |
@@ -120,6 +123,7 @@ Returned in the `output` field of the response.
 |---|---|---|---|
 | `destinations` | array of object | yes |  |
 | `destinations[].b2` | object or null | no |  |
+| `destinations[].cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp. |
 | `destinations[].createdAt` | string (date-time) | yes |  |
 | `destinations[].credentialsVersion` | integer | yes |  |
 | `destinations[].hosts` | array of string | yes |  |
@@ -235,6 +239,7 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `hosts` | array of string | yes |  |
@@ -570,6 +575,7 @@ Returned in the `output` field of the change that apply returns.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `attachment` | string | yes |  |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `destination` | string | yes |  |
@@ -618,6 +624,7 @@ Returned in the `output` field of the change that apply returns.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `attachment` | string | yes |  |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `destination` | string | yes |  |
@@ -651,6 +658,7 @@ Returned in the `output` field of the change that apply returns.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `attachment` | string | yes |  |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `destination` | string | yes |  |
@@ -714,7 +722,9 @@ Returned in the `output` field of the response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `forgotten` | array of string | no | The attachments of the repositories this host gave up, by backups.repo.forget or the undo of a setup. |
 | `repos` | array of object | yes |  |
+| `repos[].attachment` | string | no | The id of the change that attached the repository. |
 | `repos[].createdAt` | string (date-time) | yes |  |
 | `repos[].credentialsVersion` | integer | yes |  |
 | `repos[].destination` | string | yes |  |
@@ -772,6 +782,7 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `attachment` | string | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `destination` | string | yes |  |
 | `hostId` | string | yes |  |

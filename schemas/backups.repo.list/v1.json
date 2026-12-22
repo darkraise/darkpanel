@@ -26,6 +26,13 @@
               "$ref": "#/$defs/RepoListEntry"
             },
             "type": "array"
+          },
+          "forgotten": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The attachments of the repositories this host gave up, by backups.repo.forget or the undo of a setup."
           }
         },
         "type": "object",
@@ -46,6 +53,10 @@
           },
           "location": {
             "type": "string"
+          },
+          "attachment": {
+            "type": "string",
+            "description": "The id of the change that attached the repository."
           },
           "credentialsVersion": {
             "type": "integer"

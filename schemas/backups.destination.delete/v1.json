@@ -14,6 +14,13 @@
             "type": "string",
             "minLength": 1,
             "description": "The destination's id."
+          },
+          "giveUp": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Hosts from the destination's cannotForget to give up: their repository passwords are deleted too, though they may still need them."
           }
         },
         "additionalProperties": false,
@@ -83,6 +90,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "cannotForget": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp."
           },
           "createdAt": {
             "type": "string",

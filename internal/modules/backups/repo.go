@@ -47,12 +47,13 @@ type AttachInput struct {
 }
 
 // Repo is a repository of this host as reads and attach answer it; it never
-// holds a secret.
+// holds a secret. Attachment is the id of the change that attached it.
 type Repo struct {
 	Destination        string    `json:"destination"`
 	DestinationName    string    `json:"destinationName"`
 	Kind               string    `json:"kind"`
 	Location           string    `json:"location"`
+	Attachment         string    `json:"attachment"`
 	CredentialsVersion int       `json:"credentialsVersion"`
 	ResticVersion      string    `json:"resticVersion"`
 	CreatedAt          time.Time `json:"createdAt"`
@@ -84,16 +85,16 @@ func secretAD(dest string) string   { return "backups_repos.secret_ct." + dest }
 
 // repoRow is a stored repository.
 type repoRow struct {
-	Destination, DestinationName, Location string
-	Target                                 controller.Target
-	CredentialsVersion                     int
-	PasswordCT, SecretCT                   []byte
-	CreatedAt                              time.Time
+	Destination, DestinationName, Location, Attachment string
+	Target                                             controller.Target
+	CredentialsVersion                                 int
+	PasswordCT, SecretCT                               []byte
+	CreatedAt                                          time.Time
 }
 
 func (r repoRow) view() Repo {
 	return Repo{Destination: r.Destination, DestinationName: r.DestinationName, Kind: r.Target.Kind, Location: r.Location,
-		CredentialsVersion: r.CredentialsVersion, ResticVersion: resticVersion(), CreatedAt: r.CreatedAt}
+		Attachment: r.Attachment, CredentialsVersion: r.CredentialsVersion, ResticVersion: resticVersion(), CreatedAt: r.CreatedAt}
 }
 
 // hostName is the host name the repository was created under: its
@@ -108,9 +109,9 @@ type querier interface {
 func loadRepo(ctx context.Context, q querier, dest string) (repoRow, error) {
 	var r repoRow
 	var target, created string
-	err := q.QueryRowContext(ctx, `SELECT destination_id, destination_name, location, target_json, credentials_version,
+	err := q.QueryRowContext(ctx, `SELECT destination_id, destination_name, location, attachment, target_json, credentials_version,
 		password_ct, secret_ct, created_at FROM backups_repos WHERE destination_id = ?`, dest).
-		Scan(&r.Destination, &r.DestinationName, &r.Location, &target, &r.CredentialsVersion, &r.PasswordCT, &r.SecretCT, &created)
+		Scan(&r.Destination, &r.DestinationName, &r.Location, &r.Attachment, &target, &r.CredentialsVersion, &r.PasswordCT, &r.SecretCT, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return repoRow{}, errcode.New(errcode.NotFound, "this host has no repository at destination "+dest)
 	}
@@ -296,8 +297,8 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 	default:
 		return Repo{}, err
 	}
-	r := repoRow{Destination: in.Destination, DestinationName: in.DestinationName, Location: in.Location, Target: in.Target,
-		CredentialsVersion: in.CredentialsVersion, CreatedAt: env.Clock.Now().UTC()}
+	r := repoRow{Destination: in.Destination, DestinationName: in.DestinationName, Location: in.Location, Attachment: env.ChangeID,
+		Target: in.Target, CredentialsVersion: in.CredentialsVersion, CreatedAt: env.Clock.Now().UTC()}
 	if r.PasswordCT, err = env.Sealer.Seal(passwordAD(r.Destination), []byte(in.Password)); err != nil {
 		return Repo{}, fmt.Errorf("backups: seal the repository password: %w", err)
 	}
@@ -375,9 +376,9 @@ func storeRepo(ctx context.Context, env core.Env, r repoRow) error {
 		} else if errcode.From(err).Code != errcode.NotFound {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO backups_repos (destination_id, destination_name, location, target_json,
-			credentials_version, password_ct, secret_ct, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.Destination, r.DestinationName, r.Location, string(target), r.CredentialsVersion, r.PasswordCT, r.SecretCT,
+		_, err := tx.ExecContext(ctx, `INSERT INTO backups_repos (destination_id, destination_name, location, attachment, target_json,
+			credentials_version, password_ct, secret_ct, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.Destination, r.DestinationName, r.Location, r.Attachment, string(target), r.CredentialsVersion, r.PasswordCT, r.SecretCT,
 			r.CreatedAt.Format(timeFormat))
 		if err != nil {
 			return fmt.Errorf("backups: store the repository: %w", err)
@@ -395,8 +396,9 @@ func storeRepo(ctx context.Context, env core.Env, r repoRow) error {
 	return env.Effects.Made(ctx, seq, resource, after)
 }
 
-// deleteRepo removes the record and secrets of the repository at dest,
-// refused while a plan uses it; a missing record is already forgotten.
+// deleteRepo removes the record and secrets of the repository at dest and
+// keeps its attachment among the forgotten ones; it is refused while a plan
+// uses it. A missing record is already forgotten.
 func deleteRepo(ctx context.Context, tx *sql.Tx, dest string) error {
 	plans, err := planUsers(ctx, tx, dest)
 	if err != nil {
@@ -405,8 +407,13 @@ func deleteRepo(ctx context.Context, tx *sql.Tx, dest string) error {
 	if len(plans) > 0 {
 		return core.Definite(repoInUse(dest, plans))
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM backups_repos WHERE destination_id = ?`, dest); err != nil {
-		return fmt.Errorf("backups: forget repository %s: %w", dest, err)
+	for _, q := range []string{
+		`INSERT INTO backups_repos_forgotten (attachment) SELECT attachment FROM backups_repos WHERE destination_id = ?`,
+		`DELETE FROM backups_repos WHERE destination_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, dest); err != nil {
+			return fmt.Errorf("backups: forget repository %s: %w", dest, err)
+		}
 	}
 	return nil
 }
@@ -633,7 +640,8 @@ type RepoListEntry struct {
 	DestinationName string `json:"destinationName"`
 	Kind            string `json:"kind"`
 	// Location is returned to an admin of the host only.
-	Location string `json:"location,omitempty"`
+	Location   string `json:"location,omitempty"`
+	Attachment string `json:"attachment,omitempty" jsonschema_description:"The id of the change that attached the repository."`
 	// CredentialsVersion is the destination credentials version this host
 	// holds; the destination's own is in backups.destination.names.
 	CredentialsVersion int        `json:"credentialsVersion"`
@@ -643,16 +651,19 @@ type RepoListEntry struct {
 	CreatedAt          time.Time  `json:"createdAt"`
 }
 
-// RepoList is the output of backups.repo.list/v1.
+// RepoList is the output of backups.repo.list/v1. The controller keeps the
+// password of a repository until Forgotten names its attachment: one that is
+// only missing from Repos may be needed again.
 type RepoList struct {
-	Repos []RepoListEntry `json:"repos"`
+	Repos     []RepoListEntry `json:"repos"`
+	Forgotten []string        `json:"forgotten,omitempty" jsonschema_description:"The attachments of the repositories this host gave up, by backups.repo.forget or the undo of a setup."`
 }
 
 type repoList struct{}
 
 func (repoList) Read(ctx context.Context, env core.Env, _ controller.NoInput) (RepoList, error) {
 	admin := env.Principal.HostAccess().On(env.HostID).Allows(core.ScopeAdmin)
-	rows, err := env.DB.Read().QueryContext(ctx, `SELECT destination_id, destination_name, location, target_json,
+	rows, err := env.DB.Read().QueryContext(ctx, `SELECT destination_id, destination_name, location, attachment, target_json,
 		credentials_version, size_bytes, snapshot_count, last_check, created_at FROM backups_repos
 		ORDER BY destination_name COLLATE NOCASE, destination_id`)
 	if err != nil {
@@ -663,7 +674,7 @@ func (repoList) Read(ctx context.Context, env core.Env, _ controller.NoInput) (R
 	for rows.Next() {
 		var e RepoListEntry
 		var target, lastCheck, created string
-		if err := rows.Scan(&e.Destination, &e.DestinationName, &e.Location, &target, &e.CredentialsVersion, &e.Size,
+		if err := rows.Scan(&e.Destination, &e.DestinationName, &e.Location, &e.Attachment, &target, &e.CredentialsVersion, &e.Size,
 			&e.Snapshots, &lastCheck, &created); err != nil {
 			return RepoList{}, fmt.Errorf("backups: read the repositories: %w", err)
 		}
@@ -686,6 +697,28 @@ func (repoList) Read(ctx context.Context, env core.Env, _ controller.NoInput) (R
 			e.LastCheck = &at
 		}
 		out.Repos = append(out.Repos, e)
+	}
+	if err := rows.Err(); err != nil {
+		return RepoList{}, fmt.Errorf("backups: read the repositories: %w", err)
+	}
+	out.Forgotten, err = forgottenRepos(ctx, env.DB.Read())
+	return out, err
+}
+
+// forgottenRepos are the attachments this host gave up, oldest first.
+func forgottenRepos(ctx context.Context, q querier) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT attachment FROM backups_repos_forgotten ORDER BY rowid`)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the forgotten repositories: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, fmt.Errorf("backups: read the forgotten repositories: %w", err)
+		}
+		out = append(out, a)
 	}
 	return out, rows.Err()
 }

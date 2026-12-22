@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -216,29 +215,6 @@ func (d *hostDispatch) Apply(ctx context.Context, p core.Principal, host string,
 	return e.Apply(ctx, p, planID, o)
 }
 
-// epochHosts is a host directory that names each host's agent database by
-// its journal epoch, as the dispatcher's does.
-type epochHosts struct {
-	coretest.MapHosts
-	mu     sync.Mutex
-	made   int
-	epochs map[string]string
-}
-
-func (h *epochHosts) JournalEpoch(host string) string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.epochs[host]
-}
-
-// newDatabase gives host an agent database of its own.
-func (h *epochHosts) newDatabase(host string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.made++
-	h.epochs[host] = fmt.Sprintf("epoch-%d", h.made)
-}
-
 // repoRig is a controller and an agent engine over the backups module,
 // the agent's restic answered by run.
 type repoRig struct {
@@ -250,7 +226,6 @@ type repoRig struct {
 	ctrl, agent  *lifecycle.Engine
 	run          *resticRunner
 	disp         *hostDispatch
-	hosts        *epochHosts
 	reg          *core.Registry
 	agents       map[string]*lifecycle.Engine
 	agentDBs     map[string]*store.DB
@@ -262,10 +237,9 @@ func newRepoRig(t *testing.T) *repoRig {
 	t.Helper()
 	ctx := context.Background()
 	e := newEnv(t)
-	r := &repoRig{t: t, env: e, run: &resticRunner{}, agentJournal: &coretest.MemJournal{}, clock: e.clock,
-		hosts: &epochHosts{epochs: map[string]string{}}}
+	r := &repoRig{t: t, env: e, run: &resticRunner{}, agentJournal: &coretest.MemJournal{}, clock: e.clock}
 	if err := e.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO core_hosts (id, name, created_at) VALUES (?, 'web-1', ?)`, repoHost, t0.Format(time.RFC3339))
+		_, err := tx.ExecContext(ctx, `INSERT INTO core_hosts (id, name, state, created_at) VALUES (?, 'web-1', 'enrolled', ?)`, repoHost, t0.Format(time.RFC3339))
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -281,10 +255,10 @@ func newRepoRig(t *testing.T) *repoRig {
 		t.Fatal(err)
 	}
 	r.agents, r.agentDBs = map[string]*lifecycle.Engine{}, map[string]*store.DB{}
-	r.agent, r.agentDB = r.addAgent(repoHost, r.agentJournal)
+	r.addAgent(repoHost, r.agentJournal)
 	r.ctrl, err = lifecycle.New(lifecycle.Config{
 		Side: core.SideController, Registry: r.reg, Validator: schema.NewValidator(), Journal: e.audit, Redact: schema.Redact,
-		Base: core.Env{DB: e.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.DiscardHandler), Agents: r.hosts},
+		Base: core.Env{DB: e.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.DiscardHandler), Agents: coretest.MapHosts{}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -303,10 +277,17 @@ func newRepoRig(t *testing.T) *repoRig {
 // addAgent starts the agent engine of host id on a new agent database, its
 // restic answered by the rig's runner.
 func (r *repoRig) addAgent(id string, journal *coretest.MemJournal) (*lifecycle.Engine, *store.DB) {
+	r.t.Helper()
+	return r.startAgent(id, journal, filepath.Join(r.t.TempDir(), "agent.db"))
+}
+
+// startAgent starts the agent engine of host id on the agent database at
+// path, in place of the one it had.
+func (r *repoRig) startAgent(id string, journal *coretest.MemJournal, path string) (*lifecycle.Engine, *store.DB) {
 	t := r.t
 	t.Helper()
 	ctx := context.Background()
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"))
+	db, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +311,9 @@ func (r *repoRig) addAgent(id string, journal *coretest.MemJournal) (*lifecycle.
 	}
 	t.Cleanup(a.Close)
 	r.agents[id], r.agentDBs[id] = a, db
-	r.hosts.newDatabase(id)
+	if id == repoHost {
+		r.agent, r.agentDB = a, db
+	}
 	return a, db
 }
 
@@ -361,12 +344,11 @@ func (r *repoRig) apply(p core.Principal, name string, in any) (core.PlanView, c
 	return pv, r.await(cv.ID), nil
 }
 
-// await advances the controller clock until change id leaves applying,
-// undoing and pending states, and puts it back: how often that takes
-// depends on the machine, and no plan made before may expire by it. Each
-// advance waits twice as long as the one before: a setup's steps deadline is
-// some 80 polls away, which would pass within the time a busy machine needs
-// for one step.
+// await advances the controller clock until change id is no longer applying,
+// undoing or releasing, and puts it back: how often that takes depends on the
+// machine, and no plan made before may expire by it. Each advance waits twice
+// as long as the one before: a setup's steps deadline is some 80 polls away,
+// which would pass within the time a busy machine needs for one step.
 func (r *repoRig) await(id string) core.ChangeView {
 	r.t.Helper()
 	start, pause := r.clock.Now(), time.Millisecond
@@ -376,7 +358,7 @@ func (r *repoRig) await(id string) core.ChangeView {
 		if err != nil {
 			r.t.Fatal(err)
 		}
-		if v.State != core.StateApplying && v.State != core.StateUndoing {
+		if v.State != core.StateApplying && v.State != core.StateUndoing && v.State != core.StateReleasing {
 			return v
 		}
 		if time.Now().After(deadline) {
