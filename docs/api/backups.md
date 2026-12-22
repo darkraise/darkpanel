@@ -59,6 +59,7 @@ Returned in the `output` field of the change that apply returns.
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
+| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups. |
 
 ## backups.destination.delete v1
 
@@ -98,6 +99,7 @@ Returned in the `output` field of the change that apply returns.
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
+| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups. |
 
 ## backups.destination.list v1
 
@@ -134,6 +136,7 @@ Returned in the `output` field of the response.
 | `destinations[].outOfDate` | array of string | yes |  |
 | `destinations[].s3` | object or null | no |  |
 | `destinations[].sftp` | object or null | no |  |
+| `destinations[].withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups. |
 
 ## backups.destination.names v1
 
@@ -193,7 +196,7 @@ Returned in the `output` field of the response.
 
 ## backups.destination.update v1
 
-Change a backup destination; omitted secrets are kept, and its location stays while the controller holds a repository password for it.
+Change a backup destination; omitted secrets are kept, and its location stays while the controller knows of a repository there.
 
 | Operation | Request |
 |---|---|
@@ -250,6 +253,7 @@ Returned in the `output` field of the change that apply returns.
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
+| `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups. |
 
 ## backups.plan.create v1
 

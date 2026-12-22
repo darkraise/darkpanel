@@ -1015,6 +1015,13 @@
                 "type": "null"
               }
             ]
+          },
+          "withoutPassword": {
+            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1214,6 +1221,13 @@
                 "type": "null"
               }
             ]
+          },
+          "withoutPassword": {
+            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1397,6 +1411,13 @@
                 "type": "null"
               }
             ]
+          },
+          "withoutPassword": {
+            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1845,6 +1866,13 @@
                 "type": "null"
               }
             ]
+          },
+          "withoutPassword": {
+            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -30432,7 +30460,7 @@
             "token": []
           }
         ],
-        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while the controller holds a repository password for it."
+        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while the controller knows of a repository there."
       }
     },
     "/api/v1/actions/backups.destination.update/v1/plan": {
@@ -30480,7 +30508,7 @@
             "token": []
           }
         ],
-        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while the controller holds a repository password for it."
+        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while the controller knows of a repository there."
       }
     },
     "/api/v1/actions/backups.repo.adopt/v1/apply": {

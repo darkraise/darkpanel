@@ -261,6 +261,36 @@ sudo darkpanel controller quarantine release
    locks, quarantined. See
    [Settle the restore quarantine](user/administration.md#settle-the-restore-quarantine).
 
+8. Look for what changed at the backup destinations after the backup was taken.
+   Run this a minute after the quarantine has ended, and again when a host that
+   was offline is back:
+
+```sh
+darkpanel backups destination list
+```
+
+   - `withoutPassword` names the hosts whose repositories were set up since.
+     They go on backing up, but the controller does not hold their passwords.
+     While such a host still runs, reveal its recovery kit on its **Backups**
+     tab and keep it outside Darkpanel.
+   - A destination that was moved since is back at its old place. When a host
+     under `withoutPassword` shows another location on its **Backups** tab, move
+     the destination there.
+
+   [Destinations](user/modules/backups.md#destinations) explains each of them.
+   A destination that was added since is missing from the list altogether. The
+   controller's log gives the ids of the hosts that have a repository at one:
+
+```sh
+sudo journalctl -u darkpanel-controller.service | grep 'destinations the controller does not have'
+```
+
+   Reveal the kit of that repository on the host's **Backups** tab, and add the
+   destination again: its location is the one in the kit without the host's
+   name. On the host, set up a repository there with **Use the existing
+   repository** and the kit's password. Then choose it in the host's backup
+   plans, and forget the old one.
+
 To check that it worked, run `sudo darkpanel controller quarantine list`: it
 reports that the quarantine is no longer active.
 
@@ -329,7 +359,7 @@ sudo cp -a /etc/darkpanel/controller.key* /root/restore-copy/
 sudo darkpanel controller restore --in <backup-file> --passphrase-file <passphrase-file>
 ```
 
-   Then continue with steps 6 and 7 of
+   Then continue with steps 6 to 8 of
    [Restore from backup](#restore-from-backup).
 6. If you have no backup file, put the installation back as it was from the
    `.pre-<transaction>` files instead. Rename each one to its name without the
@@ -408,7 +438,8 @@ that the controller holds under the host's record. Do not delete the host in
 Darkpanel before its repositories are attached again. A new record cannot use
 that copy, and Darkpanel shows a repository's password only while its host
 answers. If the controller is gone too, [restore it](#restore-from-backup)
-first: its backup holds the record and the passwords.
+first: its backup holds the record and the passwords of the repositories set up
+before it was taken.
 
 ### With the host's record
 

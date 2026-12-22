@@ -84,6 +84,7 @@ var w10rbWant = map[string][]string{
 		"sudo darkpanel controller quarantine list",
 		"sudo darkpanel controller quarantine resolve <record> done",
 		"sudo darkpanel controller quarantine release",
+		"darkpanel backups destination list",
 	},
 	"Unsettled restore journal": {
 		"sudo journalctl -u darkpanel-controller.service",
@@ -383,6 +384,21 @@ func TestW10RbReEnrollUsesAgentEnrollAndARestart(t *testing.T) {
 	if strings.Contains(text, "system install --role agent") {
 		t.Error("the re-enroll section names system install --role agent, which keeps credentials the lost controller still accepts and ignores the new token")
 	}
+}
+
+// A restored controller does not know what happened at the backup destinations
+// since the backup. Its list and its log tell, in the words the runbook uses.
+func TestRestoreLooksAtTheBackupDestinations(t *testing.T) {
+	_, lines := w10rbSections(dcRead(t, w10rbPage))
+	text := strings.Join(strings.Fields(strings.Join(lines["Restore from backup"], " ")), " ")
+	const unknown = "destinations the controller does not have"
+	wantInOrder(t, text, "quarantine release", "darkpanel backups destination list", "`withoutPassword`", "recovery kit",
+		"moved since", "added since", unknown, "add the destination again", "**Use the existing repository**", "backup plans",
+		"forget the old one")
+	for _, page := range []string{"docs/user/modules/backups.md", "schemas/backups.destination.list/v1.json"} {
+		dcMentions(t, page, "withoutPassword", "outOfDate", "cannotForget")
+	}
+	dcMentions(t, "internal/modules/backups/controller/held.go", `w.log.Warn("backups: a host has repositories at `+unknown)
 }
 
 // hostRestore is the runbook from "Restoring a host from its backups" on, as

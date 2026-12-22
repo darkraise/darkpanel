@@ -417,6 +417,10 @@ func TestRepoRevealAndForget(t *testing.T) {
 	if pv.Confirmation != "web-1" {
 		t.Errorf("forget asks for %q, want the host name web-1", pv.Confirmation)
 	}
+	// The host cannot tell whether its copy of the password is the last one.
+	if diff := fmt.Sprint(pv.Diff); !strings.Contains(diff, "save the recovery kit first") {
+		t.Errorf("the forget's plan %s does not say when the recovery kit is needed", diff)
+	}
 	if _, err := r.engine.Apply(context.Background(), agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: "wrong"}); err == nil {
 		t.Error("forget applied with a wrong phrase")
 	}

@@ -141,12 +141,16 @@ func (p pusher) run(ctx context.Context) error {
 	}
 }
 
-// hostsBehind are the hosts holding an older credentials version of a
-// destination than the controller.
+// pushDue is the SQL condition that the host of p is sent the credentials of
+// destination d: it has its repository there, an admin gave the controller the
+// password of it, and its credentials are older. A host's own word that it has
+// a repository brings it nothing, since all hosts at d share the secret.
+const pushDue = `p.password_ct IS NOT NULL AND p.state = 'attached' AND p.pushed_version < d.credentials_version`
+
+// hostsBehind are the hosts to send newer credentials of a destination.
 func hostsBehind(ctx context.Context, db *store.DB) ([]string, error) {
 	rows, err := db.Read().QueryContext(ctx, `SELECT DISTINCT p.host_id FROM backups_repo_passwords p
-		JOIN backups_destinations d ON d.id = p.destination_id
-		WHERE p.pushed_version < d.credentials_version ORDER BY 1`)
+		JOIN backups_destinations d ON d.id = p.destination_id WHERE `+pushDue+` ORDER BY 1`)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the hosts behind on credentials: %w", err)
 	}
@@ -171,8 +175,7 @@ func PushCredentials(ctx context.Context, deps ext.Deps, hostID string) error {
 	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
 	rows, err := deps.DB.Read().QueryContext(ctx, `SELECT p.destination_id FROM backups_repo_passwords p
-		JOIN backups_destinations d ON d.id = p.destination_id
-		WHERE p.host_id = ? AND p.pushed_version < d.credentials_version ORDER BY 1`, hostID)
+		JOIN backups_destinations d ON d.id = p.destination_id WHERE p.host_id = ? AND `+pushDue+` ORDER BY 1`, hostID)
 	if err != nil {
 		return fmt.Errorf("backups: read the credentials %s is behind on: %w", hostID, err)
 	}

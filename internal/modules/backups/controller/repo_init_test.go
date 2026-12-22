@@ -31,8 +31,11 @@ const repoHost = "h1"
 // resticRunner answers restic calls by subcommand ("cat config", "init")
 // and records each call's subcommand.
 type resticRunner struct {
-	mu      sync.Mutex
-	delay   time.Duration // how long each call takes
+	mu    sync.Mutex
+	delay time.Duration // how long each call takes
+	// repos, when set, are the repositories there are, by location, each with
+	// its password: they answer "cat config" and "init" in place of answers.
+	repos   map[string]string
 	answers map[string]core.CmdResult
 	calls   []string
 	envs    []map[string]string
@@ -50,7 +53,20 @@ func (r *resticRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, err
 	r.calls = append(r.calls, sub)
 	r.envs = append(r.envs, cmd.Env)
 	r.args = append(r.args, cmd.Args)
-	return r.answers[sub], nil
+	if r.repos == nil || sub != "cat config" && sub != "init" {
+		return r.answers[sub], nil
+	}
+	at, password := cmd.Args[slices.Index(cmd.Args, "--repo")+1], cmd.Env["RESTIC_PASSWORD"]
+	held, exists := r.repos[at]
+	switch {
+	case sub == "init":
+		r.repos[at] = password
+	case !exists:
+		return noRepo, nil
+	case held != password:
+		return wrongPwd, nil
+	}
+	return opened, nil
 }
 
 func (r *resticRunner) Stream(context.Context, string, []string, func([]byte) error) error {
@@ -156,12 +172,13 @@ func (k kids) AckPrivate(ctx context.Context, host, id string, final bool) error
 }
 
 // hostDispatch is the dispatcher the controller's backups code reaches
-// hosts with: internal reads, recorded, and plans and applies on the
+// hosts with: internal reads and plans, recorded, and applies on the
 // agent engines; a host marked offline answers host.offline.
 type hostDispatch struct {
 	agents  map[string]*lifecycle.Engine
 	mu      sync.Mutex
 	reads   []string
+	plans   []string
 	offline map[string]bool
 }
 
@@ -200,6 +217,9 @@ func (d *hostDispatch) Read(context.Context, core.Principal, string, core.Action
 }
 
 func (d *hostDispatch) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+	d.mu.Lock()
+	d.plans = append(d.plans, host+" "+a.Name)
+	d.mu.Unlock()
 	e, err := d.agent(host)
 	if err != nil {
 		return core.PlanView{}, err
@@ -379,6 +399,26 @@ func (r *repoRig) init(existing bool) (core.PlanView, core.ChangeView) {
 		r.t.Fatalf("init: %v", err)
 	}
 	return pv, cv
+}
+
+// adopt gives the controller password for host's repository.
+func (r *repoRig) adopt(host, password string) (core.PlanView, core.ChangeView, error) {
+	r.t.Helper()
+	return r.apply(admin, "adopt", controller.AdoptInput{HostID: host, Destination: r.destination, Password: password})
+}
+
+// kit is the recovery kit host shows of its repository.
+func (r *repoRig) kit(host string) controller.Kit {
+	r.t.Helper()
+	raw, err := r.agents[host].Reveal(context.Background(), admin, repoRef("reveal"), json.RawMessage(`{"destination":"`+r.destination+`"}`))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var k controller.Kit
+	if err := json.Unmarshal(raw, &k); err != nil {
+		r.t.Fatal(err)
+	}
+	return k
 }
 
 // held is the password the controller holds for the rig's repository.

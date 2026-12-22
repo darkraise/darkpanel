@@ -184,8 +184,8 @@ func passwordAD(hostID, destID string) string {
 // host and destination, if any.
 func heldPassword(ctx context.Context, q querier, sealer core.Sealer, hostID, destID string) (string, bool, error) {
 	var ct []byte
-	err := q.QueryRowContext(ctx, `SELECT password_ct FROM backups_repo_passwords WHERE host_id = ? AND destination_id = ?`,
-		hostID, destID).Scan(&ct)
+	err := q.QueryRowContext(ctx, `SELECT password_ct FROM backups_repo_passwords
+		WHERE host_id = ? AND destination_id = ? AND password_ct IS NOT NULL`, hostID, destID).Scan(&ct)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return "", false, nil
@@ -221,7 +221,9 @@ func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, d
 		return false, fmt.Errorf("backups: seal the repository password: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version, host_name, state)
-		VALUES (?, ?, ?, ?, coalesce((SELECT name FROM core_hosts WHERE id = ?), ''), ?)`, hostID, destID, ct, pushed, hostID, repoMissing)
+		VALUES (?, ?, ?, ?, coalesce((SELECT name FROM core_hosts WHERE id = ?), ''), ?)
+		ON CONFLICT DO UPDATE SET password_ct = excluded.password_ct, pushed_version = max(pushed_version, excluded.pushed_version),
+			revision = revision + 1`, hostID, destID, ct, pushed, hostID, repoMissing)
 	if err != nil {
 		return false, fmt.Errorf("backups: store the repository password: %w", err)
 	}
@@ -400,7 +402,7 @@ func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored
 		if err != nil {
 			return err
 		}
-		return attached(ctx, tx, in.HostID, in.Destination, in.Attachment)
+		return setRepo(ctx, tx, in.HostID, in.Destination, in.Location, in.Attachment)
 	})
 	return Stored{RepoRef: RepoRef{HostID: in.HostID, Destination: in.Destination, Location: in.Location}, New: created}, err
 }

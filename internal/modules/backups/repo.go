@@ -461,6 +461,7 @@ func (repoForget) Plan(ctx context.Context, env core.Env, in RepoInput) (core.Pl
 		Diff: []core.DiffLine{
 			{Op: "-", Text: "Darkpanel's record and secrets of the repository " + r.Location},
 			{Op: " ", Text: "the repository's data at " + r.DestinationName + " is never deleted"},
+			{Op: " ", Text: "the controller keeps the password it holds for it; if it holds none, save the recovery kit first"},
 		},
 		Guards: []core.Guard{}, StateHash: "repository " + r.Location, Confirmation: r.hostName(),
 	}, nil

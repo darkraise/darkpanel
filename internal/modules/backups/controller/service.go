@@ -102,6 +102,9 @@ type watcher struct {
 	// once the host has been seen offline.
 	pushHeld map[string]time.Time
 	events   map[string]*eventBudget
+	// unknown is how many repositories each host has at destinations the
+	// controller does not have, as last logged. Hosts are read side by side.
+	unknown sync.Map
 }
 
 // eventBudget counts the notifications a host caused since start.

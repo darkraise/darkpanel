@@ -230,6 +230,13 @@
             },
             "type": "array"
           },
+          "withoutPassword": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups."
+          },
           "cannotForget": {
             "items": {
               "type": "string"
