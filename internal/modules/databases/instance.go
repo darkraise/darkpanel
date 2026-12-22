@@ -282,6 +282,12 @@ func execSQL(ctx context.Context, api Execer, inst Instance, db, stmt string, va
 // taken out of the error of a statement that fails: both clients print the
 // failing statement.
 func execScript(ctx context.Context, api Execer, inst Instance, db, stmt string, vars map[string]string, secrets ...string) ([]byte, error) {
+	return execUpTo(ctx, api, inst, maxSQLOutput, db, stmt, vars, secrets...)
+}
+
+// execUpTo is execScript with a limit of its own: an answer is cut after
+// limit bytes.
+func execUpTo(ctx context.Context, api Execer, inst Instance, limit int, db, stmt string, vars map[string]string, secrets ...string) ([]byte, error) {
 	var ec dockerapi.ExecCreate
 	switch inst.Engine {
 	case EnginePostgres:
@@ -309,7 +315,7 @@ func execScript(ctx context.Context, api Execer, inst Instance, db, stmt string,
 	default:
 		return nil, fmt.Errorf("databases: instance %s has the unknown engine %q", inst.Name, inst.Engine)
 	}
-	out := limitedBuffer{max: maxSQLOutput}
+	out := limitedBuffer{max: limit}
 	code, tail, err := attach(ctx, api, inst, ec, strings.NewReader(stmt), &out)
 	if err != nil {
 		return nil, fmt.Errorf("databases: run a statement in %s: %w", inst.Container, err)
