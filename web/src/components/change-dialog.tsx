@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { Link } from "react-router"
-import { Minus, Pencil, Plus, type LucideIcon } from "lucide-react"
+import { Minus, Pencil, Plus, RotateCw, type LucideIcon } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge, type BadgeVariant } from "darkraise-ui/components/badge"
@@ -11,6 +11,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import {
+  ApiError,
   applyPlan,
   changeError,
   changeQueryKey,
@@ -24,6 +25,7 @@ import {
   stepsQueryKey,
 } from "@/api/client"
 import type { Change, DiffLine, Guard, Plan, Step } from "@/api/types"
+import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 
 export interface ChangeTarget {
@@ -57,6 +59,8 @@ export interface ChangeDialogProps {
   target: ChangeTarget
   input?: Record<string, unknown> // planned on open; the dialog adds "overrides"
   plan?: Plan // a plan already made (a repair's answer): shown and applied as is
+  doing?: string // said while the applied change runs, such as what it waits for
+  refusal?: (error: ApiError) => ReactNode // shown in place of a refused plan's error, unless it is null
   onApplied?: (change: Change) => void
 }
 
@@ -185,9 +189,10 @@ type Outcome = "running" | "done" | "failed"
 const DONE_STATES = new Set(["completed", "confirmed", "kept", "repaired"])
 const FAILED_STATES = new Set(["failed", "reverted", "needs_repair", "interrupted", "abandoned"])
 
-function Applied({ applied, confirmLabel, onError, onProgress, onOutcome }: {
+function Applied({ applied, confirmLabel, doing, onError, onProgress, onOutcome }: {
   applied: Change
   confirmLabel: string
+  doing?: string
   onError: (message: string | null) => void
   onProgress: (text: string) => void
   onOutcome: (outcome: Outcome) => void
@@ -253,6 +258,11 @@ function Applied({ applied, confirmLabel, onError, onProgress, onOutcome }: {
         <span className="text-sm">State</span>
         <Badge variant={stateVariant(current.state)}>{current.state}</Badge>
       </div>
+      {doing !== undefined && outcome === "running" && (
+        <div>
+          <StatusPill status="info" label={doing} icon={RotateCw} />
+        </div>
+      )}
       {failure !== null && current.state !== "applying" && current.state !== "awaiting_confirmation" && (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{failure}</AlertDescription>
@@ -324,7 +334,7 @@ interface BodyProps extends Omit<ChangeDialogProps, "open" | "onOpenChange" | "t
 
 // ChangeDialogBody holds one opening's state; it mounts when the dialog
 // opens, so closing forgets the plan, the overrides and the outcome.
-function ChangeDialogBody({ target, input, plan: given, onApplied, busy, setBusy, close }: BodyProps) {
+function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplied, busy, setBusy, close }: BodyProps) {
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))
@@ -363,6 +373,7 @@ function ChangeDialogBody({ target, input, plan: given, onApplied, busy, setBusy
 
   const plan = given ?? planned.data ?? lastPlan
   const planError = given === undefined && planned.isError ? errorMessage(planned.error) : null
+  const refused = planError !== null && planned.error instanceof ApiError ? refusal?.(planned.error) : null
 
   function toggleOverride(id: string, on: boolean) {
     setOverrides((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)))
@@ -432,7 +443,7 @@ function ChangeDialogBody({ target, input, plan: given, onApplied, busy, setBusy
         </Alert>
       )}
       {applied !== null ? (
-        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
+        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
       ) : plan === null ? (
         shownError === null && <Spinner aria-label="Planning the change" />
       ) : (
@@ -478,11 +489,12 @@ function ChangeDialogBody({ target, input, plan: given, onApplied, busy, setBusy
       <p role="status" aria-label="Change progress" aria-live="polite" className="sr-only">
         {progress}
       </p>
-      {shownError !== null && (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription>{shownError}</AlertDescription>
-        </Alert>
-      )}
+      {shownError !== null &&
+        ((error === null ? refused : null) ?? (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{shownError}</AlertDescription>
+          </Alert>
+        ))}
       <DialogFooter>
         {applied === null ? (
           <Button loading={busy} disabled={!canApply} onClick={() => void apply()}>

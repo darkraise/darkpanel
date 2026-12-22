@@ -298,6 +298,33 @@ test("a refused plan and a failed apply are shown", async () => {
   expect((await within(dialog).findByRole("alert")).textContent).toBe("lock firewall is held by change c0")
 })
 
+test("a page can show a refused plan in its own way, and leaves other errors as they are", async () => {
+  const refused = (code: string): StubHandler => ({ status: 422, body: { type: "about:blank", title: "Refused", status: 422, detail: "the plan is refused", code, errors: [{ path: "/ports/0", message: "in use" }] } })
+  const refusal: ChangeDialogProps["refusal"] = ({ code, fields }) => (code === "cdx.refused" ? <p>{fields.map((f) => `${f.path} ${f.message}`)}</p> : null)
+  const { unmount } = cdxRender({ [PLAN]: refused("cdx.refused") }, { refusal })
+  expect(await screen.findByText("/ports/0 in use")).toBeTruthy()
+  expect(screen.queryByText("the plan is refused")).toBeNull()
+  unmount()
+  cdxRender({ [PLAN]: refused("cdx.other") }, { refusal })
+  expect((await screen.findByRole("alert")).textContent).toBe("the plan is refused")
+})
+
+test("says what a running change waits for until it ends", async () => {
+  const user = userEvent.setup()
+  let state = "applying"
+  const { client } = cdxRender(
+    { [PLAN]: { body: cdxPlan() }, [APPLY]: () => ({ status: 202, body: cdxChange({ state }) }), "GET /api/v1/changes/c1": () => ({ body: cdxChange({ state }) }) },
+    { doing: "Waits for the rule" },
+  )
+  await waitFor(() => expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(false))
+  await user.click(screen.getByRole("button", { name: "Apply" }))
+  expect(await screen.findByText("Waits for the rule")).toBeTruthy()
+  state = "completed"
+  await client.invalidateQueries({ queryKey: ["change", "c1"] })
+  expect(await screen.findByTestId("change-done")).toBeTruthy()
+  expect(screen.queryByText("Waits for the rule")).toBeNull()
+})
+
 test("a change that failed shows its error", async () => {
   cdxRender({
     [PLAN]: { body: cdxPlan() },
