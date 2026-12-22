@@ -145,6 +145,23 @@ test("release needs a reason and reports the abandoned effects", async () => {
   expect(client.getQueryData(changeQueryKey("c1"))).toEqual(released)
 })
 
+// Nothing bounds how long a host takes for a step, so a composite that waits
+// for one can be given up as it is.
+test.each([
+  ["a composite at work", { class: "composite", owner: "composite", state: "applying" }, true],
+  ["one whose host cannot be reached", { class: "composite", owner: "composite", state: "recovering" }, true],
+  ["one that is being undone", { class: "composite", owner: "composite", state: "undoing" }, true],
+  ["one that was released", { class: "composite", owner: "composite", state: "releasing" }, false],
+  ["one that completed", { class: "composite", state: "completed" }, false],
+  ["another change at work", { owner: "engine", state: "applying" }, false],
+] as Array<[string, Partial<Change>, boolean]>)("release is offered for %s: %s", async (_name, over, offered) => {
+  cacRender(cacChange({ hostId: null, ...over }))
+  expect(screen.queryByRole("button", { name: "Release" }) !== null).toBe(offered)
+  if (!offered) return
+  await userEvent.setup().click(screen.getByRole("button", { name: "Release" }))
+  expect(within(screen.getByRole("dialog", { name: "Release this change?" })).getByText(/runs no further step.*its host is still doing is not stopped/)).toBeTruthy()
+})
+
 test("a blank release reason is refused without a request", async () => {
   const { calls } = cacRender(cacChange({ state: "needs_repair" }), { "POST /api/v1/changes/c1/release": { body: { change: cacChange(), abandoned: [] } } })
   const user = userEvent.setup()

@@ -33,6 +33,79 @@ type Children interface {
 	AckPrivate(ctx context.Context, hostID, changeID string, final bool) error
 }
 
+// How long the runner waits for one call to a step's side. A host can take a
+// call and never answer it, and nothing else can act on the composite meanwhile.
+// childAnswer passes SyncAnswer, by which an engine answers an apply; a plan and
+// a read answer once their handler is through. Tests shorten childAnswer.
+var childAnswer = time.Minute
+
+const childHandler = 5 * time.Minute
+
+// boundChildren ends each call that is not answered in time. The runner takes
+// it for an answer that was lost.
+type boundChildren struct {
+	c   Children
+	reg *core.Registry
+}
+
+// slow is what the plan or read of a may take by its own word, and with it the
+// apply, which plans again first.
+func (b boundChildren) slow(a core.ActionRef) time.Duration {
+	def, _ := b.reg.Action(a)
+	return def.Spec.AnswerLimit()
+}
+
+func bounded[T any](ctx context.Context, d time.Duration, call func(ctx context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return call(ctx)
+}
+
+func (b boundChildren) Plan(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage, opts core.PlanOptions) (core.PlanView, error) {
+	return bounded(ctx, childHandler+b.slow(a), func(ctx context.Context) (core.PlanView, error) { return b.c.Plan(ctx, p, hostID, a, input, opts) })
+}
+
+func (b boundChildren) Read(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
+	return bounded(ctx, childHandler+b.slow(a), func(ctx context.Context) (json.RawMessage, error) { return b.c.Read(ctx, p, hostID, a, input) })
+}
+
+func (b boundChildren) Apply(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, planID string, opts core.ApplyOptions) (core.ChangeView, error) {
+	return bounded(ctx, childAnswer+b.slow(a), func(ctx context.Context) (core.ChangeView, error) { return b.c.Apply(ctx, p, hostID, a, planID, opts) })
+}
+
+func (b boundChildren) Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
+	return bounded(ctx, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Confirm(ctx, p, changeID) })
+}
+
+func (b boundChildren) Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
+	return bounded(ctx, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Revert(ctx, p, changeID) })
+}
+
+func (b boundChildren) Undo(ctx context.Context, p core.Principal, hostID, changeID string, call *core.CallContext) (core.ChangeView, error) {
+	return bounded(ctx, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Undo(ctx, p, hostID, changeID, call) })
+}
+
+func (b boundChildren) Release(ctx context.Context, p core.Principal, hostID, changeID, reason string, call *core.CallContext) (core.ReleaseResult, error) {
+	return bounded(ctx, childAnswer, func(ctx context.Context) (core.ReleaseResult, error) {
+		return b.c.Release(ctx, p, hostID, changeID, reason, call)
+	})
+}
+
+func (b boundChildren) Lookup(ctx context.Context, hostID, planID string, private bool) (core.PlanLookup, error) {
+	return bounded(ctx, childAnswer, func(ctx context.Context) (core.PlanLookup, error) { return b.c.Lookup(ctx, hostID, planID, private) })
+}
+
+func (b boundChildren) Retire(ctx context.Context, hostID, planID string) (core.PlanLookup, error) {
+	return bounded(ctx, childAnswer, func(ctx context.Context) (core.PlanLookup, error) { return b.c.Retire(ctx, hostID, planID) })
+}
+
+func (b boundChildren) AckPrivate(ctx context.Context, hostID, changeID string, final bool) error {
+	_, err := bounded(ctx, childAnswer, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, b.c.AckPrivate(ctx, hostID, changeID, final)
+	})
+	return err
+}
+
 // SetChildren gives the engine the children its composites run through.
 // The controller calls it once, before RecoverComposites; an engine without
 // children refuses composites.
@@ -48,7 +121,7 @@ func (e *Engine) kids() (Children, error) {
 	if e.children == nil {
 		return nil, fmt.Errorf("lifecycle: composites need children; SetChildren was not called")
 	}
-	return e.children, nil
+	return boundChildren{e.children, e.cfg.Registry}, nil
 }
 
 var stepIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]*$`)

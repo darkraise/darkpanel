@@ -38679,7 +38679,7 @@
             "token": []
           }
         ],
-        "summary": "Give up a change that needs repair"
+        "summary": "Give up a change that needs repair, or a composite that waits for a host"
       }
     },
     "/api/v1/changes/{id}/repair": {

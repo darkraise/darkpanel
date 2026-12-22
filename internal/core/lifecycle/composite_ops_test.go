@@ -490,6 +490,9 @@ func TestCompositeReleaseWithAnUnreachableAgent(t *testing.T) {
 	if got, _ := f.ctrl.Change(context.Background(), v.ID); got.State != core.StateReleasing {
 		t.Fatalf("composite = %s while the agent is unreachable, want releasing", got.State)
 	}
+	if owner := f.lockOwner("composite:cfx"); owner != "" {
+		t.Errorf("the module's lock is held by %s while the agent is unreachable", owner)
+	}
 	f.kids.setUnreachable(false)
 	done := f.await(v.ID, core.StateAbandoned)
 	if done.Owner != "" || f.lockOwner("composite:cfx") != "" {
@@ -502,6 +505,184 @@ func TestCompositeReleaseWithAnUnreachableAgent(t *testing.T) {
 		if s.State != core.StepReleased {
 			t.Errorf("step %s = %s, want released", id, s.State)
 		}
+	}
+}
+
+// held runs cfu.deploy.add with step a at work on the host until end is
+// called, as for a host that never says that it is done.
+func held(t *testing.T, f *cfxFixture) (v core.ChangeView, end func()) {
+	t.Helper()
+	started, block := make(chan struct{}), make(chan struct{})
+	f.host.setHooks(nil, func(name string) {
+		if name == "web-a" {
+			close(started)
+			<-block
+		}
+	})
+	end = sync.OnceFunc(func() { close(block) })
+	t.Cleanup(end)
+	v = f.applyC(refCfuAdd, `{"name":"web"}`, core.ApplyOptions{})
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("step a never started")
+	}
+	f.host.setHooks(nil, nil)
+	for deadline := time.Now().Add(10 * time.Second); f.stepsOf(v.ID)["a"].ChildID == ""; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the host never answered that step a is at work")
+		}
+		if f.agentClock.Pending() > 0 {
+			f.agentClock.Advance(SyncAnswer)
+		}
+	}
+	return v, end
+}
+
+// Nothing bounds how long a host takes for a step, so an admin can give up a
+// composite that waits for one. That frees the module's lock at once, for the
+// other hosts' composites. The child is still followed to its end: only this
+// release can free a lock it leaves on its host.
+func TestCompositeReleaseOfOneThatWaitsForItsHost(t *testing.T) {
+	ctx := context.Background()
+	for name, begin := range map[string]func(t *testing.T, f *cfxFixture) (id, state string, end func()){
+		"at work on a step": func(t *testing.T, f *cfxFixture) (string, string, func()) {
+			v, end := held(t, f)
+			return v.ID, core.StateApplying, end
+		},
+		"unreachable": func(t *testing.T, f *cfxFixture) (string, string, func()) {
+			v, end := held(t, f)
+			f.kids.setUnreachable(true)
+			f.await(v.ID, core.StateRecovering)
+			return v.ID, core.StateRecovering, func() { end(); f.kids.setUnreachable(false) }
+		},
+		"unreachable in an undo": func(t *testing.T, f *cfxFixture) (string, string, func()) {
+			v := f.completedC(refCfuAdd, "web")
+			f.events.setOnEvent(func(ev StepEvent) {
+				if ev.StepID == "c" && ev.State == core.StepUndoing {
+					f.kids.setUnreachable(true)
+				}
+			})
+			if _, err := f.ctrl.Undo(ctx, cfxRoot, v.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			for f.stepsOf(v.ID)["c"].State != core.StepUndoing {
+				time.Sleep(time.Millisecond)
+			}
+			return v.ID, core.StateUndoing, func() { f.kids.setUnreachable(false) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCfxFixture(t, cfuModule{})
+			id, state, end := begin(t, f)
+			if v, _ := f.ctrl.Change(ctx, id); v.State != state {
+				t.Fatalf("composite = %s, want %s", v.State, state)
+			}
+			r, err := f.ctrl.Release(ctx, cfxRoot, id, "the host never ends it", nil)
+			if err != nil || r.Change.State != core.StateReleasing {
+				t.Fatalf("Release = %+v, %v; want releasing", r.Change, err)
+			}
+			if owner := f.lockOwner("composite:cfu"); owner != "" {
+				t.Errorf("the module's lock is still held by %s", owner)
+			}
+			for range 3 {
+				f.ctrlClock.Advance(ChildPoll)
+				time.Sleep(5 * time.Millisecond)
+			}
+			if v, _ := f.ctrl.Change(ctx, id); v.State != core.StateReleasing {
+				t.Errorf("composite = %s before its host has ended, want releasing", v.State)
+			}
+			end()
+			if v := f.await(id, core.StateAbandoned, core.StateCompleted, core.StateReverted); v.State != core.StateAbandoned || v.Owner != "" {
+				t.Errorf("composite = %s owned by %q, want abandoned", v.State, v.Owner)
+			}
+		})
+	}
+	t.Run("not while the controller itself is at work", func(t *testing.T) {
+		f := newCfxFixture(t, cfuModule{})
+		v, _ := held(t, f)
+		if _, err := f.ctrlDB.Writer().Exec("UPDATE core_composite_steps SET host_id = '' WHERE change_id = ? AND step_id = 'a'", v.ID); err != nil {
+			t.Fatal(err)
+		}
+		_, err := f.ctrl.Release(ctx, cfxRoot, v.ID, "impatient", nil)
+		wantCode(t, err, errcode.ChangeBusy)
+		if f.lockOwner("composite:cfu") != v.ID {
+			t.Error("the refused release took the lock")
+		}
+	})
+}
+
+// A host that takes a call and never answers it does not hold the runner, and
+// with it the release, for longer than an answer may take.
+func TestCompositeWithAHostThatNeverAnswers(t *testing.T) {
+	defer func(d time.Duration) { childAnswer = d }(childAnswer)
+	childAnswer = 20 * time.Millisecond
+	f := newCfxFixture(t, cfuModule{})
+	v, _ := held(t, f)
+	f.kids.setHanging(true)
+	f.await(v.ID, core.StateNeedsRepair)
+	if _, err := f.ctrl.Release(context.Background(), cfxRoot, v.ID, "it does not answer", nil); err != nil {
+		t.Errorf("Release: %v", err)
+	}
+	if owner := f.lockOwner("composite:cfu"); owner != "" {
+		t.Errorf("the module's lock is still held by %s", owner)
+	}
+	f.kids.setHanging(false)
+}
+
+// A release does not wait for the answer that the runner waits for: the caller
+// would have hung up long before.
+func TestCompositeReleaseEndsACallThatHangs(t *testing.T) {
+	f := newCfxFixture(t, cfuModule{})
+	v, _ := held(t, f)
+	f.kids.setHanging(true)
+	defer f.kids.setHanging(false)
+	for deadline := time.Now().Add(10 * time.Second); f.kids.waiting() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the runner never looked the step up")
+		}
+		if f.ctrlClock.Pending() > 0 {
+			f.ctrlClock.Advance(ChildPoll)
+		}
+	}
+	released := make(chan error, 1)
+	go func() {
+		_, err := f.ctrl.Release(context.Background(), cfxRoot, v.ID, "it does not answer", nil)
+		released <- err
+	}()
+	select {
+	case err := <-released:
+		if err != nil {
+			t.Errorf("Release: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the release waits for the host")
+	}
+	if got, _ := f.ctrl.Change(context.Background(), v.ID); got.State != core.StateReleasing || f.lockOwner("composite:cfu") != "" {
+		t.Errorf("composite = %s, its lock held by %q; want it releasing, and the lock free", got.State, f.lockOwner("composite:cfu"))
+	}
+}
+
+// A repair runs under the composite's lock, which a restore of the controller
+// can have taken from it.
+func TestCompositeRepairTakesItsLock(t *testing.T) {
+	f := newCfxFixture(t)
+	v, _ := conflicted(t, f)
+	lock := func(q string, args ...any) {
+		t.Helper()
+		if _, err := f.ctrlDB.Writer().Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock("UPDATE core_locks SET owner = 'another' WHERE key = 'composite:cfx'")
+	_, err := repairC(f, cfxRoot, v.ID, core.RepairRequest{})
+	wantCode(t, err, errcode.LockHeld)
+	lock("DELETE FROM core_locks WHERE key = 'composite:cfx'")
+	if _, err := repairC(f, cfxRoot, v.ID, core.RepairRequest{}); err != nil {
+		t.Errorf("Repair: %v", err)
+	}
+	if owner := f.lockOwner("composite:cfx"); owner != v.ID {
+		t.Errorf("the composite's lock is held by %q, want %s", owner, v.ID)
 	}
 }
 

@@ -2,9 +2,12 @@ package dispatch
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 )
 
@@ -97,7 +100,7 @@ func (c dispatchChildren) Lookup(ctx context.Context, hostID, planID string, pri
 	}
 	agent, err := c.d.cfg.Hosts.Agent(ctx, hostID)
 	if err != nil {
-		return core.PlanLookup{}, err
+		return core.PlanLookup{}, c.goneFor(ctx, hostID, err)
 	}
 	return agent.Lookup(ctx, planID, private)
 }
@@ -108,9 +111,30 @@ func (c dispatchChildren) Retire(ctx context.Context, hostID, planID string) (co
 	}
 	agent, err := c.d.cfg.Hosts.Agent(ctx, hostID)
 	if err != nil {
-		return core.PlanLookup{}, err
+		return core.PlanLookup{}, c.goneFor(ctx, hostID, err)
 	}
 	return agent.Retire(ctx, planID)
+}
+
+// goneFor answers plan.not_found in place of err, for which hostID's agent was
+// not reached, when the host was revoked or deleted: its plans went with it, and
+// the composite that waits for one of them must not wait for ever. A host
+// enrolled again under its record counts as any other.
+func (c dispatchChildren) goneFor(ctx context.Context, hostID string, err error) error {
+	switch errcode.From(err).Code {
+	case errcode.HostOffline, errcode.NotFound:
+	default:
+		return err
+	}
+	var name, state string
+	qerr := c.d.cfg.DB.Read().QueryRowContext(ctx, "SELECT name, state FROM core_hosts WHERE id = ?", hostID).Scan(&name, &state)
+	switch {
+	case errors.Is(qerr, sql.ErrNoRows):
+		return errcode.New(errcode.PlanNotFound, "host "+hostID+" was deleted")
+	case qerr == nil && state == core.HostRevoked:
+		return errcode.New(errcode.PlanNotFound, "host "+name+" was revoked")
+	}
+	return err
 }
 
 func (c dispatchChildren) AckPrivate(ctx context.Context, hostID, changeID string, final bool) error {

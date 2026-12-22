@@ -399,7 +399,7 @@ func TestRestoreLooksAtTheBackupDestinations(t *testing.T) {
 	for _, page := range []string{"docs/user/modules/backups.md", "schemas/backups.destination.list/v1.json"} {
 		dcMentions(t, page, "withoutPassword", "newerCredentials", "outOfDate", "cannotForget", "credentialsWithheld", "elsewhere")
 	}
-	dcMentions(t, "docs/user/modules/backups.md", "`withhold`")
+	dcMentions(t, "docs/user/modules/backups.md", "darkpanel change release", "`withhold`")
 	dcMentions(t, "internal/modules/backups/controller/held.go", `w.log.Warn("backups: a host has repositories at `+unknown)
 }
 

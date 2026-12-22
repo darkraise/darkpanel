@@ -99,7 +99,7 @@ This reference is generated from the action schemas. `openapi.json` is the OpenA
 | GET | `/api/v1/changes/{id}/effects/{seq}/observe` | session or token | Observe one effect's resource now, changing nothing |
 | POST | `/api/v1/changes/{id}/effects/{seq}/resolve` | session or token | Resolve an unresolved effect |
 | POST | `/api/v1/changes/{id}/output` | session or token | Take a completed composite or long-running change's full output once, as the principal that applied it |
-| POST | `/api/v1/changes/{id}/release` | session or token | Give up a change that needs repair |
+| POST | `/api/v1/changes/{id}/release` | session or token | Give up a change that needs repair, or a composite that waits for a host |
 | POST | `/api/v1/changes/{id}/repair` | session or token | Repair a change that needs repair |
 | POST | `/api/v1/changes/{id}/revert` | session or token | Revert a pending change |
 | GET | `/api/v1/changes/{id}/steps` | session or token | List a composite change's steps |

@@ -472,6 +472,8 @@ type inprocChildren struct {
 	mu          sync.Mutex
 	ctrl, agent *Engine
 	unreachable bool
+	hanging     bool // calls for testHost return only when their context ends
+	hung        int  // calls that wait for that now
 	lose        map[string]bool
 	refuse      map[string]error
 	calls       []string // "<method> <host>", in call order
@@ -671,7 +673,33 @@ func (c *inprocChildren) Release(ctx context.Context, p core.Principal, hostID, 
 	return r, nil
 }
 
+func (c *inprocChildren) setHanging(v bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hanging = v
+}
+
+// waiting is how many calls hang.
+func (c *inprocChildren) waiting() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.hung
+}
+
 func (c *inprocChildren) Lookup(ctx context.Context, hostID, planID string, private bool) (core.PlanLookup, error) {
+	c.mu.Lock()
+	hanging := c.hanging && hostID == testHost
+	if hanging {
+		c.hung++
+	}
+	c.mu.Unlock()
+	if hanging {
+		<-ctx.Done()
+		c.mu.Lock()
+		c.hung--
+		c.mu.Unlock()
+		return core.PlanLookup{}, ctx.Err()
+	}
 	e, err := c.on("Lookup", hostID)
 	if err != nil {
 		return core.PlanLookup{}, err

@@ -253,6 +253,14 @@ ready, as long as you stay on the tab; after that, "Reveal recovery kit" in the
 repository's menu shows it. Each host has one repository per destination; a repository already at the location answers
 `backups.repo_exists` and changes nothing.
 
+The controller runs one setup at a time, and each waits for its host. Nothing
+bounds how long that takes, so a host that has gone silent holds up the setups
+of the others and the delete of its destination. Give such a setup up with
+**Release** on the page of its change, or with
+`darkpanel change release <id> --reason <why>`: the others go on at once. What the
+host still does is not stopped. The setup of a host that was revoked ends by
+itself.
+
 When a repository is already there, the dialog offers "Use the existing
 repository". The controller re-sends the password it still holds, and the kit
 then says that the password is unchanged instead of showing it. When it holds
@@ -702,7 +710,7 @@ the undo of an earlier one.
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
 | `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
-| `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller. See [Destinations](#destinations). |
+| `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot, or release the setup. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller. See [Destinations](#destinations). |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
 | `databases.engine_refused` | PostgreSQL or MySQL refused the dump, or a statement of the restore. An admin of the host reads the engine's own words in the run's cause or the change's error. |

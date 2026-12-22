@@ -192,9 +192,10 @@ test("an unknown change shows the API's error", async () => {
 })
 
 test.each([
-  ["Repair", "compensable"],
-  ["Decide step", "composite"],
-] as const)("%s that starts in place takes itself away and gives the heading its focus", async (name, kind) => {
+  ["Repair", "compensable", () => screen.getByRole("heading", { level: 1 })],
+  // Its composite can be released while it runs, so the group stays.
+  ["Decide step", "composite", () => screen.getByRole("region", { name: "Actions" })],
+] as const)("%s that starts in place takes itself away and gives its focus to what stays", async (name, kind, holder) => {
   let state: Change["state"] = "needs_repair"
   const now = () => ({ body: cpgChange({ class: kind, state }) })
   cpgRender({
@@ -212,5 +213,5 @@ test.each([
   button.focus()
   await user.keyboard("{Enter}")
   await waitFor(() => expect(button.isConnected).toBe(false))
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })))
+  await waitFor(() => expect(document.activeElement).toBe(holder()))
 })

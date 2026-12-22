@@ -85,10 +85,12 @@ func (e *Engine) repairComposite(ctx context.Context, p core.Principal, id strin
 	if err != nil {
 		return core.RepairResult{}, err
 	}
+	// It holds its lock already, unless it was releasing when the backup was
+	// taken that the controller was restored from.
 	if def.Spec.Unwind == core.UnwindReverse {
-		err = e.repairReverse(ctx, c, steps)
+		err = e.repairReverse(ctx, c, def.Spec.LockKeys, steps)
 	} else {
-		err = e.repairForward(ctx, c, steps)
+		err = e.repairForward(ctx, c, def.Spec.LockKeys, steps)
 	}
 	switch {
 	case errors.Is(err, errCompositeDone):
@@ -105,7 +107,7 @@ func (e *Engine) repairComposite(ctx context.Context, p core.Principal, id strin
 	return core.RepairResult{Change: &v}, nil
 }
 
-func (e *Engine) repairReverse(ctx context.Context, c compositeRow, steps []stepRow) error {
+func (e *Engine) repairReverse(ctx context.Context, c compositeRow, keys []string, steps []stepRow) error {
 	cursor := min(c.Cursor, len(steps)-1)
 	block, why, _, err := e.unwindBlocker(ctx, c, steps, cursor)
 	switch {
@@ -115,6 +117,9 @@ func (e *Engine) repairReverse(ctx context.Context, c compositeRow, steps []step
 		return errcode.New(errcode.NeedsRepair, why.Message+"; repair the child or decide the step first")
 	}
 	return e.claimComposite(ctx, c.ID, core.StateUndoing, func(tx *sql.Tx) error {
+		if _, err := takeLocks(ctx, tx, c.ID, keys, false); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE core_composites SET direction = ?, cursor = ? WHERE change_id = ?",
 			dirUnwind, cursor, c.ID); err != nil {
 			return err
@@ -127,9 +132,12 @@ func (e *Engine) repairReverse(ctx context.Context, c compositeRow, steps []step
 	})
 }
 
-func (e *Engine) repairForward(ctx context.Context, c compositeRow, steps []stepRow) error {
+func (e *Engine) repairForward(ctx context.Context, c compositeRow, keys []string, steps []stepRow) error {
 	claimForward := func() error {
 		return e.claimComposite(ctx, c.ID, core.StateApplying, func(tx *sql.Tx) error {
+			if _, err := takeLocks(ctx, tx, c.ID, keys, false); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, "UPDATE core_composites SET steps_deadline = ? WHERE change_id = ?",
 				noStepsDeadline, c.ID); err != nil {
 				return err
@@ -323,24 +331,45 @@ func (e *Engine) decideStep(ctx context.Context, p core.Principal, id, stepID, a
 	return core.RepairResult{Change: &v}, nil
 }
 
-// releaseComposite gives up a composite in needs_repair (1.3 Release): it
-// goes releasing with owner composite, keeping its composite lock, and the
-// runner releases its children in needs_repair. A repeated release of an
-// abandoned composite answers it.
+// waitsForHost reports whether composite c, which its runner owns, is at a step
+// that runs on a host. Nothing bounds how long that takes: a host may be gone,
+// or say for ever that it is at work. A step on the controller ends by itself.
+func waitsForHost(c compositeRow, steps []stepRow) bool {
+	switch c.State {
+	case core.StateApplying, core.StateUndoing, core.StateRecovering:
+		return c.Owner == core.OwnerComposite && c.Cursor >= 0 && c.Cursor < len(steps) && steps[c.Cursor].Host != ""
+	}
+	return false
+}
+
+// releaseComposite gives up a composite in needs_repair (1.3 Release), or one
+// that waits for a host: it goes releasing with owner composite, runs no
+// further step, and the runner releases its children in needs_repair. Its lock
+// is free at once, since that can take as long as the host likes; the children
+// hold locks of their own. A repeated release of an abandoned composite answers
+// it.
 func (e *Engine) releaseComposite(ctx context.Context, p core.Principal, id, reason string) (core.ReleaseResult, error) {
 	ctx = context.WithoutCancel(ctx)
 	if n := utf8.RuneCountInString(reason); n < 1 || n > 500 {
 		return core.ReleaseResult{}, errcode.New(errcode.InvalidInput, "a release reason is 1 to 500 characters")
 	}
+	// The runner holds the composite while a host has not answered it, longer
+	// than the caller waits for this answer.
+	if c, steps, err := loadComposite(ctx, e.cfg.Base.DB.Read(), id); err == nil && waitsForHost(c, steps) {
+		e.interruptComposite(id)
+	}
 	unlock := e.compositeLock(id)
 	defer unlock()
-	c, _, err := loadComposite(ctx, e.cfg.Base.DB.Read(), id)
+	c, steps, err := loadComposite(ctx, e.cfg.Base.DB.Read(), id)
 	if err != nil {
 		return core.ReleaseResult{}, err
 	}
 	if c.State != core.StateAbandoned {
-		if err := compositeUnowned(c); err != nil {
-			return core.ReleaseResult{}, err
+		running := waitsForHost(c, steps)
+		if !running {
+			if err := compositeUnowned(c); err != nil {
+				return core.ReleaseResult{}, err
+			}
 		}
 		input, err := json.Marshal(map[string]string{"reason": reason})
 		if err != nil {
@@ -348,7 +377,10 @@ func (e *Engine) releaseComposite(ctx context.Context, p core.Principal, id, rea
 		}
 		now := e.cfg.Base.Clock.Now()
 		err = e.cfg.Base.DB.Write(ctx, func(tx *sql.Tx) error {
-			if err := claim(ctx, tx, now, id, "", core.OwnerComposite, core.StateNeedsRepair, core.StateReleasing); err != nil {
+			if err := claim(ctx, tx, now, id, c.Owner, core.OwnerComposite, c.State, core.StateReleasing); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM core_locks WHERE owner = ?", id); err != nil {
 				return err
 			}
 			return e.cfg.Journal.Append(ctx, tx, core.JournalEntry{
@@ -363,7 +395,11 @@ func (e *Engine) releaseComposite(ctx context.Context, p core.Principal, id, rea
 		case err != nil:
 			return core.ReleaseResult{}, fmt.Errorf("lifecycle: release composite %s: %w", id, err)
 		}
-		e.goRun(func() { e.runComposite(id, nil) })
+		if running {
+			e.wakeComposite(id)
+		} else {
+			e.goRun(func() { e.runComposite(id, nil) })
+		}
 	}
 	v, err := e.Change(ctx, id)
 	if err != nil {
@@ -377,7 +413,7 @@ func (e *Engine) releaseComposite(ctx context.Context, p core.Principal, id, rea
 // parent. A child that cannot answer now (its agent unreachable, an owner
 // such as a running repair, a live task unit) is retried at the next poll.
 // Once every child is settled, the step rows are released and the composite
-// is abandoned, releasing its lock.
+// is abandoned.
 func (e *Engine) releaseStep(ctx context.Context, c compositeRow, steps []stepRow) error {
 	kids, err := e.kids()
 	if err != nil {
@@ -426,7 +462,7 @@ func (e *Engine) releaseStep(ctx context.Context, c compositeRow, steps []stepRo
 		e.publishStep(c.ID, s.ID, s.Host, core.StepReleased, s.ChildID)
 	}
 	if _, err := e.transition(ctx, c.ID, transition{
-		from: core.StateReleasing, to: core.StateAbandoned, owner: newOwner(""), release: true,
+		from: core.StateReleasing, to: core.StateAbandoned, owner: newOwner(""),
 		phase: phaseRelease, result: resultOK, actor: ActorRecovery,
 	}); err != nil {
 		return err

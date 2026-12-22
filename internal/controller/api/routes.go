@@ -63,7 +63,7 @@ func (s *Server) networkRoutes() []route {
 			handler: s.handleUndo},
 		{method: http.MethodPost, path: "/api/v1/changes/{id}/repair", summary: "Repair a change that needs repair",
 			handler: s.handleRepair},
-		{method: http.MethodPost, path: "/api/v1/changes/{id}/release", summary: "Give up a change that needs repair",
+		{method: http.MethodPost, path: "/api/v1/changes/{id}/release", summary: "Give up a change that needs repair, or a composite that waits for a host",
 			handler: s.handleRelease},
 		{method: http.MethodGet, path: "/api/v1/changes/{id}/effects", summary: "List a change's effects",
 			handler: s.handleEffects},

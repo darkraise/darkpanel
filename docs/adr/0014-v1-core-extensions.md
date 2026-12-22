@@ -46,7 +46,9 @@ design's section numbers are cited as "spec 1.n".
   under the repaired change's own locks by a repair change of depth 1 (a
   repair is never repaired), or given up by an audited release (`admin`,
   with a reason, journaled as phase `release`), which abandons its
-  non-terminal effects.
+  non-terminal effects. A composite that waits for a step on a host can be
+  released too, since nothing bounds how long a host takes. Its lock is free at
+  once; the runner still follows the children to their end.
 - **Module recovery handlers (spec 1.3b).** An action may declare a module
   `Recoverer` that the engine runs, owned `module`, when apply or verify
   fails without an unresolved effect, and that repair runs again. This is the

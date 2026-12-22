@@ -387,7 +387,7 @@ func (a *app) applyRepairPlan(cmd *cobra.Command, c *client, plan planWire) erro
 func (a *app) changeReleaseCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "release <id>",
-		Short: "Give up a change that needs repair, abandoning its unsettled effects",
+		Short: "Give up a change that needs repair, abandoning its unsettled effects, or a composite that waits for a host",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			reason, _ := cmd.Flags().GetString("reason")

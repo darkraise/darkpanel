@@ -381,6 +381,30 @@ func m12Rotate(e *e2e, id, key string) {
 	m12Run(e, e.admin(), "", "backups.destination.update", in)
 }
 
+// m12Refused plans name on the controller, or applies it when the plan is not
+// refused, and answers the refusal's text, "" when there is none.
+func m12Refused(e *e2e, name string, input map[string]any) string {
+	e.t.Helper()
+	base := "/api/v1/actions/" + name + "/v1/"
+	r := e.do("POST", base+"plan", map[string]any{"input": input}, e.admin())
+	if r.status != 200 {
+		return string(r.body)
+	}
+	var plan struct {
+		PlanID       string  `json:"planId"`
+		Confirmation *string `json:"confirmation"`
+	}
+	e.want(r, 200, &plan)
+	body := map[string]any{"planId": plan.PlanID}
+	if plan.Confirmation != nil {
+		body["confirmation"] = *plan.Confirmation
+	}
+	if r = e.do("POST", base+"apply", body, e.admin()); r.status != 200 {
+		return string(r.body)
+	}
+	return ""
+}
+
 // TestM12ForgetTakesTheCredentials: an admin forgets the repository on a host
 // that is no longer trusted and changes the destination's key at once. The
 // host answers that it forgot the repository, but goes on listing it. It is
@@ -626,6 +650,99 @@ func TestM12ForgetThatDidNothing(t *testing.T) {
 			if strings.Contains(asked, "second-key") {
 				t.Error("the host was sent the second key although it may have been told to forget its repository")
 			}
+		})
+	}
+}
+
+// TestM12SetupItsHostNeverEnds: a host that says for good that it is still at
+// it, or falls silent, holds up neither the other hosts' setups nor the
+// destination once an admin gives its setup up, and a setup on a host that was
+// revoked ends by itself.
+func TestM12SetupItsHostNeverEnds(t *testing.T) {
+	const bad, good = "h-1-bad", "h-2-good"
+	for _, how := range []string{"says that it is running", "falls silent", "is revoked"} {
+		t.Run(how, func(t *testing.T) {
+			var mu sync.Mutex
+			var attach string
+			e := qaStart(t)
+			restic := &m12Restic{made: map[string]bool{}}
+			m12Host(e, good, restic)
+			m12Host(e, bad, restic, func(a *coretest.FakeAgent) {
+				plan, lookup := a.PlanFunc, a.LookupFunc
+				a.PlanFunc = func(ctx context.Context, p core.Principal, ref core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
+					v, err := plan(ctx, p, ref, in, o)
+					if ref.Name == "backups.repo.attach" {
+						mu.Lock()
+						attach = v.PlanID
+						mu.Unlock()
+					}
+					return v, err
+				}
+				a.LookupFunc = func(ctx context.Context, planID string, private bool) (core.PlanLookup, error) {
+					lk, err := lookup(ctx, planID, private)
+					mu.Lock()
+					defer mu.Unlock()
+					if planID == attach {
+						return core.PlanLookup{Status: core.LookupRunning, ChangeID: lk.ChangeID}, nil
+					}
+					return lk, err
+				}
+			})
+			m12Run(e, e.admin(), "", "backups.destination.create", m12Settings("first-key"))
+			id := m12Listed(e).ID
+			var plan struct {
+				PlanID string `json:"planId"`
+			}
+			e.want(e.do("POST", "/api/v1/actions/backups.repo.init/v1/plan", map[string]any{"input": map[string]any{"hostId": bad, "destination": id}}, e.admin()), 200, &plan)
+			var setup change
+			if r := e.do("POST", "/api/v1/actions/backups.repo.init/v1/apply", map[string]any{"planId": plan.PlanID}, e.admin()); json.Unmarshal(r.body, &setup) != nil || setup.ID == "" {
+				t.Fatalf("init: %d %s", r.status, r.body)
+			}
+			pass := func() { e.clock.Advance(30 * time.Second) }
+			state := func() string {
+				t.Helper()
+				e.want(e.do("GET", "/api/v1/changes/"+setup.ID, nil, e.admin()), 200, &setup)
+				return setup.State
+			}
+			eventually(t, "the setup waiting for the host", pass, func() bool { mu.Lock(); defer mu.Unlock(); return attach != "" })
+			waits := core.StateApplying
+			switch how {
+			case "falls silent":
+				e.s.sessions.Disconnect(bad)
+				waits = core.StateRecovering
+			case "is revoked":
+				m12Run(e, e.admin(), "", "core.host.revoke", map[string]any{"hostId": bad})
+				eventually(t, "the setup ended", pass, func() bool { return state() == core.StateFailed || state() == core.StateReverted })
+				if refused := m12Refused(e, "backups.destination.delete", map[string]any{"id": id}); refused != "" {
+					t.Errorf("a delete of the destination: %s", refused)
+				}
+				return
+			}
+			eventually(t, "the setup "+waits, pass, func() bool { return state() == waits })
+			for range 60 {
+				pass()
+				time.Sleep(5 * time.Millisecond)
+			}
+			if got := state(); got != waits {
+				t.Fatalf("half an hour later the setup is %s, want it %s as before", got, waits)
+			}
+			way := "darkpanel change release " + setup.ID
+			if refused := m12Refused(e, "backups.destination.delete", map[string]any{"id": id, "giveUp": []string{bad}}); !strings.Contains(refused, way) {
+				t.Errorf("a delete of the destination: %q; want it to name %q", refused, way)
+			}
+			e.want(e.do("POST", "/api/v1/changes/"+setup.ID+"/release", map[string]any{"reason": "the host does not end it"}, e.admin()), 200, nil)
+			m12Run(e, e.admin(), "", "backups.repo.init", map[string]any{"hostId": good, "destination": id})
+			m12Run(e, e.admin(), good, "backups.repo.forget", map[string]any{"destination": id})
+			var refused string
+			eventually(t, "the other host's forget heard of", pass, func() bool {
+				refused = m12Refused(e, "backups.destination.delete", map[string]any{"id": id, "giveUp": []string{bad}})
+				return refused == "" || !strings.Contains(refused, good)
+			})
+			if refused != "" {
+				t.Errorf("a delete of the destination after the release: %s", refused)
+			}
+			m12Run(e, e.admin(), "", "core.host.revoke", map[string]any{"hostId": bad})
+			eventually(t, "the released setup abandoned", pass, func() bool { return state() == core.StateAbandoned })
 		})
 	}
 }

@@ -64,7 +64,7 @@ const (
 )
 
 // setupLock is the lock key the engine holds for backups.repo.init, the
-// module's one composite, until it or its undo has ended.
+// module's one composite, until it or its undo has ended or was given up.
 const setupLock = "composite:" + moduleID
 
 var refRepoList = core.ActionRef{Name: moduleID + ".repo.list", Version: 1}
@@ -137,6 +137,17 @@ func unfinished(ctx context.Context, q querier) (setup, error) {
 	return s, nil
 }
 
+// refusal says that s is in the way and how to end it: a host can leave it
+// waiting for good.
+func (s setup) refusal(ctx context.Context, q querier, code errcode.Code, destination string) error {
+	name := s.Host
+	if err := q.QueryRowContext(ctx, `SELECT name FROM core_hosts WHERE id = ?`, s.Host).Scan(&name); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("backups: read host %s: %w", s.Host, err)
+	}
+	return errcode.New(code, fmt.Sprintf("change %s is still setting up the repository of %s at destination %s; let it end, "+
+		"or give it up with darkpanel change release %s --reason <why>", s.Change, name, destination, s.Change))
+}
+
 // notInSetup refuses while a setup at destination r is unfinished: its host
 // may have the repository already, with a password the controller still
 // counts as forgotten or does not hold yet.
@@ -145,12 +156,7 @@ func notInSetup(ctx context.Context, q querier, r row) error {
 	if err != nil || s.Destination != r.ID {
 		return err
 	}
-	name := s.Host
-	if err := q.QueryRowContext(ctx, `SELECT name FROM core_hosts WHERE id = ?`, s.Host).Scan(&name); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("backups: read host %s: %w", s.Host, err)
-	}
-	return errcode.New(errcode.BackupsDestinationInUse,
-		fmt.Sprintf("change %s is still setting up the repository of %s at destination %s; let it end or settle it first", s.Change, name, r.Name))
+	return s.refusal(ctx, q, errcode.BackupsDestinationInUse, r.Name)
 }
 
 // setRepo records that change set up the repository at location that the

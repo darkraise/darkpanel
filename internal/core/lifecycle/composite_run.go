@@ -319,9 +319,11 @@ type compLock struct {
 
 // compWaker is the wake channel of a composite's runner. runners counts the
 // runners of the composite, so the entry is dropped when the last one ends.
+// stop ends the pass one of them is at; nil between passes.
 type compWaker struct {
 	ch      chan struct{}
 	runners int
+	stop    context.CancelFunc
 }
 
 // compositeLock serializes everything that acts on composite id in this
@@ -374,7 +376,7 @@ func (e *Engine) compositeWaker(id string) (chan struct{}, func()) {
 
 // wakeComposite ends the current wait of composite id's runner, so it looks
 // its child up now. A composite without a runner has nothing to wake.
-func (e *Engine) wakeComposite(id string) { //nolint:unused // for the routes that see a waited-for child end
+func (e *Engine) wakeComposite(id string) {
 	e.compMu.Lock()
 	w := e.compWake[id]
 	e.compMu.Unlock()
@@ -384,6 +386,35 @@ func (e *Engine) wakeComposite(id string) { //nolint:unused // for the routes th
 	select {
 	case w.ch <- struct{}{}:
 	default:
+	}
+}
+
+// compositePass registers a pass of composite id's runner under the returned
+// context, which interruptComposite ends, until the returned function is called.
+func (e *Engine) compositePass(ctx context.Context, id string) (context.Context, func()) {
+	pass, stop := context.WithCancel(ctx)
+	set := func(f context.CancelFunc) {
+		e.compMu.Lock()
+		defer e.compMu.Unlock()
+		if w := e.compWake[id]; w != nil {
+			w.stop = f
+		}
+	}
+	set(stop)
+	return pass, func() {
+		set(nil)
+		stop()
+	}
+}
+
+// interruptComposite ends the pass composite id's runner is at, with the call
+// it waits for. The next pass finds the composite as persisted, as one after a
+// restart of the controller does.
+func (e *Engine) interruptComposite(id string) {
+	e.compMu.Lock()
+	defer e.compMu.Unlock()
+	if w := e.compWake[id]; w != nil && w.stop != nil {
+		w.stop()
 	}
 }
 
@@ -472,10 +503,21 @@ func (e *Engine) compositeGiveUp(ctx context.Context, id string, failures int) e
 		"step %s: the composite runner failed %d times in a row; the controller log has each error", s.ID, failures)})
 }
 
-// compositeStep is one pass of the runner, under the composite's lock.
+// compositeStep is one pass of the runner, under the composite's lock. That
+// interruptComposite ended one is no failure.
 func (e *Engine) compositeStep(ctx context.Context, id string, run *compositeRun) error {
 	unlock := e.compositeLock(id)
 	defer unlock()
+	pass, done := e.compositePass(ctx, id)
+	defer done()
+	err := e.compositeActs(pass, id, run)
+	if err != nil && !errors.Is(err, errCompositeDone) && pass.Err() != nil && ctx.Err() == nil {
+		return waitChild(ChildPoll)
+	}
+	return err
+}
+
+func (e *Engine) compositeActs(ctx context.Context, id string, run *compositeRun) error {
 	c, steps, err := loadComposite(ctx, e.cfg.Base.DB.Read(), id)
 	if err != nil {
 		return err
@@ -774,20 +816,22 @@ func (e *Engine) isReadStep(s stepRow) bool {
 }
 
 // lookupChild looks step s's child up. A plan its side no longer holds was
-// purged unapplied, since a plan with a change is kept, so it reads as
-// retired.
+// purged unapplied, since a plan with a change is kept, or its host is gone for
+// good: either way nobody can say more of it, so it reads as retired, with what
+// was answered as its Error.
 func lookupChild(ctx context.Context, kids Children, s stepRow) (core.PlanLookup, error) {
 	lk, err := kids.Lookup(ctx, s.Host, s.PlanID, false)
-	if errcode.From(err).Code == errcode.PlanNotFound {
-		return core.PlanLookup{Status: core.LookupRetired}, nil
-	}
-	return lk, err
+	return retiredIfGone(lk, err)
 }
 
 func retireChild(ctx context.Context, kids Children, s stepRow) (core.PlanLookup, error) {
 	lk, err := kids.Retire(ctx, s.Host, s.PlanID)
-	if errcode.From(err).Code == errcode.PlanNotFound {
-		return core.PlanLookup{Status: core.LookupRetired}, nil
+	return retiredIfGone(lk, err)
+}
+
+func retiredIfGone(lk core.PlanLookup, err error) (core.PlanLookup, error) {
+	if e := errcode.From(err); e.Code == errcode.PlanNotFound {
+		return core.PlanLookup{Status: core.LookupRetired, Error: &core.ChangeError{Code: string(e.Code), Message: e.Detail}}, nil
 	}
 	return lk, err
 }
@@ -859,6 +903,9 @@ func (e *Engine) forwardObserve(ctx context.Context, c compositeRow, s stepRow, 
 		return waitChild(ChildPoll)
 	case lk.Status == core.LookupRetired:
 		why := "its plan was retired without a change"
+		if lk.Error != nil {
+			why = "nothing tells what became of it: " + lk.Error.Message
+		}
 		if s.Err != nil {
 			why += " after " + s.Err.Message
 		}

@@ -75,6 +75,13 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
   )
 }
 
+// waitsForAHost reports whether change is a composite that still runs. Nothing
+// bounds how long a host takes for a step of one, so it can be given up as it
+// is; the controller refuses that while the step is its own.
+function waitsForAHost(change: Change): boolean {
+  return change.class === "composite" && ["applying", "undoing", "recovering"].includes(change.state)
+}
+
 function ReleaseDialog({ change, onClose, onDone }: { change: Change; onClose: () => void; onDone: (message: string) => void }) {
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
@@ -109,7 +116,9 @@ function ReleaseDialog({ change, onClose, onDone }: { change: Change; onClose: (
         <DialogHeader>
           <DialogTitle>Release this change?</DialogTitle>
           <DialogDescription>
-            Releasing gives the change up: its locks are freed and every effect it could not settle is abandoned as it is.
+            {waitsForAHost(change)
+              ? "Releasing gives the change up: it runs no further step and its lock is freed. What its host is still doing is not stopped."
+              : "Releasing gives the change up: its locks are freed and every effect it could not settle is abandoned as it is."}
           </DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
@@ -195,8 +204,8 @@ function useCanOperate(change: Change): boolean {
 }
 
 // ChangeActions offers what can be done to a change: Undo on an undoable
-// one, and Repair, Release and, for a composite, a step decision on one
-// that needs repair.
+// one, Release on a composite that may wait for its host, and Repair, Release
+// and, for a composite, a step decision on one that needs repair.
 export function ChangeActions({ change }: { change: Change }) {
   const client = useQueryClient()
   const admin = isAdmin(useSession().session)
@@ -209,6 +218,7 @@ export function ChangeActions({ change }: { change: Change }) {
   const [repaired, setRepaired] = useState(false)
   const noticeRef = useRef<HTMLParagraphElement>(null)
   const needsRepair = change.state === "needs_repair"
+  const releasable = admin && (needsRepair || waitsForAHost(change))
 
   // The button that opened a dialog may be gone once its action has moved
   // the change on, and the dialog can only give focus back to an element
@@ -237,7 +247,7 @@ export function ChangeActions({ change }: { change: Change }) {
 
   // A release moves the change out of needs_repair; the report of what it
   // abandoned must outlive that.
-  if (!operate || (!undoOffered(change) && !needsRepair && notice === null)) return null
+  if (!operate || (!undoOffered(change) && !needsRepair && !releasable && notice === null)) return null
   return (
     <section aria-label="Actions" className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
@@ -247,16 +257,14 @@ export function ChangeActions({ change }: { change: Change }) {
           </Button>
         )}
         {needsRepair && (
-          <>
-            <LeavingButton busy={repairing} onClick={() => void repair()}>
-              Repair
-            </LeavingButton>
-            {admin && (
-              <Button variant="destructive" onClick={() => setDialog("release")}>
-                Release
-              </Button>
-            )}
-          </>
+          <LeavingButton busy={repairing} onClick={() => void repair()}>
+            Repair
+          </LeavingButton>
+        )}
+        {releasable && (
+          <Button variant="destructive" onClick={() => setDialog("release")}>
+            Release
+          </Button>
         )}
       </div>
       {needsRepair && change.class === "composite" && <StepDecision change={change} onError={setError} />}

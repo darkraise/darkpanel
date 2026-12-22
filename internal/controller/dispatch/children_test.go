@@ -141,6 +141,42 @@ func TestChildrenRouteAgentChangeOperations(t *testing.T) {
 	}
 }
 
+// A host that was revoked or deleted is never asked again, so a composite must
+// not wait for what it would say of a step. One that is only offline comes back.
+func TestChildrenOfAHostThatIsGone(t *testing.T) {
+	h, d := newDispatcher(t)
+	ctx := context.Background()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := h.db.Writer().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO core_hosts (id, name, state, created_at) VALUES ('h2', 'web-2', 'enrolled', '2026-10-17T00:00:00Z')`)
+	kids := d.Children()
+	for _, c := range []struct {
+		name, change string
+		code         errcode.Code
+		says         string
+	}{
+		{"offline", "", errcode.HostOffline, ""},
+		{"revoked", `UPDATE core_hosts SET state = 'revoked' WHERE id = 'h2'`, errcode.PlanNotFound, "host web-2 was revoked"},
+		{"enrolled again", `UPDATE core_hosts SET state = 'enrolled' WHERE id = 'h2'`, errcode.HostOffline, ""},
+		{"deleted", `DELETE FROM core_hosts WHERE id = 'h2'`, errcode.PlanNotFound, "host h2 was deleted"},
+	} {
+		if c.change != "" {
+			exec(c.change)
+		}
+		_, looked := kids.Lookup(ctx, "h2", "01PLAN", false)
+		_, retired := kids.Retire(ctx, "h2", "01PLAN")
+		for call, err := range map[string]error{"Lookup": looked, "Retire": retired} {
+			if errcode.From(err).Code != c.code || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("%s on a host that is %s: %v, want %s %s", call, c.name, err, c.code, c.says)
+			}
+		}
+	}
+}
+
 func TestChildrenRefuseAViewOfAnotherChange(t *testing.T) {
 	h, d := newDispatcher(t)
 	h.clients.Add(testHost, &coretest.FakeAgent{
