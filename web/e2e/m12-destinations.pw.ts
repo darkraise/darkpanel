@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test"
 import { HOST_ID, mockApi } from "./fixtures"
+import { escaping } from "./page-checks"
 import * as m12 from "../src/modules/m12-fixtures"
 
 // The backup destinations page (spec UI-1, UX-2, UX-10): an SFTP destination
@@ -127,6 +128,6 @@ for (const vp of VIEWPORTS) {
     await page.setViewportSize(vp)
     await page.goto(URL())
     await expect(page.getByText("Storage box").first()).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(await escaping(page)).toEqual([])
   })
 }

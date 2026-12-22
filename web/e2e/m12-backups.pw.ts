@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test"
 import { HOST_ID, mockApi } from "./fixtures"
+import { escaping } from "./page-checks"
 import * as m12 from "../src/modules/m12-fixtures"
 
 // The Backups tab (spec UI-2, UI-3, UX-1, UX-3, UX-4, UX-10): a repository set
@@ -192,6 +193,6 @@ for (const vp of VIEWPORTS) {
     await page.setViewportSize(vp)
     await page.goto(TAB())
     await expect(page.getByRole("table", { name: "Snapshots" })).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(await escaping(page)).toEqual([])
   })
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test"
 import { HOST_ID, mockApi } from "./fixtures"
+import { escaping } from "./page-checks"
 import * as m12 from "../src/modules/m12-fixtures"
 
 // The Stacks tab (spec UI-6, UX-1, UX-7, UX-9) by keyboard alone: a stack that
@@ -356,7 +357,7 @@ for (const vp of VIEWPORTS) {
     const seen = await open(page)
     seen.refused = true
     await page.setViewportSize(vp)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(await escaping(page)).toEqual([])
     await theName(page).click()
     const sheet = theSheet(page)
     await expect(sheet.getByRole("table", { name: "Deploy history" })).toBeVisible()

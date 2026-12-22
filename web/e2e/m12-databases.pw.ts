@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test"
 import { HOST_ID, mockApi } from "./fixtures"
+import { escaping } from "./page-checks"
 import * as m12 from "../src/modules/m12-fixtures"
 
 // The Databases tab (spec UI-5, UX-1, UX-6, UX-9) by keyboard alone: an
@@ -169,7 +170,7 @@ for (const vp of VIEWPORTS) {
   test(`no sideways scroll at ${vp.width}`, async ({ page }) => {
     await open(page)
     await page.setViewportSize(vp)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(await escaping(page)).toEqual([])
     await page.getByRole("button", { name: "shop-db", exact: true }).click()
     await expect(page.getByRole("table", { name: "Users" })).toBeVisible()
     expect(await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)

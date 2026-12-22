@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 import * as m12 from "../src/modules/m12-fixtures"
 import { dockerOf, HOST_ID, mockApi } from "./fixtures"
+import { escaping } from "./page-checks"
 
 // The image updates of the Docker tab by the keyboard alone (UX-8): a check,
 // a project's update through its stack, and an update window, with the focus
@@ -125,7 +126,7 @@ test("an admin sets a project's update window, and one under an hour is refused"
 test("the containers stack as cards on a phone, without sideways scroll", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await boot(page, "operate")
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  expect(await escaping(page)).toEqual([])
   const stop = page.getByRole("button", { name: "Stop shop-web-1" })
   await stop.scrollIntoViewIfNeeded()
   await expect(stop).toBeInViewport({ ratio: 1 })
