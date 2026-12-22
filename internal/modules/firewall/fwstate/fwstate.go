@@ -94,6 +94,7 @@ type Packet struct {
 	Proto    string // "tcp", "udp", "icmp", ...
 	CtState  string // conntrack state: "NEW", "ESTABLISHED", ...
 	Mark     uint32
+	First    bool // the first packet of a source that no rule has counted yet
 }
 
 // Verdict is what the evaluator decided.

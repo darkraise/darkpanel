@@ -67,6 +67,8 @@ type walker struct {
 	mark     markState  // the packet mark
 	conn     markState  // the connection mark
 
+	lists map[string]int // how often each list of -m recent counts the source of a first packet
+
 	hookBy   string // the rule or policy that accepted in the hook walked last
 	filterBy string // the rule or policy that accepted in the filter table's hook
 	lastBy   string // the rule or policy that accepted in the last hook that had one

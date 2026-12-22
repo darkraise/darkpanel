@@ -14,6 +14,11 @@ import (
 func (w *walker) modules(t *netfilter.Table, r *netfilter.Rule) (tri, string) {
 	res, why := yes, ""
 	for _, m := range r.Matches {
+		if m.Module == "recent" && res == maybe {
+			// Whether the kernel gets as far as this list is unknown, and so
+			// is what the lists hold from here on.
+			w.pkt.First = false
+		}
 		v, reason := w.module(t, m)
 		switch {
 		case v == no:
@@ -67,9 +72,59 @@ func (w *walker) module(t *netfilter.Table, m netfilter.Match) (tri, string) {
 	case "hl":
 		return maybe, "the hop limit is not modelled"
 	case "limit", "recent", "statistic":
+		switch {
+		case w.pkt.First && m.Module == "limit":
+			return yes, ""
+		case w.pkt.First && m.Module == "recent":
+			return w.recent(m)
+		}
 		return maybe, "match " + m.Module + " depends on rates or earlier packets"
 	}
 	return maybe, "match " + m.Module + " is not modelled"
+}
+
+// recent applies -m recent to the first packet of a source. Its lists hold
+// the source only from this walk, and w.lists counts how often: --set puts
+// it on one, and an --update that matches counts it once more when it is
+// there. Who is on a list of destinations is not known.
+func (w *walker) recent(m netfilter.Match) (tri, string) {
+	var ask netfilter.Option
+	list, hits, dest := "DEFAULT", 0, false
+	for _, o := range m.Options {
+		switch o.Name {
+		case "set", "rcheck", "update", "remove":
+			ask = o
+		case "name":
+			list = o.Values[0]
+		case "rdest":
+			dest = true
+		case "hitcount":
+			var err error
+			if hits, err = strconv.Atoi(o.Values[0]); err != nil {
+				return maybe, "match recent --hitcount " + strconv.Quote(o.Values[0]) + " is not a number"
+			}
+		}
+	}
+	n := w.lists[list]
+	found := n > 0 && n >= hits
+	switch {
+	case ask.Name == "set" && dest:
+		return toTri(!ask.Neg), ""
+	case ask.Name == "" || dest:
+		return maybe, "match recent depends on earlier packets"
+	case ask.Name == "set":
+		found = true
+		n++
+	case ask.Name == "update" && n > 0 && found != ask.Neg:
+		n++
+	case ask.Name == "remove":
+		n = 0
+	}
+	if w.lists == nil {
+		w.lists = map[string]int{}
+	}
+	w.lists[list] = n
+	return toTri(found != ask.Neg), ""
 }
 
 // options combines a module's options, each decided by check; a negated
