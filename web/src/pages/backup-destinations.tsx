@@ -2,7 +2,6 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Archive, MoreHorizontal } from "lucide-react"
 import { PageHeader } from "darkraise-ui/layout"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
@@ -14,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
 import { ReviewDialog } from "@/components/review-dialog"
+import { LoadError } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
@@ -30,6 +30,9 @@ type Dialogue =
 // How often the list is read while hosts still hold old credentials: they are
 // sent after the change that made them has ended.
 const STALE_POLL_MS = 10_000
+// How often it is read otherwise: the controller checks once a minute which
+// hosts still have their repositories, and no event says that one is gone.
+const IDLE_POLL_MS = 60_000
 
 type ProbeResult = { result: "reachable" | "unauthorised" | "host_key_mismatch" | "unreachable"; detail?: string }
 
@@ -205,7 +208,7 @@ export function BackupDestinationsPage() {
   const destinations = useQuery({
     queryKey: DESTINATIONS_QUERY_KEY,
     queryFn: listDestinations,
-    refetchInterval: ({ state }) => (state.data?.destinations.some((d) => d.outOfDate.length > 0) ? STALE_POLL_MS : false),
+    refetchInterval: ({ state }) => (state.data?.destinations.some((d) => d.outOfDate.length > 0) ? STALE_POLL_MS : IDLE_POLL_MS),
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const [dialogue, setDialogue] = useState<Exclude<Dialogue, { kind: "delete" }> | null>(null)
@@ -229,17 +232,6 @@ export function BackupDestinationsPage() {
         <Skeleton className="h-10 w-full" />
       </div>
     )
-  } else if (destinations.isError) {
-    body = (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription className="flex flex-col items-start gap-2">
-          <span>{`Couldn't load the backup destinations: ${errorMessage(destinations.error)}`}</span>
-          <Button size="sm" variant="outline" onClick={() => void destinations.refetch()}>
-            Retry
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
   } else if (empty) {
     // darkraise-ui's EmptyState title is an h3; the hidden h2 keeps the
     // heading levels from skipping one.
@@ -254,7 +246,7 @@ export function BackupDestinationsPage() {
         />
       </>
     )
-  } else {
+  } else if (destinations.data !== undefined) {
     body = <DestinationsTable destinations={destinations.data.destinations} hosts={hosts.data?.hosts} onPick={pick} />
   }
 
@@ -271,7 +263,10 @@ export function BackupDestinationsPage() {
           )
         }
       />
-      {body}
+      <div className="flex flex-col gap-4">
+        {destinations.isError && <LoadError what="the backup destinations" error={destinations.error} onRetry={() => void destinations.refetch()} />}
+        {body}
+      </div>
       {dialogue?.kind === "form" && (
         <DestinationForm destination={dialogue.destination} hidden={reviews.review !== null} onCancel={close} onReview={reviews.open} />
       )}

@@ -22,8 +22,9 @@ const created = {
   sftp: { host: "box.example.com", port: 23, user: "u1", basePath: "/backups", knownHosts: KNOWN, publicKey: m12.sftpPublicKey },
 }
 
-async function open(page: Page, list: () => unknown[]) {
-  await mockApi(page, { signedIn: true })
+// tabs gives the hosts their M12 tabs.
+async function open(page: Page, list: () => unknown[], tabs = false) {
+  await mockApi(page, { signedIn: true, m12: tabs })
   await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 200\n\n" }))
   await page.route(/\/actions\/backups\.destination\.list\/v1\/read$/, (route) => json(route, { output: { destinations: list() } }))
 }
@@ -120,6 +121,77 @@ test("add an SFTP destination by keyboard", async ({ page, context }) => {
   await page.keyboard.press("Enter")
   await expect(dialog.getByRole("status")).toContainText("Reachable:")
   expect(probed).toEqual({ input: { destination: "dst-new", hostId: HOST_ID } })
+})
+
+const planOf = (action: string, hostId: string | null, confirmation: string, diff: object[]) => ({ planId: `plan-${action}`, hostId, action, version: 1, inputHash: "sha256:fixture", diff, guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation })
+const changeOf = (action: string, hostId: string | null) => ({ id: `change-${action}`, hostId, action, version: 1, class: "irreversible", state: "completed", actor: "user:admin", createdAt: "2026-12-13T09:00:00Z", updatedAt: "2026-12-13T09:00:00Z", revertDeadline: null, output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null })
+
+// The controller notices a forget at its next look at the host, up to a minute
+// after the change has ended: too late for the page the operator opens next.
+test("a repository forgotten on its host frees the destination without a reload", async ({ page }) => {
+  await page.clock.install()
+  const s3 = { ...m12.destinationsDefault[0]!, hosts: ["web-1"] }
+  let destinations: unknown[] = [s3]
+  let repos = m12.reposDefault
+  await open(page, () => destinations, true)
+  await page.route(/\/actions\/backups\.repo\.list\/v1\/read$/, (route) => json(route, { output: { repos } }))
+  await page.route(/\/actions\/backups\.plan\.list\/v1\/read$/, (route) => json(route, { output: { plans: [] } }))
+  await page.route(/\/actions\/backups\.repo\.forget\/v1\/plan$/, (route) => json(route, planOf("backups.repo.forget", HOST_ID, "web-1", [{ op: "-", text: "Darkpanel's record and secrets of the repository" }])))
+  await page.route(/\/actions\/backups\.repo\.forget\/v1\/apply$/, (route) => {
+    repos = []
+    return json(route, changeOf("backups.repo.forget", HOST_ID))
+  })
+  // Every host whose password is still held is named, however many there are.
+  const held = Array.from({ length: 40 }, (_, i) => `tenant-${i}-${"x".repeat(50)}`).join(", ")
+  const lines = [
+    { op: "-", text: `s3 destination Offsite S3: ${s3.location}` },
+    { op: " ", text: "repositories already at this location are not touched" },
+    { op: "-", text: `the repository passwords the controller still holds for ${held}` },
+    { op: " ", text: "afterwards only the recovery kits of these hosts open their backups; a deleted password cannot be brought back" },
+  ]
+  await page.route(/\/actions\/backups\.destination\.delete\/v1\/plan$/, (route) => json(route, planOf("backups.destination.delete", null, s3.name, lines)))
+  await page.route(/\/actions\/backups\.destination\.delete\/v1\/apply$/, (route) => {
+    destinations = []
+    return json(route, changeOf("backups.destination.delete", null))
+  })
+  await page.route(/\/api\/v1\/changes\/change-backups\.destination\.delete$/, (route) => json(route, changeOf("backups.destination.delete", null)))
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`http://127.0.0.1:${process.env.E2E_PORT}/hosts/${HOST_ID}/backups`)
+  await page.getByRole("button", { name: "Actions for Offsite S3" }).click()
+  await page.getByRole("menuitem", { name: "Forget" }).click()
+  const forget = page.getByRole("dialog", { name: "Forget Offsite S3" })
+  await forget.getByLabel("Type web-1 to confirm").fill("web-1")
+  await forget.getByRole("button", { name: "Apply" }).click()
+  await expect(forget.getByTestId("change-done")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByText("No repository on this host")).toBeVisible()
+
+  await page.getByRole("link", { name: "Backup destinations" }).click()
+  await expect(page.getByRole("cell", { name: "web-1", exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Actions for Offsite S3" }).click()
+  const remove = page.getByRole("menuitem", { name: /^Delete/ })
+  await expect(remove).toContainText("Used by web-1")
+  await expect(remove).toHaveAttribute("data-disabled")
+
+  destinations = [{ ...s3, hosts: [] }]
+  await page.clock.fastForward(60_000)
+  await expect(page.getByRole("cell", { name: "None", exact: true, includeHidden: true })).toBeVisible()
+  await expect(remove).toHaveText("Delete")
+  await remove.click()
+  await expect(page.locator("[role=menu]"), "the closing menu is off the page").toHaveCount(0)
+
+  const dialog = page.getByRole("dialog", { name: "Delete Offsite S3" })
+  const plan = dialog.getByLabel("Planned changes")
+  for (const { text } of lines) await expect(plan).toContainText(text)
+  await page.setViewportSize(VIEWPORTS[0]!)
+  expect(await escaping(page)).toEqual([])
+  expect(await plan.evaluate((el) => el.scrollWidth - el.clientWidth), "the plan's lines wrap").toBe(0)
+  await dialog.getByLabel("Type Offsite S3 to confirm").fill(s3.name)
+  await dialog.getByRole("button", { name: "Apply" }).click()
+  await expect(dialog.getByTestId("change-done")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByText("No backup destinations yet")).toBeVisible()
 })
 
 for (const vp of VIEWPORTS) {

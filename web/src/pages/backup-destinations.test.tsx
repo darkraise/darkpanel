@@ -175,6 +175,38 @@ test("the mark goes once the hosts have the new credentials", async () => {
   await waitFor(() => expect(screen.queryByText("Credentials out of date on db-2")).toBeNull())
 })
 
+test("a repository its host forgot frees the destination without a reload", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let using = ["web-1"]
+  stub([], { [route("backups.destination.list", "read")]: () => ({ body: { output: { destinations: [{ ...s3, hosts: using }] } } }) })
+  renderWithProviders(<BackupDestinationsPage />)
+  expect(await screen.findByRole("cell", { name: "web-1" })).toBeTruthy()
+  // The controller notices the forget after the page was opened.
+  using = []
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(await screen.findByRole("cell", { name: "None" })).toBeTruthy()
+  await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Actions for Offsite S3" }))
+  const free = await screen.findByRole("menuitem", { name: "Delete" })
+  expect(free.getAttribute("aria-disabled") ?? free.getAttribute("data-disabled")).toBeNull()
+})
+
+test("a refresh that fails keeps the list and says so", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let down = false
+  const refused = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the controller is busy", code: "unavailable" } }
+  stub([], { [route("backups.destination.list", "read")]: () => (down ? refused : { body: { output: { destinations: [s3] } } }) })
+  renderWithProviders(<BackupDestinationsPage />)
+  const row = await screen.findByRole("button", { name: "Actions for Offsite S3" })
+  row.focus()
+  down = true
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the backup destinations: the controller is busy")
+  expect(document.activeElement).toBe(row)
+  down = false
+  await vi.advanceTimersByTimeAsync(60_000)
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+})
+
 function renderApp(session: Session, path: string) {
   stubFetch({
     "GET /api/v1/auth/session": { body: session },

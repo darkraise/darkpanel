@@ -93,7 +93,8 @@ location. Its credentials stay editable.
 
 A destination can be deleted once no host uses it. Forget the repository on
 each host first; the controller notices within a minute or two while the host
-is online. A host also counts as using the destination while
+is online, and an open destinations page shows it at most a minute later. A
+host also counts as using the destination while
 
 - it is revoked, since it can be enrolled again under its record;
 - it has yet to attach the repository whose password the controller holds, as
