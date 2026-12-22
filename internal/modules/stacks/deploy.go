@@ -14,6 +14,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -350,7 +351,7 @@ func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) 
 	rel := r.Name + "/" + planDirPrefix + id
 	abs := h.m.d.treeDir + "/" + rel
 	defer func() { _ = st.tree.RemoveAll(rel) }()
-	if err := extract(ctx, st, rel, commit); err != nil {
+	if err := extract(ctx, st, h.m.d.treeDir, rel, commit); err != nil {
 		return nil, nil, err
 	}
 	work := abs
@@ -469,12 +470,20 @@ func planID() (string, error) {
 // errNotExtracted is the cause of extract's refusal of a commit that is there.
 var errNotExtracted = errors.New("stacks: the commit could not be extracted")
 
-// extract writes the archive git makes of commit into rel below the tree.
-func extract(ctx context.Context, st stackCtx, rel, commit string) error {
+// extract writes the archive git makes of commit into rel below treeDir. The
+// tree would sync each file and its directory to the disk, which takes longer
+// than a plan may once a repository has thousands of files, and what is
+// extracted is read once and removed.
+func extract(ctx context.Context, st stackCtx, treeDir, rel, commit string) error {
+	root, err := os.OpenRoot(treeDir)
+	if err != nil {
+		return core.Definite(fmt.Errorf("stacks: open %s: %w", treeDir, err))
+	}
+	defer func() { _ = root.Close() }()
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := ExtractArchive(pr, st.tree, rel)
+		err := ExtractArchive(pr, root, rel)
 		if err == nil {
 			// git may write padding after the archive's end.
 			_, err = io.Copy(io.Discard, pr)

@@ -8,8 +8,6 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-
-	"github.com/darkraise/darkpanel/internal/core"
 )
 
 const (
@@ -19,11 +17,19 @@ const (
 	maxExtractTotal = 1 << 30
 )
 
+// extractDir is what an archive is extracted into: a directory its paths
+// cannot leave, as an os.Root or a core.TreeFiles is.
+type extractDir interface {
+	MkdirAll(rel string, mode fs.FileMode) error
+	WriteFile(rel string, data []byte, mode fs.FileMode) error
+	RemoveAll(rel string) error
+}
+
 // ExtractArchive writes the tar archive r, as git archive makes it, into
 // rel below dir: regular files and directories only. A symlink, hard link,
 // device, FIFO, absolute or climbing entry fails the extract, and rel is
 // removed with whatever was already written.
-func ExtractArchive(r io.Reader, dir core.TreeFiles, rel string) (err error) {
+func ExtractArchive(r io.Reader, dir extractDir, rel string) (err error) {
 	if err := dir.MkdirAll(rel, 0o700); err != nil {
 		return fmt.Errorf("stacks: create %s: %w", rel, err)
 	}

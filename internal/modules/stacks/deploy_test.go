@@ -719,6 +719,27 @@ func TestDeploySpec(t *testing.T) {
 	}
 }
 
+// countedFiles records the files written through its trees.
+type countedFiles struct {
+	core.FileWriter
+	written *[]string
+}
+
+func (f countedFiles) Tree(root string) (core.TreeFiles, error) {
+	tree, err := f.FileWriter.Tree(root)
+	return countedTree{TreeFiles: tree, written: f.written}, err
+}
+
+type countedTree struct {
+	core.TreeFiles
+	written *[]string
+}
+
+func (c countedTree) WriteFile(rel string, data []byte, mode os.FileMode) error {
+	*c.written = append(*c.written, rel)
+	return c.TreeFiles.WriteFile(rel, data, mode)
+}
+
 func TestDeployPlan(t *testing.T) {
 	t.Run("previews the extract with its paths on the checkout", func(t *testing.T) {
 		r := newDeployRig(t)
@@ -864,6 +885,19 @@ secrets:
 			if strings.HasPrefix(e.Name(), planDirPrefix) {
 				t.Errorf("plan directory %s is left behind", e.Name())
 			}
+		}
+	})
+
+	t.Run("the extract is not written through the tree", func(t *testing.T) {
+		r := newDeployRig(t)
+		var written []string
+		r.env.Files = countedFiles{FileWriter: r.env.Files, written: &written}
+		r.w.commit(c1, map[string]string{"compose.yaml": webCompose, "deep/er/file": "x"})
+		if _, err := r.planDeploy("shop", c1); err != nil || len(r.w.configCalls) != 1 {
+			t.Fatalf("plan: %v after config ran in %q", err, r.w.configCalls)
+		}
+		if len(written) != 0 {
+			t.Errorf("the tree, which syncs each file to the disk, wrote %q", written)
 		}
 	})
 
