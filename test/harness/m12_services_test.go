@@ -475,13 +475,42 @@ func (r *m12Run) uninstall(t *testing.T) {
 	if left := r.root(t, "ls -d "+platform.ToolsDir+" "+backups.CacheDir+" 2>/dev/null || true"); left != "" {
 		t.Errorf("the uninstall left %s", left)
 	}
+	t.Run("rebuilt-record", r.rebuiltRecord)
 	t.Run("rebuilt-host", r.rebuiltHost)
+}
+
+// rebuiltRecord: a host enrolled anew under the record it had attaches its
+// repository without the recovery kit, since the controller still holds the
+// password. The next step finds the agent uninstalled again.
+func (r *m12Run) rebuiltRecord(t *testing.T) {
+	r.applyOn(t, "", "core.host.revoke", core.HostIDInput{HostID: r.f.agentID}, nil)
+	var grant core.EnrollmentGrant
+	if _, err := r.f.api.Apply(r.ctx, "", "core.host.token/v1",
+		core.HostTokenInput{HostID: r.f.agentID, ControllerAddress: agentAddress}, &grant); err != nil {
+		t.Fatal(err)
+	}
+	writeToken(r.ctx, t, r.f.agent, grant.Token)
+	installRole(r.ctx, t, r.f.agent, versionN, "--role agent --token-file "+enrollFile)
+	t.Cleanup(func() {
+		if out, err := r.f.agent.Run(r.ctx, "sudo darkpanel uninstall --yes"); err != nil {
+			t.Errorf("uninstall: %v\n%s", err, out)
+		}
+	})
+	removeToken(r.ctx, t, r.f.agent)
+	waitHosts(r.ctx, t, r.f, 2*time.Minute, hostsAt(versionN, r.f.localID, r.f.agentID))
+	for _, m := range []string{"docker", "backups"} {
+		r.waitUsable(t, m)
+	}
+	r.reachable(t, r.s3)
+	r.stepUp(t)
+	r.applyOn(t, "", "backups.repo.init", controller.InitInput{HostID: r.f.agentID, Destination: r.s3, Existing: true}, nil)
+	r.dump(t, m12PG.name+"/"+m12AppDB)
 }
 
 func (r *m12Run) rebuiltHost(t *testing.T) {
 	// A host that comes back from nothing has neither the container nor its
-	// data; a new token for the old record would keep the controller's copy of
-	// the repository password, so the host is deleted.
+	// data. With its record deleted, only the recovery kit has the
+	// repository's password.
 	r.root(t, "docker rm -f "+m12PG.container()+" && docker volume rm "+m12PG.container()+"-data")
 	for _, action := range []string{"core.host.revoke", "core.host.delete"} {
 		r.applyOn(t, "", action, core.HostIDInput{HostID: r.f.agentID}, nil)
