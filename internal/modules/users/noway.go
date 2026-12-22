@@ -67,6 +67,7 @@ type candidate struct {
 	groups   []string
 	locked   bool
 	password bool // passwd -S status P
+	open     bool // it needs no password, so the method none lets it in where password does
 	keys     int
 }
 
@@ -188,7 +189,7 @@ func (v sshView) ways(c candidate) (bool, string) {
 					if !keyOK || keys > c.keys {
 						return false
 					}
-				case name == "password" && pwOK, name == "keyboard-interactive" && kbdOK:
+				case name == "password" && pwOK, name == "none" && pwOK && c.open, name == "keyboard-interactive" && kbdOK:
 				default:
 					return false
 				}

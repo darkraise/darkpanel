@@ -102,6 +102,9 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `users.shadowLine` | a line of `/etc/shadow` | `./internal/modules/users` | `FuzzAccountLines` | - |
 | `users.groupLine` | a line of `/etc/group` | `./internal/modules/users` | `FuzzAccountLines` | - |
 | `users.number` | a number in the account databases | `./internal/modules/users` | `FuzzAccountLines` | - |
+| `users.passwordField` | the password field of `/etc/shadow` and `/etc/passwd` | `./internal/modules/users` | `FuzzScheme` | - |
+| `users.hostListed` | the host part of an `AllowUsers` or `DenyUsers` entry | `./internal/modules/users` | `FuzzHostListed` | - |
+| `users.ipv4Network` | an address or network in an `AllowUsers` or `DenyUsers` entry | `./internal/modules/users` | `FuzzHostListed` | - |
 | `system.ParseSim` | `apt-get -s` simulation output | `./internal/modules/system` | `FuzzParseSim` | - |
 | `system.parseSimOp` | an action line of `apt-get -s` output | `./internal/modules/system` | `FuzzParseSim` | - |
 | `system.simOrigins` | the archives of an `apt-get -s` action line | `./internal/modules/system` | `FuzzParseSim` | - |

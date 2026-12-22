@@ -21,7 +21,9 @@ type deps struct {
 type module struct{ d deps }
 
 // Module returns the users module.
-func Module() core.Module { return module{d: deps{readFile: os.ReadFile, glob: filepath.Glob}} }
+func Module() core.Module { return hostModule() }
+
+func hostModule() module { return module{d: deps{readFile: os.ReadFile, glob: filepath.Glob}} }
 
 // Manifest declares the module.
 func (m module) Manifest() core.Manifest {
