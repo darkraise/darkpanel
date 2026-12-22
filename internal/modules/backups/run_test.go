@@ -10,6 +10,8 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -862,6 +864,119 @@ func TestRunListShape(t *testing.T) {
 	r.setFlag(false)
 	if l := r.runList(RunListInput{}); l.Module != "off" || len(l.Runs) != 3 {
 		t.Errorf("run.list with the flag off: module %q, %d runs", l.Module, len(l.Runs))
+	}
+}
+
+// TestRunListOfMixedRuns: what run.list says of each plan follows from the
+// plan's own runs: its last success since it was created and the due time
+// of its newest record since it runs as it does now, whatever the order of
+// their times, with none from a time to come. Where that has none, it is
+// worked out.
+func TestRunListOfMixedRuns(t *testing.T) {
+	r := newRunRig(t)
+	// The due time that is worked out, with the plan's hour of delay.
+	r.run.answer = func(core.Cmd) (core.CmdResult, error) {
+		return core.CmdResult{Stdout: []byte("    Next elapse: Fri 2027-01-01 00:00:00 UTC\n")}, nil
+	}
+	const worked = "2027-01-01T01:00:00Z"
+	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: test data
+	now := r.clock.Now()
+	at := func(from, to int) string {
+		return now.Add(time.Duration(from+rnd.IntN(to-from)) * time.Hour).Format(timeFormat)
+	}
+	seconds := func(s string) string {
+		v, err := parseStamp(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// Written at once: a transaction for each would take seconds on a disk.
+	var rows []func(tx *sql.Tx) error
+	insert := func(query string, args ...any) {
+		rows = append(rows, func(tx *sql.Tx) error { _, err := tx.Exec(query, args...); return err })
+	}
+	type plan struct {
+		info  RunPlanInfo
+		since string // since when it runs as it does now
+	}
+	plans := map[string]*plan{}
+	for i := range 40 {
+		slug := fmt.Sprintf("p%02d", i)
+		created, enabledAt, scheduledAt := at(-60, 0), "", ""
+		if rnd.IntN(2) == 0 {
+			enabledAt = at(-40, 4)
+		}
+		if rnd.IntN(2) == 0 {
+			scheduledAt = at(-40, 4)
+		}
+		if i == 0 {
+			// Its runs are all of a deleted plan that had its name.
+			enabledAt, scheduledAt = "", ""
+		}
+		enabled := rnd.IntN(4) > 0
+		plans[slug] = &plan{info: RunPlanInfo{Slug: slug, Created: seconds(created), EnabledAt: seconds(enabledAt), Enabled: enabled, TimeoutSeconds: 600},
+			since: max(created, enabledAt, scheduledAt)}
+		insert(`INSERT INTO backups_plans (slug, repo, sources_json, schedule, random_delay, retention_json, timeout_s, enabled, created_at, enabled_at, scheduled_at)
+			VALUES (?, 'D1', '{"paths":["/srv"]}', 'daily', '3600', '{"daily":7}', 600, ?, ?, ?, ?)`, slug, enabled, created, enabledAt, scheduledAt)
+	}
+	big := `[{"kind":"files","source":"` + strings.Repeat("/srv/x, ", 1500) + `","state":"succeeded"}]`
+	last := ""
+	newest := map[string]string{}
+	for range 1200 {
+		slug := fmt.Sprintf("p%02d", rnd.IntN(38)) // p38 and p39 never ran
+		started, due := at(-70, 5), at(-20, 60)
+		if slug == "p00" {
+			started = at(-90, -61)
+		}
+		if rnd.IntN(8) == 0 {
+			due = ""
+		}
+		state := []string{RunSucceeded, RunPartial, RunFailed, RunSkipped}[rnd.IntN(4)]
+		id, err := nextRunID(now, last)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = id
+		insert(`INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json, next_due) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			id, slug, started, started, state, []string{"[]", big}[rnd.IntN(2)], seconds(due))
+		p := plans[slug]
+		if started > now.Format(timeFormat) {
+			continue
+		}
+		if start := seconds(started); state == RunSucceeded && start >= p.info.Created {
+			p.info.LastSuccess = max(p.info.LastSuccess, start)
+		}
+		if started >= p.since {
+			newest[slug], p.info.NextDue = id, seconds(due)
+		}
+	}
+	if err := r.db.Write(context.Background(), func(tx *sql.Tx) error {
+		for _, row := range rows {
+			if err := row(tx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var want []RunPlanInfo
+	for _, slug := range slices.Sorted(maps.Keys(plans)) {
+		p := plans[slug].info
+		if p.Enabled && p.NextDue == "" {
+			p.NextDue = worked
+		}
+		want = append(want, p)
+	}
+	if len(newest) < 20 || len(newest) == len(plans) || newest["p00"] != "" {
+		t.Fatalf("%d of %d plans have a record that counts, so this test checks too little", len(newest), len(plans))
+	}
+	got := r.runList(RunListInput{Since: last}).Plans
+	for i := range want {
+		if i >= len(got) || got[i] != want[i] {
+			t.Errorf("plan %+v\nwant %+v", got[min(i, len(got)-1)], want[i])
+		}
 	}
 }
 

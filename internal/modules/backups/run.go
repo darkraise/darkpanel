@@ -943,12 +943,15 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	// one from before its timer was last turned on or its schedule changed
 	// holds an old due time, and one from later than now was stamped while
 	// the clock was ahead.
-	prows, err := q.QueryContext(ctx, `WITH runs AS (SELECT id, plan, started_at, state, next_due FROM backups_runs WHERE started_at <= ?)
+	// The newest record is found by its id first: its due time lies behind
+	// its snapshots, which SQLite reads through to get there.
+	prows, err := q.QueryContext(ctx, `WITH runs AS (SELECT id, plan, started_at, state FROM backups_runs WHERE started_at <= ?)
 		SELECT p.slug, p.created_at, p.enabled_at, p.enabled, p.timeout_s,
 		COALESCE((SELECT MAX(r.started_at) FROM runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at AND r.state = 'succeeded'), ''),
-		COALESCE((SELECT r.next_due FROM runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at, p.scheduled_at)
-			ORDER BY r.id DESC LIMIT 1), '')
-		FROM backups_plans p ORDER BY p.slug`, env.Clock.Now().UTC().Format(timeFormat))
+		COALESCE(last.next_due, '')
+		FROM backups_plans p LEFT JOIN backups_runs last ON last.id = (SELECT MAX(r.id) FROM runs r
+			WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at, p.scheduled_at))
+		ORDER BY p.slug`, env.Clock.Now().UTC().Format(timeFormat))
 	if err != nil {
 		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 	}
