@@ -154,6 +154,9 @@ func (d *fakeDocker) ExecAttach(_ context.Context, container string, ec dockerap
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	call := execCall{Container: container, Cmd: ec.Cmd, Env: ec.Env, User: ec.User, Stdin: string(in)}
+	if ec.User == "postgres" && !slices.ContainsFunc(ec.Env, func(e string) bool { return e == pinned15 || e == pinned16 || e == pinned17 }) {
+		return 0, nil, fmt.Errorf("fakeDocker: %q is not pinned: %q", ec.Cmd, ec.Env)
+	}
 	d.execs = append(d.execs, call)
 	if d.execFails != nil && d.execFails(call) {
 		return 1, []byte(d.execStderr), nil
@@ -646,7 +649,7 @@ func TestCreateFlow(t *testing.T) {
 	}
 
 	wantExec := []execCall{{
-		Container: "darkpanel-db-pg1", User: "postgres", Env: pgServerNames,
+		Container: "darkpanel-db-pg1", User: "postgres", Env: []string{pinned16},
 		Cmd: []string{"psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres",
 			"-v", "db=app", "-v", "owner=app_owner"},
 		Stdin: pgUnlogged + `CREATE ROLE :"owner" LOGIN PASSWORD '` + rigOwner + `';
@@ -949,7 +952,7 @@ func TestExecSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []execCall{
-		{Container: "darkpanel-db-pg1", User: "postgres", Env: pgServerNames, Stdin: "SELECT 1;\n",
+		{Container: "darkpanel-db-pg1", User: "postgres", Env: []string{pinned16}, Stdin: "SELECT 1;\n",
 			Cmd: []string{"psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "app", "-v", "a=x y", "-v", "b=2"}},
 		{Container: "darkpanel-db-my1", Env: []string{"MYSQL_PWD=" + rigSuper}, Stdin: "SELECT 1;\n",
 			Cmd: []string{"mysql", "--batch", "--skip-column-names", "-u", "root", "shop"}},

@@ -298,7 +298,7 @@ func execUpTo(ctx context.Context, api Execer, inst Instance, limit int, db, stm
 		for _, k := range slices.Sorted(maps.Keys(vars)) {
 			cmd = append(cmd, "-v", k+"="+vars[k])
 		}
-		ec = dockerapi.ExecCreate{Cmd: cmd, User: "postgres", Env: pgServerNames, AttachStdin: true}
+		ec = dockerapi.ExecCreate{Cmd: cmd, User: "postgres", Env: pgSession(inst), AttachStdin: true}
 		if len(secrets) > 0 {
 			stmt = pgUnlogged + stmt
 		}

@@ -209,10 +209,11 @@ func hexLines(names ...string) string {
 func TestDumpCommands(t *testing.T) {
 	ctx := t.Context()
 	for _, db := range []string{"shop", "My.App-1", "-rf", "_x"} {
+		// What the database says of its encoding wins over the pinned one.
 		api := &askedPG{answers: map[string]string{"getdatabaseencoding()": "LATIN1"}}
 		pg, err := DumpCmd(ctx, api, dumpPG, db)
 		if want := []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}; err != nil || !slices.Equal(pg.Cmd, want) ||
-			pg.User != "postgres" || pg.AttachStdin || !slices.Equal(pg.Env, []string{"PGCLIENTENCODING=LATIN1"}) || !slices.Equal(api.databases(), []string{db}) {
+			pg.User != "postgres" || pg.AttachStdin || !slices.Equal(pg.Env, []string{pinned17, "PGCLIENTENCODING=LATIN1"}) || !slices.Equal(api.databases(), []string{db}) {
 			t.Errorf("PostgreSQL dump of %q is %+v (%v), want %q as postgres without input, in the encoding that the database answers", db, pg, err, want)
 		}
 		my, err := DumpCmd(ctx, nil, dumpMy, db)
@@ -428,7 +429,7 @@ func TestLoadCommands(t *testing.T) {
 	for _, db := range []string{"shop", "My.App-1", "-rf", "_x"} {
 		pg := LoadCmd(dumpPG, db)
 		if want := []string{"pg_restore", "--clean", "--if-exists", "-U", "postgres", "-d", db}; !slices.Equal(pg.Cmd, want) ||
-			pg.User != "postgres" || !pg.AttachStdin || len(pg.Env) != 0 {
+			pg.User != "postgres" || !pg.AttachStdin {
 			t.Errorf("PostgreSQL load into %q is %+v, want %q as postgres reading its input", db, pg, want)
 		}
 		my := LoadCmd(dumpMy, db)
@@ -485,32 +486,43 @@ func TestCommandThatEndsEarlyIsJudgedByItsExit(t *testing.T) {
 	}
 }
 
-// A database's owner can put a function or an operator beside the server's
-// own, and one that fits a call better wins over them. Every session of the
-// superuser therefore looks names up in the server's schema alone, whatever
-// the owner has set for the database.
-func TestSuperuserSessionsFindOnlyTheServersNames(t *testing.T) {
-	pg := Instance{Name: "pg1", Engine: EnginePostgres, Major: "17", Container: "darkpanel-db-pg1", SuperPassword: "s3cretPW"}
-	const pinned = "PGOPTIONS=-c search_path=pg_catalog,pg_temp"
-	var envs [][]string
-	api := execFunc(func(ec dockerapi.ExecCreate, _ string) (string, int, string) {
-		if ec.Cmd[0] == "psql" {
-			envs = append(envs, ec.Env)
+// The owner of a database can change most settings for everybody who connects
+// to it, and can put a function or an operator beside the server's own, which
+// wins where it fits a call better. Every command that reaches PostgreSQL
+// therefore brings its own settings. fakeDocker holds the module's actions and
+// reads to that, whichever a test runs.
+func TestEverySessionIsPinned(t *testing.T) {
+	ctx := t.Context()
+	for major, pinned := range map[string]string{"15": pinned15, "16": pinned16, "17": pinned17, "18": pinned17, "19": pinned17} {
+		pg := dumpPG
+		pg.Major, pg.SuperPassword = major, "s3cretPW"
+		var ran []dockerapi.ExecCreate
+		api := execFunc(func(ec dockerapi.ExecCreate, _ string) (string, int, string) {
+			ran = append(ran, ec)
+			return "", 0, ""
+		})
+		dump, err := DumpCmd(ctx, api, pg, "app")
+		if err != nil || len(ran) != 1 {
+			t.Fatalf("the dump command asks %d questions (%v), want one", len(ran), err)
 		}
-		return "", 0, ""
-	})
-	if _, err := execSQL(context.Background(), api, pg, "app", "SELECT 1;\n", nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := RestoreGlobals(context.Background(), api, pg, []byte("CREATE ROLE a;\n")); err != nil {
-		t.Fatal(err)
-	}
-	if len(envs) < 2 {
-		t.Fatalf("%d sessions, want one for the statement and one for the globals at least", len(envs))
-	}
-	for i, env := range envs {
-		if !slices.Contains(env, pinned) {
-			t.Errorf("session %d has the environment %q, want %s", i, env, pinned)
+		ran = append(ran, dump, LoadCmd(pg, "app"), DumpListCmd(pg), DumpNamesCmd(pg), LoadDumpCmd(pg, "app", testLoader, true, true))
+		commands := len(ran)
+		if _, err := execSQL(ctx, api, pg, "app", "SELECT 1;\n", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := GlobalsDump(ctx, api, pg); err != nil {
+			t.Fatal(err)
+		}
+		if err := RestoreGlobals(ctx, api, pg, []byte("CREATE ROLE a;\n")); err != nil {
+			t.Fatal(err)
+		}
+		if len(ran) != commands+4 {
+			t.Fatalf("%d sessions ran, want one for the statement, one for the dump of the globals and two for their load", len(ran)-commands)
+		}
+		for _, ec := range ran {
+			if ec.User != "postgres" || !slices.Contains(ec.Env, pinned) {
+				t.Errorf("series %s: %q runs as %s with the environment %q, want %q", major, ec.Cmd, ec.User, ec.Env, pinned)
+			}
 		}
 	}
 }

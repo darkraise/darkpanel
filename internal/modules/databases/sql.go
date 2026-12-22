@@ -132,11 +132,6 @@ REVOKE ALL ON DATABASE :"db" FROM :"user";
 `
 )
 
-// pgServerNames makes a superuser's session find the server's own functions
-// and operators only. The owner of a database can put others beside them, and
-// one of those that fits a call better would run as the superuser.
-var pgServerNames = []string{"PGOPTIONS=-c search_path=pg_catalog,pg_temp"}
-
 func mysqlIdent(name string) string { return "`" + name + "`" }
 
 // mysqlGrantDB is db as a database-level GRANT or REVOKE names it. MySQL
@@ -339,7 +334,7 @@ func DumpCmd(ctx context.Context, api Execer, inst Instance, db string) (dockera
 			return dockerapi.ExecCreate{}, err
 		}
 		return dockerapi.ExecCreate{Cmd: []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}, User: "postgres",
-			Env: []string{"PGCLIENTENCODING=" + strings.TrimSpace(string(encoding))}}, nil
+			Env: append(pgSession(inst), "PGCLIENTENCODING="+strings.TrimSpace(string(encoding)))}, nil
 	}
 	return dockerapi.ExecCreate{
 		Cmd: []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", db},
@@ -353,7 +348,8 @@ func DumpCmd(ctx context.Context, api Execer, inst Instance, db string) (dockera
 // exist.
 func LoadCmd(inst Instance, db string) dockerapi.ExecCreate {
 	if inst.Engine == EnginePostgres {
-		return dockerapi.ExecCreate{Cmd: []string{"pg_restore", "--clean", "--if-exists", "-U", "postgres", "-d", db}, User: "postgres", AttachStdin: true}
+		return dockerapi.ExecCreate{Cmd: []string{"pg_restore", "--clean", "--if-exists", "-U", "postgres", "-d", db}, User: "postgres",
+			Env: pgSession(inst), AttachStdin: true}
 	}
 	return dockerapi.ExecCreate{
 		Cmd: []string{"mysql", "-uroot", "--database=" + db},
@@ -451,7 +447,7 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 	secrets := []string{inst.SuperPassword}
 	switch inst.Engine {
 	case EnginePostgres:
-		ec = dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-U", "postgres", "-d", "postgres"}, User: "postgres", Env: pgServerNames, AttachStdin: true}
+		ec = dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-U", "postgres", "-d", "postgres"}, User: "postgres", Env: pgSession(inst), AttachStdin: true}
 		salt := make([]byte, 16)
 		_, _ = rand.Read(salt) // never fails
 		verifier, err := pgVerifier(inst.SuperPassword, salt)
@@ -560,7 +556,7 @@ func GlobalsDump(ctx context.Context, api Execer, inst Instance) ([]byte, error)
 		return mysqlGlobals(ctx, api, inst)
 	}
 	out := limitedBuffer{max: maxGlobals + 1}
-	ec := dockerapi.ExecCreate{Cmd: []string{"pg_dumpall", "--globals-only", "-U", "postgres"}, User: "postgres"}
+	ec := dockerapi.ExecCreate{Cmd: []string{"pg_dumpall", "--globals-only", "-U", "postgres"}, User: "postgres", Env: pgSession(inst)}
 	code, tail, err := api.ExecAttach(ctx, inst.Container, ec, nil, &out)
 	switch {
 	case err != nil:

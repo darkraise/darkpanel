@@ -66,6 +66,10 @@ func loads(cmd []string) bool {
 }
 
 func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
+	// An owner's settings of a database may change nothing of these sessions.
+	if ec.User == "postgres" && !slices.ContainsFunc(ec.Env, func(e string) bool { return strings.HasPrefix(e, "PGOPTIONS=") && strings.Contains(e, " role=none ") }) {
+		return 0, nil, fmt.Errorf("dumpFake: %q is not pinned: %q", ec.Cmd, ec.Env)
+	}
 	var in []byte
 	var inErr error
 	f.mu.Lock()
