@@ -197,7 +197,7 @@ func (r recordJSON) record() DNSRecord {
 
 // envelope is Cloudflare's answer around every result.
 type envelope struct {
-	Success    bool            `json:"success"`
+	Success    *bool           `json:"success"`
 	Result     json.RawMessage `json:"result"`
 	ResultInfo *resultInfo     `json:"result_info"`
 }
@@ -256,7 +256,10 @@ func (a *api) call(ctx context.Context, method, path string, query url.Values, b
 	if err := json.Unmarshal(res.Body, &env); err != nil {
 		return nil, answerError(method, err, "cloudflare answered JSON that could not be read")
 	}
-	if !env.Success {
+	if env.Success == nil && method == http.MethodDelete && namesID(env.Result) {
+		return nil, nil
+	}
+	if env.Success == nil || !*env.Success {
 		return nil, reportedFailure(method, path, res)
 	}
 	if out != nil {
@@ -265,6 +268,15 @@ func (a *api) call(ctx context.Context, method, path string, query url.Values, b
 		}
 	}
 	return env.ResultInfo, nil
+}
+
+// namesID reports whether result holds an id. That is all of the answer
+// Cloudflare documents for the deletion of a DNS record.
+func namesID(result json.RawMessage) bool {
+	var r struct {
+		ID string `json:"id"`
+	}
+	return json.Unmarshal(result, &r) == nil && r.ID != ""
 }
 
 // reportedFailure is the error of a 2xx answer whose body says it failed.
