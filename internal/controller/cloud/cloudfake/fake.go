@@ -16,13 +16,18 @@ import (
 // Server is an in-process provider stand-in: a plain-HTTP httptest server
 // that records every request and injects faults.
 type Server struct {
+	tb  testing.TB
 	srv *httptest.Server
 	mux *http.ServeMux
 
 	mu       sync.Mutex
 	requests []Request
 	faults   map[string][]Fault // by "<METHOD> <path>", oldest first
+	holds    map[string][]hold  // the same
 }
+
+// hold makes one request wait.
+type hold struct{ arrived, released chan struct{} }
 
 // Fault is one injected failure. Status answers with that status (and
 // RetryAfter as the Retry-After header when set) without running the
@@ -46,7 +51,7 @@ type Request struct {
 // New starts a server closed by tb.Cleanup.
 func New(tb testing.TB) *Server {
 	tb.Helper()
-	s := &Server{mux: http.NewServeMux(), faults: map[string][]Fault{}}
+	s := &Server{tb: tb, mux: http.NewServeMux(), faults: map[string][]Fault{}, holds: map[string][]hold{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	tb.Cleanup(s.srv.Close)
 	return s
@@ -77,6 +82,21 @@ func (s *Server) Fail(method, path string, f Fault) {
 	}
 }
 
+// Hold makes the next request matching method and path, as Fail compares
+// them, wait before a fault or its handler answers it. arrived is closed when
+// the request is there, and release lets it go on; so does the end of the
+// test. A request whose client gave up meanwhile goes on all the same.
+func (s *Server) Hold(method, path string) (arrived <-chan struct{}, release func()) {
+	h := hold{arrived: make(chan struct{}), released: make(chan struct{})}
+	release = sync.OnceFunc(func() { close(h.released) })
+	s.tb.Cleanup(release)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := method + " " + path
+	s.holds[key] = append(s.holds[key], h)
+	return h.arrived, release
+}
+
 // Requests returns the recorded requests in arrival order, faulted ones
 // included.
 func (s *Server) Requests() []Request {
@@ -96,7 +116,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	f, faulted := s.record(r, body)
+	f, faulted, held := s.record(r, body)
+	if held != nil {
+		close(held.arrived)
+		<-held.released
+	}
 	switch {
 	case faulted && f.LoseResponse:
 		s.loseResponse(w, r)
@@ -111,20 +135,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// record appends r to the log and takes the next fault queued for it.
-func (s *Server) record(r *http.Request, body []byte) (Fault, bool) {
+// record appends r to the log and takes the next fault and the next hold
+// queued for it.
+func (s *Server) record(r *http.Request, body []byte) (f Fault, faulted bool, held *hold) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.requests = append(s.requests, Request{
 		Method: r.Method, Path: r.URL.Path, RawQuery: r.URL.RawQuery, Header: r.Header.Clone(), Body: body,
 	})
 	key := r.Method + " " + r.URL.Path
-	queue := s.faults[key]
-	if len(queue) == 0 {
-		return Fault{}, false
+	if queue := s.holds[key]; len(queue) > 0 {
+		s.holds[key], held = queue[1:], &queue[0]
 	}
-	s.faults[key] = queue[1:]
-	return queue[0], true
+	if queue := s.faults[key]; len(queue) > 0 {
+		s.faults[key], f, faulted = queue[1:], queue[0], true
+	}
+	return f, faulted, held
 }
 
 // loseResponse runs the handler into a recorder, so whatever it commits is

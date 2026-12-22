@@ -1,11 +1,14 @@
 package cloudfake
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func cfDo(t *testing.T, s *Server, method, path, body string) (*http.Response, error) {
@@ -149,4 +152,75 @@ func TestRequestsReturnsCopies(t *testing.T) {
 	if string(again[0].Body) != "abc" || again[0].Header.Get("X-Test") != "" {
 		t.Fatal("Requests returned the recorded request itself, not a copy")
 	}
+}
+
+// TestHold: a held request is there, but not handled before it is released,
+// and only the next one waits. One whose client gave up is handled all the
+// same, and one that is still held at the end of the test is let go.
+func TestHold(t *testing.T) {
+	handled := make(chan struct{}, 4)
+	t.Cleanup(func() { // after the server is closed
+		if n := len(handled); n != 1 {
+			t.Errorf("%d requests handled after the test, want the one that was still held", n)
+		}
+	})
+	s := New(t)
+	s.Handle(http.MethodGet, "/zone", func(w http.ResponseWriter, _ *http.Request) {
+		handled <- struct{}{}
+		w.WriteHeader(http.StatusOK)
+	})
+	get := func(ctx context.Context) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL()+"/zone", nil)
+		if err != nil {
+			t.Error(err)
+			return err
+		}
+		res, err := s.Client().Do(req)
+		if err != nil {
+			return err
+		}
+		return res.Body.Close()
+	}
+
+	arrived, release := s.Hold(http.MethodGet, "/zone")
+	select {
+	case <-arrived:
+		t.Fatal("arrived before any request was sent")
+	default:
+	}
+	first := make(chan error, 1)
+	go func() { first <- get(t.Context()) }()
+	<-arrived
+	if err := get(t.Context()); err != nil || len(handled) != 1 {
+		t.Fatalf("a second request: %v, %d handled; want it answered beside the held one", err, len(handled))
+	}
+	release()
+	release()
+	if err := <-first; err != nil || len(handled) != 2 {
+		t.Fatalf("the released request: %v, %d handled, want 2", err, len(handled))
+	}
+	if n := len(s.Requests()); n != 2 {
+		t.Errorf("%d requests recorded, want 2", n)
+	}
+
+	arrived, release = s.Hold(http.MethodGet, "/zone")
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { first <- get(ctx) }()
+	<-arrived
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) || len(handled) != 2 {
+		t.Errorf("a request given up: %v, %d handled; want context.Canceled and 2", err, len(handled))
+	}
+	release()
+	for range 3 {
+		select {
+		case <-handled:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the request given up is not handled after its release")
+		}
+	}
+
+	arrived, _ = s.Hold(http.MethodGet, "/zone")
+	go func() { first <- get(context.Background()) }()
+	<-arrived
 }
