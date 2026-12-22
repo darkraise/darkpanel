@@ -24,6 +24,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -823,6 +824,83 @@ func TestRecoveryKitTakesARunsFiles(t *testing.T) {
 	}
 	if takes(restores[0]) {
 		t.Errorf("the kit asks for the tags %q, which what a restore overwrote has too: %q", asked, values(restores[0].Args, "--tag"))
+	}
+}
+
+// Without Darkpanel a person has restic and the runbook, which tells by the
+// tags what a snapshot holds, and what loads a dump once it is restored. That
+// has to be true of every snapshot that a run takes.
+func TestRunbookKnowsTheSnapshotsOfARun(t *testing.T) {
+	r := newRunRig(t)
+	r.useStopDocker()
+	d := r.useDumps("pg1", databases.EnginePostgres, "my1", databases.EngineMySQL)
+	d.names["darkpanel-db-pg1"], d.names["darkpanel-db-my1"] = []string{"shop"}, []string{"shop"}
+	in := validPlan("nightly")
+	in.Sources = Sources{Paths: []string{"/srv"}, Volumes: []VolumeSource{{Name: "appdata"}, {Name: "pgdata", StopContainers: true}},
+		Instances: []string{"pg1", "my1"}}
+	r.apply("create", in)
+	if rec, err := Run(context.Background(), r.deps, "nightly"); err != nil || rec.State != RunSucceeded {
+		t.Fatalf("run: %+v, %v", rec, err)
+	}
+
+	page, err := os.ReadFile("../../../docs/runbook.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(string(page), "\n### Without Darkpanel\n")
+	list, rest, _ := strings.Cut(section, "\n4. ")
+	said := map[string][]string{} // the tags that the list explains, by the kind
+	for _, item := range strings.Split(list, "\n   - `")[1:] {
+		spans := strings.Split(item, "`")
+		for i := 2; i < len(spans); i += 2 {
+			if tag, _, ok := strings.Cut(spans[i], ":<"); ok {
+				said[spans[0]] = append(said[spans[0]], tag)
+			}
+		}
+	}
+	wrote := map[string][]string{}
+	for _, c := range r.pipe.ran("backup") {
+		tags := strings.Split(strings.Join(values(c.Args, "--tag"), ","), ",")
+		if !slices.Contains(tags, "run") || !strings.Contains(list, "all tagged `run`") {
+			t.Errorf("a snapshot is tagged %q; the runbook tells a run's snapshots by the tag run", tags)
+		}
+		kind := tags[slices.IndexFunc(tags, func(tag string) bool { return strings.HasPrefix(tag, "kind:") })]
+		for _, tag := range tags {
+			name, value, _ := strings.Cut(tag, ":")
+			if value == "" || name == "kind" {
+				continue
+			}
+			wrote[kind] = append(wrote[kind], name)
+			if name != "plan" && !slices.Contains(said[kind], name) {
+				t.Errorf("the runbook does not say what the tag %s of a snapshot of %s is", tag, kind)
+			}
+		}
+	}
+	for _, kind := range []string{"kind:files", "kind:volume", "kind:db"} {
+		if len(said[kind]) == 0 {
+			t.Errorf("the runbook tells no %s snapshot from another", kind)
+		}
+		for _, name := range said[kind] {
+			if !slices.Contains(wrote[kind], name) {
+				t.Errorf("the runbook looks for a tag %s: at %s, and a run writes only %q there", name, kind, wrote[kind])
+			}
+		}
+	}
+
+	loads := map[string]string{"pg1/globals.sql": "psql", "pg1/shop.pgdump": "pg_restore", "my1/shop.sql": "mysql", "my1/globals.sql": "mysql"}
+	for _, c := range r.pipe.ran("backup") {
+		for _, file := range values(c.Args, "--stdin-filename") {
+			restored := "/restore/" + strings.NewReplacer("pg1", "<instance>", "my1", "<instance>", "shop", "<database>").Replace(file)
+			if !slices.ContainsFunc(strings.Split(rest, "\n"), func(line string) bool {
+				return loads[file] != "" && strings.HasPrefix(line, loads[file]+" ") && strings.HasSuffix(line, " "+restored)
+			}) {
+				t.Errorf("no command of the runbook loads %s from %s with %q", file, restored, loads[file])
+			}
+			delete(loads, file)
+		}
+	}
+	if len(loads) != 0 {
+		t.Errorf("the run stored no %v", loads)
 	}
 }
 
