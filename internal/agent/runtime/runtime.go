@@ -67,8 +67,8 @@ type Config struct {
 	// nil function reports nil, as an agent without a transport does.
 	ControllerConnected func() *bool
 	// ControllerAddress is the host:port of the controller the agent is
-	// enrolled with, "" when it is not; nil means "". Env.ControllerAddrs
-	// resolves it per call.
+	// enrolled with, "" when it is not; nil means "". Hello reports it, and
+	// Env.ControllerAddrs resolves it per call.
 	ControllerAddress func() string
 	// PolicyFile is the host-local policy file, PolicyPath in production;
 	// "" reads none and denies nothing.

@@ -146,6 +146,39 @@ func TestHelloReportsArchAndController(t *testing.T) {
 	}
 }
 
+// TestHelloDialAddress: Hello names the address the agent dials as it is
+// when Hello is asked, and none for an agent that is not enrolled or has no
+// transport.
+func TestHelloDialAddress(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	h, err := f.rt.Hello(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.ControllerAddress != "" {
+		t.Errorf("Hello without a callback names %q, want no address", h.ControllerAddress)
+	}
+	var address string
+	f.rt.Close()
+	c := f.config()
+	c.ControllerAddress = func() string { return address }
+	rt, err := Open(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rt.Close)
+	for _, address = range []string{"", "agents.example.com:7443", "203.0.113.10:7443"} {
+		h, err := rt.Hello(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.ControllerAddress != address {
+			t.Errorf("Hello names %q, want %q", h.ControllerAddress, address)
+		}
+	}
+}
+
 // coreProbe is a core module with an agent-side action, as the update
 // actions make it.
 type coreProbe struct{}

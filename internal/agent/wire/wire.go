@@ -189,7 +189,8 @@ func reasonText(p *string) string {
 }
 
 // Hello is core.AgentHello. ControllerConnected is null for an agent that
-// is not enrolled.
+// is not enrolled, and ControllerAddress is left out by one that does not say
+// which address it dials.
 type Hello struct {
 	ProtocolVersion     int                   `json:"protocolVersion"`
 	BinaryVersion       string                `json:"binaryVersion"`
@@ -198,6 +199,7 @@ type Hello struct {
 	HostID              string                `json:"hostId"`
 	JournalEpoch        string                `json:"journalEpoch"`
 	ControllerConnected *bool                 `json:"controllerConnected"`
+	ControllerAddress   string                `json:"controllerAddress,omitempty"`
 	Modules             []ModuleStatus        `json:"modules"`
 	SchemaHashes        map[string]SchemaHash `json:"schemaHashes"`
 }
@@ -206,7 +208,7 @@ type Hello struct {
 func FromHello(h core.AgentHello) Hello {
 	out := Hello{
 		ProtocolVersion: h.ProtocolVersion, BinaryVersion: h.BinaryVersion, OS: h.OS, Arch: h.Arch, HostID: h.HostID,
-		JournalEpoch: h.JournalEpoch, ControllerConnected: clonePtr(h.ControllerConnected),
+		JournalEpoch: h.JournalEpoch, ControllerConnected: clonePtr(h.ControllerConnected), ControllerAddress: h.ControllerAddress,
 	}
 	if h.Modules != nil {
 		out.Modules = make([]ModuleStatus, len(h.Modules))
@@ -227,7 +229,7 @@ func FromHello(h core.AgentHello) Hello {
 func (h Hello) Core() core.AgentHello {
 	out := core.AgentHello{
 		ProtocolVersion: h.ProtocolVersion, BinaryVersion: h.BinaryVersion, OS: h.OS, Arch: h.Arch, HostID: h.HostID,
-		JournalEpoch: h.JournalEpoch, ControllerConnected: clonePtr(h.ControllerConnected),
+		JournalEpoch: h.JournalEpoch, ControllerConnected: clonePtr(h.ControllerConnected), ControllerAddress: h.ControllerAddress,
 	}
 	if h.Modules != nil {
 		out.Modules = make([]core.ModuleStatus, len(h.Modules))

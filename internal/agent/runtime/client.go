@@ -21,8 +21,8 @@ var (
 
 // Hello reports the agent, every module's availability as of its last check
 // (migrations and preflight at Open, or a later Preflight), the schema
-// hashes of every agent-side action version, the journal epoch and whether
-// a controller session is live.
+// hashes of every agent-side action version, the journal epoch, whether a
+// controller session is live and which address the agent dials.
 func (r *Runtime) Hello(context.Context) (core.AgentHello, error) {
 	h := core.AgentHello{
 		ProtocolVersion: ProtocolVersion, BinaryVersion: r.cfg.BinaryVersion, OS: goruntime.GOOS, Arch: goruntime.GOARCH,
@@ -30,6 +30,9 @@ func (r *Runtime) Hello(context.Context) (core.AgentHello, error) {
 	}
 	if r.cfg.ControllerConnected != nil {
 		h.ControllerConnected = r.cfg.ControllerConnected()
+	}
+	if r.cfg.ControllerAddress != nil {
+		h.ControllerAddress = r.cfg.ControllerAddress()
 	}
 	return h, nil
 }

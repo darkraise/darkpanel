@@ -61,9 +61,9 @@ func TestRoundTrips(t *testing.T) {
 	}
 	for _, h := range []core.AgentHello{
 		{ProtocolVersion: 1, BinaryVersion: "0.2.0", OS: "linux", Arch: "amd64", HostID: "01H", JournalEpoch: "01E",
-			ControllerConnected: &yes,
-			Modules:             []core.ModuleStatus{{ID: "hostinfo", Version: 1, Available: true}, {ID: "fw", Version: 2, Reason: "ufw missing"}},
-			SchemaHashes:        map[string]core.SchemaHash{"hostinfo.summary@1": {Input: "aa", Output: "bb"}}},
+			ControllerConnected: &yes, ControllerAddress: "agents.example.com:7443",
+			Modules:      []core.ModuleStatus{{ID: "hostinfo", Version: 1, Available: true}, {ID: "fw", Version: 2, Reason: "ufw missing"}},
+			SchemaHashes: map[string]core.SchemaHash{"hostinfo.summary@1": {Input: "aa", Output: "bb"}}},
 		{ProtocolVersion: 1, BinaryVersion: "0.2.0", OS: "linux", Arch: "arm64", HostID: "01H", JournalEpoch: "01E"},
 	} {
 		check(t, "Hello", roundTrip(t, FromHello(h)).Core(), h)

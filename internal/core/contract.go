@@ -1494,6 +1494,9 @@ type AgentHello struct {
 	JournalEpoch string
 	// ControllerConnected is nil when the agent is not enrolled.
 	ControllerConnected *bool
+	// ControllerAddress is the host:port the agent dials, "" when it does not
+	// say.
+	ControllerAddress string
 	// SchemaHashes are keyed "<action name>@<version>" for every agent-side
 	// action version the agent serves.
 	SchemaHashes map[string]SchemaHash
