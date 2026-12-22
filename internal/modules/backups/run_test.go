@@ -157,7 +157,19 @@ func (f *pipeFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdo
 	if f.backup == nil {
 		return nil
 	}
-	return f.backup(cmd, stdout)
+	if err := f.backup(cmd, stdout); err != nil {
+		return err
+	}
+	return readNothing(cmd, in.data)
+}
+
+// readNothing is how restic 0.20.0 ends a backup --stdin whose input was
+// empty: it writes a snapshot without the file and exits 3.
+func readNothing(cmd core.Cmd, input string) error {
+	if !slices.Contains(cmd.Args, "--stdin") || input != "" {
+		return nil
+	}
+	return &platform.StreamExit{Path: cmd.Path, Code: 3, Stderr: "error: failed to save /" + values(cmd.Args, "--stdin-filename")[0] + ": no data read\n"}
 }
 
 // summaryOK writes a status line and restic's summary for snapshotA.

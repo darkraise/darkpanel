@@ -357,6 +357,22 @@ func TestMySQLGlobals(t *testing.T) {
 	}
 }
 
+// Once its last user is dropped, an instance has no account but root and
+// MySQL's own. Its dump is stored too, by a restic that fails on an empty
+// input.
+func TestMySQLGlobalsWithoutAccounts(t *testing.T) {
+	api := execFunc(func(_ dockerapi.ExecCreate, stdin string) (string, int, string) {
+		if !strings.Contains(stdin, "mysql.user") {
+			t.Errorf("asked %q, want the list of accounts alone", stdin)
+		}
+		return "6D7973716C2E737973:6C6F63616C686F7374\n726F6F74:6C6F63616C686F7374\n", 0, ""
+	})
+	got, err := GlobalsDump(context.Background(), api, dumpMy)
+	if err != nil || !strings.HasPrefix(string(got), "-- ") || strings.Index(string(got), "\n") != len(got)-1 {
+		t.Errorf("the globals of an instance without accounts are %q, %v; want one line that is a comment", got, err)
+	}
+}
+
 // A default role is set after the grants: a CREATE USER that names a role
 // not made or granted yet does not load, and the client stops there.
 func TestMySQLGlobalsDefaultRole(t *testing.T) {

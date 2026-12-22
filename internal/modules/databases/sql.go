@@ -580,7 +580,8 @@ func mysqlGlobals(ctx context.Context, api Execer, inst Instance) ([]byte, error
 		accounts = append(accounts, "`"+user+"`@`"+host+"`")
 	}
 	if len(accounts) == 0 {
-		return []byte{}, nil
+		// restic 0.20.0 fails on an empty input, so nothing cannot be stored.
+		return []byte("-- no accounts besides root and MySQL's own\n"), nil
 	}
 	answer, err = execSQL(ctx, api, inst, "", ask.String(), nil)
 	if err != nil {

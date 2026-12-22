@@ -133,8 +133,10 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, s
 		_, err := io.WriteString(stdout, listing)
 		return err
 	case "backup":
+		var in []byte
 		if slices.Contains(cmd.Args, "--stdin") {
-			in, err := io.ReadAll(stdin)
+			var err error
+			in, err = io.ReadAll(stdin)
 			f.mu.Lock()
 			f.inputs = append(f.inputs, string(in))
 			f.mu.Unlock()
@@ -145,7 +147,10 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, s
 		if backup == nil {
 			backup = preRestoreSummary
 		}
-		return backup(cmd, stdout)
+		if err := backup(cmd, stdout); err != nil {
+			return err
+		}
+		return readNothing(cmd, string(in))
 	case "dump":
 		if dump != nil {
 			return dump(cmd, stdout)

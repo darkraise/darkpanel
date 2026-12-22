@@ -247,7 +247,7 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 		{"pg1/shop", "pg1/shop.pgdump", "darkpanel,plan:a,run,kind:db,instance:pg1,db:shop", "dump of shop"},
 		{"pg1 globals", "pg1/globals.sql", "darkpanel,plan:a,run,kind:db,instance:pg1", "globals of darkpanel-db-pg1"},
 		{"my1/shop", "my1/shop.sql", "darkpanel,plan:a,run,kind:db,instance:my1,db:shop", "dump of shop"},
-		{"my1 globals", "my1/globals.sql", "darkpanel,plan:a,run,kind:db,instance:my1", ""},
+		{"my1 globals", "my1/globals.sql", "darkpanel,plan:a,run,kind:db,instance:my1", "-- no accounts besides root and MySQL's own\n"},
 	}
 	if rec.State != RunSucceeded || len(rec.Snapshots) != len(want) || len(r.pipe.inputs) != len(want) || len(r.pipe.ran("backup")) != len(want) {
 		t.Fatalf("record %+v with %d restic inputs in %d calls, want %d succeeded snapshots", rec, len(r.pipe.inputs), len(r.pipe.calls), len(want))
