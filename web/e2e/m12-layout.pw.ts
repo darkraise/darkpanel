@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs"
 import { expect, test, type Page, type Route } from "@playwright/test"
+import type { Host } from "../src/api/types"
 import * as m12 from "../src/modules/m12-fixtures"
 import { HOST_ID, mockApi } from "./fixtures"
 import { axeScan, clipped, escaping, overprinted, settle, squeezed } from "./page-checks"
@@ -20,10 +21,10 @@ test.beforeAll(() => void mkdirSync(EVIDENCE, { recursive: true }))
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) })
 const busy = json({ type: "about:blank", title: "Unavailable", status: 503, detail: "The controller is busy; try again", code: "unavailable" }, 503)
 
-async function boot(page: Page, here: Here, m12Scope?: true | "operate" | "read") {
+async function boot(page: Page, here: Here, m12Scope?: true | "operate" | "read", editHost?: (h: Host) => Host) {
   await page.setViewportSize(here.vp)
   await page.addInitScript((mode) => localStorage.setItem("mode", mode), here.theme)
-  await mockApi(page, { signedIn: true, m12: m12Scope })
+  await mockApi(page, { signedIn: true, m12: m12Scope, editHost })
   await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 200\n\n" }))
 }
 
@@ -235,8 +236,114 @@ for (const theme of THEMES) {
       await shot("browser-worst")
     })
 
-    // UX-1: what a viewer and an operator see of the Backups tab.
+    // UI-3, UX-3, UX-4: setting up a repository, and the plan form.
+    test(`backups forms ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "backups", state)
+      const tab = url(`/hosts/${HOST_ID}/backups`)
+      const answers = async (over: { repos?: unknown; plans?: unknown; snapshots?: unknown }) => {
+        await answerRead(page, "backups.repo.list", over.repos ?? { repos: m12.reposDefault })
+        await answerRead(page, "backups.plan.list", over.plans ?? { plans: m12.plansDefault })
+        await answerRead(page, "backups.snapshot.list", over.snapshots ?? { snapshots: m12.snapshotsDefault })
+        await page.goto(tab)
+      }
+      await boot(page, here, true)
+      await answers({})
+
+      const form = async (volumes: unknown[]) => {
+        await page.route(/\/resources\/docker\/volumes$/, (r) => r.fulfill(json({ volumes })))
+        await page.goto(tab)
+        await page.getByRole("button", { name: "Actions for nightly-files" }).click()
+        await page.getByRole("menuitem", { name: "Edit" }).click()
+        await expect(page.getByText(/^Next runs:/)).toBeVisible()
+      }
+      // A dialog taller than the window is shot whole in a tall one.
+      const tall = async (state: string) => {
+        await page.setViewportSize({ width: vp.width, height: 1500 })
+        await shot(state)
+        await page.setViewportSize(vp)
+      }
+      await form([{ name: "shop_uploads", containers: ["shop-web-1", "shop-worker-1"] }])
+      await page.getByRole("switch", { name: /shop_uploads/ }).click()
+      await shot("plan-form")
+      await tall("plan-form-whole")
+      await page.route(/\/actions\/backups\.schedule\.check\/v1\/read$/, (r) => r.fulfill(json({ type: "about:blank", title: "Invalid input", status: 400, detail: "systemd cannot read this schedule: hour 25 is out of range", code: "request.invalid_input" }, 400)))
+      await page.getByLabel("Schedule").fill("*-*-* 25:30")
+      await expect(page.getByText("systemd cannot read this schedule: hour 25 is out of range")).toBeVisible()
+      await tall("plan-form-invalid")
+      await page.unroute(/\/actions\/backups\.schedule\.check\/v1\/read$/)
+      await page.unroute(/\/resources\/docker\/volumes$/)
+      await answers({ repos: { repos: m12.reposWorst }, plans: { plans: [{ ...m12.plansWorst[0]!, repo: "dst-01" }] } })
+      await page.route(/\/resources\/docker\/volumes$/, (r) => r.fulfill(json({ volumes: Array.from({ length: 100 }, (_, i) => ({ name: `volume-${String(i).padStart(3, "0")}-${"segment".repeat(8)}`, containers: Array.from({ length: 6 }, (_, c) => `tenant-${i}-service-${c}-1`) })) })))
+      await page.getByRole("button", { name: `Actions for ${m12.plansWorst[0]!.slug}` }).click()
+      await page.getByRole("menuitem", { name: "Edit" }).click()
+      await page.getByRole("checkbox", { name: /^volume-000-segmentsegment/ }).click()
+      await page.getByRole("switch", { name: /volume-000-segmentsegment/ }).click()
+      const blank = await page.getByRole("dialog").evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+        return el.getBoundingClientRect().bottom - el.querySelector("form")!.getBoundingClientRect().bottom
+      })
+      expect(blank, "the form ends where its dialog ends").toBeLessThan(40)
+      await page.getByRole("dialog").evaluate((el) => (el.scrollTop = 0))
+      await tall("plan-form-worst")
+
+      const steps = (error: object | null) => ({ steps: [{ id: "attach", ordinal: 2, host: HOST_ID, action: "backups.repo.attach/v1", state: "applying", attempt: 1, childChangeId: "change-child", earlierChildChangeIds: null, childDeadline: null, error }] })
+      const change = { id: "change-setup", hostId: null, action: "backups.repo.init", version: 1, class: "composite", state: "completed", actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null }
+      const refused = { code: "core.child_failed", message: "step attach failed" }
+      let n = 0
+      let code: string | null = null
+      let output: { status: number; body: unknown } = { status: 200, body: { value: m12.recoveryKitUnchanged } }
+      await page.route(/\/actions\/backups\.repo\.(init|adopt)\/v1\/plan$/, (r) => r.fulfill(json({ planId: "plan-setup", hostId: null, action: /actions\/([^/]+)/.exec(r.request().url())![1], version: 1, inputHash: "sha256:fixture", diff: [{ op: "+", text: `repository ${m12.reposDefault[0]!.location} at Offsite S3` }], guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: null })))
+      const ended = () => (code === null ? { ...change, id: `change-setup-${n}` } : { ...change, id: `change-setup-${n}`, state: "failed", error: refused })
+      await page.route(/\/actions\/backups\.repo\.init\/v1\/apply$/, (r) => {
+        n++
+        return r.fulfill(json(ended()))
+      })
+      await page.route(/\/api\/v1\/changes\/change-setup-\d+$/, (r) => r.fulfill(json(ended())))
+      await page.route(/\/api\/v1\/changes\/change-setup-\d+\/steps$/, (r) => r.fulfill(json(steps(code === null ? null : refused))))
+      await page.route(/\/api\/v1\/changes\/change-child$/, (r) => r.fulfill(json({ ...change, id: "change-child", class: "compensable", state: "failed", error: { code, message: "refused" } })))
+      await page.route(/\/api\/v1\/changes\/change-setup-\d+\/output$/, (r) => r.fulfill(json(output.body, output.status)))
+      const apply = async () => {
+        await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
+        await page.getByRole("button", { name: "Apply" }).click()
+      }
+      const setup = async () => {
+        await answers({ repos: { repos: [] }, plans: { plans: [] } })
+        await page.getByRole("button", { name: "Set up a repository" }).click()
+        await expect(page.getByRole("combobox", { name: "Destination" })).toBeVisible()
+      }
+      await setup()
+      await shot("setup")
+      code = "backups.repo_exists"
+      await page.getByRole("button", { name: "Review change" }).click()
+      await apply()
+      await expect(page.getByText("A repository already exists there")).toBeVisible()
+      await shot("setup-exists")
+      await page.getByRole("button", { name: "Use the existing repository" }).click()
+      code = "backups.wrong_password"
+      await apply()
+      await expect(page.getByLabel("Repository password")).toBeVisible()
+      await page.getByRole("button", { name: "Use the existing repository" }).click()
+      await expect(page.getByText("Paste the password from the recovery kit")).toBeVisible()
+      await shot("setup-password")
+      code = null
+      for (const [state, text] of [["kit-unchanged", "The password is unchanged; Reveal shows it (step-up)."], ["kit-taken", "This kit was already shown. Reveal shows it again."]] as const) {
+        await setup()
+        await page.getByRole("button", { name: "Review change" }).click()
+        await apply()
+        await expect(page.getByText(text)).toBeVisible()
+        await shot(state)
+        output = { status: 404, body: { type: "about:blank", title: "Not found", status: 404, detail: "no change", code: "change.not_found" } }
+      }
+    })
+
+    // UX-1: what a viewer, an operator and an admin of this host only see of
+    // the Backups tab.
     test(`backups roles ${vp.width} ${theme}`, async ({ page }) => {
+      await boot(page, here, "operate", (h) => ({ ...h, scope: "admin" }))
+      await answerRead(page, "backups.repo.list", { repos: [] })
+      await page.goto(url(`/hosts/${HOST_ID}/backups`))
+      await expect(page.getByText("Ask a fleet admin to set up a repository.")).toBeVisible()
+      await snap(page, here, "backups", "host-admin")
       for (const scope of ["read", "operate"] as const) {
         await page.unrouteAll({ behavior: "ignoreErrors" })
         await boot(page, here, scope)

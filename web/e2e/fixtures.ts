@@ -803,6 +803,12 @@ const RESOURCES: Record<string, unknown> = {
   "firewall.exposure": exposure,
   "docker.containers": { containers },
   "docker.networks": { networks },
+  "docker.volumes": {
+    volumes: [
+      { name: "grafana_data", driver: "local", mountpoint: "/var/lib/docker/volumes/grafana_data/_data", created: NOW, containers: ["grafana"] },
+      { name: "shop_uploads", driver: "local", mountpoint: "/var/lib/docker/volumes/shop_uploads/_data", created: NOW, containers: ["shop-web-1", "shop-worker-1"] },
+    ],
+  },
 }
 
 // plans and applies answer null for an action the fixtures do not cover, so

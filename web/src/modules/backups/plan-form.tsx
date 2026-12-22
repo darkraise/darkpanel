@@ -1,0 +1,341 @@
+import { useState, type FormEvent, type ReactNode } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Button } from "darkraise-ui/components/button"
+import { Checkbox } from "darkraise-ui/components/checkbox"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
+import { Input } from "darkraise-ui/components/input"
+import { Label } from "darkraise-ui/components/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
+import { Switch } from "darkraise-ui/components/switch"
+import { Textarea } from "darkraise-ui/components/textarea"
+import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
+import { focusFirstInvalid } from "@/lib/focus-invalid"
+import { useSettled, whole } from "@/lib/form"
+import { formatTime } from "@/lib/format"
+import { useReopenFocus } from "@/lib/return-focus"
+import { durationText, PERIODS, type BackupPlan, type Period, type Repo } from "./backups"
+import { LoadError } from "./section"
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/
+// What the agent uses for a field the plan leaves out.
+const DEFAULT_KEEP: Partial<Record<Period, number>> = { daily: 7, weekly: 4, monthly: 6 }
+const DEFAULT_TIMEOUT = 6 * 3600
+const DEFAULT_DELAY = 3600
+const MAX_EXCLUDES = 50
+
+// PlanInput is the input of backups.plan.create and backups.plan.update.
+export type PlanInput = Pick<BackupPlan, "slug" | "repo" | "sources" | "excludes" | "schedule" | "retention" | "timeoutSeconds"> & { randomDelaySeconds?: number }
+
+// listed joins names in a sentence: "a, b and c".
+const listed = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`)
+const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l !== "")
+
+function Note({ id, error, children }: { id: string; error?: string; children?: ReactNode }) {
+  if (error !== undefined) {
+    return (
+      <p id={id} className="text-sm text-destructive-text">
+        {error}
+      </p>
+    )
+  }
+  return (
+    <p id={id} className="text-xs text-muted-foreground">
+      {children}
+    </p>
+  )
+}
+
+interface VolumeRowProps {
+  index: number
+  name: string
+  containers: string[]
+  gone: boolean
+  picked: boolean
+  stop: boolean
+  onPick: (on: boolean) => void
+  onStop: (on: boolean) => void
+}
+
+function VolumeRow({ index, name, containers, gone, picked, stop, onPick, onStop }: VolumeRowProps) {
+  const id = `plan-volume-${index}`
+  const note = gone ? "Not on this host now." : stop ? (containers.length === 0 ? "No container uses it now." : `Stops ${listed(containers)} for the read, then starts ${containers.length === 1 ? "it" : "them"} again.`) : null
+  return (
+    <li className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Checkbox id={id} checked={picked} onCheckedChange={(on) => onPick(on === true)} aria-describedby={gone ? `${id}-note` : undefined} />
+          <Label id={`${id}-name`} htmlFor={id} className="min-w-0 font-mono text-xs wrap-anywhere">
+            {name}
+          </Label>
+        </div>
+        {picked && (
+          <div className="flex items-center gap-2">
+            <Switch id={`${id}-stop`} checked={stop} onCheckedChange={onStop} aria-labelledby={`${id}-stop-label ${id}-name`} aria-describedby={note !== null ? `${id}-note` : undefined} />
+            <Label id={`${id}-stop-label`} htmlFor={`${id}-stop`}>
+              Stop containers while read
+            </Label>
+          </div>
+        )}
+      </div>
+      {note !== null && (gone || picked) && <Note id={`${id}-note`}>{note}</Note>}
+    </li>
+  )
+}
+
+export interface PlanFormProps {
+  hostId: string
+  hostName: string
+  repos: Repo[]
+  // plan is the plan being edited; none adds one.
+  plan?: BackupPlan
+  // hidden keeps the form, as typed, while its change is reviewed.
+  hidden: boolean
+  onCancel: () => void
+  onReview: (input: PlanInput) => void
+}
+
+// PlanForm asks a plan's sources, schedule and limits (UI-3, UX-4); the
+// schedule shows the agent's next three runs, or its error, as it is typed.
+export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onReview }: PlanFormProps) {
+  const reviewButton = useReopenFocus(hidden)
+  const [slug, setSlug] = useState(plan?.slug ?? "")
+  const [repo, setRepo] = useState(plan?.repo ?? repos[0]?.destination ?? "")
+  const [pathsText, setPathsText] = useState((plan?.sources.paths ?? []).join("\n"))
+  // The picked volumes, each with its stop switch.
+  const [volumes, setVolumes] = useState<Record<string, boolean>>(() => Object.fromEntries((plan?.sources.volumes ?? []).map((v) => [v.name, v.stopContainers === true])))
+  const [instances, setInstances] = useState(plan?.sources.instances ?? [])
+  const [excludesText, setExcludesText] = useState((plan?.excludes ?? []).join("\n"))
+  const [schedule, setSchedule] = useState(plan?.schedule ?? "daily")
+  const [keep, setKeep] = useState(() => {
+    const from = plan?.retention ?? DEFAULT_KEEP
+    return Object.fromEntries(PERIODS.map((p) => [p, String(from[p] ?? 0)])) as Record<Period, string>
+  })
+  const storedTimeout = plan?.timeoutSeconds ?? DEFAULT_TIMEOUT
+  const storedMinutes = String(Math.ceil(storedTimeout / 60))
+  const [minutes, setMinutes] = useState(storedMinutes)
+  const [submitted, setSubmitted] = useState(false)
+
+  const wanted = schedule.trim()
+  const settled = useSettled(wanted, 400)
+  const check = useQuery({
+    queryKey: ["resource", hostId, "backups.schedule.check", settled],
+    queryFn: () => readAction<{ next: string[] }>("backups.schedule.check", 1, { schedule: settled }, hostId),
+    enabled: settled !== "",
+    retry: false,
+  })
+  const onHost = useQuery({
+    queryKey: ["resource", hostId, "docker.volumes"],
+    queryFn: () => readResource<{ volumes: { name: string; containers: string[] }[] }>(hostId, "docker", "volumes"),
+    retry: false,
+  })
+  const managed = useQuery({
+    queryKey: ["resource", hostId, "databases.instance.list"],
+    queryFn: () => readAction<{ instances: { name: string }[] }>("databases.instance.list", 1, {}, hostId),
+    retry: false,
+  })
+
+  // What the plan names and the host no longer has stays listed, to be unpicked.
+  const volumeNames = [...new Set([...(plan?.sources.volumes ?? []).map((v) => v.name), ...(onHost.data?.volumes ?? []).map((v) => v.name)])].sort()
+  const instanceNames = [...new Set([...(plan?.sources.instances ?? []), ...(managed.data?.instances ?? []).map((i) => i.name)])].sort()
+
+  const paths = lines(pathsText)
+  const excludes = lines(excludesText)
+  const checked = settled === wanted && !check.isFetching
+  // A check the host could not make says nothing about the schedule, which the
+  // change's plan checks again.
+  const refused = checked && check.error instanceof ApiError && check.error.code === "request.invalid_input"
+  const errors: Record<string, string | undefined> = {
+    slug: plan !== undefined || SLUG.test(slug) ? undefined : slug === "" ? "Enter a name" : "Use lower case letters, digits and hyphens, at most 40",
+    paths: paths.some((p) => !p.startsWith("/"))
+      ? "Use absolute paths, one on each line"
+      : paths.length + Object.keys(volumes).length + instances.length === 0
+        ? "Add at least one path, volume or database instance"
+        : undefined,
+    excludes: excludes.length > MAX_EXCLUDES ? `Use at most ${MAX_EXCLUDES} patterns` : undefined,
+    schedule: wanted === "" ? "Enter a schedule" : refused ? errorMessage(check.error) : undefined,
+    keep: PERIODS.some((p) => whole(keep[p], 0, 10_000) === null) ? "Use whole numbers from 0 to 10000" : PERIODS.every((p) => Number(keep[p]) === 0) ? "Keep at least one snapshot" : undefined,
+    minutes: minutes === storedMinutes || whole(minutes, 10, 1440) !== null ? undefined : "Use 10 to 1440 minutes",
+  }
+  const shown = (field: string, touched: boolean) => (submitted || touched ? errors[field] : undefined)
+  const slugError = shown("slug", slug !== "")
+  const pathsError = shown("paths", paths.length > 0)
+  const excludesError = shown("excludes", true)
+  const scheduleError = shown("schedule", wanted !== "")
+  const keepError = shown("keep", true)
+  const minutesError = shown("minutes", true)
+  const delay = plan?.randomDelaySeconds ?? DEFAULT_DELAY
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (Object.values(errors).some((e) => e !== undefined)) {
+      focusFirstInvalid(event.currentTarget)
+      return
+    }
+    onReview({
+      slug,
+      repo,
+      sources: { paths, volumes: Object.entries(volumes).map(([name, stopContainers]) => ({ name, stopContainers })), instances },
+      excludes,
+      schedule: wanted,
+      retention: Object.fromEntries(PERIODS.map((p) => [p, Number(keep[p])])),
+      timeoutSeconds: minutes === storedMinutes ? storedTimeout : Number(minutes) * 60,
+      ...(plan !== undefined && { randomDelaySeconds: plan.randomDelaySeconds }),
+    })
+  }
+
+  return (
+    <Dialog open={!hidden} onOpenChange={(open) => (open ? undefined : onCancel())}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <form onSubmit={submit} className="flex min-w-0 flex-col gap-4" noValidate>
+          <DialogHeader>
+            <DialogTitle className="wrap-anywhere">{plan === undefined ? `Add a backup plan on ${hostName}` : `Edit ${plan.slug}`}</DialogTitle>
+            <DialogDescription>Backs up what you pick into the host's repository, on a schedule.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="plan-slug">Name</Label>
+            <Input id="plan-slug" value={slug} disabled={plan !== undefined} onChange={(e) => setSlug(e.target.value)} className="font-mono text-xs" autoComplete="off" spellCheck={false} aria-invalid={slugError !== undefined} aria-describedby={slugError !== undefined ? "plan-slug-note" : undefined} />
+            {slugError !== undefined && <Note id="plan-slug-note" error={slugError} />}
+          </div>
+          {repos.length > 1 && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="plan-repo">Repository</Label>
+              <Select value={repo} onValueChange={setRepo}>
+                <SelectTrigger id="plan-repo" className="w-full min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {repos.map((r) => (
+                    <SelectItem key={r.destination} value={r.destination}>
+                      {r.destinationName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="plan-paths">Paths</Label>
+            <Textarea id="plan-paths" rows={2} value={pathsText} onChange={(e) => setPathsText(e.target.value)} className="font-mono text-xs" spellCheck={false} aria-invalid={pathsError !== undefined} aria-describedby="plan-paths-note" />
+            <Note id="plan-paths-note" error={pathsError}>
+              One absolute path on each line.
+            </Note>
+          </div>
+          <div role="group" aria-labelledby="plan-volumes" className="flex flex-col gap-2">
+            <span id="plan-volumes" className="text-sm font-medium">
+              Volumes
+            </span>
+            {volumeNames.length > 0 && (
+              <ul className="relative flex max-h-60 flex-col gap-3 overflow-y-auto rounded-md border border-border p-3">
+                {volumeNames.map((name, i) => {
+                  const found = onHost.data?.volumes.find((v) => v.name === name)
+                  return (
+                    <VolumeRow
+                      key={name}
+                      index={i}
+                      name={name}
+                      containers={found?.containers ?? []}
+                      gone={onHost.data !== undefined && found === undefined}
+                      picked={name in volumes}
+                      stop={volumes[name] === true}
+                      onPick={(on) => setVolumes((cur) => (on ? { ...cur, [name]: false } : Object.fromEntries(Object.entries(cur).filter(([n]) => n !== name))))}
+                      onStop={(on) => setVolumes((cur) => ({ ...cur, [name]: on }))}
+                    />
+                  )
+                })}
+              </ul>
+            )}
+            {onHost.isPending ? (
+              <Note id="plan-volumes-note">Loading the volumes…</Note>
+            ) : onHost.data === undefined ? (
+              <LoadError what="the volumes" error={onHost.error} onRetry={() => void onHost.refetch()} />
+            ) : (
+              volumeNames.length === 0 && <Note id="plan-volumes-note">No Docker volume on this host.</Note>
+            )}
+          </div>
+          <div role="group" aria-labelledby="plan-instances" className="flex flex-col gap-2">
+            <span id="plan-instances" className="text-sm font-medium">
+              Database instances
+            </span>
+            {instanceNames.map((name, i) => {
+              const gone = managed.data !== undefined && !managed.data.instances.some((d) => d.name === name)
+              return (
+                <div key={name} className="flex items-center gap-2">
+                  <Checkbox id={`plan-instance-${i}`} checked={instances.includes(name)} onCheckedChange={(on) => setInstances((cur) => (on === true ? [...cur, name] : cur.filter((n) => n !== name)))} />
+                  <Label htmlFor={`plan-instance-${i}`} className="min-w-0 wrap-anywhere">
+                    {gone ? `${name}, not on this host now` : `${name}, every database`}
+                  </Label>
+                </div>
+              )
+            })}
+            {managed.isPending ? (
+              <Note id="plan-instances-note">Loading the database instances…</Note>
+            ) : managed.data === undefined ? (
+              <LoadError what="the database instances" error={managed.error} onRetry={() => void managed.refetch()} />
+            ) : (
+              instanceNames.length === 0 && <Note id="plan-instances-note">No managed database instance on this host.</Note>
+            )}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="plan-excludes">Excludes</Label>
+            <Textarea id="plan-excludes" rows={2} value={excludesText} onChange={(e) => setExcludesText(e.target.value)} className="font-mono text-xs" spellCheck={false} aria-invalid={excludesError !== undefined} aria-describedby="plan-excludes-note" />
+            <Note id="plan-excludes-note" error={excludesError}>
+              One pattern on each line, such as *.tmp.
+            </Note>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="plan-schedule">Schedule</Label>
+            <Input id="plan-schedule" value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*-*-* 02:30" className="font-mono" autoComplete="off" spellCheck={false} aria-invalid={scheduleError !== undefined} aria-describedby="plan-schedule-note" />
+            <div id="plan-schedule-note" aria-live="polite" className={scheduleError !== undefined ? "text-sm text-destructive-text" : "text-xs text-muted-foreground"}>
+              {scheduleError ??
+                (checked && check.data !== undefined ? (
+                  <>
+                    <span className="block">{`Next runs: ${check.data.next.map((t) => formatTime(t)).join("; ")}`}</span>
+                    {delay > 0 && <span className="block">{`Each starts up to ${durationText(delay)} later.`}</span>}
+                  </>
+                ) : checked && check.isError ? (
+                  `Couldn't check the schedule: ${errorMessage(check.error)}`
+                ) : (
+                  "Checking the schedule…"
+                ))}
+            </div>
+          </div>
+          <div role="group" aria-labelledby="plan-keep" className="flex flex-col gap-2">
+            <span id="plan-keep" className="text-sm font-medium">
+              Keep
+            </span>
+            <div className="grid grid-cols-3 gap-3">
+              {PERIODS.map((p) => (
+                <div key={p} className="flex min-w-0 flex-col gap-1">
+                  <Label htmlFor={`plan-keep-${p}`}>{p[0]!.toUpperCase() + p.slice(1)}</Label>
+                  <Input
+                    id={`plan-keep-${p}`}
+                    inputMode="numeric"
+                    value={keep[p]}
+                    onChange={(e) => setKeep((cur) => ({ ...cur, [p]: e.target.value }))}
+                    aria-invalid={keepError !== undefined && (whole(keep[p], 0, 10_000) === null || Number(keep[p]) === 0)}
+                    aria-describedby={keepError !== undefined ? "plan-keep-note" : undefined}
+                  />
+                </div>
+              ))}
+            </div>
+            {keepError !== undefined && <Note id="plan-keep-note" error={keepError} />}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="plan-timeout">Timeout (minutes)</Label>
+            <Input id="plan-timeout" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-invalid={minutesError !== undefined} aria-describedby={minutesError !== undefined ? "plan-timeout-note" : undefined} />
+            {minutesError !== undefined && <Note id="plan-timeout-note" error={minutesError} />}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button ref={reviewButton} type="submit" disabled={refused}>
+              Review change
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

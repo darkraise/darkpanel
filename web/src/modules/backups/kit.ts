@@ -20,7 +20,7 @@ export function kitText(hostName: string, kit: RecoveryKit): string {
     KEEP,
     "",
     `Location: ${kit.location}`,
-    `Password: ${kit.password}`,
+    `Password: ${kit.password === "" ? "unchanged; Reveal in Darkpanel shows it" : kit.password}`,
     `Restore command: ${kit.restoreCommand}`,
     `Also needed: ${kit.alsoNeeded}`,
     `restic version: ${kit.resticVersion}`,

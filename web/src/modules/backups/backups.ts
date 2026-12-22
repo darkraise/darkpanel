@@ -16,11 +16,19 @@ export interface Repo {
   lastCheck?: string | null
 }
 
+export const PERIODS = ["last", "hourly", "daily", "weekly", "monthly", "yearly"] as const
+export type Period = (typeof PERIODS)[number]
+
 export interface BackupPlan {
   slug: string
   repo: string
   sources: { paths?: string[]; volumes?: { name: string; stopContainers?: boolean }[]; instances?: string[] }
+  excludes: string[]
+  schedule: string
   scheduleText: string
+  randomDelaySeconds: number
+  retention: Partial<Record<Period, number>>
+  timeoutSeconds: number
   enabled: boolean
   nextRun?: string
   lastRunState?: string
@@ -107,6 +115,13 @@ export function sourcesSummary({ sources }: Pick<BackupPlan, "sources">): string
     ...counted(sources.volumes?.length ?? 0, "volume", "volumes"),
     ...counted(sources.instances?.length ?? 0, "database instance", "database instances"),
   ].join(", ")
+}
+
+// durationText is a whole number of the largest unit that fits: "1 hour".
+export function durationText(seconds: number): string {
+  const [size, unit] = seconds % 3600 === 0 ? [3600, "hour"] : seconds % 60 === 0 ? [60, "minute"] : [1, "second"]
+  const n = seconds / size
+  return `${n} ${unit}${n === 1 ? "" : "s"}`
 }
 
 export function backupsKey(hostId: string, read: string, ...rest: string[]) {

@@ -1,0 +1,296 @@
+import { useState, type FormEvent } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "react-router"
+import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
+import { Button } from "darkraise-ui/components/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
+import { Input } from "darkraise-ui/components/input"
+import { Label } from "darkraise-ui/components/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
+import { toast } from "darkraise-ui/components/sonner"
+import { changeError, changeInProgress, changeQueryKey, errorMessage, getChange, listSteps, readAction } from "@/api/client"
+import type { Change } from "@/api/types"
+import { ChangeDialog } from "@/components/change-dialog"
+import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
+import { takeChangeOutput, useChangeEnd } from "@/lib/change-output"
+import { backupsKey, type RecoveryKit } from "./backups"
+import { Loading, LoadError } from "./section"
+
+// NewKit is how a finished setup leaves its kit: the kit, or why there is none.
+export interface NewKit {
+  destination: string
+  kit: RecoveryKit | null
+  missing?: string
+}
+
+// The changes of a setup. "existing" uses the repository found there with the
+// password the controller holds; "adopt" gives the controller a pasted one.
+type Op = "create" | "existing" | "adopt"
+type Stage = { at: "pick" } | { at: "exists" } | { at: "password"; error?: string } | { at: "change"; op: Op }
+
+const BEFORE: Record<Op, Stage> = { create: { at: "pick" }, existing: { at: "exists" }, adopt: { at: "password" } }
+
+// endCode is the error code a change ended with. A composite's own code says
+// only that a step failed; the step's child change has the reason.
+async function endCode(change: Change): Promise<string | undefined> {
+  if (change.class !== "composite") return change.error?.code
+  const failed = (await listSteps(change.id)).find((s) => s.error !== null && s.childChangeId !== "")
+  return failed === undefined ? change.error?.code : (await getChange(failed.childChangeId)).error?.code
+}
+
+async function takeKit(changeId: string): Promise<Omit<NewKit, "destination">> {
+  try {
+    const kit = await takeChangeOutput<RecoveryKit>(changeId)
+    return { kit, missing: kit === null ? "This kit was already shown. Reveal shows it again." : undefined }
+  } catch (err) {
+    return { kit: null, missing: `Couldn't read the kit: ${errorMessage(err)}. Reveal shows it.` }
+  }
+}
+
+function PickForm({ hostName, taken, picked, onPick, onCancel, onReview }: { hostName: string; taken: string[]; picked: string; onPick: (id: string) => void; onCancel: () => void; onReview: (d: BackupDestination) => void }) {
+  const list = useQuery({ queryKey: DESTINATIONS_QUERY_KEY, queryFn: () => readAction<{ destinations: BackupDestination[] }>("backups.destination.list", 1) })
+  const free = list.data?.destinations.filter((d) => !taken.includes(d.id)) ?? []
+  const destination = free.find((d) => d.id === picked) ?? free[0]
+
+  let body
+  if (list.isPending) body = <Loading label="Loading the destinations" />
+  else if (list.data === undefined) body = <LoadError what="the backup destinations" error={list.error} onRetry={() => void list.refetch()} />
+  else if (destination === undefined) {
+    body = (
+      <p className="text-sm">
+        {list.data.destinations.length === 0 ? "There is no backup destination yet. " : "This host has a repository at every destination. "}
+        <Link to="/settings/backup-destinations" className="underline underline-offset-4">
+          Add a destination
+        </Link>
+      </p>
+    )
+  } else {
+    body = (
+      <>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="setup-destination">Destination</Label>
+          <Select value={destination.id} onValueChange={onPick}>
+            <SelectTrigger id="setup-destination" className="w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {free.map((d) => (
+                <SelectItem key={d.id} value={d.id}>
+                  {`${d.name} (${KIND_LABELS[d.kind]})`}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1 text-sm">
+          <span className="text-muted-foreground">The repository is created at</span>
+          <span className="font-mono text-xs wrap-anywhere">{`${destination.location}/${hostName}`}</span>
+        </div>
+        <p className="text-sm">Darkpanel makes its password and shows it once, in the recovery kit.</p>
+      </>
+    )
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onCancel())}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{`Set up a repository on ${hostName}`}</DialogTitle>
+          <DialogDescription className="sr-only">Pick the backup destination that holds this host's snapshots.</DialogDescription>
+        </DialogHeader>
+        <div className="flex min-w-0 flex-col gap-4">{body}</div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          {destination !== undefined && <Button onClick={() => onReview(destination)}>Review change</Button>}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ExistsDialog({ hostName, location, onCancel, onUse }: { hostName: string; location: string; onCancel: () => void; onUse: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onCancel())}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{`Set up a repository on ${hostName}`}</DialogTitle>
+          <DialogDescription className="sr-only">A repository already exists at the destination.</DialogDescription>
+        </DialogHeader>
+        <Alert variant="warning">
+          <AlertTitle as="h3">A repository already exists there</AlertTitle>
+          <AlertDescription>
+            <span className="block font-mono text-xs wrap-anywhere">{location}</span>
+            <span className="block">Nothing was changed. Using it brings back its old snapshots.</span>
+          </AlertDescription>
+        </Alert>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button onClick={onUse}>Use the existing repository</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function PasswordForm({ error, onCancel, onUse }: { error?: string; onCancel: () => void; onUse: (password: string) => void }) {
+  const [password, setPassword] = useState("")
+  const [problem, setProblem] = useState(error)
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (password === "") {
+      setProblem("Paste the password from the recovery kit")
+      document.getElementById("setup-password")?.focus()
+      return
+    }
+    onUse(password)
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onCancel())}>
+      <DialogContent>
+        <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>Use the existing repository</DialogTitle>
+            <DialogDescription>Darkpanel does not hold its password. Paste it from the recovery kit.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="setup-password">Repository password</Label>
+            <Input
+              id="setup-password"
+              type="password"
+              autoComplete="off"
+              autoFocus
+              value={password}
+              aria-invalid={problem !== undefined}
+              aria-describedby={problem !== undefined ? "setup-password-error" : undefined}
+              onChange={(e) => {
+                setPassword(e.target.value)
+                setProblem(undefined)
+              }}
+            />
+            {problem !== undefined && (
+              <p id="setup-password-error" role="alert" className="text-sm text-destructive-text">
+                {problem}
+              </p>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">Using a pasted password asks for your authenticator code first.</p>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button type="submit">Use the existing repository</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// RepoSetup makes the host's repository at a destination, or uses the one
+// already there (UX-3), and hands the recovery kit to onKit. taken are the
+// destinations the host has a repository at.
+export function RepoSetup({ hostId, hostName, taken, onClose, onKit }: { hostId: string; hostName: string; taken: string[]; onClose: () => void; onKit: (kit: NewKit) => void }) {
+  const client = useQueryClient()
+  const [stage, setStage] = useState<Stage>({ at: "pick" })
+  const [destination, setDestination] = useState<Pick<BackupDestination, "id" | "location">>({ id: "", location: "" })
+  const [password, setPassword] = useState("")
+  const [changeId, setChangeId] = useState<string | null>(null)
+  // The dialog of a change that still runs was closed.
+  const [away, setAway] = useState(false)
+  const op = stage.at === "change" ? stage.op : null
+
+  function go(next: Stage) {
+    setChangeId(null)
+    setAway(false)
+    setStage(next)
+  }
+
+  async function ended(change: Change) {
+    const failure = changeError(change)
+    if (failure === null && op === "adopt") {
+      setPassword("")
+      go({ at: "change", op: "existing" })
+      return
+    }
+    if (failure === null) {
+      for (const read of ["repo.list", "snapshot.list"]) void client.invalidateQueries({ queryKey: backupsKey(hostId, read) })
+      void client.invalidateQueries({ queryKey: DESTINATIONS_QUERY_KEY })
+      onKit({ destination: destination.id, ...(await takeKit(change.id)) })
+      return
+    }
+    const code = await endCode(change).catch(() => undefined)
+    if (op === "create" && code === "backups.repo_exists") go({ at: "exists" })
+    else if (op === "existing" && code === "backups.wrong_password") go({ at: "password" })
+    else if (op === "adopt" && code === "backups.wrong_password") {
+      setPassword("")
+      go({ at: "password", error: "The password does not open the repository" })
+    } else if (away) {
+      toast.error("Couldn't set up the repository", { description: failure })
+      onClose()
+    }
+  }
+  useChangeEnd(changeId, (change) => void ended(change))
+
+  function closeChange() {
+    if (op === null) return
+    const change = changeId === null ? undefined : client.getQueryData<Change>(changeQueryKey(changeId))
+    if (changeId === null || (change !== undefined && changeError(change) !== null)) {
+      setPassword("")
+      go(BEFORE[op])
+      return
+    }
+    setAway(true)
+    if (change === undefined || changeInProgress(change)) toast("Still setting up the repository", { description: "The recovery kit opens when it is ready." })
+  }
+
+  switch (stage.at) {
+    case "pick":
+      return (
+        <PickForm
+          hostName={hostName}
+          taken={taken}
+          picked={destination.id}
+          onPick={(id) => setDestination({ id, location: "" })}
+          onCancel={onClose}
+          onReview={(d) => {
+            setDestination({ id: d.id, location: `${d.location}/${hostName}` })
+            go({ at: "change", op: "create" })
+          }}
+        />
+      )
+    case "exists":
+      return <ExistsDialog hostName={hostName} location={destination.location} onCancel={onClose} onUse={() => go({ at: "change", op: "existing" })} />
+    case "password":
+      return (
+        <PasswordForm
+          error={stage.error}
+          onCancel={onClose}
+          onUse={(pasted) => {
+            setPassword(pasted)
+            go({ at: "change", op: "adopt" })
+          }}
+        />
+      )
+    case "change": {
+      if (away) return null
+      const adopt = stage.op === "adopt"
+      return (
+        <ChangeDialog
+          key={stage.op}
+          open
+          onOpenChange={(open) => (open ? undefined : closeChange())}
+          title={stage.op === "create" ? `Set up a repository on ${hostName}` : adopt ? "Check the repository password" : "Use the existing repository"}
+          target={{ name: adopt ? "backups.repo.adopt" : "backups.repo.init", version: 1 }}
+          input={{ hostId, destination: destination.id, ...(adopt && { password }), ...(stage.op === "existing" && { existing: true }) }}
+          onApplied={(change) => setChangeId(change.id)}
+        />
+      )
+    }
+  }
+}

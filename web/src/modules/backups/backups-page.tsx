@@ -20,10 +20,13 @@ import { formatAgo, formatBytes, formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { applied } from "@/lib/users"
-import { useCanOnHost } from "@/session/can"
-import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourcesSummary, type BackupPlan, type RecoveryKit, type Repo, type Snapshot } from "./backups"
+import { isAdmin, useCanOnHost } from "@/session/can"
+import { useSession } from "@/session/use-session"
+import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourcesSummary, type BackupPlan, type Repo, type Snapshot } from "./backups"
 import { revealKit } from "./kit"
+import { PlanForm } from "./plan-form"
 import { RecoveryKitDialog } from "./recovery-kit"
+import { RepoSetup, type NewKit } from "./repo-setup"
 import { RunsPanel } from "./runs-panel"
 import { Loading, LoadError, SectionTitle, ShowMore, Truncated } from "./section"
 
@@ -103,10 +106,11 @@ function RepoCard({ repo, plans, outOfDate, admin, onPick }: { repo: Repo; plans
   )
 }
 
-function PlanMenu({ plan, onPick }: { plan: BackupPlan; onPick: (p: Pending) => void }) {
-  const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onPick)
+function PlanMenu({ plan, onPick, onEdit }: { plan: BackupPlan; onPick: (p: Pending) => void; onEdit: (p: BackupPlan) => void }) {
+  const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((p: Pending | null) => (p === null ? onEdit(plan) : onPick(p)))
   const s = plan.slug
-  const items: [string, Pending][] = [
+  const items: [string, Pending | null][] = [
+    ["Edit", null],
     plan.enabled
       ? ["Disable", { action: "backups.plan.disable", title: `Disable ${s}`, input: { slug: s }, done: `${s} disabled` }]
       : ["Enable", { action: "backups.plan.enable", title: `Enable ${s}`, input: { slug: s }, done: `${s} enabled` }],
@@ -135,7 +139,7 @@ function nextRun(p: BackupPlan): string {
   return (p.nextRun ?? "") === "" ? "—" : formatTime(p.nextRun ?? null)
 }
 
-function PlansTable({ plans, operator, admin, onPick, onRuns }: { plans: BackupPlan[]; operator: boolean; admin: boolean; onPick: (p: Pending) => void; onRuns: (slug: string, opener: HTMLElement) => void }) {
+function PlansTable({ plans, operator, admin, onPick, onEdit, onRuns }: { plans: BackupPlan[]; operator: boolean; admin: boolean; onPick: (p: Pending) => void; onEdit: (p: BackupPlan) => void; onRuns: (slug: string, opener: HTMLElement) => void }) {
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label="Backup plans" ref={focusableScroller("Backup plans table")} className={STACKED_TABLE}>
@@ -195,7 +199,7 @@ function PlansTable({ plans, operator, admin, onPick, onRuns }: { plans: BackupP
                         Run now
                       </Button>
                     )}
-                    {admin && <PlanMenu plan={p} onPick={onPick} />}
+                    {admin && <PlanMenu plan={p} onPick={onPick} onEdit={onEdit} />}
                   </div>
                 </TableCell>
               </TableRow>
@@ -346,6 +350,7 @@ function useRunEnd(hostId: string, plans: BackupPlan[] | undefined) {
 export function BackupsPage({ hostId }: { hostId: string }) {
   const admin = useCanOnHost("admin")
   const operator = useCanOnHost("operate")
+  const fleetAdmin = isAdmin(useSession().session)
   const client = useQueryClient()
   const repos = useQuery({ queryKey: backupsKey(hostId, "repo.list"), queryFn: () => readAction<{ repos: Repo[] }>("backups.repo.list", 1, {}, hostId) })
   const plans = useQuery({
@@ -363,12 +368,16 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   useRunEnd(hostId, plans.data?.plans)
 
   const [pending, setPending] = useState<Pending | null>(null)
-  const [kit, setKit] = useState<RecoveryKit | null>(null)
+  const [kit, setKit] = useState<NewKit | null>(null)
+  const [settingUp, setSettingUp] = useState(false)
+  const [form, setForm] = useState<{ plan?: BackupPlan } | null>(null)
+  // Whether the change the form asked for was applied, which ends the form.
+  const saved = useRef(false)
   const [revealError, setRevealError] = useState<string | null>(null)
   const [runsOf, setRunsOf] = useState<string | null>(null)
   const runsRef = useRef<HTMLElement>(null)
   const runsOpener = useRef<HTMLElement | null>(null)
-  useFocusFallback(pending !== null || kit !== null)
+  useFocusFallback(pending !== null || kit !== null || settingUp || form !== null)
 
   function openRuns(slug: string, opener: HTMLElement) {
     runsOpener.current = opener
@@ -394,7 +403,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
       return
     }
     try {
-      setKit(await revealKit(hostId, repo.destination))
+      setKit({ destination: repo.destination, kit: await revealKit(hostId, repo.destination) })
     } catch (err) {
       // The caller closed the step-up dialog.
       if (err instanceof ApiError && err.code === "auth.step_up_required") return
@@ -405,11 +414,26 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   const outOfDate = (repo: Repo) => (names.data?.destinations.find((d) => d.id === repo.destination)?.credentialsVersion ?? 0) > repo.credentialsVersion
   const usedBy = (repo: Repo) => plans.data?.plans.filter((p) => p.repo === repo.destination).length ?? 0
 
+  const taken = repos.data?.repos.map((r) => r.destination) ?? []
+  const setUp = (
+    <Button variant={taken.length === 0 ? "default" : "outline"} onClick={() => setSettingUp(true)}>
+      Set up a repository
+    </Button>
+  )
+  const addPlan = <Button onClick={() => setForm({})}>Add plan</Button>
+
   let body
   if (repos.isPending) body = <Loading label="Loading the repositories" />
   else if (repos.data === undefined) body = <LoadError what="the repositories" error={repos.error} onRetry={() => void repos.refetch()} />
   else if (repos.data.repos.length === 0) {
-    body = <EmptyState icon={<DatabaseBackup aria-hidden />} title="No repository on this host" description="A repository holds this host's snapshots at a backup destination." />
+    body = (
+      <EmptyState
+        icon={<DatabaseBackup aria-hidden />}
+        title="No repository on this host"
+        description={admin && !fleetAdmin ? "Ask a fleet admin to set up a repository." : "A repository holds this host's snapshots at a backup destination."}
+        action={fleetAdmin ? setUp : undefined}
+      />
+    )
   } else {
     body = (
       <>
@@ -418,21 +442,22 @@ export function BackupsPage({ hostId }: { hostId: string }) {
             <RepoCard key={r.destination} repo={r} plans={usedBy(r)} outOfDate={outOfDate(r)} admin={admin} onPick={(repo, p) => void pickRepo(repo, p)} />
           ))}
         </div>
+        {fleetAdmin && names.data?.destinations.some((d) => !taken.includes(d.id)) === true && <div className="flex justify-end">{setUp}</div>}
         {revealError !== null && (
           <Alert variant="destructive" role="alert">
             <AlertDescription>{`Couldn't reveal the recovery kit: ${revealError}`}</AlertDescription>
           </Alert>
         )}
         <section aria-labelledby="backup-plans" className="flex flex-col gap-3">
-          <SectionTitle id="backup-plans" title="Plans" />
+          <SectionTitle id="backup-plans" title="Plans" action={admin && plans.data !== undefined && plans.data.plans.length > 0 ? addPlan : undefined} />
           {plans.isPending ? (
             <Loading label="Loading the plans" />
           ) : plans.data === undefined ? (
             <LoadError what="the backup plans" error={plans.error} onRetry={() => void plans.refetch()} />
           ) : plans.data.plans.length === 0 ? (
-            <EmptyState title="No backup plans yet" description="A plan backs up paths, volumes and databases on a schedule." />
+            <EmptyState title="No backup plans yet" description="A plan backs up paths, volumes and databases on a schedule." action={admin ? addPlan : undefined} />
           ) : (
-            <PlansTable plans={plans.data.plans} operator={operator} admin={admin} onPick={setPending} onRuns={openRuns} />
+            <PlansTable plans={plans.data.plans} operator={operator} admin={admin} onPick={setPending} onEdit={(plan) => setForm({ plan })} onRuns={openRuns} />
           )}
         </section>
         {runsOf !== null && <RunsPanel key={runsOf} hostId={hostId} plan={runsOf} ref={runsRef} onClose={closeRuns} />}
@@ -447,11 +472,47 @@ export function BackupsPage({ hostId }: { hostId: string }) {
         Backups
       </h2>
       {body}
-      {kit !== null && <RecoveryKitDialog hostName={hostName} kit={kit} onClose={() => setKit(null)} />}
+      {settingUp && (
+        <RepoSetup
+          hostId={hostId}
+          hostName={hostName}
+          taken={taken}
+          onClose={() => setSettingUp(false)}
+          onKit={(made) => {
+            setSettingUp(false)
+            setKit(made)
+          }}
+        />
+      )}
+      {kit !== null && <RecoveryKitDialog hostId={hostId} hostName={hostName} {...kit} onClose={() => setKit(null)} />}
+      {form !== null && (
+        <PlanForm
+          hostId={hostId}
+          hostName={hostName}
+          repos={repos.data?.repos ?? []}
+          plan={form.plan}
+          hidden={pending !== null}
+          onCancel={() => setForm(null)}
+          onReview={(input) => {
+            const editing = form.plan !== undefined
+            saved.current = false
+            setPending({
+              action: editing ? "backups.plan.update" : "backups.plan.create",
+              title: editing ? `Edit ${input.slug}` : `Add the plan ${input.slug}`,
+              input: { ...input },
+              done: editing ? `${input.slug} saved` : `${input.slug} added`,
+            })
+          }}
+        />
+      )}
       {pending !== null && (
         <ChangeDialog
           open
-          onOpenChange={(open) => (open ? undefined : setPending(null))}
+          onOpenChange={(open) => {
+            if (open) return
+            setPending(null)
+            if (saved.current) setForm(null)
+          }}
           title={pending.title}
           note={pending.note}
           target={{ name: pending.action, version: 1, hostId, module: "backups" }}
@@ -459,7 +520,10 @@ export function BackupsPage({ hostId }: { hostId: string }) {
           onApplied={(c) => {
             void client.invalidateQueries({ queryKey: backupsKey(hostId, "plan.list") })
             void client.invalidateQueries({ queryKey: backupsKey(hostId, "repo.list") })
-            if (applied(c)) toast(pending.done)
+            if (applied(c)) {
+              saved.current = true
+              toast(pending.done)
+            }
           }}
         />
       )}

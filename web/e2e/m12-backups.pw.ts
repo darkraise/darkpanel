@@ -2,9 +2,9 @@ import { expect, test, type Locator, type Page, type Route } from "@playwright/t
 import { HOST_ID, mockApi } from "./fixtures"
 import * as m12 from "../src/modules/m12-fixtures"
 
-// The Backups tab (spec UI-2, UX-1, UX-4, UX-10): a plan run now and a failed
-// run's error opened by keyboard alone, a snapshot browsed and left with Back,
-// and no sideways scroll at each viewport.
+// The Backups tab (spec UI-2, UI-3, UX-1, UX-3, UX-4, UX-10): a repository set
+// up, a plan added and run, and a failed run's error opened by keyboard alone, a
+// snapshot browsed and left with Back, and no sideways scroll at each viewport.
 const TAB = () => `http://127.0.0.1:${process.env.E2E_PORT}/hosts/${HOST_ID}/backups`
 const VIEWPORTS = [
   { width: 375, height: 812 },
@@ -80,6 +80,93 @@ test("run a plan now and open a failed run's error by keyboard", async ({ page }
   await expect(runs.getByRole("button", { name: "Close runs" })).toBeFocused()
   await page.keyboard.press("Enter")
   await expect(view).toBeFocused()
+})
+
+const planOf = (action: string, hostId: string | null, text: string) => ({ planId: `plan-${action}`, hostId, action, version: 1, inputHash: "sha256:fixture", diff: [{ op: "+", text }], guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: null })
+const changeOf = (action: string, hostId: string | null, over: object) => ({ id: `change-${action}`, hostId, action, version: 1, class: "compensable", state: "completed", actor: "user:admin", createdAt: "2026-12-13T09:00:00Z", updatedAt: "2026-12-13T09:00:00Z", revertDeadline: null, output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null, ...over })
+
+test("set up a repository, keep its kit, add a plan and run it by keyboard", async ({ page }) => {
+  await open(page, true)
+  let repos: typeof m12.reposDefault = []
+  let plans: typeof m12.plansDefault = []
+  const planned: Record<string, unknown> = {}
+  let taken = 0
+  await page.route(/\/actions\/backups\.repo\.list\/v1\/read$/, (route) => json(route, { output: { repos } }))
+  await page.route(/\/actions\/backups\.plan\.list\/v1\/read$/, (route) => json(route, { output: { plans } }))
+  await page.route(/\/actions\/backups\.(repo\.init|plan\.create|plan\.run)\/v1\/plan$/, (route) => {
+    const action = /actions\/([^/]+)/.exec(route.request().url())![1]!
+    planned[action] = (route.request().postDataJSON() as { input: unknown }).input
+    return json(route, planOf(action, action === "backups.repo.init" ? null : HOST_ID, action))
+  })
+  await page.route(/\/actions\/backups\.repo\.init\/v1\/apply$/, (route) => json(route, changeOf("backups.repo.init", null, { class: "composite", state: "applying" })))
+  await page.route(/\/api\/v1\/changes\/change-backups\.repo\.init$/, (route) => {
+    repos = m12.reposDefault
+    return json(route, changeOf("backups.repo.init", null, { class: "composite" }))
+  })
+  await page.route(/\/api\/v1\/changes\/change-backups\.repo\.init\/steps$/, (route) => json(route, { steps: [] }))
+  await page.route(/\/api\/v1\/changes\/change-backups\.repo\.init\/output$/, (route) => {
+    taken++
+    return json(route, { value: m12.recoveryKit })
+  })
+  await page.route(/\/actions\/backups\.plan\.create\/v1\/apply$/, (route) => {
+    plans = [{ ...m12.plansDefault[0]!, slug: "etc-daily", lastRunState: undefined, lastRunAt: "" }]
+    return json(route, changeOf("backups.plan.create", HOST_ID, {}))
+  })
+  await page.route(/\/actions\/backups\.plan\.run\/v1\/apply$/, (route) => {
+    plans = plans.map((p) => ({ ...p, running: true }))
+    return json(route, changeOf("backups.plan.run", HOST_ID, {}))
+  })
+  await page.route(/\/api\/v1\/changes\/change-backups\.plan\.(create|run)$/, (route) => json(route, changeOf(/change-(.*)$/.exec(route.request().url())![1]!, HOST_ID, {})))
+
+  const press = async (target: Locator) => {
+    await expect(target).toBeEnabled()
+    await tabTo(page, target)
+    await page.keyboard.press("Enter")
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(TAB())
+  await press(page.getByRole("button", { name: "Set up a repository" }))
+  const setup = page.getByRole("dialog", { name: "Set up a repository on web-1" })
+  await expect(setup.getByText(m12.reposDefault[0]!.location!)).toBeVisible()
+  await press(setup.getByRole("button", { name: "Review change" }))
+  await press(page.getByRole("button", { name: "Apply" }))
+  const kit = page.getByRole("dialog", { name: "Recovery kit of web-1" })
+  await expect(kit.getByLabel("Password", { exact: true })).toHaveValue(m12.recoveryKit.password)
+  const saved = page.waitForEvent("download")
+  await press(kit.getByRole("button", { name: "Download" }))
+  expect((await saved).suggestedFilename()).toBe("web-1-recovery-kit.txt")
+  await press(kit.getByRole("button", { name: "Done" }))
+  await expect(kit).toBeHidden()
+  expect(taken).toBe(1)
+
+  await press(page.getByRole("button", { name: "Add plan" }))
+  const form = page.getByRole("dialog", { name: "Add a backup plan on web-1" })
+  await tabTo(page, form.getByLabel("Name"))
+  await page.keyboard.type("etc-daily")
+  await tabTo(page, form.getByLabel("Paths"))
+  await page.keyboard.type("/etc")
+  await tabTo(page, form.getByRole("checkbox", { name: "shop_uploads" }))
+  await page.keyboard.press("Space")
+  await page.keyboard.press("Tab")
+  await expect(form.getByRole("switch", { name: /shop_uploads/ })).toBeFocused()
+  await page.keyboard.press("Space")
+  await expect(form.getByText("Stops shop-web-1 and shop-worker-1 for the read, then starts them again.")).toBeVisible()
+  await expect(form.getByText(/^Next runs:/)).toBeVisible()
+  await press(form.getByRole("button", { name: "Review change" }))
+  await press(page.getByRole("button", { name: "Apply" }))
+  await expect(page.getByTestId("change-done")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+
+  const run = page.getByRole("button", { name: "Run now: etc-daily" })
+  await press(run)
+  await press(page.getByRole("dialog").getByRole("button", { name: "Apply" }))
+  await expect(page.getByTestId("change-done")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("row", { name: /etc-daily/ }).getByText("Running")).toBeVisible()
+  expect(planned["backups.repo.init"]).toEqual({ hostId: HOST_ID, destination: "dst-01" })
+  expect(planned["backups.plan.create"]).toMatchObject({ slug: "etc-daily", repo: "dst-01", sources: { paths: ["/etc"], volumes: [{ name: "shop_uploads", stopContainers: true }], instances: [] } })
+  expect(planned["backups.plan.run"]).toEqual({ slug: "etc-daily" })
 })
 
 test("browse a snapshot and come back", async ({ page }) => {

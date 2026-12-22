@@ -1,12 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { Link, Route, Routes, useParams } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
-import type { Scope } from "@/api/types"
+import type { Scope, Session } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
 import { destinationsDefault, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, runsDefault, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
-import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { adminSession, makeChange, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 import { kitText } from "./kit"
 import BackupsRoutes from "./routes"
@@ -21,7 +21,7 @@ const REVEAL = `${BASE}/backups.repo.reveal/v1/reveal`
 const ok = (output: unknown): StubResponse => ({ body: { output } })
 const problem = (status: number, code: string, detail: string): StubResponse => ({ status, body: { type: "about:blank", title: detail, status, detail, code } })
 
-function render(scope: Scope = "admin", routes: Record<string, StubHandler> = {}) {
+function render(scope: Scope = "admin", routes: Record<string, StubHandler> = {}, session: Session = adminSession) {
   const calls = stubFetch({
     [REPOS]: ok({ repos: reposDefault }),
     [PLANS]: ok({ plans: plansDefault }),
@@ -36,7 +36,7 @@ function render(scope: Scope = "admin", routes: Record<string, StubHandler> = {}
       <BackupsPage hostId="h1" />
       <Toaster />
     </StepUpProvider>,
-    { hostScope: scope },
+    { hostScope: scope, session },
   )
   return calls
 }
@@ -425,10 +425,39 @@ describe("roles and states", () => {
     expect(new Set(screen.getAllByRole("button").map((b) => b.textContent))).toEqual(new Set(["View runs", "Run now"]))
   })
 
-  test("setting up a repository and adding a plan are not offered yet", async () => {
+  test("a fleet admin can set up a repository, also a second one while a destination is free", async () => {
+    render("admin", { [REPOS]: ok({ repos: [] }) })
+    expect(await screen.findByRole("button", { name: "Set up a repository" })).toBeTruthy()
+    cleanup()
     render()
+    expect(await screen.findByRole("button", { name: "Set up a repository" })).toBeTruthy()
+    cleanup()
+    render("admin", { [REPOS]: ok({ repos: reposWorst }) })
+    await screen.findByText("Credentials out of date")
+    expect(screen.queryByRole("button", { name: "Set up a repository" })).toBeNull()
+  })
+
+  test("an admin of this host only is sent to a fleet admin, and can add a plan", async () => {
+    render("admin", { [REPOS]: ok({ repos: [] }) }, memberSession())
+    expect(await screen.findByText("Ask a fleet admin to set up a repository.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Set up a repository" })).toBeNull()
+    cleanup()
+    const calls = render("admin", {}, memberSession())
     await plansTable()
-    expect(screen.queryByRole("button", { name: /Set up a repository|Add plan/ })).toBeNull()
+    await waitFor(() => expect(reads(calls, "backups.destination.names")).toHaveLength(1))
+    expect(screen.getByRole("button", { name: "Add plan" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Set up a repository" })).toBeNull()
+  })
+
+  test.each(["read", "operate"] as const)("without a repository or a plan a caller who may %s has nothing to press", async (scope) => {
+    render(scope, { [REPOS]: ok({ repos: [] }) }, memberSession())
+    expect(await screen.findByText("A repository holds this host's snapshots at a backup destination.")).toBeTruthy()
+    expect(screen.queryAllByRole("button")).toHaveLength(0)
+    cleanup()
+    render(scope, { [PLANS]: ok({ plans: [] }), [SNAPSHOTS]: ok({ snapshots: [] }) }, memberSession())
+    await screen.findByText("No backup plans yet")
+    await screen.findByText("No snapshots yet. The first run of a plan makes them.")
+    expect(screen.queryAllByRole("button")).toHaveLength(0)
   })
 
   test.each([

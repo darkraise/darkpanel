@@ -79,21 +79,32 @@ deleted; its credentials stay editable.
 
 ### Host repositories
 
-`backups.repo.init` makes a host's repository at a destination, at
+**Set up a repository** on the Backups tab asks for a destination and shows
+where the repository goes. Only a fleet admin has the button; an admin of the
+host alone reads "Ask a fleet admin to set up a repository". The button stays
+while there is a destination at which the host has no repository.
+
+It runs `backups.repo.init`, which makes the host's repository at
 `<destination location>/<host name>`; renaming the host later does not move
 it. The controller generates the repository's password, holds it sealed and
 sends it with the destination's credentials to the host, which seals its own
 copy and runs `restic init`. The result is the **recovery kit**, shown once:
 the location, the password, the restic version, a one-line restore command
 and what else a restore needs, the provider's credentials for S3 and B2 or
-SSH access to the SFTP path. Keep it outside Darkpanel. Each host has one
-repository per destination; a repository already at the location answers
+SSH access to the SFTP path. Copy it or download it as
+`<host>-recovery-kit.txt`, and keep it outside Darkpanel. When you close the
+dialog while the repository is still being made, the kit opens once it is
+ready, as long as you stay on the tab; after that, "Reveal recovery kit" in the
+repository's menu shows it. Each host has one repository per destination; a repository already at the location answers
 `backups.repo_exists` and changes nothing.
 
 When a repository is already there, the dialog offers "Use the existing
-repository". The controller re-sends the password it still holds; when it
-holds none, `backups.repo.adopt` takes the recovery kit's password, pasted
-under a step-up, and checks it with `restic cat config` before storing it.
+repository". The controller re-sends the password it still holds, and the kit
+then says that the password is unchanged instead of showing it. When it holds
+none, the dialog asks for the password from the recovery kit:
+`backups.repo.adopt` takes it under a step-up and checks it with
+`restic cat config` before storing it, and a second change then uses the
+repository. The history keeps the attempts that failed before.
 Plans then resume and the old snapshots are restorable again.
 `backups.repo.reveal` shows the recovery kit again, under a step-up.
 
@@ -108,7 +119,12 @@ steps of `backups.repo.init`; none runs on its own.
 ### Plans
 
 A plan backs up sources on one host into one of its repositories on a
-schedule. Its settings:
+schedule. **Add plan** and **Edit** in a plan's menu open its form, where a
+path or an exclude pattern takes a line of its own. The form shows the
+schedule's next three runs, or why the host cannot read it, and names the
+containers a volume's stop switch stops. A plan's name cannot change. The form
+shows the random delay but does not set it; the API and the CLI do. Its
+settings:
 
 - **Sources:** absolute paths, Docker volumes by name (each with "Stop
   containers while reading", off by default) and managed database

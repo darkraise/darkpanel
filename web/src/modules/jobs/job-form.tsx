@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
@@ -8,6 +8,7 @@ import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { errorMessage, readAction } from "@/api/client"
+import { useSettled, whole } from "@/lib/form"
 import { formatTime } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
 import type { Account } from "@/modules/users/keys"
@@ -31,22 +32,6 @@ function FieldError({ id, children }: { id: string; children: string }) {
       {children}
     </p>
   )
-}
-
-function whole(text: string, min: number, max: number): number | null {
-  if (!/^\d+$/.test(text)) return null
-  const n = Number(text)
-  return n >= min && n <= max ? n : null
-}
-
-// useSettled is value once it has held still for ms.
-function useSettled(value: string, ms: number): string {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const id = window.setTimeout(() => setSettled(value), ms)
-    return () => window.clearTimeout(id)
-  }, [value, ms])
-  return settled
 }
 
 export interface JobFormProps {
