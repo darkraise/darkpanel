@@ -53,7 +53,7 @@ var negatable = map[string]bool{
 	"sport": true, "dport": true, "sports": true, "dports": true, "tcp-flags": true,
 	"icmp-type": true, "icmpv6-type": true, "ctstate": true, "ctorigdst": true,
 	"ctorigdstport": true, "state": true, "src-type": true, "dst-type": true,
-	"mark": true, "rt-type": true,
+	"mark": true, "rt-type": true, "set": true, "rcheck": true, "update": true, "remove": true,
 }
 
 // classify appends to r.Unsupported every module, target or option

@@ -17,6 +17,8 @@ func TestClassify(t *testing.T) {
 		{"-A X -m connmark --mark 0x1/0x1 -m statistic --mode random --probability 0.5 -j RETURN", nil},
 		{"-A X -m state --state NEW -m addrtype ! --src-type LOCAL -j REJECT --reject-with tcp-reset", nil},
 		{"-A X -m recent --rcheck --seconds 60 --name ssh --rsource -j DROP", nil},
+		{"-A X -m recent ! --rcheck --name ssh --mask 255.255.255.255 --rsource -j DROP", nil},
+		{"-A X -m recent --rcheck ! --seconds 60 --rsource -j DROP", []string{"match recent option ! --seconds"}},
 		{"-A X -j Y", nil},
 		{"-A X -m set --match-set allow src -j ACCEPT", []string{"match set"}},
 		{"-A X -m pkttype --pkt-type broadcast -j NFLOG", []string{"match pkttype", "target NFLOG"}},
