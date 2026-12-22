@@ -821,6 +821,9 @@ func checkGuardsAndScope(a ActionDef) error {
 	case !s.MinScope.Allows(need):
 		return fmt.Errorf("action %s: MinScope %s is below the %s scope the action needs; MinScope only raises", ref, s.MinScope, need)
 	}
+	if s.AdminRecord && RequiredScope(s) != ScopeAdmin {
+		return fmt.Errorf("action %s: AdminRecord is for an action that needs admin; its own caller could not read what it did", ref)
+	}
 	return nil
 }
 

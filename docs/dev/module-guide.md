@@ -77,6 +77,7 @@ An action is a typed, versioned operation. Its name is `<module>.<noun>.<verb>`:
 | `Guards` | The safety checks the plan may report. The input type then embeds `core.Guarded`. |
 | `Available` | The action's own availability check; the error text is the reason. |
 | `MinScope` | Raises the scope the class and side require, never lowers it. |
+| `AdminRecord` | Hides what the action records from callers below admin: a change's output, the states of its effects and the input of its audit entries. Whoever may read the host reads those otherwise, so declare it when they hold what the module's reads show to admins only, such as where a backup repository is. |
 | `AnyHostScope` | A controller read of no host data needs its `MinScope` on one host instead of on every host. |
 | `Internal`, `Reveal` | Set by `core.DefineInternalRead` and `core.DefineReveal`. |
 
@@ -279,6 +280,7 @@ Guards, scope and reveal:
 
 - An action with `Guards` has an input type that embeds `core.Guarded`, and an input type that embeds it belongs to an action with `Guards`. Guard ids are non-empty and unique.
 - `MinScope` is read, operate or admin and is not below the scope the class and side need.
+- `AdminRecord` is for an action that needs admin.
 - `AnyHostScope` is for a controller-side read with `HostData` none, neither a reveal nor an internal read, that declares `MinScope` operate or admin.
 - `Internal` and `Reveal` are for read actions, and an action is never both. Each has a reveal handler and no read handler, and a reveal action also declares `MinScope` admin. No other action has a reveal handler.
 - `StepUp` makes a session hold a step-up window before it plans, applies or reveals the action, and an API token can never hold one. `UndoStepUp` asks for the window before an undo and is for compensable actions only. A reveal action may declare `StepUp` but never `UndoStepUp`, and a break-glass action declares neither.

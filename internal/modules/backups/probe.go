@@ -29,7 +29,7 @@ type ProbeInput struct {
 func probeActions() []core.ActionDef {
 	return []core.ActionDef{
 		core.DefineInternalRead[ProbeInput, controller.ProbeResult](core.ActionSpec{
-			Name: ID + ".destination.probe", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			Name: ID + ".destination.probe", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true,
 			Summary: "Check that restic reaches a destination with its credentials, at a probe path no repository uses; writes nothing.",
 		}, probe),
 	}

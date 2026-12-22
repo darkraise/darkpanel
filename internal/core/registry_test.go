@@ -1191,3 +1191,17 @@ func TestAnyHostScopeValidation(t *testing.T) {
 		}
 	}
 }
+
+// An AdminRecord action hides its record below admin, so one that others may
+// run cannot declare it: they could not read what their own change did.
+func TestAdminRecordNeedsAdmin(t *testing.T) {
+	def := regCompensable("demo.item.add", ActionSpec{ForwardOnly: true, Converges: true, AdminRecord: true}, echo{})
+	if _, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{def}}); err == nil ||
+		!strings.Contains(err.Error(), "AdminRecord is for an action that needs admin") {
+		t.Errorf("an operate action: NewRegistry error = %v, want the AdminRecord rule", err)
+	}
+	def.Spec.MinScope = ScopeAdmin
+	if _, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{def}}); err != nil {
+		t.Errorf("NewRegistry refused AdminRecord on an admin action: %v", err)
+	}
+}

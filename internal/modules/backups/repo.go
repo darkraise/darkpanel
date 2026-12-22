@@ -165,25 +165,25 @@ func checkTarget(t controller.Target, location string) error {
 func repoActions() []core.ActionDef {
 	return []core.ActionDef{
 		core.DefineMutating[AttachInput, Repo](core.ActionSpec{
-			Name: ID + ".repo.attach", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			Name: ID + ".repo.attach", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true,
 			LockKeys: []string{LockKey}, ApplyTimeout: attachTimeout, LongRunning: true,
 			Summary: "Record a repository at a destination on this host, creating it with restic init unless it exists; a step of backups.repo.init.",
 		}, repoAttach{}),
 		core.DefineInternalRead[CheckInput, CheckResult](core.ActionSpec{
-			Name: ID + ".repo.check", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			Name: ID + ".repo.check", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true,
 			Summary: "Check that a password opens the repository at a location, with restic cat config; writes nothing.",
 		}, repoCheck),
 		core.DefineMutating[RepoInput, Repo](core.ActionSpec{
-			Name: ID + ".repo.forget", Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			Name: ID + ".repo.forget", Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true,
 			LockKeys: []string{LockKey},
 			Summary:  "Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted.",
 		}, repoForget{}),
 		core.DefineReveal[RepoInput, controller.Kit](core.ActionSpec{
-			Name: ID + ".repo.reveal", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, StepUp: true,
+			Name: ID + ".repo.reveal", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true, StepUp: true,
 			Summary: "Show a repository's recovery kit: its location, password, restic version and restore command.",
 		}, repoReveal),
 		core.DefineMutating[CredentialsInput, Repo](core.ActionSpec{
-			Name: ID + ".repo.credentials", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, MinScope: core.ScopeAdmin,
+			Name: ID + ".repo.credentials", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true,
 			ForwardOnly: true, Converges: true, LockKeys: []string{LockKey},
 			Summary: "Replace the destination credentials a repository on this host uses with a newer version; never undone.",
 		}, repoCredentials{}),

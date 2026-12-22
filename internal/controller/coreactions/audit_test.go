@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -116,6 +117,78 @@ func TestAuditListLimits(t *testing.T) {
 	for _, raw := range []string{`{"limit":1}`, `{"limit":500}`} {
 		if _, err := e.engine.Read(context.Background(), operator, ref("core.audit.list"), json.RawMessage(raw)); err != nil {
 			t.Errorf("%s: %v", raw, err)
+		}
+	}
+}
+
+// placeModule has one action, now at version 2, that records what only
+// admins may read.
+type placeModule struct{}
+
+func (placeModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "place", Version: 1, Actions: []core.ActionDef{
+		core.DefineMutating[NoInput, Empty](core.ActionSpec{Name: "place.item.set", Version: 2, Class: core.ClassIrreversible,
+			Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true}, probeSet{}),
+	}}
+}
+
+// TestAuditListHidesAdminRecords: the input of an AdminRecord action, also
+// of a version that is gone, is hidden from a caller below admin on the
+// entry's host, and the rest of the entry is not.
+func TestAuditListHidesAdminRecords(t *testing.T) {
+	e := newTestEnv(t, placeModule{})
+	ctx := context.Background()
+	at := json.RawMessage(`{"place":"here"}`)
+	for _, host := range []string{"h1", "h2"} {
+		if err := e.audit.Ingest(ctx, host, []core.JournalEntry{
+			{Seq: 1, At: t0, Actor: "user:u1", Action: "place.item.set", Version: 1, Phase: "apply", Input: at, Result: "ok"},
+			{Seq: 2, At: t0, Actor: "user:u1", Action: "place.item.set", Version: 2, Phase: "apply", Input: at, Result: "ok"},
+			{Seq: 3, At: t0, Actor: "user:u1", Action: "place.item.set", Version: 2, Phase: "confirm", Result: "ok"},
+			{Seq: 4, At: t0, Actor: "user:u1", Action: "demo.item.add", Version: 1, Phase: "apply", Input: at, Result: "ok"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inputs := func(p core.Principal) map[string]string {
+		var got AuditList
+		if err := e.read(p, "core.audit.list", AuditListInput{}, &got); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, a := range got.Entries {
+			if a.Actor != "user:u1" || a.Result != "ok" {
+				t.Errorf("entry %+v lost who did it or how it ended", a)
+			}
+			out[fmt.Sprintf("%s %s/%d %s", *a.HostID, a.Action, a.Version, a.Phase)] = string(a.Input)
+		}
+		return out
+	}
+	member := core.Principal{Actor: "user:m", UserID: "m", Source: "127.0.0.1",
+		Access: core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin, "h2": core.ScopeOperate}}}
+	fleet := core.Principal{Actor: "token:t", UserID: "u1", TokenID: "t", Source: "127.0.0.1",
+		Access: core.Access{Fleet: true, All: core.ScopeRead}}
+	for who, c := range map[string]struct {
+		p     core.Principal
+		shown map[string]bool // the hosts whose records it reads
+	}{
+		"an admin":                  {operator, map[string]bool{"h1": true, "h2": true}},
+		"an admin of h1 alone":      {member, map[string]bool{"h1": true}},
+		"an admin's own read token": {fleet, nil},
+	} {
+		got := inputs(c.p)
+		for _, host := range []string{"h1", "h2"} {
+			want := `"[redacted]"`
+			if c.shown[host] {
+				want = string(at)
+			}
+			for entry, input := range map[string]string{
+				"place.item.set/1 apply": want, "place.item.set/2 apply": want, "place.item.set/2 confirm": "null",
+				"demo.item.add/1 apply": string(at),
+			} {
+				if got[host+" "+entry] != input {
+					t.Errorf("%s reads the input of %s on %s as %s, want %s", who, entry, host, got[host+" "+entry], input)
+				}
+			}
 		}
 	}
 }

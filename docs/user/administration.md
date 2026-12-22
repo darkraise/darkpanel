@@ -195,7 +195,9 @@ A module is enabled per host. A disabled module's actions and resources answer
 
 - `core.audit.list`: `darkpanel audit list` needs `read`. It lists audit log
   entries, newest first, and you can filter them by `--actor`, `--host-id` or
-  `--action`. Secret fields are redacted when an entry is recorded.
+  `--action`. Secret fields are redacted when an entry is recorded. Below
+  `admin`, the whole input reads `[redacted]` for an action that records what
+  only admins may read, such as where backups go.
 
 ## Updates and rollouts
 

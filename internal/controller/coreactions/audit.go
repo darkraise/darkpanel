@@ -8,6 +8,7 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/secret"
 )
 
 // The page sizes of core.audit.list/v1 (spec section 10).
@@ -41,7 +42,7 @@ type AuditEntry struct {
 	Version   int        `json:"version" jsonschema_description:"The action version."`
 	Phase     string     `json:"phase" jsonschema_description:"apply, confirm, revert, recover, interrupt, login or logout."`
 	ChangeID  *string    `json:"changeId" jsonschema:"nullable" jsonschema_description:"The change; null for logins and logouts."`
-	Input     AuditInput `json:"input" jsonschema_description:"The input, with secret fields redacted when it was recorded."`
+	Input     AuditInput `json:"input" jsonschema_description:"The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go."`
 	Result    string     `json:"result" jsonschema_description:"ok or error."`
 	ErrorCode *string    `json:"errorCode" jsonschema:"nullable" jsonschema_description:"The error code of a failed event; null when it succeeded."`
 	Source    *string    `json:"source" jsonschema:"nullable" jsonschema_description:"The client address, or socket; null when it was not recorded."`
@@ -100,10 +101,14 @@ func (h auditList) Read(ctx context.Context, env core.Env, in AuditListInput) (A
 	if err != nil {
 		return AuditList{}, err
 	}
+	access := env.Principal.HostAccess()
 	out := AuditList{Entries: make([]AuditEntry, 0, len(entries))}
 	for _, e := range entries {
-		if !env.Principal.HostAccess().Sees(e.HostID) {
+		if !access.Sees(e.HostID) {
 			continue
+		}
+		if len(e.Input) > 0 && h.m.adminRecords[e.Action] && !access.On(e.HostID).Allows(core.ScopeAdmin) {
+			e.Input = json.RawMessage(`"` + secret.Redacted + `"`)
 		}
 		out.Entries = append(out.Entries, AuditEntry{
 			ID: e.ID, At: e.At, Actor: e.Actor, HostID: nonEmpty(e.HostID), Action: e.Action, Version: e.Version,

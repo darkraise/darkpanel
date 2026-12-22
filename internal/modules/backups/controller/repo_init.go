@@ -124,21 +124,21 @@ type StoreInput struct {
 func repoInitActions() []core.ActionDef {
 	return []core.ActionDef{
 		core.DefineComposite[InitInput, Kit](core.ActionSpec{
-			Name: refInit.Name, Version: 1, Unwind: core.UnwindReverse, CompositeUndo: true, MinScope: core.ScopeAdmin,
+			Name: refInit.Name, Version: 1, Unwind: core.UnwindReverse, CompositeUndo: true, MinScope: core.ScopeAdmin, AdminRecord: true,
 			Summary: "Create a host's backup repository at a destination, or use the one there; the completed change's output is the recovery kit, taken once.",
 		}, initComposer{}),
 		core.DefineInternalRead[SecretInput, RepoSecrets](core.ActionSpec{
-			Name: refSecret.Name, Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin,
+			Name: refSecret.Name, Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin, AdminRecord: true,
 			Summary: "Read the repository password the controller holds for a host and destination, or a new one, and the destination's secret.",
 		}, repoSecret),
 		core.DefineMutating[StoreInput, Stored](core.ActionSpec{
-			Name: refStore.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideController, MinScope: core.ScopeAdmin,
+			Name: refStore.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideController, MinScope: core.ScopeAdmin, AdminRecord: true,
 			LockKeys: []string{RepoLockKey},
 			Summary:  "Hold a host repository's password on the controller once the host accepted it; a step of backups.repo.init only.",
 		}, repoStore{}),
 		core.DefineMutating[AdoptInput, RepoRef](core.ActionSpec{
 			Name: moduleID + ".repo.adopt", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
-			MinScope: core.ScopeAdmin, StepUp: true, ForwardOnly: true, Converges: true, LockKeys: []string{RepoLockKey},
+			MinScope: core.ScopeAdmin, AdminRecord: true, StepUp: true, ForwardOnly: true, Converges: true, LockKeys: []string{RepoLockKey},
 			ApplyTimeout: adoptTimeout, LongRunning: true,
 			Summary: "Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository.",
 		}, repoAdopt{}),

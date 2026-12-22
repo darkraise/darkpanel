@@ -444,6 +444,12 @@ type ActionSpec struct {
 	// the reason. nil means available whenever the module is.
 	Available func(ctx context.Context, env Env) error
 	MinScope  Scope // raises the scope the class and side require; "" keeps it
+	// AdminRecord keeps what the action records from callers below admin on
+	// its host, or on the fleet for a controller-side action: the output of
+	// a change, the states of its effects and the input of its audit
+	// entries. It is for an admin action whose record holds what the
+	// module's reads show to admins only.
+	AdminRecord bool
 	// AnyHostScope makes a controller-side read of no host data need its
 	// MinScope on at least one host instead of on every host: such as the
 	// names a host admin who is a member picks from to act on that host.

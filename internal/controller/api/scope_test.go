@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,8 +73,8 @@ func (mscComposite) Output(context.Context, core.Env, demoInput, map[string]json
 	return demoOutput{}, nil
 }
 
-// mscModule raises two agent actions to admin with MinScope and leaves a
-// third at its default scope.
+// mscModule raises two agent actions to admin with MinScope, the second an
+// AdminRecord one, and leaves a third at its default scope.
 type mscModule struct{}
 
 func (mscModule) Manifest() core.Manifest {
@@ -81,7 +82,7 @@ func (mscModule) Manifest() core.Manifest {
 	return core.Manifest{ID: "msc", Version: 1, Actions: []core.ActionDef{
 		core.DefineRead(core.ActionSpec{Name: "msc.secret.list", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin}, h),
 		core.DefineMutating(core.ActionSpec{Name: "msc.key.rotate", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
-			ForwardOnly: true, Converges: true, MinScope: core.ScopeAdmin}, h),
+			ForwardOnly: true, Converges: true, MinScope: core.ScopeAdmin, AdminRecord: true}, h),
 		core.DefineMutating(core.ActionSpec{Name: "msc.item.add", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
 			ForwardOnly: true, Converges: true}, h),
 		core.DefineComposite(core.ActionSpec{Name: "msc.stack.deploy", Version: 1, Unwind: core.UnwindReverse}, mscComposite{}),
@@ -180,6 +181,61 @@ func TestMinScopeOnChanges(t *testing.T) {
 	want := []string{"confirm c-raised", "confirm c-gone", "revert c-raised", "revert c-gone", "undo c-raised", "undo c-gone"}
 	if !slices.Equal(reached, want) {
 		t.Errorf("the dispatcher saw %v, want %v", reached, want)
+	}
+}
+
+// TestAdminRecord: below admin on a change's host, what an AdminRecord
+// action recorded is hidden, and so is what an action the registry no longer
+// has recorded; that the change ran, and how it ended, is not.
+func TestAdminRecord(t *testing.T) {
+	h := newHarnessWith(t, mscModule{})
+	member := core.Principal{Actor: "user:m", UserID: "m",
+		Access: core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin, "h2": core.ScopeOperate}}}
+	record := json.RawMessage(`{"place":"here"}`)
+	for _, tc := range []struct {
+		action, host string
+		shown        bool
+	}{
+		{"msc.key.rotate", "h1", true},
+		{"msc.key.rotate", "h2", false},
+		{"msc.item.add", "h2", true},
+		{"gone.thing.set", "h1", true},
+		{"gone.thing.set", "h2", false},
+	} {
+		want := `"[redacted]"`
+		if tc.shown {
+			want = string(record)
+		}
+		v := core.ChangeView{ID: "c1", HostID: tc.host, Action: tc.action, Version: 1, State: core.StateFailed,
+			Output: record, Override: record, Error: &core.ChangeError{Code: "core.internal", Message: "why"}}
+		got := h.srv.changeFor(member, v)
+		if string(got.Output) != want || string(got.Override) != want {
+			t.Errorf("%s on %s: output %s, override %s; want %s", tc.action, tc.host, got.Output, got.Override, want)
+		}
+		if got.State != core.StateFailed || got.Error == nil || got.Error.Message != "why" {
+			t.Errorf("%s on %s: %+v lost its state or its error", tc.action, tc.host, got)
+		}
+		v.Output, v.Override = nil, nil
+		if got := h.srv.changeFor(member, v); string(got.Output) != "null" || string(got.Override) != "null" {
+			t.Errorf("%s on %s without a record: output %s, override %s; want null", tc.action, tc.host, got.Output, got.Override)
+		}
+	}
+
+	doc := func() *core.StateDoc { return &core.StateDoc{State: record, Version: record} }
+	effects := []core.EffectView{
+		{Seq: 1, Resource: "msc.key:k1", State: core.EffectUnresolved, Before: *doc(), After: doc(), Post: doc(), UndoTo: doc(), Current: doc()},
+		{Seq: 2, Resource: "msc.key:k2", State: core.EffectIntended, Before: *doc()},
+	}
+	hideStates(effects)
+	b, err := json.Marshal(effects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "here") || strings.Count(string(b), `"[redacted]"`) != 6 {
+		t.Errorf("hidden effects %s: want the six states hidden and no other", b)
+	}
+	if effects[0].Resource != "msc.key:k1" || effects[0].State != core.EffectUnresolved || effects[1].After != nil {
+		t.Errorf("hidden effects %s lost what they did to which resource, or gained a state", b)
 	}
 }
 

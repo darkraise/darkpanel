@@ -38,7 +38,7 @@ Returned in the `output` field of the response.
 | `entries[].errorCode` | string or null | yes |  |
 | `entries[].hostId` | string or null | yes |  |
 | `entries[].id` | string | yes | Entry id. |
-| `entries[].input` | any | yes | The input, with secret fields redacted when it was recorded. |
+| `entries[].input` | any | yes | The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go. |
 | `entries[].phase` | string | yes | apply, confirm, revert, recover, interrupt, login or logout. |
 | `entries[].result` | string | yes | ok or error. |
 | `entries[].source` | string or null | yes |  |

@@ -254,7 +254,7 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEffects(w http.ResponseWriter, r *http.Request) {
-	p, _, err := s.visibleChange(r, core.ScopeRead)
+	p, v, err := s.visibleChange(r, core.ScopeRead)
 	var effects []core.EffectView
 	if err == nil {
 		effects, err = s.cfg.Dispatcher.Effects(r.Context(), p, r.PathValue("id"))
@@ -265,6 +265,9 @@ func (s *Server) handleEffects(w http.ResponseWriter, r *http.Request) {
 	}
 	if effects == nil {
 		effects = []core.EffectView{}
+	}
+	if !s.recordVisible(p, v) {
+		hideStates(effects)
 	}
 	writeJSON(w, s.log, http.StatusOK, effectsResponse{Effects: effects})
 }

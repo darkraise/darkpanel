@@ -18,6 +18,12 @@ now needs `operate`; every host read needs `read`. `backups.repo.reveal`,
 `backups.repo.adopt` and `backups.restore.inplace` need a step-up: a fresh
 authenticator code in the last 15 minutes.
 
+Where the backups go is for admins only. Below `admin`, `backups.repo.list`
+names a repository's destination and its kind but not the location, and the
+changes and audit entries of destinations and repositories say who did what,
+when, and how it ended, with `[redacted]` in place of their output, the
+states of their effects and their input.
+
 restic is not installed from the OS's packages. Darkpanel downloads the
 pinned release from restic's GitHub releases on first use, checks it against
 the pinned SHA-256 sums and keeps it in `/var/lib/darkpanel/tools`, so the

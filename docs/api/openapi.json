@@ -4809,7 +4809,7 @@
           },
           "input": {
             "$ref": "#/components/schemas/core.audit.list.v1.output.AuditInput",
-            "description": "The input, with secret fields redacted when it was recorded."
+            "description": "The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go."
           },
           "phase": {
             "description": "apply, confirm, revert, recover, interrupt, login or logout.",

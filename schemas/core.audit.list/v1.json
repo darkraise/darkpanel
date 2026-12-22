@@ -93,7 +93,7 @@
           },
           "input": {
             "$ref": "#/$defs/AuditInput",
-            "description": "The input, with secret fields redacted when it was recorded."
+            "description": "The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go."
           },
           "result": {
             "type": "string",

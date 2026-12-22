@@ -439,6 +439,7 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - A writer of a stack's repository asking for a privileged container, a host namespace or a bind of the host's root, to take root on the host.
 - An automatic deploy or update running a bad commit or image at night, with no one watching.
 - A secret (env value, token, deploy key, database password) leaking into a plan, a read, an error, the journal, the audit or a log.
+- A member, or whoever holds a read token, learning from a change or the audit log where the backups are.
 - A database dump that was cut short restored over good data, or the owner of one database using a restore to act as the instance's superuser.
 
 #### Mitigations
@@ -446,6 +447,7 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - The controller generates each repository's password, holds it sealed and shows it once as the recovery kit; showing it again needs a step-up. Destination credentials are sealed on the controller and on each host and never shown again (`internal/modules/backups/controller/repo_init.go`).
 - The controller keeps a repository's password after its host is lost or forgot the repository, and deletes it only with its destination. That is refused while a host may still need one, and its plan names the hosts whose passwords go (`internal/modules/backups/controller/held.go`).
 - Secrets travel only in secret input fields, which every journal, audit row and log records redacted, and only in a process's environment, never on an argument vector (`internal/core/schema/redact.go`).
+- Where a destination or repository is, and its key id, is shown to admins only. Below admin a repository's read leaves the location out, and the output, the effects' states and the audited input of every action that names one read `[redacted]` (`internal/modules/backups/repo.go`, `internal/controller/api/scope.go`, `internal/controller/coreactions/audit.go`).
 - An untrusted stack's configuration is checked, raw and as Compose resolves it, before every deploy, update and undo; `stacks.restricted` refuses privileged containers, host namespaces, added capabilities, devices and binds outside the stack's directory. Trusting a stack needs a step-up, and the web UI shows it as "Trusted with root" (`internal/modules/stacks/policy.go`).
 - Automatic changes run through plan and apply as `system:auto-deploy` or `system:auto-update`, appear in the audit under those actors, roll back on failure and notify (`internal/modules/stacks/controller/service.go`, `internal/modules/docker/controller/service.go`).
 - A database dump is restored over existing data only when this host recorded that it finished. One the host has no record of, such as one from before it was rebuilt or put back to an older image, is offered as unconfirmed and restored only as a copy or into a new database. What a dump that was cut short left is not offered: a run records each dump before it starts, and the next run forgets the ones that did not end (`internal/modules/backups/snapshots.go`, `internal/modules/backups/retention.go`, `internal/modules/backups/restore_db.go`).

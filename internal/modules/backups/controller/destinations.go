@@ -712,17 +712,17 @@ func Actions() []core.ActionDef {
 	return append([]core.ActionDef{
 		core.DefineMutating[DestinationInput, Destination](core.ActionSpec{
 			Name: moduleID + ".destination.create", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
-			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
+			MinScope: core.ScopeAdmin, AdminRecord: true, LockKeys: []string{LockKey},
 			Summary: "Add a fleet backup destination: an S3 or B2 bucket, or an SFTP server; its secrets are write-only.",
 		}, destinationCreate{}),
 		core.DefineMutating[DestinationUpdateInput, Destination](core.ActionSpec{
 			Name: moduleID + ".destination.update", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
-			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
+			MinScope: core.ScopeAdmin, AdminRecord: true, LockKeys: []string{LockKey},
 			Summary: "Change a backup destination; omitted secrets are kept, and its location stays while the controller holds a repository password for it.",
 		}, destinationUpdate{}),
 		core.DefineMutating[IDInput, Destination](core.ActionSpec{
 			Name: moduleID + ".destination.delete", Version: 1, Class: core.ClassIrreversible, Side: core.SideController,
-			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
+			MinScope: core.ScopeAdmin, AdminRecord: true, LockKeys: []string{LockKey},
 			Summary: "Delete a backup destination no host repository uses, with the repository passwords still held for it; the confirmation phrase is its name.",
 		}, destinationDelete{}),
 		core.DefineRead[NoInput, DestinationList](core.ActionSpec{

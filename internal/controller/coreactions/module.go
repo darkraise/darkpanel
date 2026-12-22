@@ -21,7 +21,8 @@ type Deps struct {
 	// Audit is the controller's audit log, read by core.audit.list.
 	Audit core.Audit
 	// Modules are the compiled-in modules whose enablement the core.module
-	// actions manage, in registration order; the server passes modules.All().
+	// actions manage, in registration order, and whose AdminRecord actions
+	// core.audit.list knows; the server passes modules.All().
 	Modules []core.Module
 	// Extra are core actions defined outside this package, such as the update
 	// and rollout actions; they join the one core manifest after the built-in
@@ -53,10 +54,17 @@ type Sessions interface {
 
 // Module returns the core module.
 func Module(d Deps) core.Module {
-	m := module{d: d}
+	m := module{d: d, adminRecords: map[string]bool{}}
+	actions := m.Manifest().Actions
 	for _, mod := range d.Modules {
 		man := mod.Manifest()
 		m.catalog = append(m.catalog, moduleInfo{id: man.ID, version: man.Version})
+		actions = append(actions, man.Actions...)
+	}
+	for _, a := range actions {
+		if a.Spec.AdminRecord {
+			m.adminRecords[a.Spec.Name] = true
+		}
 	}
 	return m
 }
@@ -69,6 +77,9 @@ type moduleInfo struct {
 type module struct {
 	d       Deps
 	catalog []moduleInfo
+	// adminRecords names the AdminRecord actions, of any version: an audit
+	// entry may be of a version that is gone.
+	adminRecords map[string]bool
 }
 
 // Manifest declares the core module.

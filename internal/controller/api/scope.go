@@ -9,6 +9,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/secret"
 )
 
 // authorize refuses p with auth.forbidden unless its scope includes need.
@@ -230,6 +231,46 @@ func (s *Server) changeVisible(ctx context.Context, p core.Principal, v core.Cha
 		}
 	}
 	return hosted
+}
+
+// recordVisible reports whether p may read what change v recorded: its
+// output and the states of its effects. Below admin on v's host it may not
+// when the action is an AdminRecord one, nor when the registry no longer has
+// the action, because whether it was one cannot be known.
+func (s *Server) recordVisible(p core.Principal, v core.ChangeView) bool {
+	def, ok := s.cfg.Registry.Action(core.ActionRef{Name: v.Action, Version: v.Version})
+	return ok && !def.Spec.AdminRecord || p.HostAccess().On(v.HostID).Allows(core.ScopeAdmin)
+}
+
+// hiddenRecord stands for a recorded value the caller may not read.
+var hiddenRecord = json.RawMessage(`"` + secret.Redacted + `"`)
+
+// changeFor is change v as p reads it: a record p may not read is hidden,
+// and the rest, the change's state and error included, stays.
+func (s *Server) changeFor(p core.Principal, v core.ChangeView) changeResponse {
+	if !s.recordVisible(p, v) {
+		for _, raw := range []*json.RawMessage{&v.Output, &v.Override} {
+			if len(*raw) > 0 {
+				*raw = hiddenRecord
+			}
+		}
+	}
+	return toChange(v)
+}
+
+// hideStates hides, in place, the states effects hold. What each effect did
+// to which resource, and where it stands, stays.
+func hideStates(effects []core.EffectView) {
+	hidden := core.StateDoc{State: hiddenRecord}
+	for i := range effects {
+		e := &effects[i]
+		e.Before = hidden
+		for _, doc := range []**core.StateDoc{&e.After, &e.Post, &e.UndoTo, &e.Current} {
+			if *doc != nil {
+				*doc = &hidden
+			}
+		}
+	}
 }
 
 // ownActors are the actors of p's own changes: its own and its user's.

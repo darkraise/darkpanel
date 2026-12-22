@@ -14,6 +14,9 @@ type m12Row struct {
 	stepUp     bool
 	undoStepUp bool
 	internal   bool
+	// adminRecord says that the action records where a destination or a
+	// repository is, or its key id, which section 0 shows to admins only.
+	adminRecord bool
 	// stepOf names the composite whose plan carries this action as a step.
 	stepOf string
 }
@@ -32,22 +35,22 @@ var m12NewDocker = map[string]bool{
 func m12Table() map[string]m12Row {
 	read, operate, admin := core.ScopeRead, core.ScopeOperate, core.ScopeAdmin
 	return map[string]m12Row{
-		"backups.destination.create": {scope: admin},
-		"backups.destination.update": {scope: admin},
-		"backups.destination.delete": {scope: admin},
+		"backups.destination.create": {scope: admin, adminRecord: true},
+		"backups.destination.update": {scope: admin, adminRecord: true},
+		"backups.destination.delete": {scope: admin, adminRecord: true},
 		"backups.destination.list":   {scope: admin},
 		"backups.destination.names":  {scope: admin},
 		"backups.destination.test":   {scope: admin},
-		"backups.destination.probe":  {scope: admin, internal: true},
-		"backups.repo.init":          {scope: admin},
-		"backups.repo.secret":        {scope: admin, internal: true, stepOf: "backups.repo.init"},
-		"backups.repo.attach":        {scope: admin, stepOf: "backups.repo.init"},
-		"backups.repo.store":         {scope: admin, stepOf: "backups.repo.init"},
-		"backups.repo.adopt":         {scope: admin, stepUp: true},
-		"backups.repo.check":         {scope: admin, internal: true},
-		"backups.repo.forget":        {scope: admin},
-		"backups.repo.credentials":   {scope: admin},
-		"backups.repo.reveal":        {scope: admin, stepUp: true},
+		"backups.destination.probe":  {scope: admin, internal: true, adminRecord: true},
+		"backups.repo.init":          {scope: admin, adminRecord: true},
+		"backups.repo.secret":        {scope: admin, internal: true, adminRecord: true, stepOf: "backups.repo.init"},
+		"backups.repo.attach":        {scope: admin, adminRecord: true, stepOf: "backups.repo.init"},
+		"backups.repo.store":         {scope: admin, adminRecord: true, stepOf: "backups.repo.init"},
+		"backups.repo.adopt":         {scope: admin, adminRecord: true, stepUp: true},
+		"backups.repo.check":         {scope: admin, internal: true, adminRecord: true},
+		"backups.repo.forget":        {scope: admin, adminRecord: true},
+		"backups.repo.credentials":   {scope: admin, adminRecord: true},
+		"backups.repo.reveal":        {scope: admin, adminRecord: true, stepUp: true},
 		"backups.repo.list":          {scope: read},
 		"backups.plan.create":        {scope: admin},
 		"backups.plan.update":        {scope: admin},
@@ -135,6 +138,9 @@ func TestM12Scopes(t *testing.T) {
 			}
 			if s.UndoStepUp != want.undoStepUp {
 				t.Errorf("%s UndoStepUp = %v; want %v", s.Name, s.UndoStepUp, want.undoStepUp)
+			}
+			if s.AdminRecord != want.adminRecord {
+				t.Errorf("%s AdminRecord = %v; want %v", s.Name, s.AdminRecord, want.adminRecord)
 			}
 			if s.Internal != want.internal {
 				t.Errorf("%s Internal = %v; want %v (an internal read has no API route)", s.Name, s.Internal, want.internal)

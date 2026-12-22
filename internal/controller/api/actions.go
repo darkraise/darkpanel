@@ -392,7 +392,7 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			if s.changeVisible(r.Context(), c.principal, v) {
-				out.Changes = append(out.Changes, toChange(v))
+				out.Changes = append(out.Changes, s.changeFor(c.principal, v))
 			}
 		}
 		if len(out.Changes) == want || len(views) < f.Limit {
@@ -414,7 +414,7 @@ func (s *Server) handleChange(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, s.log, err)
 		return
 	}
-	writeJSON(w, s.log, http.StatusOK, toChange(v))
+	writeJSON(w, s.log, http.StatusOK, s.changeFor(c.principal, v))
 }
 
 // networkVisible reports whether the network listeners show change v. They
