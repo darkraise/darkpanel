@@ -285,9 +285,17 @@ function TailscaleTile({ host }: { host: Host }) {
   )
 }
 
+// dialled is what the page says of the address an agent dials; the agent of the
+// controller's own host need not say one.
+function dialled({ controllerAddress, state, isLocal }: Host): string | null {
+  if (typeof controllerAddress === "string") return `Dials ${controllerAddress}`
+  return controllerAddress === null && state === "enrolled" && !isLocal ? "Does not say which address it dials" : null
+}
+
 // AgentTile folds the agent's facts and its update actions into one tile.
 function AgentTile({ host }: { host: Host }) {
   const admin = useCanOnHost("admin")
+  const dials = admin ? dialled(host) : null
   return (
     <Tile
       title="Agent"
@@ -303,6 +311,7 @@ function AgentTile({ host }: { host: Host }) {
     >
       <span className="font-mono text-sm tabular-nums break-all">{host.agentVersion ?? "Not reported"}</span>
       {host.protocolVersion !== null && <span className="text-muted-foreground text-sm">{`Protocol ${host.protocolVersion}`}</span>}
+      {dials !== null && <span className="text-muted-foreground text-sm wrap-anywhere">{dials}</span>}
     </Tile>
   )
 }

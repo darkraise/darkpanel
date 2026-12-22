@@ -1,7 +1,7 @@
 import { act, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
-import type { ModuleState } from "@/api/types"
+import type { Host, ModuleState, Scope } from "@/api/types"
 import { formatTime } from "@/lib/format"
 import { statusQueryKey } from "@/modules/firewall/types"
 import { makeHost, renderWithProviders, stubFetch } from "@/test/utils"
@@ -24,6 +24,19 @@ test("UI-4: the Agent tile carries the agent's version, protocol and its update 
   expect(agent.getByRole("button", { name: "Update agent" }).hasAttribute("disabled")).toBe(false)
   agent.getByRole("button", { name: "Change policy" })
   expect(screen.queryByText(/Last seen/)).toBeNull()
+})
+
+test.each<[string, Scope, Partial<Host>, string | null]>([
+  ["an admin where its agent dials", "admin", { controllerAddress: "agents.example.com:7443" }, "Dials agents.example.com:7443"],
+  ["an admin that its agent does not say it", "admin", { controllerAddress: null }, "Does not say which address it dials"],
+  ["an admin nothing of the controller's own host", "admin", { isLocal: true, controllerAddress: null }, null],
+  ["an admin nothing of a host without an agent", "admin", { state: "pending", controllerAddress: null }, null],
+  ["an admin nothing the controller does not pass on", "admin", {}, null],
+  ["a member nothing", "operate", { controllerAddress: null }, null],
+])("the Agent tile tells %s", (_, hostScope, over, want) => {
+  stubFetch({ [STATUS]: { body: { output: { transactions: [] } } } })
+  renderWithProviders(<HostOverview host={makeHost(over)} />, { hostScope })
+  expect(within(screen.getByRole("region", { name: "Agent" })).queryByText(/dials/i)?.textContent ?? null).toBe(want)
 })
 
 test("UI-4: a pending host says its agent has not reported and reads nothing", () => {
