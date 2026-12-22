@@ -43,8 +43,8 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 
 	at := testStart.UTC().Format("2006-01-02T15:04:05.000000000Z")
 	for _, q := range []string{
-		`INSERT INTO core_hosts (id, name, is_local, created_at) VALUES ('h-in', 'inside-host', 0, '` + at + `')`,
-		`INSERT INTO core_hosts (id, name, is_local, created_at) VALUES ('h-out', 'outside-host', 0, '` + at + `')`,
+		`INSERT INTO core_hosts (id, name, is_local, created_at, state) VALUES ('h-in', 'inside-host', 0, '` + at + `', 'enrolled')`,
+		`INSERT INTO core_hosts (id, name, is_local, created_at, state) VALUES ('h-out', 'outside-host', 0, '` + at + `', 'enrolled')`,
 		`INSERT INTO core_host_groups (id, name, created_at) VALUES ('G', 'inside', '` + at + `')`,
 		`INSERT INTO core_host_group_members (group_id, host_id) VALUES ('G', 'h-in')`,
 		// A rollout over both hosts that failed on h-out, whose error names
@@ -70,6 +70,21 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 		`INSERT INTO cloudflare_tunnels (id, name, change_id, created_at) VALUES ('t-out', 'tunnel-outside-host', 'c-t', '` + at + `')`,
 		`INSERT INTO cloudflare_hostnames (hostname, tunnel_id, service, phase, change_id, updated_at)
 			VALUES ('outside-host.example.com', 't-out', 'http://192.0.2.9:80', 'active', 'c-h', '` + at + `')`,
+		// A security check of each host, which has the module on: a finding of
+		// h-in, and one of h-out that names it, with an acceptance and a check
+		// that failed since.
+		`INSERT INTO core_module_state (host_id, module_id, enabled, available, checked_at)
+			VALUES ('h-in', 'baseline', 1, 1, '` + at + `'), ('h-out', 'baseline', 1, 1, '` + at + `')`,
+		`INSERT INTO baseline_reports (host_id, rule_set, checked_at) VALUES ('h-in', 1, '2026-11-24T00:00:00Z')`,
+		`INSERT INTO baseline_reports (host_id, rule_set, checked_at, attempt_at, attempt_code, attempt_text)
+			VALUES ('h-out', 1, '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z', 'internal', 'outside-host did not answer in time.')`,
+		`INSERT INTO baseline_findings (host_id, check_id, object, severity, fingerprint, data_json, first_seen, seen_at)
+			VALUES ('h-in', 'ports.no-login-service', 'port:tcp/6379', 'critical', '0123456789abcdef', '{}', '2026-11-24T00:00:00Z', '2026-11-24T00:00:00Z')`,
+		`INSERT INTO baseline_findings (host_id, check_id, object, severity, fingerprint, data_json, first_seen, seen_at)
+			VALUES ('h-out', 'docker.privileged', 'container:outside-host', 'high', '0123456789abcdef', '{}', '2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z')`,
+		`INSERT INTO baseline_acceptances (host_id, check_id, object, fingerprint, severity, value, reason, by_actor, at, seen_at)
+			VALUES ('h-out', 'docker.privileged', 'container:outside-host', '0123456789abcdef', 'high', 'privileged', 'outside-host needs it', 'user:x',
+			'2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z')`,
 	} {
 		if _, err := db.Writer().Exec(q); err != nil {
 			t.Fatal(err)
@@ -149,7 +164,11 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 	// rows are tied to no host and are hidden from members whole; the module
 	// and token lists answer about the named host or the caller alone.
 	wantIn := map[string]bool{"core.host.list": true, "core.audit.list": true, "core.update.rollouts": true,
-		"npm.instance.list": true, "derp.server.list": true, "derp.server.probe": true, "metrics.alert.list": true}
+		"npm.instance.list": true, "derp.server.list": true, "derp.server.probe": true, "metrics.alert.list": true,
+		"baseline.report.list": true, "baseline.report.get": true}
+	// Reads whose handler asks for more than read on the host they name, where
+	// the member is a viewer.
+	aboveRead := map[string]bool{"baseline.report.check": true}
 	leaks := []string{"h-out", "outside-host", "100.64.0.2"}
 	for how, credential := range creds {
 		served := map[string]bool{}
@@ -178,7 +197,7 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 				}
 			}
 			code, body := read(input)
-			if s.HostData == core.HostDataFleet || !core.ScopeRead.Allows(core.RequiredScope(s)) {
+			if s.HostData == core.HostDataFleet || !core.ScopeRead.Allows(core.RequiredScope(s)) || aboveRead[s.Name] {
 				if code != http.StatusForbidden || !strings.Contains(body, "auth.forbidden") {
 					t.Errorf("%s, %s (fleet or above read): %d %s, want 403 auth.forbidden", how, s.Name, code, body)
 				}

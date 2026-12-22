@@ -5,6 +5,7 @@ package modules
 import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/baseline"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare"
 	"github.com/darkraise/darkpanel/internal/modules/console"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
@@ -51,6 +52,7 @@ func All() []core.Module {
 		backups.Module(),
 		databases.Module(),
 		stacks.Module(),
+		baseline.Module(),
 	}
 	return append(others, tuning.Module(others...))
 }

@@ -1,0 +1,467 @@
+{
+  "name": "baseline.report.get",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostInput",
+    "$defs": {
+      "HostInput": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Report",
+    "$defs": {
+      "Acceptance": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string",
+            "description": "The finding's value when it was accepted."
+          },
+          "until": {
+            "type": "string",
+            "description": "Its last day in UTC, such as 2027-01-31; empty for no end."
+          },
+          "by": {
+            "type": "string",
+            "description": "Who accepted the finding."
+          },
+          "at": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "string",
+            "enum": [
+              "",
+              "changed",
+              "worse",
+              "expired",
+              "withdrawn"
+            ],
+            "description": "Why it ended: the value changed, the finding became more severe, its last day passed or somebody withdrew it. Empty while it holds."
+          },
+          "endedAt": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "value",
+          "until",
+          "by",
+          "at",
+          "ended",
+          "endedAt"
+        ]
+      },
+      "Attempt": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "nextAt": {
+            "type": "string",
+            "description": "When it is tried again; empty when that is as soon as the host is connected, and for a host that is not checked any more."
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "reason",
+          "nextAt"
+        ]
+      },
+      "Check": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Such as ssh.root-password."
+          },
+          "title": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "description": "Such as SSH or Accounts."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "finding",
+              "unknown",
+              "not_applicable"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it is unknown or does not apply. Beside findings, why there may be more."
+          },
+          "read": {
+            "type": "string",
+            "description": "What was read."
+          },
+          "expected": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why it matters."
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/$defs/Finding"
+            },
+            "type": "array",
+            "description": "At most 50, the most severe first."
+          },
+          "more": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Severities",
+                "description": "How many findings there are beyond those listed; null for none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "group",
+          "outcome",
+          "reason",
+          "read",
+          "expected",
+          "why",
+          "findings",
+          "more"
+        ]
+      },
+      "Command": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What it does."
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "text"
+        ]
+      },
+      "Counts": {
+        "properties": {
+          "critical": {
+            "type": "integer"
+          },
+          "high": {
+            "type": "integer"
+          },
+          "medium": {
+            "type": "integer"
+          },
+          "low": {
+            "type": "integer"
+          },
+          "accepted": {
+            "type": "integer"
+          },
+          "unknown": {
+            "type": "integer",
+            "description": "Checks that could not be made. They have not passed."
+          },
+          "passed": {
+            "type": "integer"
+          },
+          "notApplicable": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "accepted",
+          "unknown",
+          "passed",
+          "notApplicable"
+        ]
+      },
+      "Finding": {
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "What it is about, such as port:tcp/6379 or account:deploy; empty for the host as a whole."
+          },
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "What was found. An acceptance ends when it changes."
+          },
+          "read": {
+            "type": "string",
+            "description": "What was read."
+          },
+          "firstSeen": {
+            "type": "string"
+          },
+          "seenAt": {
+            "type": "string",
+            "description": "When a check last saw it."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "Stands for the value; baseline.finding.accept takes it."
+          },
+          "expected": {
+            "type": "string",
+            "description": "Given where it is not what the check expects."
+          },
+          "unconfirmed": {
+            "type": "boolean",
+            "description": "The last check could not look again."
+          },
+          "remedy": {
+            "$ref": "#/$defs/Remedy"
+          },
+          "rises": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Rise",
+                "description": "When it becomes more severe by time alone; null when it does not."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acceptance": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Acceptance",
+                "description": "The last acceptance, also when it ended; null when it was never accepted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "object",
+          "title",
+          "severity",
+          "value",
+          "read",
+          "firstSeen",
+          "seenAt",
+          "fingerprint",
+          "unconfirmed",
+          "remedy",
+          "rises",
+          "acceptance"
+        ]
+      },
+      "Remedy": {
+        "properties": {
+          "cause": {
+            "type": "string",
+            "description": "Which of the check's remedies it is."
+          },
+          "text": {
+            "type": "string"
+          },
+          "page": {
+            "type": "string",
+            "description": "The page that carries it out, below the host's address; empty for none."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "operate",
+              "admin"
+            ],
+            "description": "The scope on the host that it needs."
+          },
+          "commands": {
+            "items": {
+              "$ref": "#/$defs/Command"
+            },
+            "type": "array",
+            "description": "For a root shell on the host. Empty for callers below admin."
+          }
+        },
+        "type": "object",
+        "required": [
+          "cause",
+          "text",
+          "page",
+          "scope",
+          "commands"
+        ]
+      },
+      "Report": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "checked",
+              "never",
+              "failed",
+              "off",
+              "old_agent",
+              "pending",
+              "revoked"
+            ],
+            "description": "never: not checked yet; failed: the first check failed; off: the module is turned off on the host; old_agent: its agent does not know the module; pending: not enrolled yet. A revoked host keeps its last report."
+          },
+          "checking": {
+            "type": "string",
+            "enum": [
+              "",
+              "waiting",
+              "running"
+            ],
+            "description": "waiting: a check was asked for and waits for those of other hosts."
+          },
+          "checkedAt": {
+            "type": "string",
+            "description": "When the last check that succeeded was made; empty before the first."
+          },
+          "nextAt": {
+            "type": "string",
+            "description": "When the next daily check is due; empty when none is."
+          },
+          "ruleSet": {
+            "type": "integer",
+            "description": "The number of the rules the last check used; 0 before the first."
+          },
+          "failed": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Attempt",
+                "description": "The last check, when it failed as a whole. The report is then that of the check before."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/$defs/Counts"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/$defs/Check"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "state",
+          "checking",
+          "checkedAt",
+          "nextAt",
+          "ruleSet",
+          "failed",
+          "counts",
+          "checks"
+        ]
+      },
+      "Rise": {
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "severity",
+          "at"
+        ]
+      },
+      "Severities": {
+        "properties": {
+          "critical": {
+            "type": "integer"
+          },
+          "high": {
+            "type": "integer"
+          },
+          "medium": {
+            "type": "integer"
+          },
+          "low": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low"
+        ]
+      }
+    }
+  }
+}

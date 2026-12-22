@@ -204,6 +204,8 @@ func TestSection11Codes(t *testing.T) {
 		{PanelWrongHost, "panel.wrong_host", 422, "Not the controller's host"},
 		{PanelNotExposed, "panel.not_exposed", 404, "Panel not exposed"},
 		{Quarantined, "core.quarantined", 409, "Controller in restore quarantine"},
+		{BaselineNotRunning, "baseline.not_running", 409, "Security checks are not running"},
+		{BaselineFindingChanged, "baseline.finding_changed", 409, "The finding has changed"},
 	}
 	for _, tt := range tests {
 		if string(tt.code) != tt.value || !Known(tt.code) || tt.code.Status() != tt.status || tt.code.Title() != tt.title {

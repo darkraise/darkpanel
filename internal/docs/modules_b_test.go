@@ -86,6 +86,9 @@ var dnPages = []dnPage{
 	{"stacks", "docs/user/modules/stacks.md", []string{
 		"stacks.restricted", "DARKPANEL_STACK_DATA", "Trusted with root", "system:auto-deploy", "Host key trusted on first use",
 	}},
+	{"baseline", "docs/user/modules/baseline.md", []string{
+		"baseline.not_running", "baseline.finding_changed", "module.unavailable", "New security findings", "once a day", "It changes nothing",
+	}},
 }
 
 // dnNoActions are the modules whose page documents channels and file

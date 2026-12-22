@@ -4048,6 +4048,1967 @@
         ],
         "type": "object"
       },
+      "baseline.finding.accept.v1.input": {
+        "$ref": "#/components/schemas/baseline.finding.accept.v1.input.AcceptInput"
+      },
+      "baseline.finding.accept.v1.input.AcceptInput": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "description": "The id of its check, such as ssh.password.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "The finding's fingerprint in the report.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Id of the host.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "object": {
+            "description": "What it is about, as the report names it, such as port:tcp/6379; left out for the host as a whole.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it is fine there. Everybody who may read the host can read it.",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "severity": {
+            "description": "The finding's severity in the report.",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "until": {
+            "description": "The last day it is accepted, such as 2027-01-31, in UTC: from tomorrow to five years ahead. Left out for no end.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "check",
+          "reason",
+          "fingerprint",
+          "severity"
+        ],
+        "type": "object"
+      },
+      "baseline.finding.accept.v1.output": {
+        "$ref": "#/components/schemas/baseline.finding.accept.v1.output.Decision"
+      },
+      "baseline.finding.accept.v1.output.Acceptance": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "description": "Who accepted the finding.",
+            "type": "string"
+          },
+          "ended": {
+            "description": "Why it ended: the value changed, the finding became more severe, its last day passed or somebody withdrew it. Empty while it holds.",
+            "enum": [
+              "",
+              "changed",
+              "worse",
+              "expired",
+              "withdrawn"
+            ],
+            "type": "string"
+          },
+          "endedAt": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "until": {
+            "description": "Its last day in UTC, such as 2027-01-31; empty for no end.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The finding's value when it was accepted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "value",
+          "until",
+          "by",
+          "at",
+          "ended",
+          "endedAt"
+        ],
+        "type": "object"
+      },
+      "baseline.finding.accept.v1.output.Decision": {
+        "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/baseline.finding.accept.v1.output.Acceptance"
+          },
+          "check": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "check",
+          "object",
+          "fingerprint",
+          "severity",
+          "acceptance"
+        ],
+        "type": "object"
+      },
+      "baseline.finding.reopen.v1.input": {
+        "$ref": "#/components/schemas/baseline.finding.reopen.v1.input.FindingInput"
+      },
+      "baseline.finding.reopen.v1.input.FindingInput": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "description": "The id of its check, such as ssh.password.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Id of the host.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "object": {
+            "description": "What it is about, as the report names it, such as port:tcp/6379; left out for the host as a whole.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "check"
+        ],
+        "type": "object"
+      },
+      "baseline.finding.reopen.v1.output": {
+        "$ref": "#/components/schemas/baseline.finding.reopen.v1.output.Decision"
+      },
+      "baseline.finding.reopen.v1.output.Acceptance": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "description": "Who accepted the finding.",
+            "type": "string"
+          },
+          "ended": {
+            "description": "Why it ended: the value changed, the finding became more severe, its last day passed or somebody withdrew it. Empty while it holds.",
+            "enum": [
+              "",
+              "changed",
+              "worse",
+              "expired",
+              "withdrawn"
+            ],
+            "type": "string"
+          },
+          "endedAt": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "until": {
+            "description": "Its last day in UTC, such as 2027-01-31; empty for no end.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The finding's value when it was accepted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "value",
+          "until",
+          "by",
+          "at",
+          "ended",
+          "endedAt"
+        ],
+        "type": "object"
+      },
+      "baseline.finding.reopen.v1.output.Decision": {
+        "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/baseline.finding.reopen.v1.output.Acceptance"
+          },
+          "check": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "check",
+          "object",
+          "fingerprint",
+          "severity",
+          "acceptance"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.input": {
+        "$ref": "#/components/schemas/baseline.host.facts.v1.input.Input"
+      },
+      "baseline.host.facts.v1.input.Input": {
+        "additionalProperties": false,
+        "properties": {
+          "exposure": {
+            "description": "Read who reaches the host's ports too, for a host whose firewall module does not answer.",
+            "type": "boolean"
+          },
+          "packages": {
+            "description": "Packages to look for among the installed ones; a name may end in * for every name that starts so.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
+          "sysctls": {
+            "description": "Kernel keys to read, such as kernel.randomize_va_space; the * of net.ipv4.conf.*.rp_filter stands for all and for each interface with a default route.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output": {
+        "$ref": "#/components/schemas/baseline.host.facts.v1.output.Facts"
+      },
+      "baseline.host.facts.v1.output.Account": {
+        "properties": {
+          "expired": {
+            "type": "boolean"
+          },
+          "groups": {
+            "description": "Its groups, the primary one among them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "login": {
+            "description": "It has a login shell.",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "description": "none: the account opens without one; locked: no password opens it.",
+            "enum": [
+              "none",
+              "locked",
+              "set"
+            ],
+            "type": "string"
+          },
+          "scheme": {
+            "description": "How a set password is stored: yescrypt, gost-yescrypt, scrypt, bcrypt, sha512, sha256, md5, des, nt or other. Empty without one.",
+            "type": "string"
+          },
+          "uid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "uid",
+          "login",
+          "expired",
+          "password",
+          "scheme",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Allowed": {
+        "properties": {
+          "decidedBy": {
+            "type": "string"
+          },
+          "ifaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "srcPorts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources",
+          "decidedBy"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Apt": {
+        "properties": {
+          "settings": {
+            "description": "The names of the settings that turn the check off for every source.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unsigned": {
+            "description": "The files with a source whose signature is not checked.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "unsigned",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Binding": {
+        "properties": {
+          "hostAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "hostPort": {
+            "type": "integer"
+          },
+          "proto": {
+            "type": "string"
+          },
+          "selector": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector",
+          "hostPort",
+          "proto"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Container": {
+        "properties": {
+          "caps": {
+            "description": "The capabilities it was given beyond Docker's own.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hostPid": {
+            "description": "It shares the host's processes.",
+            "type": "boolean"
+          },
+          "image": {
+            "type": "string"
+          },
+          "made": {
+            "description": "Docker made its name up.",
+            "type": "boolean"
+          },
+          "mounts": {
+            "description": "The paths of the host that it mounts.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Mount"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "privileged": {
+            "type": "boolean"
+          },
+          "project": {
+            "description": "Its Compose project; empty for the task of a swarm and for a container of its own.",
+            "type": "string"
+          },
+          "root": {
+            "description": "It runs as root.",
+            "type": "boolean"
+          },
+          "securityOpt": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "service": {
+            "description": "Its service in Compose or in a swarm.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "image",
+          "project",
+          "service",
+          "made",
+          "root",
+          "privileged",
+          "hostPid",
+          "caps",
+          "securityOpt",
+          "mounts"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Default": {
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "forward": {
+            "description": "Through the host: open, refused or unknown.",
+            "type": "string"
+          },
+          "in": {
+            "description": "To a port of the host, in the words of stranger.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "in",
+          "forward"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Docker": {
+        "properties": {
+          "containers": {
+            "description": "The running containers.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Container"
+            },
+            "type": "array"
+          },
+          "present": {
+            "description": "Docker's socket is there.",
+            "type": "boolean"
+          },
+          "warned": {
+            "description": "The addresses at which Docker itself warns that its API answers without client certificates.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "present",
+          "warned",
+          "containers"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.ExposureContainer": {
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/baseline.host.facts.v1.output.Binding"
+          },
+          "containerPort": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "proxied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "binding",
+          "containerPort",
+          "proxied"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.ExposureRow": {
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Verdict"
+            },
+            "type": "array"
+          },
+          "container": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.ExposureContainer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "family": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "process": {
+            "type": "string"
+          },
+          "proto": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "proto",
+          "addr",
+          "port",
+          "family",
+          "classes"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.ExposureView": {
+        "properties": {
+          "defaults": {
+            "description": "What happens to a stranger's packet that no rule names, for each family.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Default"
+            },
+            "type": "array"
+          },
+          "dockerUnavailable": {
+            "description": "Why Docker did not answer; its published ports are missing from rows then.",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.ExposureRow"
+            },
+            "type": "array"
+          },
+          "ufw": {
+            "description": "missing, off, not loaded (turned on, but its chains are not in the kernel) or on.",
+            "type": "string"
+          },
+          "unsupported": {
+            "description": "Why the rules of this host cannot be judged; rows is empty then.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "defaults",
+          "ufw"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Facts": {
+        "properties": {
+          "accounts": {
+            "description": "The host's accounts, by user id.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Account"
+            },
+            "type": "array"
+          },
+          "apt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.Apt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cut": {
+            "description": "The parts whose list reached its limit, so the rest of it is missing.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "docker": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.Docker"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exposure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.ExposureView",
+                "description": "Who reaches the host's ports, as firewall.exposure answers it; null when it was not asked for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failed": {
+            "description": "The parts that could not be read.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Gap"
+            },
+            "type": "array"
+          },
+          "files": {
+            "description": "Of the files that root runs and the directories above them, those that somebody else owns or can change.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.File"
+            },
+            "type": "array"
+          },
+          "kernel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.Kernel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keys": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.Keys"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listeners": {
+            "description": "The sockets that wait for connections or datagrams.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Listener"
+            },
+            "type": "array"
+          },
+          "os": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.OS"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "packages": {
+            "description": "The installed packages that were asked for.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Package"
+            },
+            "type": "array"
+          },
+          "secrets": {
+            "description": "The files that hold password hashes, sudo's rules and SSH's host keys, with who can read or change them.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.File"
+            },
+            "type": "array"
+          },
+          "setuid": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.Setuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ssh": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.host.facts.v1.output.SSH"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sudo": {
+            "description": "The sudo rules that allow every command as root on this host, in sudo's order: the last one that names an account decides for it.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.SudoRule"
+            },
+            "type": "array"
+          },
+          "sysctls": {
+            "description": "The kernel keys that were asked for.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Sysctl"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "failed",
+          "cut",
+          "os",
+          "ssh",
+          "accounts",
+          "keys",
+          "sudo",
+          "apt",
+          "packages",
+          "listeners",
+          "exposure",
+          "docker",
+          "files",
+          "secrets",
+          "setuid",
+          "kernel",
+          "sysctls"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.File": {
+        "properties": {
+          "group": {
+            "description": "A group, or the group id when no group has it.",
+            "type": "string"
+          },
+          "home": {
+            "description": "It is, holds or lies in the home of an account with a login shell.",
+            "type": "boolean"
+          },
+          "members": {
+            "description": "The accounts in the group, those whose primary group it is among them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "description": "Four octal digits, such as 0775.",
+            "type": "string"
+          },
+          "owner": {
+            "description": "An account, or the user id when no account has it.",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "target": {
+            "description": "Where it leads, for a link.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The systemd unit that starts it as root.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "owner",
+          "group",
+          "members",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Gap": {
+        "properties": {
+          "part": {
+            "type": "string"
+          },
+          "partly": {
+            "description": "What is there counts; the rest is missing.",
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.HostKey": {
+        "properties": {
+          "bits": {
+            "type": "integer"
+          },
+          "file": {
+            "type": "string"
+          },
+          "type": {
+            "description": "Such as ssh-ed25519 or ssh-rsa.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "type",
+          "bits"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Kernel": {
+        "properties": {
+          "appArmor": {
+            "description": "AppArmor is on.",
+            "type": "boolean"
+          },
+          "clockSet": {
+            "description": "Something keeps the clock set.",
+            "type": "boolean"
+          },
+          "profiles": {
+            "description": "How many AppArmor profiles are loaded.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "appArmor",
+          "profiles",
+          "clockSet"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Key": {
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "bits": {
+            "type": "integer"
+          },
+          "fingerprint": {
+            "description": "SHA256:\u003cbase64\u003e, as ssh-keygen -l prints it.",
+            "type": "string"
+          },
+          "type": {
+            "description": "ssh-rsa or ssh-dss.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "type",
+          "fingerprint",
+          "bits"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Keys": {
+        "properties": {
+          "keys": {
+            "description": "Every RSA and DSA key; keys of other types are not listed.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Key"
+            },
+            "type": "array"
+          },
+          "unread": {
+            "description": "The accounts whose keys are not all known.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Unread"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Listener": {
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "own": {
+            "description": "It is Darkpanel's.",
+            "type": "boolean"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "process": {
+            "type": "string"
+          },
+          "proto": {
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          },
+          "systemd": {
+            "description": "systemd holds it too: a socket unit opened it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proto",
+          "addr",
+          "port",
+          "process",
+          "own",
+          "systemd"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Mount": {
+        "properties": {
+          "readOnly": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "readOnly"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.OS": {
+        "properties": {
+          "codename": {
+            "description": "Such as trixie or noble.",
+            "type": "string"
+          },
+          "container": {
+            "description": "The kind of container the host runs in, such as lxc; empty on a machine of its own.",
+            "type": "string"
+          },
+          "id": {
+            "description": "debian or ubuntu.",
+            "type": "string"
+          },
+          "pro": {
+            "description": "Ubuntu Pro is attached.",
+            "type": "boolean"
+          },
+          "uptimeSeconds": {
+            "type": "integer"
+          },
+          "version": {
+            "description": "Such as 13 or 24.04.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "codename",
+          "container",
+          "pro",
+          "uptimeSeconds"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Package": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Password": {
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "match": {
+            "description": "Only a Match block lets it in.",
+            "type": "boolean"
+          },
+          "ways": {
+            "items": {
+              "enum": [
+                "password",
+                "keyboard-interactive"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "account",
+          "ways",
+          "match"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.SSH": {
+        "properties": {
+          "differs": {
+            "description": "Why the running sshd may have other settings than these.",
+            "type": "string"
+          },
+          "hostKeys": {
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.HostKey"
+            },
+            "type": "array"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "passwords": {
+            "description": "The accounts that can sign in from the internet with a password alone.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Password"
+            },
+            "type": "array"
+          },
+          "ports": {
+            "description": "The TCP ports SSH listens on.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "refused": {
+            "description": "Why sshd gave no settings, in its own words.",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "The settings that sshd prints: the values of each keyword, one for each line. Keywords that may hold free text are left out.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "installed",
+          "ports",
+          "settings",
+          "passwords",
+          "hostKeys"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Setuid": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.SetuidFile"
+            },
+            "type": "array"
+          },
+          "unfinished": {
+            "description": "The folders whose search did not end.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "unfinished"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.SetuidFile": {
+        "properties": {
+          "package": {
+            "description": "The package it belongs to; empty for none.",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "package"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.SudoRule": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "password": {
+            "description": "sudo asks for a password.",
+            "type": "boolean"
+          },
+          "who": {
+            "description": "Whom it names, in the file's order: accounts, %groups, #user ids or ALL, each with the ! that stands in front of it. The last entry that fits an account decides; one with a ! leaves the account out of the rule.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "who",
+          "file",
+          "password"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Sysctl": {
+        "properties": {
+          "interface": {
+            "description": "all or the interface that stands for the * of the key asked for; empty for a key without one.",
+            "type": "string"
+          },
+          "key": {
+            "description": "Such as kernel/randomize_va_space or net/ipv4/conf/eth0/rp_filter.",
+            "type": "string"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "description": "null when the kernel has no such key.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "interface",
+          "value"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Unread": {
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "baseline.host.facts.v1.output.Verdict": {
+        "properties": {
+          "allowed": {
+            "items": {
+              "$ref": "#/components/schemas/baseline.host.facts.v1.output.Allowed"
+            },
+            "type": "array"
+          },
+          "class": {
+            "type": "string"
+          },
+          "decidedBy": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "origin": {
+            "description": "Where the rule that decides about a stranger comes from: policy, ufw, ufw-framework, darkpanel, docker, tailscale or other.",
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          },
+          "stranger": {
+            "description": "For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in, but the host has private addresses only), refused, unreachable (the port is bound to an address the internet does not reach) or unknown (note says why).",
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "class",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "baseline.report.check.v1.input": {
+        "$ref": "#/components/schemas/baseline.report.check.v1.input.HostInput"
+      },
+      "baseline.report.check.v1.input.HostInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hostId": {
+            "description": "Id of the host.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "baseline.report.check.v1.output": {
+        "$ref": "#/components/schemas/baseline.report.check.v1.output.CheckResult"
+      },
+      "baseline.report.check.v1.output.CheckResult": {
+        "properties": {
+          "state": {
+            "description": "started: the host is checked as soon as there is room; running: a check of it runs already; recent: one has just ended.",
+            "enum": [
+              "started",
+              "running",
+              "recent"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.input": {
+        "$ref": "#/components/schemas/baseline.report.get.v1.input.HostInput"
+      },
+      "baseline.report.get.v1.input.HostInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hostId": {
+            "description": "Id of the host.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output": {
+        "$ref": "#/components/schemas/baseline.report.get.v1.output.Report"
+      },
+      "baseline.report.get.v1.output.Acceptance": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "description": "Who accepted the finding.",
+            "type": "string"
+          },
+          "ended": {
+            "description": "Why it ended: the value changed, the finding became more severe, its last day passed or somebody withdrew it. Empty while it holds.",
+            "enum": [
+              "",
+              "changed",
+              "worse",
+              "expired",
+              "withdrawn"
+            ],
+            "type": "string"
+          },
+          "endedAt": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "until": {
+            "description": "Its last day in UTC, such as 2027-01-31; empty for no end.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The finding's value when it was accepted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "value",
+          "until",
+          "by",
+          "at",
+          "ended",
+          "endedAt"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Attempt": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "nextAt": {
+            "description": "When it is tried again; empty when that is as soon as the host is connected, and for a host that is not checked any more.",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "nextAt"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Check": {
+        "properties": {
+          "expected": {
+            "type": "string"
+          },
+          "findings": {
+            "description": "At most 50, the most severe first.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.report.get.v1.output.Finding"
+            },
+            "type": "array"
+          },
+          "group": {
+            "description": "Such as SSH or Accounts.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Such as ssh.root-password.",
+            "type": "string"
+          },
+          "more": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.report.get.v1.output.Severities",
+                "description": "How many findings there are beyond those listed; null for none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "passed",
+              "finding",
+              "unknown",
+              "not_applicable"
+            ],
+            "type": "string"
+          },
+          "read": {
+            "description": "What was read.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it is unknown or does not apply. Beside findings, why there may be more.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it matters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "group",
+          "outcome",
+          "reason",
+          "read",
+          "expected",
+          "why",
+          "findings",
+          "more"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Command": {
+        "properties": {
+          "label": {
+            "description": "What it does.",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Counts": {
+        "properties": {
+          "accepted": {
+            "type": "integer"
+          },
+          "critical": {
+            "type": "integer"
+          },
+          "high": {
+            "type": "integer"
+          },
+          "low": {
+            "type": "integer"
+          },
+          "medium": {
+            "type": "integer"
+          },
+          "notApplicable": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "integer"
+          },
+          "unknown": {
+            "description": "Checks that could not be made. They have not passed.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "accepted",
+          "unknown",
+          "passed",
+          "notApplicable"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Finding": {
+        "properties": {
+          "acceptance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.report.get.v1.output.Acceptance",
+                "description": "The last acceptance, also when it ended; null when it was never accepted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected": {
+            "description": "Given where it is not what the check expects.",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "Stands for the value; baseline.finding.accept takes it.",
+            "type": "string"
+          },
+          "firstSeen": {
+            "type": "string"
+          },
+          "object": {
+            "description": "What it is about, such as port:tcp/6379 or account:deploy; empty for the host as a whole.",
+            "type": "string"
+          },
+          "read": {
+            "description": "What was read.",
+            "type": "string"
+          },
+          "remedy": {
+            "$ref": "#/components/schemas/baseline.report.get.v1.output.Remedy"
+          },
+          "rises": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.report.get.v1.output.Rise",
+                "description": "When it becomes more severe by time alone; null when it does not."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seenAt": {
+            "description": "When a check last saw it.",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unconfirmed": {
+            "description": "The last check could not look again.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "What was found. An acceptance ends when it changes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object",
+          "title",
+          "severity",
+          "value",
+          "read",
+          "firstSeen",
+          "seenAt",
+          "fingerprint",
+          "unconfirmed",
+          "remedy",
+          "rises",
+          "acceptance"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Remedy": {
+        "properties": {
+          "cause": {
+            "description": "Which of the check's remedies it is.",
+            "type": "string"
+          },
+          "commands": {
+            "description": "For a root shell on the host. Empty for callers below admin.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.report.get.v1.output.Command"
+            },
+            "type": "array"
+          },
+          "page": {
+            "description": "The page that carries it out, below the host's address; empty for none.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "The scope on the host that it needs.",
+            "enum": [
+              "operate",
+              "admin"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "text",
+          "page",
+          "scope",
+          "commands"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Report": {
+        "properties": {
+          "checkedAt": {
+            "description": "When the last check that succeeded was made; empty before the first.",
+            "type": "string"
+          },
+          "checking": {
+            "description": "waiting: a check was asked for and waits for those of other hosts.",
+            "enum": [
+              "",
+              "waiting",
+              "running"
+            ],
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/baseline.report.get.v1.output.Check"
+            },
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/baseline.report.get.v1.output.Counts"
+          },
+          "failed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.report.get.v1.output.Attempt",
+                "description": "The last check, when it failed as a whole. The report is then that of the check before."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "nextAt": {
+            "description": "When the next daily check is due; empty when none is.",
+            "type": "string"
+          },
+          "ruleSet": {
+            "description": "The number of the rules the last check used; 0 before the first.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "never: not checked yet; failed: the first check failed; off: the module is turned off on the host; old_agent: its agent does not know the module; pending: not enrolled yet. A revoked host keeps its last report.",
+            "enum": [
+              "checked",
+              "never",
+              "failed",
+              "off",
+              "old_agent",
+              "pending",
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "state",
+          "checking",
+          "checkedAt",
+          "nextAt",
+          "ruleSet",
+          "failed",
+          "counts",
+          "checks"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Rise": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "at"
+        ],
+        "type": "object"
+      },
+      "baseline.report.get.v1.output.Severities": {
+        "properties": {
+          "critical": {
+            "type": "integer"
+          },
+          "high": {
+            "type": "integer"
+          },
+          "low": {
+            "type": "integer"
+          },
+          "medium": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low"
+        ],
+        "type": "object"
+      },
+      "baseline.report.list.v1.input": {
+        "$ref": "#/components/schemas/baseline.report.list.v1.input.NoInput"
+      },
+      "baseline.report.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "baseline.report.list.v1.output": {
+        "$ref": "#/components/schemas/baseline.report.list.v1.output.List"
+      },
+      "baseline.report.list.v1.output.Attempt": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "nextAt": {
+            "description": "When it is tried again; empty when that is as soon as the host is connected, and for a host that is not checked any more.",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "nextAt"
+        ],
+        "type": "object"
+      },
+      "baseline.report.list.v1.output.Counts": {
+        "properties": {
+          "accepted": {
+            "type": "integer"
+          },
+          "critical": {
+            "type": "integer"
+          },
+          "high": {
+            "type": "integer"
+          },
+          "low": {
+            "type": "integer"
+          },
+          "medium": {
+            "type": "integer"
+          },
+          "notApplicable": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "integer"
+          },
+          "unknown": {
+            "description": "Checks that could not be made. They have not passed.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "accepted",
+          "unknown",
+          "passed",
+          "notApplicable"
+        ],
+        "type": "object"
+      },
+      "baseline.report.list.v1.output.List": {
+        "properties": {
+          "hosts": {
+            "description": "Every host the caller may read, by name.",
+            "items": {
+              "$ref": "#/components/schemas/baseline.report.list.v1.output.Row"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hosts"
+        ],
+        "type": "object"
+      },
+      "baseline.report.list.v1.output.Row": {
+        "properties": {
+          "checkedAt": {
+            "type": "string"
+          },
+          "checking": {
+            "enum": [
+              "",
+              "waiting",
+              "running"
+            ],
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/baseline.report.list.v1.output.Counts"
+          },
+          "failed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.report.list.v1.output.Attempt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "description": "When the host was last seen; empty when it never was.",
+            "type": "string"
+          },
+          "state": {
+            "description": "As in baseline.report.get.",
+            "enum": [
+              "checked",
+              "never",
+              "failed",
+              "off",
+              "old_agent",
+              "pending",
+              "revoked"
+            ],
+            "type": "string"
+          },
+          "worst": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/baseline.report.list.v1.output.Worst",
+                "description": "The most severe open finding; null when none is open."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hostId",
+          "hostName",
+          "state",
+          "checking",
+          "checkedAt",
+          "lastSeenAt",
+          "failed",
+          "counts",
+          "worst"
+        ],
+        "type": "object"
+      },
+      "baseline.report.list.v1.output.Worst": {
+        "properties": {
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unconfirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "severity",
+          "unconfirmed"
+        ],
+        "type": "object"
+      },
       "cloudflare.account.connect.v1.input": {
         "$ref": "#/components/schemas/cloudflare.account.connect.v1.input.ConnectInput"
       },
@@ -31093,6 +33054,348 @@
         "summary": "Keep a host repository's password on the controller, and hold it once the host accepted it; a step of backups.repo.init only."
       }
     },
+    "/api/v1/actions/baseline.finding.accept/v1/apply": {
+      "post": {
+        "operationId": "baseline.finding.accept.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Accept a finding with a reason: it no longer counts as open until it changes, becomes more severe or its last day passes."
+      }
+    },
+    "/api/v1/actions/baseline.finding.accept/v1/plan": {
+      "post": {
+        "operationId": "baseline.finding.accept.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/baseline.finding.accept.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Accept a finding with a reason: it no longer counts as open until it changes, becomes more severe or its last day passes."
+      }
+    },
+    "/api/v1/actions/baseline.finding.reopen/v1/apply": {
+      "post": {
+        "operationId": "baseline.finding.reopen.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Withdraw the acceptance of a finding, which counts as open again."
+      }
+    },
+    "/api/v1/actions/baseline.finding.reopen/v1/plan": {
+      "post": {
+        "operationId": "baseline.finding.reopen.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/baseline.finding.reopen.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Withdraw the acceptance of a finding, which counts as open again."
+      }
+    },
+    "/api/v1/actions/baseline.report.check/v1/read": {
+      "post": {
+        "operationId": "baseline.report.check.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/baseline.report.check.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/baseline.report.check.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check a host now, which needs the operate scope on it. It answers at once; baseline.report.get says when the check is done."
+      }
+    },
+    "/api/v1/actions/baseline.report.get/v1/read": {
+      "post": {
+        "operationId": "baseline.report.get.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/baseline.report.get.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/baseline.report.get.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show the last security check of a host: each check with what was read, its findings and what to do."
+      }
+    },
+    "/api/v1/actions/baseline.report.list/v1/read": {
+      "post": {
+        "operationId": "baseline.report.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/baseline.report.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/baseline.report.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List what the last security check of each host found, in numbers and with the worst finding."
+      }
+    },
     "/api/v1/actions/cloudflare.account.connect/v1/apply": {
       "post": {
         "operationId": "cloudflare.account.connect.v1.apply",
@@ -40913,6 +43216,72 @@
           }
         ],
         "summary": "List one directory of a snapshot, 2000 entries a page."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/baseline.host.facts/v1/read": {
+      "post": {
+        "operationId": "baseline.host.facts.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/baseline.host.facts.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/baseline.host.facts.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Read what the security check judges: SSH, accounts, package sources, ports, containers, files that root runs and kernel settings. It changes nothing."
       }
     },
     "/api/v1/hosts/{host}/actions/cloudflare.connector.list/v1/read": {

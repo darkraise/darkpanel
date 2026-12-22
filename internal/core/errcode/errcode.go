@@ -222,6 +222,12 @@ const (
 	StacksRestricted     Code = "stacks.restricted"
 )
 
+// Problem codes of the baseline module, the security check of hosts.
+const (
+	BaselineNotRunning     Code = "baseline.not_running"
+	BaselineFindingChanged Code = "baseline.finding_changed"
+)
+
 // DockerImageGone refuses an update's rollback or undo whose recorded image
 // is no longer on the host.
 const DockerImageGone Code = "docker.image_gone"
@@ -396,6 +402,8 @@ var registry = map[Code]info{
 	StacksEnvUnencodable:             {http.StatusUnprocessableEntity, "Env value cannot be written"},
 	StacksSSHMissing:                 {http.StatusConflict, "SSH client missing"},
 	StacksRestricted:                 {http.StatusUnprocessableEntity, "Refused by the untrusted stack policy"},
+	BaselineNotRunning:               {http.StatusConflict, "Security checks are not running"},
+	BaselineFindingChanged:           {http.StatusConflict, "The finding has changed"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
 }

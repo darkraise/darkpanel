@@ -64,6 +64,8 @@ Each module has a page of its own:
   containers, each with its data in a named volume.
 - [stacks](modules/stacks.md) keeps Compose projects deployed from a Git
   repository, each with its checkout, data directory and `.env` file.
+- [baseline](modules/baseline.md) checks the security of each host once a day
+  and says what to do about what it finds.
 
 ## When something goes wrong
 

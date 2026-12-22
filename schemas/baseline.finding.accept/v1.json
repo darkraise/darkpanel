@@ -1,0 +1,154 @@
+{
+  "name": "baseline.finding.accept",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/AcceptInput",
+    "$defs": {
+      "AcceptInput": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host."
+          },
+          "check": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of its check, such as ssh.password."
+          },
+          "object": {
+            "type": "string",
+            "description": "What it is about, as the report names it, such as port:tcp/6379; left out for the host as a whole."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "description": "Why it is fine there. Everybody who may read the host can read it."
+          },
+          "until": {
+            "type": "string",
+            "description": "The last day it is accepted, such as 2027-01-31, in UTC: from tomorrow to five years ahead. Left out for no end."
+          },
+          "fingerprint": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The finding's fingerprint in the report."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "The finding's severity in the report."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId",
+          "check",
+          "reason",
+          "fingerprint",
+          "severity"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Decision",
+    "$defs": {
+      "Acceptance": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string",
+            "description": "The finding's value when it was accepted."
+          },
+          "until": {
+            "type": "string",
+            "description": "Its last day in UTC, such as 2027-01-31; empty for no end."
+          },
+          "by": {
+            "type": "string",
+            "description": "Who accepted the finding."
+          },
+          "at": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "string",
+            "enum": [
+              "",
+              "changed",
+              "worse",
+              "expired",
+              "withdrawn"
+            ],
+            "description": "Why it ended: the value changed, the finding became more severe, its last day passed or somebody withdrew it. Empty while it holds."
+          },
+          "endedAt": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "value",
+          "until",
+          "by",
+          "at",
+          "ended",
+          "endedAt"
+        ]
+      },
+      "Decision": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "check": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "acceptance": {
+            "$ref": "#/$defs/Acceptance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "check",
+          "object",
+          "fingerprint",
+          "severity",
+          "acceptance"
+        ]
+      }
+    }
+  }
+}
