@@ -633,6 +633,13 @@ func TestHeldPasswordsMigrate(t *testing.T) {
 		WHERE length(password_ct) = 1`).Scan(&rows, &inUse); err != nil || rows != 2 || inUse != 2 {
 		t.Errorf("after the migration %d passwords, %d of them in use, %v; want both", rows, inUse, err)
 	}
+	// A host deleted later is still named by the plan that takes its password;
+	// nothing knows the name of one deleted before.
+	var h1, gone string
+	if err := db.Read().QueryRow(`SELECT max(host_name) FILTER (WHERE host_id = 'h1'), max(host_name) FILTER (WHERE host_id = 'gone')
+		FROM backups_repo_passwords`).Scan(&h1, &gone); err != nil || h1 != "web-1" || gone != "" {
+		t.Errorf("after the migration the hosts are named %q and %q, %v; want web-1 and none", h1, gone, err)
+	}
 }
 
 // Without the epochs of the controller's own host directory no forget would

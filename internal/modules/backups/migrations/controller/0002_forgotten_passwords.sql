@@ -11,3 +11,4 @@ ALTER TABLE backups_repo_passwords ADD COLUMN host_name TEXT NOT NULL DEFAULT ''
 ALTER TABLE backups_repo_passwords ADD COLUMN agent_epoch TEXT NOT NULL DEFAULT '';
 ALTER TABLE backups_repo_passwords ADD COLUMN forgotten INTEGER NOT NULL DEFAULT 0 CHECK (forgotten IN (0, 1));
 ALTER TABLE backups_repo_passwords ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
+UPDATE backups_repo_passwords SET host_name = coalesce((SELECT name FROM core_hosts WHERE id = host_id), '');
