@@ -255,8 +255,8 @@ newest commit the last fetch found, whoever ran that fetch.
   is tried again.
 - **After a deploy by a person:** a deploy you start clears that state, and the
   stack stays at what you deployed, whichever commit it is and also when your
-  deploy fails, until the branch moves. A commit pushed after you made the plan
-  is deployed automatically.
+  deploy fails, until the branch moves. A newer commit that no fetch had found
+  when you asked for the plan is deployed automatically.
 - **Turned on later:** when the last fetch found a commit newer than your last
   deploy, it is deployed within a minute.
 

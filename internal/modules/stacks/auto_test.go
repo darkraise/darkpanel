@@ -251,7 +251,7 @@ func (r *autoRig) ended() {
 func (r *autoRig) unfinished() int {
 	r.t.Helper()
 	var n int
-	if err := r.db.Read().QueryRow(`SELECT count(*) FROM core_changes WHERE state IN ('applying', 'recovering')`).Scan(&n); err != nil {
+	if err := r.db.Read().QueryRow(`SELECT count(*) FROM core_changes WHERE state IN ('applying', 'recovering', 'undoing')`).Scan(&n); err != nil {
 		r.t.Fatal(err)
 	}
 	return n
@@ -329,6 +329,30 @@ var c4 = strings.Repeat("c4", 20)
 
 func TestAutoDeployAfterAPerson(t *testing.T) {
 	const interval = 6 * time.Minute
+	// stopped is a rig whose automatic deploy of c2 failed before c3 was
+	// pushed, which no fetch has found yet.
+	stopped := func(t *testing.T) *autoRig {
+		t.Helper()
+		r := newAutoRig(t)
+		r.w.unhealthy["sha256:bad-1-1"] = true
+		r.push(c2, "bad:1")
+		r.pass(interval)
+		r.is("after the push of c2", c1, "c2")
+		r.push(c3)
+		return r
+	}
+	// planned is a person's plan to deploy commit, with time passing before
+	// and after it.
+	planned := func(r *autoRig, commit string) core.PlanView {
+		r.t.Helper()
+		r.clock.Advance(time.Second)
+		pv, err := r.plan(refDeploy, DeployInput{Name: "shop", Commit: commit})
+		if err != nil {
+			r.t.Fatalf("plan a deploy of %s: %v", commit[:2], err)
+		}
+		r.clock.Advance(time.Second)
+		return pv
+	}
 
 	t.Run("goes back to an older commit", func(t *testing.T) {
 		r := newAutoRig(t)
@@ -389,6 +413,47 @@ func TestAutoDeployAfterAPerson(t *testing.T) {
 		}
 		r.pass(interval)
 		r.is("after the person's deploy", c3, "c2", "c3")
+	})
+
+	t.Run("applies a plan that was the first to find the head", func(t *testing.T) {
+		r := stopped(t)
+		r.applied(planned(r, c2))
+		r.pass(interval)
+		r.is("after the person's deploy of c2", c3, "c2", "c3")
+	})
+
+	t.Run("plans again once the head is known", func(t *testing.T) {
+		r := stopped(t)
+		planned(r, c2)
+		r.applied(planned(r, c2))
+		r.pass(interval)
+		r.is("after the second plan's deploy", c1, "c2")
+	})
+
+	t.Run("undoes a deploy of the head its plan found", func(t *testing.T) {
+		r := newAutoRig(t)
+		r.push(c2)
+		v := r.applied(planned(r, c2))
+		if v.State != core.StateCompleted {
+			t.Fatalf("the deploy of c2 ended %s", v.State)
+		}
+		if _, err := r.engine.Undo(context.Background(), rigAdmin, v.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		r.ended()
+		r.pass(interval)
+		r.is("after the undo", c1)
+	})
+
+	t.Run("fails to deploy the head its plan found", func(t *testing.T) {
+		r := newAutoRig(t)
+		r.w.unhealthy["sha256:bad-1-1"] = true
+		r.push(c2, "bad:1")
+		if v := r.applied(planned(r, c2)); v.State != core.StateFailed {
+			t.Fatalf("the deploy of a broken commit ended %s", v.State)
+		}
+		r.pass(interval)
+		r.is("after the failed deploy", c1)
 	})
 
 	t.Run("lifts the stop a failed one left", func(t *testing.T) {
@@ -463,6 +528,37 @@ func TestAutoDeployWaitsForAFirstTry(t *testing.T) {
 		r.pass(interval)
 		r.is("after the failed deploy", c2, "c2")
 	})
+}
+
+// A person who asks for a plan while a fetch runs has not seen the head that
+// fetch is about to find, so it counts as found after the plan.
+func TestPlanWaitsForTheFetchThatFindsTheHead(t *testing.T) {
+	ctx := context.Background()
+	r := newAutoRig(t)
+	r.stop()
+	h, shop := r.handler(), *r.row("shop")
+	h.m.d.planLock = time.Minute
+	unlock, ok, err := tryLockStack(filepath.Join(r.treeDir, "shop"))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	r.push(c2)
+	time.AfterFunc(200*time.Millisecond, func() {
+		defer unlock()
+		if err := storeFetch(ctx, r.env, shop, fetched{deployed: c1, head: c2, commits: []Commit{}}, fetchOK, ""); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := h.Plan(ctx, r.planEnv(), DeployInput{Name: "shop", Commit: c1}); err != nil {
+		t.Fatal(err)
+	}
+	var head, at string
+	if err := r.db.Read().QueryRow("SELECT head, head_at FROM stacks_fetch WHERE stack = 'shop'").Scan(&head, &at); err != nil {
+		t.Fatal(err)
+	}
+	if now := r.clock.Now().UTC().Format(headTimeFormat); head != c2 || at <= now {
+		t.Errorf("after the plan of %s the head %.2s was found at %s, want c2 found after it", now, head, at)
+	}
 }
 
 // A deploy whose process is killed leaves its commit attempted.

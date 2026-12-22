@@ -173,8 +173,8 @@ func stackRow(ctx context.Context, q querier, r row, n map[string]counts) (Stack
 // autoDue reports whether an automatic deploy of head, the branch head the
 // last fetch of stack r found, is due: auto-deploy is on, and head is not
 // what the stack runs nor the commit of last, which an automatic deploy
-// tried or a person's deploy found. Without a last nobody has deployed the
-// stack yet, and its secrets may still be missing.
+// tried or a person knew when they deployed. Without a last nobody has
+// deployed the stack yet, and its secrets may still be missing.
 func autoDue(r row, head, deployed string, last *AutoAttempt) bool {
 	return r.AutoDeploy && last != nil && head != "" && head != deployed && head != last.Commit
 }

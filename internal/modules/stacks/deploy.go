@@ -59,9 +59,13 @@ const (
 	autoSucceeded = "succeeded"
 	autoFailed    = "failed"
 	autoRefused   = "refused"
-	// autoSeen is no attempt: it marks the head a deploy by a person found,
-	// so no automatic deploy tries it.
+	// autoSeen is no attempt: it marks the head a person knew when they
+	// deployed, so no automatic deploy tries it.
 	autoSeen = "seen"
+
+	// unseenHead is the stacks_fetch.head_at of a head nobody was shown
+	// before the last plan by a person. It is later than any plan.
+	unseenHead = "9999-12-31T23:59:59.999999999Z"
 )
 
 // DeployInput names the stack and the commit to deploy.
@@ -195,6 +199,12 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	auto := env.Principal.Actor == core.ActorAutoDeploy
+	// Read before the wait: a fetch that holds the lock may find a new head.
+	shown, err := cachedFetch(ctx, env.DB.Read(), r.Name)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
 	unlock, ok, err := h.m.planLock(ctx, r.Name)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
@@ -217,10 +227,12 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
-	if env.Principal.Actor == core.ActorAutoDeploy {
+	if auto {
 		if err := stillDue(ctx, env.DB.Read(), r, from, in.Commit); err != nil {
 			return core.PlanOutcome{}, err
 		}
+	} else if err := dateHead(ctx, env, r.Name, shown.Head); err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
 	}
 	var diff []core.DiffLine
 	if code != fetchOK {
@@ -258,6 +270,23 @@ func stillDue(ctx context.Context, q querier, r row, deployed, commit string) er
 	}
 	if commit != f.Head || !autoDue(r, f.Head, deployed, last) {
 		return refuse(errcode.ChangeBusy, "commit %s is no longer due for an automatic deploy of stack %s", short(commit), r.Name)
+	}
+	return nil
+}
+
+// dateHead settles whether the branch head of stack name counts as found
+// before the plan a person is making. The head the stack showed when they
+// asked for the plan, shown, does. Any other was found since, by the plan's
+// own fetch or one it waited for, and the plan does not name it, so nobody
+// was shown it. A person's next plan finds it shown.
+func dateHead(ctx context.Context, env core.Env, name, shown string) error {
+	now := env.Clock.Now().UTC().Format(headTimeFormat)
+	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE stacks_fetch SET head_at = CASE WHEN head = ? THEN min(head_at, ?) ELSE ? END WHERE stack = ?",
+			shown, now, unseenHead, name)
+		return err
+	}); err != nil {
+		return fmt.Errorf("stacks: date the branch head of %s: %w", name, err)
 	}
 	return nil
 }
@@ -719,7 +748,7 @@ func (h deploy) Task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 		}
 	}
 	if env.Principal.Actor != core.ActorAutoDeploy {
-		record(seenByPerson(ctx, env, in.Name))
+		record(seenByPerson(ctx, env, in.Name, in.Commit))
 		return h.task(ctx, env, in)
 	}
 	record(recordAuto(ctx, env, in.Name, in.Commit, autoStarted, "", env.ChangeID))
@@ -750,9 +779,10 @@ func recordAuto(ctx context.Context, env core.Env, name, commit, result string, 
 // seenByPerson makes stack name's automatic deploy row a seen one: a deploy
 // by a person lifts the stop a failed or refused automatic one left, and the
 // branch head stays as it is until it moves. A head found after the person's
-// plan was made is left due. The first deploy leaves a row in any case, with
-// no commit when it saw no head: autoDue waits for one.
-func seenByPerson(ctx context.Context, env core.Env, name string) error {
+// plan was made is left due, unless it is commit, which they deploy. The
+// first deploy leaves a row in any case, with no commit when it saw no head:
+// autoDue waits for one.
+func seenByPerson(ctx context.Context, env core.Env, name, commit string) error {
 	ctx = context.WithoutCancel(ctx)
 	at := env.Clock.Now().UTC().Format(timeFormat)
 	return env.DB.Write(ctx, func(tx *sql.Tx) error {
@@ -763,9 +793,9 @@ func seenByPerson(ctx context.Context, env core.Env, name string) error {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE stacks_auto SET commit_hash = f.head FROM stacks_fetch f
-			WHERE stacks_auto.stack = ? AND f.stack = stacks_auto.stack AND f.head != '' AND NOT EXISTS (
-				SELECT 1 FROM core_changes c JOIN core_plans p ON p.id = c.plan_id WHERE c.id = ? AND p.created_at < f.head_at)`,
-			name, env.ChangeID)
+			WHERE stacks_auto.stack = ? AND f.stack = stacks_auto.stack AND f.head != '' AND (f.head = ? OR NOT EXISTS (
+				SELECT 1 FROM core_changes c JOIN core_plans p ON p.id = c.plan_id WHERE c.id = ? AND p.created_at < f.head_at))`,
+			name, commit, env.ChangeID)
 		return err
 	})
 }
