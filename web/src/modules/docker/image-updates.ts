@@ -1,6 +1,6 @@
 import type { Status } from "@/components/visual/status"
 import type { Review } from "@/lib/reviews"
-import type { DockerProject } from "./types"
+import type { DockerContainer, DockerProject } from "./types"
 
 export type ImageStatus = "" | "current" | "update_available" | "pinned" | "local" | "unknown"
 
@@ -155,17 +155,21 @@ export function updateOf({ project, owner, target }: ProjectUpdate): Review {
 }
 
 export interface NewImage {
-  container: string
+  service: string
   ref: string
   // The start of the registry's digest.
   digest: string
 }
 
-// newImages are the containers of a project that its update gives another
-// image.
-export function newImages(updates: ImageUpdates, project: string): NewImage[] {
+// newImages are the services of a project that its update gives another image,
+// however many containers each runs. The updates name containers only, so
+// containers says of which service each is; one it lacks stands by its own name.
+export function newImages(updates: ImageUpdates, project: string, containers: Pick<DockerContainer, "name" | "service">[]): NewImage[] {
   const digest = (ref: string) => (updates.references.find((r) => r.ref === ref)?.registryDigest ?? "").replace(/^sha256:/, "").slice(0, 12)
-  return updates.containers.filter((c) => c.project === project && c.update && c.updatable).map((c) => ({ container: c.name, ref: c.ref, digest: digest(c.ref) }))
+  const images = updates.containers
+    .filter((c) => c.project === project && c.update && c.updatable)
+    .map((c) => ({ service: containers.find((d) => d.name === c.name)?.service ?? c.name, ref: c.ref, digest: digest(c.ref) }))
+  return images.filter((i, n) => images.findIndex((o) => o.service === i.service && o.ref === i.ref) === n)
 }
 
 const ATTEMPTS: Record<string, [Status, string]> = {

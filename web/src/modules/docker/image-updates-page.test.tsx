@@ -26,12 +26,13 @@ function changes(action: string): Record<string, StubHandler> {
   }
 }
 
+const service = ({ name, project }: { name: string; project?: string }) => (project === undefined ? undefined : name === project ? "db" : name.slice(project.length + 1).replace(/-\d+$/, ""))
 const directory = ({ project, owner, target }: ProjectUpdate) => (owner === "docker" ? `/srv/${project}` : `/var/lib/darkpanel-data/${owner}/${target}`)
 
 function setup(updates: ImageUpdates, { scope = "admin", routes = {} }: { scope?: Scope; routes?: Record<string, StubHandler> } = {}) {
   const available = (module: string) => ({ [`GET ${HOST}/modules/${module}/availability`]: { body: { module, available: true, reason: null, actions: [] } } })
   const calls = stubFetch({
-    [`GET ${HOST}/resources/docker/containers`]: { body: { containers: updates.containers.map((c) => dkContainer({ id: c.name, name: c.name, image: c.ref, project: c.project })) } },
+    [`GET ${HOST}/resources/docker/containers`]: { body: { containers: updates.containers.map((c) => dkContainer({ id: c.name, name: c.name, image: c.ref, project: c.project, service: service(c) })) } },
     [`GET ${HOST}/resources/docker/projects`]: {
       body: { projects: updates.projects.map((p) => dkProject({ name: p.project, directory: directory(p), containers: updates.containers.filter((c) => c.project === p.project).map((c) => c.name) })) },
     },
@@ -144,20 +145,20 @@ describe("the Containers tab", () => {
 
 describe("the Projects tab", () => {
   test.each([
-    ["shop", "stacks.stack.update", { name: "shop" }, "shop-web-1: nginx:1.27, new image "],
-    ["darkpanel-db-shop-db", "databases.instance.update", { name: "shop-db" }, "darkpanel-db-shop-db: postgres:17, new image "],
-    ["api", "docker.compose.update", { project: "api" }, "api-1: ghcr.io/acme/private-api:2.3, new image "],
-  ])("updates %s through %s and says which images are new", async (name, action, input, image) => {
+    ["shop", "stacks.stack.update", { name: "shop" }, "web: nginx:1.27, new image "],
+    ["darkpanel-db-shop-db", "databases.instance.update", { name: "shop-db" }, "db: postgres:17, new image "],
+    ["api", "docker.compose.update", { project: "api" }, "server: ghcr.io/acme/private-api:2.3, new image "],
+  ])("updates %s through %s and says which services get a new image", async (name, action, input, image) => {
     const outdated = {
       ...imagesEvery,
       projects: imagesEvery.projects.map((p) => (p.project === "api" ? { ...p, updateAvailable: true } : p)),
-      containers: imagesEvery.containers.map((c) => (c.project === "api" ? { ...c, status: "update_available" as const, update: true } : c)),
+      containers: imagesEvery.containers.map((c) => (c.project === "api" ? { ...c, name: "api-server-1", status: "update_available" as const, update: true } : c)),
     }
     const { user, sent } = setup(outdated, { routes: changes(action) })
     await user.click(within(await project(user, name)).getByRole("button", { name: `Update ${name}` }))
     const dialog = await screen.findByRole("dialog", { name: `Update project ${name}` })
     await within(dialog).findByLabelText("Planned changes")
-    expect(within(dialog).getAllByRole("listitem")[0]?.textContent).toContain(image)
+    expect(within(dialog).getAllByRole("listitem")[0]?.textContent).toMatch(new RegExp(`^${image}`))
     expect(sent("/plan")).toEqual([{ path: `${HOST}/actions/${action}/v1/plan`, body: { input } }])
   })
 

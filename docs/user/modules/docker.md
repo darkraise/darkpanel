@@ -328,7 +328,7 @@ keeps those with an update, or those whose state is unknown.
 - **Check now** needs `operate`. It asks every registry again and can take
   5 minutes. A host that was never checked says "Not checked yet".
 - **Update** needs `operate` and is in **Projects**, on a project with an update.
-  Above the plan, the dialog names each container that gets a new image. A
+  Above the plan, the dialog names each service that gets a new image. A
   container outside Compose has no **Update**: recreate it yourself.
 - **Automatic updates** shows a project's daily window, whether it is open now,
   and how the last automatic update went, with its error code and a link to its

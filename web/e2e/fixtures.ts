@@ -827,7 +827,7 @@ export function dockerOf(updates: m12.M12ImageUpdates): { containers: DockerCont
         created: NOW,
         ports: c.name.includes("web") ? [{ ip: "0.0.0.0", privatePort: 80, publicPort: 8080, proto: "tcp" }] : [],
         project: c.project,
-        service: c.project === undefined ? undefined : c.name.replace(`${c.project}-`, "").replace(/-\d+$/, ""),
+        service: c.project === undefined ? undefined : c.name === c.project ? "db" : c.name.replace(`${c.project}-`, "").replace(/-\d+$/, ""),
         owner: c.project?.startsWith("darkpanel-db-") === true ? "databases" : undefined,
         usage: running ? { cpuPercent: 0.4, memUsage: 31_457_280, memLimit: 2_147_483_648 } : undefined,
       }

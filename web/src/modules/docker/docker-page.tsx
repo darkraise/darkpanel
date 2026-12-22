@@ -35,7 +35,7 @@ export function DockerPage({ hostId }: { hostId: string }) {
   useFocusFallback(windowOf !== null || review !== null)
 
   function update(project: ProjectUpdate) {
-    const images = updates.data === undefined ? [] : newImages(updates.data, project.project)
+    const images = updates.data === undefined ? [] : newImages(updates.data, project.project, containers.data?.containers ?? [])
     reviews.open({ ...updateOf(project), note: images.length === 0 ? undefined : <NewImages images={images} /> })
   }
 

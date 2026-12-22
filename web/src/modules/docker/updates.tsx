@@ -160,9 +160,9 @@ export function AutomaticUpdates({ hostId, update, onChange }: AutomaticUpdatesP
 export function NewImages({ images }: { images: NewImage[] }) {
   return (
     <ul className="flex flex-col gap-1">
-      {images.map(({ container, ref, digest }) => (
-        <li key={container} className="wrap-anywhere">
-          <span className="font-mono text-xs">{container}</span>
+      {images.map(({ service, ref, digest }) => (
+        <li key={`${service} ${ref}`} className="wrap-anywhere">
+          <span className="font-mono text-xs">{service}</span>
           {`: ${ref}, new image ${digest}`}
         </li>
       ))}

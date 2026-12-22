@@ -61,10 +61,15 @@ test.each([
   expect(updateOf(projectUpdate(every, project)!)).toMatchObject({ action, input, title: `Update project ${project}` })
 })
 
-test("an update names the containers that get another image, and which", () => {
-  expect(newImages(every, "shop")).toEqual([{ container: "shop-web-1", ref: "nginx:1.27", digest: every.references[0]!.registryDigest!.slice(7, 19) }])
+test("an update names the services that get another image, and which", () => {
+  const web = every.containers.find((c) => c.name === "shop-web-1")!
+  const scaled = { ...every, containers: [...every.containers, { ...web, name: "shop-web-2" }, { ...web, name: "shop-new-1" }] }
+  const running = [["shop-web-1", "web"], ["shop-web-2", "web"], ["shop-redis-1", "redis"]].map(([name, service]) => ({ name: name!, service }))
+  const image = { ref: "nginx:1.27", digest: every.references[0]!.registryDigest!.slice(7, 19) }
+  // One started since the containers were read stands by its own name.
+  expect(newImages(scaled, "shop", running)).toEqual([{ service: "web", ...image }, { service: "shop-new-1", ...image }])
   const oneOff = { ...every, containers: every.containers.map((c) => ({ ...c, updatable: false })) }
-  expect(newImages(oneOff, "shop")).toEqual([])
+  expect(newImages(oneOff, "shop", running)).toEqual([])
 })
 
 test("Darkpanel's own project names are updated by nobody", () => {

@@ -86,7 +86,7 @@ test("an operator checks the images and updates a stack's project", async ({ pag
   const update = page.getByRole("button", { name: "Update shop", exact: true })
   await update.focus()
   await page.keyboard.press("Enter")
-  await expect(page.getByRole("dialog", { name: "Update project shop" }).getByText(/shop-web-1: nginx:1\.27, new image [0-9a-f]{12}$/)).toBeVisible()
+  await expect(page.getByRole("dialog", { name: "Update project shop" }).getByText(/^web: nginx:1\.27, new image [0-9a-f]{12}$/)).toBeVisible()
   await apply(page)
   await expect(page.locator(".dr-toast-title", { hasText: "shop updated" })).toBeVisible()
   await expect(updated(page)).toHaveText("No updates")
