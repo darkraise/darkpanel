@@ -286,30 +286,33 @@ type runner struct {
 	dumped map[string]time.Time
 }
 
-func (r *runner) fail(err error) {
-	r.code, r.cause = failure(err, r.secrets())
+func (r *runner) fail(ctx context.Context, err error) {
+	r.code, r.cause = failureIn(ctx, err, r.secrets())
 }
 
+// errPlanTimeout is why a run's context ends at its plan's timeout.
+var errPlanTimeout = errcode.Wrap(errcode.DeadlineExceeded, context.DeadlineExceeded, "the run took longer than its plan's timeout")
+
 func (r *runner) run(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(r.plan.TimeoutSeconds)*time.Second)
+	ctx, cancel := context.WithTimeoutCause(ctx, time.Duration(r.plan.TimeoutSeconds)*time.Second, errPlanTimeout)
 	defer cancel()
 	if r.d.HostID == "" {
-		r.fail(errcode.New(errcode.Internal, "this agent is not enrolled, so it has no host id to tag snapshots with"))
+		r.fail(ctx, errcode.New(errcode.Internal, "this agent is not enrolled, so it has no host id to tag snapshots with"))
 		return
 	}
 	repo, err := loadRepo(ctx, r.d.DB.Read(), r.plan.Repo)
 	if err != nil {
-		r.fail(err)
+		r.fail(ctx, err)
 		return
 	}
 	password, secret, err := opened(core.Env{Sealer: r.d.Sealer}, repo)
 	if err != nil {
-		r.fail(err)
+		r.fail(ctx, err)
 		return
 	}
 	bin, err := r.d.Tools.Ensure(ctx, "restic")
 	if err != nil {
-		r.fail(err)
+		r.fail(ctx, err)
 		return
 	}
 	// Other versions are removed only under the host lock, which every
@@ -324,7 +327,7 @@ func (r *runner) run(ctx context.Context) {
 	r.volumes(ctx)
 	r.instances(ctx)
 	if err := r.retain(ctx); err != nil {
-		r.keepCode, r.keepCause = failure(err, r.secrets())
+		r.keepCode, r.keepCause = failureIn(ctx, err, r.secrets())
 		slog.Warn("backups: retention", "plan", r.plan.Slug, "code", r.keepCode, "cause", r.keepCause)
 	}
 	if held, ok := measure(ctx, r.d.DB, r.d.Clock, r.rc, r.plan.Repo, r.secrets(), runMeasureTimeout); ok {
@@ -353,7 +356,7 @@ func (r *runner) files(ctx context.Context) {
 		}
 		mount, err := r.mountpoint(ctx, v.Name)
 		if err != nil {
-			code, cause := failure(err, r.secrets())
+			code, cause := failureIn(ctx, err, r.secrets())
 			r.snaps = append(r.snaps, SnapshotRun{Kind: "files", Source: "volume " + v.Name, State: RunFailed, ErrorCode: code, Cause: cause})
 			continue
 		}
@@ -388,13 +391,13 @@ func (r *runner) snapshot(ctx context.Context, kind, tags, source string, target
 	case ok && exitCode(err) == resticIncomplete:
 		// restic saved the snapshot without the files it could not read.
 		snap.State = RunPartial
-		snap.ErrorCode, snap.Cause = failure(err, r.secrets())
+		snap.ErrorCode, snap.Cause = failureIn(ctx, err, r.secrets())
 	case err == nil:
 		snap.State = RunFailed
 		snap.ErrorCode, snap.Cause = string(errcode.Internal), "restic ended without a summary"
 	default:
 		snap.State = RunFailed
-		snap.ErrorCode, snap.Cause = failure(err, r.secrets())
+		snap.ErrorCode, snap.Cause = failureIn(ctx, err, r.secrets())
 	}
 	if ok {
 		snap.ID, snap.Files, snap.BytesAdded = sum.SnapshotID, sum.TotalFilesProcessed, sum.DataAdded
@@ -640,19 +643,29 @@ func exitCode(err error) int {
 func failure(err error, secrets []string) (code, cause string) {
 	var text string
 	var x *resticExit
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return string(errcode.DeadlineExceeded), "the run took longer than its plan's timeout"
-	case errors.As(err, &x):
+	if errors.As(err, &x) {
 		text, code = x.said(), resticCode(x)
-	default:
+	} else {
 		e := errcode.From(err)
 		text, code = e.Detail, string(e.Code)
 		if text == "" {
 			text = err.Error()
 		}
+		if e.Code == errcode.Internal && errors.Is(err, context.DeadlineExceeded) {
+			code = string(errcode.DeadlineExceeded)
+		}
 	}
 	return code, clip(redact(text, secrets))
+}
+
+// failureIn is failure for the error of a call made in ctx. One that only
+// says that ctx ended, as the database's and Docker's do, gives the reason
+// ctx ended for.
+func failureIn(ctx context.Context, err error, secrets []string) (code, cause string) {
+	if why := context.Cause(ctx); !errors.Is(ctx.Err(), why) && errors.Is(err, ctx.Err()) {
+		err = why
+	}
+	return failure(err, secrets)
 }
 
 // resticCode classes a restic exit.

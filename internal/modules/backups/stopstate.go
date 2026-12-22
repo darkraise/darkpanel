@@ -29,9 +29,19 @@ const (
 // stopTimeout is how long a container has to stop before Docker kills it.
 const stopTimeout = 60 * time.Second
 
-// putBackTimeout bounds starting containers again, which happens even after
-// the run's own context ended.
-const putBackTimeout = 5 * time.Minute
+// Tests shorten these.
+var (
+	// stopLimit bounds the wait for a container to go down. Docker gives up
+	// on one that outlasts the kill after some 15 s more; the rest is for a
+	// daemon that is slow to answer.
+	stopLimit = 5 * time.Minute
+	// putBackTimeout bounds starting containers again, which happens even
+	// after the run's own context ended.
+	putBackTimeout = 5 * time.Minute
+)
+
+// releaseTimeout bounds freeing a run's lock rows, which happens then too.
+const releaseTimeout = 30 * time.Second
 
 const composeProjectLabel = "com.docker.compose.project"
 
@@ -80,7 +90,7 @@ func (r *runner) volumes(ctx context.Context) {
 func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	source := "volume " + name
 	failed := func(err error) SnapshotRun {
-		code, cause := failure(err, r.secrets())
+		code, cause := failureIn(ctx, err, r.secrets())
 		return SnapshotRun{Kind: "volume", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
 	target, err := r.mountpoint(ctx, name)
@@ -92,10 +102,6 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 		return failed(err)
 	}
 	owner := runOwner(r.plan.Slug)
-	// Starting containers again and releasing the rows outlast the run's
-	// own context: a run past its timeout still puts the host back.
-	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), putBackTimeout)
-	defer cancel()
 	file := r.plan.Slug + ".stopped"
 	// The plan's file still lists containers an earlier volume or run could
 	// not start: put them back first, and while that fails stop nothing
@@ -104,25 +110,29 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	if left, ok, err := readStopState(tree, file); err != nil {
 		return failed(err)
 	} else if ok {
-		if err := putBack(bg, r.d, tree, file, left); err != nil {
+		if err := putBackNow(ctx, r.d, tree, file, left); err != nil {
 			return failed(fmt.Errorf("containers stopped earlier for plan %s did not start again, so volume %s was not read: %w", r.plan.Slug, name, err))
 		}
 	}
 	running, err := r.holdProjects(ctx, name, owner)
 	if err != nil {
-		r.release(bg, owner)
+		r.release(ctx, owner)
 		return failed(err)
 	}
 	st := stopState{Unit: serviceName(r.plan.Slug), Containers: running}
 	if len(running) > 0 {
 		if err := writeStopState(tree, file, st); err != nil {
-			r.release(bg, owner)
+			r.release(ctx, owner)
 			return failed(err)
 		}
 	}
 	var snap SnapshotRun
 	for _, id := range running {
-		if _, err := r.d.Docker.StopContainer(ctx, id, stopTimeout); err != nil {
+		err := ctx.Err()
+		if err == nil {
+			err = stopWhole(ctx, r.d.Docker, id)
+		}
+		if err != nil {
 			snap = failed(fmt.Errorf("stop container %s: %w", id, err))
 			break
 		}
@@ -131,7 +141,7 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 		snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []string{target})
 	}
 	if len(running) > 0 {
-		if err := putBack(bg, r.d, tree, file, st); err != nil {
+		if err := putBackNow(ctx, r.d, tree, file, st); err != nil {
 			// The file and the rows stay for finish, which tries again.
 			code, cause := failure(fmt.Errorf("the containers of volume %s did not start again: %w", name, err), r.secrets())
 			if snap.State == RunSucceeded {
@@ -143,14 +153,16 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 			return snap
 		}
 	}
-	r.release(bg, owner)
+	r.release(ctx, owner)
 	return snap
 }
 
-// release frees the rows of owner. One left behind is released by finish,
-// the unit's ExecStopPost, or by the agent's reconcile, so a failure here
-// is logged and the run goes on.
+// release frees the rows of owner, also when ctx has ended. One left behind
+// is released by finish, the unit's ExecStopPost, or by the agent's
+// reconcile, so a failure here is logged and the run goes on.
 func (r *runner) release(ctx context.Context, owner string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
 	if err := returnKeys(ctx, r.d, owner); err != nil {
 		slog.Warn("backups: release the run's lock rows", "owner", owner, "error", err)
 	}
@@ -295,6 +307,25 @@ func readStopState(tree core.TreeFiles, name string) (st stopState, ok bool, err
 		return stopState{}, false, fmt.Errorf("read stop-state file %s: %w", name, err)
 	}
 	return st, true, nil
+}
+
+// stopWhole stops container id and waits until it is down, also when ctx
+// ends meanwhile: Docker finishes a stop whose caller has left, and a start
+// it is given before that does nothing, so the container would end up down.
+func stopWhole(ctx context.Context, docker *dockerapi.Client, id string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopLimit)
+	defer cancel()
+	_, err := docker.StopContainer(ctx, id, stopTimeout)
+	return err
+}
+
+// putBackNow is putBack at the end of what the containers were stopped for.
+// Its time begins now, however long that took, and it goes on when ctx has
+// ended: a run or restore past its timeout still puts the host back.
+func putBackNow(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), putBackTimeout)
+	defer cancel()
+	return putBack(ctx, d, tree, name, st)
 }
 
 // putBack starts every container st lists and removes the file name. A

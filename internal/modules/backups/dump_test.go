@@ -62,7 +62,7 @@ func loads(cmd []string) bool {
 	return cmd[0] == "pg_restore" || cmd[0] == "mysql" && slices.ContainsFunc(cmd, func(a string) bool { return strings.HasPrefix(a, "--database=") })
 }
 
-func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
+func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
 	var in []byte
 	var inErr error
 	f.mu.Lock()
@@ -111,7 +111,10 @@ func (f *dumpFake) ExecAttach(_ context.Context, container string, ec dockerapi.
 			f.during(db)
 		}
 		if _, err := io.WriteString(stdout, "dump of "+db); err != nil {
-			return 0, nil, err
+			if ctx.Err() != nil {
+				err = context.Cause(ctx)
+			}
+			return 0, nil, fmt.Errorf("dockerapi: POST /exec/start: %w", err)
 		}
 		if code := f.fail[db]; code != 0 {
 			return code, []byte("pg_dump: error: boom " + dumpSuperPassword + "\n"), nil
@@ -569,5 +572,53 @@ func TestDumpKeepsStopRows(t *testing.T) {
 	}
 	if got := r.lockRows(); !slices.Contains(got, "compose:shop backup-run:a") {
 		t.Errorf("lock rows %q, want the stopped project's row kept for finish", got)
+	}
+}
+
+// TestRunPastItsTimeoutDuringADump: the timeout cuts the dump that is under
+// way and those after it, which the record says of each, and nothing of the
+// instance stays held or on record as begun.
+func TestRunPastItsTimeoutDuringADump(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"logs", "shop", "web"}
+	r.apply("create", instancePlan("a", "pg1"))
+	r.exec(`UPDATE backups_plans SET timeout_s = 2`)
+	r.numberSnapshots()
+	r.pipe.hangs = func(cmd core.Cmd) bool {
+		return slices.Contains(values(cmd.Args, "--stdin-filename"), "pg1/shop.pgdump")
+	}
+	rec := r.mustRun("a")
+	if rec.State != RunPartial || rec.ErrorCode != string(errcode.DeadlineExceeded) || rec.Cause != timedOut || len(rec.Snapshots) != 4 {
+		t.Fatalf("record %+v, want partial for the timeout with four snapshots", rec)
+	}
+	if s := rec.Snapshots[0]; s.Source != "pg1/logs" || s.State != RunSucceeded {
+		t.Errorf("snapshot %+v, want the dump that was done succeeded", s)
+	}
+	for i, source := range []string{"pg1/shop", "pg1/web", "pg1 globals"} {
+		if s := rec.Snapshots[i+1]; s.Source != source || s.State != RunFailed || s.ErrorCode != string(errcode.DeadlineExceeded) || s.Cause != timedOut {
+			t.Errorf("snapshot %+v, want %s failed because %s", s, source, timedOut)
+		}
+	}
+	if rows, begun, times := r.lockRows(), r.begunRows(), r.dumpTimes(); len(rows) != 0 || len(begun) != 0 || len(times) != 0 {
+		t.Errorf("lock rows %q, dumps begun %q and dump times %v after the run, want none", rows, begun, times)
+	}
+}
+
+// TestLongDumpReleasesItsKey: the time for releasing an instance's key
+// begins once it is dumped, however long that took.
+func TestLongDumpReleasesItsKey(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop"}
+	r.apply("create", instancePlan("a", "pg1"))
+	const limit = 100 * time.Millisecond
+	shorten(t, &putBackTimeout, limit)
+	d.during = func(string) { time.Sleep(2 * limit) }
+	if rec := r.mustRun("a"); rec.State != RunSucceeded {
+		t.Fatalf("record %+v, want succeeded", rec)
+	}
+	if rows := r.lockRows(); len(rows) != 0 {
+		t.Errorf("lock rows after the run %q, want none", rows)
 	}
 }

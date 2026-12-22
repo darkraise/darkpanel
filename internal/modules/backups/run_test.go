@@ -52,6 +52,8 @@ type pipeFake struct {
 	run    func(cmd core.Cmd) (core.CmdResult, error)
 	list   func(cmd core.Cmd) (string, error)
 	elapse func(cmd core.Cmd) (core.CmdResult, error)
+	// hangs picks the Pipe calls that last until their context ends.
+	hangs func(cmd core.Cmd) bool
 }
 
 // pipeInput is what a Pipe call read from its input and the error that
@@ -62,7 +64,18 @@ type pipeInput struct {
 	err  error
 }
 
-func (f *pipeFake) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+// notStarted is what the agent's runner answers once ctx has ended.
+func notStarted(ctx context.Context, cmd core.Cmd) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	return fmt.Errorf("platform: run %s: %w", cmd.Path, ctx.Err())
+}
+
+func (f *pipeFake) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	if err := notStarted(ctx, cmd); err != nil {
+		return core.CmdResult{}, err
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
 	f.mu.Unlock()
@@ -109,7 +122,14 @@ func (f *pipeFake) Stream(context.Context, string, []string, func([]byte) error)
 	return errors.New("pipeFake: Stream")
 }
 
-func (f *pipeFake) Pipe(_ context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
+func (f *pipeFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
+	if err := notStarted(ctx, cmd); err != nil {
+		return err
+	}
+	if f.hangs != nil && f.hangs(cmd) {
+		<-ctx.Done()
+		return fmt.Errorf("platform: %s: %w", cmd.Path, context.Cause(ctx))
+	}
 	var in pipeInput
 	if stdin != nil {
 		data, err := io.ReadAll(stdin)

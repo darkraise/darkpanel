@@ -178,7 +178,10 @@ settings:
   default.
 - **Retention:** snapshots to keep per period (last, hourly, daily, weekly,
   monthly, yearly); daily 7, weekly 4 and monthly 6 by default.
-- **Timeout:** 10 minutes to 24 hours, 6 hours by default.
+- **Timeout:** 10 minutes to 24 hours, 6 hours by default, counted from when
+  the run has the host's backup lock. A run that takes longer reads nothing
+  more, starts again the containers it stopped and ends `partial`, or
+  `failed` when it had stored nothing, with `core.deadline_exceeded`.
 
 Each plan is two systemd units: `darkpanel-backup-<plan>.service`, which runs
 `darkpanel agent backup run <plan>` at low CPU and I/O priority, and

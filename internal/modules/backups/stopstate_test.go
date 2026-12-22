@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -39,10 +41,11 @@ type stopDocker struct {
 	events    []string
 	failStart map[string]bool
 	failStop  map[string]bool
-	// stopped are the containers a stop left exited until a start.
-	stopped map[string]bool
-	onStop  func(id string)
-	onStart func(id string)
+	// stopped are the containers a stop left exited until a start, stopping
+	// those a stop is still taking down, which a start leaves as they are.
+	stopped, stopping map[string]bool
+	onStop            func(id string)
+	onStart           func(id string)
 	// users, when set, answers the list of the containers that mount
 	// pgdata in place of c1, c2 and c3.
 	users func() string
@@ -61,6 +64,32 @@ func (d *stopDocker) take() []string {
 	out := d.events
 	d.events = nil
 	return out
+}
+
+func (d *stopDocker) setStopping(id string, on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.stopping[id] = on
+}
+
+func (d *stopDocker) isStopping(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.stopping[id]
+}
+
+// down are the containers that a stop left exited, once no stop is under
+// way.
+func (d *stopDocker) down() []string {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		d.mu.Lock()
+		busy, out := slices.Contains(slices.Collect(maps.Values(d.stopping)), true), slices.Sorted(maps.Keys(d.stopped))
+		d.mu.Unlock()
+		if !busy {
+			return out
+		}
+	}
+	return []string{"a stop never ended"}
 }
 
 // serveDocker serves mux on a Unix socket and returns its path.
@@ -88,7 +117,7 @@ func serveDocker(t *testing.T, mux *http.ServeMux) string {
 // restic backup there by its tags.
 func (r *runRig) useStopDocker() *stopDocker {
 	r.t.Helper()
-	d := &stopDocker{failStart: map[string]bool{}, failStop: map[string]bool{}, stopped: map[string]bool{}}
+	d := &stopDocker{failStart: map[string]bool{}, failStop: map[string]bool{}, stopped: map[string]bool{}, stopping: map[string]bool{}}
 	volumes := map[string]string{
 		"pgdata":   `{"Name":"pgdata","Driver":"local","Mountpoint":"` + pgdataPath + `"}`,
 		"cache":    `{"Name":"cache","Driver":"local","Mountpoint":"/var/lib/docker/volumes/cache/_data"}`,
@@ -142,9 +171,12 @@ func (r *runRig) useStopDocker() *stopDocker {
 	mux.HandleFunc("POST /v1.49/containers/{id}/stop", func(w http.ResponseWriter, req *http.Request) {
 		id := req.PathValue("id")
 		d.add("stop " + id + " t=" + req.URL.Query().Get("t"))
+		// Docker goes on with a stop whose caller has left.
+		d.setStopping(id, true)
 		if d.onStop != nil {
 			d.onStop(id)
 		}
+		d.setStopping(id, false)
 		if d.failStop[id] {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"cannot stop"}`)
@@ -162,6 +194,8 @@ func (r *runRig) useStopDocker() *stopDocker {
 			d.onStart(id)
 		}
 		switch {
+		case d.isStopping(id):
+			w.WriteHeader(http.StatusNotModified)
 		case id == "gone":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"message":"no such container"}`)
@@ -405,6 +439,131 @@ func TestStopMarkedVolumesShareFile(t *testing.T) {
 	}
 	if got := r.lockRows(); len(got) != 0 {
 		t.Errorf("lock rows %q, want none", got)
+	}
+}
+
+// shorten makes limit to for the test.
+func shorten(t *testing.T, limit *time.Duration, to time.Duration) {
+	t.Helper()
+	old := *limit
+	*limit = to
+	t.Cleanup(func() { *limit = old })
+}
+
+// TestLongSnapshotStartsContainers: the time for starting containers again
+// begins when they are started, however long their volume took to read.
+func TestLongSnapshotStartsContainers(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	r.apply("create", stopPlan("a"))
+	const limit = 500 * time.Millisecond
+	shorten(t, &putBackTimeout, limit)
+	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+		d.add("restic")
+		time.Sleep(limit + limit/2)
+		return summaryOK(cmd, stdout)
+	}
+	rec := r.mustRun("a")
+	if got, want := d.take(), []string{"stop c1 t=60", "stop c2 t=60", "restic", "start c1", "start c2"}; !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
+	}
+	if down := d.down(); len(down) != 0 {
+		t.Errorf("containers %q are down after the run", down)
+	}
+	if rec.State != RunSucceeded || rec.Cause != "" {
+		t.Errorf("record %+v, want succeeded", rec)
+	}
+	if _, left := r.stopFile("a.stopped"); left || len(r.lockRows()) != 0 {
+		t.Errorf("the stop-state file is there: %v, lock rows %q; want neither", left, r.lockRows())
+	}
+}
+
+// TestContainersThatNeverStart: a start that Docker never answers ends at
+// its own limit, and the run does not blame its plan's timeout for it.
+func TestContainersThatNeverStart(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	r.apply("create", stopPlan("a"))
+	shorten(t, &putBackTimeout, 200*time.Millisecond)
+	d.onStart = func(string) { time.Sleep(400 * time.Millisecond) }
+	rec := r.mustRun("a")
+	s := rec.Snapshots
+	if rec.State != RunPartial || len(s) != 1 || s[0].ID != snapshotA || s[0].ErrorCode != string(errcode.DeadlineExceeded) {
+		t.Errorf("record %+v, want the snapshot kept and partial with %s", rec, errcode.DeadlineExceeded)
+	}
+	if strings.Contains(rec.Cause, "plan's timeout") || !strings.Contains(rec.Cause, "containers of volume pgdata did not start again") || !strings.Contains(rec.Cause, "c1") {
+		t.Errorf("cause %q, want the containers that did not start and nothing of the plan's timeout", rec.Cause)
+	}
+	if st, ok := r.stopFile("a.stopped"); !ok || !slices.Equal(st.Containers, []string{"c1", "c2"}) {
+		t.Errorf("stop-state file %+v (%v), want both containers left for finish", st, ok)
+	}
+}
+
+const timedOut = "the run took longer than its plan's timeout"
+
+// TestRunPastItsTimeout: when its plan's timeout passes while a volume is
+// read, a run starts the volume's containers again, reads nothing more and
+// records what the timeout cost, wherever the end was noticed.
+func TestRunPastItsTimeout(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	dumps := r.useDumps("pg1", databases.EnginePostgres)
+	in := stopPlan("a", "/srv")
+	in.Sources.Volumes = append(in.Sources.Volumes, VolumeSource{Name: "cache", StopContainers: true})
+	in.Sources.Instances = []string{"pg1"}
+	r.apply("create", in)
+	r.exec(`UPDATE backups_plans SET timeout_s = 2`)
+	r.pipe.hangs = func(cmd core.Cmd) bool {
+		if tags := values(cmd.Args, "--tag"); !slices.Contains(tags, "darkpanel,plan:a,kind:volume,volume:pgdata") {
+			return false
+		}
+		d.add("restic hangs")
+		return true
+	}
+	rec := r.mustRun("a")
+	want := []string{"restic darkpanel,plan:a,kind:files", "stop c1 t=60", "stop c2 t=60", "restic hangs", "start c1", "start c2"}
+	if got := d.take(); !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
+	}
+	if down := d.down(); len(down) != 0 || len(dumps.execs) != 0 {
+		t.Errorf("containers %q are down after the run, which ran %d commands in pg1; want neither", down, len(dumps.execs))
+	}
+	if _, left := r.stopFile("a.stopped"); left || len(r.lockRows()) != 0 {
+		t.Errorf("the stop-state file is there: %v, lock rows %q; want neither", left, r.lockRows())
+	}
+	if rec.State != RunPartial || rec.ErrorCode != string(errcode.DeadlineExceeded) || rec.Cause != timedOut || len(rec.Snapshots) != 4 {
+		t.Fatalf("record %+v, want partial for the timeout with four sources", rec)
+	}
+	if s := rec.Snapshots[0]; s.Kind != "files" || s.State != RunSucceeded {
+		t.Errorf("files snapshot %+v, want the one taken before the timeout succeeded", s)
+	}
+	for i, source := range []string{"volume pgdata", "volume cache", "pg1"} {
+		if s := rec.Snapshots[i+1]; s.Source != source || s.State != RunFailed || s.ErrorCode != string(errcode.DeadlineExceeded) || s.Cause != timedOut {
+			t.Errorf("snapshot %+v, want %s failed because %s", s, source, timedOut)
+		}
+	}
+	if l := r.runList(RunListInput{}); len(l.Runs) != 1 || l.Runs[0].Cause != timedOut || l.Runs[0].State != RunPartial {
+		t.Errorf("run.list %+v, want the record", l.Runs)
+	}
+}
+
+// TestRunPastItsTimeoutWhileStopping: Docker finishes a stop whose caller
+// has left, and a start that comes before the container is down does nothing.
+func TestRunPastItsTimeoutWhileStopping(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	r.apply("create", stopPlan("a"))
+	r.exec(`UPDATE backups_plans SET timeout_s = 2`)
+	d.onStop = func(string) { time.Sleep(2500 * time.Millisecond) }
+	rec := r.mustRun("a")
+	if down := d.down(); len(down) != 0 {
+		t.Errorf("containers %q are down after the run, want none", down)
+	}
+	if got, want := d.take(), []string{"stop c1 t=60", "start c1", "start c2"}; !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q: nothing more is stopped or read after the timeout", got, want)
+	}
+	if rec.State != RunFailed || rec.ErrorCode != string(errcode.DeadlineExceeded) || rec.Cause != timedOut {
+		t.Errorf("record %+v, want failed because %s", rec, timedOut)
 	}
 }
 

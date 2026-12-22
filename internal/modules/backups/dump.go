@@ -52,7 +52,7 @@ func (r *runner) instances(ctx context.Context) {
 // every database and the globals were stored.
 func (r *runner) instance(ctx context.Context, name string) []SnapshotRun {
 	failed := func(source string, err error, secrets ...string) SnapshotRun {
-		code, cause := failure(err, append(r.secrets(), secrets...))
+		code, cause := failureIn(ctx, err, append(r.secrets(), secrets...))
 		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
 	api := r.d.execer()
@@ -67,10 +67,7 @@ func (r *runner) instance(ctx context.Context, name string) []SnapshotRun {
 	if err := r.holdKey(ctx, "compose:"+inst.Container, owner, "instance "+name); err != nil {
 		return []SnapshotRun{failed(name, err)}
 	}
-	// Releasing the row outlasts the run's own context, as a volume's does.
-	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), putBackTimeout)
-	defer cancel()
-	defer r.releaseAfterDump(bg, owner)
+	defer r.releaseAfterDump(ctx, owner)
 
 	start := r.d.Clock.Now()
 	names, err := databases.DatabaseNames(ctx, api, inst)
@@ -170,7 +167,7 @@ func (r *runner) dumpGlobals(ctx context.Context, api databases.Execer, inst dat
 	source := inst.Name + " globals"
 	sql, err := databases.GlobalsDump(ctx, api, inst)
 	if err != nil {
-		code, cause := failure(err, append(r.secrets(), inst.SuperPassword))
+		code, cause := failureIn(ctx, err, append(r.secrets(), inst.SuperPassword))
 		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
 	return r.stdinSnapshot(ctx, source, inst.Name, "", globalsFile(inst), inst.SuperPassword, bytesFeed(sql))
@@ -269,7 +266,7 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, 
 	secrets := append(r.secrets(), secret)
 	id, err := r.beginDump(ctx, instance, db)
 	if err != nil {
-		code, cause := failure(err, secrets)
+		code, cause := failureIn(ctx, err, secrets)
 		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
 	tags := "darkpanel,plan:" + r.plan.Slug + ",kind:db,instance:" + instance
@@ -328,12 +325,12 @@ func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file
 	case cause == nil:
 		snap.ErrorCode, snap.Cause = string(errcode.Internal), "restic ended without a summary"
 	default:
-		snap.ErrorCode, snap.Cause = failure(cause, secrets)
+		snap.ErrorCode, snap.Cause = failureIn(ctx, cause, secrets)
 	}
 	snap.State = RunFailed
 	if ok {
 		if _, err := resticRun(ctx, rc, "forget", "--retry-lock", "30m", sum.SnapshotID); err != nil {
-			_, why := failure(err, secrets)
+			_, why := failureIn(ctx, err, secrets)
 			snap.Cause = clip(snap.Cause + "; the snapshot restic wrote from the cut stream was not removed: " + why)
 			return snap, true
 		}
