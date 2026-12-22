@@ -19,6 +19,14 @@ test("A7: no visible text over 90 characters outside InfoTip, dialog bodies and 
   expect(longTexts("x.tsx", `<StatTile caption="${long}" />`, 90)).toHaveLength(1)
   expect(longTexts("x.tsx", `<InfoTip label="i">${long}</InfoTip>`, 90)).toHaveLength(0)
   expect(longTexts("x.tsx", "<p>{`" + "y".repeat(50) + "${n}" + "y".repeat(50) + "`}</p>", 90)).toHaveLength(1)
+  for (const prop of ["hint", "note"]) expect(longTexts("x.tsx", `<Field ${prop}="${long}" />`, 90)).toHaveLength(1)
+  for (const child of [long, `{"${long}"}`, `{a ? "${long}" : "short"}`]) expect(longTexts("x.tsx", `<>${child}</>`, 90)).toHaveLength(1)
+  for (const text of [`a ? "${long}" : "short"`, `a ? "short" : "${long}"`, `a ? "short" : (b ? "short" : "${long}")`, `a && "${long}"`, `a ?? "${long}"`]) {
+    expect(longTexts("x.tsx", `<p>{${text}}</p>`, 90)).toHaveLength(1)
+    expect(longTexts("x.tsx", `<EmptyState description={${text}} />`, 90)).toHaveLength(1)
+  }
+  expect(longTexts("x.tsx", "<p>{`" + "y".repeat(50) + "${a ? \"" + "y".repeat(50) + "\" : n}`}</p>", 90)).toHaveLength(1)
+  expect(longTexts("x.tsx", `<p>{a ? "${"x".repeat(50)}" : "${"y".repeat(50)}"}</p>`, 90)).toHaveLength(0)
 })
 
 test("no button has the kit's loading, which drops the keyboard focus", () => {

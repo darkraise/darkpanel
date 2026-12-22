@@ -22,7 +22,7 @@ export function colourHits(file: string, source: string): Hit[] {
   return hits
 }
 
-const TEXT_PROPS = new Set(["title", "description", "label", "caption"])
+const TEXT_PROPS = new Set(["title", "description", "label", "caption", "hint", "note"])
 
 // Text inside these renders in a tip or a dialog body, where the copy budget does not apply.
 function exempt(tag: string): boolean {
@@ -34,12 +34,22 @@ function tagName(node: ts.JsxElement | ts.JsxSelfClosingElement): string {
   return name.getText()
 }
 
-// staticText is a literal's text, or a template literal's static parts joined; null for anything computed.
-function staticText(expr: ts.Expression | undefined): string | null {
-  if (expr === undefined) return null
-  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text
-  if (ts.isTemplateExpression(expr)) return expr.head.text + expr.templateSpans.map((s) => s.literal.text).join("")
-  return null
+const CHOICES = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken])
+
+// staticTexts are the texts an expression can show: a literal's, each of those
+// a condition chooses from, and a template literal's static parts joined, each
+// part that is chosen as its longest. Anything computed has none.
+function staticTexts(expr: ts.Expression | undefined): string[] {
+  if (expr === undefined) return []
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text]
+  if (ts.isParenthesizedExpression(expr)) return staticTexts(expr.expression)
+  if (ts.isConditionalExpression(expr)) return [...staticTexts(expr.whenTrue), ...staticTexts(expr.whenFalse)]
+  if (ts.isBinaryExpression(expr) && CHOICES.has(expr.operatorToken.kind)) return [...staticTexts(expr.left), ...staticTexts(expr.right)]
+  if (ts.isTemplateExpression(expr)) {
+    const longest = (e: ts.Expression) => staticTexts(e).reduce((a, b) => (b.length > a.length ? b : a), "")
+    return [expr.head.text + expr.templateSpans.map((s) => longest(s.expression) + s.literal.text).join("")]
+  }
+  return []
 }
 
 // loadingButtons are the buttons with the kit's loading, which disables them and
@@ -67,13 +77,12 @@ export function longTexts(file: string, source: string, max: number): Hit[] {
   const visit = (node: ts.Node): void => {
     if ((ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) && exempt(tagName(node))) return
     if (ts.isJsxText(node)) add(node, node.text)
-    else if (ts.isJsxExpression(node) && ts.isJsxElement(node.parent)) {
-      const text = staticText(node.expression)
-      if (text !== null) add(node, text)
+    else if (ts.isJsxExpression(node) && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
+      for (const text of staticTexts(node.expression)) add(node, text)
     } else if (ts.isJsxAttribute(node) && TEXT_PROPS.has(node.name.getText()) && node.initializer !== undefined) {
       const init = node.initializer
-      const text = ts.isStringLiteral(init) ? init.text : ts.isJsxExpression(init) ? staticText(init.expression) : null
-      if (text !== null) add(node, text)
+      const texts = ts.isStringLiteral(init) ? [init.text] : ts.isJsxExpression(init) ? staticTexts(init.expression) : []
+      for (const text of texts) add(node, text)
     }
     ts.forEachChild(node, visit)
   }

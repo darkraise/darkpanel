@@ -14,9 +14,9 @@ const IP_DOCKER = `GET ${IP_HOST}/resources/firewall/docker`
 const IP_FWSTATUS = `GET ${IP_HOST}/resources/firewall/status`
 const IP_REVEAL = `POST ${IP_HOST}/actions/npm.admin.reveal-password/v1/reveal`
 const IP_IMAGE = "jc21/nginx-proxy-manager:2.13.5@sha256:" + "a".repeat(64)
-const IP_ON = "The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container."
-const IP_OFF = "The Docker firewall integration is off: open ports 80 and 443 to the internet yourself, then confirm that the instance is public."
-const IP_OFF_FW = "The Docker firewall integration is off: the deploy allows ports 80 and 443 in the firewall as its last step. Then check them from outside and confirm that the instance is public."
+const IP_ON = ["The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container."]
+const IP_OFF = ["The Docker firewall integration is off.", "Open ports 80 and 443 to the internet yourself, then confirm that the instance is public."]
+const IP_OFF_FW = ["The Docker firewall integration is off.", "The deploy allows ports 80 and 443 in the firewall as its last step.", "Then check them from outside and confirm that the instance is public."]
 
 function ipPlan(call: FetchCall) {
   const parts = call.path.split("/")
@@ -129,7 +129,7 @@ test.each([
   const form = await screen.findByRole("form", { name: "Deploy" })
   const plan = within(form).getByRole("button", { name: "Plan" })
   expect(plan.hasAttribute("disabled")).toBe(true)
-  await within(form).findByText(hint)
+  for (const line of hint) expect(await within(form).findByText(line)).toBeTruthy()
   expect(plan.hasAttribute("disabled")).toBe(true)
   await user.type(within(form).getByLabelText("Let's Encrypt email"), " ops@example.com ")
   expect(plan.hasAttribute("disabled")).toBe(false)

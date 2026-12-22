@@ -79,13 +79,23 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
               ),
           )}
           {docker.isSuccess && status.isSuccess && (
-            <p className="text-sm text-muted-foreground">
-              {integration
-                ? "The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container."
-                : firewall
-                  ? "The Docker firewall integration is off: the deploy allows ports 80 and 443 in the firewall as its last step. Then check them from outside and confirm that the instance is public."
-                  : "The Docker firewall integration is off: open ports 80 and 443 to the internet yourself, then confirm that the instance is public."}
-            </p>
+            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+              {integration ? (
+                <p>The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container.</p>
+              ) : (
+                <>
+                  <p>The Docker firewall integration is off.</p>
+                  {firewall ? (
+                    <>
+                      <p>The deploy allows ports 80 and 443 in the firewall as its last step.</p>
+                      <p>Then check them from outside and confirm that the instance is public.</p>
+                    </>
+                  ) : (
+                    <p>Open ports 80 and 443 to the internet yourself, then confirm that the instance is public.</p>
+                  )}
+                </>
+              )}
+            </div>
           )}
         </div>
         <div>

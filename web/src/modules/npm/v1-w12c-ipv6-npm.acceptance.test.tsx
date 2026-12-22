@@ -12,7 +12,7 @@ const DOCKER = `GET ${HOST}/resources/firewall/docker`
 const FWSTATUS = `GET ${HOST}/resources/firewall/status`
 
 const TODAY_ON = "The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container."
-const TODAY_OFF = "The Docker firewall integration is off: open ports 80 and 443 to the internet yourself, then confirm that the instance is public."
+const TODAY_OFF = "Open ports 80 and 443 to the internet yourself, then confirm that the instance is public."
 
 function render(routes: Record<string, StubHandler>) {
   stubFetch({
@@ -37,11 +37,11 @@ const unavailable = (detail: string): StubResponse => ({
 test("A5: integration off with firewall true says the deploy allows 80 and 443 in the firewall as its last step", async () => {
   render({ [DOCKER]: { body: fwDocker({ enabled: false, supported: true }) }, [FWSTATUS]: { body: fwStatus({ supported: true }) } })
   const form = await screen.findByRole("form", { name: "Deploy" })
-  const text = (await within(form).findByText(/allows ports 80 and 443 in the firewall as its last step/)).textContent ?? ""
+  const text = (await within(form).findByText(/allows ports 80 and 443 in the firewall as its last step/)).parentElement?.textContent ?? ""
   expect(text).toMatch(/confirm/)
   expect(text).toMatch(/public/)
   expect(text).not.toContain("yourself")
-  expect(text).not.toBe(TODAY_OFF)
+  expect(text).not.toContain(TODAY_OFF)
 })
 
 test.each([true, false])("A5: with the integration on the text is today's when the firewall status is supported %s", async (supported) => {

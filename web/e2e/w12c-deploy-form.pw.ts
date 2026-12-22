@@ -10,9 +10,8 @@ const EVIDENCE = "../.dforge/ui-ux/w12c-deploy-form"
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 
 const ON = "The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container."
-const OFF_FW =
-  "The Docker firewall integration is off: the deploy allows ports 80 and 443 in the firewall as its last step. Then check them from outside and confirm that the instance is public."
-const OFF = "The Docker firewall integration is off: open ports 80 and 443 to the internet yourself, then confirm that the instance is public."
+const OFF_FW = "The deploy allows ports 80 and 443 in the firewall as its last step."
+const OFF = "Open ports 80 and 443 to the internet yourself, then confirm that the instance is public."
 const EMAIL = "letsencrypt-operations-team@infrastructure.example.com"
 
 const READ = { docker: /\/resources\/firewall\/docker$/, status: /\/resources\/firewall\/status$/ } as const
