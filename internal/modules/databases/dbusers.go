@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -25,10 +26,12 @@ const (
 	identHelp           = "1 to 63 lower case letters, digits and underscores, starting with a letter or underscore"
 )
 
-// connectable is a database name psql takes as its -d argument without
+// connectableName is a database name psql takes as its -d argument without
 // reading it as a connection string. A database made outside Darkpanel may
 // have any name.
-var connectable = lazyregexp.New(`^[A-Za-z0-9_.-]{1,63}$`)
+const connectableName = `^[A-Za-z0-9_.-]{1,63}$`
+
+var connectable = lazyregexp.New(connectableName)
 
 // dockerClient is the daemon CreateDatabase reaches; tests replace it.
 var dockerClient = func() Execer { return dockerapi.New(dockerapi.DefaultSocket) }
@@ -99,7 +102,7 @@ func (m module) sqlActions() []core.ActionDef {
 			"its generated password is in the completed change's output, taken once. The undo drops the user.",
 			core.ActionSpec{Class: core.ClassCompensable, StepUp: true}), userCreate{m: m}),
 		core.DefineMutating[UserInput, UserRef](spec(".user.drop", "Drop a user of an instance after taking back its grants. A PostgreSQL "+
-			"user that owns anything is refused.", core.ActionSpec{Class: core.ClassIrreversible}), userDrop{m: m}),
+			"user that owns anything, or has rights that Darkpanel did not give it, is refused.", core.ActionSpec{Class: core.ClassIrreversible}), userDrop{m: m}),
 		core.DefineMutating[UserInput, UserSecret](spec(".user.reset-password", "Replace a user's password with a generated one, which is "+
 			"in the completed change's output, taken once. The old password stops working.",
 			core.ActionSpec{Class: core.ClassCompensable, StepUp: true, ForwardOnly: true, Converges: true}), passwordReset{m: m}),
@@ -137,6 +140,9 @@ func stateHash(parts ...any) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// errStopped is the cause of ask's refusal of an instance that is not running.
+var errStopped = errors.New("databases: the instance is not running")
+
 // ask returns r's instance ready for statements and what its engine says
 // about user and db, either of which may be empty. It only reads, so its
 // refusals are Definite.
@@ -147,23 +153,32 @@ func (m module) ask(ctx context.Context, env core.Env, r *record, user, db strin
 	case err != nil && !dockerapi.IsNotFound(err):
 		return Instance{}, facts{}, core.Definite(dockerFailure("inspect", "container", container, err))
 	case err != nil, !c.State.Running:
-		return Instance{}, facts{}, refuse(errcode.Unavailable, "instance %s is not running; start it first", r.Name)
+		return Instance{}, facts{}, core.Definite(errcode.Wrap(errcode.Unavailable, errStopped, "instance "+r.Name+" is not running; start it first"))
 	}
 	inst, err := LoadInstance(ctx, env.DB, env.Sealer, r.Name)
 	if err != nil {
 		return Instance{}, facts{}, core.Definite(err)
 	}
+	f, err := m.answer(ctx, inst, factsScript(inst.Engine, user, db))
+	if err != nil {
+		return Instance{}, facts{}, err
+	}
+	return inst, f, nil
+}
+
+// answer is what the facts script s prints in inst.
+func (m module) answer(ctx context.Context, inst Instance, s script) (facts, error) {
 	ctx, cancel := context.WithTimeout(ctx, factsTimeout)
 	defer cancel()
-	out, err := run(ctx, m.d.docker, inst, factsScript(inst.Engine, user, db))
+	out, err := run(ctx, m.d.docker, inst, s)
 	if err != nil {
-		return Instance{}, facts{}, core.Definite(err)
+		return facts{}, core.Definite(err)
 	}
 	f, err := parseFacts(inst.Engine, out)
 	if err != nil {
-		return Instance{}, facts{}, refuse(errcode.Unavailable, "instance %s did not answer about its users and databases: %v", r.Name, err)
+		return facts{}, refuse(errcode.Unavailable, "instance %s did not answer about its users and databases: %v", inst.Name, err)
 	}
-	return inst, f, nil
+	return f, nil
 }
 
 func createDatabase(ctx context.Context, api Execer, inst Instance, db string) error {
@@ -384,7 +399,7 @@ func (h userCreate) Plan(ctx context.Context, env core.Env, in UserCreateInput) 
 	}
 	undo := "an undo drops the user"
 	if inst.Engine == EnginePostgres {
-		undo += "; it is refused once the user owns anything"
+		undo += "; it is refused once the user owns anything or has other rights"
 	}
 	return core.PlanOutcome{StateHash: stateHash(in.Name, in.User, in.Database, in.Access), Diff: []core.DiffLine{
 		{Op: "+", Text: "user " + in.User + " in instance " + in.Name + "; its generated password is shown once, when the change completes"},
@@ -458,6 +473,30 @@ func (h userCreate) Observe(ctx context.Context, env core.Env, e core.Effect) (c
 	return core.Observation{Current: userDoc(user, f.User > 0), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 
+// UndoCheck refuses the undo of a create that databases.user.drop would
+// refuse, before the engine claims it. So it does for a user that is gone,
+// which the engine would find to be a conflict.
+func (h userCreate) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	for _, e := range effects {
+		if e.State == core.EffectSkipped || e.State == core.EffectUndone {
+			continue
+		}
+		r, user, err := h.m.userOf(ctx, env, e.Resource)
+		if err != nil {
+			return err
+		}
+		switch _, _, err := h.m.droppable(ctx, env, r, user); {
+		case errors.Is(err, errStopped):
+			// A start is a later change on the instance.
+			return refuse(errcode.Unavailable, "instance %s is not running, and once it was started this change can no longer be undone; "+
+				"start it, then drop user %s with databases.user.drop", r.Name, user)
+		case err != nil:
+			return err
+		}
+	}
+	return nil
+}
+
 // Inverse undoes a create as databases.user.drop drops a user, under the
 // same rule.
 func (h userCreate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
@@ -472,8 +511,9 @@ func (h userCreate) Inverse(ctx context.Context, env core.Env, e core.Effect) (c
 }
 
 // droppable returns what a drop of user needs, or the refusal: no such
-// user, a role Darkpanel does not manage, or one that owns objects. Nothing
-// is taken from a user that cannot be dropped afterwards.
+// user, a role Darkpanel does not manage, one that owns objects, or one that
+// has rights the drop would leave. Nothing is taken from a user that cannot
+// be dropped afterwards.
 func (m module) droppable(ctx context.Context, env core.Env, r *record, user string) (Instance, []string, error) {
 	inst, f, err := m.ask(ctx, env, r, user, "")
 	switch {
@@ -488,7 +528,37 @@ func (m module) droppable(ctx context.Context, env core.Env, r *record, user str
 			"to another role with ALTER ... OWNER TO, then run this again", user, f.Owned, r.Name)
 	}
 	grants := slices.DeleteFunc(slices.Sorted(slices.Values(f.Grants)), func(db string) bool { return !connectable.MatchString(db) })
+	left := f.Left
+	for _, db := range grants {
+		s := factsScript(inst.Engine, user, "")
+		s.db = db
+		in, err := m.answer(ctx, inst, s)
+		if err != nil {
+			return Instance{}, nil, err
+		}
+		left = append(left, in.Left...)
+	}
+	if len(left) > 0 {
+		return Instance{}, nil, refuse(errcode.DatabasesUserHasRights, "user %s has rights or default privileges in instance %s that Darkpanel did not set "+
+			"and a drop would leave (%s), and PostgreSQL drops no such user; take them back with REVOKE, then run this again", user, r.Name, places(left))
+	}
 	return inst, grants, nil
+}
+
+// places names the databases of facts.Left, each once.
+func places(left []string) string {
+	var out []string
+	for _, db := range slices.Compact(slices.Sorted(slices.Values(left))) {
+		switch {
+		case db == "":
+			out = append(out, "the instance itself")
+		case connectable.MatchString(db):
+			out = append(out, "database "+db)
+		default:
+			out = append(out, fmt.Sprintf("database %q", db))
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // dropUser takes back the grants on the databases whose access list names

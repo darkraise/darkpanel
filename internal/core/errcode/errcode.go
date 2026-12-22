@@ -199,6 +199,7 @@ const (
 const (
 	DatabasesVolumeExists    Code = "databases.volume_exists"
 	DatabasesUserOwnsObjects Code = "databases.user_owns_objects"
+	DatabasesUserHasRights   Code = "databases.user_has_rights"
 	DatabasesSystemDatabase  Code = "databases.system_database"
 	DatabasesNameUnsupported Code = "databases.name_unsupported"
 )
@@ -372,6 +373,7 @@ var registry = map[Code]info{
 	BackupsSourceRefused:             {http.StatusUnprocessableEntity, "Backup source refused"},
 	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
 	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},
+	DatabasesUserHasRights:           {http.StatusConflict, "Database user has other rights"},
 	DatabasesSystemDatabase:          {http.StatusUnprocessableEntity, "System database"},
 	DatabasesNameUnsupported:         {http.StatusUnprocessableEntity, "Name not supported"},
 	StacksNameTaken:                  {http.StatusConflict, "Stack name taken"},

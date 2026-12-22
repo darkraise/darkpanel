@@ -257,7 +257,11 @@ These actions need a running instance and `admin` on the host.
   be undone and asks you to type the user's name. Darkpanel never drops or
   reassigns what a user owns: a PostgreSQL user that owns anything is
   refused with `databases.user_owns_objects` until you drop those objects or
-  give them to another role with `ALTER ... OWNER TO`.
+  give them to another role with `ALTER ... OWNER TO`. On PostgreSQL it takes
+  back only the grants Darkpanel gives: a user with other rights, such as
+  `INSERT` on a table or `USAGE` on another schema, is refused with
+  `databases.user_has_rights`, which names the databases, until you take them
+  back. A user whose drop is refused keeps all its access.
 
 `databases.user.create` and `databases.user.reset-password` need a step-up
 code, so run them from the web UI. Names of databases and users are 1 to 63
@@ -271,8 +275,12 @@ the owner of `app_db` would otherwise also reach `appxdb`.
 
 ### Undo
 
-Undoing a `databases.user.create` drops the user under the rule of
-`databases.user.drop`, and needs a step-up code.
+Undoing a `databases.user.create` drops the user under the rules of
+`databases.user.drop`, and needs a step-up code. While the user owns
+anything (`databases.user_owns_objects`) or has other rights
+(`databases.user_has_rights`), or the instance is not running, the undo is
+refused with the reason and nothing changes. Starting the instance is a later
+change, which ends the undo: drop the user with `databases.user.drop` then.
 
 Undoing a create stops and removes the container, the instance's files and
 its record, and keeps the data volume; the plan says so. The undo needs a
@@ -337,6 +345,7 @@ Each refusal answers with a code and changes nothing.
 | `databases.system_database` | The database is one the engine needs to run, such as `postgres` or `mysql`. It cannot be dropped. |
 | `databases.name_unsupported` | A backup could not dump a database, or a MySQL account, whose name has characters it does not take. Rename it; see [Backups](backups.md#runs). |
 | `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects. Drop them or give them to another role with `ALTER ... OWNER TO`, then drop the user. |
+| `databases.user_has_rights` | The PostgreSQL user has a right that Darkpanel did not give it, has default privileges of its own, or a policy names it, and PostgreSQL drops no such user. The refusal names the databases. Take them back there with `REVOKE`, `ALTER DEFAULT PRIVILEGES` or `ALTER POLICY`, then drop the user. |
 | `not_found` | No instance, or no kept volume, has the name given. |
 | `docker.in_use` | A volume to delete is still used by a container. |
 | `docker.owned` | A network named `darkpanel-data` exists that Darkpanel did not create. |

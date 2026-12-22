@@ -85,6 +85,35 @@ REVOKE ALL ON DATABASE :"db" FROM :"user";
 `
 	pgDropRole = `DROP ROLE :"user";
 `
+	// pgLeft names the databases, '' for the instance itself, in which
+	// PostgreSQL would still tie :user to something once dropUserScripts took
+	// back what they do. It drops no such role, and the user would have lost
+	// its access by then. pg_shdepend holds every tie: s is one, d its
+	// database, whose takes says that pgRevokeIn runs there, and o the access
+	// list a statement of pgRevokeIn works on. Of that a revoke takes only what
+	// the object's owner gave, and of a table only SELECT. A session can read
+	// the access lists of its own database alone, so what is in another one
+	// that pgRevokeIn runs in is found by asking there.
+	pgLeft = `COALESCE((SELECT json_agg(DISTINCT COALESCE(d.datname::text, '')) FROM pg_roles r
+    JOIN pg_shdepend s ON s.refclassid = 'pg_authid'::regclass AND s.refobjid = r.oid
+    LEFT JOIN LATERAL (SELECT *, NOT datistemplate AND datname ~ '` + connectableName + `'
+        AND EXISTS (SELECT FROM aclexplode(datacl) a WHERE a.grantee = r.oid) AS takes FROM pg_database) d
+      ON d.oid = CASE s.classid WHEN 'pg_database'::regclass THEN s.objid ELSE s.dbid END
+    LEFT JOIN LATERAL (
+      SELECT d.datdba AS owner, d.datacl AS acl, false AS reads WHERE s.classid = 'pg_database'::regclass
+      UNION ALL SELECT n.nspowner, n.nspacl, false FROM pg_namespace n
+        WHERE s.classid = 'pg_namespace'::regclass AND n.oid = s.objid AND n.nspname = 'public'
+      UNION ALL SELECT c.relowner, CASE s.objsubid WHEN 0 THEN c.relacl ELSE a.attacl END, true FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = s.objsubid
+        WHERE s.classid = 'pg_class'::regclass AND c.oid = s.objid AND n.nspname = 'public' AND c.relkind <> 'S'
+      UNION ALL SELECT p.defaclrole, p.defaclacl, true FROM pg_default_acl p JOIN pg_namespace n ON n.oid = p.defaclnamespace
+        WHERE s.classid = 'pg_default_acl'::regclass AND p.oid = s.objid AND n.nspname = 'public' AND p.defaclobjtype = 'r') o ON true
+    WHERE r.rolname = :'user' AND (s.deptype <> 'o' OR s.classid = 'pg_default_acl'::regclass) AND CASE
+      WHEN d.takes IS NOT TRUE THEN true
+      WHEN s.dbid <> 0 AND d.datname <> current_database() THEN false
+      ELSE s.deptype NOT IN ('a', 'o') OR o.acl IS NULL OR EXISTS (SELECT FROM aclexplode(o.acl) a WHERE CASE o.owner
+        WHEN r.oid THEN a.privilege_type <> 'SELECT' OR a.grantee IN (0, r.oid)
+        ELSE a.grantor = r.oid OR a.grantee = r.oid AND (a.grantor <> o.owner OR o.reads AND a.privilege_type <> 'SELECT') END) END), '[]'::json)`
 	// pgFacts answers one JSON document about :user and :db; either may be
 	// empty. A role owns something when pg_shdepend, which covers every
 	// database, records it as an owner of anything but default privileges.
@@ -95,7 +124,8 @@ REVOKE ALL ON DATABASE :"db" FROM :"user";
   'owned', (SELECT count(*) FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid
     WHERE s.refclassid = 'pg_authid'::regclass AND s.deptype = 'o' AND s.classid <> 'pg_default_acl'::regclass AND r.rolname = :'user'),
   'grants', COALESCE((SELECT json_agg(DISTINCT d.datname::text) FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a
-    JOIN pg_roles r ON r.oid = a.grantee WHERE r.rolname = :'user' AND NOT d.datistemplate), '[]'::json));
+    JOIN pg_roles r ON r.oid = a.grantee WHERE r.rolname = :'user' AND NOT d.datistemplate), '[]'::json),
+  'left', ` + pgLeft + `);
 `
 )
 
@@ -202,6 +232,10 @@ type facts struct {
 	Owned    int `json:"owned"`    // PostgreSQL: the objects the user owns, in any database
 	// Grants are the PostgreSQL databases whose access list names the user.
 	Grants []string `json:"grants"`
+	// Left are the PostgreSQL databases in which a drop would leave the user
+	// a right it was given, or default privileges it has, outside Darkpanel;
+	// "" is the instance itself. See pgLeft.
+	Left []string `json:"left"`
 	// Grantees are the MySQL users that hold a grant on the database alone.
 	Grantees []string `json:"grantees"`
 	// Wildcards are the MySQL users whose grant is stored under the

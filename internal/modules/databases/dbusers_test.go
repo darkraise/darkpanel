@@ -15,6 +15,8 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 var (
@@ -196,8 +198,8 @@ func TestUserDropRules(t *testing.T) {
 	}
 	noOwned(got)
 
-	// An undo of a user that owns objects takes nothing from it: the
-	// inverse answers the drop's refusal, and the engine leaves the user made.
+	// An undo of a user that owns objects takes nothing from it: it is
+	// refused before it starts, and by the inverse too.
 	r.answers(facts{Database: 1}, facts{User: 1, Database: 1})
 	made = r.completed(refUserCreate, UserCreateInput{Name: "pg1", User: "writer", Database: "app", Access: AccessOwner}, "")
 	r.answer(facts{User: 1, Database: 1, Owned: 1, Grants: []string{"app"}})
@@ -206,14 +208,131 @@ func TestUserDropRules(t *testing.T) {
 	if !core.IsDefinite(err) {
 		t.Errorf("the inverse's refusal %v does not say it changed nothing", err)
 	}
+	// refused undoes the create and fails unless it answers code, and why,
+	// before it starts: the change stays completed and the instance free.
+	refused := func(when string, code errcode.Code, why ...string) {
+		t.Helper()
+		_, err := r.engine.Undo(ctx, rigAdmin, made.ID, nil)
+		if got := errcode.From(err); err == nil || got.Code != code || slices.ContainsFunc(why, func(s string) bool { return !strings.Contains(got.Detail, s) }) ||
+			strings.Contains(got.Detail, "start it first") {
+			t.Errorf("the undo of a user %s answered %v, want %s with %q", when, err, code, why)
+		}
+		if v := r.settled(made.ID, core.StateUndoing); v.State != core.StateCompleted {
+			t.Errorf("the undo of a user %s left the change %s: %+v", when, v.State, v.Error)
+		}
+		const run = "backup-run:nightly"
+		if ok, err := lifecycle.HoldLockKey(ctx, r.db, "compose:darkpanel-db-pg1", run); err != nil || !ok {
+			t.Errorf("a backup run cannot take the instance after the undo of a user %s: %t, %v", when, ok, err)
+		}
+		if err := lifecycle.ReleaseLockOwner(ctx, r.db, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused("that owns objects", errcode.DatabasesUserOwnsObjects)
+	if got := r.changes(); len(got) != 0 {
+		t.Errorf("the refused undo changed the engine: %q", got)
+	}
+	r.answer(facts{Database: 1})
+	refused("that was dropped by hand", errcode.NotFound)
+	running := r.docker.container("darkpanel-db-pg1")
+	stopped := running
+	stopped.State = dockerapi.ContainerState{Status: "exited"}
+	r.docker.edit(func() { r.docker.containers["darkpanel-db-pg1"] = stopped })
+	// A start through Darkpanel would close the undo.
+	refused("of a stopped instance", errcode.Unavailable, "is not running", "databases.user.drop")
+	r.docker.edit(func() { r.docker.containers["darkpanel-db-pg1"] = running })
+	r.answers(facts{User: 1, Database: 1, Grants: []string{"app"}}, facts{Database: 1})
 	if _, err := r.engine.Undo(ctx, rigAdmin, made.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if v := r.settled(made.ID, core.StateUndoing); v.State == core.StateReverted {
-		t.Errorf("the undo of a user that owns objects ended %s", v.State)
+	if v := r.settled(made.ID, core.StateUndoing); v.State != core.StateReverted {
+		t.Errorf("with its objects gone the undo of the user ended %s: %+v", v.State, v.Error)
 	}
-	if got := r.changes(); len(got) != 0 {
-		t.Errorf("the refused undo changed the engine: %q", got)
+}
+
+// TestUserWithOtherRights: PostgreSQL drops no user that has a right the drop
+// does not take back, and by then the user would have lost its access. A
+// session sees the rights of its own database alone, so each granted database
+// is asked, and nothing is revoked when one of them names a right.
+func TestUserWithOtherRights(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	r.withInstances()
+	r.answers(facts{Database: 1}, facts{User: 1, Database: 1})
+	made := r.completed(refUserCreate, UserCreateInput{Name: "pg1", User: "reader", Database: "app", Access: AccessReadOnly}, "")
+	for name, tc := range map[string]struct {
+		left map[string][]string // by the database the question is asked in
+		want string
+	}{
+		"in a granted database":     {map[string][]string{"reports": {"reports"}}, "(database reports)"},
+		"in databases it may not":   {map[string][]string{"postgres": {"other", ""}, "app": {"app"}}, "(the instance itself, database app, database other)"},
+		"in a database of odd name": {map[string][]string{"postgres": {"host=evil\n"}}, `(database "host=evil\n")`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r.docker.edit(func() {
+				r.docker.execs = nil
+				r.docker.execOut = func(c execCall) string {
+					b, _ := json.Marshal(facts{User: 1, Grants: []string{"app", "reports"}, Left: tc.left[c.Cmd[slices.Index(c.Cmd, "-d")+1]]})
+					return string(b)
+				}
+			})
+			_, drop := r.planOf(refUserDrop, UserInput{Name: "pg1", User: "reader"})
+			_, undo := r.engine.Undo(ctx, rigAdmin, made.ID, nil)
+			for _, err := range []error{drop, undo} {
+				if e := errcode.From(err); err == nil || e.Code != errcode.DatabasesUserHasRights || !strings.Contains(e.Detail, "user reader") || !strings.Contains(e.Detail, tc.want) {
+					t.Errorf("answered %v, want %s with %s", err, errcode.DatabasesUserHasRights, tc.want)
+				}
+			}
+			if got := r.changes(); len(got) != 0 {
+				t.Errorf("a refused drop took from the user: %q", got)
+			}
+			if v := r.settled(made.ID, core.StateUndoing); v.State != core.StateCompleted {
+				t.Errorf("the refused undo left the change %s: %+v", v.State, v.Error)
+			}
+		})
+	}
+}
+
+// TestUserCreateRepair: an undo that PostgreSQL refused after all says why.
+// Dropping the user by hand is a way out: the repair finds the user gone, and
+// once an admin agreed it ends the change.
+func TestUserCreateRepair(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	r.withInstances()
+	r.answers(facts{Database: 1}, facts{User: 1, Database: 1})
+	made := r.completed(refUserCreate, UserCreateInput{Name: "pg1", User: "writer", Database: "app", Access: AccessOwner}, "")
+	r.answer(facts{User: 1, Database: 1, Grants: []string{"app"}})
+	const words = `ERROR:  role "writer" cannot be dropped because some objects depend on it`
+	r.docker.edit(func() {
+		r.docker.execFails = func(c execCall) bool { return strings.Contains(c.Stdin, "DROP ROLE") }
+		r.docker.execStderr = words
+	})
+	if _, err := r.engine.Undo(ctx, rigAdmin, made.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	v := r.settled(made.ID, core.StateUndoing)
+	if v.State != core.StateNeedsRepair || v.Error == nil || v.Error.Cause != string(errcode.Unavailable) || !strings.Contains(v.Error.Message, words) {
+		t.Fatalf("the undo ended %s: %+v; want needs_repair with the engine's reason", v.State, v.Error)
+	}
+	r.docker.edit(func() { r.docker.execFails, r.docker.execStderr = nil, "" })
+	r.answer(facts{Database: 1})
+	repaired := func(state string) {
+		t.Helper()
+		if _, err := r.engine.Repair(ctx, rigAdmin, made.ID, core.RepairRequest{}); err != nil {
+			t.Fatalf("Repair: %v", err)
+		}
+		if v := r.settled(made.ID, core.StateUndoing); v.State != state {
+			t.Fatalf("the repair ended %s: %+v, want %s", v.State, v.Error, state)
+		}
+	}
+	repaired(core.StateNeedsRepair)
+	if _, err := r.engine.Resolve(ctx, rigAdmin, made.ID, 1, core.ResolveRequest{Resolution: core.ResolutionReconcile}); err != nil {
+		t.Fatal(err)
+	}
+	repaired(core.StateReverted)
+	if ok, err := lifecycle.HoldLockKey(ctx, r.db, "compose:darkpanel-db-pg1", "backup-run:nightly"); err != nil || !ok {
+		t.Errorf("the instance is not free after the repair: %t, %v", ok, err)
 	}
 }
 

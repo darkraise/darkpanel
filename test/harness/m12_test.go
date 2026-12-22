@@ -625,6 +625,7 @@ func (r *m12Run) databases(t *testing.T) {
 		{"new-instance-postgres", false, func(t *testing.T) { r.dbNewPostgres(t, pg) }},
 		{"new-instance-mysql", false, func(t *testing.T) { r.dbNewInstance(t, my) }},
 		{"update", false, func(t *testing.T) { r.dbUpdate(t, pg) }},
+		{"user-rights", false, r.dbUserRights},
 	})
 }
 
@@ -937,4 +938,27 @@ func (r *m12Run) dbUpdate(t *testing.T, u *m12Users) {
 		t.Errorf("%s runs image %q (%v), want %q", m12PG.container(), got, err, out.To)
 	}
 	m12Same(t, "the table after the update", r.must(t, m12PG, u.owner, m12Items), want)
+}
+
+// dbUserRights: PostgreSQL drops no user that has a right given by hand. The
+// drop of one is refused while the user still has all its access, and goes
+// through once that right was taken back.
+func (r *m12Run) dbUserRights(t *testing.T) {
+	const user = "by_hand"
+	l := r.user(t, m12PG, user, m12AppDB, databases.AccessReadOnly)
+	drop := databases.UserInput{Name: m12PG.name, User: user}
+	for _, c := range []struct{ give, take string }{
+		{"GRANT INSERT ON items TO " + user + ";", "REVOKE INSERT ON items FROM " + user + ";"},
+		{"CREATE SCHEMA extra; GRANT USAGE ON SCHEMA extra TO " + user + ";", "DROP SCHEMA extra;"},
+	} {
+		r.super(t, m12PG, m12AppDB, c.give)
+		_, err := m4Plan(r.ctx, r.f.api, r.f.agentID, "databases.user.drop", drop)
+		if err := m11xRefused(err, string(errcode.DatabasesUserHasRights)); err != nil {
+			t.Errorf("the drop of a user after %q: %v", c.give, err)
+		}
+		r.must(t, m12PG, l, m12Items)
+		r.super(t, m12PG, m12AppDB, c.take)
+	}
+	r.apply(t, "databases.user.drop", drop, nil)
+	r.denied(t, m12PG, l, "SELECT 1;", m12BadPassword)
 }

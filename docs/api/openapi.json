@@ -42588,7 +42588,7 @@
             "token": []
           }
         ],
-        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything is refused."
+        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything, or has rights that Darkpanel did not give it, is refused."
       }
     },
     "/api/v1/hosts/{host}/actions/databases.user.drop/v1/plan": {
@@ -42646,7 +42646,7 @@
             "token": []
           }
         ],
-        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything is refused."
+        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything, or has rights that Darkpanel did not give it, is refused."
       }
     },
     "/api/v1/hosts/{host}/actions/databases.user.reset-password/v1/apply": {
