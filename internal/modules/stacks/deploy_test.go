@@ -55,6 +55,7 @@ type world struct {
 	containers       map[string]dockerapi.ContainerJSON
 	events           []string
 	onPull           func()
+	onCheckout       func()
 	failCheckout     string
 	configExit       int
 	configCalls      []string
@@ -163,6 +164,9 @@ func (w *world) git(cmd core.Cmd) (core.CmdResult, error) {
 		w.at[dir] = sha
 		w.event("checkout " + sha[:2])
 		w.checkoutLists = append(w.checkoutLists, w.listCalls)
+		if w.onCheckout != nil {
+			w.onCheckout()
+		}
 	}
 	return core.CmdResult{}, nil
 }
@@ -1072,8 +1076,39 @@ func TestDeployRollback(t *testing.T) {
 		if err := r.undo(first, rigAdmin); err != nil {
 			t.Fatal(err)
 		}
-		if got := r.w.since(at); !slices.Equal(got, []string{"down"}) || len(r.w.running("shop")) != 0 {
-			t.Errorf("the undo of a first deploy ran %q and left %v, want down alone", got, r.w.running("shop"))
+		if got := r.w.since(at); !slices.Equal(got, []string{"config " + r.repo("shop"), "down"}) || len(r.w.running("shop")) != 0 {
+			t.Errorf("the undo of a first deploy ran %q and left %v, want the policy's check and the down", got, r.w.running("shop"))
+		}
+	})
+}
+
+// Compose leaves a network that a container outside the project is attached
+// to, such as the reverse proxy's, and calls the down a success.
+func TestFirstDeployGoesBackWithANetworkInUse(t *testing.T) {
+	inUse := func(r *deployRig) {
+		r.docker.nets = []dockerapi.Network{{ID: "n-shop", Labels: map[string]string{projectLabel: "shop"}}}
+		r.docker.failRemove = "n-shop"
+	}
+	t.Run("undo", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+		first := r.mustDeploy("shop", c1)
+		inUse(r)
+		if err := r.undo(first, rigAdmin); err != nil {
+			t.Errorf("the undo: %v", err)
+		}
+		if len(r.w.running("shop")) != 0 || r.deployedNow("shop") != "" {
+			t.Errorf("after the undo shop runs %v at %q, want nothing", r.w.running("shop"), r.deployedNow("shop"))
+		}
+	})
+	t.Run("failed deploy", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+		r.w.unhealthy["sha256:nginx-1-1"] = true
+		inUse(r)
+		_, e, err := r.deploy("shop", c1)
+		if err == nil || !strings.Contains(err.Error(), "keeping its volumes and data") || e.State != core.EffectSkipped {
+			t.Errorf("the deploy ended with %v, its effect %s; want it rolled back", err, e.State)
 		}
 	})
 }

@@ -119,25 +119,37 @@ func (m module) refresh(ctx context.Context, env core.Env, st stackCtx, r row) (
 	return code, nil
 }
 
-// stackCtx is stack r's repository with what git reads it with.
-func (m module) stackCtx(ctx context.Context, env core.Env, r row) (stackCtx, error) {
-	u, err := parseRepoURL(r.URL)
-	if err != nil {
-		return stackCtx{}, err
-	}
+// checkoutCtx is stack r's checkout with what the policy and Compose read it
+// with: a stack whose stored secrets no longer open can still be deleted.
+func (m module) checkoutCtx(env core.Env, r row) (stackCtx, error) {
 	tree, err := env.Files.Tree(m.d.treeDir)
 	if err != nil {
 		return stackCtx{}, fmt.Errorf("stacks: open %s: %w", m.d.treeDir, err)
 	}
 	st := stackCtx{
-		exec: env.Exec, lstat: m.d.lstat, runtime: m.d.runtime, dir: m.d.treeDir + "/" + r.Name + "/" + repoDir,
-		url: r.URL, repo: u, knownHosts: r.KnownHosts, hostKey: r.HostKey,
-		name: r.Name, branch: r.Branch, trusted: r.Trusted, project: m.project(r), dataDir: m.d.treeDir + "/" + r.Name + "/" + dataDir,
+		exec: env.Exec, lstat: m.d.lstat, dir: m.d.treeDir + "/" + r.Name + "/" + repoDir,
+		name: r.Name, trusted: r.Trusted, project: m.project(r), dataDir: m.d.treeDir + "/" + r.Name + "/" + dataDir,
 		tree: tree, readFile: m.d.readFile, resolved: m.d.resolved,
 	}
 	for _, f := range r.ComposeFiles {
 		st.files = append(st.files, path.Join(r.Subdirectory, f))
 	}
+	return st, nil
+}
+
+// stackCtx is checkoutCtx with what git reads stack r's repository with.
+func (m module) stackCtx(ctx context.Context, env core.Env, r row) (stackCtx, error) {
+	u, err := parseRepoURL(r.URL)
+	if err != nil {
+		return stackCtx{}, err
+	}
+	st, err := m.checkoutCtx(env, r)
+	if err != nil {
+		return stackCtx{}, err
+	}
+	st.runtime, st.branch = m.d.runtime, r.Branch
+	st.url, st.repo = r.URL, u
+	st.knownHosts, st.hostKey = r.KnownHosts, r.HostKey
 	switch r.Auth {
 	case AuthToken:
 		s, err := loadSecrets(ctx, env.DB.Read(), env.Sealer, r.Name)

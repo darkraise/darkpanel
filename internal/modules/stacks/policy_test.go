@@ -53,6 +53,7 @@ func TestPolicyRefusals(t *testing.T) {
 		"post_start":                {Service: "web", Key: "post_start"},
 		"pre_stop":                  {Service: "web", Key: "pre_stop"},
 		"build":                     {Service: "web", Key: "build"},
+		"provider":                  {Service: "web", Key: "provider"},
 		"network_mode":              {Service: "web", Key: "network_mode"},
 		"volumes_from":              {Service: "web", Key: "volumes_from"},
 		"security_opt":              {Service: "web", Key: "security_opt"},

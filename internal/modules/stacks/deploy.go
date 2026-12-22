@@ -671,9 +671,11 @@ func dataSubs(cfg []byte, dataDir string) ([]string, error) {
 	return slices.Sorted(maps.Keys(seen)), nil
 }
 
-// checkFiles runs the untrusted stack policy on the checkout: the raw
-// Compose files, then docker compose config in the directory an up runs in,
-// then the resolved configuration, which it answers.
+// checkFiles runs the untrusted stack policy on the checkout: the raw Compose
+// files, then docker compose config in the directory the run that follows
+// uses, then the resolved configuration, which it answers. It comes before
+// every up and every down, which both run the program a service names as its
+// provider, on the host and as root.
 func checkFiles(ctx context.Context, st stackCtx) ([]byte, error) {
 	if vs := CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir); len(vs) > 0 {
 		return nil, restricted(vs)
@@ -782,16 +784,23 @@ func (m module) prepare(ctx context.Context, env core.Env, st stackCtx, commit s
 
 // restore puts stack r back to s: its commit, then its images, and waits
 // for the containers. A state without a commit is a stack never deployed,
-// whose containers go down; volumes and data stay.
+// whose containers are taken down; volumes and data stay.
 func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s deployState) error {
-	d := m.updateDeps(env)
 	if s.Commit == "" {
-		return update.Down(ctx, d, st.project)
+		if _, err := m.takeDown(ctx, env, st); err != nil {
+			return err
+		}
+		// Compose leaves a network that a container outside the project is
+		// attached to, and so does this.
+		if err := m.removeNetworks(ctx, st.name); err != nil {
+			env.Log.Warn("stacks: a network of the project is left", "stack", st.name, "error", err)
+		}
+		return nil
 	}
 	if err := m.prepare(ctx, env, st, s.Commit); err != nil {
 		return err
 	}
-	if err := update.Rollback(ctx, d, st.project, s.Images); err != nil {
+	if err := update.Rollback(ctx, m.updateDeps(env), st.project, s.Images); err != nil {
 		return err
 	}
 	return update.WaitHealthy(ctx, m.d.docker, r.Name, m.healthWait(r))

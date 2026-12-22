@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -53,7 +54,8 @@ type fakeDocker struct {
 	ignoreFilter bool
 	// calls are the stops and removals, as "<verb> <kind> <id>".
 	calls []string
-	// failRemove is the id of a container the daemon refuses to remove.
+	// failRemove is the id of a container or network the daemon refuses to
+	// remove.
 	failRemove string
 	// listErr, when set, is how every container list fails.
 	listErr error
@@ -142,6 +144,11 @@ func (d *fakeDocker) RemoveContainer(_ context.Context, id string, o dockerapi.R
 	}
 	d.calls = append(d.calls, "remove container "+id)
 	d.conts = slices.DeleteFunc(d.conts, func(c dockerapi.ContainerSummary) bool { return c.ID == id })
+	if d.w != nil {
+		d.w.mu.Lock()
+		defer d.w.mu.Unlock()
+		delete(d.w.containers, id)
+	}
 	return nil
 }
 
@@ -158,22 +165,28 @@ func (d *fakeDocker) RemoveVolume(_ context.Context, name string, force bool) er
 }
 
 func (d *fakeDocker) RemoveNetwork(_ context.Context, id string) error {
+	if id == d.failRemove {
+		return errors.New("fakeDocker: network " + id + " has active endpoints")
+	}
 	d.calls = append(d.calls, "remove network "+id)
 	d.nets = slices.DeleteFunc(d.nets, func(n dockerapi.Network) bool { return n.ID == id })
 	return nil
 }
 
 // fakeRunner records every command; an apt-get install puts git on the
-// rig's host unless aptExit says it fails, a compose down exits downExit
-// after calling down, and gitRun answers a git call.
+// rig's host unless aptExit says it fails, a compose config answers config,
+// or a project without services, and exits configExit, a compose down exits
+// downExit after calling down, and gitRun answers a git call.
 type fakeRunner struct {
-	mu       sync.Mutex
-	calls    []core.Cmd
-	aptExit  int
-	git      *bool
-	down     func()
-	downExit int
-	gitRun   func(ctx context.Context, cmd core.Cmd) (core.CmdResult, error)
+	mu         sync.Mutex
+	calls      []core.Cmd
+	aptExit    int
+	git        *bool
+	config     string
+	configExit int
+	down       func()
+	downExit   int
+	gitRun     func(ctx context.Context, cmd core.Cmd) (core.CmdResult, error)
 }
 
 func (f *fakeRunner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
@@ -188,6 +201,9 @@ func (f *fakeRunner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, err
 			return core.CmdResult{ExitCode: f.aptExit, Stderr: []byte("Reading package lists...\nE: Unable to locate package git\n")}, nil
 		}
 		*f.git = true
+	}
+	if n := len(cmd.Args); n > 2 && slices.Equal(cmd.Args[n-3:], []string{"config", "--format", "json"}) {
+		return core.CmdResult{ExitCode: f.configExit, Stdout: []byte(cmp.Or(f.config, `{"name":"shop","services":{}}`))}, nil
 	}
 	if len(cmd.Args) > 0 && cmd.Args[len(cmd.Args)-1] == "down" {
 		if f.down != nil {

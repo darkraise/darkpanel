@@ -726,35 +726,47 @@ func checkedOut(tree core.TreeFiles, treeDir string, p update.Project) (bool, er
 	return true, nil
 }
 
-// takeDown stops and removes the containers and networks of stack r's
-// Compose project and answers how many containers it found. Compose does it
-// first, while the stack's Compose files are checked out, and whatever it
-// answers the delete goes on: it fails on files that no longer resolve,
-// leaves the containers of services its files no longer name, and without
-// the files has nothing to read. What still carries the project's label
-// afterwards is stopped and removed through the Docker API, which reads no
-// file; only that can fail the delete. Volumes are never touched.
-func (m module) takeDown(ctx context.Context, env core.Env, tree core.TreeFiles, r row) (int, error) {
-	containers, err := m.projectContainers(ctx, r.Name)
+// down runs docker compose down on stack st, on an untrusted one only once
+// the policy passed its files: nothing has checked those that an edit names
+// anew, or that a deploy checked out before it was cut off.
+func (m module) down(ctx context.Context, env core.Env, st stackCtx) error {
+	if !st.trusted {
+		if _, err := checkFiles(ctx, st); err != nil {
+			return err
+		}
+	}
+	return update.Down(ctx, m.updateDeps(env), st.project)
+}
+
+// takeDown stops and removes the containers of stack st's Compose project and
+// answers how many it found. Compose does it first, with the project's
+// networks, while the stack's Compose files are checked out, and whatever it
+// answers the removal goes on: the policy may refuse the files, it fails on
+// files that no longer resolve, leaves the containers of services its files
+// no longer name, and without the files has nothing to read. The containers
+// that still carry the project's label afterwards are stopped and removed
+// through the Docker API, which reads no file; only that can fail the
+// removal. Volumes are never touched.
+func (m module) takeDown(ctx context.Context, env core.Env, st stackCtx) (int, error) {
+	containers, err := m.projectContainers(ctx, st.name)
 	if err != nil {
 		return 0, err
 	}
 	found := len(containers)
 	if found > 0 {
-		p := m.project(r)
-		ok, err := checkedOut(tree, m.d.treeDir, p)
+		ok, err := checkedOut(st.tree, m.d.treeDir, st.project)
 		if err != nil {
 			return 0, err
 		}
 		if ok {
-			if err := update.Down(ctx, update.Deps{Exec: env.Exec, Lstat: m.d.lstat, ReadFile: m.d.readFile}, p); err != nil {
+			if err := m.down(ctx, env, st); err != nil {
 				if ctx.Err() != nil {
 					return 0, err
 				}
-				env.Log.Warn("stacks: docker compose down failed; removing the project's containers through the Docker API",
-					"stack", r.Name, "error", err)
+				env.Log.Warn("stacks: docker compose down was refused or failed; removing the project's containers through the Docker API",
+					"stack", st.name, "error", err)
 			}
-			if containers, err = m.projectContainers(ctx, r.Name); err != nil {
+			if containers, err = m.projectContainers(ctx, st.name); err != nil {
 				return 0, err
 			}
 		}
@@ -762,22 +774,28 @@ func (m module) takeDown(ctx context.Context, env core.Env, tree core.TreeFiles,
 	d := m.d.docker
 	for _, id := range containers {
 		if _, err := d.StopContainer(ctx, id, stopTimeout); err != nil && !dockerapi.IsNotFound(err) {
-			return 0, dockerFailure("stop", "container "+id+" of stack "+r.Name, err)
+			return 0, dockerFailure("stop", "container "+id+" of stack "+st.name, err)
 		}
 		if err := d.RemoveContainer(ctx, id, dockerapi.RemoveContainerOptions{Force: true}); err != nil && !dockerapi.IsNotFound(err) {
-			return 0, dockerFailure("remove", "container "+id+" of stack "+r.Name, err)
-		}
-	}
-	networks, err := m.projectNetworks(ctx, r.Name)
-	if err != nil {
-		return 0, err
-	}
-	for _, id := range networks {
-		if err := d.RemoveNetwork(ctx, id); err != nil && !dockerapi.IsNotFound(err) {
-			return 0, dockerFailure("remove", "network "+id+" of stack "+r.Name, err)
+			return 0, dockerFailure("remove", "container "+id+" of stack "+st.name, err)
 		}
 	}
 	return found, nil
+}
+
+// removeNetworks removes the networks that takeDown left of stack name's
+// Compose project.
+func (m module) removeNetworks(ctx context.Context, name string) error {
+	networks, err := m.projectNetworks(ctx, name)
+	if err != nil {
+		return err
+	}
+	for _, id := range networks {
+		if err := m.d.docker.RemoveNetwork(ctx, id); err != nil && !dockerapi.IsNotFound(err) {
+			return dockerFailure("remove", "network "+id+" of stack "+name, err)
+		}
+	}
+	return nil
 }
 
 // deleteVolumes removes the volumes of stack name's Compose project.
@@ -887,13 +905,16 @@ func (h remove) Apply(ctx context.Context, env core.Env, in DeleteInput) (Delete
 	if err != nil {
 		return Deleted{}, err
 	}
-	tree, err := env.Files.Tree(h.m.d.treeDir)
+	st, err := h.m.checkoutCtx(env, r)
 	if err != nil {
-		return Deleted{}, fmt.Errorf("stacks: open %s: %w", h.m.d.treeDir, err)
+		return Deleted{}, err
 	}
 	out := Deleted{Name: in.Name, VolumesDeleted: []string{}}
 	if in.removeContainers() {
-		if out.ContainersRemoved, err = h.m.takeDown(ctx, env, tree, r); err != nil {
+		if out.ContainersRemoved, err = h.m.takeDown(ctx, env, st); err != nil {
+			return Deleted{}, err
+		}
+		if err := h.m.removeNetworks(ctx, in.Name); err != nil {
 			return Deleted{}, err
 		}
 	}
@@ -905,7 +926,7 @@ func (h remove) Apply(ctx context.Context, env core.Env, in DeleteInput) (Delete
 	if out.KeptVolumes, err = h.m.projectVolumes(ctx, in.Name); err != nil {
 		return Deleted{}, err
 	}
-	kept, err := h.m.removeFiles(tree, in)
+	kept, err := h.m.removeFiles(st.tree, in)
 	if err != nil {
 		return Deleted{}, err
 	}

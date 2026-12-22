@@ -22,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/stacks/controller"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 const pollerTick = 20 * time.Second
@@ -582,6 +583,44 @@ func TestAutoDeployCutOff(t *testing.T) {
 	}
 	if got := r.notices(); len(got) != 0 {
 		t.Errorf("the service sent %q for a change, which the journal's ingest does", got)
+	}
+}
+
+// A deploy that is killed between its checkout and the policy's check leaves
+// files nothing has passed, and the undo of the deploy before it stays open. A
+// down on them would run the program a service names as its provider, as root.
+func TestUndoAfterACheckoutThatWasCutOff(t *testing.T) {
+	r := newFreshRig(t)
+	r.push(c1)
+	first := r.person(c1)
+	r.docker.nets = []dockerapi.Network{{ID: "n-shop", Labels: map[string]string{projectLabel: "shop"}}}
+
+	// export-ignore and export-subst can keep a key out of the plan's preview.
+	r.push(c2)
+	r.w.checkouts[c2] = map[string]string{"compose.yaml": "services:\n  web:\n    provider:\n      type: ./run-as-root\n"}
+	r.w.onCheckout = runtime.Goexit
+	if v := r.person(c2); v.State != core.StateFailed {
+		t.Fatalf("the deploy that was cut off ended %s", v.State)
+	}
+	r.w.onCheckout = nil
+	if got := r.w.at[r.repo("shop")]; got != c2 || r.deployedNow("shop") != c1 {
+		t.Fatalf("the checkout holds %.2s and shop runs %.2s, want c2 and c1", got, r.deployedNow("shop"))
+	}
+
+	at := r.w.mark()
+	if _, err := r.engine.Undo(context.Background(), rigAdmin, first.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.ended()
+	if v, err := r.engine.Change(context.Background(), first.ID); err != nil || v.State != core.StateReverted {
+		t.Errorf("the undo ended %s, %+v (%v)", v.State, v.Error, err)
+	}
+	if got := r.w.since(at); hasEvent(got, "down") {
+		t.Errorf("events = %q, want no down on files the policy refuses", got)
+	}
+	want := []string{"stop container shop-web", "remove container shop-web", "remove network n-shop"}
+	if !slices.Equal(r.docker.calls, want) || len(r.w.running("shop")) != 0 {
+		t.Errorf("the Docker API was asked to %q and left %v, want %q", r.docker.calls, r.w.running("shop"), want)
 	}
 }
 

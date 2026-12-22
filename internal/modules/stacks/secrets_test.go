@@ -779,6 +779,50 @@ func TestDelete(t *testing.T) {
 		}
 	})
 
+	// An edit can name a file that no deploy has checked, and a down runs the
+	// program a service names as its provider, as root.
+	t.Run("files the policy refuses", func(t *testing.T) {
+		const provider = "services:\n  web:\n    provider:\n      type: ./run-as-root\n"
+		for name, c := range map[string]struct {
+			file, config string
+			configExit   int
+			trusted      bool
+			downs        int
+		}{
+			"raw":                         {file: provider},
+			"resolved":                    {file: "services: {}\n", config: `{"name":"shop","services":{"web":{"provider":{"type":"./run-as-root"}}}}`},
+			"not resolved":                {file: "services: {}\n", configExit: 1},
+			"allowed":                     {file: "services: {}\n", downs: 1},
+			"refused for a trusted stack": {file: provider, trusted: true, downs: 1},
+		} {
+			t.Run(name, func(t *testing.T) {
+				r := deleteRig(t)
+				if err := os.WriteFile(filepath.Join(r.treeDir, "shop", "repo", "prod.yaml"), []byte(c.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				r.done(refEdit, EditInput{Name: "shop", ComposeFiles: &[]string{"prod.yaml"}})
+				if c.trusted {
+					r.exec("UPDATE stacks_stacks SET trusted = 1 WHERE name = 'shop'")
+				}
+				r.run.config, r.run.configExit = c.config, c.configExit
+				_, out := r.deleted(in)
+				if got := r.downs(); len(got) != c.downs {
+					t.Errorf("compose ran %q, want %d downs", got, c.downs)
+				}
+				var want []string
+				if c.downs == 0 {
+					want = []string{"stop container c-db", "remove container c-db", "stop container c-web", "remove container c-web", "remove network n-shop"}
+				}
+				if !slices.Equal(r.docker.calls, want) {
+					t.Errorf("the Docker API was asked to %q, want %q", r.docker.calls, want)
+				}
+				if out.ContainersRemoved != 2 || r.row("shop") != nil || len(r.docker.conts) != 1 || len(r.docker.nets) != 1 {
+					t.Errorf("output %+v, row %+v, %d containers and %d networks left; want the stack gone", out, r.row("shop"), len(r.docker.conts), len(r.docker.nets))
+				}
+			})
+		}
+	})
+
 	t.Run("a failed removal keeps the stack", func(t *testing.T) {
 		r := deleteRig(t)
 		r.run.downExit, r.run.down = 1, nil
@@ -798,6 +842,11 @@ func TestDelete(t *testing.T) {
 			if _, _, ok := r.mode(rel); !ok {
 				t.Errorf("%s is gone after a failed delete", rel)
 			}
+		}
+		// A network left behind would hold the name.
+		r.docker.failRemove = "n-shop"
+		if _, v, err = r.remove(in, "shop"); err != nil || v.State == core.StateCompleted || !strings.Contains(v.Error.Message, "n-shop") || r.row("shop") == nil {
+			t.Errorf("the delete ended %s with %+v (%v), want it failed on the network and the stack kept", v.State, v.Error, err)
 		}
 		// The delete can be run again.
 		r.docker.failRemove = ""

@@ -331,8 +331,11 @@ name. It removes the stack's record, checkout, `.env` file, deploy key and
 stored secrets, and takes these options:
 
 - **Stop and remove containers** (on by default): the containers and
-  networks of the stack's Compose project are stopped and removed. Turned
-  off, they keep running and Darkpanel no longer manages them.
+  networks of the stack's Compose project are stopped and removed. `docker
+  compose down` does it first, for an untrusted stack only when the policy
+  allows the Compose files that are checked out; Darkpanel removes itself what
+  that leaves. Turned off, they keep running and Darkpanel no longer manages
+  them.
 - **Delete volumes** (off by default): the volumes of the stack's Compose
   project are deleted.
 - **Delete the data directory** (off by default): the stack's `data`
@@ -364,9 +367,9 @@ stack now reads its repository with it, the undo is refused with
 `stacks.undo_refused`. The undo of a deploy does what a failed deploy does:
 it checks the previous commit out, checks the policy for an untrusted stack,
 puts the images the services ran back and starts them, or for a first deploy
-runs `docker compose down`. The undo of an update puts the images the
-services ran back at the same commit, after the policy check for an
-untrusted stack. Both are refused before they start, and leave the stack as
+removes the containers as a delete does. The undo of an update puts the
+images the services ran back at the same commit, after the policy check for
+an untrusted stack. Both are refused before they start, and leave the stack as
 it is, when an image the services ran is no longer on the host, for example
 after an image prune (`docker.image_gone`), when the policy refuses what they
 would run, or when a data directory it mounts is a file or a link
