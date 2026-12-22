@@ -8,6 +8,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { ApiError, OIDC_START_PATH, finishCodeStep, getSignInMethods, getTailscaleMatch, request, signInTailscale } from "@/api/client"
 import type { Session, TailscaleMatch } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 import { usePageTitle } from "@/lib/page-title"
 import { SessionSpinner } from "@/session/session"
 import { safeNext } from "@/session/safe-next"
@@ -129,9 +130,9 @@ function CodeStep({ username, remember, onSession, onBack }: { username: string 
           <Input id="step-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
         </div>
         <ErrorAlert message={error} />
-        <Button type="submit" loading={busy}>
+        <BusyButton type="submit" busy={busy}>
           Log in
-        </Button>
+        </BusyButton>
         <Button type="button" variant="ghost" onClick={onBack}>
           Use another way to sign in
         </Button>
@@ -224,9 +225,9 @@ export function LoginPage() {
       )}
       {who !== undefined &&
         (who.remembered || who.codeReady ? (
-          <Button type="button" variant="secondary" className="h-auto min-h-(--btn-height) whitespace-normal" loading={continuing} onClick={() => void continueAs(who)}>
+          <BusyButton type="button" variant="secondary" className="h-auto min-h-(--btn-height) whitespace-normal" busy={continuing} onClick={() => void continueAs(who)}>
             {`Continue as ${who.username} (${who.loginName}, from ${who.nodeName})`}
-          </Button>
+          </BusyButton>
         ) : (
           <p className="text-sm text-muted-foreground">{NOT_CODE_READY}</p>
         ))}
@@ -244,9 +245,9 @@ export function LoginPage() {
           <Input id="login-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
         </div>
         <ErrorAlert message={error} />
-        <Button type="submit" loading={busy}>
+        <BusyButton type="submit" busy={busy}>
           Log in
-        </Button>
+        </BusyButton>
       </form>
       {methods.data?.oidc != null && (
         <Button asChild variant="outline">

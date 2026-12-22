@@ -102,7 +102,7 @@ export function RunsPanel({ hostId, plan, ref, onClose }: { hostId: string; plan
               <RunItem key={r.id} run={r} />
             ))}
           </ul>
-          {runs.length > shown && <ShowMore shown={shown} thing="runs" busy={false} onMore={() => setShown((n) => n + PAGE)} />}
+          {runs.length > PAGE && <ShowMore shown={Math.min(shown, runs.length)} thing="runs" more={runs.length > shown} onMore={() => setShown((n) => n + PAGE)} />}
         </>
       )}
     </section>

@@ -3,12 +3,12 @@ import { Link } from "react-router"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { PageHeader } from "darkraise-ui/layout"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { Button } from "darkraise-ui/components/button"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Timeline, TimelineConnector, TimelineContent, TimelineIndicator, TimelineItem, TimelineTime, TimelineTitle } from "darkraise-ui/components/timeline"
 import { errorMessage, readAction } from "@/api/client"
 import type { AuditEntry, AuditList } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 import { Fact } from "@/components/visual/fact"
 import { StatusDot } from "@/components/visual/status-dot"
 import type { Status } from "@/components/visual/status"
@@ -63,17 +63,15 @@ function AuditBody() {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextBefore,
   })
-  const moreRef = useRef<HTMLButtonElement>(null)
+  // The last page takes the button away, so the text in its place takes the focus.
   const endRef = useRef<HTMLParagraphElement>(null)
-  const [refocus, setRefocus] = useState<"more" | "end" | null>(null)
+  const [refocus, setRefocus] = useState(false)
 
   useEffect(() => {
-    if (refocus === null || audit.isFetchingNextPage) return
-    const target = refocus === "more" ? moreRef.current : endRef.current
-    if (target === null) return
-    target.focus()
-    setRefocus(null)
-  }, [refocus, audit.isFetchingNextPage, audit.hasNextPage])
+    if (!refocus || endRef.current === null) return
+    endRef.current.focus()
+    setRefocus(false)
+  }, [refocus, audit.hasNextPage])
 
   if (audit.isPending) return <Spinner aria-label="Loading the audit log" />
   if (audit.data === undefined) {
@@ -107,18 +105,17 @@ function AuditBody() {
         </Alert>
       )}
       {audit.hasNextPage ? (
-        <Button
-          ref={moreRef}
+        <BusyButton
           variant="outline"
           className="self-start"
-          loading={audit.isFetchingNextPage}
+          busy={audit.isFetchingNextPage}
           onClick={async () => {
             const result = await audit.fetchNextPage()
-            setRefocus(result.hasNextPage ? "more" : "end")
+            setRefocus(!result.hasNextPage)
           }}
         >
           Load older entries
-        </Button>
+        </BusyButton>
       ) : (
         <p ref={endRef} tabIndex={-1} className="text-sm text-muted-foreground">
           No older entries.

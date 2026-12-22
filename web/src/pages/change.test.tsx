@@ -190,3 +190,27 @@ test("an unknown change shows the API's error", async () => {
   }, "/changes/zz")
   expect((await screen.findByRole("alert")).textContent).toBe("no change zz")
 })
+
+test.each([
+  ["Repair", "compensable"],
+  ["Decide step", "composite"],
+] as const)("%s that starts in place takes itself away and gives the heading its focus", async (name, kind) => {
+  let state: Change["state"] = "needs_repair"
+  const now = () => ({ body: cpgChange({ class: kind, state }) })
+  cpgRender({
+    "GET /api/v1/changes/c1": now,
+    "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
+    "GET /api/v1/changes/c1/steps": { body: { steps: [{ id: "network", ordinal: 1, host: "h1", action: "cdx.net.create/v1", state: "applying", attempt: 1, childChangeId: "k1", earlierChildChangeIds: null, childDeadline: null, error: null }] } },
+    "POST /api/v1/changes/c1/repair": () => {
+      state = "recovering"
+      return { status: 202, body: { change: now().body } }
+    },
+  })
+  const user = userEvent.setup()
+  const button = await screen.findByRole("button", { name })
+  if (kind === "composite") await user.click(screen.getByRole("radio", { name: "network (applying)" }))
+  button.focus()
+  await user.keyboard("{Enter}")
+  await waitFor(() => expect(button.isConnected).toBe(false))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })))
+})

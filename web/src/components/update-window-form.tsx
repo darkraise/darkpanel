@@ -51,7 +51,7 @@ export function UpdateWindowForm({ hostId, action, target, name, start: startNow
       refused={plan.refused[""]}
       other={
         startNow === "" ? undefined : (
-          <Button type="button" variant="outline" disabled={plan.busy} onClick={(e) => plan.submit(e.currentTarget.form!, target)}>
+          <Button type="button" variant="outline" aria-disabled={plan.busy} onClick={(e) => plan.submit(e.currentTarget.form!, target)}>
             Turn off
           </Button>
         )

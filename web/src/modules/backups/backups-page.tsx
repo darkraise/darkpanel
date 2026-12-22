@@ -14,7 +14,7 @@ import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ChangeDialog } from "@/components/change-dialog"
-import { Loading, LoadError, SectionTitle, ShowMore, Truncated } from "@/components/section"
+import { Loading, LoadError, MorePages, SectionTitle, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type DestinationKind } from "@/lib/backup-destinations"
 import { useChangeEnd } from "@/lib/change-output"
@@ -333,8 +333,7 @@ function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]
       {snapshots.some((s) => s.unconfirmed === true) && (
         <p className="text-sm text-muted-foreground">This host has no record of these dumps, so nothing tells whether they finished.</p>
       )}
-      {list.isFetchNextPageError && <LoadError what="more snapshots" error={list.error} onRetry={() => void list.fetchNextPage()} />}
-      {list.hasNextPage && !list.isFetchNextPageError && <ShowMore shown={snapshots.length} thing="snapshots" busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} />}
+      <MorePages shown={snapshots.length} thing="snapshots" list={list} />
     </section>
   )
 }

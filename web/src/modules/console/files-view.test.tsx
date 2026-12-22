@@ -98,6 +98,16 @@ describe("navigation and states", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
   }, 30_000)
 
+  test("Show more gives its focus to the count beside it with the last page", async () => {
+    const [first, ...rest] = filesDefault.entries
+    render({ [`GET ${FILES}/list`]: listing({ "/srv": { path: "/srv", entries: [first], next: "c1" } }, { path: "/srv", entries: rest }) }, "/srv")
+    ;(await screen.findByRole("button", { name: "Show more" })).focus()
+    await userEvent.setup().keyboard("{Enter}")
+    const count = await screen.findByText(`${filesDefault.entries.length} entries shown`)
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(count))
+  })
+
   test("a 255-byte name and an escaped non-UTF-8 name wrap, and the escaped one allows no change", async () => {
     const long = filesWorst.entries[1]
     const escaped = filesWorst.entries[7]

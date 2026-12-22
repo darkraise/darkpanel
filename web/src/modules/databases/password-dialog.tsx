@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
+import { BusyButton } from "@/components/busy-button"
 import { CopyField } from "@/components/secret-clipboard"
 import type { NewSecret, SuperuserSecret } from "./databases"
 
@@ -55,9 +56,9 @@ export function PasswordDialog({ made, onRetry, onReset, onClose }: { made: NewP
                 Close
               </Button>
               {error !== undefined ? (
-                <Button loading={busy} onClick={() => void retry()}>
+                <BusyButton busy={busy} onClick={() => void retry()}>
                   Try again
-                </Button>
+                </BusyButton>
               ) : (
                 <Button onClick={onReset}>Reset password</Button>
               )}

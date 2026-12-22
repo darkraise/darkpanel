@@ -13,6 +13,7 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage } from "@/api/client"
+import { BusyButton, LeavingButton } from "@/components/busy-button"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { FileEditor } from "./file-editor"
 import {
@@ -258,9 +259,9 @@ function OpDialog({ hostId, dir, pending, onClose, onDone }: { hostId: string; d
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant={pending.op === "delete" ? "destructive" : "default"} disabled={busy}>
+            <BusyButton type="submit" variant={pending.op === "delete" ? "destructive" : "default"} busy={busy}>
               {spec.button}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -302,6 +303,7 @@ export function FilesView({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [uploading, setUploading] = useState<Uploading | null>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const foot = useRef<HTMLSpanElement>(null)
   const [shownPath, setShownPath] = useState(path)
   const [dirty, setDirty] = useState(false)
   // leaving: ?path= left the edited file's folder under unsaved text; the
@@ -496,12 +498,16 @@ export function FilesView({ hostId }: { hostId: string }) {
               ))}
             </TableBody>
           </Table>
-          {list.hasNextPage && (
+          {(list.hasNextPage || pages.length > 1) && (
             <div className="flex items-center gap-3">
-              <span className="text-sm text-muted-foreground">{`${entries.length} entries shown; the folder holds more`}</span>
-              <Button size="sm" variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                Show more
-              </Button>
+              <span ref={foot} tabIndex={-1} className="text-sm text-muted-foreground">
+                {`${entries.length} entries shown${list.hasNextPage ? "; the folder holds more" : ""}`}
+              </span>
+              {list.hasNextPage && (
+                <LeavingButton next={foot} size="sm" variant="outline" busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                  Show more
+                </LeavingButton>
+              )}
             </div>
           )}
         </>

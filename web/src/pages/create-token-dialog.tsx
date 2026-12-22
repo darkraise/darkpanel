@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { ClipboardControl, ClipboardInput, ClipboardLabel, ClipboardTrigger } from "darkraise-ui/components/clipboard"
+import { BusyButton } from "@/components/busy-button"
 import { SecretClipboard } from "@/components/secret-clipboard"
 import {
   Dialog,
@@ -138,9 +139,9 @@ export function CreateTokenDialog() {
               </Alert>
             )}
             <DialogFooter>
-              <Button type="submit" loading={busy}>
+              <BusyButton type="submit" busy={busy}>
                 Create
-              </Button>
+              </BusyButton>
             </DialogFooter>
           </form>
         ) : (

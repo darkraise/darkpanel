@@ -1,13 +1,13 @@
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { ApiError, TOKENS_QUERY_KEY, applyPlan, changeError, errorMessage, planAction } from "@/api/client"
 import type { TokenInfo } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 
 interface RevokeFormProps {
   token: TokenInfo
@@ -26,6 +26,7 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
     gcTime: 0,
   })
   const [typed, setTyped] = useState("")
+  const phrase = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
 
   // An expired, unknown or already-applied plan is dead, so resending it
@@ -33,6 +34,7 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
   // attempt carries a fresh one.
   function retryWithFreshPlan() {
     setTyped("")
+    phrase.current?.focus()
     void plan.refetch()
   }
 
@@ -79,6 +81,7 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
                 Type <code className="font-mono">{plan.data.confirmation}</code> to confirm
               </Label>
               <Input
+                ref={phrase}
                 id="revoke-confirmation"
                 className="font-mono"
                 autoComplete="off"
@@ -93,14 +96,14 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
             </Alert>
           )}
           <DialogFooter>
-            <Button
+            <BusyButton
               type="submit"
               variant="destructive"
-              loading={busy}
-              disabled={plan.isFetching || (plan.data.confirmation !== null && typed !== plan.data.confirmation)}
+              busy={busy || plan.isFetching}
+              disabled={plan.data.confirmation !== null && typed !== plan.data.confirmation}
             >
               Revoke
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </form>
       )}

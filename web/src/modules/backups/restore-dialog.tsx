@@ -11,6 +11,7 @@ import { toast } from "darkraise-ui/components/sonner"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { ApiError, changeError, errorMessage, planAction } from "@/api/client"
 import type { Change, Plan } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import { useChangeEnd } from "@/lib/change-output"
@@ -302,9 +303,9 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
             <Button type="button" variant="outline" onClick={onCancel}>
               Cancel
             </Button>
-            <Button ref={review} type="submit" loading={plan.isPending}>
+            <BusyButton ref={review} type="submit" busy={plan.isPending}>
               Review change
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>

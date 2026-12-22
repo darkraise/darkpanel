@@ -123,5 +123,5 @@ test("drops an admin password still being revealed for the previous host", async
   })
   expect(screen.queryByRole("dialog")).toBeNull()
   expect(screen.queryByText("s3cret-Pa55")).toBeNull()
-  expect(screen.getByRole("button", { name: "Reveal admin password" }).hasAttribute("disabled")).toBe(false)
+  expect(screen.getByRole("button", { name: "Reveal admin password" }).getAttribute("aria-busy")).toBe("false")
 })

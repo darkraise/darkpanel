@@ -3,6 +3,7 @@ import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { ApiError, errorMessage } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { CopyField } from "@/components/secret-clipboard"
 import type { RecoveryKit } from "./backups"
 import { KEEP, kitText, revealKit } from "./kit"
@@ -88,16 +89,16 @@ export function RecoveryKitDialog({ hostId, hostName, destination, kit: given, m
               <Button variant="outline" onClick={onClose}>
                 Close
               </Button>
-              <Button loading={busy} onClick={() => void reveal()}>
+              <BusyButton busy={busy} onClick={() => void reveal()}>
                 Reveal
-              </Button>
+              </BusyButton>
             </>
           ) : (
             <>
               {kit.password === "" && (
-                <Button variant="outline" loading={busy} onClick={() => void reveal()}>
+                <BusyButton variant="outline" busy={busy} onClick={() => void reveal()}>
                   Reveal
-                </Button>
+                </BusyButton>
               )}
               <Button variant="outline" onClick={() => download(hostName, kit)}>
                 Download

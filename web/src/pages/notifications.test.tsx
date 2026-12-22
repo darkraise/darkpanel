@@ -138,7 +138,7 @@ test("A38 Send test shows pending, then Delivered or Failed: <status> in the car
   const p = await card("ops-phone")
   await user.click(within(p).getByRole("button", { name: "Send test" }))
   expect(await within(p).findByText("Last delivery: Sending test…")).toBeTruthy()
-  expect(within(p).getByRole("button", { name: "Send test" }).hasAttribute("disabled")).toBe(true)
+  expect(within(p).getByRole("button", { name: "Send test" }).getAttribute("aria-disabled")).toBe("true")
   expect(within(p).getAllByText(/Sending/)).toHaveLength(1)
   await waitFor(() => expect(release).not.toBeNull())
   release!()

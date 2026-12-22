@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Link } from "react-router"
 import { Minus, Pencil, Plus, RotateCw, type LucideIcon } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -25,6 +25,7 @@ import {
   stepsQueryKey,
 } from "@/api/client"
 import type { Change, DiffLine, Guard, Plan, Step } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 
@@ -189,10 +190,11 @@ type Outcome = "running" | "done" | "failed"
 const DONE_STATES = new Set(["completed", "confirmed", "kept", "repaired"])
 const FAILED_STATES = new Set(["failed", "reverted", "needs_repair", "interrupted", "abandoned"])
 
-function Applied({ applied, confirmLabel, doing, onError, onProgress, onOutcome }: {
+function Applied({ applied, confirmLabel, doing, closeButton, onError, onProgress, onOutcome }: {
   applied: Change
   confirmLabel: string
   doing?: string
+  closeButton: RefObject<HTMLButtonElement | null>
   onError: (message: string | null) => void
   onProgress: (text: string) => void
   onOutcome: (outcome: Outcome) => void
@@ -228,6 +230,7 @@ function Applied({ applied, confirmLabel, doing, onError, onProgress, onOutcome 
   }, [progress, onProgress])
 
   async function decide(confirm: boolean) {
+    if (busy) return
     setBusy(true)
     onError(null)
     try {
@@ -252,8 +255,28 @@ function Applied({ applied, confirmLabel, doing, onError, onProgress, onOutcome 
   useEffect(() => {
     onOutcome(outcome)
   }, [outcome, onOutcome])
+
+  // The button that applied the change is Close now. While the change runs or
+  // waits for Confirm, which only this dialog offers, one more Enter must not
+  // press it. Confirm and Revert take the focus with them when they go.
+  const waits = (current.state === "pending" && current.revertDeadline !== null) || awaitingComposite
+  const region = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    const lost = active === null || active === document.body
+    if (outcome !== "running") {
+      if (lost) closeButton.current?.focus()
+    } else if (lost || active === closeButton.current) region.current?.focus()
+  }, [outcome, waits, closeButton])
   return (
-    <div className="flex flex-col gap-3" data-testid={outcome === "done" ? "change-done" : undefined}>
+    <div
+      ref={region}
+      role="group"
+      aria-label="Applied change"
+      tabIndex={-1}
+      className="flex flex-col gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-testid={outcome === "done" ? "change-done" : undefined}
+    >
       <div className="flex items-center gap-2">
         <span className="text-sm">State</span>
         <Badge variant={stateVariant(current.state)}>{current.state}</Badge>
@@ -268,14 +291,14 @@ function Applied({ applied, confirmLabel, doing, onError, onProgress, onOutcome 
           <AlertDescription>{failure}</AlertDescription>
         </Alert>
       )}
-      {((current.state === "pending" && current.revertDeadline !== null) || awaitingComposite) && (
+      {waits && (
         <div className="flex flex-col gap-2">
           {left !== null && <Countdown left={left} />}
           <div className="flex gap-2">
-            <Button loading={busy} onClick={() => void decide(true)}>
+            <BusyButton busy={busy} onClick={() => void decide(true)}>
               {confirmLabel}
-            </Button>
-            <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
+            </BusyButton>
+            <Button variant="outline" aria-disabled={busy} onClick={() => void decide(false)}>
               Revert
             </Button>
           </div>
@@ -342,6 +365,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
   const [applied, setApplied] = useState<Change | null>(null)
   const [progress, setProgress] = useState("")
   const [outcome, setOutcome] = useState<Outcome>("running")
+  const closeButton = useRef<HTMLButtonElement>(null)
   // The overrides are part of the plan's query key, so a toggle starts a
   // query with no data. Showing the last answered plan meanwhile keeps the
   // override checkbox mounted and focused, and lets it be unticked when the
@@ -394,8 +418,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
   const answered = given !== undefined || planned.data !== undefined
   // Until the availability check has answered, nothing says the action may run.
   const availabilityKnown = !checksAvailability || availability.isSuccess
-  const canApply =
-    plan !== null && answered && !planned.isFetching && guardsOk && confirmed && timeoutOk && availabilityKnown && unavailable === null && !busy
+  const canApply = plan !== null && answered && !planned.isFetching && guardsOk && confirmed && timeoutOk && availabilityKnown && unavailable === null
 
   async function apply() {
     if (plan === null || !canApply) return
@@ -443,7 +466,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
         </Alert>
       )}
       {applied !== null ? (
-        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
+        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} closeButton={closeButton} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
       ) : plan === null ? (
         shownError === null && <Spinner aria-label="Planning the change" />
       ) : (
@@ -496,15 +519,20 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
           </Alert>
         ))}
       <DialogFooter>
-        {applied === null ? (
-          <Button loading={busy} disabled={!canApply} onClick={() => void apply()}>
-            Apply
-          </Button>
-        ) : (
-          <Button variant="outline" onClick={close}>
-            Close
-          </Button>
-        )}
+        {/* One button, so the focus stays in the dialog when Apply turns into Close. */}
+        <BusyButton
+          ref={closeButton}
+          variant={applied === null ? "default" : "outline"}
+          busy={busy}
+          disabled={applied === null && !busy && !canApply}
+          onClick={(event) => {
+            if (applied === null) void apply()
+            // The second click of a double click on Apply comes here too.
+            else if (event.detail < 2) close()
+          }}
+        >
+          {applied === null ? "Apply" : "Close"}
+        </BusyButton>
       </DialogFooter>
     </>
   )

@@ -6,6 +6,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTit
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 import { Loading, LoadError, Section, Truncated } from "@/components/section"
 import { UpdatesWait } from "@/components/updates-wait"
 import { formatBytes } from "@/lib/format"
@@ -235,9 +236,9 @@ export function InstanceSheet({ hostId, host, instance, operator, admin, covered
             {admin && (
               <>
                 <div>
-                  <Button size="sm" variant="outline" loading={revealing} onClick={() => void reveal()}>
+                  <BusyButton size="sm" variant="outline" busy={revealing} onClick={() => void reveal()}>
                     Reveal superuser password
-                  </Button>
+                  </BusyButton>
                 </div>
                 <p className="text-xs text-muted-foreground">Reveal asks for your authenticator code first.</p>
               </>

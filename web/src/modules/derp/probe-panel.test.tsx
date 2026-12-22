@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { probeFixture } from "./fixtures"
 import { ProbePanel } from "./probe-panel"
 import type { ServerProbe } from "./types"
@@ -147,6 +147,27 @@ test("a refused read and an answer that is not a probe are errors", async () => 
   stubFetch({ [PP_PROBE]: { body: { output: { sources: "none" } } } })
   renderWithProviders(<ProbePanel hostId="h2" />)
   expect((await screen.findByRole("alert")).textContent).toBe("The controller answered with an unexpected probe result.")
+})
+
+test("Probe again keeps the focus while it probes, after a refused read too", async () => {
+  const refused = { status: 409, body: { type: "about:blank", title: "Not ready", status: 409, detail: "no DERP server is installed on web-1", code: "derp.not_ready" } }
+  const waiting: ((r: StubResponse) => void)[] = []
+  stubFetch({ [PP_PROBE]: () => new Promise((resolve) => waiting.push(resolve)) })
+  renderWithProviders(<ProbePanel hostId="h2" />)
+  const answer = (r: StubResponse) => act(async () => waiting.pop()!(r))
+  await answer(refused)
+  const button = await screen.findByRole("button", { name: "Probe again" })
+  button.focus()
+  const user = userEvent.setup()
+  for (const [r, text] of [[refused, "no DERP server is installed on web-1"], [{ body: { output: ppProbe } }, "Ready to publish"]] as const) {
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("true"))
+    expect(document.activeElement).toBe(button)
+    await answer(r)
+    await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("false"))
+    expect(screen.getByText(text)).toBeTruthy()
+    expect(document.activeElement).toBe(button)
+  }
 })
 
 test("the panel has no accessibility violations", async () => {

@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { LoaderCircle } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { toast } from "darkraise-ui/components/sonner"
 import { errorMessage } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { CopyField } from "@/components/secret-clipboard"
 import { Loading, LoadError } from "@/components/section"
 import { gitHost, stackQuery, unfetched, type Stack } from "./stacks"
@@ -74,11 +74,9 @@ export function AccessDialog({ hostId, stack, title, description, first, onBack,
           <Button variant="outline" onClick={onBack ?? onClose}>
             {onBack === undefined ? "Later" : "Back"}
           </Button>
-          {/* Not the kit's loading, which disables the button and so drops the focus. */}
-          <Button autoFocus={!byKey} aria-busy={busy} aria-disabled={busy} onClick={start}>
-            {busy && <LoaderCircle aria-hidden className="animate-spin" />}
+          <BusyButton autoFocus={!byKey} busy={busy} onClick={start}>
             {busy ? "Fetching" : fetch.isIdle ? "Check now" : "Try again"}
-          </Button>
+          </BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -12,6 +12,7 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 import { ReviewDialog } from "@/components/review-dialog"
 import { LoadError } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -121,9 +122,9 @@ function TestDialog({ destination, hosts, onClose }: { destination: BackupDestin
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button loading={pending} disabled={pending || hostId === ""} onClick={() => void run()}>
+          <BusyButton busy={pending} disabled={hostId === ""} onClick={() => void run()}>
             {done === null ? "Test" : "Test again"}
-          </Button>
+          </BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

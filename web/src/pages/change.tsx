@@ -226,6 +226,7 @@ function ResolveDialog({ effect, onClose }: { effect: Effect; onClose: () => voi
   const [error, setError] = useState<string | null>(null)
 
   async function resolve(resolution: "accept" | "reconcile") {
+    if (busy) return
     setBusy(true)
     setError(null)
     try {
@@ -288,12 +289,12 @@ function ResolveDialog({ effect, onClose }: { effect: Effect; onClose: () => voi
         )}
         <DialogFooter>
           {allowed.includes("accept") && (
-            <Button variant="outline" disabled={observed.data === undefined || busy} onClick={() => void resolve("accept")}>
+            <Button variant="outline" disabled={observed.data === undefined} aria-disabled={busy} onClick={() => void resolve("accept")}>
               Accept as it is
             </Button>
           )}
           {allowed.includes("reconcile") && (
-            <Button disabled={observed.data === undefined || busy || needsChoice} onClick={() => void resolve("reconcile")}>
+            <Button disabled={observed.data === undefined || needsChoice} aria-disabled={busy} onClick={() => void resolve("reconcile")}>
               Reconcile
             </Button>
           )}

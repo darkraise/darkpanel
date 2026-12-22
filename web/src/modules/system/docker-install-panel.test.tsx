@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { type FetchCall, makeChange, makeHost, makePlan, renderWithProviders, stubFetch } from "@/test/utils"
@@ -103,6 +103,23 @@ test("UX-8: after a reload a rollback within the day reads Install rolled back; 
   renderWithProviders(<DockerInstallPanel host={withFirewall} reason="docker absent" />)
   await screen.findByTestId("state-dockerAbsent")
   expect(screen.queryByRole("button", { name: "Keep" })).toBeNull()
+})
+
+test.each(["Keep", "Revert"])("%s takes the window of the Docker page away and gives the heading above its focus", async (name) => {
+  const before = afterReload("awaiting_confirmation", "h1")
+  const install = before["GET /api/v1/changes/x9"].body
+  let state = install.state
+  const end = () => {
+    state = name === "Keep" ? "completed" : "reverted"
+    return { body: { ...install, state } }
+  }
+  stubFetch({ ...before, "GET /api/v1/changes/x9": () => ({ body: { ...install, state } }), "POST /api/v1/changes/x9/confirm": end, "POST /api/v1/changes/x9/revert": end })
+  renderWithProviders(<><h1>web-1</h1><PendingDockerInstall hostId="h1" /></>)
+  const region = await screen.findByRole("region", { name: "Docker install awaiting confirmation" })
+  within(region).getByRole("button", { name }).focus()
+  await userEvent.setup().keyboard("{Enter}")
+  await waitFor(() => expect(region.isConnected).toBe(false))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "web-1" })))
 })
 
 test("UX-5: the Docker page keeps an install's Keep and Revert once Docker is available", async () => {

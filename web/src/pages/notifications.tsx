@@ -11,6 +11,7 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { GROUPS_QUERY_KEY, errorMessage, listGroups, readAction } from "@/api/client"
 import type { ChannelKind, ChannelList, ChannelTestResult, HostGroup, NotifyChannel } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { formatTime } from "@/lib/format"
@@ -86,9 +87,9 @@ function ChannelCard({ channel, groups, onPick }: { channel: NotifyChannel; grou
         </p>
         <div className="flex flex-wrap items-center gap-3">
           {/* The delivery line says "Sending test…" while pending, once, and announces it. */}
-          <Button variant="outline" size="sm" loading={pending} disabled={pending} onClick={() => void sendTest()}>
+          <BusyButton variant="outline" size="sm" busy={pending} onClick={() => void sendTest()}>
             Send test
-          </Button>
+          </BusyButton>
           <span role="status" className={test?.state === "done" && !test.ok ? "font-medium" : "text-muted-foreground"}>
             {test?.state === "done" ? test.text : ""}
           </span>

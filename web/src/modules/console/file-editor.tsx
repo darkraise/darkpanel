@@ -7,6 +7,7 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { ApiError, errorMessage } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { CONFLICT, downloadFile, MAX_TEXT, NOT_TEXT, readText, writeText } from "./files"
 
 type Load = { kind: "loading" } | { kind: "not text" } | { kind: "error"; message: string } | { kind: "ready" }
@@ -112,6 +113,7 @@ export function FileEditor({ hostId, path, size, onClose, onDirtyChange, leaving
   }
 
   async function overwrite() {
+    if (saving) return
     setSaving(true)
     try {
       const current = await readText(hostId, path)
@@ -234,7 +236,7 @@ export function FileEditor({ hostId, path, size, onClose, onDirtyChange, leaving
                 <Button type="button" size="sm" variant="outline" onClick={unlessDirty(reload)}>
                   Reload
                 </Button>
-                <Button type="button" size="sm" variant="destructive" disabled={saving} onClick={() => void overwrite()}>
+                <Button type="button" size="sm" variant="destructive" aria-disabled={saving} onClick={() => void overwrite()}>
                   Overwrite
                 </Button>
               </AlertDescription>
@@ -248,10 +250,10 @@ export function FileEditor({ hostId, path, size, onClose, onDirtyChange, leaving
             </Alert>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" disabled={saving}>
-              <Save aria-hidden="true" />
+            <BusyButton type="submit" busy={saving}>
+              {!saving && <Save aria-hidden="true" />}
               Save
-            </Button>
+            </BusyButton>
             {close}
             {text !== saved && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
           </div>

@@ -8,6 +8,7 @@ import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { CircleArrowUp, Globe, ShieldAlert } from "lucide-react"
 import { readResource, request } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { Fact } from "@/components/visual/fact"
 import { ResourceCard } from "@/components/visual/resource-card"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -260,9 +261,9 @@ export function InstancePanel({ hostId }: { hostId: string }) {
             <Button variant="outline" onClick={() => host("npm.instance.remove", "Remove Nginx Proxy Manager")}>
               Remove instance
             </Button></Can>
-            <Can need="admin"><Button variant="outline" disabled={revealing} onClick={() => void reveal()}>
+            <Can need="admin"><BusyButton variant="outline" busy={revealing} onClick={() => void reveal()}>
               Reveal admin password
-            </Button>
+            </BusyButton>
             {exposure !== null && exposure !== undefined ? (
               <Button
                 variant="outline"

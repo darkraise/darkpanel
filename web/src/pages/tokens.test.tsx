@@ -127,6 +127,7 @@ test("an expired plan is replaced by a fresh one and the typed phrase is cleared
   await within(dialog).findByText("the plan expired; plan again")
   await waitFor(() => expect(plans).toBe(2))
   await waitFor(() => expect((within(dialog).getByLabelText("Type tok1 to confirm") as HTMLInputElement).value).toBe(""))
+  expect(document.activeElement, "Revoke waits for the phrase again").toBe(within(dialog).getByLabelText("Type tok1 to confirm"))
 
   await user.type(within(dialog).getByLabelText("Type tok1 to confirm"), "tok1")
   await user.click(within(dialog).getByRole("button", { name: "Revoke" }))

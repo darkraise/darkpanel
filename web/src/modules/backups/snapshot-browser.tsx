@@ -5,7 +5,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router"
 import { Button } from "darkraise-ui/components/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
-import { Loading, LoadError, ShowMore } from "@/components/section"
+import { Loading, LoadError, MorePages } from "@/components/section"
 import { formatBytes, formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -143,8 +143,7 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
           </Table>
         </div>
       )}
-      {list.isFetchNextPageError && <LoadError what="more entries" error={list.error} onRetry={() => void list.fetchNextPage()} />}
-      {list.hasNextPage && !list.isFetchNextPageError && <ShowMore shown={entries.length} thing="entries" busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} />}
+      <MorePages shown={entries.length} thing="entries" list={list} />
       {admin && list.data !== undefined && (
         <div className="flex justify-end">
           <Button variant="outline" onClick={() => setRestoring({ repo, snapshot: row ?? { id: snapshot }, folder: path })}>

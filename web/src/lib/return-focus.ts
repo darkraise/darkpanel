@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react"
 
 // darkraise-ui's focus trap returns focus to whatever was focused when its
 // effect ran. A field that autofocuses on mount is focused by then and gone
@@ -98,4 +98,47 @@ export function useReopenFocus(hidden: boolean) {
     submit.current?.focus()
   }, [hidden])
   return submit
+}
+
+// holderOf is what holds el: the labelled group around it, or the heading it
+// stands under, in its dialog or on the page.
+function holderOf(el: HTMLElement): HTMLElement | null {
+  const group = el.closest<HTMLElement>("section[aria-label], section[aria-labelledby], [role=group], [role=tabpanel]")
+  if (group !== null) return group
+  const headings = (el.closest("[role=dialog]") ?? document).querySelectorAll<HTMLElement>("h1, h2, h3")
+  const above = (h: HTMLElement) => (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  // Not the heading of another section, or of a notice.
+  const holds = (h: HTMLElement) => h.closest("section, [role=alert], [role=status]")?.contains(el) !== false
+  return [...headings].filter((h) => above(h) && holds(h)).pop() ?? null
+}
+
+// handOver gives the focus of el, which is about to leave the page, to what
+// target answers once it has left.
+function handOver(el: HTMLElement, target: () => HTMLElement | null) {
+  // A dialog that goes gives the focus back itself. A page that showed only a
+  // failure has its heading now.
+  const last = el.closest("[role=dialog]") === null ? () => document.querySelector("h1") : () => null
+  queueMicrotask(() => {
+    const first = target()
+    const to = first?.isConnected === true ? first : last()
+    if (to === null || (document.activeElement ?? document.body) !== document.body) return
+    if (!to.hasAttribute("tabindex")) to.tabIndex = -1
+    to.focus({ preventScroll: true })
+  })
+}
+
+// useHandOver is for an element whose own work takes it away, such as a button
+// that goes once it is done; the component that calls it has to go with it. The
+// browser would drop the focus in it to the top of the page, so next takes it, or
+// else what holds the element.
+export function useHandOver(element: RefObject<HTMLElement | null>, next?: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const going = element.current
+    const take = () => next?.current ?? null
+    return () => {
+      if (going?.contains(document.activeElement) !== true) return
+      const holder = next === undefined ? holderOf(going) : null
+      handOver(going, next === undefined ? () => holder : take)
+    }
+  }, [element, next])
 }

@@ -1,13 +1,13 @@
 import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { LoaderCircle, RotateCw } from "lucide-react"
+import { RotateCw } from "lucide-react"
 import { Link } from "react-router"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
-import { Button } from "darkraise-ui/components/button"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "darkraise-ui/components/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { listUsers, USERS_QUERY_KEY } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { CopyField } from "@/components/secret-clipboard"
 import { Loading, LoadError, Section, ShowMore, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -42,7 +42,7 @@ function Commits({ commits }: { commits: Commit[] }) {
         <ShowMore
           shown={FIRST_COMMITS}
           thing="commits"
-          busy={false}
+          more
           onMore={() => {
             setAll(true)
             // The button goes, so the list takes the focus.
@@ -203,17 +203,11 @@ export function StackSheet({ hostId, stack: row, operator, admin, covered, deplo
         <SheetBody className="flex flex-col gap-6">
           {operator && (
             <div className="flex flex-wrap gap-2">
-              {actionsOf(stack, admin).map(([label, pick], i) => {
-                const busy = pick === "check" && checking
-                return (
-                  // Not the kit's loading, which disables the button and so
-                  // drops the focus.
-                  <Button key={label} variant={i === 0 ? "default" : "outline"} aria-busy={busy} aria-disabled={busy} onClick={() => onPick(stack, pick)}>
-                    {busy && <LoaderCircle aria-hidden className="animate-spin" />}
-                    {label}
-                  </Button>
-                )
-              })}
+              {actionsOf(stack, admin).map(([label, pick], i) => (
+                <BusyButton key={label} variant={i === 0 ? "default" : "outline"} busy={pick === "check" && checking} onClick={() => onPick(stack, pick)}>
+                  {label}
+                </BusyButton>
+              ))}
             </div>
           )}
           {trusted && (

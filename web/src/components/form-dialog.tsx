@@ -8,6 +8,7 @@ import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { useReopenFocus } from "@/lib/return-focus"
+import { BusyButton } from "./busy-button"
 
 export interface FormDialogProps {
   title: string
@@ -56,9 +57,9 @@ export function FormDialog({ title, description, hidden, busy = false, refused, 
                 Cancel
               </Button>
             )}
-            <Button ref={review} type="submit" loading={busy}>
+            <BusyButton ref={review} type="submit" busy={busy}>
               Review change
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>

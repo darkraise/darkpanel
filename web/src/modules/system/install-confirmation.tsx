@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Clock } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { changeQueryKey, confirmChange, errorMessage, listSteps, revertChange, stepsQueryKey } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { Stepper } from "@/components/visual/stepper"
 import { latestInstallKey, useLatestInstall } from "./install-lookup"
 import { installSteps, lastDeadline } from "./install-steps"
+import { useHandOver } from "@/lib/return-focus"
 import { Can } from "@/session/can"
 
 function useClock(running: boolean): number {
@@ -31,7 +33,11 @@ export function Confirmation({ changeId, deadline, onDecided }: { changeId: stri
   const now = useClock(deadline !== null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Keep and Revert end the window, and with it go both buttons.
+  const root = useRef<HTMLDivElement>(null)
+  useHandOver(root)
   async function decide(keep: boolean) {
+    if (busy) return
     setBusy(true)
     setError(null)
     try {
@@ -46,7 +52,7 @@ export function Confirmation({ changeId, deadline, onDecided }: { changeId: stri
     }
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={root} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
         {deadline !== null && (
           <span role="timer" aria-live="off" className="flex items-center gap-1 text-sm">
@@ -54,10 +60,10 @@ export function Confirmation({ changeId, deadline, onDecided }: { changeId: stri
             Reverts in <span className="font-mono tabular-nums">{mmss((Date.parse(deadline) - now) / 1000)}</span>
           </span>
         )}
-        <Can need="operate"><Button loading={busy} onClick={() => void decide(true)}>
+        <Can need="operate"><BusyButton busy={busy} onClick={() => void decide(true)}>
           Keep
-        </Button>
-        <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
+        </BusyButton>
+        <Button variant="outline" aria-disabled={busy} onClick={() => void decide(false)}>
           Revert
         </Button></Can>
       </div>

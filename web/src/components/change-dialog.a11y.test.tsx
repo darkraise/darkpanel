@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
 import type { Change, Guard, Plan, Step } from "@/api/types"
@@ -51,10 +51,10 @@ function CdaHarness(props: Partial<ChangeDialogProps>) {
 async function cdaOpen(routes: Record<string, StubHandler>, props: Partial<ChangeDialogProps> = {}, setup: Parameters<typeof userEvent.setup>[0] = {}) {
   const calls = stubFetch({ [AVAILABILITY]: { body: cdaAvailable }, ...routes })
   const user = userEvent.setup(setup)
-  renderWithProviders(<CdaHarness {...props} />)
+  const { client } = renderWithProviders(<CdaHarness {...props} />)
   await user.click(screen.getByRole("button", { name: "Open the change" }))
   const dialog = await screen.findByRole("dialog", { name: "Allow HTTPS" })
-  return { calls, user, dialog }
+  return { calls, user, dialog, client }
 }
 
 test("the unavailable and availability-unknown alerts keep the heading order", async () => {
@@ -199,6 +199,102 @@ test("the dialog keeps focus after Apply and Close returns it to the opener", as
   await user.click(close)
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(focusedName()).toBe("Open the change")
+})
+
+const cdaStep: Step = { id: "ports", ordinal: 1, host: "h1", action: "cda.ports.open/v1", state: "applied", attempt: 1, childChangeId: "k1", earlierChildChangeIds: null, childDeadline: "2099-01-01T00:00:00Z", error: null }
+const cdaWaiting = cdaChange({ state: "pending", revertDeadline: "2099-01-01T00:00:00Z" })
+const cdaComposite = (state: string) => cdaChange({ class: "composite", state })
+
+// cdaEnter opens the dialog and presses Enter on Apply; answer is the change as
+// it stands from then on.
+async function cdaEnter(answer: () => Change) {
+  let ended: string | undefined
+  const read = () => ({ body: ended === undefined ? answer() : { ...answer(), state: ended } })
+  const end = (state: string) => () => {
+    ended = state
+    return read()
+  }
+  const { user, dialog, client } = await cdaOpen({
+    [PLAN]: { body: cdaPlan() },
+    [APPLY]: read,
+    "GET /api/v1/changes/c1": read,
+    "GET /api/v1/changes/c1/steps": { body: { steps: [cdaStep] } },
+    "POST /api/v1/changes/c1/confirm": end("confirmed"),
+    "POST /api/v1/changes/c1/revert": end("reverted"),
+  })
+  const apply = await within(dialog).findByRole("button", { name: "Apply" })
+  await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
+  apply.focus()
+  await user.keyboard("{Enter}")
+  return { user, dialog, client }
+}
+
+test.each([
+  ["a change that reverts by itself", () => cdaWaiting],
+  ["a composite", () => cdaComposite("awaiting_confirmation")],
+])("Enter pressed again keeps %s open until it is confirmed, and then Close has the focus", async (_, answer) => {
+  const { user, dialog } = await cdaEnter(answer)
+  const confirm = await within(dialog).findByRole("button", { name: "Confirm" })
+  await user.keyboard("{Enter}")
+  expect(confirm.isConnected).toBe(true)
+  expect(focusedName()).toBe("Applied change")
+  expect(await tabSequence(user, 1)).toEqual(["Confirm"])
+  await user.keyboard("{Enter}")
+  await within(dialog).findByText("confirmed")
+  expect(focusedName()).toBe("Close")
+  await user.keyboard("{Enter}")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(focusedName()).toBe("Open the change")
+})
+
+test("a double click on Apply applies, and its second click does not close the change", async () => {
+  const { dialog } = await cdaEnter(() => cdaWaiting)
+  const confirm = await within(dialog).findByRole("button", { name: "Confirm" })
+  const close = within(dialog).getAllByRole("button", { name: "Close" })[0]!
+  fireEvent.click(close, { detail: 2 })
+  expect(confirm.isConnected).toBe(true)
+  fireEvent.click(close, { detail: 1 })
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+})
+
+test("Close has the focus after Revert too", async () => {
+  const { user, dialog } = await cdaEnter(() => cdaWaiting)
+  ;(await within(dialog).findByRole("button", { name: "Revert" })).focus()
+  await user.keyboard("{Enter}")
+  await within(dialog).findByText("reverted")
+  expect(focusedName()).toBe("Close")
+})
+
+test("Enter pressed again keeps a change open that runs before it waits, also from Close", async () => {
+  let state = "applying"
+  const { user, dialog, client } = await cdaEnter(() => cdaComposite(state))
+  const steps = await within(dialog).findByRole("list", { name: "Steps" })
+  await user.keyboard("{Enter}")
+  expect(steps.isConnected).toBe(true)
+  expect(focusedName()).toBe("Applied change")
+  within(dialog).getAllByRole("button", { name: "Close" })[0]!.focus()
+  state = "awaiting_confirmation"
+  await act(() => client.invalidateQueries({ queryKey: ["change", "c1"] }))
+  const confirm = await within(dialog).findByRole("button", { name: "Confirm" })
+  await user.keyboard("{Enter}")
+  expect(confirm.isConnected).toBe(true)
+  expect(focusedName()).toBe("Applied change")
+})
+
+test("a change that ends by itself leaves the focus where it is, or gives Close that of a button it takes away", async () => {
+  let state = "applying"
+  const { dialog, client } = await cdaEnter(() => (state === "pending" ? cdaWaiting : cdaChange({ state })))
+  const turn = async (next: string) => {
+    state = next
+    await act(() => client.invalidateQueries({ queryKey: ["change", "c1"] }))
+    await within(dialog).findByText(next)
+  }
+  await turn("completed")
+  expect(focusedName()).toBe("Applied change")
+  await turn("pending")
+  within(dialog).getByRole("button", { name: "Confirm" }).focus()
+  await turn("reverted")
+  expect(focusedName()).toBe("Close")
 })
 
 test("the typed-confirmation and revert-timeout fields have labels and the timeout its help", async () => {

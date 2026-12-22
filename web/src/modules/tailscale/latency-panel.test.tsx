@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { LatencyPanel } from "./latency-panel"
 import type { TailscaleLatency } from "./types"
 
@@ -94,6 +94,28 @@ test("a failed Measure again keeps the button so it can be retried", async () =>
   await user.click(await screen.findByRole("button", { name: "Measure again" }))
   await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/latency"))).toHaveLength(3))
   expect(await screen.findByRole("table", { name: "DERP latency" })).toBeTruthy()
+})
+
+test("Measure again keeps the focus while it measures, after a refused read too", async () => {
+  const refused = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "tailscaled does not answer on its socket", code: "tailscale.unavailable" } }
+  const waiting: ((r: StubResponse) => void)[] = []
+  stubFetch({ [LP_LATENCY]: () => new Promise((resolve) => waiting.push(resolve)) })
+  renderWithProviders(<LatencyPanel hostId="h1" />)
+  const answer = (r: StubResponse) => act(async () => waiting.pop()!(r))
+  expect(screen.queryByRole("button", { name: "Measure again" })).toBeNull()
+  await answer(refused)
+  const button = await screen.findByRole("button", { name: "Measure again" })
+  button.focus()
+  const user = userEvent.setup()
+  for (const [r, text] of [[refused, "tailscaled does not answer on its socket"], [{ body: lpLatency }, "New York City (nyc)"], [{ body: { regions: [] } }, "No DERP regions"]] as const) {
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("true"))
+    expect(document.activeElement).toBe(button)
+    await answer(r)
+    await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("false"))
+    expect(screen.getByText(text)).toBeTruthy()
+    expect(document.activeElement).toBe(button)
+  }
 })
 
 test("the latency panel has no accessibility violations", async () => {

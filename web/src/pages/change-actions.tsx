@@ -19,6 +19,7 @@ import {
   undoChange,
 } from "@/api/client"
 import type { Change, Plan } from "@/api/types"
+import { BusyButton, LeavingButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
 import { undoOffered } from "@/lib/undo"
 import { canOnHost, isAdmin } from "@/session/can"
@@ -65,9 +66,9 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
           <Button variant="outline" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={busy} onClick={() => void undo()}>
+          <BusyButton busy={busy} onClick={() => void undo()}>
             Undo
-          </Button>
+          </BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -122,9 +123,9 @@ function ReleaseDialog({ change, onClose, onDone }: { change: Change; onClose: (
             </Alert>
           )}
           <DialogFooter>
-            <Button type="submit" variant="destructive" loading={busy}>
+            <BusyButton type="submit" variant="destructive" busy={busy}>
               Release
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -177,9 +178,9 @@ function StepDecision({ change, onError }: { change: Change; onError: (m: string
           </div>
         ))}
       </RadioGroup>
-      <Button className="self-start" variant="outline" disabled={step === ""} loading={busy} onClick={() => void decide()}>
+      <LeavingButton className="self-start" variant="outline" disabled={step === ""} busy={busy} onClick={() => void decide()}>
         Decide step
-      </Button>
+      </LeavingButton>
     </fieldset>
   )
 }
@@ -247,9 +248,9 @@ export function ChangeActions({ change }: { change: Change }) {
         )}
         {needsRepair && (
           <>
-            <Button loading={repairing} onClick={() => void repair()}>
+            <LeavingButton busy={repairing} onClick={() => void repair()}>
               Repair
-            </Button>
+            </LeavingButton>
             {admin && (
               <Button variant="destructive" onClick={() => setDialog("release")}>
                 Release

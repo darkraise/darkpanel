@@ -197,7 +197,7 @@ describe("continue as", () => {
     })
     const button = await screen.findByRole("button", { name: /^Continue as mia/ })
     await userEvent.setup().click(button)
-    await waitFor(() => expect(button.hasAttribute("data-loading") && button.hasAttribute("disabled")).toBe(true))
+    await waitFor(() => expect(button.hasAttribute("data-loading") && button.getAttribute("aria-disabled") === "true").toBe(true))
   })
 
   test("UX-7 Continue as and its code step complete by keyboard alone", async () => {

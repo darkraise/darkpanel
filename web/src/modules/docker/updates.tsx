@@ -4,7 +4,8 @@ import { Button } from "darkraise-ui/components/button"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { cn } from "darkraise-ui/lib"
-import { LoaderCircle, RotateCw } from "lucide-react"
+import { RotateCw } from "lucide-react"
+import { BusyButton } from "@/components/busy-button"
 import { LoadError } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -54,11 +55,9 @@ export function UpdatesFrame({ updates, filter, onFilter, hint, children }: Upda
           </span>
           {hint !== undefined && <InfoTip label="About image updates">{hint}</InfoTip>}
           <Can need="operate">
-            {/* Not the kit's loading, which disables the button and so drops the focus. */}
-            <Button size="sm" variant="outline" aria-busy={checking} aria-disabled={checking} onClick={check} {...{ [FALLBACK_FOCUS]: "" }}>
-              {checking && <LoaderCircle aria-hidden className="animate-spin" />}
+            <BusyButton size="sm" variant="outline" busy={checking} onClick={check} {...{ [FALLBACK_FOCUS]: "" }}>
               Check now
-            </Button>
+            </BusyButton>
           </Can>
         </div>
       </div>

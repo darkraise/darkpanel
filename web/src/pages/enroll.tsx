@@ -9,6 +9,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { ApiError, beginEnrollment, errorMessage, finishEnrollment } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { usePageTitle } from "@/lib/page-title"
 import { useSession } from "@/session/use-session"
@@ -208,9 +209,9 @@ export function EnrollPage() {
             <AlertDescription>{shown.form}</AlertDescription>
           </Alert>
         )}
-        <Button type="submit" loading={busy}>
+        <BusyButton type="submit" busy={busy}>
           Finish setup
-        </Button>
+        </BusyButton>
       </form>
     </EnrollFrame>
   )

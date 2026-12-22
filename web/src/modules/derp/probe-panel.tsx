@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { Button } from "darkraise-ui/components/button"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { ApiError, errorMessage, readAction } from "@/api/client"
+import { readAction } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { Fact } from "@/components/visual/fact"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
+import { useFailure } from "@/lib/use-failure"
 import { DERP_ACTION_VERSION, derpKey, isServerProbe, type ProbeResult, type ProbeSource, type RegionDiagnostics, type ServerProbe } from "./types"
 
 function readProbe(hostId: string): Promise<ServerProbe> {
@@ -75,39 +76,9 @@ function SourcesTable({ sources }: { sources: ProbeSource[] }) {
   )
 }
 
-// ProbePanel probes the DERP server of a host from the controller and its
-// agents. Every read sends probes, so it does not refresh on window focus.
-export function ProbePanel({ hostId }: { hostId: string }) {
-  const query = useQuery({
-    queryKey: derpKey("probe", hostId),
-    queryFn: () => readProbe(hostId),
-    refetchOnWindowFocus: false,
-  })
-
-  const again = (
-    <div>
-      <Button variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
-        Probe again
-      </Button>
-    </div>
-  )
-
-  if (query.isPending) return <Spinner aria-label="Probing the server" />
-  if (query.isError) {
-    const message = query.error instanceof ApiError ? errorMessage(query.error) : query.error.message
-    return (
-      <div className="flex flex-col gap-3">
-        <Alert variant="destructive" role="alert">
-          <AlertDescription>{message}</AlertDescription>
-        </Alert>
-        {again}
-      </div>
-    )
-  }
-
-  const probe = query.data
+function Report({ probe }: { probe: ServerProbe }) {
   return (
-    <div className="flex flex-col gap-3">
+    <>
       <div className="flex flex-wrap items-center gap-2">
         <StatusPill status={probe.ready ? "ok" : "warn"} label={probe.ready ? "Ready to publish" : "Not ready"} />
         <StatusPill status={probe.server.unitActive ? "ok" : "error"} label={probe.server.unitActive ? "Unit active" : "Unit inactive"} />
@@ -154,7 +125,36 @@ export function ProbePanel({ hostId }: { hostId: string }) {
           </TableBody>
         </Table>
       )}
-      {again}
+    </>
+  )
+}
+
+// ProbePanel probes the DERP server of a host from the controller and its
+// agents. Every read sends probes, so it does not refresh on window focus.
+export function ProbePanel({ hostId }: { hostId: string }) {
+  const query = useQuery({
+    queryKey: derpKey("probe", hostId),
+    queryFn: () => readProbe(hostId),
+    refetchOnWindowFocus: false,
+  })
+  const failure = useFailure(query)
+
+  if (query.isPending && failure === null) return <Spinner aria-label="Probing the server" />
+  return (
+    <div className="flex flex-col gap-3">
+      {failure !== null ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription key={query.errorUpdatedAt}>{failure.message}</AlertDescription>
+        </Alert>
+      ) : (
+        query.data !== undefined && <Report probe={query.data} />
+      )}
+      {/* In the same place under every result, so it keeps the focus from one to the next. */}
+      <div>
+        <BusyButton variant="outline" busy={query.isFetching} onClick={() => void query.refetch()}>
+          Probe again
+        </BusyButton>
+      </div>
     </div>
   )
 }

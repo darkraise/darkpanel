@@ -42,6 +42,21 @@ function staticText(expr: ts.Expression | undefined): string | null {
   return null
 }
 
+// loadingButtons are the buttons with the kit's loading, which disables them and
+// so drops the keyboard focus; BusyButton is the one to use.
+export function loadingButtons(file: string, source: string): Hit[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const hits: Hit[] = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxAttribute(node) && node.name.getText() === "loading" && node.parent.parent.tagName.getText() === "Button") {
+      hits.push({ file, line: sf.getLineAndCharacterOfPosition(node.getStart()).line + 1, text: node.getText() })
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return hits
+}
+
 export function longTexts(file: string, source: string, max: number): Hit[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const hits: Hit[] = []

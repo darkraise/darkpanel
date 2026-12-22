@@ -316,6 +316,21 @@ describe("runs", () => {
     expect(within(list).queryByText("backups.busy: lock 4")).toBeNull()
   })
 
+  test("Show more gives its focus to the text beside it once all runs are shown", async () => {
+    const runs = Array.from({ length: 22 }, (_, i) => ({ ...runsDefault[0]!, id: `R${i}` }))
+    render("read", { [RUNS]: ok({ runs, cursor: "", module: "on", plans: [] }) })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "View runs of databases" }))
+    const more = await screen.findByRole("button", { name: "Show more" })
+    more.focus()
+    await user.keyboard("{Enter}")
+    expect([screen.getByText("Showing 20 runs").isConnected, document.activeElement === more]).toEqual([true, true])
+    await user.keyboard("{Enter}")
+    const all = screen.getByText("Showing all 22 runs")
+    expect(more.isConnected).toBe(false)
+    await waitFor(() => expect(document.activeElement).toBe(all))
+  })
+
   test("a run whose sources are stored but whose later step failed says so", async () => {
     const base = runsDefault[0]!
     const run = { ...base, id: "R1", state: "partial" as const, errorCode: "internal", cause: "repository is already locked", snapshots: [{ ...base.snapshots[0]!, state: "succeeded" as const, errorCode: undefined, cause: undefined }] }
