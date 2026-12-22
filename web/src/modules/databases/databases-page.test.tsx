@@ -591,6 +591,8 @@ describe("the superuser password", () => {
   })
 })
 
+const WAITS = "Automatic image updates wait: the Docker module is off"
+
 describe("automatic updates", () => {
   test("a window under an hour is refused at its field, before any plan", async () => {
     const { user, planned } = setup()
@@ -617,6 +619,27 @@ describe("automatic updates", () => {
     await applyIt(user)
     await waitFor(() => expect(document.querySelector(".dr-toast-title")?.textContent).toBe("Automatic updates for analytics saved"))
     expect(planned).toEqual([{ action: "databases.instance.autoupdate", input: { name: "analytics", start: "23:30", end: "00:30" } }])
+  })
+
+  test("with the Docker module off, the window and its form say that updates wait", async () => {
+    const module = { id: "docker", version: 1, enabled: false, available: true, reason: null, checkedAt: null }
+    const { user } = setup({ routes: { "POST /api/v1/actions/core.host.list/v1/read": ok({ hosts: [makeHost({ modules: [module] })] }) } })
+    await menu(user, "shop-db", "Automatic updates")
+    const form = await screen.findByRole("dialog", { name: "Automatic updates for shop-db" })
+    expect(await within(form).findByText(WAITS)).toBeTruthy()
+    await user.keyboard("{Escape}")
+    await user.click(await screen.findByRole("button", { name: "shop-db" }))
+    const sheet = await screen.findByRole("dialog", { name: "shop-db" })
+    expect(within(sheet).getByText(/^Daily from /)).toBeTruthy()
+    expect(within(sheet).getByText(WAITS)).toBeTruthy()
+  })
+
+  test("with the Docker module on, nothing says that updates wait", async () => {
+    const { user } = setup()
+    await user.click(await screen.findByRole("button", { name: "shop-db" }))
+    const sheet = await screen.findByRole("dialog", { name: "shop-db" })
+    expect(within(sheet).getByText(/^Daily from /)).toBeTruthy()
+    expect(screen.queryByText(WAITS)).toBeNull()
   })
 
   test("Turn off leaves both times out", async () => {

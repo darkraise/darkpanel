@@ -2,8 +2,10 @@ import { useState } from "react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
+import type { Host } from "@/api/types"
 import { CheckField, FormDialog, Picker, TextField } from "@/components/form-dialog"
 import { UpdateWindowForm } from "@/components/update-window-form"
+import { UpdatesWait } from "@/components/updates-wait"
 import { whole } from "@/lib/form"
 import { useFormPlan } from "@/lib/form-plan"
 import { formatAgo } from "@/lib/format"
@@ -215,7 +217,7 @@ export function AddUserForm({ hostId, instance, detail, hidden, onCancel, onRevi
 }
 
 // AutoUpdateForm sets the daily window in which an instance's image is updated.
-export function AutoUpdateForm({ instance, ...frame }: FormProps & { instance: Instance }) {
+export function AutoUpdateForm({ host, instance, ...frame }: FormProps & { host: Host | undefined; instance: Instance }) {
   const { name, update } = instance
   return (
     <UpdateWindowForm
@@ -231,6 +233,7 @@ export function AutoUpdateForm({ instance, ...frame }: FormProps & { instance: I
         <AlertTitle as="h3">An update restarts the database</AlertTitle>
         <AlertDescription>Its connections drop while the container is replaced.</AlertDescription>
       </Alert>
+      <UpdatesWait host={host} />
     </UpdateWindowForm>
   )
 }

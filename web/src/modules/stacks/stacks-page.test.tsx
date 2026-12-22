@@ -402,6 +402,15 @@ describe("a check", () => {
   })
 })
 
+test("with the Docker module off, the tab says that image updates wait", async () => {
+  const WAITS = "Automatic image updates wait: the Docker module is off"
+  const module = { id: "docker", version: 1, enabled: false, available: true, reason: null, checkedAt: null }
+  const { user } = setup({ routes: { "POST /api/v1/actions/core.host.list/v1/read": ok({ hosts: [makeHost({ modules: [module] })] }) } })
+  expect(await screen.findByText(WAITS)).toBeTruthy()
+  await user.click(screen.getByText("Next host"))
+  await waitFor(() => expect(screen.queryByText(WAITS)).toBeNull())
+})
+
 describe("the secrets of a stack", () => {
   const form = async (user: User) => {
     await menu(user, "shop", "Edit secrets")

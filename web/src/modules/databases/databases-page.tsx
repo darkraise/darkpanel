@@ -186,7 +186,8 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
     refetchInterval: (q) => (q.state.data?.instances.some(settling) ? SETTLING_REFRESH_MS : IDLE_REFRESH_MS),
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
-  const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
+  const host = hosts.data?.hosts.find((h) => h.id === hostId)
+  const hostName = host?.name ?? hostId
 
   const [sheet, setSheet] = useState<string | null>(null)
   const [form, setForm] = useState<Form | null>(null)
@@ -260,6 +261,7 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
         <InstanceSheet
           key={opened.name}
           hostId={hostId}
+          host={host}
           instance={opened}
           operator={operator}
           admin={admin}
@@ -275,7 +277,7 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
       {form?.kind === "create" && list.data !== undefined && <CreateForm {...frame} hostName={hostName} list={list.data} />}
       {form?.kind === "database" && <AddDatabaseForm {...frame} instance={form.instance} detail={form.detail} />}
       {form?.kind === "user" && <AddUserForm {...frame} instance={form.instance} detail={form.detail} />}
-      {form?.kind === "updates" && <AutoUpdateForm {...frame} instance={form.instance} />}
+      {form?.kind === "updates" && <AutoUpdateForm {...frame} host={host} instance={form.instance} />}
       {form?.kind === "remove" && <RemoveForm {...frame} instance={form.instance} />}
       <ReviewDialog reviews={reviews} hostId={hostId} module="databases" />
       {superuser !== null && <SuperuserDialog {...superuser} onClose={() => setSuperuser(null)} />}

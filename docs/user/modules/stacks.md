@@ -267,7 +267,10 @@ recreates the containers whose image changed; the checkout stays at that
 commit. It needs `operate` on the host, runs in a unit of its own and has 30
 minutes. It is the only way a stack's images are updated, by a person or
 automatically: the docker module refuses its own update for a stack's
-project.
+project. An automatic update needs a window, set for the project in the
+**Docker** tab, and the docker module on: its daily check finds the new
+images. While that module is off, no window is used, and the **Stacks** tab
+says so. Deploys of new commits go on.
 
 The plan names the deployed commit and each service, and for an untrusted
 stack previews the policy on the checkout. The update records the image each

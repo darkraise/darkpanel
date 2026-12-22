@@ -303,6 +303,8 @@ digest. A project, stack or database instance with an automatic update window
 is then updated inside that window as `system:auto-update`; a failed
 automatic update puts the previous images back and sends
 `image.auto_update_failed`. Projects take no window until an admin sets one.
+While the docker module is off on a host, nothing there is checked and no
+window is used, those of its stacks and database instances included.
 
 In the host's **Docker** tab, **Containers** and **Projects** say when the
 images were last checked and how each one stands. The filter above the list

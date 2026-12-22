@@ -170,6 +170,8 @@ daily window in which Darkpanel may update the instance's image by itself:
 a start and an end as `HH:MM` on the host's clock, at least one hour apart.
 An end before the start is on the next day, so `23:30` to `00:30` is one
 hour. Leaving out both turns automatic updates off, which is the default.
+The docker module's daily check finds the new images, so while that module is
+off on the host no window is used, and the tab says so.
 An automatic update restarts the database, as an update you run does. Each
 new image is tried once by itself, whatever the result: an update that
 failed, was refused or was cut off is not tried again until a newer image

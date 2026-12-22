@@ -5,7 +5,9 @@ import { Button } from "darkraise-ui/components/button"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "darkraise-ui/components/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, readAction } from "@/api/client"
+import type { Host } from "@/api/types"
 import { Loading, LoadError, Section, Truncated } from "@/components/section"
+import { UpdatesWait } from "@/components/updates-wait"
 import { formatBytes } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
@@ -120,6 +122,7 @@ function UsersTable({ instance, detail, admin, onReview, onReset }: { instance: 
 
 export interface InstanceSheetProps {
   hostId: string
+  host: Host | undefined
   instance: Instance
   operator: boolean
   admin: boolean
@@ -135,7 +138,7 @@ export interface InstanceSheetProps {
 
 // InstanceSheet shows how to reach an instance, its databases and its users,
 // and, to admins, what changes them (UI-5).
-export function InstanceSheet({ hostId, instance, operator, admin, covered, onClose, onReview, onForm, onRemove, onReset, onReveal }: InstanceSheetProps) {
+export function InstanceSheet({ hostId, host, instance, operator, admin, covered, onClose, onReview, onForm, onRemove, onReset, onReveal }: InstanceSheetProps) {
   const up = isUp(instance)
   const detail = useQuery({
     queryKey: databasesKey(hostId, "instance.get", instance.name),
@@ -248,6 +251,7 @@ export function InstanceSheet({ hostId, instance, operator, admin, covered, onCl
           {content}
           <Section title="Automatic updates">
             <p className="text-sm">{windowText(instance.update.autoUpdateStart, instance.update.autoUpdateEnd)}</p>
+            {instance.update.autoUpdateStart !== "" && <UpdatesWait host={host} />}
           </Section>
         </SheetBody>
       </SheetContent>

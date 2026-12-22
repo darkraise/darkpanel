@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, LoadError, Truncated } from "@/components/section"
+import { UpdatesWait } from "@/components/updates-wait"
 import { StatusPill } from "@/components/visual/status-pill"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { useReviews, type Review } from "@/lib/reviews"
@@ -151,7 +152,8 @@ export function StacksPage({ hostId }: { hostId: string }) {
     refetchInterval: (q) => refreshMs(q.state.data?.stacks.some(autoDeploying) === true),
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
-  const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
+  const host = hosts.data?.hosts.find((h) => h.id === hostId)
+  const hostName = host?.name ?? hostId
 
   const [sheet, setSheet] = useState<string | null>(null)
   const [form, setForm] = useState<Form | null>(null)
@@ -208,6 +210,7 @@ export function StacksPage({ hostId }: { hostId: string }) {
     body = (
       <>
         {admin && <div className="flex justify-end">{add}</div>}
+        <UpdatesWait host={host} />
         <StacksTable stacks={stacks} operator={operator} admin={admin} isDeploying={(s) => deployingHere(s) || autoDeploying(s)} isChecking={(s) => checking.includes(s.name)} onOpen={setSheet} onPick={pick} />
       </>
     )
