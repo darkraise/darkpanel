@@ -31,7 +31,7 @@ export function PasswordDialog({ made, onRetry, onReset, onClose }: { made: NewP
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{`Password for ${made.user}`}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{`Password for ${made.user} on ${made.instance}`}</DialogTitle>
           {secret !== null && <DialogDescription>This is the only time Darkpanel shows this password. Copy it now.</DialogDescription>}
         </DialogHeader>
         {secret !== null ? (

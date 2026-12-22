@@ -52,7 +52,7 @@ async function created() {
   for (const label of ["Name", "First database", "Its owner"]) await user.type(await screen.findByLabelText(label), "app")
   await press("Review change")
   await press("Apply")
-  await screen.findByRole("dialog", { name: "Password for app" })
+  await screen.findByRole("dialog", { name: /^Password for app on / })
 }
 
 // Each state: the answers that differ, the caller's scope and how to reach it.

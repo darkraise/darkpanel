@@ -152,7 +152,7 @@ async function fillCreate(user: User, over: Partial<Record<"name" | "database" |
   return form
 }
 
-const passwordOf = (name: string) => screen.findByRole("dialog", { name: `Password for ${name}` })
+const passwordOf = (name: string) => screen.findByRole("dialog", { name: new RegExp(`^Password for ${name} on [a-z-]+$`) })
 
 afterEach(() => {
   toast.dismiss()
@@ -417,7 +417,7 @@ test("a password that comes while a form is open waits until it closes", async (
   await menu(user, "shop-db", "Automatic updates")
   await finish(0, "completed")
   await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith("/output"))).toBe(true))
-  expect(screen.queryByRole("dialog", { name: "Password for app_owner" })).toBeNull()
+  expect(screen.queryByRole("dialog", { name: /^Password for app_owner/ })).toBeNull()
   await user.keyboard("{Escape}")
   expect(valueOf(await passwordOf("app_owner"), "Password")).toBe(instanceCreated.password)
 })
