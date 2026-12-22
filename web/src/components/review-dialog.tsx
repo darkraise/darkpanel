@@ -9,7 +9,7 @@ function Followed({ id, onEnd }: { id: string; onEnd: (change: Change) => void }
 }
 
 // ReviewDialog shows the change a page reviews and follows the ones it applied.
-export function ReviewDialog<R extends Review>({ reviews, hostId, module, refusal }: { reviews: Reviews<R>; hostId: string; module: string } & Pick<ChangeDialogProps, "refusal">) {
+export function ReviewDialog<R extends Review>({ reviews, hostId, module, refusal }: { reviews: Reviews<R>; hostId?: string; module?: string } & Pick<ChangeDialogProps, "refusal">) {
   const { review, running, applied, ended, leave } = reviews
   return (
     <>

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Archive, MoreHorizontal } from "lucide-react"
 import { PageHeader } from "darkraise-ui/layout"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
@@ -13,19 +13,19 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
-import { ChangeDialog } from "@/components/change-dialog"
+import { ReviewDialog } from "@/components/review-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
-import { applied } from "@/lib/users"
+import { useReviews } from "@/lib/reviews"
 import { DestinationForm } from "./destination-form"
 
 type Dialogue =
   | { kind: "form"; destination: BackupDestination | null }
   | { kind: "test"; destination: BackupDestination }
-  | { kind: "change"; title: string; name: string; input: Record<string, unknown> }
+  | { kind: "delete"; destination: BackupDestination }
 
 type ProbeResult = { result: "reachable" | "unauthorised" | "host_key_mismatch" | "unreachable"; detail?: string }
 
@@ -139,7 +139,7 @@ function RowActions({ destination, hosts, onPick }: { destination: BackupDestina
           <DropdownMenuItem onSelect={() => pick({ kind: "test", destination })}>Test</DropdownMenuItem>
           <DropdownMenuItem
             disabled={users.length > 0}
-            onSelect={() => pick({ kind: "change", title: `Delete ${destination.name}`, name: "backups.destination.delete", input: { id: destination.id } })}
+            onSelect={() => pick({ kind: "delete", destination })}
           >
             <span className="flex flex-col">
               Delete
@@ -198,12 +198,17 @@ function DestinationsTable({ destinations, hosts, onPick }: { destinations: Back
 
 export function BackupDestinationsPage() {
   usePageTitle("Backup destinations")
-  const client = useQueryClient()
   const destinations = useQuery({ queryKey: DESTINATIONS_QUERY_KEY, queryFn: listDestinations })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
-  const [dialogue, setDialogue] = useState<Dialogue | null>(null)
-  useFocusFallback(dialogue !== null)
+  const [dialogue, setDialogue] = useState<Exclude<Dialogue, { kind: "delete" }> | null>(null)
   const close = () => setDialogue(null)
+  const reviews = useReviews({ queryKey: DESTINATIONS_QUERY_KEY, onLeave: close })
+  useFocusFallback(dialogue !== null || reviews.review !== null)
+  function pick(d: Dialogue) {
+    if (d.kind !== "delete") return setDialogue(d)
+    const { id, name } = d.destination
+    reviews.open({ action: "backups.destination.delete", title: `Delete ${name}`, input: { id }, done: `${name} deleted` })
+  }
   const add = () => setDialogue({ kind: "form", destination: null })
   const empty = destinations.data?.destinations.length === 0
 
@@ -242,7 +247,7 @@ export function BackupDestinationsPage() {
       </>
     )
   } else {
-    body = <DestinationsTable destinations={destinations.data.destinations} hosts={hosts.data?.hosts} onPick={setDialogue} />
+    body = <DestinationsTable destinations={destinations.data.destinations} hosts={hosts.data?.hosts} onPick={pick} />
   }
 
   return (
@@ -260,31 +265,10 @@ export function BackupDestinationsPage() {
       />
       {body}
       {dialogue?.kind === "form" && (
-        <DestinationForm
-          destination={dialogue.destination}
-          onCancel={close}
-          onPlan={(input) =>
-            setDialogue(
-              dialogue.destination === null
-                ? { kind: "change", title: `Add the destination ${String(input.name)}`, name: "backups.destination.create", input }
-                : { kind: "change", title: `Edit ${dialogue.destination.name}`, name: "backups.destination.update", input },
-            )
-          }
-        />
+        <DestinationForm destination={dialogue.destination} hidden={reviews.review !== null} onCancel={close} onReview={reviews.open} />
       )}
       {dialogue?.kind === "test" && <TestDialog destination={dialogue.destination} hosts={hosts.data?.hosts ?? []} onClose={close} />}
-      {dialogue?.kind === "change" && (
-        <ChangeDialog
-          open
-          onOpenChange={(next) => (next ? undefined : close())}
-          title={dialogue.title}
-          target={{ name: dialogue.name, version: 1 }}
-          input={dialogue.input}
-          onApplied={(change) => {
-            if (applied(change)) void client.invalidateQueries({ queryKey: DESTINATIONS_QUERY_KEY })
-          }}
-        />
-      )}
+      <ReviewDialog reviews={reviews} />
     </>
   )
 }

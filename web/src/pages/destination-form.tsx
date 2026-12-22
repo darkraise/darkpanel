@@ -1,15 +1,15 @@
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Copy } from "lucide-react"
-import { Button } from "darkraise-ui/components/button"
 import { Clipboard, ClipboardTrigger } from "darkraise-ui/components/clipboard"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise-ui/components/segment-group"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { FormDialog } from "@/components/form-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { BackupDestination, DestinationKind } from "@/lib/backup-destinations"
-import { focusFirstInvalid } from "@/lib/focus-invalid"
+import { useFormPlan } from "@/lib/form-plan"
+import type { Review } from "@/lib/reviews"
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$/
 const B2_REGION = /^[a-z]{2}-[a-z]+-[0-9]{3}$/
@@ -17,6 +17,14 @@ const B2_REGION = /^[a-z]{2}-[a-z]+-[0-9]{3}$/
 const PAIR = "grid gap-3 sm:grid-cols-2"
 
 type Errors = Record<string, string>
+
+const LABELS: Record<string, string> = {
+  name: "Name", endpoint: "Endpoint", bucket: "Bucket", prefix: "Prefix", region: "Region", accessKeyId: "Access key ID", secretKey: "Secret access key",
+  keyId: "Key ID", applicationKey: "Application key", host: "Host", port: "Port", user: "User", basePath: "Base path", knownHosts: "Host key line",
+}
+
+// The controller says of most settings what they are, without naming them.
+const refusal = (key: string, message: string) => (/^(is|holds|names) /.test(message) ? `${LABELS[key]} ${message}` : message)
 
 function Field({ id, label, hint, error, children }: { id: string; label: ReactNode; hint?: string; error?: string; children: ReactNode }) {
   return (
@@ -56,8 +64,9 @@ function PublicKey({ value }: { value: string }) {
 // DestinationForm collects a destination for backups.destination.create, or
 // for backups.destination.update when destination is set. The fields follow
 // the kind; secrets are write-only and a blank one keeps the stored value.
-export function DestinationForm({ destination, onCancel, onPlan }: { destination: BackupDestination | null; onCancel: () => void; onPlan: (input: Record<string, unknown>) => void }) {
+export function DestinationForm({ destination, hidden, onCancel, onReview }: { destination: BackupDestination | null; hidden: boolean; onCancel: () => void; onReview: (review: Review) => void }) {
   const editing = destination !== null
+  const action = editing ? "backups.destination.update" : "backups.destination.create"
   const [kind, setKind] = useState<DestinationKind>(destination?.kind ?? "s3")
   const [name, setName] = useState(destination?.name ?? "")
   const s3 = destination?.s3
@@ -78,8 +87,25 @@ export function DestinationForm({ destination, onCancel, onPlan }: { destination
     secretKey: "",
     applicationKey: "",
   }))
-  const [errors, setErrors] = useState<Errors>({})
-  const set = (key: string) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [key]: e.target.value }))
+  const [found, setFound] = useState<Errors>({})
+  const plan = useFormPlan({
+    action,
+    fields: Object.keys(LABELS),
+    onPlanned: (made, input) => {
+      const wanted = String(input.name)
+      onReview({ action, title: editing ? `Edit ${destination.name}` : `Add the destination ${wanted}`, input, plan: made, done: editing ? `${wanted} saved` : `${wanted} added` })
+    },
+  })
+  const { "": unplaced, ...refused } = plan.refused
+  const errors: Errors = { ...Object.fromEntries(Object.entries(refused).map(([key, message]) => [key, refusal(key, message)])), ...found }
+  const edited = () => {
+    setFound({})
+    plan.forget()
+  }
+  const set = (key: string) => (e: { target: { value: string } }) => {
+    setF((cur) => ({ ...cur, [key]: e.target.value }))
+    edited()
+  }
   const v = (key: string) => (f[key] ?? "").trim()
   const publicKey = kind === "sftp" ? (sftp?.publicKey ?? "") : ""
   const stored = (on: boolean | undefined) => editing && kind === destination.kind && on === true
@@ -122,18 +148,12 @@ export function DestinationForm({ destination, onCancel, onPlan }: { destination
     return out
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const found: Errors = {}
-    if (!NAME.test(name.trim())) found.name = "A name is 1 to 48 letters, digits, spaces, dots, underscores or hyphens."
-    const kindSettings = settings(found)
-    setErrors(found)
-    if (Object.keys(found).length > 0) {
-      focusFirstInvalid(event.currentTarget)
-      return
-    }
-    const common = { name: name.trim(), kind, [kind]: kindSettings }
-    onPlan(editing ? { id: destination.id, ...common } : common)
+  function submit(form: HTMLFormElement) {
+    const wrong: Errors = {}
+    if (!NAME.test(name.trim())) wrong.name = "A name is 1 to 48 letters, digits, spaces, dots, underscores or hyphens."
+    const input = { ...(editing && { id: destination.id }), name: name.trim(), kind, [kind]: settings(wrong) }
+    setFound(wrong)
+    plan.submit(form, Object.keys(wrong).length > 0 ? null : input)
   }
 
   const input = (key: string, label: string, opts: { hint?: string; mono?: boolean; placeholder?: string } = {}) => (
@@ -165,20 +185,26 @@ export function DestinationForm({ destination, onCancel, onPlan }: { destination
   )
 
   return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : onCancel())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{editing ? `Edit destination ${destination.name}` : "Add a backup destination"}</DialogTitle>
-          <DialogDescription>
-            {publicKey !== "" ? "Add the public key below to the SFTP account before the first backup." : "The fields follow the kind. Secret fields are write-only."}
-          </DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
+    <FormDialog
+      title={editing ? `Edit destination ${destination.name}` : "Add a backup destination"}
+      description={publicKey !== "" ? "Add the public key below to the SFTP account before the first backup." : "The fields follow the kind. Secret fields are write-only."}
+      hidden={hidden}
+      busy={plan.busy}
+      refused={unplaced}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
           <div className="flex flex-col gap-1.5">
             <span id="dst-kind" className="text-sm font-medium">
               Kind
             </span>
-            <SegmentGroup value={kind} onValueChange={(k) => setKind(k as DestinationKind)} aria-labelledby="dst-kind" variant="outline">
+            <SegmentGroup
+              value={kind}
+              onValueChange={(k) => {
+                setKind(k as DestinationKind)
+                edited()
+              }}
+              aria-labelledby="dst-kind" variant="outline">
               <SegmentGroupIndicator />
               <SegmentGroupItem value="s3">S3</SegmentGroupItem>
               <SegmentGroupItem value="b2">B2</SegmentGroupItem>
@@ -186,7 +212,10 @@ export function DestinationForm({ destination, onCancel, onPlan }: { destination
             </SegmentGroup>
           </div>
           <Field id="dst-name" label="Name" error={errors.name}>
-            <Input {...note("dst-name", errors, "name", false)} value={name} autoComplete="off" autoFocus maxLength={48} onChange={(e) => setName(e.target.value)} />
+            <Input {...note("dst-name", errors, "name", false)} value={name} autoComplete="off" autoFocus maxLength={48} onChange={(e) => {
+              setName(e.target.value)
+              edited()
+            }} />
           </Field>
           {kind === "s3" && (
             <>
@@ -235,14 +264,6 @@ export function DestinationForm({ destination, onCancel, onPlan }: { destination
               )}
             </>
           )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button type="submit">Review change</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   )
 }

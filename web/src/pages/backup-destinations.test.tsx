@@ -67,6 +67,44 @@ test("kind swaps fields", async () => {
   expect(within(edit).getByText("Stored")).toBeTruthy()
 })
 
+async function fillS3(user: ReturnType<typeof userEvent.setup>, form: HTMLElement) {
+  for (const [label, value] of [["Name", "Offsite"], ["Endpoint", "https://s3.example.com"], ["Bucket", "Acme"], ["Access key ID", "AKIAEXAMPLE"], ["Secret access key", "s3cret"]] as const) {
+    await user.type(within(form).getByLabelText(label), value)
+  }
+}
+
+test("a refused destination says why at each field and keeps what was typed", async () => {
+  const refusal = { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid",
+    errors: [{ path: "/s3/bucket", message: "is 3 to 63 lower case letters, digits, dots or hyphens" }, { path: "/name", message: "another destination already has this name" }] }
+  stub([s3], { [route("backups.destination.create", "plan")]: { status: 422, body: refusal } })
+  renderWithProviders(<BackupDestinationsPage />)
+  const user = userEvent.setup()
+  const form = await openForm(user, null)
+  await fillS3(user, form)
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  expect(await within(form).findByText("Bucket is 3 to 63 lower case letters, digits, dots or hyphens")).toBeTruthy()
+  expect(within(form).getByText("another destination already has this name")).toBeTruthy()
+  expect(document.activeElement).toBe(within(form).getByLabelText("Name"))
+  expect((within(form).getByLabelText("Secret access key") as HTMLInputElement).value).toBe("s3cret")
+  await user.type(within(form).getByLabelText("Bucket"), "x")
+  expect(within(form).queryByText(/^Bucket is 3 to 63/)).toBeNull()
+})
+
+test("closing the review leads back to the form with everything typed", async () => {
+  const calls = stub([s3], { [route("backups.destination.create", "plan")]: { body: makePlan("backups.destination.create") } })
+  renderWithProviders(<BackupDestinationsPage />)
+  const user = userEvent.setup()
+  await fillS3(user, await openForm(user, null))
+  await user.click(screen.getByRole("button", { name: "Review change" }))
+  const review = await screen.findByRole("dialog", { name: "Add the destination Offsite" })
+  expect(calls.find((c) => c.path.includes("create/v1/plan"))?.body).toEqual({
+    input: { name: "Offsite", kind: "s3", s3: { endpoint: "https://s3.example.com", bucket: "Acme", prefix: "", region: "", accessKeyId: "AKIAEXAMPLE", secretKey: "s3cret" } },
+  })
+  await user.click(within(review).getAllByRole("button", { name: "Close" })[0]!)
+  const form = await screen.findByRole("dialog", { name: "Add a backup destination" })
+  expect((within(form).getByLabelText("Secret access key") as HTMLInputElement).value).toBe("s3cret")
+})
+
 test("a stored SFTP destination shows its public key with Copy", async () => {
   stub([sftp])
   renderWithProviders(<BackupDestinationsPage />)
