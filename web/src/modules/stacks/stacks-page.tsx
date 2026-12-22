@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, readAction } from "@/api/client"
+import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, LoadError, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -14,10 +14,13 @@ import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/retu
 import { useReviews, type Review } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
-import { DeleteForm, EditForm, TrustForm } from "./forms"
+import { RotatedKey } from "./access-dialog"
+import { CreateFlow } from "./create-flow"
+import { DeleteForm, EditForm, RotateForm, TrustForm } from "./forms"
 import { PolicyRefusal } from "./policy-refusal"
+import { SecretsForm } from "./secrets-form"
 import { StackSheet } from "./stack-sheet"
-import { actionsOf, autoDeploying, behindText, DEPLOY, fetchFailed, fetchWords, isWaiting, short, stacksKey, stoppedAt, type Commit, type FetchResult, type Stack, type StackPick } from "./stacks"
+import { actionsOf, autoDeploying, behindText, DEPLOY, deployOf, fetchFailed, fetchStack, fetchWords, isWaiting, short, stacksKey, stoppedAt, type Stack, type StackPick } from "./stacks"
 
 const DEPLOYING_REFRESH_MS = 5000
 const IDLE_REFRESH_MS = 60_000
@@ -25,6 +28,8 @@ const IDLE_REFRESH_MS = 60_000
 const refreshMs = (busy: boolean) => (busy ? DEPLOYING_REFRESH_MS : IDLE_REFRESH_MS)
 
 type OnPick = (stack: Stack, pick: StackPick) => void
+
+type Form = { kind: "add" } | { kind: Exclude<StackPick, Review | "check"> | "key"; stack: Stack }
 
 function StackMenu({ stack, admin, onPick }: { stack: Stack; admin: boolean; onPick: OnPick }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((p: StackPick) => onPick(stack, p))
@@ -145,9 +150,11 @@ export function StacksPage({ hostId }: { hostId: string }) {
     queryFn: () => readAction<{ stacks: Stack[] }>("stacks.stack.list", 1, {}, hostId),
     refetchInterval: (q) => refreshMs(q.state.data?.stacks.some(autoDeploying) === true),
   })
+  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
 
   const [sheet, setSheet] = useState<string | null>(null)
-  const [form, setForm] = useState<{ kind: "trust" | "edit" | "delete"; stack: Stack } | null>(null)
+  const [form, setForm] = useState<Form | null>(null)
   const [checking, setChecking] = useState<string[]>([])
   const reviews = useReviews<Review>({ queryKey: stacksKey(hostId), onLeave: () => setForm(null) })
   const { review } = reviews
@@ -170,7 +177,7 @@ export function StacksPage({ hostId }: { hostId: string }) {
     setChecking((all) => [...all, name])
     let tell: () => void
     try {
-      const { result, deployed, head, commits } = await readAction<{ result: FetchResult; deployed: string; head: string; commits: Commit[] }>("stacks.stack.fetch", 1, { name }, hostId)
+      const { result, deployed, head, commits } = await fetchStack(hostId, name)
       const { hint } = fetchWords(result)
       if (hint !== undefined) tell = () => toast.error(`Couldn't fetch ${name}`, { description: hint })
       else tell = () => toast(`${name} checked`, { description: behindText({ deployed, head, behind: commits.length }) })
@@ -191,13 +198,23 @@ export function StacksPage({ hostId }: { hostId: string }) {
 
   const deployingHere = (s: Stack) => reviews.running.some((r) => r.review.action === DEPLOY && r.review.input.name === s.name)
 
+  const stacks = list.data?.stacks
+  const add = <Button onClick={() => setForm({ kind: "add" })}>Add stack</Button>
   let body
   if (list.isPending) body = <Loading label="Loading the stacks" />
-  else if (list.data === undefined) body = <LoadError what="the stacks" error={list.error} onRetry={() => void list.refetch()} />
-  else if (list.data.stacks.length === 0) body = <EmptyState icon={<Layers aria-hidden />} title="No stacks yet" description="A stack deploys a Compose project from a Git repository." />
-  else body = <StacksTable stacks={list.data.stacks} operator={operator} admin={admin} isDeploying={(s) => deployingHere(s) || autoDeploying(s)} isChecking={(s) => checking.includes(s.name)} onOpen={setSheet} onPick={pick} />
+  else if (stacks === undefined) body = <LoadError what="the stacks" error={list.error} onRetry={() => void list.refetch()} />
+  else if (stacks.length === 0) body = <EmptyState icon={<Layers aria-hidden />} title="No stacks yet" description="A stack deploys a Compose project from a Git repository." action={admin ? add : undefined} />
+  else {
+    body = (
+      <>
+        {admin && <div className="flex justify-end">{add}</div>}
+        <StacksTable stacks={stacks} operator={operator} admin={admin} isDeploying={(s) => deployingHere(s) || autoDeploying(s)} isChecking={(s) => checking.includes(s.name)} onOpen={setSheet} onPick={pick} />
+      </>
+    )
+  }
 
-  const frame = { hostId, hidden: review !== null, onCancel: () => setForm(null), onReview: reviews.open }
+  const closeForm = () => setForm(null)
+  const frame = { hostId, hidden: review !== null, onCancel: closeForm, onReview: reviews.open }
   return (
     <div className="flex flex-col gap-6">
       <h2 className="sr-only" tabIndex={-1} {...(opened === undefined && { [FALLBACK_FOCUS]: "" })}>
@@ -219,6 +236,23 @@ export function StacksPage({ hostId }: { hostId: string }) {
           onPick={pick}
         />
       )}
+      {form?.kind === "add" && (
+        <CreateFlow
+          hostId={hostId}
+          hostName={hostName}
+          stacks={stacks ?? []}
+          hidden={review !== null}
+          onClose={closeForm}
+          onReview={reviews.open}
+          onFetched={(made) => {
+            closeForm()
+            reviews.open(deployOf(made))
+          }}
+        />
+      )}
+      {form?.kind === "secrets" && <SecretsForm {...frame} stack={form.stack} />}
+      {form?.kind === "rotate" && <RotateForm {...frame} stack={form.stack} onRotated={() => setForm({ kind: "key", stack: form.stack })} />}
+      {form?.kind === "key" && <RotatedKey hostId={hostId} stack={form.stack} onClose={closeForm} />}
       {form?.kind === "trust" && <TrustForm {...frame} stack={form.stack} />}
       {form?.kind === "edit" && <EditForm {...frame} stack={form.stack} />}
       {form?.kind === "delete" && <DeleteForm {...frame} stack={form.stack} />}

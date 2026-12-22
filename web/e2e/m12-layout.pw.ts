@@ -864,6 +864,101 @@ for (const theme of THEMES) {
       await shot("delete-review")
     })
 
+    // UX-7: a stack added step by step, its secrets and its key.
+    test(`stacks add ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "stacks", state)
+      const tall = async (state: string) => {
+        await page.setViewportSize({ width: vp.width, height: 1500 })
+        await shot(state)
+        await page.setViewportSize(vp)
+      }
+      let result = "auth_failed"
+      let detail: Partial<typeof m12.stackDetail> = { ...m12.stackDetail, name: "blog", deployed: "", head: "", behind: null, hostKey: "Host key trusted on first use", hostKeyFingerprint: undefined, commits: [], deploys: [], envNames: [], auto: null }
+      const press = (name: string) => page.getByRole("dialog").last().getByRole("button", { name, exact: true }).click()
+      const apply = async () => {
+        await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
+        await press("Apply")
+      }
+      const add = async (repository: string) => {
+        await page.goto(url(`/hosts/${HOST_ID}/stacks`))
+        await page.getByRole("button", { name: "Add stack" }).click()
+        await page.getByLabel("Name", { exact: true }).fill("blog")
+        await page.getByLabel("Repository").fill(repository)
+      }
+      const secrets = async (repository: string, signIn?: string) => {
+        await add(repository)
+        if (signIn !== undefined) {
+          await page.getByLabel("Sign-in").click()
+          await page.getByRole("option", { name: signIn }).click()
+        }
+        await press("Review change")
+        await apply()
+        await expect(page.getByRole("dialog", { name: "Stack secrets" })).toBeVisible()
+      }
+      const change = (action: string) => ({ id: `change-${action}`, hostId: HOST_ID, action, version: 1, class: "compensable", state: "completed", actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null })
+      await boot(page, here, true)
+      await page.route(/\/actions\/stacks\.stack\.get\/v1\/read$/, (r) => r.fulfill(json({ output: detail })))
+      await page.route(/\/actions\/stacks\.stack\.fetch\/v1\/read$/, (r) => (result === "hang" ? undefined : r.fulfill(json({ output: { name: "blog", deployed: "", head: "", commits: [], fetchedAt: m12.m12Now, result } }))))
+      await page.route(/\/actions\/stacks\.[^/]+\/v1\/plan$/, (r) => {
+        const action = /actions\/([^/]+)/.exec(r.request().url())![1]!
+        return r.fulfill(json({ planId: "plan-add", hostId: HOST_ID, action, version: 1, inputHash: "sha256:fixture", diff: [{ op: "+", text: action }], guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: null }))
+      })
+      await page.route(/\/actions\/stacks\.[^/]+\/v1\/apply$/, (r) => r.fulfill(json(change(/actions\/([^/]+)/.exec(r.request().url())![1]!), 202)))
+      await page.route(/\/api\/v1\/changes\/change-stacks\.[^/]+$/, (r) => r.fulfill(json(change(/change-(.*)$/.exec(r.request().url())![1]!))))
+
+      await add("git@github.com:acme/blog-deploy.git")
+      await tall("add")
+      await page.getByLabel("Name", { exact: true }).fill("Blog")
+      for (const label of ["Repository", "Branch", "Compose files, one a line", "Check every (minutes)"]) await page.getByLabel(label).fill("")
+      await page.getByRole("switch").click()
+      await press("Review change")
+      await expect(page.getByText("The first deploy will not wait for secrets")).toBeVisible()
+      await tall("add-invalid")
+
+      await secrets("git@github.com:acme/blog-deploy.git")
+      await page.getByLabel("Variable 1 name").fill("DATABASE_URL")
+      await page.getByLabel("Variable 1 value").fill("postgresql://blog")
+      await shot("add-secrets")
+      await press("Skip")
+      await expect(page.getByLabel("Deploy key", { exact: true })).toBeVisible()
+      await shot("add-key")
+      await press("Check now")
+      await expect(page.getByText("github.com did not accept the key yet.")).toBeVisible()
+      await shot("add-key-refused")
+
+      await secrets("https://gitlab.com/acme/blog-deploy.git", "HTTPS user and token")
+      await page.getByLabel("Variable 1 name").fill("9LIVES")
+      await press("Review change")
+      await expect(page.getByText("Enter the token")).toBeVisible()
+      await shot("add-token-invalid")
+      result = "hang"
+      await secrets("https://gitlab.com/acme/blog-deploy.git")
+      await press("Skip")
+      await expect(page.getByRole("button", { name: "Fetching" })).toBeVisible()
+      await shot("add-fetching")
+
+      const menu = async (item: string) => {
+        await page.goto(url(`/hosts/${HOST_ID}/stacks`))
+        await page.getByRole("button", { name: "Actions for monitoring" }).click()
+        await page.getByRole("menuitem", { name: item, exact: true }).click()
+      }
+      detail = { ...m12.stackDetail, credentials: true }
+      await menu("Edit secrets")
+      await page.getByRole("button", { name: "Remove SMTP_PASSWORD" }).click()
+      await shot("secrets")
+      detail = { ...m12.stackDetailWorst, credentials: true }
+      await menu("Edit secrets")
+      await expect(page.getByLabel(/^New value of/).first()).toBeVisible()
+      expect(await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth), "the form does not scroll sideways").toBe(true)
+      await tall("secrets-worst")
+      await menu("Rotate key")
+      await shot("rotate")
+      await press("Review change")
+      await apply()
+      await expect(page.getByLabel("Deploy key", { exact: true })).toBeVisible()
+      await shot("rotated")
+    })
+
     // UX-1, UX-9: the Stacks tab of a viewer and an operator, and of a host
     // without Docker.
     test(`stacks roles ${vp.width} ${theme}`, async ({ page }) => {
@@ -877,7 +972,7 @@ for (const theme of THEMES) {
         await page.getByRole("button", { name: "shop", exact: true }).click()
         await expect(page.getByRole("table", { name: "Deploy history" })).toBeVisible()
         await expect(page.getByRole("dialog").getByRole("button", { name: /^(Deploy|Check now|Update)$/ })).toHaveCount(scope === "read" ? 0 : 3)
-        await expect(page.getByRole("dialog").getByRole("button", { name: /^(Trust|Untrust|Edit|Delete)$/ })).toHaveCount(0)
+        await expect(page.getByRole("dialog").getByRole("button", { name: /^(Edit secrets|Rotate key|Trust|Untrust|Edit|Delete)$/ })).toHaveCount(0)
         await expect(page.getByLabel("Deploy key", { exact: true })).toHaveCount(scope === "read" ? 0 : 1)
         await snap(page, here, "stacks", `sheet-${who}`)
       }

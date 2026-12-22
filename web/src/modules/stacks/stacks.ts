@@ -1,4 +1,6 @@
+import { readAction } from "@/api/client"
 import type { Status } from "@/components/visual/status"
+import { lines, whole } from "@/lib/form"
 import type { Review } from "@/lib/reviews"
 
 // The reads of the stacks module as the page uses them. Times are RFC 3339,
@@ -57,6 +59,20 @@ export interface StackDetail extends Stack {
 
 export const stacksKey = (hostId: string, ...rest: string[]) => ["resource", hostId, "stacks", ...rest] as const
 
+export const stackQuery = (hostId: string, name: string) => ({
+  queryKey: stacksKey(hostId, "stack.get", name),
+  queryFn: () => readAction<StackDetail>("stacks.stack.get", 1, { name }, hostId),
+})
+
+interface FetchAnswer {
+  result: FetchResult
+  deployed: string
+  head: string
+  commits: Commit[]
+}
+
+export const fetchStack = (hostId: string, name: string) => readAction<FetchAnswer>("stacks.stack.fetch", 1, { name }, hostId)
+
 export const short = (commit: string) => commit.slice(0, 7)
 
 // The most commits a read lists.
@@ -65,6 +81,81 @@ const MOST_BEHIND = 50
 export const HOST_KEY_PINNED = "Host key pinned"
 
 export const SIGN_IN: Record<Auth, string> = { none: "None (public repository)", token: "HTTPS user and token", key: "Deploy key (SSH)" }
+
+// isSSH says whether a repository is read over SSH: ssh://user@host/path or
+// user@host:path.
+export const isSSH = (repository: string) => repository.startsWith("ssh://") || /^[^/]+@[^/]+:/.test(repository)
+
+// gitHost is the server a repository is on.
+export const gitHost = (repository: string) => /^(?:\w+:\/\/)?(?:[^@/]*@)?(\[[^\]]*\]|[^:/]+)/.exec(repository)?.[1] ?? repository
+
+const NAME_CHARS = 40
+
+// nameProblem is why name cannot be a new stack's.
+export function nameProblem(name: string, stacks: Pick<Stack, "name">[]): string | undefined {
+  if (name === "") return "Enter a name"
+  if (!/^[a-z0-9-]+$/.test(name)) return "Use lower case letters, digits and hyphens"
+  if (name.startsWith("-")) return "Start with a letter or a digit"
+  if (name.length > NAME_CHARS) return `Use at most ${NAME_CHARS} characters`
+  if (name.startsWith("darkpanel")) return "Names that start with darkpanel are Darkpanel's own"
+  return stacks.some((s) => s.name === name) ? `${name} already exists` : undefined
+}
+
+// StackDraft is what the form of a new stack and that of an edit hold as typed.
+export interface StackDraft {
+  repository: string
+  branch: string
+  subdirectory: string
+  composeFiles: string
+  auth: string
+  knownHosts: string
+  pollMinutes: string
+  healthWaitMinutes: string
+  autoDeploy: boolean
+}
+
+export type StackField = Exclude<keyof StackDraft, "autoDeploy">
+
+export const STACK_FIELDS: StackField[] = ["repository", "branch", "subdirectory", "composeFiles", "auth", "knownHosts", "pollMinutes", "healthWaitMinutes"]
+
+const POLL = { min: 5, max: 24 * 60 }
+const HEALTH = { min: 1, max: 30 }
+
+// readDraft is what a draft's fields say, null for a number out of its range,
+// and what is wrong with them. The host checks the rest.
+export function readDraft(draft: StackDraft) {
+  const values = {
+    repository: draft.repository.trim(),
+    branch: draft.branch.trim(),
+    subdirectory: draft.subdirectory.trim(),
+    composeFiles: lines(draft.composeFiles),
+    knownHosts: draft.knownHosts.trim(),
+    pollMinutes: whole(draft.pollMinutes, POLL.min, POLL.max),
+    healthWaitMinutes: whole(draft.healthWaitMinutes, HEALTH.min, HEALTH.max),
+  }
+  const problems: Partial<Record<StackField, string>> = {
+    ...(values.repository === "" && { repository: "Enter a repository" }),
+    ...(values.branch === "" && { branch: "Enter a branch" }),
+    ...(values.composeFiles.length === 0 && { composeFiles: "Enter at least one Compose file" }),
+    ...(values.pollMinutes === null && { pollMinutes: `Use ${POLL.min} to ${POLL.max}` }),
+    ...(values.healthWaitMinutes === null && { healthWaitMinutes: `Use ${HEALTH.min} to ${HEALTH.max}` }),
+  }
+  return { values, problems }
+}
+
+const ENV_RESERVED = "DARKPANEL_"
+
+// envNameProblem and envValueProblem are why a pair cannot stand in a stack's
+// .env file. The agent refuses the same, but only after the code was asked.
+export function envNameProblem(name: string, others: string[]): string | undefined {
+  if (name === "") return "Enter a name"
+  if (!/^\w+$/.test(name)) return "Use letters, digits and underscores"
+  if (/^\d/.test(name)) return "Start with a letter or an underscore"
+  if (name.startsWith(ENV_RESERVED)) return `Names that start with ${ENV_RESERVED} are Darkpanel's own`
+  return others.includes(name) ? `${name} is listed twice` : undefined
+}
+
+export const envValueProblem = (value: string) => (value.includes("'") || value.endsWith("\\") ? "Use no single quote, and no backslash at the end" : undefined)
 
 // behindText says how the branch head stands to the deployed commit.
 export function behindText({ deployed, head, behind }: Pick<Stack, "deployed" | "head" | "behind">): string {
@@ -97,6 +188,17 @@ const FETCH: Record<FetchResult, FetchWords> = {
 export const fetchWords = (result: FetchResult) => FETCH[result]
 
 export const fetchFailed = (s: Pick<Stack, "fetchResult">) => FETCH[s.fetchResult].hint !== undefined
+
+// unfetched says why a new stack's or a new key's first fetch read no branch.
+export function unfetched({ repository, auth }: Pick<Stack, "repository" | "auth">, result: Exclude<FetchResult, "ok">): [title: string, text: string] {
+  // The agent answers what it knows while another fetch of the stack runs.
+  if (result === "") return ["Another fetch is running", "Try again when it has ended."]
+  const { label, hint = "" } = FETCH[result]
+  if (result !== "auth_failed") return [label, hint]
+  const host = gitHost(repository)
+  if (auth === "none") return [label, `${host} asks for a sign-in. For a private repository, set one with Edit.`]
+  return [label, auth === "key" ? `${host} did not accept the key yet.` : `${host} did not accept the user and token.`]
+}
 
 // stoppedAt is the commit automatic deploys stopped at. A new branch head
 // clears it, and so does a deploy by a person.
@@ -146,9 +248,9 @@ export function violation({ path, message }: { path: string; message: string }):
 
 export const DEPLOY = "stacks.stack.deploy"
 
-const waits = (s: Stack) => `waits up to ${s.healthWaitMinutes} min for health`
+const waits = (s: Pick<Stack, "healthWaitMinutes">) => `waits up to ${s.healthWaitMinutes} min for health`
 
-export const deployOf = (s: Stack): Review => ({
+export const deployOf = (s: Pick<Stack, "name" | "head" | "healthWaitMinutes">): Review => ({
   action: DEPLOY,
   title: `Deploy ${s.name} at ${short(s.head)}`,
   input: { name: s.name, commit: s.head },
@@ -168,7 +270,7 @@ const untrustOf = ({ name }: Stack): Review => ({ action: "stacks.stack.untrust"
 
 // StackPick is what a stack's button or menu item asks for: a change, or what
 // comes before one.
-export type StackPick = Review | "check" | "trust" | "edit" | "delete"
+export type StackPick = Review | "check" | "secrets" | "rotate" | "trust" | "edit" | "delete"
 
 // actionsOf lists what an operator, or an admin, can do with a stack.
 export function actionsOf(s: Stack, admin: boolean): [label: string, pick: StackPick][] {
@@ -176,6 +278,6 @@ export function actionsOf(s: Stack, admin: boolean): [label: string, pick: Stack
   if (s.head !== "") out.push(["Deploy", deployOf(s)])
   out.push(["Check now", "check"])
   if (s.deployed !== "") out.push(["Update", updateOf(s)])
-  if (admin) out.push(s.trusted ? ["Untrust", untrustOf(s)] : ["Trust", "trust"], ["Edit", "edit"], ["Delete", "delete"])
+  if (admin) out.push(["Edit secrets", "secrets"], ["Rotate key", "rotate"], s.trusted ? ["Untrust", untrustOf(s)] : ["Trust", "trust"], ["Edit", "edit"], ["Delete", "delete"])
   return out
 }

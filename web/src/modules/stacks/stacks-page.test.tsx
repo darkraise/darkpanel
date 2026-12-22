@@ -21,7 +21,8 @@ const problem = (status: number, code: string, detail: string, errors?: { path: 
 const HEAD = stackDetail.head
 const SHORT = HEAD.slice(0, 7)
 const RUNS = stackDetail.deployed.slice(0, 7)
-const ACTIONS = ["deploy", "update", "trust", "untrust", "edit", "delete"].map((verb) => `stacks.stack.${verb}`)
+const ACTIONS = ["deploy", "update", "set-secrets", "rotate-key", "trust", "untrust", "edit", "delete"].map((verb) => `stacks.stack.${verb}`)
+const STEP_UP = ["set-secrets", "rotate-key", "trust"].map((verb) => `stacks.stack.${verb}`)
 
 type Ends = "completed" | "applying" | "failed"
 
@@ -59,7 +60,7 @@ function setup({ scope = "admin", session = adminSession, ends = [], error = { c
   const answers: Record<string, StubHandler> = {}
   for (const action of ACTIONS) {
     answers[`${HOST}/${action}/v1/plan`] = (c) => {
-      if (action === "stacks.stack.trust" && !elevated) return problem(403, "auth.step_up_required", "enter an authenticator code to continue")
+      if (STEP_UP.includes(action) && !elevated) return problem(403, "auth.step_up_required", "enter an authenticator code to continue")
       const { input } = c.body as { input: Record<string, unknown> }
       planned.push({ action, input })
       return { body: makePlan(action, { hostId: "h1", confirmation: action === "stacks.stack.delete" ? String(input.name) : null }) }
@@ -139,7 +140,6 @@ describe("the stacks", () => {
     for (const text of ["git@github.com:acme/shop-deploy.git", "main", RUNS, "Up to date", "On", "3 of 3"]) expect(within(shop).getByText(text)).toBeTruthy()
     expect(within(screen.getByRole("row", { name: /^monitoring/ })).getByText("3 behind")).toBeTruthy()
     expect(within(screen.getByRole("row", { name: /^traefik/ })).getByText("Trusted with root")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Add stack" })).toBeNull()
   })
 
   test("names every state it cannot show in numbers", async () => {
@@ -167,10 +167,11 @@ describe("the stacks", () => {
     expect(await screen.findByRole("table", { name: "Stacks" })).toBeTruthy()
   })
 
-  test("with none, it says what a stack is", async () => {
-    setup({ routes: { [LIST]: ok({ stacks: [] }) } })
+  test.each<[Scope, number]>([["admin", 1], ["operate", 0]])("with none, it says what a stack is, and who may (%s) adds one", async (scope, buttons) => {
+    setup({ scope, routes: { [LIST]: ok({ stacks: [] }) } })
     expect(await screen.findByText("No stacks yet")).toBeTruthy()
     expect(screen.queryByRole("table")).toBeNull()
+    expect(screen.queryAllByRole("button", { name: "Add stack" })).toHaveLength(buttons)
   })
 })
 
@@ -178,7 +179,7 @@ describe("roles", () => {
   test("a viewer reads everything but the key and is offered no action", async () => {
     const { user } = setup({ scope: "read", session: memberSession() })
     await screen.findByRole("table", { name: "Stacks" })
-    expect(screen.queryByRole("button", { name: /^Actions/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^(Actions|Add stack)/ })).toBeNull()
     const sheet = await openSheet(user)
     expect(within(sheet).getByText("Raise the worker count to 4")).toBeTruthy()
     expect(within(sheet).getByText(stackDetail.hostKeyFingerprint)).toBeTruthy()
@@ -190,6 +191,7 @@ describe("roles", () => {
   test("an operator checks, deploys and updates, and no more", async () => {
     const { user, calls } = setup({ scope: "operate", session: memberSession() })
     await press(user, "Actions for shop")
+    expect(screen.queryByText("Add stack")).toBeNull()
     expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Deploy", "Check now", "Update"])
     await user.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
@@ -280,7 +282,7 @@ describe("the stack sheet", () => {
   test("Escape closes a dialog above the sheet and leaves the sheet", async () => {
     const { user } = setup()
     await openSheet(user)
-    for (const [button, dialog] of [["Edit", "Edit stack shop"], ["Update", "Update shop"], ["Trust", "Trust stack shop"]] as const) {
+    for (const [button, dialog] of [["Edit", "Edit stack shop"], ["Edit secrets", "Edit secrets of shop"], ["Rotate key", "Rotate the deploy key of shop"], ["Update", "Update shop"], ["Trust", "Trust stack shop"]] as const) {
       await press(user, button)
       await screen.findByRole("dialog", { name: dialog })
       await user.keyboard("{Escape}")
@@ -397,6 +399,142 @@ describe("a check", () => {
     end(answer({}))
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(document.querySelector(".dr-toast-title")).toBeNull()
+  })
+})
+
+describe("the secrets of a stack", () => {
+  const form = async (user: User) => {
+    await menu(user, "shop", "Edit secrets")
+    const dialog = await screen.findByRole("dialog", { name: "Edit secrets of shop" })
+    await within(dialog).findByRole("list", { name: "Env values" })
+    return dialog
+  }
+
+  test("saves a new value, a removal and a new pair, and asks for the code first", async () => {
+    const { user, planned } = setup({ stepUp: true })
+    const dialog = await form(user)
+    const saved = within(dialog).getByLabelText<HTMLInputElement>("New value of DATABASE_URL")
+    expect([saved.type, saved.value]).toEqual(["password", ""])
+    expect(within(dialog).queryByLabelText("HTTPS token")).toBeNull()
+    await user.type(saved, "postgresql://new")
+    await user.click(within(dialog).getByRole("button", { name: "Remove SMTP_PASSWORD" }))
+    expect(within(dialog).getByText("Removed when you save")).toBeTruthy()
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Keep SMTP_PASSWORD" }))
+    await user.type(within(dialog).getByLabelText("Variable 1 name"), "API_KEY")
+    await user.type(within(dialog).getByLabelText("Variable 1 value"), "k-1")
+    await press(user, "Review change")
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+    await press(user, "Verify")
+    expect(await screen.findByRole("dialog", { name: "Save the secrets of shop" })).toBeTruthy()
+    await press(user, "Apply")
+    await toasted("Secrets of shop saved")
+    expect(planned).toEqual([{ action: "stacks.stack.set-secrets", input: { name: "shop", env: { DATABASE_URL: "postgresql://new", API_KEY: "k-1" }, removeEnv: ["SMTP_PASSWORD"] } }])
+  })
+
+  test("a removal can be taken back, and nothing changed is said", async () => {
+    const { user, planned } = setup()
+    const dialog = await form(user)
+    await user.click(within(dialog).getByRole("button", { name: "Remove SMTP_PASSWORD" }))
+    await user.click(within(dialog).getByRole("button", { name: "Keep SMTP_PASSWORD" }))
+    await press(user, "Review change")
+    expect(within(dialog).getByRole("alert").textContent).toBe("Nothing has changed yet.")
+    expect(planned).toEqual([])
+  })
+
+  test("a name or value the host cannot keep is refused at its field, before any plan", async () => {
+    const { user, planned } = setup()
+    const dialog = await form(user)
+    const saidOf = (label: string) => document.getElementById(within(dialog).getByLabelText(label).getAttribute("aria-describedby") ?? "")?.textContent
+    await user.type(within(dialog).getByLabelText("New value of DATABASE_URL"), "it's")
+    expect(saidOf("New value of DATABASE_URL")).toBe("Use no single quote, and no backslash at the end")
+    await user.clear(within(dialog).getByLabelText("New value of DATABASE_URL"))
+    await user.type(within(dialog).getByLabelText("Variable 1 name"), "SMTP_PASSWORD")
+    expect(saidOf("Variable 1 name")).toBe("SMTP_PASSWORD is listed twice")
+    await press(user, "Add value")
+    const second = within(dialog).getByLabelText("Variable 2 name")
+    expect(document.activeElement).toBe(second)
+    await user.type(second, "API_KEY")
+    await press(user, "Review change")
+    expect(saidOf("Variable 2 value")).toBe("Enter a value")
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText("Variable 1 name")))
+    await user.click(within(dialog).getByRole("button", { name: "Remove variable 1" }))
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Add value" }))
+    expect((within(dialog).getByLabelText("Variable 1 name") as HTMLInputElement).value).toBe("API_KEY")
+    expect(planned).toEqual([])
+  })
+
+  test("a stored user and token stay, are replaced together or go", async () => {
+    const { user, planned } = setup({ routes: one({ auth: "token", hostKey: undefined, credentials: true } as Partial<M12Stack>) })
+    const dialog = await form(user)
+    expect(within(dialog).getByText("A user and token are stored and stay unless you type others.")).toBeTruthy()
+    await user.type(within(dialog).getByLabelText("HTTPS token"), "t-2")
+    await press(user, "Review change")
+    expect(within(dialog).getByText("Enter the user")).toBeTruthy()
+    await user.type(within(dialog).getByLabelText("HTTPS user"), "deploy")
+    await press(user, "Review change")
+    await screen.findByRole("button", { name: "Apply" })
+    await user.keyboard("{Escape}")
+    await user.click(await screen.findByRole("checkbox", { name: "Remove the stored user and token" }))
+    expect(screen.queryByLabelText("HTTPS token")).toBeNull()
+    await press(user, "Review change")
+    await waitFor(() => expect(planned.map((p) => p.input)).toEqual([{ name: "shop", httpsUser: "deploy", httpsToken: "t-2" }, { name: "shop", clearHttps: true }]))
+  })
+
+  test("what the host still refuses is said, and a failed read has Retry", async () => {
+    const refusal = "a stack's env names and values are at most 64 KiB together"
+    let fail = true
+    const { user } = setup({ routes: { [GET]: () => (fail ? problem(503, "unavailable", "the host is offline") : ok(stackDetail)), [PLAN("set-secrets")]: problem(400, "request.invalid_input", refusal, [{ path: "/env", message: refusal }]) } })
+    await menu(user, "shop", "Edit secrets")
+    expect(await screen.findByText("Couldn't load the secrets: the host is offline")).toBeTruthy()
+    fail = false
+    await press(user, "Retry")
+    await user.type(await screen.findByLabelText("New value of DATABASE_URL"), "x")
+    await press(user, "Review change")
+    expect((await screen.findByRole("alert")).textContent).toBe(refusal)
+  })
+})
+
+describe("a new deploy key", () => {
+  const NEW_KEY = "ssh-ed25519 AAAANEW darkpanel-stack-shop"
+
+  test("shows the key that was made, not the one read before, and tries it", async () => {
+    let publicKey = stackDetail.publicKey
+    let answer: (r: StubResponse) => void = () => {}
+    let slow = false
+    const read: StubHandler = () => (slow ? new Promise((resolve) => (answer = resolve)) : ok({ ...stackDetail, publicKey }))
+    const { user, planned } = setup({ stepUp: true, routes: { [GET]: read, [FETCH]: ok({ name: "shop", deployed: "", head: HEAD, commits: [], fetchedAt: "", result: "ok" }) } })
+    await openSheet(user)
+    await press(user, "Rotate key")
+    expect(await screen.findByText("Fetches fail until the Git host accepts the new key.")).toBeTruthy()
+    await press(user, "Review change")
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+    await press(user, "Verify")
+    slow = true
+    publicKey = NEW_KEY
+    await press(user, "Apply")
+    const dialog = await screen.findByRole("dialog", { name: "Add this deploy key to the Git host" })
+    expect(within(dialog).getByRole("status", { name: "Loading the deploy key" })).toBeTruthy()
+    expect(within(dialog).queryByLabelText("Deploy key")).toBeNull()
+    slow = false
+    answer(ok({ ...stackDetail, publicKey }))
+    expect((await within(dialog).findByLabelText<HTMLInputElement>("Deploy key")).value).toBe(NEW_KEY)
+    await user.click(within(dialog).getByRole("button", { name: "Check now" }))
+    await toasted("shop fetched with the new key")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add this deploy key to the Git host" })).toBeNull())
+    expect(planned).toEqual([{ action: "stacks.stack.rotate-key", input: { name: "shop" } }])
+  })
+
+  test("of a stack read over HTTPS is for its next repository, with nothing to try yet", async () => {
+    const { user } = setup({ routes: one({ auth: "token", hostKey: undefined }) })
+    await menu(user, "shop", "Rotate key")
+    expect(await screen.findByText("A stack needs a deploy key before it moves to an SSH repository.")).toBeTruthy()
+    await press(user, "Review change")
+    await press(user, "Apply")
+    const dialog = await screen.findByRole("dialog", { name: "Add this deploy key to the new repository" })
+    expect((await within(dialog).findByLabelText<HTMLInputElement>("Deploy key")).value).toBe(stackDetail.publicKey)
+    expect(within(dialog).queryByRole("button", { name: "Check now" })).toBeNull()
+    await user.click(within(dialog).getAllByRole("button", { name: "Close" })[0]!)
+    await gone()
   })
 })
 

@@ -16,6 +16,7 @@ const broken: StubHandler = { status: 500, body: { code: "internal", detail: "bo
 const LIST = `${BASE}/stacks.stack.list/v1/read`
 const GET = `${BASE}/stacks.stack.get/v1/read`
 const DEPLOY = `${BASE}/stacks.stack.deploy/v1`
+const FETCH = `${BASE}/stacks.stack.fetch/v1/read`
 
 const running = makeChange("stacks.stack.deploy", null, { hostId: "h1", class: "compensable", state: "applying" })
 const DEPLOYS: Record<string, StubHandler> = {
@@ -24,6 +25,16 @@ const DEPLOYS: Record<string, StubHandler> = {
   "GET /api/v1/changes/c1": { body: running },
 }
 const REFUSED: Record<string, StubHandler> = { [`${DEPLOY}/plan`]: { status: 422, body: { status: 422, detail: "refused", ...restrictedRefusal } } }
+const done = (action: string) => {
+  const change = makeChange(action, null, { id: `a11y-${action}`, hostId: "h1", class: "compensable", state: "completed" })
+  return {
+    [`${BASE}/${action}/v1/plan`]: { body: makePlan(action, { hostId: "h1" }) },
+    [`${BASE}/${action}/v1/apply`]: { status: 202, body: change },
+    [`GET /api/v1/changes/${change.id}`]: { body: change },
+  }
+}
+const CREATE = done("stacks.stack.create")
+const TOKEN = { [GET]: ok({ ...stackDetail, auth: "token", hostKey: undefined, credentials: true }) }
 // Never deployed, and its key is not accepted yet.
 const NEW = { ...stackDetail, deployed: "", head: "", behind: null, fetchResult: "auth_failed", commits: [], deploys: [], hostKeyFingerprint: undefined, envNames: [], auto: null }
 
@@ -38,6 +49,17 @@ async function press(name: string) {
 async function menu(of: string, item: string) {
   await press(`Actions for ${of}`)
   await userEvent.setup().click(await screen.findByRole("menuitem", { name: item }))
+}
+
+// add makes the stack blog and leaves the flow at its secrets.
+async function add(repository: string) {
+  await press("Add stack")
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText("Name"), "blog")
+  await user.type(screen.getByLabelText("Repository"), repository)
+  await press("Review change")
+  await press("Apply")
+  await screen.findByRole("dialog", { name: "Stack secrets" })
 }
 
 async function sheet() {
@@ -82,6 +104,43 @@ const states: [string, Record<string, StubHandler>, Scope, () => Promise<unknown
     await sheet()
     await press("Deploy")
     await screen.findByRole("table", { name: "Refused keys" })
+  }],
+  ["add a stack, with errors", {}, "admin", async () => {
+    await press("Add stack")
+    await userEvent.setup().click(await screen.findByRole("switch", { name: "Deploy new commits automatically" }))
+    await press("Review change")
+    await screen.findByText("Enter a repository")
+  }],
+  ["add a stack, its secrets with errors", CREATE, "admin", async () => {
+    await add("git@github.com:acme/blog.git")
+    await userEvent.setup().type(screen.getByLabelText("Variable 1 name"), "9")
+    await press("Review change")
+    await screen.findByText("Enter a value")
+  }],
+  ["add a stack, its key refused", { ...CREATE, [FETCH]: ok({ result: "auth_failed", deployed: "", head: "", commits: [] }) }, "admin", async () => {
+    await add("git@github.com:acme/blog.git")
+    await press("Skip")
+    await screen.findByLabelText("Deploy key")
+    await press("Check now")
+    await screen.findByText("github.com did not accept the key yet.")
+  }],
+  ["add a stack, its first fetch running", { ...CREATE, [FETCH]: hang }, "admin", async () => {
+    await add("https://github.com/acme/blog.git")
+    await press("Skip")
+    await screen.findByRole("button", { name: "Fetching" })
+  }],
+  ["edit secrets", TOKEN, "admin", async () => {
+    await menu("shop", "Edit secrets")
+    await press("Remove SMTP_PASSWORD")
+    await screen.findByText("Removed when you save")
+  }],
+  ["edit secrets, loading", { [GET]: hang }, "admin", async () => {
+    await menu("shop", "Edit secrets")
+    await screen.findByRole("status", { name: "Loading the secrets" })
+  }],
+  ["rotate the key", {}, "admin", async () => {
+    await menu("shop", "Rotate key")
+    await screen.findByRole("dialog", { name: "Rotate the deploy key of shop" })
   }],
   ["trust", {}, "admin", async () => {
     await menu("shop", "Trust")

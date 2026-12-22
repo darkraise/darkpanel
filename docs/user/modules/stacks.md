@@ -22,10 +22,37 @@ does the undo of `stacks.stack.untrust`.
 ## Use it in the web UI
 
 Each host's **Stacks** tab lists its stacks with the commit deployed, the
-commits waiting and the containers running. Creating a stack chains its
-secrets and its first deploy. A stack whose repository is reached over SSH
-without a pasted known_hosts line says "Host key trusted on first use" after
-its first fetch. A trusted stack shows "Trusted with root".
+commits waiting and the containers running. A stack's name opens a panel that
+shows the commits it is behind, its last fetch, its deploy history, its
+sign-in and host key, and the names of its env values. Everyone who may read
+the host sees that; the deploy key's public half is shown from `operate` on.
+
+- **Deploy**, **Check now** and **Update** are in the row's menu and in the
+  panel, and need `operate`.
+- **Edit secrets**, **Rotate key**, **Trust** or **Untrust**, **Edit** and
+  **Delete** are beside them and need `admin`.
+- **Add stack** needs `admin` and leads through three steps, each with a plan
+  of its own:
+  1. **The repository:** the values under [Creating a stack](#creating-a-stack).
+     The sign-in follows the kind of URL you type.
+  2. **Its secrets:** env values and, for the sign-in "HTTPS user and token",
+     that pair, which the first fetch needs. **Skip** goes on without env
+     values. Saving asks for your authenticator code.
+  3. **The first deploy:** for the sign-in "Deploy key (SSH)" the dialog shows
+     the key to add to the Git host, and **Check now**, then **Try again**,
+     fetches until the Git host accepts it. Any other stack is fetched by
+     itself. The first deploy's plan opens once a fetch succeeded.
+
+You can stop after any step with **Later** or Escape: the stack stays, and its
+panel has what is left to do. The secrets come before the deploy key because an
+automatic deploy starts as soon as a fetch succeeds. A public repository is
+fetched soon after you add it, so when its stack needs env values, turn on
+"Deploy new commits automatically" with **Edit** after the first deploy.
+
+A stack whose repository is reached over SSH without a pasted host key line
+says "Host key trusted on first use". A trusted stack shows
+"Trusted with root". On a host whose Docker does not answer, the tab says
+"Install Docker to use stacks" and offers nothing else.
 
 A stack with automatic deploy on is deployed by the controller when a fetch
 finds a new commit, as `system:auto-deploy`; the change, its audit row and its
@@ -43,23 +70,26 @@ Creating a stack takes:
 - **Repository:** `https://host/path`, `ssh://user@host[:port]/path` or
   `user@host:path`. A URL that carries a user's password or an HTTPS user,
   and `file:`, `ext::`, `git://` and local paths, are refused.
-- **Branch** (optional): `main` when left out.
-- **Subdirectory** (optional): the directory of the repository that holds
+- **Branch:** `main` unless you name another.
+- **Directory** (optional): the directory of the repository that holds
   the Compose files; its root when left out.
-- **Compose files** (optional): one to four paths relative to the
-  subdirectory; `compose.yaml` when left out.
-- **Profiles** (optional): the Compose profiles to turn on.
-- **Auth:** `none`, `token` (an HTTPS user and token) or `key` (a deploy
-  key). An SSH repository is read with the deploy key, so it takes `key`;
+- **Compose files:** one to four paths relative to the directory;
+  `compose.yaml` unless you name others.
+- **Sign-in:** "None (public repository)", "HTTPS user and token" or "Deploy
+  key (SSH)"; `none`, `token` and `key` in the CLI and the API, which call it
+  `auth`. An SSH repository is read with the deploy key, so it takes `key`;
   `token` takes an `https://` repository.
-- **Host key** (optional, SSH only): the server's `known_hosts` line. With
+- **Host key line** (optional, SSH only): the server's `known_hosts` line. With
   it the host key is pinned from the first fetch. Without it the first
   fetch accepts the key the server shows, and the plan and the stack say
   "Host key trusted on first use".
-- **Poll interval** (optional): 5 minutes to 24 hours; 15 minutes when left
-  out.
-- **Health wait** (optional): 1 to 30 minutes; 3 minutes when left out.
-- **Auto-deploy** (optional): off when left out.
+- **Check every (minutes):** how often the repository is fetched, 5 minutes to
+  24 hours; 15 minutes unless you say otherwise.
+- **Wait for health (minutes):** how long a deploy waits for its containers, 1
+  to 30 minutes; 3 minutes unless you say otherwise.
+- **Deploy new commits automatically:** off unless you turn it on.
+- **Profiles** (optional): the Compose profiles to turn on. Only the CLI and the
+  API take them.
 
 A create takes no secret. It clones nothing: it records the stack and makes,
 for a stack named `shop`:
@@ -91,19 +121,22 @@ secret, and the next fetch and deploy use the new values.
 
 - A new repository clears the stack's trust and its stored HTTPS user and
   token: both were given for the repository of before.
-- A new branch, subdirectory or list of Compose files clears a trusted
+- A new branch, directory or list of Compose files clears a trusted
   stack's trust.
 - A new repository or branch forgets what the last fetch found; the
   controller fetches the stack again within a minute.
 
-The plan lists the trust and credentials the change clears. Setting auth to `key` needs a stack
-that has a deploy key.
+The plan lists the trust and credentials the change clears. Changing the sign-in
+to "Deploy key (SSH)" needs a stack that has a deploy key: **Rotate key** makes
+the first one.
 
 ### Secrets
 
 `stacks.stack.set-secrets` is the one action a stack's secrets travel
 through, and it needs a step-up. It sets and removes env values and sets or
-clears the HTTPS user and token; what it does not name is kept.
+clears the HTTPS user and token; what it does not name is kept. In the web UI it
+is **Edit secrets**: saved values show masked, a value you type replaces the
+saved one, and a name you remove goes when you save.
 
 - **Env values:** up to 200 pairs, 64 KiB of names and values together. A
   name is letters, digits and underscores and does not start with a digit;
@@ -114,8 +147,8 @@ clears the HTTPS user and token; what it does not name is kept.
   are kept. A value that holds a single quote, a newline or a NUL byte, or
   ends in a backslash, cannot be written that way and is refused with
   `stacks.env_unencodable`. Containers see new values at the next deploy.
-- **HTTPS user and token:** given together, for a stack whose auth is
-  `token`.
+- **HTTPS user and token:** given together, for a stack whose sign-in is
+  "HTTPS user and token".
 
 The values are stored sealed on the host. No read, plan or error returns
 one: a plan names the keys it sets and removes, and it reads the same
@@ -126,14 +159,16 @@ whether or not a value equals the stored one.
 `stacks.stack.rotate-key` replaces a stack's deploy key with a new ed25519
 key and returns its public half, which you add to the repository's deploy
 keys; it needs a step-up. Fetches fail until the repository has the new key.
-On a stack without a key it makes the first one. That is how a stack that
-reads over HTTPS moves to an SSH repository: rotate the key, add it to the
-repository, then edit the stack to the SSH URL with auth `key`.
+In the web UI, **Rotate key** then shows the new key, and **Check now** tells
+whether the Git host accepts it. On a stack without a key it makes the first
+one. That is how a stack that reads over HTTPS moves to an SSH repository:
+rotate the key, add it to the repository, then edit the stack to the SSH URL
+with the sign-in "Deploy key (SSH)".
 
 ### Fetching
 
-`stacks.stack.fetch` reads a stack's branch from its repository and needs
-`operate` on the host. The first fetch clones the repository into the
+`stacks.stack.fetch`, **Check now** in the web UI, reads a stack's branch from
+its repository and needs `operate` on the host. The first fetch clones the repository into the
 checkout without checking any file out; later fetches bring the branch up to
 date. A fetch never changes the checkout's files, so what runs stays as it
 was, and it makes no change in the change history.

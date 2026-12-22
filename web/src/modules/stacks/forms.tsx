@@ -3,10 +3,9 @@ import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/ale
 import { Label } from "darkraise-ui/components/label"
 import { Switch } from "darkraise-ui/components/switch"
 import { CheckField, FormDialog, Picker, TextField } from "@/components/form-dialog"
-import { lines, whole } from "@/lib/form"
 import { useFormPlan } from "@/lib/form-plan"
 import type { Review } from "@/lib/reviews"
-import { HOST_KEY_PINNED, SIGN_IN, type Stack } from "./stacks"
+import { HOST_KEY_PINNED, readDraft, SIGN_IN, STACK_FIELDS, type Stack, type StackDraft, type StackField } from "./stacks"
 
 interface FormProps {
   hostId: string
@@ -43,12 +42,77 @@ export function TrustForm({ hostId, stack: { name }, hidden, onCancel, onReview 
   )
 }
 
-const EDIT = "stacks.stack.edit"
-const EDIT_FIELDS = ["repository", "branch", "subdirectory", "composeFiles", "auth", "knownHosts", "pollMinutes", "healthWaitMinutes"] as const
-type EditField = (typeof EDIT_FIELDS)[number]
+const ROTATE = "stacks.stack.rotate-key"
 
-const POLL = { min: 5, max: 24 * 60 }
-const HEALTH = { min: 1, max: 30 }
+// RotateForm says what a new deploy key does before the code is asked for;
+// onRotated shows the key that was made.
+export function RotateForm({ hostId, stack: { name, auth }, hidden, onCancel, onReview, onRotated }: FormProps & { onRotated: () => void }) {
+  const plan = useFormPlan({
+    action: ROTATE,
+    hostId,
+    fields: [],
+    onPlanned: (made, input) => onReview({ action: ROTATE, title: `Rotate the deploy key of ${name}`, input, done: `${name} has a new deploy key`, plan: made, next: onRotated }),
+  })
+  const used = auth === "key"
+  return (
+    <FormDialog
+      title={`Rotate the deploy key of ${name}`}
+      description={used ? "Fetches fail until the Git host accepts the new key." : "A stack needs a deploy key before it moves to an SSH repository."}
+      hidden={hidden}
+      busy={plan.busy}
+      refused={plan.refused[""]}
+      onCancel={onCancel}
+      onSubmit={(form) => plan.submit(form, { name })}
+    >
+      <p className="text-sm">{used ? "The new key is shown next. Remove the old one from the Git host." : "Fetches do not use it until Edit sets such a repository."}</p>
+      <p className="text-xs text-muted-foreground">Rotate key asks for your authenticator code first.</p>
+    </FormDialog>
+  )
+}
+
+interface StackFieldsProps {
+  // Starts the ids of the fields.
+  id: string
+  draft: StackDraft
+  problems: Partial<Record<StackField, string>>
+  // What the host refused, by field.
+  refused: Record<string, string>
+  submitted: boolean
+  hostKeyNote: string
+  onChange: (change: Partial<StackDraft>) => void
+}
+
+// StackFields are the fields that a new stack and an edit share.
+export function StackFields({ id, draft, problems, refused, submitted, hostKeyNote, onChange }: StackFieldsProps) {
+  const field = (key: StackField) => ({
+    id: `${id}-${key}`,
+    value: draft[key],
+    error: (submitted || draft[key] !== "" ? problems[key] : undefined) ?? refused[key],
+    onChange: (value: string) => onChange({ [key]: value }),
+  })
+  return (
+    <>
+      <TextField label="Repository" {...field("repository")} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label="Branch" {...field("branch")} />
+        <TextField label="Directory (optional)" {...field("subdirectory")} />
+      </div>
+      <TextField label="Compose files, one a line" rows={2} {...field("composeFiles")} />
+      <Picker label="Sign-in" options={Object.entries(SIGN_IN)} {...field("auth")} />
+      {draft.auth === "key" && <TextField label="Host key line (optional)" rows={2} note={hostKeyNote} {...field("knownHosts")} />}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label="Check every (minutes)" numeric {...field("pollMinutes")} />
+        <TextField label="Wait for health (minutes)" numeric {...field("healthWaitMinutes")} />
+      </div>
+      <div className="flex items-center gap-2">
+        <Switch id={`${id}-auto`} checked={draft.autoDeploy} onCheckedChange={(autoDeploy) => onChange({ autoDeploy })} />
+        <Label htmlFor={`${id}-auto`}>Deploy new commits automatically</Label>
+      </div>
+    </>
+  )
+}
+
+const EDIT = "stacks.stack.edit"
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i])
 
@@ -67,7 +131,7 @@ function clears(stack: Stack, repository: boolean, source: boolean): [title: str
 export function EditForm({ hostId, stack, hidden, onCancel, onReview }: FormProps) {
   const { name } = stack
   const pinned = stack.hostKey === HOST_KEY_PINNED
-  const [draft, setDraft] = useState<Record<EditField, string>>({
+  const [draft, setDraft] = useState<StackDraft>({
     repository: stack.repository,
     branch: stack.branch,
     subdirectory: stack.subdirectory,
@@ -76,27 +140,18 @@ export function EditForm({ hostId, stack, hidden, onCancel, onReview }: FormProp
     knownHosts: "",
     pollMinutes: String(stack.pollMinutes),
     healthWaitMinutes: String(stack.healthWaitMinutes),
+    autoDeploy: stack.autoDeploy,
   })
-  const [autoDeploy, setAutoDeploy] = useState(stack.autoDeploy)
   const [submitted, setSubmitted] = useState(false)
   const plan = useFormPlan({
     action: EDIT,
     hostId,
-    fields: EDIT_FIELDS,
+    fields: STACK_FIELDS,
     onPlanned: (made, input) => onReview({ action: EDIT, title: `Edit stack ${name}`, input, done: `${name} saved`, plan: made }),
   })
 
-  const pollMinutes = whole(draft.pollMinutes, POLL.min, POLL.max)
-  const healthWaitMinutes = whole(draft.healthWaitMinutes, HEALTH.min, HEALTH.max)
-  const problems: Partial<Record<EditField, string>> = {
-    pollMinutes: pollMinutes === null ? `Use ${POLL.min} to ${POLL.max}` : undefined,
-    healthWaitMinutes: healthWaitMinutes === null ? `Use ${HEALTH.min} to ${HEALTH.max}` : undefined,
-  }
-  const repository = draft.repository.trim()
-  const branch = draft.branch.trim()
-  const subdirectory = draft.subdirectory.trim()
-  const composeFiles = lines(draft.composeFiles)
-  const knownHosts = draft.knownHosts.trim()
+  const { values, problems } = readDraft(draft)
+  const { repository, branch, subdirectory, composeFiles, knownHosts, pollMinutes, healthWaitMinutes } = values
   const ssh = draft.auth === "key"
   const newRepository = repository !== stack.repository
   const newFiles = !same(composeFiles, stack.composeFiles)
@@ -115,19 +170,9 @@ export function EditForm({ hostId, stack, hidden, onCancel, onReview }: FormProp
       ...(!ssh && pinned && { knownHosts: "" }),
       ...(pollMinutes !== stack.pollMinutes && { pollMinutes }),
       ...(healthWaitMinutes !== stack.healthWaitMinutes && { healthWaitMinutes }),
-      ...(autoDeploy !== stack.autoDeploy && { autoDeploy }),
+      ...(draft.autoDeploy !== stack.autoDeploy && { autoDeploy: draft.autoDeploy }),
     }
   }
-
-  const field = (key: EditField) => ({
-    id: `stack-edit-${key}`,
-    value: draft[key],
-    error: (submitted || draft[key] !== "" ? problems[key] : undefined) ?? plan.refused[key],
-    onChange: (value: string) => {
-      setDraft((d) => ({ ...d, [key]: value }))
-      plan.forget()
-    },
-  })
 
   return (
     <FormDialog
@@ -139,32 +184,21 @@ export function EditForm({ hostId, stack, hidden, onCancel, onReview }: FormProp
       onCancel={onCancel}
       onSubmit={(form) => {
         setSubmitted(true)
-        plan.submit(form, pollMinutes === null || healthWaitMinutes === null ? null : input())
+        plan.submit(form, Object.keys(problems).length > 0 ? null : input())
       }}
     >
-      <TextField label="Repository" {...field("repository")} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <TextField label="Branch" {...field("branch")} />
-        <TextField label="Directory (optional)" {...field("subdirectory")} />
-      </div>
-      <TextField label="Compose files, one a line" rows={2} {...field("composeFiles")} />
-      <Picker label="Sign-in" options={Object.entries(SIGN_IN)} {...field("auth")} />
-      {ssh && (
-        <TextField
-          label="Host key line (optional)"
-          rows={2}
-          note={pinned ? "A line is stored and stays unless you paste another." : "Left empty, the first fetch trusts the key the server shows."}
-          {...field("knownHosts")}
-        />
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <TextField label="Check every (minutes)" numeric {...field("pollMinutes")} />
-        <TextField label="Wait for health (minutes)" numeric {...field("healthWaitMinutes")} />
-      </div>
-      <div className="flex items-center gap-2">
-        <Switch id="stack-edit-auto" checked={autoDeploy} onCheckedChange={setAutoDeploy} />
-        <Label htmlFor="stack-edit-auto">Deploy new commits automatically</Label>
-      </div>
+      <StackFields
+        id="stack-edit"
+        draft={draft}
+        problems={problems}
+        refused={plan.refused}
+        submitted={submitted}
+        hostKeyNote={pinned ? "A line is stored and stays unless you paste another." : "Left empty, the first fetch trusts the key the server shows."}
+        onChange={(change) => {
+          setDraft((d) => ({ ...d, ...change }))
+          plan.forget()
+        }}
+      />
       {cleared !== null && (
         <Alert variant="warning">
           <AlertTitle as="h3">{cleared[0]}</AlertTitle>

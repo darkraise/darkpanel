@@ -4,7 +4,8 @@ import * as m12 from "../src/modules/m12-fixtures"
 
 // The Stacks tab (spec UI-6, UX-1, UX-7, UX-9) by keyboard alone: a stack that
 // is behind deployed and checked, one refused by the policy and then trusted
-// with the code, one edited and one deleted; and no sideways scroll at each
+// with the code, one added up to its first deploy, one given other secrets and
+// a new key, one edited and one deleted; and no sideways scroll at each
 // viewport.
 const TAB = () => `http://127.0.0.1:${process.env.E2E_PORT}/hosts/${HOST_ID}/stacks`
 const VIEWPORTS = [
@@ -20,6 +21,8 @@ const PLANNED = [
   { op: "+", text: "service api: configuration changed (healthcheck, volumes)" },
   { op: "+", text: "service redis: image changed" },
 ]
+
+const STEP_UP = ["stacks.stack.trust", "stacks.stack.set-secrets", "stacks.stack.rotate-key"]
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })
 const actionOf = (route: Route) => /actions\/([^/]+)/.exec(route.request().url())![1]!
@@ -49,14 +52,23 @@ async function open(page: Page, scope: true | "operate" | "read" = true) {
     refused: false,
     state: "completed",
     stack: { ...m12.stackDetail } as Partial<typeof m12.stackDetail> | null,
+    // How the fetches end, in turn.
+    fetches: [] as string[],
   }
   await mockApi(page, { signedIn: true, m12: scope })
   await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-stacks.stack.deploy" })}\n\n` }))
   await page.route(/\/actions\/stacks\.stack\.list\/v1\/read$/, (route) => json(route, { output: { stacks: seen.stack === null ? [] : [seen.stack] } }))
-  await page.route(/\/actions\/stacks\.stack\.get\/v1\/read$/, (route) => json(route, { output: seen.stack }))
+  await page.route(/\/actions\/stacks\.stack\.get\/v1\/read$/, (route) => {
+    const { name } = (route.request().postDataJSON() as { input: { name: string } }).input
+    return json(route, { output: name === "blog" ? { ...m12.stackDetail, name, deployed: "", head: "", behind: null, commits: [], deploys: [], envNames: [], auto: null } : seen.stack })
+  })
+  await page.route(/\/actions\/stacks\.stack\.fetch\/v1\/read$/, (route) => {
+    const result = seen.fetches.shift()!
+    return json(route, { output: { name: "blog", deployed: "", head: result === "ok" ? HEAD : "", commits: [], fetchedAt: m12.m12Now, result } })
+  })
   await page.route(/\/actions\/stacks\.[^/]+\/v1\/plan$/, (route) => {
     const action = actionOf(route)
-    if (action === "stacks.stack.trust" && !seen.elevated) return json(route, { type: "about:blank", title: "Step-up required", status: 403, detail: "Enter a fresh authenticator code", code: "auth.step_up_required" }, 403)
+    if (STEP_UP.includes(action) && !seen.elevated) return json(route, { type: "about:blank", title: "Step-up required", status: 403, detail: "Enter a fresh authenticator code", code: "auth.step_up_required" }, 403)
     const { input } = route.request().postDataJSON() as { input: Record<string, unknown> }
     seen.planned.push({ action, input })
     if (seen.refused && action === "stacks.stack.deploy") return json(route, { type: "about:blank", title: "Refused", status: 422, detail: "the untrusted stack policy refuses compose.yaml", ...m12.restrictedRefusal }, 422)
@@ -189,13 +201,104 @@ test("a refused deploy names the keys, and trusting asks for the code", async ({
   expect(seen.planned.map((p) => p.action)).toEqual(["stacks.stack.deploy", "stacks.stack.trust"])
 })
 
+async function enterCode(page: Page) {
+  await expect(page.getByLabel("Authenticator code", { exact: true })).toBeFocused()
+  await page.keyboard.type("123456")
+  await page.keyboard.press("Enter")
+}
+
+test("add an SSH stack through its secrets, its key and its first deploy by keyboard", async ({ page }) => {
+  const seen = await open(page)
+  seen.fetches = ["auth_failed", "ok"]
+  await press(page, page.getByRole("button", { name: "Add stack" }))
+  const form = page.getByRole("dialog", { name: "Add a stack on web-1" })
+  await expect(form.getByLabel("Name", { exact: true })).toBeFocused()
+  await page.keyboard.type("blog")
+  await page.keyboard.press("Tab")
+  await page.keyboard.type("git@github.com:acme/blog.git")
+  await expect(form.getByLabel("Sign-in")).toHaveText("Deploy key (SSH)")
+  await press(page, form.getByRole("button", { name: "Review change" }))
+  await press(page, page.getByRole("dialog", { name: "Add stack blog" }).getByRole("button", { name: "Apply" }))
+
+  const secrets = page.getByRole("dialog", { name: "Stack secrets" })
+  await expect(secrets.getByLabel("Variable 1 name")).toBeFocused()
+  await page.keyboard.type("DATABASE_URL")
+  await page.keyboard.press("Tab")
+  await page.keyboard.type("postgresql://blog")
+  await press(page, secrets.getByRole("button", { name: "Review change" }))
+  await enterCode(page)
+  await press(page, page.getByRole("dialog", { name: "Save the secrets of blog" }).getByRole("button", { name: "Apply" }))
+
+  const access = page.getByRole("dialog", { name: "Add this deploy key to the Git host" })
+  const key = access.getByLabel("Deploy key", { exact: true })
+  await expect(key).toHaveValue(m12.deployKey.publicKey)
+  await press(page, access.getByRole("button", { name: "Check now" }))
+  await expect(access.getByRole("alert")).toContainText("github.com did not accept the key yet.")
+  await expect(access.getByRole("button", { name: "Try again" }), "the button keeps the focus while it fetches").toBeFocused()
+  await page.keyboard.press("Enter")
+
+  const deploy = page.getByRole("dialog", { name: `Deploy blog at ${SHORT}` })
+  await press(page, deploy.getByRole("button", { name: "Apply" }))
+  await expect(deploy.getByTestId("change-done")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Add stack" }), "the button that started the flow has the focus again").toBeFocused()
+  expect(seen.planned).toEqual([
+    { action: "stacks.stack.create", input: { name: "blog", repository: "git@github.com:acme/blog.git", branch: "main", composeFiles: ["compose.yaml"], auth: "key", pollMinutes: 15, healthWaitMinutes: 3 } },
+    { action: "stacks.stack.set-secrets", input: { name: "blog", env: { DATABASE_URL: "postgresql://blog" } } },
+    { action: "stacks.stack.deploy", input: { name: "blog", commit: HEAD } },
+  ])
+})
+
+test("change the secrets of a stack and make it a new key by keyboard", async ({ page }) => {
+  const seen = await open(page)
+  await press(page, theName(page))
+  const sheet = theSheet(page)
+  const edit = sheet.getByRole("button", { name: "Edit secrets" })
+  await press(page, edit)
+  const secrets = page.getByRole("dialog", { name: "Edit secrets of shop" })
+  await expect(secrets.getByLabel("New value of DATABASE_URL")).toBeFocused()
+  await page.keyboard.type("postgresql://new")
+  await press(page, secrets.getByRole("button", { name: "Remove SMTP_PASSWORD" }))
+  await expect(secrets.getByRole("button", { name: "Keep SMTP_PASSWORD" })).toBeFocused()
+  await press(page, secrets.getByRole("button", { name: "Add value" }))
+  await expect(secrets.getByLabel("Variable 2 name")).toBeFocused()
+  await press(page, secrets.getByRole("button", { name: "Remove variable 2" }))
+  await expect(secrets.getByRole("button", { name: "Add value" })).toBeFocused()
+  await press(page, secrets.getByRole("button", { name: "Review change" }))
+  await enterCode(page)
+  const save = page.getByRole("dialog", { name: "Save the secrets of shop" })
+  await press(page, save.getByRole("button", { name: "Apply" }))
+  await expect(save.getByTestId("change-done")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(save).toBeHidden()
+  await expect(sheet, "Escape closes the change dialog and not the sheet under it").toBeVisible()
+  await expect(edit).toBeFocused()
+
+  const rotate = sheet.getByRole("button", { name: "Rotate key" })
+  await press(page, rotate)
+  const confirm = page.getByRole("dialog", { name: "Rotate the deploy key of shop" })
+  await press(page, confirm.getByRole("button", { name: "Review change" }))
+  await press(page, confirm.getByRole("button", { name: "Apply" }))
+  const access = page.getByRole("dialog", { name: "Add this deploy key to the Git host" })
+  await expect(access.getByLabel("Deploy key", { exact: true })).toHaveValue(m12.deployKey.publicKey)
+  await page.keyboard.press("Escape")
+  await expect(access).toBeHidden()
+  await expect(sheet).toBeVisible()
+  expect(seen.planned).toEqual([
+    { action: "stacks.stack.set-secrets", input: { name: "shop", env: { DATABASE_URL: "postgresql://new" }, removeEnv: ["SMTP_PASSWORD"] } },
+    { action: "stacks.stack.rotate-key", input: { name: "shop" } },
+  ])
+})
+
 test("edit a stack, then delete it with its volumes, by keyboard", async ({ page }) => {
   const seen = await open(page)
   const actions = page.getByRole("button", { name: "Actions for shop" })
   await press(page, actions)
   await expect(page.getByRole("menuitem", { name: "Deploy" })).toBeFocused()
-  await page.keyboard.type("Ed")
-  await expect(page.getByRole("menuitem", { name: "Edit" })).toBeFocused()
+  await page.keyboard.press("End")
+  await page.keyboard.press("ArrowUp")
+  await expect(page.getByRole("menuitem", { name: "Edit", exact: true })).toBeFocused()
   await page.keyboard.press("Enter")
   const edit = page.getByRole("dialog", { name: "Edit stack shop" })
   await expect(edit.getByLabel("Repository")).toBeFocused()

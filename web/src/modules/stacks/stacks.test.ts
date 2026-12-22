@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { stacksBehind, stacksDefault } from "@/modules/m12-fixtures"
-import { actionsOf, actorText, behindText, deployRange, deployResult, stoppedAt, violation, type Deploy, type Stack } from "./stacks"
+import { actionsOf, actorText, behindText, deployRange, deployResult, envNameProblem, envValueProblem, gitHost, isSSH, nameProblem, stoppedAt, unfetched, violation, type Deploy, type Stack } from "./stacks"
 
 const A = "a".repeat(40)
 const B = "b".repeat(40)
@@ -75,6 +75,64 @@ test("a stack offers what it can do: no Deploy before a fetch, no Update before 
   expect(labels({ head: "", deployed: "" })).toEqual(["Check now"])
   expect(labels({ deployed: "" })).toEqual(["Deploy", "Check now"])
   expect(labels({})).toEqual(["Deploy", "Check now", "Update"])
-  expect(labels({}, true)).toEqual(["Deploy", "Check now", "Update", "Trust", "Edit", "Delete"])
-  expect(labels({ trusted: true }, true)).toEqual(["Deploy", "Check now", "Update", "Untrust", "Edit", "Delete"])
+  expect(labels({}, true)).toEqual(["Deploy", "Check now", "Update", "Edit secrets", "Rotate key", "Trust", "Edit", "Delete"])
+  expect(labels({ trusted: true }, true)).toEqual(["Deploy", "Check now", "Update", "Edit secrets", "Rotate key", "Untrust", "Edit", "Delete"])
+})
+
+// The forms of a URL that parseRepoURL in internal/modules/stacks/validate.go takes.
+test.each<[string, string, boolean]>([
+  ["https://github.com/acme/shop.git", "github.com", false],
+  ["https://git.acme.dev:8443/shop", "git.acme.dev", false],
+  ["git@github.com:acme/shop.git", "github.com", true],
+  ["ssh://git@git.acme.dev:2222/shop.git", "git.acme.dev", true],
+  ["ssh://git@[2001:db8::1]:22/shop.git", "[2001:db8::1]", true],
+])("%s is on %s", (url, host, ssh) => {
+  expect(gitHost(url)).toBe(host)
+  expect(isSSH(url)).toBe(ssh)
+})
+
+test.each<[string, string | undefined]>([
+  ["shop-2", undefined],
+  ["", "Enter a name"],
+  ["Shop", "Use lower case letters, digits and hyphens"],
+  ["-shop", "Start with a letter or a digit"],
+  ["s".repeat(40), undefined],
+  ["s".repeat(41), "Use at most 40 characters"],
+  ["darkpanel-x", "Names that start with darkpanel are Darkpanel's own"],
+  ["shop", "shop already exists"],
+])("a new stack named %j: %s", (name, problem) => expect(nameProblem(name, [{ name: "shop" }])).toBe(problem))
+
+// The rules of checkEnv in internal/modules/stacks/envfile.go.
+describe("an env value", () => {
+  test.each<[string, string | undefined]>([
+    ["DATABASE_URL", undefined],
+    ["_x9", undefined],
+    ["", "Enter a name"],
+    ["MY-VAR", "Use letters, digits and underscores"],
+    ["9LIVES", "Start with a letter or an underscore"],
+    ["DARKPANEL_X", "Names that start with DARKPANEL_ are Darkpanel's own"],
+    ["TAKEN", "TAKEN is listed twice"],
+  ])("named %j: %s", (name, problem) => expect(envNameProblem(name, ["TAKEN"])).toBe(problem))
+
+  test.each<[string, boolean]>([
+    ["postgresql://shop:p$w#\"@db/shop", true],
+    ["it's", false],
+    ["C:\\dir", true],
+    ["C:\\dir\\", false],
+  ])("%j can be written: %s", (value, fine) => expect(envValueProblem(value) === undefined).toBe(fine))
+})
+
+describe("a first fetch that read nothing", () => {
+  const github = "git@github.com:acme/shop.git"
+
+  test.each<[Stack["auth"], string]>([
+    ["key", "github.com did not accept the key yet."],
+    ["token", "github.com did not accept the user and token."],
+    ["none", "github.com asks for a sign-in. For a private repository, set one with Edit."],
+  ])("names what the host refused of the sign-in %s", (auth, text) => expect(unfetched({ repository: github, auth }, "auth_failed")).toEqual(["Sign-in refused", text]))
+
+  test("says why otherwise, and that another fetch runs", () => {
+    expect(unfetched({ repository: github, auth: "key" }, "host_key_mismatch")).toEqual(["Host key mismatch", "The server showed another host key than the one this stack trusts."])
+    expect(unfetched({ repository: github, auth: "key" }, "")).toEqual(["Another fetch is running", "Try again when it has ended."])
+  })
 })

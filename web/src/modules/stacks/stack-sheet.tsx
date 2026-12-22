@@ -7,7 +7,7 @@ import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "darkraise-ui/components/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { listUsers, readAction, USERS_QUERY_KEY } from "@/api/client"
+import { listUsers, USERS_QUERY_KEY } from "@/api/client"
 import { CopyField } from "@/components/secret-clipboard"
 import { Loading, LoadError, Section, ShowMore, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -16,7 +16,7 @@ import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
-import { actionsOf, actorText, autoDeploying, behindText, deployRange, deployResult, fetchWords, short, SIGN_IN, stacksKey, stoppedAt, type Commit, type Deploy, type Stack, type StackDetail, type StackPick } from "./stacks"
+import { actionsOf, actorText, autoDeploying, behindText, deployRange, deployResult, fetchWords, short, SIGN_IN, stackQuery, stoppedAt, type Commit, type Deploy, type Stack, type StackDetail, type StackPick } from "./stacks"
 
 const FIRST_COMMITS = 10
 
@@ -139,8 +139,7 @@ export interface StackSheetProps {
 // read, and, by role, what changes it (UI-6).
 export function StackSheet({ hostId, stack: row, operator, admin, covered, deploying, checking, refreshMs, onClose, onPick }: StackSheetProps) {
   const detail = useQuery({
-    queryKey: stacksKey(hostId, "stack.get", row.name),
-    queryFn: () => readAction<StackDetail>("stacks.stack.get", 1, { name: row.name }, hostId),
+    ...stackQuery(hostId, row.name),
     refetchInterval: (q) => refreshMs(deploying || (q.state.data !== undefined && autoDeploying(q.state.data))),
   })
   const stack: Stack = detail.data ?? row
