@@ -482,6 +482,7 @@ type user struct {
 	Version    int    // the credentials version it last said it holds
 	Location   string // where an admin set its repository up
 	Claimed    string // where it last said that it has it
+	SettingUp  string // the change that still sets its repository up; only recipients reads it
 }
 
 // canForget reports whether u can be asked to forget its repository.
@@ -545,6 +546,34 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 		out = append(out, u)
 	}
 	return out, rows.Err()
+}
+
+// recipients are the hosts that may be sent the credentials of destination id:
+// its users and, as such, those whose repository there a change still sets up.
+func recipients(ctx context.Context, q querier, id string) ([]user, error) {
+	hosts, err := users(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.QueryContext(ctx, `SELECT c.id, h.id, h.name FROM core_changes c JOIN core_hosts h ON h.id = c.input_json ->> '$.hostId'
+		WHERE c.action IN (?, ?) AND c.state IN (?, ?) AND c.input_json ->> '$.destination' = ? ORDER BY c.id`,
+		refInit.Name, refAdopt.Name, core.StateApplying, core.StateRecovering, id)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read the setups at destination %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var u user
+		if err := rows.Scan(&u.SettingUp, &u.ID, &u.Name); err != nil {
+			return nil, fmt.Errorf("backups: read the setups at destination %s: %w", id, err)
+		}
+		if at := slices.IndexFunc(hosts, func(h user) bool { return h.ID == u.ID }); at >= 0 {
+			hosts[at].SettingUp = u.SettingUp
+		} else {
+			hosts = append(hosts, u)
+		}
+	}
+	return hosts, rows.Err()
 }
 
 func userNames(users []user) []string {
@@ -990,7 +1019,7 @@ func (destinationUpdate) plan(ctx context.Context, env core.Env, in DestinationU
 	if err := pinned(ctx, q, r, in.Kind, f); err != nil {
 		return change{}, err
 	}
-	hosts, err := users(ctx, q, r.ID)
+	hosts, err := recipients(ctx, q, r.ID)
 	if err != nil {
 		return change{}, err
 	}
@@ -1024,15 +1053,42 @@ func leaveOut(hosts []user, names []string) []user {
 	for i, u := range hosts {
 		if slices.Contains(names, u.Name) {
 			out = append(out, u)
-			hosts[i].SetUp = false
+			hosts[i].SetUp, hosts[i].SettingUp = false, ""
 		}
 	}
 	return out
 }
 
+// hash is the state hash of a plan of c, which says whom c sends the
+// credentials. The next version is not in it: a host could raise the one it
+// claims, and so make every plan stale.
+func (c change) hash() string {
+	hash := rowHash(c.r)
+	for _, u := range c.hosts {
+		if u.SetUp || u.SettingUp != "" {
+			hash += fmt.Sprintf(";%s:%t,%s", u.ID, u.SetUp, u.SettingUp)
+		}
+	}
+	return hash
+}
+
 // record stores what c changes of the hosts, in the transaction that stores the
-// update env runs. The plan named the hosts it touches.
-func (c change) record(ctx context.Context, env core.Env, tx *sql.Tx) error {
+// update env runs. Until that began, a host could refuse to forget its
+// repository and so become one that is sent the credentials.
+func (c change) record(ctx context.Context, env core.Env, tx *sql.Tx, withhold []string) error {
+	hosts, err := recipients(ctx, tx, c.r.ID)
+	if err != nil {
+		return err
+	}
+	c.hosts, c.withheld = hosts, leaveOut(hosts, withhold)
+	planned, err := plannedHash(ctx, tx, env.ChangeID)
+	if err != nil {
+		return err
+	}
+	if c.hash() != planned {
+		return core.Definite(errcode.New(errcode.PlanStateChanged,
+			"the hosts that are sent the credentials of destination "+c.r.Name+" changed since the plan was made; plan again"))
+	}
 	for _, u := range c.withheld {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_given_up (origin, host_id, destination_id, at) VALUES (?, ?, ?, `+newestChange+`)`,
 			env.ChangeID, u.ID, c.r.ID); err != nil {
@@ -1068,9 +1124,15 @@ func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in Destinatio
 		diff = append(diff, core.DiffLine{Op: " ", Text: "used by " + strings.Join(userNames(c.hosts), ", ")})
 	}
 	withheld := userNames(c.withheld)
-	if names := userNamesOf(c.hosts, func(u user) bool { return !u.SetUp && !slices.Contains(withheld, u.Name) }); len(names) > 0 {
+	if names := userNamesOf(c.hosts, func(u user) bool { return !u.SetUp && u.SettingUp == "" && !slices.Contains(withheld, u.Name) }); len(names) > 0 {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "not sent to " + strings.Join(names, ", ") +
 			": no setup of its repository here by an admin stands"})
+	}
+	for _, u := range c.hosts {
+		if u.SettingUp != "" && !u.SetUp {
+			diff = append(diff, core.DiffLine{Op: " ", Text: "sent to " + u.Name + " too once change " + u.SettingUp +
+				", which still sets its repository up, completes; name the host in withhold if it is not to have them"})
+		}
 	}
 	if names := userNamesOf(c.hosts, func(u user) bool { return u.SetUp && u.FromBackup }); len(names) > 0 {
 		diff = append(diff, core.DiffLine{Op: "+", Text: "sent to " + strings.Join(names, ", ") + " from now on: the controller knows of its setup " +
@@ -1088,7 +1150,7 @@ func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in Destinatio
 	}
 	diff = append(diff, core.DiffLine{Op: " ",
 		Text: "undone by restoring the previous settings and secrets as a new credentials version"})
-	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: fmt.Sprintf("%s;%d", rowHash(c.r), c.want.Version)}, nil
+	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: c.hash()}, nil
 }
 
 func (h destinationUpdate) Apply(ctx context.Context, env core.Env, in DestinationUpdateInput) (Destination, error) {
@@ -1104,7 +1166,7 @@ func (h destinationUpdate) Apply(ctx context.Context, env core.Env, in Destinati
 	if err := sealed(env, &c.want, c.s, c.prev, &c.r); err != nil {
 		return Destination{}, err
 	}
-	if err := write(ctx, env, &c.r, &c.want, c.prev, func(tx *sql.Tx) error { return c.record(ctx, env, tx) }); err != nil {
+	if err := write(ctx, env, &c.r, &c.want, c.prev, func(tx *sql.Tx) error { return c.record(ctx, env, tx, in.Withhold) }); err != nil {
 		return Destination{}, err
 	}
 	credentialsChanged()

@@ -70,6 +70,7 @@ var (
 	refStore  = core.ActionRef{Name: moduleID + ".repo.store", Version: 1}
 	refAttach = core.ActionRef{Name: moduleID + ".repo.attach", Version: 1}
 	refCheck  = core.ActionRef{Name: moduleID + ".repo.check", Version: 1}
+	refAdopt  = core.ActionRef{Name: moduleID + ".repo.adopt", Version: 1}
 )
 
 // repoHostPattern is a host name a repository location can end in; the
@@ -177,7 +178,7 @@ func repoInitActions() []core.ActionDef {
 			Summary: "Keep a host repository's password on the controller, and hold it once the host accepted it; a step of backups.repo.init only.",
 		}, repoStore{}),
 		core.DefineMutating[AdoptInput, RepoRef](core.ActionSpec{
-			Name: moduleID + ".repo.adopt", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
+			Name: refAdopt.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideController,
 			MinScope: core.ScopeAdmin, AdminRecord: true, StepUp: true, ForwardOnly: true, Converges: true,
 			LockKeysFor: adoptLockKeys, LockKeyPrefixes: []string{repoLockPrefix},
 			ApplyTimeout: adoptTimeout, LongRunning: true,

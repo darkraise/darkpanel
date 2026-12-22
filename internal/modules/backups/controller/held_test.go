@@ -1050,28 +1050,32 @@ func TestForgetPlannedBeforeAnAdoption(t *testing.T) {
 	r.wantWithheld("forgotten by its word alone", "S3CRET-new")
 }
 
+// settingUp are the ways to set web-1's repository up. Each runs during while
+// it still waits for the host's last answer.
+var settingUp = map[string]func(r *repoRig, during func()){
+	"a setup": func(r *repoRig, during func()) {
+		plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
+		r.ctrl.SetChildren(childHook{kids: plain, step: "store", before: during})
+		defer r.ctrl.SetChildren(plain)
+		r.setUp(repoHost, false)
+	},
+	"an adoption": func(r *repoRig, during func()) {
+		r.claim(r.destination, r.here())
+		r.watch(&hostReads{})
+		r.run.set(map[string]core.CmdResult{"cat config": opened})
+		controller.UseDispatcher(checkHook{r.disp, func(string) { during() }})
+		defer controller.UseDispatcher(r.disp)
+		if _, cv, err := r.adopt(repoHost, "made-up-password"); err != nil || cv.State != core.StateCompleted {
+			r.t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+		}
+	},
+}
+
 // A repository can be forgotten while a setup or an adoption of it still runs,
 // however the host answers either. The admin took it away after that began, so
 // it does not count when it ends.
 func TestForgottenWhileItIsSetUp(t *testing.T) {
-	for name, begin := range map[string]func(r *repoRig, during func()){
-		"a setup": func(r *repoRig, during func()) {
-			plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
-			r.ctrl.SetChildren(childHook{kids: plain, step: "store", before: during})
-			defer r.ctrl.SetChildren(plain)
-			r.setUp(repoHost, false)
-		},
-		"an adoption": func(r *repoRig, during func()) {
-			r.claim(r.destination, r.here())
-			r.watch(&hostReads{})
-			r.run.set(map[string]core.CmdResult{"cat config": opened})
-			controller.UseDispatcher(checkHook{r.disp, func(string) { during() }})
-			defer controller.UseDispatcher(r.disp)
-			if _, cv, err := r.adopt(repoHost, "made-up-password"); err != nil || cv.State != core.StateCompleted {
-				r.t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
-			}
-		},
-	} {
+	for name, begin := range settingUp {
 		t.Run(name, func(t *testing.T) {
 			r := newRepoRig(t)
 			var image string
@@ -1089,6 +1093,41 @@ func TestForgottenWhileItIsSetUp(t *testing.T) {
 				t.Errorf("set up again the host holds %q, withheld from %v; want the credentials of now", r.hostSecret(repoHost), d.CredentialsWithheld)
 			}
 		})
+	}
+}
+
+// A host can leave its setup unfinished until the credentials were changed. The
+// plan of that change names it, and can leave it out.
+func TestUpdateDuringASetup(t *testing.T) {
+	for name, begin := range settingUp {
+		for _, withhold := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, withheld %t", name, withhold), func(t *testing.T) {
+				r := newRepoRig(t)
+				begin(r, func() {
+					in, says := updateOf(r.destination, rotated("AKIA2", "S3CRET-new")), "sent to web-1 too once change "
+					if withhold {
+						in, says = r.withholding("S3CRET-new"), "- sent to web-1 no more"
+					}
+					pv, err := r.env.plan("update", in)
+					if err != nil || !strings.Contains(diffText(pv), says) || strings.Count(diffText(pv), "sent to web-1") != 1 {
+						t.Errorf("update: %v, plan\n%s\nwant only %q", err, diffText(pv), says)
+					}
+					cv, err := r.env.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if cv = r.await(cv.ID); cv.State != core.StateCompleted {
+						t.Errorf("update: state %s, error %+v", cv.State, cv.Error)
+					}
+				})
+				r.watch(&hostReads{})
+				if withhold {
+					r.wantWithheld("withheld meanwhile", "S3CRET-third")
+				} else if d := r.listed(); r.hostSecret(repoHost) != "S3CRET-new" || len(d.CredentialsWithheld) != 0 {
+					t.Errorf("the host holds %q, withheld from %v; want the new credentials", r.hostSecret(repoHost), d.CredentialsWithheld)
+				}
+			})
+		}
 	}
 }
 
@@ -1166,6 +1205,85 @@ func TestForgetRefusedAfterAnUpdate(t *testing.T) {
 			r.watch(&hostReads{})
 			r.wantWithheld("refused after the update", "S3CRET-third")
 		})
+	}
+}
+
+// A setup whose host cannot be reached goes on once it is back.
+func TestUpdateDuringASetupWithoutItsHost(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.sql(`UPDATE core_changes SET state = ? WHERE action = 'backups.repo.init'`, core.StateRecovering)
+	pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+	if err != nil || !strings.Contains(diffText(pv), "sent to web-1 too once change ") {
+		t.Errorf("update: %v, plan\n%s\nwant web-1 named", err, diffText(pv))
+	}
+}
+
+func TestUpdatePlannedBeforeASetup(t *testing.T) {
+	for name, begin := range settingUp {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			begin(r, func() {
+				_, err := r.env.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+				wantCode(t, "an update planned before the setup began", err, errcode.PlanStateChanged)
+			})
+		})
+	}
+}
+
+// An update's plan says which hosts are sent the credentials, and it holds for
+// these only.
+func TestUpdatePlanIsForItsHosts(t *testing.T) {
+	for name, refuse := range map[string]func(r *repoRig, forget core.PlanView){
+		"before the apply": func(r *repoRig, forget core.PlanView) { r.sent(forget, false) },
+		"as the change begins": func(r *repoRig, _ core.PlanView) {
+			r.sql(`CREATE TRIGGER refused AFTER INSERT ON core_changes BEGIN UPDATE backups_given_up SET at = ''; END`)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			r.watch(&hostReads{})
+			forget := r.planForget(repoHost)
+			r.index(repoHost, forget)
+			r.sent(forget, true)
+			pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+			if err != nil || !strings.Contains(diffText(pv), "not sent to web-1") {
+				t.Fatalf("update: %v, plan\n%s\nwant web-1 left out", err, diffText(pv))
+			}
+			refuse(r, forget)
+			cv, err := r.env.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+			code := errcode.From(err).Code
+			if err == nil && cv.Error != nil {
+				code = errcode.Code(cv.Error.Code)
+			}
+			r.watch(&hostReads{})
+			if d := r.listed(); code != errcode.PlanStateChanged || d.CredentialsVersion != 1 || r.hostSecret(repoHost) != secret {
+				t.Errorf("the update: %v, state %s, error %+v, version %d, the host holds %q; want %s, and nothing changed",
+					err, cv.State, cv.Error, d.CredentialsVersion, r.hostSecret(repoHost), errcode.PlanStateChanged)
+			}
+		})
+	}
+}
+
+// The version that a host claims decides the next one only. A host that raises
+// it all the time makes no plan stale.
+func TestUpdateWhileAHostRaisesItsVersion(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(lists(t, r.entry(2)))
+	pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.watch(lists(t, r.entry(3)))
+	cv, err := r.env.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+	if d := r.listed(); err != nil || cv.State != core.StateCompleted || d.CredentialsVersion != 4 {
+		t.Errorf("the update: %v, state %s, error %+v, version %d; want it done as version 4", err, cv.State, cv.Error, d.CredentialsVersion)
 	}
 }
 
