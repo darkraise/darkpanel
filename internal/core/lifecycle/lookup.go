@@ -101,6 +101,11 @@ func (e *Engine) lookup(ctx context.Context, q queryer, planID string, private b
 		Scan(&lk.Made, &lk.Unresolved); err != nil {
 		return core.PlanLookup{}, fmt.Errorf("lifecycle: count effects of %s: %w", v.ID, err)
 	}
+	if undoable(v.State) && v.Owner == "" {
+		if lk.TakenSince, err = takenSince(ctx, q, v.ID); err != nil {
+			return core.PlanLookup{}, err
+		}
+	}
 	if private {
 		var ct []byte
 		if err := q.QueryRowContext(ctx, "SELECT private_output_ct FROM core_changes WHERE id = ?", v.ID).

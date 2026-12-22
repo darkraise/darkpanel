@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -277,28 +278,35 @@ func giveBackEpochs(ctx context.Context, tx *sql.Tx, changeID string) error {
 	return nil
 }
 
+// takenSince counts, for each key changeID's intent recorded, how far its epoch
+// moved since: by the later changes that took it, less those that gave theirs
+// back.
+func takenSince(ctx context.Context, q queryer, changeID string) (map[string]int64, error) {
+	epochs, err := recordedEpochs(ctx, q, changeID)
+	if err != nil {
+		return nil, err
+	}
+	for key, epoch := range epochs {
+		var cur int64
+		err := q.QueryRowContext(ctx, "SELECT epoch FROM core_lock_epochs WHERE key = ?", key).Scan(&cur)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("lifecycle: read lock epoch %s: %w", key, err)
+		}
+		epochs[key] = cur - epoch
+	}
+	return epochs, nil
+}
+
 // windowOpen returns the first key, in key order, whose epoch moved since
 // changeID's intent recorded it, or "" while every key still has its epoch:
 // the change's undo window is open.
 func windowOpen(ctx context.Context, q queryer, changeID string) (string, error) {
-	epochs, err := recordedEpochs(ctx, q, changeID)
+	since, err := takenSince(ctx, q, changeID)
 	if err != nil {
 		return "", err
 	}
-	keys := make([]string, 0, len(epochs))
-	for key := range epochs {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	for _, key := range keys {
-		var cur int64
-		err := q.QueryRowContext(ctx, "SELECT epoch FROM core_lock_epochs WHERE key = ?", key).Scan(&cur)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return key, nil
-		case err != nil:
-			return "", fmt.Errorf("lifecycle: read lock epoch %s: %w", key, err)
-		case cur != epochs[key]:
+	for _, key := range slices.Sorted(maps.Keys(since)) {
+		if since[key] != 0 {
 			return key, nil
 		}
 	}

@@ -267,6 +267,10 @@ of the others and the delete of its destination. Give such a setup up with
 host still does is not stopped. The setup of a host that was revoked ends by
 itself.
 
+An undo of a setup makes the host forget the repository. It is refused, and
+changes nothing, once anything else changed the host's repositories, such as new
+credentials that were sent to it: forget the repository instead.
+
 When a repository is already there, the dialog offers "Use the existing
 repository". The controller re-sends the password it still holds, and the kit
 then says that the password is unchanged instead of showing it. When it holds

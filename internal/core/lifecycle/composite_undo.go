@@ -5,14 +5,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
 // undoComposite undoes a completed top-level composite whose action sets
-// CompositeUndo: the unwind's start check runs over every step first, and
-// a blocked child refuses the undo and leaves the composite completed.
+// CompositeUndo: the unwind's start check runs over every step first, and a
+// child that is blocked, or whose undo window a later change closed, refuses
+// the undo and leaves the composite completed.
 // Otherwise one transaction takes the composite's lock again, turns the
 // direction to unwind from the last step and moves the change to undoing,
 // and the runner undoes the children newest first, ending reverted or
@@ -56,6 +59,9 @@ func (e *Engine) undoComposite(ctx context.Context, p core.Principal, id string,
 	if block != nil {
 		return core.ChangeView{}, true, e.undoBlocked(ctx, *block, why)
 	}
+	if err := e.windowsOpen(ctx, steps); err != nil {
+		return core.ChangeView{}, true, err
+	}
 	err = e.cfg.Base.DB.Write(ctx, func(tx *sql.Tx) error {
 		if err := uninstallingErr(ctx, tx); err != nil {
 			return err
@@ -92,6 +98,36 @@ func (e *Engine) undoComposite(ctx context.Context, p core.Principal, id string,
 	e.goRun(func() { e.runComposite(id, nil) })
 	v, err := e.Change(ctx, id)
 	return v, true, err
+}
+
+// windowsOpen refuses the undo of a composite one of whose children can no
+// longer be undone, since a change from outside took one of its lock keys: the
+// unwind would stop there, with the steps after it undone and the composite's
+// lock held. The steps after it may have taken the key too, and give it back as
+// they are undone.
+func (e *Engine) windowsOpen(ctx context.Context, steps []stepRow) error {
+	kids, err := e.kids()
+	if err != nil {
+		return err
+	}
+	type lock struct{ host, key string }
+	own := map[lock]int64{} // how often the later steps took it
+	for _, s := range slices.Backward(steps) {
+		if s.PlanID == "" || e.isReadStep(s) {
+			continue
+		}
+		lk, err := lookupChild(ctx, kids, s)
+		if err != nil {
+			return err
+		}
+		for _, key := range slices.Sorted(maps.Keys(lk.TakenSince)) {
+			if lk.TakenSince[key] != own[lock{s.Host, key}] {
+				return errcode.New(errcode.UndoConflict, stepFailure(s, "lock "+key+" was taken by a later change").Message)
+			}
+			own[lock{s.Host, key}]++
+		}
+	}
+	return nil
 }
 
 // undoBlocked is the refusal of an undo whose start check stopped at step

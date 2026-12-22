@@ -1338,19 +1338,22 @@ type ApplyOptions struct {
 
 // PlanLookup is what became of a plan, for a composite following its child.
 // Running: owned by engine, undo or repair. Recovering: owned by module.
-// Terminal: no mechanism owns it, and State says which state.
+// Terminal: no mechanism owns it, and State says which state. TakenSince counts,
+// for each lock key of a change that can be undone, the changes that took the
+// key since: an undo is refused for any but none. An older agent leaves it out.
 type PlanLookup struct {
-	Status        string          `json:"status"` // "absent" | "retired" | "running" | "recovering" | "terminal"
-	ChangeID      string          `json:"changeId,omitempty"`
-	State         string          `json:"state,omitempty"`
-	Owner         string          `json:"owner,omitempty"`    // recovery_owner
-	Deadline      *time.Time      `json:"deadline,omitempty"` // a pending revertible child's revert deadline
-	Made          int             `json:"made"`               // effects made or undoing
-	Unresolved    int             `json:"unresolved"`
-	RepairOutcome string          `json:"repairOutcome,omitempty"`
-	Output        json.RawMessage `json:"output,omitempty"`  // redacted
-	Private       json.RawMessage `json:"private,omitempty"` // only with ?private=1 while the private output is kept
-	Error         *ChangeError    `json:"error,omitempty"`
+	Status        string           `json:"status"` // "absent" | "retired" | "running" | "recovering" | "terminal"
+	ChangeID      string           `json:"changeId,omitempty"`
+	State         string           `json:"state,omitempty"`
+	Owner         string           `json:"owner,omitempty"`    // recovery_owner
+	Deadline      *time.Time       `json:"deadline,omitempty"` // a pending revertible child's revert deadline
+	Made          int              `json:"made"`               // effects made or undoing
+	Unresolved    int              `json:"unresolved"`
+	TakenSince    map[string]int64 `json:"takenSince,omitempty"`
+	RepairOutcome string           `json:"repairOutcome,omitempty"`
+	Output        json.RawMessage  `json:"output,omitempty"`  // redacted
+	Private       json.RawMessage  `json:"private,omitempty"` // only with ?private=1 while the private output is kept
+	Error         *ChangeError     `json:"error,omitempty"`
 }
 
 // RepairRequest asks for the repair of a change in needs_repair.

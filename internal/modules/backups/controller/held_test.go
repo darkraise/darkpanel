@@ -1169,6 +1169,44 @@ func TestForgetRefusedAfterAnUpdate(t *testing.T) {
 	}
 }
 
+// Undoing a setup is refused, and changes nothing, once the host's backups
+// changed since. What happened on another host is none of its business.
+func TestUndoOfASetupAfterALaterChange(t *testing.T) {
+	setup := func(r *repoRig) string {
+		var id string
+		if err := r.env.db.Read().QueryRow(`SELECT set_up_by FROM backups_repo_passwords WHERE host_id = ?`, repoHost).Scan(&id); err != nil {
+			r.t.Fatal(err)
+		}
+		return id
+	}
+	t.Run("another host was set up", func(t *testing.T) {
+		r := newRepoRig(t)
+		r.addHost("h2", "web-2")
+		r.setUp(repoHost, false)
+		id := setup(r)
+		r.setUp("h2", false)
+		if _, err := r.ctrl.Undo(context.Background(), admin, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if v := r.await(id); v.State != core.StateReverted || r.agentRows() != 0 {
+			t.Errorf("the setup is %s, error %+v, %d host rows; want it undone", v.State, v.Error, r.agentRows())
+		}
+	})
+	t.Run("new credentials were sent", func(t *testing.T) {
+		r := newRepoRig(t)
+		r.setUp(repoHost, false)
+		r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-2")))
+		r.watch(&hostReads{})
+		_, err := r.ctrl.Undo(context.Background(), admin, setup(r), nil)
+		wantCode(t, "undo", err, errcode.UndoConflict)
+		r.env.run("update", updateOf(r.destination, rotated("AKIA3", "S3CRET-3")))
+		r.watch(&hostReads{})
+		if d := r.listed(); r.hostSecret(repoHost) != "S3CRET-3" || len(d.CredentialsWithheld) != 0 {
+			t.Errorf("after the refused undo the host holds %q, withheld from %v; want it sent the credentials as before", r.hostSecret(repoHost), d.CredentialsWithheld)
+		}
+	})
+}
+
 // withholding is a change of the rig's destination that leaves web-1 out.
 func (r *repoRig) withholding(key string) controller.DestinationUpdateInput {
 	in := updateOf(r.destination, rotated("AKIA2", key))

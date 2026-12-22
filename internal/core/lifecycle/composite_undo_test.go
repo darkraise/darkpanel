@@ -2,7 +2,9 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -131,6 +133,39 @@ func TestCompletedCompositeUndo(t *testing.T) {
 		if _, ok := f.host.item("web-c"); !ok {
 			t.Error("a refused undo removed web-c")
 		}
+	})
+
+	t.Run("a later change on a child's lock refuses it", func(t *testing.T) {
+		f := newCfxFixture(t, cfuModule{})
+		v := f.completedC(refCfuAdd, "web")
+		pl, err := f.agent.Plan(ctx, cfxRoot, refCstAdd, json.RawMessage(`{"name":"other","value":"9"}`), core.PlanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		outside, err := f.agent.Apply(ctx, cfxRoot, pl.PlanID, core.ApplyOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.ctrl.Undo(ctx, cfxRoot, v.ID, nil)
+		wantCode(t, err, errcode.UndoConflict)
+		if !strings.Contains(err.Error(), "step c") || !strings.Contains(err.Error(), "lock cst") {
+			t.Errorf("Undo: %v; want the step and the lock named", err)
+		}
+		if got, _ := f.ctrl.Change(ctx, v.ID); got.State != core.StateCompleted || f.lockOwner("composite:cfu") != "" {
+			t.Errorf("composite %s, its lock held by %q; want it completed as before", got.State, f.lockOwner("composite:cfu"))
+		}
+		if _, ok := f.host.item("web-c"); !ok {
+			t.Error("a refused undo removed web-c")
+		}
+
+		if _, err := f.agent.Undo(ctx, cfxRoot, outside.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		f.awaitAgent(outside.ID, core.StateReverted)
+		if _, err := f.ctrl.Undo(ctx, cfxRoot, v.ID, nil); err != nil {
+			t.Errorf("Undo once the later change is undone: %v", err)
+		}
+		f.await(v.ID, core.StateReverted)
 	})
 
 	t.Run("a child's undo conflict needs repair", func(t *testing.T) {

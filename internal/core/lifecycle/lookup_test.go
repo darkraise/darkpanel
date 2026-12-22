@@ -46,7 +46,17 @@ func TestLookupOfAChange(t *testing.T) {
 			return f.apply(alice, f.plan(alice, refAdd, add).PlanID, core.ApplyOptions{})
 		}, func(v core.ChangeView) core.PlanLookup {
 			return core.PlanLookup{Status: core.LookupTerminal, ChangeID: v.ID, State: core.StateCompleted,
-				Output: []byte(`{"previous":"","token":"[redacted]"}`)}
+				TakenSince: map[string]int64{"fix": 0}, Output: []byte(`{"previous":"","token":"[redacted]"}`)}
+		}},
+		{"completed, with two later changes on its lock", func(f *fixture) core.ChangeView {
+			v := f.apply(alice, f.plan(alice, refAdd, add).PlanID, core.ApplyOptions{})
+			for _, name := range []string{"b", "c"} {
+				f.apply(alice, f.plan(alice, refAdd, `{"name":"`+name+`","value":"1"}`).PlanID, core.ApplyOptions{})
+			}
+			return v
+		}, func(v core.ChangeView) core.PlanLookup {
+			return core.PlanLookup{Status: core.LookupTerminal, ChangeID: v.ID, State: core.StateCompleted,
+				TakenSince: map[string]int64{"fix": 2}, Output: []byte(`{"previous":"","token":"[redacted]"}`)}
 		}},
 		{"pending revertible", func(f *fixture) core.ChangeView {
 			return f.pending(add)
@@ -97,7 +107,7 @@ func TestLookupOfAChange(t *testing.T) {
 			return v
 		}, func(v core.ChangeView) core.PlanLookup {
 			return core.PlanLookup{Status: core.LookupTerminal, ChangeID: v.ID, State: core.StateNeedsRepair,
-				Made: 2, Unresolved: 1, Error: &core.ChangeError{
+				Made: 2, Unresolved: 1, TakenSince: map[string]int64{"fix": 0}, Error: &core.ChangeError{
 					Code: string(errcode.NeedsRepair), Message: "in doubt", Cause: "cloud.uncertain_outcome"}}
 		}},
 		{"repaired", func(f *fixture) core.ChangeView {

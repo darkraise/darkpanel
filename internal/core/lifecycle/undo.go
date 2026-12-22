@@ -303,12 +303,20 @@ func undoRefusal(ctx context.Context, q queryer, f changeFacts, def core.ActionD
 	case f.class != core.ClassCompensable || def.Handler.Inverse == nil:
 		return errcode.New(errcode.ChangeNotPending, fmt.Sprintf("change %s has no undo handler", f.id))
 	}
-	switch f.state {
-	case core.StateReverted, core.StateCompleted, core.StateFailed, core.StateInterrupted, core.StateNeedsRepair:
+	if f.state == core.StateReverted || undoable(f.state) {
 		return nil
 	}
 	return errcode.New(errcode.ChangeNotPending, fmt.Sprintf(
 		"change %s is %s; only a completed, failed, interrupted or needs_repair change is undone", f.id, f.state))
+}
+
+// undoable reports whether an undo starts from state.
+func undoable(state string) bool {
+	switch state {
+	case core.StateCompleted, core.StateFailed, core.StateInterrupted, core.StateNeedsRepair:
+		return true
+	}
+	return false
 }
 
 // finishUndo runs a claimed undo and records its outcome. A shutdown that
