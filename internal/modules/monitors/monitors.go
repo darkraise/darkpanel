@@ -4,11 +4,14 @@ package monitors
 
 import (
 	"context"
+	"embed"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
+	"github.com/darkraise/darkpanel/internal/modules/monitors/controller"
 )
 
 // ID is the module id.
@@ -17,6 +20,9 @@ const ID = "monitors"
 // maxTested is how many bytes of targets the audit entry of a test names.
 const maxTested = 2000
 
+//go:embed migrations
+var migrations embed.FS
+
 type module struct{ runner *check.Runner }
 
 // Module returns the monitors module.
@@ -24,7 +30,13 @@ func Module() core.Module { return module{runner: check.NewRunner()} }
 
 // Manifest implements core.Module.
 func (m module) Manifest() core.Manifest {
-	return core.Manifest{ID: ID, Version: 1, DefaultEnabled: true, Actions: []core.ActionDef{m.checkRun(), m.checkTry()}}
+	tables, err := fs.Sub(migrations, "migrations/controller")
+	if err != nil {
+		panic(err) // fs.Sub fails only for an invalid path, and this one is a constant
+	}
+	return core.Manifest{ID: ID, Version: 1, DefaultEnabled: true,
+		Actions:    append([]core.ActionDef{m.checkRun(), m.checkTry()}, controller.Actions()...),
+		Migrations: map[core.Side]fs.FS{core.SideController: tables}}
 }
 
 // checkRun declares monitors.check.run, which carries the checks of the schedule. An admin's API token must not reach

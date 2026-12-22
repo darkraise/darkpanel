@@ -206,6 +206,9 @@ func TestSection11Codes(t *testing.T) {
 		{Quarantined, "core.quarantined", 409, "Controller in restore quarantine"},
 		{BaselineNotRunning, "baseline.not_running", 409, "Security checks are not running"},
 		{BaselineFindingChanged, "baseline.finding_changed", 409, "The finding has changed"},
+		{MonitorsLimit, "monitors.limit", 409, "Monitor limit reached"},
+		{MonitorsNotRunning, "monitors.not_running", 409, "Checks are not running"},
+		{MonitorsUndoRefused, "monitors.undo_refused", 409, "Undo refused"},
 	}
 	for _, tt := range tests {
 		if string(tt.code) != tt.value || !Known(tt.code) || tt.code.Status() != tt.status || tt.code.Title() != tt.title {

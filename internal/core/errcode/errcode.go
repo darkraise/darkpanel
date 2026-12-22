@@ -223,6 +223,13 @@ const (
 	StacksRestricted     Code = "stacks.restricted"
 )
 
+// Codes of the monitors module.
+const (
+	MonitorsLimit       Code = "monitors.limit"
+	MonitorsNotRunning  Code = "monitors.not_running"
+	MonitorsUndoRefused Code = "monitors.undo_refused"
+)
+
 // Problem codes of the baseline module, the security check of hosts.
 const (
 	BaselineNotRunning     Code = "baseline.not_running"
@@ -406,6 +413,9 @@ var registry = map[Code]info{
 	StacksRestricted:                 {http.StatusUnprocessableEntity, "Refused by the untrusted stack policy"},
 	BaselineNotRunning:               {http.StatusConflict, "Security checks are not running"},
 	BaselineFindingChanged:           {http.StatusConflict, "The finding has changed"},
+	MonitorsLimit:                    {http.StatusConflict, "Monitor limit reached"},
+	MonitorsNotRunning:               {http.StatusConflict, "Checks are not running"},
+	MonitorsUndoRefused:              {http.StatusConflict, "Undo refused"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
 }

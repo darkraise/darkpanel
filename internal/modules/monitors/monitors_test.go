@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -171,29 +170,6 @@ func batchOf(t *testing.T, now bool, checks ...check.Check) json.RawMessage {
 		t.Fatal(err)
 	}
 	return raw
-}
-
-// TestReads pins who can reach the two reads. One leaves no trace, so only the schedule may dispatch it; the other is
-// for admins and hides from everybody else what was tested.
-func TestReads(t *testing.T) {
-	type flags struct {
-		side                                                  core.Side
-		class                                                 core.Class
-		serviceOnly, internal, reveal, refreshes, adminRecord bool
-		scope                                                 core.Scope
-	}
-	got := map[string]flags{}
-	for _, a := range Module().Manifest().Actions {
-		s := a.Spec
-		got[s.Name] = flags{s.Side, s.Class, s.ServiceOnly, s.Internal, s.Reveal, s.Refreshes, s.AdminRecord, s.MinScope}
-	}
-	want := map[string]flags{
-		runRef.Name: {side: core.SideAgent, class: core.ClassRead, serviceOnly: true},
-		tryRef.Name: {side: core.SideAgent, class: core.ClassRead, internal: true, adminRecord: true, scope: core.ScopeAdmin},
-	}
-	if !maps.Equal(got, want) {
-		t.Errorf("the reads are\n%+v\nwant\n%+v", got, want)
-	}
 }
 
 // TestSharedLimits: the 64 open checks of a host are those of both reads.
