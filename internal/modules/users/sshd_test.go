@@ -82,6 +82,20 @@ func (r *rig) liveSshd() {
 	r.answer(platform.SshdPath, platform.SshdTest(), "")
 }
 
+const noRunDir = "Missing privilege separation directory: /run/sshd"
+
+// noSignInYet is liveSshd on a host whose ssh.socket waits for the first
+// connection: ssh.service does not run, so /run/sshd is missing, and only
+// sshd -G does without it.
+func (r *rig) noSignInYet() {
+	r.liveSshd()
+	r.live[key(platform.SshdPath, platform.SshdParsed())] = r.live[key(platform.SshdPath, platform.SshdEffective())]
+	delete(r.answers, key(platform.SshdPath, platform.SshdParsed()))
+	r.refuse(platform.SshdEffective(), 255, noRunDir)
+	r.refuse(platform.SshdTest(), 255, noRunDir)
+	r.sshd = "inactive"
+}
+
 func ptr[T any](v T) *T { return &v }
 
 // sideEffects keeps the events that change the host or test sshd's files.
@@ -377,6 +391,20 @@ func TestRepair(t *testing.T) {
 		t.Errorf("a second repair plans %q", diffText(pv.Diff))
 	}
 
+	// Without -G nobody can read sshd's settings while SSH is stopped, but
+	// sshd -t still says whether the file is good.
+	r.files[dropInFile] = "MaxAuthTries maybe\n"
+	r.events, r.sshd = nil, "inactive"
+	r.refuse(platform.SshdEffective(), 255, noRunDir)
+	r.refuse(platform.SshdTest(), 255, noRunDir)
+	pv = plan(t, eng, "users.sshd.repair", `{}`)
+	if cv, err = eng.Apply(ctx, adminP, pv.PlanID, core.ApplyOptions{}); err != nil || cv.State != core.StateCompleted {
+		t.Errorf("repair while SSH is stopped: %+v, %v", cv, err)
+	}
+	if got, want := sideEffects(r.events), []string{"write " + dropInFile, sshdTestRun}; !slices.Equal(got, want) {
+		t.Errorf("repair while SSH is stopped did %q, want %q", got, want)
+	}
+
 	// With no confirmed change, the repair removes the drop-in.
 	r2 := newRig(t)
 	r2.liveSshd()
@@ -460,6 +488,109 @@ type listedEffects struct {
 }
 
 func (l listedEffects) List(context.Context) ([]core.Effect, error) { return l.effects, nil }
+
+// TestBeforeTheFirstSignIn: under socket activation sshd's settings can be
+// read, set and put back before anybody has signed in since the host started.
+func TestBeforeTheFirstSignIn(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	r.noSignInYet()
+	r.files[dropInDir+"/50-cloud-init.conf"] = "PasswordAuthentication yes\n"
+	r.keys["alice"] = ed25519Line(t, "alice@laptop")
+	st, err := sshdGetter{m: r.module()}.Read(ctx, r.env(adminP), struct{}{})
+	if err != nil || st.Effective.PasswordAuthentication == nil || !*st.Effective.PasswordAuthentication {
+		t.Errorf("settings %+v, %v", st.Effective, err)
+	}
+	if err := keysAvailable(ctx, r.env(adminP)); err != nil {
+		t.Errorf("the key actions are unavailable: %v", err)
+	}
+	if g := guardOf(t, r, "users.password.remove", `{"name":"root"}`); !g.OK || !strings.Contains(g.Message, "alice (key)") {
+		t.Errorf("guard %+v, want it to pass on alice's key", g)
+	}
+
+	eng, _, _ := engine(t, r, &bytes.Buffer{})
+	const input = `{"passwordAuthentication":false}`
+	pv := plan(t, eng, "users.sshd.apply", input)
+	cv, err := eng.Apply(ctx, adminP, pv.PlanID, core.ApplyOptions{})
+	if err != nil || cv.State != core.StatePending {
+		t.Fatalf("apply: %+v, %v", cv, err)
+	}
+	if want := dropInHeader + "PasswordAuthentication no\n"; r.files[dropInFile] != want || slices.Contains(r.events, "reload "+sshUnit) {
+		t.Errorf("drop-in %q, want %q and no reload: %q", r.files[dropInFile], want, sideEffects(r.events))
+	}
+	if cv, err = eng.Revert(ctx, adminP, cv.ID); err != nil || cv.State != core.StateReverted || r.files[dropInFile] != "" {
+		t.Errorf("revert: %+v, %v, drop-in %q", cv, err, r.files[dropInFile])
+	}
+}
+
+// TestRevertWhileSSHIsStopped: the deadline of a change passes after somebody
+// stopped SSH on a host whose sshd has no -G. The previous file is back and
+// good, so the change is over and holds no lock.
+func TestRevertWhileSSHIsStopped(t *testing.T) {
+	ctx := context.Background()
+	for name, started := range map[string]bool{"stopped": false, "started again in the middle of the revert": true} {
+		r := newRig(t)
+		r.liveSshd()
+		r.keys["alice"] = ed25519Line(t, "a")
+		eng, _, _ := engine(t, r, &bytes.Buffer{})
+		pv := plan(t, eng, "users.sshd.apply", `{"maxAuthTries":3}`)
+		cv, err := eng.Apply(ctx, adminP, pv.PlanID, core.ApplyOptions{})
+		if err != nil || cv.State != core.StatePending {
+			t.Fatalf("apply: %+v, %v", cv, err)
+		}
+		r.events, r.sshd = nil, "inactive"
+		r.refuse(platform.SshdEffective(), 255, noRunDir)
+		r.refuse(platform.SshdTest(), 255, noRunDir)
+		want := []string{"remove " + dropInFile, sshdTestRun}
+		if started {
+			r.effects[key(platform.SshdPath, platform.SshdTest())] = func() {
+				r.sshd = "active"
+				r.answer(platform.SshdPath, platform.SshdTest(), "", func() {})
+			}
+			want = append(want, sshdTestRun, "reload "+sshUnit)
+		}
+		if cv, err = eng.Revert(ctx, adminP, cv.ID); err != nil || cv.State != core.StateReverted {
+			t.Errorf("%s: revert: %s, %v (%+v)", name, cv.State, err, cv.Error)
+		}
+		if got := sideEffects(r.events); !slices.Equal(got, want) {
+			t.Errorf("%s: the revert did %q, want %q", name, got, want)
+		}
+	}
+}
+
+// TestSshdTest: sshd -t looks for /run/sshd after everything else, so while
+// ssh.service does not run the files are good when only that is missing.
+// While it runs sshd -t has the last word, because the reload runs it too.
+func TestSshdTest(t *testing.T) {
+	const badFile = "00-darkpanel.conf line 2: unsupported option"
+	const noKeys = "sshd: no hostkeys available -- exiting."
+	for _, tt := range []struct {
+		name, unit string
+		why        string // why sshd -t refuses; "" when it does not
+		refused    string // "" when the files pass
+	}{
+		{"good files", "active", "", ""},
+		{"bad files", "active", badFile, badFile},
+		{"nobody has signed in yet", "inactive", noRunDir, ""},
+		{"nobody has signed in yet and the files are bad", "inactive", badFile, badFile},
+		{"nobody has signed in yet and there are no host keys", "inactive", noKeys, noKeys},
+		{"no host keys while ssh.service runs", "active", noKeys, noKeys},
+		{"somebody removed /run/sshd while ssh.service runs", "active", noRunDir, noRunDir},
+	} {
+		r := newRig(t)
+		r.sshd = tt.unit
+		if r.answer(platform.SshdPath, platform.SshdTest(), ""); tt.why != "" {
+			r.refuse(platform.SshdTest(), 255, tt.why)
+		}
+		err := sshdTest(context.Background(), r.env(adminP))
+		switch {
+		case tt.refused == "" && err != nil:
+			t.Errorf("%s: %v", tt.name, err)
+		case tt.refused != "" && (err == nil || err.Error() != "sshd -t exited 255: "+tt.refused):
+			t.Errorf("%s: %v, want sshd -t's %q", tt.name, err, tt.refused)
+		}
+	}
+}
 
 func TestEffectiveOutsideInputRange(t *testing.T) {
 	r := newRig(t)

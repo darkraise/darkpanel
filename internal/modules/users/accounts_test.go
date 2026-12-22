@@ -118,6 +118,7 @@ func newRig(t *testing.T) *rig {
 	}
 	r.answer(platform.PasswdPath, platform.PasswdStatusAll(), fxStatus)
 	r.answer(platform.SshdPath, platform.SshdEffective(), "port 22\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\npubkeyauthentication yes\n")
+	r.refuse(platform.SshdParsed(), 1, "unknown option -- G") // as on Debian 12 and Ubuntu 22.04
 	return r
 }
 
@@ -132,6 +133,11 @@ func (r *rig) answer(path string, args []string, stdout string, then ...func()) 
 	if len(then) > 0 {
 		r.effects[k] = then[0]
 	}
+}
+
+// refuse makes sshd with args exit with code and say why.
+func (r *rig) refuse(args []string, code int, stderr string) {
+	r.answers[key(platform.SshdPath, args)] = core.CmdResult{ExitCode: code, Stderr: []byte(stderr + "\r\n")}
 }
 
 // edit replaces old with repl in a file of the rig.

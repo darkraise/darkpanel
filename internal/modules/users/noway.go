@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/platform/sshdconf"
 )
 
 // GuardNoWayIn is the guard of a change after which no account could sign
@@ -35,10 +36,10 @@ type sshView struct {
 	keysFile              string // AuthorizedKeysFile when it is not the default, whose keys the guard cannot read
 }
 
-func viewOf(t sshdT) sshView {
+func viewOf(t sshdconf.Settings) sshView {
 	v := sshView{
-		pubkey: t.first("pubkeyauthentication") == "yes", password: t.first("passwordauthentication") == "yes",
-		kbd: t.first("kbdinteractiveauthentication") == "yes", rootLogin: rootLogin(t.first("permitrootlogin")),
+		pubkey: t.First("pubkeyauthentication") == "yes", password: t.First("passwordauthentication") == "yes",
+		kbd: t.First("kbdinteractiveauthentication") == "yes", rootLogin: rootLogin(t.First("permitrootlogin")),
 	}
 	list := func(k string) []string {
 		var out []string
@@ -48,12 +49,12 @@ func viewOf(t sshdT) sshView {
 		return out
 	}
 	v.allowUsers, v.allowGroups, v.denyUsers, v.denyGroups = list("allowusers"), list("allowgroups"), list("denyusers"), list("denygroups")
-	if m := t.first("authenticationmethods"); m != "" && m != "any" {
+	if m := t.First("authenticationmethods"); m != "" && m != "any" {
 		for _, l := range strings.Fields(m) {
 			v.methods = append(v.methods, strings.Split(l, ","))
 		}
 	}
-	if k := t.first("authorizedkeysfile"); k != "" && k != defaultKeysFile {
+	if k := t.First("authorizedkeysfile"); k != "" && k != defaultKeysFile {
 		v.keysFile = k
 	}
 	return v
@@ -272,7 +273,7 @@ func (m module) accountGuard(ctx context.Context, env core.Env, g core.Guarded, 
 	if errors.Is(ferr, errNoSSHServer) {
 		return core.Guard{ID: GuardNoWayIn, OK: true, Message: ferr.Error() + ", so the change does not affect SSH sign-in."}, nil
 	}
-	t, _, err := readSshdT(ctx, env)
+	t, _, err := readSettings(ctx, env)
 	if err != nil {
 		out := core.Guard{ID: GuardNoWayIn, Message: "sshd's settings cannot be read, so no account is known to be able to sign in: " + err.Error()}
 		if slices.Contains(g.Overrides, GuardNoWayIn) {
@@ -308,7 +309,7 @@ func (m module) accountGuard(ctx context.Context, env core.Env, g core.Guarded, 
 // drops from the drop-in falls back to the other files, then to sshd's
 // default. The lists are the input's
 // when Darkpanel manages them and sshd -T's otherwise.
-func (m module) sshdGuard(ctx context.Context, env core.Env, in SshdInput, f sshdFiles, t sshdT) (core.Guard, error) {
+func (m module) sshdGuard(ctx context.Context, env core.Env, in SshdInput, f sshdFiles, t sshdconf.Settings) (core.Guard, error) {
 	cur := parseSettings(f.ours)
 	after := maps.Clone(t)
 	for _, k := range []string{"passwordauthentication", "kbdinteractiveauthentication", "permitrootlogin"} {

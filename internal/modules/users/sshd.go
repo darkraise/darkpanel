@@ -19,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/sshdconf"
 )
 
 // The SSH daemon's files. sshd takes the first value of a keyword, and
@@ -358,34 +359,18 @@ func (f sshdFiles) firstValue(keyword string) string {
 	return ""
 }
 
-// sshdT is sshd -T's output: each keyword's values, one per line printed.
-type sshdT map[string][]string
-
-func (t sshdT) first(keyword string) string {
-	if v := t[keyword]; len(v) > 0 {
-		return v[0]
-	}
-	return ""
-}
-
-func readSshdT(ctx context.Context, env core.Env) (sshdT, []byte, error) {
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: platform.SshdPath, Args: platform.SshdEffective()})
+// readSettings is what sshd takes from its files, outside Match blocks, and
+// the text it printed.
+func readSettings(ctx context.Context, env core.Env) (sshdconf.Settings, []byte, error) {
+	s, out, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("users: run sshd -T: %w", err)
+		return nil, nil, fmt.Errorf("users: %w", err)
 	}
-	if res.ExitCode != 0 {
-		return nil, nil, fmt.Errorf("users: sshd -T exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
-	}
-	t := sshdT{}
-	for line := range lines(res.Stdout) {
-		k, v, _ := strings.Cut(line, " ")
-		t[k] = append(t[k], strings.TrimSpace(v))
-	}
-	return t, res.Stdout, nil
+	return s, out, nil
 }
 
-// effective reads the settings of sshdFields from sshd -T.
-func (t sshdT) effective() SshdEffective {
+// effective reads the settings of sshdFields from what sshd prints.
+func effective(t sshdconf.Settings) SshdEffective {
 	var s SshdSettings
 	for _, f := range sshdFields {
 		for _, v := range t[strings.ToLower(f.keyword)] {
@@ -435,11 +420,11 @@ func (g sshdGetter) Read(ctx context.Context, env core.Env, _ struct{}) (SshdSta
 		return SshdState{}, err
 	}
 	set := parseSettings(f.ours)
-	t, _, err := readSshdT(ctx, env)
+	t, _, err := readSettings(ctx, env)
 	if err != nil {
 		return SshdState{}, err
 	}
-	out := SshdState{Effective: t.effective(), Set: set, ReadOnly: []string{}, ListsSetBy: f.listsSetBy(), MatchIn: f.matchIn()}
+	out := SshdState{Effective: effective(t), Set: set, ReadOnly: []string{}, ListsSetBy: f.listsSetBy(), MatchIn: f.matchIn()}
 	if out.ListsSetBy != "" {
 		out.ReadOnly = []string{"allowUsers", "allowGroups"}
 	}
@@ -527,16 +512,34 @@ func writeDropIn(ctx context.Context, env core.Env, data []byte) error {
 	return env.Files.WriteFile(ctx, ID, dropInFile, data, 0o644)
 }
 
-// sshdTest runs sshd -t; a refusal comes back with sshd's message.
+// noRunDirectory is what sshd -t says without /run/sshd, which ssh.service
+// makes when it starts and takes away when it stops. sshd looks for it last:
+// it has found nothing wrong with its files and host keys by then.
+const noRunDirectory = "Missing privilege separation directory"
+
+// sshdTest runs sshd -t; a refusal comes back with sshd's message. The files
+// are good, too, when only /run/sshd is missing because ssh.service does not
+// run.
 func sshdTest(ctx context.Context, env core.Env) error {
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: platform.SshdPath, Args: platform.SshdTest()})
-	if err != nil {
-		return fmt.Errorf("users: run sshd -t: %w", err)
+	var refused error
+	// The second run is for a service that has started since the first.
+	for range 2 {
+		res, err := env.Exec.Run(ctx, core.Cmd{Path: platform.SshdPath, Args: platform.SshdTest()})
+		if err != nil {
+			return fmt.Errorf("users: run sshd -t: %w", err)
+		}
+		if res.ExitCode == 0 {
+			return nil
+		}
+		refused = fmt.Errorf("sshd -t exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		if !bytes.Contains(res.Stderr, []byte(noRunDirectory)) {
+			return refused
+		}
+		if st, err := env.Units.State(ctx, sshUnit); err == nil && st.ActiveState != "active" {
+			return nil
+		}
 	}
-	if res.ExitCode != 0 {
-		return fmt.Errorf("sshd -t exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
-	}
-	return nil
+	return refused
 }
 
 // reloadSSHD reloads ssh.service when it is active; under socket activation
@@ -609,7 +612,7 @@ type sshdHandler struct{ m module }
 
 // plan reads what the change starts from: the files, the drop-in it
 // writes and sshd -T.
-func (h sshdHandler) plan(ctx context.Context, env core.Env, in SshdInput) (sshdFiles, []byte, sshdT, []byte, error) {
+func (h sshdHandler) plan(ctx context.Context, env core.Env, in SshdInput) (sshdFiles, []byte, sshdconf.Settings, []byte, error) {
 	f, err := h.m.readSSHD()
 	if err != nil {
 		return sshdFiles{}, nil, nil, nil, core.Definite(errcode.New(errcode.InvalidInput, err.Error()))
@@ -621,7 +624,7 @@ func (h sshdHandler) plan(ctx context.Context, env core.Env, in SshdInput) (sshd
 	if bytes.Equal(next, f.ours) && (next != nil) == f.present {
 		return sshdFiles{}, nil, nil, nil, invalid("", dropInFile+" holds these settings already")
 	}
-	t, out, err := readSshdT(ctx, env)
+	t, out, err := readSettings(ctx, env)
 	if err != nil {
 		return sshdFiles{}, nil, nil, nil, err
 	}
@@ -705,11 +708,14 @@ func verifySettings(ctx context.Context, env core.Env, m module, want SshdSettin
 		}
 		return nil
 	}
-	t, _, err := readSshdT(ctx, env)
+	t, _, err := readSettings(ctx, env)
 	if err != nil {
+		if strings.Contains(err.Error(), noRunDirectory) {
+			return nil // SSH is stopped, and this sshd names its settings only while it runs
+		}
 		return err
 	}
-	got := SshdSettings(t.effective())
+	got := SshdSettings(effective(t))
 	for _, f := range sshdFields {
 		w, ok := f.text(&want)
 		if !ok {

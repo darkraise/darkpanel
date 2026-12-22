@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/sshdconf"
 )
 
 // minRSABits is the smallest RSA key a new key line may hold.
@@ -91,17 +92,12 @@ func (m module) keyActions() []core.ActionDef {
 // keysAvailable makes the key actions unavailable when sshd reads keys from
 // another file than the default.
 func keysAvailable(ctx context.Context, env core.Env) error {
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: platform.SshdPath, Args: platform.SshdEffective()})
+	s, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
 		return fmt.Errorf("cannot read sshd's settings: %w", err)
 	}
-	if res.ExitCode != 0 {
-		return fmt.Errorf("sshd -T exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
-	}
-	for line := range lines(res.Stdout) {
-		if value, ok := strings.CutPrefix(line, "authorizedkeysfile "); ok && strings.TrimSpace(value) != defaultKeysFile {
-			return fmt.Errorf("sshd reads authorized keys from %s, not ~/.ssh/authorized_keys", strings.TrimSpace(value))
-		}
+	if file := s.First("authorizedkeysfile"); file != "" && file != defaultKeysFile {
+		return fmt.Errorf("sshd reads authorized keys from %s, not ~/.ssh/authorized_keys", file)
 	}
 	return nil
 }
