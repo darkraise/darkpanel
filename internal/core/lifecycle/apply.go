@@ -185,7 +185,7 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 		return nil, nil, err
 	}
 	if repairs == "" {
-		if err := locksFree(ctx, db.Read(), keys); err != nil {
+		if err := locksFree(ctx, db.Read(), "", keys); err != nil {
 			return nil, nil, err
 		}
 	} else if err := repairTargetReady(ctx, db.Read(), repairs); err != nil {
@@ -362,17 +362,17 @@ func checkReplan(pl planRecord, out core.PlanOutcome) error {
 	return nil
 }
 
-// locksFree fails with lock.held when a change holds one of keys, or an
-// update operation holds every lock.
-func locksFree(ctx context.Context, db *sql.DB, keys []string) error {
+// locksFree fails with lock.held when another owner than owner holds one of
+// keys, or an update operation holds every lock.
+func locksFree(ctx context.Context, db *sql.DB, owner string, keys []string) error {
 	if len(keys) > 0 {
-		if err := notReserved(ctx, db, "", keys[0]); err != nil {
+		if err := notReserved(ctx, db, owner, keys[0]); err != nil {
 			return err
 		}
 	}
 	for _, key := range keys {
 		var held string
-		err := db.QueryRowContext(ctx, "SELECT owner FROM core_locks WHERE key = ?", key).Scan(&held)
+		err := db.QueryRowContext(ctx, "SELECT owner FROM core_locks WHERE key = ? AND owner <> ?", key, owner).Scan(&held)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 		case err != nil:

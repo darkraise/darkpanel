@@ -529,6 +529,54 @@ func TestUndoCheck(t *testing.T) {
 		}
 	})
 
+	// repaired is a change of a and b in needs_repair, which its undo left
+	// there at effect seq in state want, and whose UndoCheck refuses now.
+	repaired := func(t *testing.T, stop func(u *ufxFixture), seq int, want core.EffectState) (*ufxFixture, string) {
+		t.Helper()
+		u := newUfx(t)
+		c := u.change(ufxOp{ID: "a", Value: "1"}, ufxOp{ID: "b", Value: "1"})
+		stop(u)
+		if _, err := u.eng.Undo(ctx, bob, c.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if v, s := u.settled(c.ID), u.journalEffect(c.ID, seq).State; v.State != core.StateNeedsRepair || s != want {
+			t.Fatalf("change = %s with effect %d %s, want needs_repair with it %s", v.State, seq, s, want)
+		}
+		refuse(u, refusal)
+		return u, c.ID
+	}
+	// repair repairs change id and fails unless it ends in state.
+	repair := func(t *testing.T, u *ufxFixture, id, state string) {
+		t.Helper()
+		if _, err := u.eng.Repair(ctx, bob, id, core.RepairRequest{}); err != nil {
+			t.Fatalf("Repair: %v", err)
+		}
+		if v := u.settled(id); v.State != state {
+			t.Fatalf("the repair ended %s: %+v, want %s", v.State, v.Error, state)
+		}
+	}
+
+	t.Run("the repair of a change with an accepted effect", func(t *testing.T) {
+		u, id := repaired(t, func(u *ufxFixture) { u.store.set("b", "changed") }, 2, core.EffectUnresolved)
+		if _, err := u.eng.Resolve(ctx, bob, id, 2, core.ResolveRequest{Resolution: core.ResolutionAccept}); err != nil {
+			t.Fatal(err)
+		}
+		repair(t, u, id, core.StateKept)
+		if n := u.count("SELECT count(*) FROM core_locks"); n != 0 {
+			t.Errorf("locks = %d, want none once the change is kept", n)
+		}
+	})
+
+	t.Run("the repair of a change whose object is gone", func(t *testing.T) {
+		u, id := repaired(t, func(u *ufxFixture) { u.store.inverse["b"] = "definite" }, 2, core.EffectMade)
+		u.store.set("b", "")
+		repair(t, u, id, core.StateNeedsRepair)
+		if _, err := u.eng.Resolve(ctx, bob, id, 2, core.ResolveRequest{Resolution: core.ResolutionReconcile}); err != nil {
+			t.Fatal(err)
+		}
+		repair(t, u, id, core.StateReverted)
+	})
+
 	t.Run("the check answers before the undo window rule", func(t *testing.T) {
 		u := newUfx(t)
 		first := u.change(ufxOp{ID: "a", Value: "1"})
@@ -539,5 +587,121 @@ func TestUndoCheck(t *testing.T) {
 		refuse(u, nil)
 		_, err = u.eng.Undo(ctx, bob, first.ID, nil)
 		wantRefusal(t, err, errcode.UndoConflict, "lock ufx was taken by a later change")
+	})
+}
+
+// TestTaskUndoCheck shows that the undo of a task change asks the action's
+// UndoCheck too, in the agent and before it starts a unit: Inverse, which
+// refuses for the same reason, would run after the claim and leave the
+// change in needs_repair with its locks held.
+func TestTaskUndoCheck(t *testing.T) {
+	ctx := context.Background()
+	refusal := core.Definite(errcode.New(errcode.DockerImageGone, "the image is no longer on this host"))
+	// installed is a fixture with a completed tsk.pkg.install, whose
+	// UndoCheck answers check; asked counts its calls.
+	installed := func(t *testing.T, check func(ctx context.Context) error) (f *taskFixture, id string, asked *int) {
+		t.Helper()
+		f, asked = newTaskFixture(t), new(int)
+		f.taskProcess()
+		v := f.taskApplyStart(refTskInstall, `{"name":"a","value":"1"}`)
+		f.taskUntil(v.ID, core.StateCompleted)
+		f.tsk.undoCheck = func(ctx context.Context, effects []core.Effect) error {
+			*asked++
+			if len(effects) != 1 || effects[0].ChangeID != v.ID || effects[0].State != core.EffectMade {
+				t.Errorf("UndoCheck got the effects %+v, want the change's one made effect", effects)
+			}
+			return check(ctx)
+		}
+		return f, v.ID, asked
+	}
+	// untouched fails unless change id is still completed, its unit of the
+	// apply is the only one that ran and its locks are free.
+	untouched := func(t *testing.T, f *taskFixture, id string) {
+		t.Helper()
+		v, err := f.eng.Change(ctx, id)
+		if err != nil || v.State != core.StateCompleted || v.Owner != "" {
+			t.Errorf("after the refusal: %s owned by %q (%v), want completed and unowned", v.State, v.Owner, err)
+		}
+		if n := f.count("SELECT count(*) FROM core_locks WHERE owner = ?", id); n != 0 {
+			t.Errorf("the change holds %d locks, want none", n)
+		}
+		if n := f.count("SELECT count(*) FROM core_task_runs WHERE change_id = ? AND op = ?", id, core.TaskOpUndo); n != 0 {
+			t.Errorf("the refused undo recorded %d task runs", n)
+		}
+		if units := f.units.startedUnits(); len(units) != 1 {
+			t.Errorf("units started: %q, want the apply's alone", units)
+		}
+		if got := f.tsk.get("a"); got != "1" {
+			t.Errorf("item a = %q, want 1", got)
+		}
+	}
+
+	t.Run("a refusal leaves the change as it was", func(t *testing.T) {
+		refused := refusal
+		f, id, asked := installed(t, func(context.Context) error { return refused })
+		_, err := f.eng.Undo(ctx, bob, id, nil)
+		wantRefusal(t, err, errcode.DockerImageGone, "no longer on this host")
+		untouched(t, f, id)
+		refused = nil
+		if _, err := f.eng.Undo(ctx, bob, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		f.taskUntil(id, core.StateReverted)
+		if *asked != 2 || f.tsk.get("a") != "" {
+			t.Errorf("UndoCheck ran %d times and item a = %q, want 2 and the undone item", *asked, f.tsk.get("a"))
+		}
+	})
+
+	t.Run("not asked about a repair, which is the undo", func(t *testing.T) {
+		f, id, asked := installed(t, func(context.Context) error { return refusal })
+		f.setNeedsRepair(id, "tsk")
+		if _, err := f.eng.Repair(ctx, bob, id, core.RepairRequest{}); err != nil {
+			t.Fatal(err)
+		}
+		f.taskUntil(id, core.StateReverted)
+		if *asked != 0 {
+			t.Error("UndoCheck was asked about a change that holds its locks already")
+		}
+	})
+
+	t.Run("not asked while another owner holds a key", func(t *testing.T) {
+		f, id, asked := installed(t, func(context.Context) error { return refusal })
+		f.sqlExec("INSERT INTO core_locks (key, owner) VALUES ('tsk', 'backup-run:nightly')")
+		_, err := f.eng.Undo(ctx, bob, id, nil)
+		wantRefusal(t, err, errcode.LockHeld, "backup-run:nightly")
+		if *asked != 0 {
+			t.Error("UndoCheck read a host that the holder of the lock may be changing")
+		}
+		untouched(t, f, id)
+	})
+
+	t.Run("not asked while the last undo's unit runs", func(t *testing.T) {
+		f, id, asked := installed(t, func(context.Context) error { return refusal })
+		f.recoverExec(`INSERT INTO core_task_runs (change_id, op, attempt, state, started_at) VALUES (?, ?, 1, ?, ?)`,
+			id, core.TaskOpUndo, taskRowFailed, formatTime(f.clock.Now()))
+		f.units.set(TaskUnitName(id, core.TaskOpUndo, 1), true)
+		_, err := f.eng.Undo(ctx, bob, id, nil)
+		wantRefusal(t, err, errcode.ChangeBusy, "still active")
+		if *asked != 0 {
+			t.Error("UndoCheck ran beside the change's own undo unit")
+		}
+	})
+
+	t.Run("a check that runs out of time decides nothing", func(t *testing.T) {
+		f, id, asked := installed(t, func(ctx context.Context) error {
+			if d, ok := ctx.Deadline(); !ok || time.Until(d) > SyncAnswer {
+				t.Errorf("the check may run until %v (%t), want at most %s: the caller waits for its answer", d, ok, SyncAnswer)
+			}
+			<-ctx.Done()
+			return errcode.Wrap(errcode.Unavailable, ctx.Err(), "Docker did not answer")
+		})
+		f.eng.cfg.SyncAnswer = 20 * time.Millisecond
+		if _, err := f.eng.Undo(ctx, bob, id, nil); err != nil {
+			t.Fatalf("the undo was refused although nothing speaks against it: %v", err)
+		}
+		f.taskUntil(id, core.StateReverted)
+		if *asked != 1 {
+			t.Errorf("UndoCheck ran %d times, want once", *asked)
+		}
 	})
 }

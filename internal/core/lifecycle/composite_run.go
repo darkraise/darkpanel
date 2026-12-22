@@ -1156,7 +1156,7 @@ func (e *Engine) commitComposite(ctx context.Context, p core.Principal, pl planR
 	if !now.Before(pl.expiresAt) {
 		return "", nil, errcode.New(errcode.PlanExpired, "the plan expired; plan again")
 	}
-	if err := locksFree(ctx, db.Read(), def.Spec.LockKeys); err != nil {
+	if err := locksFree(ctx, db.Read(), "", def.Spec.LockKeys); err != nil {
 		return "", nil, err
 	}
 	if err := checkReplan(pl, out); err != nil {

@@ -93,11 +93,12 @@ Pick the constructor that matches what the action does. Each takes the spec and 
 | `core.DefineReveal` | a function returning `core.Revealed` | read | Returns one stored secret once. `MinScope` must be admin. |
 | `core.DefineInternalRead` | a function returning `core.Revealed` | read | Only the controller dispatches it. The API and the CLI do not expose it. |
 
-Three rules apply to every handler that changes a host:
+Four rules apply to every handler that changes a host:
 
 - A plan never changes the host. It computes the diff, the guards and the state hash that apply later checks.
 - `Verify` only reads the host. It runs under the change's deadline, and at startup recovery it can run with an empty output, so it must check the host from the input alone.
-- A handler that also implements `core.Observer`, `core.Undoer` or `core.Recoverer` gets the matching lifecycle handler. A compensable action declares exactly one of an undo handler (`core.Undoer`), `CompensatedBy` and `ForwardOnly`; `ForwardOnly` also requires `Converges`. A handler that also implements `core.UndoChecker` is asked before an undo is claimed: it must only read, and its error refuses the undo and leaves the change as it was. Its `Inverse` repeats the check and refuses with a `core.Definite` error, because the check runs outside the claim. What an `Inverse` fails with goes into the change's error, code and text, as what an `Apply` fails with does.
+- A handler that also implements `core.Observer`, `core.Undoer` or `core.Recoverer` gets the matching lifecycle handler. A compensable action declares exactly one of an undo handler (`core.Undoer`), `CompensatedBy` and `ForwardOnly`; `ForwardOnly` also requires `Converges`. What an `Inverse` fails with goes into the change's error, code and text, as what an `Apply` fails with does.
+- A handler that also implements `core.UndoChecker` is asked before an undo is claimed. It only reads. Its error refuses the undo and leaves the change as it was, so it refuses only what the `Inverse` would refuse too, and answers nil when it cannot tell. The `Inverse` repeats the check and refuses with a `core.Definite` error, because the check runs outside the claim. The check runs in the engine's process, on the agent or on the controller, and for a task action not in the task's unit. After 50 seconds the undo starts without it. It is not asked while another change or a backup run holds one of the change's lock keys, nor about a change in `needs_repair`, whose undo is its repair.
 
 Input and output are Go structs that encode to JSON. The `jsonschema` tags shape the published schema, a field tagged `secret:"true"` is a secret (redacted everywhere and never given a flag), and a pointer field of an output carries `jsonschema:"nullable"` because it encodes `null` (`TestPointerOutputsAreNullable` in `internal/modules/registry_test.go` fails otherwise).
 

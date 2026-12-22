@@ -153,6 +153,19 @@ func (e *Engine) Undo(ctx context.Context, p core.Principal, changeID string, ca
 // a refusal is the action's own answer and leaves the change as it is: it
 // takes no lock and writes nothing. It answers nil wherever the engine's
 // own rules decide, which claimUndo then applies.
+//
+// The check keeps a change whose locks are free from an undo that takes
+// them and ends in needs_repair. A change in needs_repair holds them
+// already and is not asked about: the undo is its repair, and only the run
+// comes to the accepted effect that ends it as kept, or to the conflict
+// that lets the operator settle an object that is gone.
+//
+// A task action's check runs here too and not in a unit, as its Plan does:
+// it only reads. No action is asked while another change or a backup run
+// holds one of the change's lock keys, since that one may be changing what
+// the check reads. The caller waits for the answer, so a check gets no
+// longer than an apply that is waited for; one that needs more decides
+// nothing, since a slow host is when a deploy has to be undone.
 func (e *Engine) undoCheck(ctx context.Context, p core.Principal, changeID string, call *core.CallContext) error {
 	q := e.cfg.Base.DB.Read()
 	f, err := loadFacts(ctx, q, changeID)
@@ -160,9 +173,16 @@ func (e *Engine) undoCheck(ctx context.Context, p core.Principal, changeID strin
 		return nil
 	}
 	def, err := e.action(f.ref())
-	if err != nil || def.Handler.UndoCheck == nil || def.Spec.Task || f.state == core.StateReverted ||
+	if err != nil || def.Handler.UndoCheck == nil || f.state == core.StateReverted || f.state == core.StateNeedsRepair ||
 		undoRefusal(ctx, q, f, def, call) != nil {
 		return nil
+	}
+	keys, err := changeLockKeys(ctx, q, changeID)
+	if err != nil {
+		return err
+	}
+	if err := locksFree(ctx, q, changeID, lockSet(def.Spec.LockKeys, keys)); err != nil {
+		return err
 	}
 	effs, err := loadEffects(ctx, q, changeID)
 	if err != nil {
@@ -172,14 +192,18 @@ func (e *Engine) undoCheck(ctx context.Context, p core.Principal, changeID strin
 	if err != nil {
 		return fmt.Errorf("lifecycle: undo %s: read its call context: %w", changeID, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, e.applyTimeout(def))
+	cctx, cancel := context.WithTimeout(ctx, min(e.applyTimeout(def), e.cfg.SyncAnswer))
 	defer cancel()
 	err = e.protect(def.Ref(), "UndoCheck", func() error {
-		return def.Handler.UndoCheck(ctx, e.changeEnv(p, def, changeID, stored), effs)
+		return def.Handler.UndoCheck(cctx, e.changeEnv(p, def, changeID, stored), effs)
 	})
 	var coded *errcode.Error
-	if err != nil && !errors.As(err, &coded) {
-		err = fmt.Errorf("lifecycle: undo %s: %w", changeID, err)
+	switch {
+	case err != nil && ctx.Err() == nil && errors.Is(cctx.Err(), context.DeadlineExceeded):
+		e.cfg.Base.Log.Info("lifecycle: the check before an undo ran out of time; the undo starts without it", "change", changeID, "error", err)
+		return nil
+	case err != nil && !errors.As(err, &coded):
+		return fmt.Errorf("lifecycle: undo %s: %w", changeID, err)
 	}
 	return err
 }

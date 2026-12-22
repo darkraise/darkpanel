@@ -684,9 +684,14 @@ type Undoer interface {
 // UndoChecker is optional on a compensable action's handler. UndoCheck is
 // asked before an undo of a change of the action is claimed, with the
 // change's effects. It only reads. Its error is the undo's answer, and the
-// change stays as it was: no state, lock or journal entry changes. It runs
-// outside the claim, so an Inverse that depends on the same condition
-// repeats the check and refuses with a Definite error.
+// change stays as it was: no state, lock or journal entry changes. So it
+// refuses only what Inverse would refuse too, and answers nil when it cannot
+// tell. It runs outside the claim, so an Inverse that depends on the same
+// condition repeats the check and refuses with a Definite error. It is not
+// asked about a change in needs_repair, whose undo is its repair, and one
+// that is still running when the caller has to have an answer decides
+// nothing. A task action's check runs in the engine's process, not in a
+// unit, so it is as light as a Plan.
 type UndoChecker interface {
 	UndoCheck(ctx context.Context, env Env, effects []Effect) error
 }

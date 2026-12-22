@@ -43,8 +43,9 @@ type tskHost struct {
 	recover  core.RecoveryOutcome
 	recovers int
 	verify   func(ctx context.Context) error // runs first in Verify when set
-	// inverseErr is what the Inverse of tsk.pkg.install fails with before it
-	// changes anything.
+	// undoCheck, when set, is the UndoCheck of tsk.pkg.install, and
+	// inverseErr what its Inverse fails with before it changes anything.
+	undoCheck  func(ctx context.Context, effects []core.Effect) error
 	inverseErr error
 }
 
@@ -142,6 +143,16 @@ func (x tskInstall) Inverse(_ context.Context, env core.Env, e core.Effect) (cor
 	}
 	x.h.set(strings.TrimPrefix(e.Resource, "tsk.item:"), before.Value)
 	return core.InverseResult{}, nil
+}
+
+func (x tskInstall) UndoCheck(ctx context.Context, _ core.Env, effects []core.Effect) error {
+	x.h.mu.Lock()
+	check := x.h.undoCheck
+	x.h.mu.Unlock()
+	if check == nil {
+		return nil
+	}
+	return check(ctx, effects)
 }
 
 type tskPin struct{ tskBase }
