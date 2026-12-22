@@ -57,7 +57,7 @@ export function DockerPage({ hostId }: { hostId: string }) {
         </div>
       )}
       <Tabs defaultValue="containers">
-        <TabsList aria-label="Docker">
+        <TabsList aria-label="Docker" className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="containers">Containers</TabsTrigger>
           <TabsTrigger value="images">Images</TabsTrigger>
           <TabsTrigger value="networks">Networks</TabsTrigger>

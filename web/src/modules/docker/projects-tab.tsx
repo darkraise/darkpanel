@@ -99,7 +99,7 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
           {update !== undefined && owner !== undefined && (
             <CardDescription>
               {`Compose project of ${owner.thing} `}
-              <Link to={`/hosts/${hostId}/${update.owner}`} className="underline underline-offset-4">
+              <Link to={`/hosts/${hostId}/${update.owner}`} className="wrap-anywhere underline underline-offset-4">
                 {update.target}
               </Link>
             </CardDescription>
