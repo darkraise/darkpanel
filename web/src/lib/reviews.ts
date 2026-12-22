@@ -13,7 +13,8 @@ export interface Review {
   note?: ReactNode
   // What the dialog says while the change runs.
   doing?: string
-  // The plan a form made already.
+  // The plan a form made already. Once a guard is overridden, input is planned in
+  // its place.
   plan?: Plan
   // What follows once the change went through, such as the next step of a flow:
   // called in place of the toast, unless the dialog was closed before.

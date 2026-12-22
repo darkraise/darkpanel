@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import type { Change, Guard, Plan, Step } from "@/api/types"
-import { renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { ChangeDialog, type ChangeDialogProps } from "./change-dialog"
 
 const PLAN = "POST /api/v1/hosts/h1/actions/cdx.rule.set/v1/plan"
@@ -341,6 +341,136 @@ test("a plan given as a prop is shown and applied without planning", async () =>
   await userEvent.setup().click(await within(dialog).findByRole("button", { name: "Apply" }))
   await waitFor(() => expect(calls.find((c) => c.path.endsWith("/apply"))?.body).toEqual({ planId: "r1" }))
   expect(calls.some((c) => c.path.endsWith("/plan"))).toBe(false)
+})
+
+const cdxFormPlan = (guards: Guard[]) => cdxPlan({ planId: "form", diff: [{ op: "+", text: "planned by the form" }], guards })
+const cdxApplyButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Apply" })
+const cdxOverride = () => screen.getByRole<HTMLButtonElement>("checkbox", { name: "Override ssh-session" })
+
+test("a form's plan is applied as it is while no guard is overridden", async () => {
+  const { calls } = cdxRender({ [APPLY]: { body: cdxChange() } }, { plan: cdxFormPlan([cdxGuard({ ok: true })]) })
+  await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
+  await userEvent.setup().click(cdxApplyButton())
+  await waitFor(() => expect(calls.find((c) => c.path.endsWith("/apply"))?.body).toEqual({ planId: "form" }))
+  expect(calls.some((c) => c.path.endsWith("/plan"))).toBe(false)
+})
+
+test("a guard that fails in a form's plan can be overridden: the dialog plans again and applies what it got", async () => {
+  let answer: () => void = () => {}
+  const { calls } = cdxRender(
+    {
+      [PLAN]: () => new Promise((resolve) => (answer = () => resolve({ body: cdxPlan({ planId: "own", guards: [cdxGuard({ ok: true, overridden: true })] }) }))),
+      [APPLY]: { body: cdxChange() },
+    },
+    { plan: cdxFormPlan([cdxGuard()]) },
+  )
+  const plans = () => calls.filter((c) => c.path.endsWith("/plan")).map((c) => c.body)
+  const user = userEvent.setup()
+  expect((await screen.findByLabelText("Planned changes")).textContent).toBe("+ planned by the form")
+  await waitFor(() => expect(calls.some((c) => c.path.endsWith("/availability"))).toBe(true))
+  expect([cdxApplyButton().disabled, plans()]).toEqual([true, []])
+
+  await user.click(cdxOverride())
+  await waitFor(() => expect(plans()).toEqual([{ input: { port: 443, overrides: ["ssh-session"] } }]))
+  // The form's plan stays, and with it the check box and its focus.
+  expect(screen.getByLabelText("Planned changes").textContent).toBe("+ planned by the form")
+  expect([document.activeElement === cdxOverride(), cdxOverride().getAttribute("aria-checked"), cdxApplyButton().disabled]).toEqual([true, "true", true])
+  await act(async () => answer())
+  expect(await screen.findByText("overridden")).toBeTruthy()
+  expect(screen.getByLabelText("Planned changes").textContent).toBe("+ allow 443/tcp  default deny")
+  await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
+
+  // Without the tick it is the form's plan again, which needs no new one.
+  await user.click(cdxOverride())
+  expect(screen.getByLabelText("Planned changes").textContent).toBe("+ planned by the form")
+  expect([cdxApplyButton().disabled, plans().length]).toEqual([true, 1])
+
+  await user.click(cdxOverride())
+  await waitFor(() => expect(plans()).toHaveLength(2))
+  await act(async () => answer())
+  await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
+  await user.click(cdxApplyButton())
+  await waitFor(() => expect(calls.find((c) => c.path.endsWith("/apply"))?.body).toEqual({ planId: "own" }))
+})
+
+test.each<[string, Partial<ChangeDialogProps>]>([
+  ["a form's", { plan: cdxFormPlan([cdxGuard()]) }],
+  ["the dialog's own", {}],
+])("while %s plan is made again, Apply is busy and it is said", async (_, props) => {
+  let answer: () => void = () => {}
+  cdxRender(
+    {
+      [PLAN]: ({ body }) =>
+        (body as { input: { overrides?: string[] } }).input.overrides === undefined
+          ? { body: cdxPlan({ guards: [cdxGuard()] }) }
+          : new Promise((resolve) => (answer = () => resolve({ body: cdxPlan({ guards: [cdxGuard({ ok: true, overridden: true })] }) }))),
+    },
+    props,
+  )
+  const said = () => [screen.getByRole("status", { name: "Change progress" }).textContent, cdxApplyButton().getAttribute("aria-busy")]
+  const box = await screen.findByRole("checkbox", { name: "Override ssh-session" })
+  await waitFor(() => expect(said()).toEqual(["", "false"]))
+  await userEvent.setup().click(box)
+  await waitFor(() => expect(said()).toEqual(["Planning the change", "true"]))
+  await act(async () => answer())
+  await waitFor(() => expect(said()).toEqual(["", "false"]))
+})
+
+// cdxTwoGuards opens a form's plan that two guards refuse. Each plan the dialog
+// asks for waits for its answer, by the guards it overrides.
+function cdxTwoGuards() {
+  const guards = (overrides: string[]) => ["one", "two"].map((id) => cdxGuard({ id, message: `${id} refuses`, ok: overrides.includes(id), overridden: overrides.includes(id) }))
+  const answers = new Map<string, (r: StubResponse) => void>()
+  cdxRender(
+    {
+      [PLAN]: ({ body }) => {
+        const { overrides } = (body as { input: { overrides: string[] } }).input
+        return new Promise((resolve) => answers.set(overrides.join(), (r) => resolve({ body: cdxPlan({ guards: guards(overrides) }), ...r })))
+      },
+    },
+    { plan: cdxFormPlan(guards([])) },
+  )
+  const user = userEvent.setup()
+  const toggle = (id: string) => user.click(screen.getByRole("checkbox", { name: `Override ${id}` }))
+  const answer = async (id: string, r: StubResponse = {}) => {
+    await waitFor(() => expect(answers.has(id)).toBe(true))
+    await act(async () => answers.get(id)!(r))
+  }
+  const shown = () => [
+    screen.getByLabelText("Planned changes").textContent,
+    ...within(screen.getByRole("list", { name: "Guards" })).getAllByRole("listitem").map((g) => `${g.firstElementChild?.textContent} ${within(g).getByRole("checkbox").getAttribute("aria-checked")}`),
+  ]
+  return { toggle, answer, shown }
+}
+
+const CDX_TWO_TICKED = ["+ planned by the form", "failedone false", "failedtwo true"]
+
+test("the form's plan stays on the screen while another guard is overridden in place of the first", async () => {
+  const { toggle, answer, shown } = cdxTwoGuards()
+  await toggle("one")
+  await answer("one")
+  await waitFor(() => expect(shown()).toEqual(["+ allow 443/tcp  default deny", "overriddenone true", "failedtwo false"]))
+  await toggle("one")
+  await toggle("two")
+  expect(shown()).toEqual(CDX_TWO_TICKED)
+  await answer("two", { status: 423, body: { type: "about:blank", title: "Locked", status: 423, detail: "lock firewall is held by change c0", code: "lock.held" } })
+  expect((await screen.findByRole("alert")).textContent).toBe("lock firewall is held by change c0")
+  expect(shown()).toEqual(CDX_TWO_TICKED)
+})
+
+test("the answer for a guard that is no longer overridden comes too late to be shown", async () => {
+  const { toggle, answer, shown } = cdxTwoGuards()
+  await toggle("one")
+  await toggle("one")
+  await answer("one")
+  await toggle("two")
+  expect(shown()).toEqual(CDX_TWO_TICKED)
+})
+
+test("a plan given without its input offers no override", async () => {
+  cdxRender({}, { input: undefined, plan: cdxFormPlan([cdxGuard()]) })
+  expect(await screen.findByText("this change blocks your SSH session")).toBeTruthy()
+  expect(screen.queryByRole("checkbox")).toBeNull()
 })
 
 test("the planned dialog has no accessibility violations", async () => {

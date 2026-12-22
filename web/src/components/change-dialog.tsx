@@ -58,8 +58,11 @@ export interface ChangeDialogProps {
   title: string
   note?: ReactNode // shown above the plan, such as what the change takes away
   target: ChangeTarget
-  input?: Record<string, unknown> // planned on open; the dialog adds "overrides"
-  plan?: Plan // a plan already made (a repair's answer): shown and applied as is
+  // What the dialog plans, with "overrides" added: on open, or beside plan once a
+  // guard is overridden. It has to be whole then, so a form that keeps a secret
+  // out of it fits only an action without such guards.
+  input?: Record<string, unknown>
+  plan?: Plan // a plan already made, such as a form's or a repair's: applied as it is unless a guard is overridden
   doing?: string // said while the applied change runs, such as what it waits for
   refusal?: (error: ApiError) => ReactNode // shown in place of a refused plan's error, unless it is null
   onApplied?: (change: Change) => void
@@ -367,22 +370,21 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
   const [outcome, setOutcome] = useState<Outcome>("running")
   const closeButton = useRef<HTMLButtonElement>(null)
   // The overrides are part of the plan's query key, so a toggle starts a
-  // query with no data. Showing the last answered plan meanwhile keeps the
-  // override checkbox mounted and focused, and lets it be unticked when the
-  // replan is refused.
+  // query with no data. Showing the last plan that was on the screen meanwhile
+  // keeps the override checkbox mounted and focused, and lets it be unticked
+  // when the replan is refused.
   const [lastPlan, setLastPlan] = useState<Plan | null>(null)
   const inputKey = JSON.stringify(input ?? {})
+  const plansItself = given === undefined || overrides.length > 0
 
   const planned = useQuery({
     queryKey: planQueryKey(target, inputKey, overrides),
-    queryFn: async () => {
+    queryFn: () => {
       const body = JSON.parse(inputKey) as Record<string, unknown>
       if (overrides.length > 0) body.overrides = overrides
-      const next = await planAction(target.name, target.version, body, target.hostId)
-      setLastPlan(next)
-      return next
+      return planAction(target.name, target.version, body, target.hostId)
     },
-    enabled: given === undefined,
+    enabled: plansItself,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -395,8 +397,13 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
     enabled: checksAvailability,
   })
 
-  const plan = given ?? planned.data ?? lastPlan
-  const planError = given === undefined && planned.isError ? errorMessage(planned.error) : null
+  // The plan for the overrides now selected, once there is one. Only it may be
+  // applied, never the last one kept on the screen.
+  const current = plansItself ? planned.data : given
+  if (current !== undefined && current !== lastPlan) setLastPlan(current)
+  const plan = current ?? lastPlan
+  const replanning = applied === null && plan !== null && planned.isFetching
+  const planError = plansItself && planned.isError ? errorMessage(planned.error) : null
   const refused = planError !== null && planned.error instanceof ApiError ? refusal?.(planned.error) : null
 
   function toggleOverride(id: string, on: boolean) {
@@ -414,11 +421,9 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
   const revertible = target.revertible === true
   const timeoutSeconds = confirmTimeout(timeoutText)
   const timeoutOk = !revertible || timeoutSeconds !== null
-  // Only a plan answered for the overrides now selected may be applied, never the last plan kept on screen.
-  const answered = given !== undefined || planned.data !== undefined
   // Until the availability check has answered, nothing says the action may run.
   const availabilityKnown = !checksAvailability || availability.isSuccess
-  const canApply = plan !== null && answered && !planned.isFetching && guardsOk && confirmed && timeoutOk && availabilityKnown && unavailable === null
+  const canApply = current !== undefined && !planned.isFetching && guardsOk && confirmed && timeoutOk && availabilityKnown && unavailable === null
 
   async function apply() {
     if (plan === null || !canApply) return
@@ -476,7 +481,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
               <DiffLineView key={i} line={d} />
             ))}
           </pre>
-          <GuardList guards={plan.guards} overrides={overrides} canOverride={given === undefined} onToggle={toggleOverride} />
+          <GuardList guards={plan.guards} overrides={overrides} canOverride={given === undefined || input !== undefined} onToggle={toggleOverride} />
           {plan.confirmation !== null && (
             <div className="flex flex-col gap-2">
               <Label htmlFor="change-confirmation">{`Type ${plan.confirmation} to confirm`}</Label>
@@ -510,7 +515,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
       {/* Mounted before the first announcement: a live region inserted
           together with its text is not reliably read out. */}
       <p role="status" aria-label="Change progress" aria-live="polite" className="sr-only">
-        {progress}
+        {replanning ? "Planning the change" : progress}
       </p>
       {shownError !== null &&
         ((error === null ? refused : null) ?? (
@@ -523,7 +528,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
         <BusyButton
           ref={closeButton}
           variant={applied === null ? "default" : "outline"}
-          busy={busy}
+          busy={busy || replanning}
           disabled={applied === null && !busy && !canApply}
           onClick={(event) => {
             if (applied === null) void apply()
