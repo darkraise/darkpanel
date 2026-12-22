@@ -198,10 +198,13 @@ type rvlOut struct {
 	Password string `json:"password" secret:"true"`
 }
 
-// rvlReveal reveals the password of in.Name; the name "fail" fails.
+// rvlReveal reveals the password of in.Name; the name "fail" fails, and "tried" fails after it named the password.
 func rvlReveal(_ context.Context, env Env, in defineIn) (Revealed[rvlOut], error) {
-	if in.Name == "fail" {
+	switch in.Name {
+	case "fail":
 		return Revealed[rvlOut]{}, errors.New("no such user")
+	case "tried":
+		return Revealed[rvlOut]{Identity: "password of tried"}, errors.New("no answer")
 	}
 	return Revealed[rvlOut]{Identity: "password of " + in.Name + " on " + env.HostID, Value: rvlOut{User: in.Name, Password: "hunter2"}}, nil
 }
@@ -235,6 +238,9 @@ func TestDefineReveal(t *testing.T) {
 			}
 			if _, value, err := h.Reveal(ctx, Env{}, json.RawMessage(`{"name":"fail"}`)); err == nil || err.Error() != "no such user" || value != nil {
 				t.Errorf("failing Reveal = %s, %v; want no value and the handler's error", value, err)
+			}
+			if identity, value, err := h.Reveal(ctx, Env{}, json.RawMessage(`{"name":"tried"}`)); err == nil || identity != "password of tried" || value != nil {
+				t.Errorf("Reveal that fails late = %q, %s, %v; want the identity beside the error", identity, value, err)
 			}
 			var coded *errcode.Error
 			if _, _, err := h.Reveal(ctx, Env{}, json.RawMessage(`{"name":"ada","extra":1}`)); !errors.As(err, &coded) || coded.Code != errcode.InvalidInput {

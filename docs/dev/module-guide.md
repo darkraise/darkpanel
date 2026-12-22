@@ -96,7 +96,7 @@ Pick the constructor that matches what the action does. Each takes the spec and 
 | `core.DefineComposite` | `core.Composer`: `Steps` and `Output` | composite | Controller side. You also choose `Unwind`; the lock key `composite:<module>` is set for you. |
 | `core.DefineTask` | `core.TaskMutator`: `Plan`, `Task`, `Verify` | the one you set: compensable or irreversible | `Task` runs in a transient systemd unit. Agent side, with lock keys and an `ApplyTimeout`; the constructor sets `LongRunning`. |
 | `core.DefineReveal` | a function returning `core.Revealed` | read | Returns one stored secret once. `MinScope` must be admin. |
-| `core.DefineInternalRead` | a function returning `core.Revealed` | read | Only the controller dispatches it. The API and the CLI do not expose it. |
+| `core.DefineInternalRead` | a function returning `core.Revealed` | read | Only the controller dispatches it. The API and the CLI do not expose it. Each call leaves an audit entry with the `Identity` it returns; one that fails after it did something, such as a request to a server, returns the `Identity` with its error, or it leaves none. |
 
 Four rules apply to every handler that changes a host:
 

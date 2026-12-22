@@ -784,11 +784,14 @@ type ErasedHandler struct {
 	Steps     func(ctx context.Context, env Env, in json.RawMessage) ([]Step, error)
 	Output    func(ctx context.Context, env Env, in json.RawMessage, steps map[string]json.RawMessage) (json.RawMessage, error)
 	// Reveal is set only by DefineReveal and DefineInternalRead: value is
-	// the output encoded without redaction, identity names it for the audit.
+	// the output encoded without redaction, identity names it for the audit,
+	// which also gets one that comes with an error.
 	Reveal func(ctx context.Context, env Env, in json.RawMessage) (identity string, value json.RawMessage, err error)
 }
 
-// Revealed is a reveal handler's result; Out is the action's output type.
+// Revealed is a reveal handler's result; Out is the action's output type. A
+// handler that fails after it did something the audit must show, such as a
+// request to a server, returns the Identity with its error.
 type Revealed[Out any] struct {
 	Identity string // what is revealed, for the audit ("npm admin password, host h1")
 	Value    Out    // the output, never redacted

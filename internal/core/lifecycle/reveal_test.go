@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,6 +144,48 @@ func TestRevealFailures(t *testing.T) {
 	}
 	if entries := f.rvJournal(); len(entries) != 0 {
 		t.Errorf("failed reveals journaled %+v", entries)
+	}
+}
+
+// rvLeft is an internal read whose caller leaves in the middle of its work.
+type rvLeft struct{ leave context.CancelFunc }
+
+func (m rvLeft) Manifest() core.Manifest {
+	return core.Manifest{ID: "rv", Version: 1, Actions: []core.ActionDef{
+		core.DefineInternalRead(core.ActionSpec{Name: refRvInternal.Name, Version: 1, Side: core.SideAgent},
+			func(ctx context.Context, _ core.Env, in rvIn) (core.Revealed[rvOut], error) {
+				m.leave()
+				r := core.Revealed[rvOut]{Identity: "rv request to " + in.Name}
+				if in.Fail {
+					return r, fmt.Errorf("rv request: %w", ctx.Err())
+				}
+				return r, nil
+			}),
+	}}
+}
+
+// What a read did is in the journal although its caller is gone, or it failed after it had named it.
+func TestRevealAuditsWhatWasTried(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	f := newFixtureWith(t, rvLeft{leave})
+	if _, err := f.eng.ReadInternal(ctx, rvAdmin, refRvInternal, json.RawMessage(`{"name":"web"}`)); err != nil {
+		t.Errorf("a read that ended after its caller had left: %v", err)
+	}
+	out, err := f.eng.ReadInternal(ctx, rvAdmin, refRvInternal, json.RawMessage(`{"name":"db","fail":true}`))
+	if !errors.Is(err, context.Canceled) || out != nil {
+		t.Errorf("a read that failed = %s, %v; want the handler's error", out, err)
+	}
+	var got []string
+	for _, e := range f.rvJournal() {
+		got = append(got, strings.Join([]string{e.Phase, e.Actor, e.Source, string(e.Input), e.Result, e.ErrorCode}, " "))
+	}
+	who := "reveal " + rvAdmin.Actor + " " + rvAdmin.Source
+	want := []string{
+		who + ` {"identity":"rv request to web"} ok `,
+		who + ` {"identity":"rv request to db"} error internal`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("journal\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

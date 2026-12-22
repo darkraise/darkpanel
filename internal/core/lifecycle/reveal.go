@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -21,8 +22,9 @@ type revealAudit struct {
 
 // Reveal runs a reveal action (spec 1.14) and returns its value, which no
 // Redact touches. The reveal is journaled before the value is returned, so a
-// value is never returned unaudited. Any action but a reveal action is
-// action.unknown.
+// value is never returned unaudited. A handler that fails is journaled too
+// when it names an identity beside its error. Any action but a reveal action
+// is action.unknown.
 func (e *Engine) Reveal(ctx context.Context, p core.Principal, ref core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
 	return e.reveal(ctx, p, ref, input, false)
 }
@@ -50,26 +52,34 @@ func (e *Engine) reveal(ctx context.Context, p core.Principal, ref core.ActionRe
 	}
 	var identity string
 	var value json.RawMessage
-	err = e.protect(ref, "Reveal", func() error {
+	failed := e.protect(ref, "Reveal", func() error {
 		var err error
 		identity, value, err = def.Handler.Reveal(ctx, e.env(p, def), input)
 		return err
 	})
-	if err != nil {
-		return nil, err
+	if failed != nil && identity == "" {
+		return nil, failed
 	}
 	audit, err := json.Marshal(revealAudit{Identity: identity})
 	if err != nil {
 		return nil, fmt.Errorf("lifecycle: encode the audit of %s: %w", ref, err)
 	}
-	err = e.cfg.Base.DB.Write(ctx, func(tx *sql.Tx) error {
-		return e.cfg.Journal.Append(ctx, tx, core.JournalEntry{
-			At: e.cfg.Base.Clock.Now(), Actor: p.Actor, Action: ref.Name, Version: ref.Version, Phase: phaseReveal,
-			Input: audit, Result: resultOK, Source: p.Source,
-		})
-	})
+	entry := core.JournalEntry{
+		At: e.cfg.Base.Clock.Now(), Actor: p.Actor, Action: ref.Name, Version: ref.Version, Phase: phaseReveal,
+		Input: audit, Result: resultOK, Source: p.Source,
+	}
+	if failed != nil {
+		entry.Result, entry.ErrorCode = resultError, string(errcode.From(failed).Code)
+	}
+	// What was done for a caller stays in the audit when the caller is gone.
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CleanupTxTimeout)
+	defer cancel()
+	err = e.cfg.Base.DB.Write(wctx, func(tx *sql.Tx) error { return e.cfg.Journal.Append(wctx, tx, entry) })
 	if err != nil {
-		return nil, fmt.Errorf("lifecycle: journal the reveal of %s: %w", ref, err)
+		return nil, errors.Join(failed, fmt.Errorf("lifecycle: journal the reveal of %s: %w", ref, err))
+	}
+	if failed != nil {
+		return nil, failed
 	}
 	return value, nil
 }

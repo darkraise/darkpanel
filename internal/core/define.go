@@ -197,13 +197,10 @@ func erasedReveal[In, Out any](reveal func(ctx context.Context, env Env, in In) 
 		}
 		r, err := reveal(ctx, env, in)
 		if err != nil {
-			return "", nil, err
+			return r.Identity, nil, err
 		}
 		value, err := encode(r.Value)
-		if err != nil {
-			return "", nil, err
-		}
-		return r.Identity, value, nil
+		return r.Identity, value, err
 	}
 }
 
