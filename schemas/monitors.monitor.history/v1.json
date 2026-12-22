@@ -1,0 +1,111 @@
+{
+  "name": "monitors.monitor.history",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HistoryInput",
+    "$defs": {
+      "HistoryInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The monitor's id."
+          },
+          "range": {
+            "type": "string",
+            "enum": [
+              "24h",
+              "7d",
+              "30d",
+              "90d"
+            ],
+            "description": "How far back from now."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "range"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/History",
+    "$defs": {
+      "History": {
+        "properties": {
+          "stepSeconds": {
+            "type": "integer",
+            "description": "The length of a point's step, at least two intervals of the monitor."
+          },
+          "points": {
+            "items": {
+              "$ref": "#/$defs/Point"
+            },
+            "type": "array",
+            "description": "One for each step of the range, the oldest first, at most 720."
+          }
+        },
+        "type": "object",
+        "required": [
+          "stepSeconds",
+          "points"
+        ]
+      },
+      "Point": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the step begins."
+          },
+          "avgMs": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The average time an answer took in the checks that passed; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxMs": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The longest such time; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checks": {
+            "type": "integer",
+            "description": "How many checks brought a result."
+          },
+          "failed": {
+            "type": "integer",
+            "description": "How many of them failed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "avgMs",
+          "maxMs",
+          "checks",
+          "failed"
+        ]
+      }
+    }
+  }
+}

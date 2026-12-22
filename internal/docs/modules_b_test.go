@@ -86,6 +86,10 @@ var dnPages = []dnPage{
 	{"stacks", "docs/user/modules/stacks.md", []string{
 		"stacks.restricted", "DARKPANEL_STACK_DATA", "Trusted with root", "system:auto-deploy", "Host key trusted on first use",
 	}},
+	{"monitors", "docs/user/modules/monitors.md", []string{
+		"monitors.limit", "monitors.not_running", "monitors.undo_refused", "169.254.169.254", "500 monitors", "after 24 hours",
+		"/etc/ssl/certs/ca-certificates.crt", "Darkpanel-Monitor", "--input -", "former place checks 200 monitors",
+	}},
 	{"baseline", "docs/user/modules/baseline.md", []string{
 		"baseline.not_running", "baseline.finding_changed", "module.unavailable", "New security findings", "once a day", "It changes nothing",
 	}},

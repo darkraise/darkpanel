@@ -21572,6 +21572,2207 @@
         ],
         "type": "object"
       },
+      "monitors.alert.list.v1.input": {
+        "$ref": "#/components/schemas/monitors.alert.list.v1.input.NoInput"
+      },
+      "monitors.alert.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "monitors.alert.list.v1.output": {
+        "$ref": "#/components/schemas/monitors.alert.list.v1.output.AlertList"
+      },
+      "monitors.alert.list.v1.output.Alert": {
+        "properties": {
+          "detail": {
+            "description": "Why, in at most 90 characters.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host the monitor belongs to, or the one that checks; empty for a monitor of no host, and for the monitors that no host checks.",
+            "type": "string"
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "down and certificate are about a monitor. cut_off, for a host that reaches none of its targets, and no_result, for monitors without a result for 10 minutes, are about a host that checks.",
+            "enum": [
+              "down",
+              "certificate",
+              "cut_off",
+              "no_result"
+            ],
+            "type": "string"
+          },
+          "monitorId": {
+            "description": "Empty for an alert about a host that checks.",
+            "type": "string"
+          },
+          "monitors": {
+            "description": "1 for an alert about a monitor; for one about a host, how many monitors that host checks, and for the one about monitors without such a host, how many these are, as far as the caller may read them.",
+            "type": "integer"
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "since": {
+            "description": "When it fired, or when it was resolved.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "firing",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "Such as: shop is down.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "monitorId",
+          "hostId",
+          "hostName",
+          "title",
+          "detail",
+          "severity",
+          "state",
+          "since",
+          "monitors"
+        ],
+        "type": "object"
+      },
+      "monitors.alert.list.v1.output.AlertList": {
+        "properties": {
+          "alerts": {
+            "description": "The firing alerts, then those resolved in the last 24 hours, each the newest first: of monitors the caller may read, and of hosts that check.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.alert.list.v1.output.Alert"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "alerts"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.check.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.check.v1.input.CheckInput"
+      },
+      "monitors.monitor.check.v1.input.CheckInput": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "The ids of 1 to 50 monitors, none of them paused.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.check.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.check.v1.output.CheckOutput"
+      },
+      "monitors.monitor.check.v1.output.CertificateState": {
+        "properties": {
+          "criticalAt": {
+            "description": "When the level becomes critical.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "faults": {
+            "description": "What is wrong with it, a sentence each.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "fine",
+              "warning",
+              "critical",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "newer": {
+            "oneOf": [
+              {
+                "description": "The later end that the last check showed, while this one still counts: a server behind the name can still use it. Null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notAfter": {
+            "description": "When it ends, or its chain when that ends first.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "warnsAt": {
+            "description": "When the level becomes warning.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "issuer",
+          "notAfter",
+          "warnsAt",
+          "criticalAt",
+          "newer",
+          "faults"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.check.v1.output.CheckOutput": {
+        "properties": {
+          "results": {
+            "description": "One for each id, in order.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.check.v1.output.Checked"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.check.v1.output.Checked": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "monitor": {
+            "$ref": "#/components/schemas/monitors.monitor.check.v1.output.Monitor",
+            "description": "The monitor afterwards."
+          },
+          "problem": {
+            "description": "Why it was not checked, in words; empty when it was, whether the check passed or failed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "problem",
+          "monitor"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.check.v1.output.Last": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Why it failed, in words; empty when it passed.",
+            "type": "string"
+          },
+          "ms": {
+            "description": "How long the answer took, in milliseconds.",
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "status": {
+            "description": "http: the code of the answer; 0 without one.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "passed",
+          "detail",
+          "ms",
+          "status"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.check.v1.output.Monitor": {
+        "properties": {
+          "address": {
+            "description": "The target; a URL is cut to its scheme, host and port below admin.",
+            "type": "string"
+          },
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.check.v1.output.CertificateState",
+                "description": "The certificate that counts; null when none was seen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Why it is in that state, in words; empty when it is up or paused.",
+            "type": "string"
+          },
+          "finalHost": {
+            "description": "http: the host the last redirect led to, when it is not the target's.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host it belongs to; empty for none.",
+            "type": "string"
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "intervalSeconds": {
+            "type": "integer"
+          },
+          "kind": {
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine.",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "type": "string"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.check.v1.output.Last",
+                "description": "The last check that brought a result; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mayCheck": {
+            "description": "Whether the caller may check it now with monitors.monitor.check.",
+            "type": "boolean"
+          },
+          "measured30": {
+            "oneOf": [
+              {
+                "description": "The percentage of the last 30 days that was measured, without the time before its creation and the pauses; null when nothing was measured.",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "pausedUntil": {
+            "oneOf": [
+              {
+                "description": "When the pause ends by itself; null when it does not, or when it is not paused.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placeGone": {
+            "description": "Whether the host that checked it was deleted, so nothing is measured until another one is chosen.",
+            "type": "boolean"
+          },
+          "placeId": {
+            "description": "The host that checks it; empty when the caller may not see that host, and when it was deleted.",
+            "type": "string"
+          },
+          "placeName": {
+            "type": "string"
+          },
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.check.v1.output.Run",
+                "description": "Checks in a row that point to another state; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity": {
+            "description": "Of its alerts.",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "since": {
+            "description": "When the state began.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target.",
+            "enum": [
+              "waiting",
+              "up",
+              "down",
+              "unmeasured",
+              "paused"
+            ],
+            "type": "string"
+          },
+          "uptime30": {
+            "oneOf": [
+              {
+                "description": "The percentage of the measured time of the last 30 days in which it was up, rounded down to two decimals; null when nothing was measured.",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "address",
+          "hostId",
+          "hostName",
+          "placeId",
+          "placeName",
+          "placeGone",
+          "severity",
+          "intervalSeconds",
+          "createdAt",
+          "state",
+          "detail",
+          "since",
+          "last",
+          "run",
+          "finalHost",
+          "uptime30",
+          "measured30",
+          "certificate",
+          "pausedUntil",
+          "mayCheck"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.check.v1.output.Run": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Whether these checks failed, towards down, or passed, towards up.",
+            "type": "boolean"
+          },
+          "needs": {
+            "description": "How many in a row change the state.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "failed",
+          "count",
+          "needs"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.create.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.create.v1.input.Definition"
+      },
+      "monitors.monitor.create.v1.input.Definition": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptUntrusted": {
+            "description": "http and tls: accept a certificate that is not valid, such as a self-signed one. Anybody in between could then answer for the target; the end of the certificate is still watched.",
+            "type": "boolean"
+          },
+          "certDays": {
+            "description": "http and tls: how many days before the end of the certificate the warning comes: 1 to 90; when left out, 15 % of the certificate's lifetime, but 21 days at most.",
+            "type": "integer"
+          },
+          "downAfter": {
+            "description": "How many failed checks in a row make it down: 1 to 10; 3 when left out.",
+            "type": "integer"
+          },
+          "expectStatus": {
+            "description": "http: the accepted codes and ranges, at most 10, such as 200-299,401; 200-299 when left out.",
+            "type": "string"
+          },
+          "expectText": {
+            "description": "http: a text of at most 200 bytes that the first 1 MiB of the answer must hold.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host it belongs to, whose members see it and whose groups' channels get its alerts; none when left out.",
+            "type": "string"
+          },
+          "intervalSeconds": {
+            "description": "How often it is checked: 30 to 3600; 60 when left out.",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine. A monitor keeps its kind.",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; unique without regard to case.",
+            "type": "string"
+          },
+          "noRedirects": {
+            "description": "http: take a redirect as the answer instead of following it.",
+            "type": "boolean"
+          },
+          "placeId": {
+            "description": "The host that checks it: an enrolled one with the monitors module on; the controller's own when left out.",
+            "type": "string"
+          },
+          "serverName": {
+            "description": "tls: the name to ask for and to verify, when it is not the target's host.",
+            "type": "string"
+          },
+          "severity": {
+            "description": "Of its alerts; critical when left out.",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "description": "http: an http or https URL without a user name and without a fragment. tcp and tls: host:port. ping: a host. A host is a name or an IP address; link-local, multicast and cloud metadata addresses are refused. At most 2048 printable ASCII characters. The change record keeps it, so name no address that holds a token.",
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "description": "1 to 30, and shorter than the interval; 10 when left out.",
+            "type": "integer"
+          },
+          "upAfter": {
+            "description": "How many passed checks in a row make it up again: 1 to 5; 2 when left out.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "target"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.create.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.create.v1.output.Named"
+      },
+      "monitors.monitor.create.v1.output.Named": {
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The monitor's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.delete.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.delete.v1.input.IDInput"
+      },
+      "monitors.monitor.delete.v1.input.IDInput": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.delete.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.delete.v1.output.Named"
+      },
+      "monitors.monitor.delete.v1.output.Named": {
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The monitor's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.events.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.events.v1.input.EventsInput"
+      },
+      "monitors.monitor.events.v1.input.EventsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "description": "Only events before this time, such as the next of the page before; the newest when left out.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The monitor's id.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.events.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.events.v1.output.EventList"
+      },
+      "monitors.monitor.events.v1.output.Event": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Why, in words; empty for up, paused and waiting.",
+            "type": "string"
+          },
+          "seconds": {
+            "description": "How long it lasted, or has lasted so far.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "The state that began.",
+            "enum": [
+              "waiting",
+              "up",
+              "down",
+              "unmeasured",
+              "paused"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "state",
+          "detail",
+          "seconds"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.events.v1.output.EventList": {
+        "properties": {
+          "events": {
+            "description": "At most 50, the newest first.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.events.v1.output.Event"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "description": "The before of the next page; null on the last.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "events",
+          "next"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.get.v1.input.IDInput"
+      },
+      "monitors.monitor.get.v1.input.IDInput": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.get.v1.output.MonitorDetails"
+      },
+      "monitors.monitor.get.v1.output.CertificateState": {
+        "properties": {
+          "criticalAt": {
+            "description": "When the level becomes critical.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "faults": {
+            "description": "What is wrong with it, a sentence each.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "fine",
+              "warning",
+              "critical",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "newer": {
+            "oneOf": [
+              {
+                "description": "The later end that the last check showed, while this one still counts: a server behind the name can still use it. Null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notAfter": {
+            "description": "When it ends, or its chain when that ends first.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "warnsAt": {
+            "description": "When the level becomes warning.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "issuer",
+          "notAfter",
+          "warnsAt",
+          "criticalAt",
+          "newer",
+          "faults"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.output.Day": {
+        "properties": {
+          "day": {
+            "description": "The date in UTC, such as 2026-12-22.",
+            "type": "string"
+          },
+          "down": {
+            "type": "integer"
+          },
+          "paused": {
+            "type": "integer"
+          },
+          "unmeasured": {
+            "type": "integer"
+          },
+          "up": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "up",
+          "down",
+          "unmeasured",
+          "paused"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.output.Definition": {
+        "properties": {
+          "acceptUntrusted": {
+            "description": "http and tls: accept a certificate that is not valid, such as a self-signed one. Anybody in between could then answer for the target; the end of the certificate is still watched.",
+            "type": "boolean"
+          },
+          "certDays": {
+            "description": "http and tls: how many days before the end of the certificate the warning comes: 1 to 90; when left out, 15 % of the certificate's lifetime, but 21 days at most.",
+            "type": "integer"
+          },
+          "downAfter": {
+            "description": "How many failed checks in a row make it down: 1 to 10; 3 when left out.",
+            "type": "integer"
+          },
+          "expectStatus": {
+            "description": "http: the accepted codes and ranges, at most 10, such as 200-299,401; 200-299 when left out.",
+            "type": "string"
+          },
+          "expectText": {
+            "description": "http: a text of at most 200 bytes that the first 1 MiB of the answer must hold.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host it belongs to, whose members see it and whose groups' channels get its alerts; none when left out.",
+            "type": "string"
+          },
+          "intervalSeconds": {
+            "description": "How often it is checked: 30 to 3600; 60 when left out.",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine. A monitor keeps its kind.",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; unique without regard to case.",
+            "type": "string"
+          },
+          "noRedirects": {
+            "description": "http: take a redirect as the answer instead of following it.",
+            "type": "boolean"
+          },
+          "placeId": {
+            "description": "The host that checks it: an enrolled one with the monitors module on; the controller's own when left out.",
+            "type": "string"
+          },
+          "serverName": {
+            "description": "tls: the name to ask for and to verify, when it is not the target's host.",
+            "type": "string"
+          },
+          "severity": {
+            "description": "Of its alerts; critical when left out.",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "description": "http: an http or https URL without a user name and without a fragment. tcp and tls: host:port. ping: a host. A host is a name or an IP address; link-local, multicast and cloud metadata addresses are refused. At most 2048 printable ASCII characters. The change record keeps it, so name no address that holds a token.",
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "description": "1 to 30, and shorter than the interval; 10 when left out.",
+            "type": "integer"
+          },
+          "upAfter": {
+            "description": "How many passed checks in a row make it up again: 1 to 5; 2 when left out.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "target"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.output.Last": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Why it failed, in words; empty when it passed.",
+            "type": "string"
+          },
+          "ms": {
+            "description": "How long the answer took, in milliseconds.",
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "status": {
+            "description": "http: the code of the answer; 0 without one.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "passed",
+          "detail",
+          "ms",
+          "status"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.output.Monitor": {
+        "properties": {
+          "address": {
+            "description": "The target; a URL is cut to its scheme, host and port below admin.",
+            "type": "string"
+          },
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.get.v1.output.CertificateState",
+                "description": "The certificate that counts; null when none was seen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Why it is in that state, in words; empty when it is up or paused.",
+            "type": "string"
+          },
+          "finalHost": {
+            "description": "http: the host the last redirect led to, when it is not the target's.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host it belongs to; empty for none.",
+            "type": "string"
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "intervalSeconds": {
+            "type": "integer"
+          },
+          "kind": {
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine.",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "type": "string"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.get.v1.output.Last",
+                "description": "The last check that brought a result; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mayCheck": {
+            "description": "Whether the caller may check it now with monitors.monitor.check.",
+            "type": "boolean"
+          },
+          "measured30": {
+            "oneOf": [
+              {
+                "description": "The percentage of the last 30 days that was measured, without the time before its creation and the pauses; null when nothing was measured.",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "pausedUntil": {
+            "oneOf": [
+              {
+                "description": "When the pause ends by itself; null when it does not, or when it is not paused.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placeGone": {
+            "description": "Whether the host that checked it was deleted, so nothing is measured until another one is chosen.",
+            "type": "boolean"
+          },
+          "placeId": {
+            "description": "The host that checks it; empty when the caller may not see that host, and when it was deleted.",
+            "type": "string"
+          },
+          "placeName": {
+            "type": "string"
+          },
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.get.v1.output.Run",
+                "description": "Checks in a row that point to another state; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity": {
+            "description": "Of its alerts.",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "since": {
+            "description": "When the state began.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target.",
+            "enum": [
+              "waiting",
+              "up",
+              "down",
+              "unmeasured",
+              "paused"
+            ],
+            "type": "string"
+          },
+          "uptime30": {
+            "oneOf": [
+              {
+                "description": "The percentage of the measured time of the last 30 days in which it was up, rounded down to two decimals; null when nothing was measured.",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "address",
+          "hostId",
+          "hostName",
+          "placeId",
+          "placeName",
+          "placeGone",
+          "severity",
+          "intervalSeconds",
+          "createdAt",
+          "state",
+          "detail",
+          "since",
+          "last",
+          "run",
+          "finalHost",
+          "uptime30",
+          "measured30",
+          "certificate",
+          "pausedUntil",
+          "mayCheck"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.output.MonitorDetails": {
+        "properties": {
+          "days": {
+            "description": "The last 90 days in UTC, today included, the oldest first, from its creation on.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.get.v1.output.Day"
+            },
+            "type": "array"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/monitors.monitor.get.v1.output.Definition",
+            "description": "Its settings, defaults included. Below admin the target is cut as address is, and the expected text is left out."
+          },
+          "monitor": {
+            "$ref": "#/components/schemas/monitors.monitor.get.v1.output.Monitor"
+          },
+          "uptime": {
+            "description": "For the last 24 hours, and for the last 7, 30 and 90 days in UTC, today included.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.get.v1.output.Uptime"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "monitor",
+          "definition",
+          "uptime",
+          "days"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.output.Run": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Whether these checks failed, towards down, or passed, towards up.",
+            "type": "boolean"
+          },
+          "needs": {
+            "description": "How many in a row change the state.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "failed",
+          "count",
+          "needs"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.get.v1.output.Uptime": {
+        "properties": {
+          "downSeconds": {
+            "type": "integer"
+          },
+          "measuredPercent": {
+            "oneOf": [
+              {
+                "description": "The percentage of the time that was measured, without the time before its creation and the pauses; null when that leaves none.",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "percent": {
+            "oneOf": [
+              {
+                "description": "The percentage of the measured time in which it was up, rounded down to two decimals; null when nothing was measured.",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "range": {
+            "enum": [
+              "24h",
+              "7d",
+              "30d",
+              "90d"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "percent",
+          "measuredPercent",
+          "downSeconds"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.history.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.history.v1.input.HistoryInput"
+      },
+      "monitors.monitor.history.v1.input.HistoryInput": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "range": {
+            "description": "How far back from now.",
+            "enum": [
+              "24h",
+              "7d",
+              "30d",
+              "90d"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "range"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.history.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.history.v1.output.History"
+      },
+      "monitors.monitor.history.v1.output.History": {
+        "properties": {
+          "points": {
+            "description": "One for each step of the range, the oldest first, at most 720.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.history.v1.output.Point"
+            },
+            "type": "array"
+          },
+          "stepSeconds": {
+            "description": "The length of a point's step, at least two intervals of the monitor.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stepSeconds",
+          "points"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.history.v1.output.Point": {
+        "properties": {
+          "at": {
+            "description": "When the step begins.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "avgMs": {
+            "oneOf": [
+              {
+                "description": "The average time an answer took in the checks that passed; null without one.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checks": {
+            "description": "How many checks brought a result.",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "How many of them failed.",
+            "type": "integer"
+          },
+          "maxMs": {
+            "oneOf": [
+              {
+                "description": "The longest such time; null without one.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "avgMs",
+          "maxMs",
+          "checks",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.list.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.list.v1.input.NoInput"
+      },
+      "monitors.monitor.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "monitors.monitor.list.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.list.v1.output.MonitorList"
+      },
+      "monitors.monitor.list.v1.output.CertificateState": {
+        "properties": {
+          "criticalAt": {
+            "description": "When the level becomes critical.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "faults": {
+            "description": "What is wrong with it, a sentence each.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "fine",
+              "warning",
+              "critical",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "newer": {
+            "oneOf": [
+              {
+                "description": "The later end that the last check showed, while this one still counts: a server behind the name can still use it. Null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notAfter": {
+            "description": "When it ends, or its chain when that ends first.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "warnsAt": {
+            "description": "When the level becomes warning.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "issuer",
+          "notAfter",
+          "warnsAt",
+          "criticalAt",
+          "newer",
+          "faults"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.list.v1.output.Last": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Why it failed, in words; empty when it passed.",
+            "type": "string"
+          },
+          "ms": {
+            "description": "How long the answer took, in milliseconds.",
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "status": {
+            "description": "http: the code of the answer; 0 without one.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "passed",
+          "detail",
+          "ms",
+          "status"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.list.v1.output.Monitor": {
+        "properties": {
+          "address": {
+            "description": "The target; a URL is cut to its scheme, host and port below admin.",
+            "type": "string"
+          },
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.list.v1.output.CertificateState",
+                "description": "The certificate that counts; null when none was seen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Why it is in that state, in words; empty when it is up or paused.",
+            "type": "string"
+          },
+          "finalHost": {
+            "description": "http: the host the last redirect led to, when it is not the target's.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host it belongs to; empty for none.",
+            "type": "string"
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "intervalSeconds": {
+            "type": "integer"
+          },
+          "kind": {
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine.",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "type": "string"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.list.v1.output.Last",
+                "description": "The last check that brought a result; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mayCheck": {
+            "description": "Whether the caller may check it now with monitors.monitor.check.",
+            "type": "boolean"
+          },
+          "measured30": {
+            "oneOf": [
+              {
+                "description": "The percentage of the last 30 days that was measured, without the time before its creation and the pauses; null when nothing was measured.",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "pausedUntil": {
+            "oneOf": [
+              {
+                "description": "When the pause ends by itself; null when it does not, or when it is not paused.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placeGone": {
+            "description": "Whether the host that checked it was deleted, so nothing is measured until another one is chosen.",
+            "type": "boolean"
+          },
+          "placeId": {
+            "description": "The host that checks it; empty when the caller may not see that host, and when it was deleted.",
+            "type": "string"
+          },
+          "placeName": {
+            "type": "string"
+          },
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/monitors.monitor.list.v1.output.Run",
+                "description": "Checks in a row that point to another state; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity": {
+            "description": "Of its alerts.",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "since": {
+            "description": "When the state began.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target.",
+            "enum": [
+              "waiting",
+              "up",
+              "down",
+              "unmeasured",
+              "paused"
+            ],
+            "type": "string"
+          },
+          "uptime30": {
+            "oneOf": [
+              {
+                "description": "The percentage of the measured time of the last 30 days in which it was up, rounded down to two decimals; null when nothing was measured.",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "address",
+          "hostId",
+          "hostName",
+          "placeId",
+          "placeName",
+          "placeGone",
+          "severity",
+          "intervalSeconds",
+          "createdAt",
+          "state",
+          "detail",
+          "since",
+          "last",
+          "run",
+          "finalHost",
+          "uptime30",
+          "measured30",
+          "certificate",
+          "pausedUntil",
+          "mayCheck"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.list.v1.output.MonitorList": {
+        "properties": {
+          "monitors": {
+            "description": "By name: those of the hosts the caller may read, and those of no host for a caller with access to the whole fleet.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.list.v1.output.Monitor"
+            },
+            "type": "array"
+          },
+          "places": {
+            "description": "The hosts that check these monitors, by name, without those the caller may not read.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.list.v1.output.Place"
+            },
+            "type": "array"
+          },
+          "running": {
+            "description": "Whether the controller runs checks. It does not while a restored backup waits for its release, nor right after a start until its clock can be trusted.",
+            "type": "boolean"
+          },
+          "untold": {
+            "oneOf": [
+              {
+                "description": "How many monitors have alerts that no notification channel takes; null below admin. A critical monitor counts too when no channel takes the warnings about its certificate.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "monitors",
+          "places",
+          "running",
+          "untold"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.list.v1.output.Place": {
+        "properties": {
+          "detail": {
+            "description": "The problem in words.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "monitors": {
+            "description": "How many of the monitors in this answer it checks.",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "description": "What keeps it from checking: place_offline | place_revoked | module_off | agent_old | agent_new | place_failed, or what it is cut off from: cut_all | cut_public | cut_tailnet | cut_names | cut_public_names | cut_tailnet_names; empty for nothing.",
+            "type": "string"
+          },
+          "since": {
+            "oneOf": [
+              {
+                "description": "When the problem began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unmeasured": {
+            "description": "How many of these are not measured.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "problem",
+          "detail",
+          "since",
+          "monitors",
+          "unmeasured"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.list.v1.output.Run": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Whether these checks failed, towards down, or passed, towards up.",
+            "type": "boolean"
+          },
+          "needs": {
+            "description": "How many in a row change the state.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "failed",
+          "count",
+          "needs"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.pause.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.pause.v1.input.PauseInput"
+      },
+      "monitors.monitor.pause.v1.input.PauseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "The ids of 1 to 200 monitors.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "minutes": {
+            "description": "After how many minutes the pause ends by itself: 5 to 10080; never when left out.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.pause.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.pause.v1.output.NamedList"
+      },
+      "monitors.monitor.pause.v1.output.Named": {
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The monitor's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.pause.v1.output.NamedList": {
+        "properties": {
+          "monitors": {
+            "description": "The monitors the change was about.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.pause.v1.output.Named"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "monitors"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.resume.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.resume.v1.input.ResumeInput"
+      },
+      "monitors.monitor.resume.v1.input.ResumeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "The ids of 1 to 200 monitors; one that is not paused stays as it is.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.resume.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.resume.v1.output.NamedList"
+      },
+      "monitors.monitor.resume.v1.output.Named": {
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The monitor's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.resume.v1.output.NamedList": {
+        "properties": {
+          "monitors": {
+            "description": "The monitors the change was about.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.resume.v1.output.Named"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "monitors"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.test.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.test.v1.input.TestInput"
+      },
+      "monitors.monitor.test.v1.input.Check": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptUntrusted": {
+            "description": "http and tls: a certificate that is not valid is reported and does not fail the check.",
+            "type": "boolean"
+          },
+          "expectStatus": {
+            "description": "http: the accepted codes and ranges, such as 200-299,401; empty for 200-299.",
+            "type": "string"
+          },
+          "expectText": {
+            "description": "http: a text the first 1 MiB of the answer must hold.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Names the check in the answer; each id stands once in a batch.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "http | tcp | tls | ping.",
+            "type": "string"
+          },
+          "noRedirects": {
+            "description": "http: take a redirect as the answer instead of following it.",
+            "type": "boolean"
+          },
+          "serverName": {
+            "description": "tls: the name to ask for and to verify, when it is not the target's host.",
+            "type": "string"
+          },
+          "target": {
+            "description": "A URL for http, host:port for tcp and tls, a host for ping.",
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "description": "1 to 30.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "target",
+          "timeoutSeconds"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.test.v1.input.TestInput": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "description": "1 to 100.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.test.v1.input.Check"
+            },
+            "type": "array"
+          },
+          "placeId": {
+            "description": "The host to check from; the controller's own when left out.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.test.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.test.v1.output.TestOutput"
+      },
+      "monitors.monitor.test.v1.output.TestOutput": {
+        "properties": {
+          "problem": {
+            "description": "Why nothing was checked, in words; empty when the host checked.",
+            "type": "string"
+          },
+          "results": {
+            "description": "One for each check, in order; empty with a problem.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.monitor.test.v1.output.Tested"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "problem",
+          "results"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.test.v1.output.Tested": {
+        "properties": {
+          "certificateEnds": {
+            "oneOf": [
+              {
+                "description": "When the target's certificate ends; null when none was seen.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "description": "Why it did not pass, in words; empty when it did.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The check's.",
+            "type": "string"
+          },
+          "ms": {
+            "description": "How long the answer took, in milliseconds.",
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "status": {
+            "description": "http: the code of the answer; 0 without one.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "passed",
+          "detail",
+          "ms",
+          "status",
+          "certificateEnds"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.update.v1.input": {
+        "$ref": "#/components/schemas/monitors.monitor.update.v1.input.UpdateInput"
+      },
+      "monitors.monitor.update.v1.input.UpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptUntrusted": {
+            "description": "http and tls: accept a certificate that is not valid, such as a self-signed one. Anybody in between could then answer for the target; the end of the certificate is still watched.",
+            "type": "boolean"
+          },
+          "certDays": {
+            "description": "http and tls: how many days before the end of the certificate the warning comes: 1 to 90; when left out, 15 % of the certificate's lifetime, but 21 days at most.",
+            "type": "integer"
+          },
+          "downAfter": {
+            "description": "How many failed checks in a row make it down: 1 to 10; 3 when left out.",
+            "type": "integer"
+          },
+          "expectStatus": {
+            "description": "http: the accepted codes and ranges, at most 10, such as 200-299,401; 200-299 when left out.",
+            "type": "string"
+          },
+          "expectText": {
+            "description": "http: a text of at most 200 bytes that the first 1 MiB of the answer must hold.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host it belongs to, whose members see it and whose groups' channels get its alerts; none when left out.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The monitor's id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "intervalSeconds": {
+            "description": "How often it is checked: 30 to 3600; 60 when left out.",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine. A monitor keeps its kind.",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; unique without regard to case.",
+            "type": "string"
+          },
+          "noRedirects": {
+            "description": "http: take a redirect as the answer instead of following it.",
+            "type": "boolean"
+          },
+          "placeId": {
+            "description": "The host that checks it: an enrolled one with the monitors module on; the controller's own when left out.",
+            "type": "string"
+          },
+          "serverName": {
+            "description": "tls: the name to ask for and to verify, when it is not the target's host.",
+            "type": "string"
+          },
+          "severity": {
+            "description": "Of its alerts; critical when left out.",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "description": "http: an http or https URL without a user name and without a fragment. tcp and tls: host:port. ping: a host. A host is a name or an IP address; link-local, multicast and cloud metadata addresses are refused. At most 2048 printable ASCII characters. The change record keeps it, so name no address that holds a token.",
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "description": "1 to 30, and shorter than the interval; 10 when left out.",
+            "type": "integer"
+          },
+          "upAfter": {
+            "description": "How many passed checks in a row make it up again: 1 to 5; 2 when left out.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "target"
+        ],
+        "type": "object"
+      },
+      "monitors.monitor.update.v1.output": {
+        "$ref": "#/components/schemas/monitors.monitor.update.v1.output.Named"
+      },
+      "monitors.monitor.update.v1.output.Named": {
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The monitor's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "monitors.suggestion.add.v1.input": {
+        "$ref": "#/components/schemas/monitors.suggestion.add.v1.input.AddInput"
+      },
+      "monitors.suggestion.add.v1.input.AddInput": {
+        "additionalProperties": false,
+        "properties": {
+          "monitors": {
+            "description": "1 to 100 websites. Settings not named here have their defaults.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.suggestion.add.v1.input.Added"
+            },
+            "type": "array"
+          },
+          "placeId": {
+            "description": "The host that checks them, as monitors.monitor.create takes it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "monitors"
+        ],
+        "type": "object"
+      },
+      "monitors.suggestion.add.v1.input.Added": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptUntrusted": {
+            "description": "Accept a certificate that is not valid.",
+            "type": "boolean"
+          },
+          "expectStatus": {
+            "description": "The accepted codes and ranges, such as 200-299,401; 200-299 when left out.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host it belongs to; none when left out.",
+            "type": "string"
+          },
+          "name": {
+            "description": "As monitors.monitor.create takes it.",
+            "type": "string"
+          },
+          "target": {
+            "description": "An http or https URL, as monitors.monitor.create takes it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "target"
+        ],
+        "type": "object"
+      },
+      "monitors.suggestion.add.v1.output": {
+        "$ref": "#/components/schemas/monitors.suggestion.add.v1.output.NamedList"
+      },
+      "monitors.suggestion.add.v1.output.Named": {
+        "properties": {
+          "id": {
+            "description": "The monitor's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The monitor's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "monitors.suggestion.add.v1.output.NamedList": {
+        "properties": {
+          "monitors": {
+            "description": "The monitors the change was about.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.suggestion.add.v1.output.Named"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "monitors"
+        ],
+        "type": "object"
+      },
+      "monitors.suggestion.list.v1.input": {
+        "$ref": "#/components/schemas/monitors.suggestion.list.v1.input.NoInput"
+      },
+      "monitors.suggestion.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "monitors.suggestion.list.v1.output": {
+        "$ref": "#/components/schemas/monitors.suggestion.list.v1.output.SuggestionList"
+      },
+      "monitors.suggestion.list.v1.output.Suggestion": {
+        "properties": {
+          "acceptUntrusted": {
+            "description": "Whether its certificate is self-signed on purpose.",
+            "type": "boolean"
+          },
+          "expectStatus": {
+            "description": "The accepted codes and ranges; empty for the default.",
+            "type": "string"
+          },
+          "hostId": {
+            "description": "The host it belongs to; empty when that is none or not certain.",
+            "type": "string"
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "name": {
+            "description": "A free name for the monitor.",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Where Darkpanel knows it from, in words, such as: Nginx Proxy Manager on web-1.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "target": {
+            "description": "The URL to check.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "target",
+          "hostId",
+          "hostName",
+          "expectStatus",
+          "acceptUntrusted",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "monitors.suggestion.list.v1.output.SuggestionList": {
+        "properties": {
+          "monitored": {
+            "description": "How many names are left out because an http monitor watches them already.",
+            "type": "integer"
+          },
+          "suggestions": {
+            "description": "By name.",
+            "items": {
+              "$ref": "#/components/schemas/monitors.suggestion.list.v1.output.Suggestion"
+            },
+            "type": "array"
+          },
+          "turnedOff": {
+            "description": "How many proxy hosts are left out because they are turned off.",
+            "type": "integer"
+          },
+          "unreadable": {
+            "description": "The names of the hosts that did not answer in time, so their names are missing.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions",
+          "monitored",
+          "turnedOff",
+          "unreadable"
+        ],
+        "type": "object"
+      },
       "notify.channel.create.v1.input": {
         "$ref": "#/components/schemas/notify.channel.create.v1.input.ChannelInput"
       },
@@ -38232,6 +40433,976 @@
           }
         ],
         "summary": "Return a host's stored metrics over a range, with its last poll."
+      }
+    },
+    "/api/v1/actions/monitors.alert.list/v1/read": {
+      "post": {
+        "operationId": "monitors.alert.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.alert.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/monitors.alert.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the firing alerts of the monitors and of the hosts that check them, and those resolved in the last 24 hours."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.check/v1/read": {
+      "post": {
+        "operationId": "monitors.monitor.check.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.check.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/monitors.monitor.check.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check monitors now and wait for the results. It needs operate on the host each monitor belongs to, or on the whole fleet for one of no host."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.create/v1/apply": {
+      "post": {
+        "operationId": "monitors.monitor.create.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a monitor: a website, a port, a certificate or a machine that one host of the fleet checks."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.create/v1/plan": {
+      "post": {
+        "operationId": "monitors.monitor.create.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a monitor: a website, a port, a certificate or a machine that one host of the fleet checks."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.delete/v1/apply": {
+      "post": {
+        "operationId": "monitors.monitor.delete.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a monitor with its history; the confirmation phrase is its name."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.delete/v1/plan": {
+      "post": {
+        "operationId": "monitors.monitor.delete.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a monitor with its history; the confirmation phrase is its name."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.events/v1/read": {
+      "post": {
+        "operationId": "monitors.monitor.events.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.events.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/monitors.monitor.events.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the state changes of a monitor, the newest first."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.get/v1/read": {
+      "post": {
+        "operationId": "monitors.monitor.get.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.get.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/monitors.monitor.get.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show one monitor with its settings, its uptime and its days."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.history/v1/read": {
+      "post": {
+        "operationId": "monitors.monitor.history.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.history.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/monitors.monitor.history.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show how fast a monitor's target answered over a time range."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.list/v1/read": {
+      "post": {
+        "operationId": "monitors.monitor.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/monitors.monitor.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the monitors with their states, and the hosts that check them."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.pause/v1/apply": {
+      "post": {
+        "operationId": "monitors.monitor.pause.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Pause monitors: no checks and no alerts until they are resumed or the pause ends by itself."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.pause/v1/plan": {
+      "post": {
+        "operationId": "monitors.monitor.pause.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.pause.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Pause monitors: no checks and no alerts until they are resumed or the pause ends by itself."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.resume/v1/apply": {
+      "post": {
+        "operationId": "monitors.monitor.resume.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check paused monitors again."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.resume/v1/plan": {
+      "post": {
+        "operationId": "monitors.monitor.resume.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.resume.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check paused monitors again."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.test/v1/read": {
+      "post": {
+        "operationId": "monitors.monitor.test.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.test.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/monitors.monitor.test.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take checks from a host once, without a monitor. Nothing is stored but an audit entry with the caller and the targets, without paths and queries."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.update/v1/apply": {
+      "post": {
+        "operationId": "monitors.monitor.update.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a monitor a new definition; a setting that is left out goes back to its default."
+      }
+    },
+    "/api/v1/actions/monitors.monitor.update/v1/plan": {
+      "post": {
+        "operationId": "monitors.monitor.update.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.monitor.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a monitor a new definition; a setting that is left out goes back to its default."
+      }
+    },
+    "/api/v1/actions/monitors.suggestion.add/v1/apply": {
+      "post": {
+        "operationId": "monitors.suggestion.add.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add several websites as monitors at once, such as the names monitors.suggestion.list offers."
+      }
+    },
+    "/api/v1/actions/monitors.suggestion.add/v1/plan": {
+      "post": {
+        "operationId": "monitors.suggestion.add.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.suggestion.add.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add several websites as monitors at once, such as the names monitors.suggestion.list offers."
+      }
+    },
+    "/api/v1/actions/monitors.suggestion.list/v1/read": {
+      "post": {
+        "operationId": "monitors.suggestion.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/monitors.suggestion.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/monitors.suggestion.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the websites Darkpanel knows and no monitor watches: proxy hosts, tunnel hostnames, DERP servers and the panel itself."
       }
     },
     "/api/v1/actions/notify.channel.create/v1/apply": {

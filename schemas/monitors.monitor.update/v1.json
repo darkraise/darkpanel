@@ -1,0 +1,127 @@
+{
+  "name": "monitors.monitor.update",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UpdateInput",
+    "$defs": {
+      "UpdateInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The monitor's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; unique without regard to case."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine. A monitor keeps its kind."
+          },
+          "target": {
+            "type": "string",
+            "description": "http: an http or https URL without a user name and without a fragment. tcp and tls: host:port. ping: a host. A host is a name or an IP address; link-local, multicast and cloud metadata addresses are refused. At most 2048 printable ASCII characters. The change record keeps it, so name no address that holds a token."
+          },
+          "serverName": {
+            "type": "string",
+            "description": "tls: the name to ask for and to verify, when it is not the target's host."
+          },
+          "expectStatus": {
+            "type": "string",
+            "description": "http: the accepted codes and ranges, at most 10, such as 200-299,401; 200-299 when left out."
+          },
+          "expectText": {
+            "type": "string",
+            "description": "http: a text of at most 200 bytes that the first 1 MiB of the answer must hold."
+          },
+          "noRedirects": {
+            "type": "boolean",
+            "description": "http: take a redirect as the answer instead of following it."
+          },
+          "acceptUntrusted": {
+            "type": "boolean",
+            "description": "http and tls: accept a certificate that is not valid, such as a self-signed one. Anybody in between could then answer for the target; the end of the certificate is still watched."
+          },
+          "intervalSeconds": {
+            "type": "integer",
+            "description": "How often it is checked: 30 to 3600; 60 when left out."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "1 to 30, and shorter than the interval; 10 when left out."
+          },
+          "downAfter": {
+            "type": "integer",
+            "description": "How many failed checks in a row make it down: 1 to 10; 3 when left out."
+          },
+          "upAfter": {
+            "type": "integer",
+            "description": "How many passed checks in a row make it up again: 1 to 5; 2 when left out."
+          },
+          "certDays": {
+            "type": "integer",
+            "description": "http and tls: how many days before the end of the certificate the warning comes: 1 to 90; when left out, 15 % of the certificate's lifetime, but 21 days at most."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "description": "Of its alerts; critical when left out."
+          },
+          "hostId": {
+            "type": "string",
+            "description": "The host it belongs to, whose members see it and whose groups' channels get its alerts; none when left out."
+          },
+          "placeId": {
+            "type": "string",
+            "description": "The host that checks it: an enrolled one with the monitors module on; the controller's own when left out."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "target"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Named",
+    "$defs": {
+      "Named": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The monitor's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The monitor's name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ]
+      }
+    }
+  }
+}

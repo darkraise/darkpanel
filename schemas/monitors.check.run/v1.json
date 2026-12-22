@@ -1,0 +1,223 @@
+{
+  "name": "monitors.check.run",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RunInput",
+    "$defs": {
+      "Check": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Names the check in the answer; each id stands once in a batch."
+          },
+          "kind": {
+            "type": "string",
+            "description": "http | tcp | tls | ping."
+          },
+          "target": {
+            "type": "string",
+            "description": "A URL for http, host:port for tcp and tls, a host for ping."
+          },
+          "serverName": {
+            "type": "string",
+            "description": "tls: the name to ask for and to verify, when it is not the target's host."
+          },
+          "expectStatus": {
+            "type": "string",
+            "description": "http: the accepted codes and ranges, such as 200-299,401; empty for 200-299."
+          },
+          "expectText": {
+            "type": "string",
+            "description": "http: a text the first 1 MiB of the answer must hold."
+          },
+          "noRedirects": {
+            "type": "boolean",
+            "description": "http: take a redirect as the answer instead of following it."
+          },
+          "acceptUntrusted": {
+            "type": "boolean",
+            "description": "http and tls: a certificate that is not valid is reported and does not fail the check."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "1 to 30."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "target",
+          "timeoutSeconds"
+        ]
+      },
+      "RunInput": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/$defs/Check"
+            },
+            "type": "array",
+            "description": "At most 100."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The controller's time, by which certificates are judged."
+          },
+          "now": {
+            "type": "boolean",
+            "description": "A person waits, so the checks start at once and not one each 100 ms."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "checks",
+          "at"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RunOutput",
+    "$defs": {
+      "Certificate": {
+        "properties": {
+          "notBefore": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it began."
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ends, or its chain of trust when that comes first."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "Who issued it: printable, at most 64 characters."
+          },
+          "faults": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "What is wrong with it: expired, not_yet_valid, wrong_name, self_signed, unknown_authority, incomplete_chain, expired_intermediate, invalid_chain."
+          },
+          "address": {
+            "type": "string",
+            "description": "The IP address that showed it, which a redirect can make another one than the result's."
+          }
+        },
+        "type": "object",
+        "required": [
+          "notBefore",
+          "notAfter",
+          "issuer",
+          "faults",
+          "address"
+        ]
+      },
+      "Result": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The check's."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failed",
+              "unmeasured",
+              "skipped"
+            ],
+            "description": "failed says something about the target; unmeasured and skipped do not."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it did not pass; empty for ok."
+          },
+          "startedMs": {
+            "type": "integer",
+            "description": "From the start of the batch to that of the check, in milliseconds."
+          },
+          "ms": {
+            "type": "integer",
+            "description": "How long the answer took, in milliseconds: to the end of the last headers, of the connection, of the handshake, or the round trip. Without an answer: until the check ended."
+          },
+          "status": {
+            "type": "integer",
+            "description": "http: the code of the last answer; 0 without one."
+          },
+          "address": {
+            "type": "string",
+            "description": "The IP address that answered or was tried; empty without one."
+          },
+          "network": {
+            "type": "string",
+            "description": "Of the address: public | nearby (public, but at most two routers away) | tailnet | private | local (the host itself); empty without an address."
+          },
+          "finalHost": {
+            "type": "string",
+            "description": "http: the host the last redirect led to, when it is not the target's."
+          },
+          "faults": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "What is wrong with the certificate that ended the check, which can be that of a host a redirect led to."
+          },
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Certificate",
+                "description": "The one shown for the target's own name; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "outcome",
+          "reason",
+          "startedMs",
+          "ms",
+          "status",
+          "address",
+          "network",
+          "finalHost",
+          "faults",
+          "certificate"
+        ]
+      },
+      "RunOutput": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/$defs/Result"
+            },
+            "type": "array",
+            "description": "One for each check, in order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ]
+      }
+    }
+  }
+}

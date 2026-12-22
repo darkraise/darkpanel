@@ -1,0 +1,67 @@
+{
+  "name": "monitors.monitor.resume",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ResumeInput",
+    "$defs": {
+      "ResumeInput": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The ids of 1 to 200 monitors; one that is not paused stays as it is."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ids"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NamedList",
+    "$defs": {
+      "Named": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The monitor's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The monitor's name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "NamedList": {
+        "properties": {
+          "monitors": {
+            "items": {
+              "$ref": "#/$defs/Named"
+            },
+            "type": "array",
+            "description": "The monitors the change was about."
+          }
+        },
+        "type": "object",
+        "required": [
+          "monitors"
+        ]
+      }
+    }
+  }
+}

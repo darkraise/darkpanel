@@ -1,0 +1,512 @@
+{
+  "name": "monitors.monitor.get",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/IDInput",
+    "$defs": {
+      "IDInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The monitor's id."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/MonitorDetails",
+    "$defs": {
+      "CertificateState": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "fine",
+              "warning",
+              "critical",
+              "ended"
+            ]
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ends, or its chain when that ends first."
+          },
+          "warnsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the level becomes warning."
+          },
+          "criticalAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the level becomes critical."
+          },
+          "newer": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "The later end that the last check showed, while this one still counts: a server behind the name can still use it. Null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "faults": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "What is wrong with it, a sentence each."
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "issuer",
+          "notAfter",
+          "warnsAt",
+          "criticalAt",
+          "newer",
+          "faults"
+        ]
+      },
+      "Day": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "The date in UTC, such as 2026-12-22."
+          },
+          "up": {
+            "type": "integer"
+          },
+          "down": {
+            "type": "integer"
+          },
+          "unmeasured": {
+            "type": "integer"
+          },
+          "paused": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "up",
+          "down",
+          "unmeasured",
+          "paused"
+        ]
+      },
+      "Definition": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; unique without regard to case."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine. A monitor keeps its kind."
+          },
+          "target": {
+            "type": "string",
+            "description": "http: an http or https URL without a user name and without a fragment. tcp and tls: host:port. ping: a host. A host is a name or an IP address; link-local, multicast and cloud metadata addresses are refused. At most 2048 printable ASCII characters. The change record keeps it, so name no address that holds a token."
+          },
+          "serverName": {
+            "type": "string",
+            "description": "tls: the name to ask for and to verify, when it is not the target's host."
+          },
+          "expectStatus": {
+            "type": "string",
+            "description": "http: the accepted codes and ranges, at most 10, such as 200-299,401; 200-299 when left out."
+          },
+          "expectText": {
+            "type": "string",
+            "description": "http: a text of at most 200 bytes that the first 1 MiB of the answer must hold."
+          },
+          "noRedirects": {
+            "type": "boolean",
+            "description": "http: take a redirect as the answer instead of following it."
+          },
+          "acceptUntrusted": {
+            "type": "boolean",
+            "description": "http and tls: accept a certificate that is not valid, such as a self-signed one. Anybody in between could then answer for the target; the end of the certificate is still watched."
+          },
+          "intervalSeconds": {
+            "type": "integer",
+            "description": "How often it is checked: 30 to 3600; 60 when left out."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "1 to 30, and shorter than the interval; 10 when left out."
+          },
+          "downAfter": {
+            "type": "integer",
+            "description": "How many failed checks in a row make it down: 1 to 10; 3 when left out."
+          },
+          "upAfter": {
+            "type": "integer",
+            "description": "How many passed checks in a row make it up again: 1 to 5; 2 when left out."
+          },
+          "certDays": {
+            "type": "integer",
+            "description": "http and tls: how many days before the end of the certificate the warning comes: 1 to 90; when left out, 15 % of the certificate's lifetime, but 21 days at most."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "description": "Of its alerts; critical when left out."
+          },
+          "hostId": {
+            "type": "string",
+            "description": "The host it belongs to, whose members see it and whose groups' channels get its alerts; none when left out."
+          },
+          "placeId": {
+            "type": "string",
+            "description": "The host that checks it: an enrolled one with the monitors module on; the controller's own when left out."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "target"
+        ]
+      },
+      "Last": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string",
+            "description": "Why it failed, in words; empty when it passed."
+          },
+          "ms": {
+            "type": "integer",
+            "description": "How long the answer took, in milliseconds."
+          },
+          "status": {
+            "type": "integer",
+            "description": "http: the code of the answer; 0 without one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "passed",
+          "detail",
+          "ms",
+          "status"
+        ]
+      },
+      "Monitor": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "ping"
+            ],
+            "description": "http watches a website, tcp a port, tls a certificate, ping a machine."
+          },
+          "address": {
+            "type": "string",
+            "description": "The target; a URL is cut to its scheme, host and port below admin."
+          },
+          "hostId": {
+            "type": "string",
+            "description": "The host it belongs to; empty for none."
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "placeId": {
+            "type": "string",
+            "description": "The host that checks it; empty when the caller may not see that host, and when it was deleted."
+          },
+          "placeName": {
+            "type": "string"
+          },
+          "placeGone": {
+            "type": "boolean",
+            "description": "Whether the host that checked it was deleted, so nothing is measured until another one is chosen."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "description": "Of its alerts."
+          },
+          "intervalSeconds": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "up",
+              "down",
+              "unmeasured",
+              "paused"
+            ],
+            "description": "waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Why it is in that state, in words; empty when it is up or paused."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the state began."
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Last",
+                "description": "The last check that brought a result; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Run",
+                "description": "Checks in a row that point to another state; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finalHost": {
+            "type": "string",
+            "description": "http: the host the last redirect led to, when it is not the target's."
+          },
+          "uptime30": {
+            "oneOf": [
+              {
+                "type": "number",
+                "description": "The percentage of the measured time of the last 30 days in which it was up, rounded down to two decimals; null when nothing was measured."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measured30": {
+            "oneOf": [
+              {
+                "type": "number",
+                "description": "The percentage of the last 30 days that was measured, without the time before its creation and the pauses; null when nothing was measured."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/CertificateState",
+                "description": "The certificate that counts; null when none was seen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pausedUntil": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the pause ends by itself; null when it does not, or when it is not paused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mayCheck": {
+            "type": "boolean",
+            "description": "Whether the caller may check it now with monitors.monitor.check."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "address",
+          "hostId",
+          "hostName",
+          "placeId",
+          "placeName",
+          "placeGone",
+          "severity",
+          "intervalSeconds",
+          "createdAt",
+          "state",
+          "detail",
+          "since",
+          "last",
+          "run",
+          "finalHost",
+          "uptime30",
+          "measured30",
+          "certificate",
+          "pausedUntil",
+          "mayCheck"
+        ]
+      },
+      "MonitorDetails": {
+        "properties": {
+          "monitor": {
+            "$ref": "#/$defs/Monitor"
+          },
+          "definition": {
+            "$ref": "#/$defs/Definition",
+            "description": "Its settings, defaults included. Below admin the target is cut as address is, and the expected text is left out."
+          },
+          "uptime": {
+            "items": {
+              "$ref": "#/$defs/Uptime"
+            },
+            "type": "array",
+            "description": "For the last 24 hours, and for the last 7, 30 and 90 days in UTC, today included."
+          },
+          "days": {
+            "items": {
+              "$ref": "#/$defs/Day"
+            },
+            "type": "array",
+            "description": "The last 90 days in UTC, today included, the oldest first, from its creation on."
+          }
+        },
+        "type": "object",
+        "required": [
+          "monitor",
+          "definition",
+          "uptime",
+          "days"
+        ]
+      },
+      "Run": {
+        "properties": {
+          "failed": {
+            "type": "boolean",
+            "description": "Whether these checks failed, towards down, or passed, towards up."
+          },
+          "count": {
+            "type": "integer"
+          },
+          "needs": {
+            "type": "integer",
+            "description": "How many in a row change the state."
+          }
+        },
+        "type": "object",
+        "required": [
+          "failed",
+          "count",
+          "needs"
+        ]
+      },
+      "Uptime": {
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "24h",
+              "7d",
+              "30d",
+              "90d"
+            ]
+          },
+          "percent": {
+            "oneOf": [
+              {
+                "type": "number",
+                "description": "The percentage of the measured time in which it was up, rounded down to two decimals; null when nothing was measured."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measuredPercent": {
+            "oneOf": [
+              {
+                "type": "number",
+                "description": "The percentage of the time that was measured, without the time before its creation and the pauses; null when that leaves none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "downSeconds": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "range",
+          "percent",
+          "measuredPercent",
+          "downSeconds"
+        ]
+      }
+    }
+  }
+}

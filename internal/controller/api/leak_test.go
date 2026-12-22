@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/install"
 	"github.com/darkraise/darkpanel/internal/modules"
 	"github.com/darkraise/darkpanel/internal/modules/derp"
+	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale"
 	"github.com/darkraise/darkpanel/internal/registry"
 )
@@ -42,6 +44,7 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 	authSvc := auth.New(db, coretest.Sealer{}, clock, audit, auth.Options{Params: testParams})
 
 	at := testStart.UTC().Format("2006-01-02T15:04:05.000000000Z")
+	placeOffline := strconv.Itoa(check.Number(check.PlaceOffline))
 	for _, q := range []string{
 		`INSERT INTO core_hosts (id, name, is_local, created_at, state) VALUES ('h-in', 'inside-host', 0, '` + at + `', 'enrolled')`,
 		`INSERT INTO core_hosts (id, name, is_local, created_at, state) VALUES ('h-out', 'outside-host', 0, '` + at + `', 'enrolled')`,
@@ -66,6 +69,21 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 			VALUES ('disk-almost-full', 'h-in', '/', 'firing', '2026-11-24T00:00:00Z', 93)`,
 		`INSERT INTO metrics_alerts (rule_id, host_id, subject, state, since, value)
 			VALUES ('disk-almost-full', 'h-out', '/', 'firing', '2026-11-24T00:00:00Z', 93)`,
+		// Monitors of h-in, one checked from h-out, of h-out and of no host, whose state names the host that checks. Each
+		// has an alert, and so has h-out itself.
+		`INSERT INTO monitors_monitors (id, name, kind, target, server_name, expect_status, expect_text, no_redirects, accept_untrusted,
+				interval_s, timeout_s, down_after, up_after, cert_days, severity, host_id, place_id, created_at, updated_at) VALUES
+			('m-in', 'a', 'http', 'https://a.example.com/t0ken', '', '200-299', 'w0rd', 0, 0, 60, 10, 3, 2, 0, 'critical', 'h-in', 'h-in', 0, 0),
+			('m-away', 'b', 'http', 'https://b.example.com/t0ken', '', '200-299', 'w0rd', 0, 0, 60, 10, 3, 2, 0, 'critical', 'h-in', 'h-out', 0, 0),
+			('m-out', 'c', 'http', 'https://c.example.com/t0ken', '', '200-299', 'w0rd', 0, 0, 60, 10, 3, 2, 0, 'critical', 'h-out', 'h-in', 0, 0),
+			('m-none', 'd', 'http', 'https://d.example.com/t0ken', '', '200-299', 'w0rd', 0, 0, 60, 10, 3, 2, 0, 'critical', NULL, 'h-in', 0, 0)`,
+		`INSERT INTO monitors_state (monitor, state, reason, since) SELECT n, 'unmeasured', ` + placeOffline + `, 0 FROM monitors_monitors`,
+		`INSERT INTO monitors_changes (monitor, at, state, reason) SELECT n, 0, 'unmeasured', ` + placeOffline + ` FROM monitors_monitors`,
+		`INSERT INTO monitors_places (host_id, problem) VALUES ('h-out', ` + placeOffline + `)`,
+		`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since)
+			SELECT 'down', id, n, 'firing', 'firing', 'critical', '', 'why', 0 FROM monitors_monitors`,
+		`INSERT INTO monitors_alerts (kind, ref, place_id, state, told, severity, level, detail, since)
+			VALUES ('cut_off', 'h-out', 'h-out', 'firing', 'firing', 'critical', 'cut_all', 'why', 0)`,
 		// A tunnel and a hostname, tied to no host, that only fleet principals see.
 		`INSERT INTO cloudflare_tunnels (id, name, change_id, created_at) VALUES ('t-out', 'tunnel-outside-host', 'c-t', '` + at + `')`,
 		`INSERT INTO cloudflare_hostnames (hostname, tunnel_id, service, phase, change_id, updated_at)
@@ -165,11 +183,15 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 	// and token lists answer about the named host or the caller alone.
 	wantIn := map[string]bool{"core.host.list": true, "core.audit.list": true, "core.update.rollouts": true,
 		"npm.instance.list": true, "derp.server.list": true, "derp.server.probe": true, "metrics.alert.list": true,
+		"monitors.monitor.list": true, "monitors.monitor.get": true, "monitors.alert.list": true,
 		"baseline.report.list": true, "baseline.report.get": true}
 	// Reads whose handler asks for more than read on the host they name, where
 	// the member is a viewer.
 	aboveRead := map[string]bool{"baseline.report.check": true}
-	leaks := []string{"h-out", "outside-host", "100.64.0.2"}
+	leaks := []string{"h-out", "outside-host", "100.64.0.2", "m-out", "m-none", "t0ken", "w0rd"}
+	// The inputs of the reads of one monitor.
+	ofMonitor := map[string]string{"monitors.monitor.get": `{"id": "m-away"}`, "monitors.monitor.events": `{"id": "m-away"}`,
+		"monitors.monitor.history": `{"id": "m-away", "range": "24h"}`}
 	for how, credential := range creds {
 		served := map[string]bool{}
 		for _, def := range reg.Actions() {
@@ -194,6 +216,15 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 				if code, body := read(`{"hostId": "h-out"}`); code != http.StatusNotFound ||
 					!strings.Contains(body, `"code":"`+string(errcode.NotFound)+`"`) || strings.Contains(body, "outside-host") {
 					t.Errorf("%s, %s naming h-out: %d %s, want 404 %s", how, s.Name, code, body, errcode.NotFound)
+				}
+			}
+			if in, ok := ofMonitor[s.Name]; ok {
+				input = in
+				for _, other := range []string{"m-out", "m-none", "unknown"} {
+					code, body := read(strings.Replace(in, "m-away", other, 1))
+					if code != http.StatusNotFound || !strings.Contains(body, `"detail":"no monitor `+other+`"`) {
+						t.Errorf("%s, %s naming %s: %d %s, want 404", how, s.Name, other, code, body)
+					}
 				}
 			}
 			code, body := read(input)

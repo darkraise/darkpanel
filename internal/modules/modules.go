@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/hostinfo"
 	"github.com/darkraise/darkpanel/internal/modules/jobs"
 	"github.com/darkraise/darkpanel/internal/modules/metrics"
+	"github.com/darkraise/darkpanel/internal/modules/monitors"
 	"github.com/darkraise/darkpanel/internal/modules/notify"
 	"github.com/darkraise/darkpanel/internal/modules/npm"
 	"github.com/darkraise/darkpanel/internal/modules/panel"
@@ -52,6 +53,7 @@ func All() []core.Module {
 		backups.Module(),
 		databases.Module(),
 		stacks.Module(),
+		monitors.Module(),
 		baseline.Module(),
 	}
 	return append(others, tuning.Module(others...))

@@ -1,0 +1,179 @@
+# Monitors
+
+## Overview
+
+The `monitors` module watches websites, ports, certificates and machines. A
+monitor names one target and one host of the fleet, its **place**, which checks
+the target every minute, or at the interval you choose. The controller keeps
+the monitors, their states and their history; the place only takes the checks
+and keeps nothing.
+
+| Kind | What a check does | It passes when |
+|---|---|---|
+| `http` | Sends a `GET` over HTTP/1.1 and follows up to 5 redirects. | The last answer has an accepted status and, if you ask for one, holds a text. Over `https` the certificate has to be valid too. |
+| `tcp` | Opens a connection and closes it. | The connection opens. |
+| `tls` | Opens a connection that starts with TLS, as on port 443, 465, 993 or 995, and reads the certificate. | The certificate is valid for the name. |
+| `ping` | Sends up to 3 echo requests, one second apart. | One of them is answered. |
+
+A monitor is in one of five states:
+
+| State | Meaning |
+|---|---|
+| `waiting` | It was added, resumed or changed, and its first check is still to come. |
+| `up` | It passed, and has not failed often enough in a row since to be `down`. |
+| `down` | Three checks in a row failed, or as many as you set. After two that pass, or as many as you set, it is up again. |
+| `unmeasured` | Nothing is known at the moment. That says nothing about the target. |
+| `paused` | An admin paused it: no checks and no alerts. |
+
+## Before you start
+
+- **Roles.** Only an admin adds, changes, pauses and deletes monitors. A
+  monitor can belong to a host: whoever may read that host sees it, and whoever
+  may operate that host may check it at once. A monitor of no host is for
+  admins alone.
+- **The place.** It is an enrolled host with the `monitors` module on, and the
+  controller's own when you name none. Let another host check what runs on a
+  host: when that host is down, a monitor it checks itself is silent.
+- **The address.** A target may be public, on your own network, on your tailnet
+  or the place itself. Link-local, multicast and cloud metadata addresses, such
+  as `169.254.169.254`, are refused, also when a name or a redirect leads to
+  one.
+- **Tokens.** Below admin an address is shown without its path and query, and
+  the expected text not at all. Each change keeps both as you typed them, in the
+  change record and the audit log, which admins read and nothing deletes. Use an
+  address without a token, such as a health page.
+
+## Use it in the web UI
+
+Monitors have no page in the web UI yet; the commands below do everything. The
+**Audit log** lists each change of a monitor.
+
+## Use it from the CLI
+
+Commands reach the controller with an API token, which [Create the first
+admin](../first-admin.md#next-an-api-token-for-the-cli) explains how to
+create. Each action below has a generated command,
+`darkpanel <module> <noun> <verb>`, and the
+[monitors API reference](../../api/monitors.md) lists its input and output.
+
+| Action | Command | Class | Needs | What it does |
+|---|---|---|---|---|
+| `monitors.monitor.create` | `darkpanel monitors monitor create` | Compensable | `admin` | Adds a monitor. |
+| `monitors.monitor.update` | `darkpanel monitors monitor update` | Compensable | `admin` | Gives a monitor new settings. |
+| `monitors.monitor.pause` | `darkpanel monitors monitor pause` | Compensable | `admin` | Pauses up to 200 monitors, for a time or until they are resumed. |
+| `monitors.monitor.resume` | `darkpanel monitors monitor resume` | Compensable | `admin` | Checks paused monitors again. |
+| `monitors.monitor.delete` | `darkpanel monitors monitor delete` | Irreversible | `admin` | Deletes a monitor with its history, after you typed its name. |
+| `monitors.suggestion.add` | `darkpanel monitors suggestion add` | Compensable | `admin` | Adds up to 100 websites as monitors in one change. |
+| `monitors.suggestion.list` | `darkpanel monitors suggestion list` | Read | `admin` | Lists the websites Darkpanel knows and no monitor watches. |
+| `monitors.monitor.test` | `darkpanel monitors monitor test` | Read | `admin` | Takes checks from a host once, without a monitor. |
+| `monitors.monitor.check` | `darkpanel monitors monitor check` | Read | `operate` on the host of each monitor | Checks up to 50 monitors now and waits for the results. |
+| `monitors.monitor.list` | `darkpanel monitors monitor list` | Read | `read` | Lists the monitors with their states, and the hosts that check them. |
+| `monitors.monitor.get` | `darkpanel monitors monitor get` | Read | `read` | Shows one monitor with its settings, its uptime and its days. |
+| `monitors.monitor.history` | `darkpanel monitors monitor history` | Read | `read` | Shows how fast the target answered in the last 24 hours, 7, 30 or 90 days. |
+| `monitors.monitor.events` | `darkpanel monitors monitor events` | Read | `read` | Lists the state changes of a monitor, 50 at a time. |
+| `monitors.alert.list` | `darkpanel monitors alert list` | Read | `read` | Lists the firing alerts and those resolved in the last 24 hours. |
+
+```sh
+darkpanel monitors monitor create --name shop --kind http --target https://shop.example.com/health
+darkpanel monitors monitor create --name database --kind tcp --target db.lan:5432 --place-id <host-id> --host-id <host-id>
+darkpanel monitors monitor pause --ids <monitor-id> --minutes 60
+darkpanel monitors monitor history --id <monitor-id> --range 7d
+darkpanel monitors suggestion add --input websites.json
+darkpanel monitors monitor test --input checks.json
+```
+
+The websites of `suggestion add` and the checks of `monitor test` are lists of
+objects, which have no flag. Give them in a JSON document with `--input`, or
+with `--input -` on standard input. `websites.json` holds for instance:
+
+```json
+{"monitors": [{"name": "shop", "target": "https://shop.example.com/"}, {"name": "wiki", "target": "https://wiki.example.com/"}]}
+```
+
+and `checks.json`:
+
+```json
+{"checks": [{"id": "shop", "kind": "http", "target": "https://shop.example.com/", "timeoutSeconds": 10}]}
+```
+
+A member sees the monitors of the hosts they may read and no others: a monitor
+of another host or of no host answers `not_found`, as an unknown one does. The
+place is named only to those who may read that host.
+
+### Settings
+
+| Setting | Default | Allowed |
+|---|---|---|
+| `name` | none; it is required | 1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; unique without regard to case |
+| `kind` | none; it is required | `http`, `tcp`, `tls` or `ping`; a monitor keeps its kind |
+| `target` | none; it is required | `http`: an `http` or `https` URL without a user name and without `#`. `tcp` and `tls`: `host:port`. `ping`: a host. At most 2,048 characters |
+| `serverName` | the target's host | `tls` only: the name to ask for and to verify |
+| `expectStatus` | `200-299` | `http` only: up to 10 codes or ranges, such as `200-299,401` |
+| `expectText` | none | `http` only: up to 200 bytes, searched in the first 1 MiB of the answer |
+| `noRedirects` | off | `http` only: take a redirect as the answer |
+| `acceptUntrusted` | off | `http` and `tls`: accept a certificate that is not valid, such as a self-signed one. Anybody in between could then answer for the target |
+| `intervalSeconds` | 60 | 30 to 3,600 |
+| `timeoutSeconds` | 10 | 1 to 30, and shorter than the interval |
+| `downAfter` | 3 | 1 to 10 failed checks in a row |
+| `upAfter` | 2 | 1 to 5 passed checks in a row |
+| `certDays` | 15 % of the certificate's lifetime, at most 21 days | `http` and `tls`: 1 to 90 days before the end of the certificate |
+| `severity` | `critical` | `warning` or `critical`, of its alerts |
+| `hostId` | no host | any host. Its members see the monitor, and the channels of its groups get the alerts |
+| `placeId` | the controller's own host | an enrolled host with the module on; one that is offline now is accepted |
+
+The fleet holds 500 monitors, and one host checks 200 at most.
+
+### Changing monitors
+
+An update takes all settings: one you leave out goes back to its default, and
+the plan shows the monitor before and after. When it changes what is checked,
+which is the target, the server name, the status, the text, the redirects, the
+accepted certificate, the timeout or the place, the monitor starts over: it
+waits for its first check, and its alert ends without a message. Any other
+change keeps its state and its alert.
+
+A pause ends by itself after `minutes`, from 5 to 10,080, or lasts until you
+resume the monitor. It ends the alerts of the monitor without a message. An
+update leaves a paused monitor paused, and pausing it again moves the end of
+the pause.
+
+The plan of a new or changed monitor names the
+[notification channels](../notifications.md) that take its alerts, or says that
+none does. Two alerts about a certificate are warnings whatever the severity of
+the monitor: the first one before it ends, and the one about a missing
+intermediate certificate. When fewer channels take these, the plan says so too.
+
+### Undo
+
+- The undo of an added monitor, or of several added at once, deletes them. It is
+  refused after 24 hours and once the settings of one were changed: delete the
+  monitor instead.
+- The undo of an update puts the former settings back. It is refused once the
+  settings are not those of the update any more, when a former host was deleted
+  or the former place checks 200 monitors by now, and when another monitor took
+  the former name since, even if that one is gone again.
+- Pause and resume take each other back.
+- A deletion cannot be undone.
+
+## What it changes on the host
+
+Nothing. The place opens connections and sends echo requests; it writes no
+file, creates no unit and keeps no table. To verify certificates it reads the
+host's own list of authorities, `/etc/ssl/certs/ca-certificates.crt`. The
+target sees the address of the place, and `Darkpanel-Monitor` as the name of
+the program that asks.
+
+The module is on for every host and does nothing until you name the host as a
+place. An admin turns it off for a host with
+`darkpanel module disable --host-id <id> --module-id monitors`.
+
+## When something goes wrong
+
+| Code | What it means |
+|---|---|
+| `monitors.limit` | The fleet has 500 monitors, or the host you chose checks 200. Choose another host to check from, or delete a monitor. An undo answers it when the former host is full: edit the monitor instead. |
+| `monitors.not_running` | The controller takes no checks now, for instance while a restored backup waits for its release. Try again later. |
+| `monitors.undo_refused` | A monitor is older than a day, was changed or was deleted since, or what the undo would bring back is gone. Edit or delete the monitor instead. |
+| `core.undo_conflict` | A later change was about the same monitor or its former name. Undo that one first, or edit the monitor instead. |
+| `request.invalid_input` | A setting is not allowed, or its kind does not use it. The answer names every such setting at once. |
+| `not_found` | There is no such monitor, or it belongs to a host you may not read. |
