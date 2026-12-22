@@ -27,6 +27,9 @@ var (
 	branchPattern  = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 	profilePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 	scpLikePattern = lazyregexp.New(`^([^@/:]+)@([^@/:]+):(.+)$`)
+	// numericPattern matches what ssh reads as an IPv4 address: one to four
+	// numbers, each decimal, octal or hexadecimal.
+	numericPattern = lazyregexp.New(`^(0[xX][0-9A-Fa-f]+|[0-9]+)(\.(0[xX][0-9A-Fa-f]+|[0-9]+)){0,3}$`)
 )
 
 // The auth kinds of a stack.
@@ -137,7 +140,9 @@ func (u repoURL) check() error {
 	if u.SSH && !gitUserPattern.MatchString(u.User) {
 		return urlRefused("the URL's user is 1 to 64 letters, digits, dots, underscores and hyphens, and starts with a letter, digit or underscore")
 	}
-	if !gitHostPattern.MatchString(u.Host) {
+	// ssh reads spellings such as 127.1 and 010.0.0.5 as addresses and records
+	// the address, so a host key learned for one would not be found again.
+	if !gitHostPattern.MatchString(u.Host) || numericPattern.MatchString(u.Host) {
 		addr, err := netip.ParseAddr(u.Host)
 		if err != nil || addr.Zone() != "" {
 			return urlRefused("the URL's host is a host name of letters, digits, dots and hyphens, or an IP address")

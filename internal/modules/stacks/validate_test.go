@@ -29,6 +29,8 @@ func TestRepoURLs(t *testing.T) {
 		"https://[2001:db8::1]/a/b":       {Host: "2001:db8::1", Path: "/a/b"},
 		"ssh://git@host:2222/a/b.git":     {SSH: true, User: "git", Host: "host", Port: "2222", Path: "/a/b.git"},
 		"git@host:a/b.git":                {SSH: true, User: "git", Host: "host", Path: "a/b.git"},
+		"git@10.0.0.5:a/b.git":            {SSH: true, User: "git", Host: "10.0.0.5", Path: "a/b.git"},
+		"git@node.1:a/b.git":              {SSH: true, User: "git", Host: "node.1", Path: "a/b.git"},
 	} {
 		got, err := parseRepoURL(raw)
 		if err != nil || got != want {
@@ -42,6 +44,8 @@ func TestRepoURLs(t *testing.T) {
 		"https://a b/r", "https://a'b/r", "git@a b:r", "git@a'b:r", "git@-host:r", "ssh://git@-host/r",
 		"https://host", "https://host/", "https://host/r?x=1", "https://host/r#x", "https://host:99999/r",
 		"https://host/\"r\"", "https://host/r\\x", "git@host:r\nx", "https://host/r\x00", "https://fe80::1%25eth0/r",
+		// ssh reads each of these as an IPv4 address and records another text.
+		"git@127.1:r", "git@0x7f000001:r", "git@2130706433:r", "ssh://git@010.0.0.5/r", "https://10.0.0.005/r",
 		"https://" + strings.Repeat("a", 2100) + "/r",
 	} {
 		_, err := parseRepoURL(raw)

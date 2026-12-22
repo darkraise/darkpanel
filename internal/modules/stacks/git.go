@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -131,13 +132,17 @@ func basicAuth(c *httpsCredentials) string {
 }
 
 // sshHost is how known_hosts names the repository's server: host, or
-// [host]:port off port 22.
+// [host]:port off port 22. ssh writes a name in lower case and an address in
+// its short form, however the URL spells them.
 func (u repoURL) sshHost() string {
-	port := u.Port
-	if port == "" {
-		port = "22"
+	host, port := strings.ToLower(u.Host), "22"
+	if a, err := netip.ParseAddr(host); err == nil {
+		host = a.String()
 	}
-	return knownhosts.Normalize(net.JoinHostPort(u.Host, port))
+	if n, err := strconv.Atoi(u.Port); err == nil {
+		port = strconv.Itoa(n)
+	}
+	return knownhosts.Normalize(net.JoinHostPort(host, port))
 }
 
 // coversHost reports whether every line of known names host and holds a

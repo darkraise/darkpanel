@@ -157,6 +157,29 @@ func hostLine(t *testing.T, host string) (line string, key ssh.PublicKey) {
 	return host + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), key
 }
 
+// The names OpenSSH 10.0 records for a server on its first use. A line that is
+// looked for under another name counts as none, and the next fetch accepts any
+// key again.
+func TestSSHHost(t *testing.T) {
+	for url, want := range map[string]string{
+		"git@git.example.com:a/b.git":              "git.example.com",
+		"git@GitHub.com:a/b.git":                   "github.com",
+		"ssh://git@GitHub.com:2222/a/b.git":        "[github.com]:2222",
+		"ssh://git@git.example.com:22/a/b.git":     "git.example.com",
+		"ssh://git@git.example.com:0022/a/b.git":   "git.example.com",
+		"ssh://git@git.example.com:02222/a/b.git":  "[git.example.com]:2222",
+		"git@192.0.2.4:a/b.git":                    "192.0.2.4",
+		"ssh://git@[2001:db8::1]/a/b.git":          "2001:db8::1",
+		"ssh://git@[2001:DB8:0:0::1]/a/b.git":      "2001:db8::1",
+		"ssh://git@[2001:DB8:0:0::1]:2222/a/b.git": "[2001:db8::1]:2222",
+		"ssh://git@[::FFFF:c000:0204]/a/b.git":     "::ffff:192.0.2.4",
+	} {
+		if got := mustRepo(t, url).sshHost(); got != want {
+			t.Errorf("%s: %q, want %q", url, got, want)
+		}
+	}
+}
+
 // sshCall is what a git call over SSH saw of its key and known_hosts files.
 type sshCall struct {
 	command, dir, key, known    string

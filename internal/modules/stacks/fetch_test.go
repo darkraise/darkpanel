@@ -229,6 +229,31 @@ func TestFetchHostKey(t *testing.T) {
 		t.Errorf("host_key = %q (%v), want the first key kept", stored, err)
 	}
 
+	// ssh records a server in a form of its own, whatever the URL says.
+	for url, recorded := range map[string]string{
+		"git@Git.Example.COM:a/shop.git":              "git.example.com",
+		"ssh://git@[2001:DB8:0:0::1]:2222/a/shop.git": "[2001:db8::1]:2222",
+	} {
+		t.Run(url, func(t *testing.T) {
+			r := newRig(t)
+			presented, _ := hostLine(t, recorded)
+			git := &fakeGit{head: headSHA, presents: presented}
+			r.run.gitRun = git.run
+			r.done(refCreate, CreateInput{Name: "shop", URL: url, Auth: AuthKey})
+			if got := r.fetch(ctx, "shop").HostKeyFingerprint; got == "" || got != hostKeyFingerprint(presented) {
+				t.Errorf("after the first fetch the fingerprint is %q, want the presented key's", got)
+			}
+			r.run.calls = nil
+			git.presents, _ = hostLine(t, recorded)
+			if got := r.fetch(ctx, "shop").HostKeyFingerprint; got != hostKeyFingerprint(presented) {
+				t.Errorf("after a fetch from a server with another key the fingerprint is %q, want the first key's", got)
+			}
+			if cmd := r.run.calls[0].Env["GIT_SSH_COMMAND"]; !strings.HasSuffix(cmd, "StrictHostKeyChecking=yes") {
+				t.Errorf("the second fetch ran with %q, want strict checking", cmd)
+			}
+		})
+	}
+
 	t.Run("pasted line", func(t *testing.T) {
 		r := newRig(t)
 		pasted, _ := hostLine(t, "git.example.com")
