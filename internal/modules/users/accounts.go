@@ -55,9 +55,11 @@ type AccountList struct {
 // entry is one account as the databases hold it.
 type entry struct {
 	name       string
+	password   string // the field of /etc/passwd
 	uid, gid   int
 	home       string
 	shell      string
+	shadowed   bool   // the shadow file has a line for it
 	hash       string // the shadow password field
 	expiry     string // the shadow account expiry, days since the epoch; "" when none
 	groups     []string
@@ -70,6 +72,7 @@ type host struct {
 	order   []string
 	groups  map[string]bool
 	shells  []string
+	unread  []string // the lines the C library passes over, such as "/etc/passwd line 12"
 }
 
 func (m module) readHost() (*host, error) {
@@ -90,46 +93,58 @@ func (m module) readHost() (*host, error) {
 		return nil, fmt.Errorf("users: read %s: %w", shellsFile, err)
 	}
 	h := &host{entries: map[string]*entry{}, groups: map[string]bool{}}
-	for line := range lines(passwd) {
-		f := strings.Split(line, ":")
-		if len(f) != 7 {
-			continue
-		}
-		uid, err1 := strconv.Atoi(f[2])
-		gid, err2 := strconv.Atoi(f[3])
-		if err1 != nil || err2 != nil || h.entries[f[0]] != nil {
-			continue
-		}
-		h.entries[f[0]] = &entry{name: f[0], uid: uid, gid: gid, home: f[5], shell: f[6], passwdLine: line}
-		h.order = append(h.order, f[0])
-	}
-	for line := range lines(shadow) {
-		f := strings.Split(line, ":")
-		if e := h.entries[f[0]]; e != nil && len(f) >= 8 {
-			e.hash, e.expiry = f[1], f[7]
+	unread := func(file string, line int) { h.unread = append(h.unread, fmt.Sprintf("%s line %d", file, line)) }
+	// Of two lines with one name the first counts.
+	for n, line := range records(passwd) {
+		switch e, ok := passwdLine(line); {
+		case comment(line):
+		case !ok:
+			unread(passwdFile, n)
+		case h.entries[e.name] == nil:
+			h.entries[e.name] = e
+			h.order = append(h.order, e.name)
 		}
 	}
-	primary := map[int]string{}
-	for line := range lines(group) {
-		f := strings.Split(line, ":")
-		if len(f) != 4 {
-			continue
+	for n, line := range records(shadow) {
+		name, hash, expiry, ok := shadowLine(line)
+		switch e := h.entries[name]; {
+		case comment(line):
+		case !ok:
+			unread(shadowFile, n)
+		case e != nil && !e.shadowed:
+			e.shadowed, e.hash, e.expiry = true, hash, expiry
 		}
-		h.groups[f[0]] = true
-		if gid, err := strconv.Atoi(f[2]); err == nil {
-			if _, ok := primary[gid]; !ok {
-				primary[gid] = f[0]
+	}
+	// The kernel knows a group by its id alone, so its name is that of the
+	// first line with the id.
+	names := map[int]string{}
+	for n, line := range records(group) {
+		switch name, gid, _, ok := groupLine(line); {
+		case comment(line):
+		case !ok:
+			unread(groupFile, n)
+		default:
+			h.groups[name] = true
+			if names[gid] == "" && !elsewhere(name) {
+				names[gid] = name
 			}
 		}
-		for _, member := range strings.Split(f[3], ",") {
-			if e := h.entries[member]; e != nil && !slices.Contains(e.groups, f[0]) {
-				e.groups = append(e.groups, f[0])
-			}
+	}
+	join := func(e *entry, gid int) {
+		if g := names[gid]; e != nil && g != "" && !slices.Contains(e.groups, g) {
+			e.groups = append(e.groups, g)
 		}
 	}
 	for _, e := range h.entries {
-		if g, ok := primary[e.gid]; ok && !slices.Contains(e.groups, g) {
-			e.groups = append([]string{g}, e.groups...)
+		join(e, e.gid)
+	}
+	// Its members are those of every line with the id. The C library takes them
+	// from comments too: "#sudo:x:27:eve" puts eve into sudo.
+	for _, line := range records(group) {
+		if _, gid, members, ok := groupLine(line); ok {
+			for _, member := range members {
+				join(h.entries[member], gid)
+			}
 		}
 	}
 	for line := range lines(shells) {
@@ -202,6 +217,8 @@ func (m module) account(name string) (*entry, *host, error) {
 		return nil, nil, invalid("/name", "no account named "+name)
 	case !e.managed():
 		return nil, nil, invalid("/name", fmt.Sprintf("%s (UID %d) is not a login account Darkpanel manages", name, e.uid))
+	case strings.Count(e.passwdLine, ":") != 6:
+		return nil, nil, invalid("/name", "the line of "+name+" in "+passwdFile+" does not have the seven fields usermod needs; repair it with vipw")
 	}
 	return e, h, nil
 }

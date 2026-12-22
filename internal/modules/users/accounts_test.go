@@ -346,6 +346,150 @@ func TestListAccounts(t *testing.T) {
 	}
 }
 
+// TestLinesTheToolsDoNotTake: an account on a line that usermod passes over can
+// sign in, so the page lists it, and a change says what to repair first.
+func TestLinesTheToolsDoNotTake(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	r.edit(passwdFile, "alice:x:1000:1000:Alice:/home/alice:/bin/bash", "alice:x:1000:1000:Alice:/home/alice")
+	r.edit(passwdFile, "bob:x:1001:1001:Bob:/home/bob:/bin/zsh", "bob:x: 1001:1001:Bob:/home/bob:/bin/zsh")
+	got, err := lister{m: r.module()}.Read(ctx, r.env(adminP), struct{}{})
+	if err != nil || len(got.Accounts) != 3 || got.Accounts[1].Name != "alice" || got.Accounts[2].UID != 1001 {
+		t.Errorf("accounts %+v, %v", got.Accounts, err)
+	}
+	_, err = lockHandler{m: r.module(), lock: true}.Plan(ctx, r.env(adminP), NameInput{Name: "alice"})
+	wantCode(t, "lock an account without a shell in its line", err, errcode.InvalidInput)
+	if err == nil || !strings.Contains(err.Error(), "repair it with vipw") {
+		t.Errorf("the refusal says %v", err)
+	}
+	if _, err := (lockHandler{m: r.module()}).Plan(ctx, r.env(adminP), NameInput{Name: "bob"}); err != nil {
+		t.Errorf("unlock an account with a blank in its line: %v", err)
+	}
+}
+
+// FuzzAccountLines feeds arbitrary text to the readers of the account
+// databases: what they read from a line reads the same from a plain one.
+func FuzzAccountLines(f *testing.F) {
+	for _, s := range []string{fxPasswd, fxShadow, fxGroup, "a:x:-0: 08\nb:h:1:2:3: \nc:x:7:a, b\r\n", " \t#\n\x00\n:::::::::", "a:x:4294967296:0\na:x:-18446744073709551615:0"} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		last := 0
+		for n, line := range records(b) {
+			if n <= last || line == "" || strings.ContainsAny(line, "\n\x00") || strings.ContainsAny(line[:1], blanks) {
+				t.Errorf("records(%q) yields %q as line %d after %d", b, line, n, last)
+			}
+			last = n
+			if e, ok := passwdLine(line); ok {
+				again, ok := passwdLine(fmt.Sprintf("%s:%s:%d:%d::%s:%s", e.name, e.password, e.uid, e.gid, e.home, e.shell))
+				if again.passwdLine = e.passwdLine; !ok || !reflect.DeepEqual(again, e) || e.uid < 0 || e.gid < 0 {
+					t.Errorf("passwdLine(%q) = %+v, then %+v, %v", line, e, again, ok)
+				}
+			}
+			if name, hash, expiry, ok := shadowLine(line); ok {
+				if n, h, e, ok := shadowLine(name + ":" + hash + ":1:0:99999:7::" + expiry + ":"); !ok || n != name || h != hash || e != expiry {
+					t.Errorf("shadowLine(%q) = %q, %q, %q, then %q, %q, %q, %v", line, name, hash, expiry, n, h, e, ok)
+				}
+			}
+			if name, gid, members, ok := groupLine(line); ok {
+				if n, g, m, ok := groupLine(fmt.Sprintf("%s:x:%d:%s", name, gid, strings.Join(members, ","))); !ok || n != name || g != gid || !slices.Equal(m, members) {
+					t.Errorf("groupLine(%q) = %q, %d, %q, then %q, %d, %q, %v", line, name, gid, members, n, g, m, ok)
+				}
+			}
+		}
+	})
+}
+
+// TestReadsTheDatabasesAsTheCLibraryDoes: getent, sshd and su take more lines
+// than useradd writes, and an account on such a line works like any other. The
+// lines and what becomes of them are those of getent on all five systems.
+func TestReadsTheDatabasesAsTheCLibraryDoes(t *testing.T) {
+	r := newRig(t)
+	r.files[passwdFile] = `# a comment
+root:x:0:0:root:/root:/bin/bash
+  # another one
+
+four:x:0:0
+three:x:0
+six:x:1006:27::/home/six
+more:x:1007:1007::/home/more:/bin/sh:tail
+` + " \tfront:x:\t+08: 08::/home/front:/bin/sh\r\n" + `behind:x:9 :9::/home/behind:/bin/sh
+minus:x:-0:-0::/:/bin/sh
+below:x:-1:0::/:/bin/sh
+above:x:4294967296:0::/:/bin/sh
+most:x:4294967295:0::/:/bin/sh
+hex:x:0x0:0::/:/bin/sh
+nobody:x::0::/:/bin/sh
+six:x:0:0::/root:/bin/sh
+late:x:x:0::/:/bin/sh
+late:x:12:0::/late:/bin/sh
+` + "nul:x:0:0\x00:0::/:/bin/sh\n" + `::0:0:::
++nis::::::
+-gone:x:14:14::/:/bin/sh
+last:x:13:13`
+	r.files[shadowFile] = `root:first:1:0:99999:7:::
+root:second:1:0:99999:7:::
+four:h:1:2:3
+six:h:1:2:3:
+more:h:1:2
+more:h:::
+more:h:1:2:3:4:
+more:h:1:2:3:4:5:
+more:h:1:2:3:4:5:6:7:8
+more:h:1:2:3:4:5:6:x
+more:h:1:2:3:4:5:-6:
+more:h:1 :2:3:4:5:6:
+more:h: 1: 2: 3: 4: 5: 6: 7
+front:h::::
+` + "last:h:1:2:3: \t"
+	// A member counts on every line with the group's id, also on one that is
+	// commented out.
+	r.files[groupFile] = `# the groups
+#sudo:x:27:more
++nis:x:27:
+root:x:0
+sudo:x: 27: front,	last,,late
+admin:x:27:four
+short:x
+odd:x:x:root
+`
+	h, err := r.module().readHost()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, name := range h.order {
+		e := h.entries[name]
+		got = append(got, fmt.Sprintf("%s %d:%d %q %q %v hash %q expires %q groups %q", name, e.uid, e.gid, e.home, e.shell, e.shadowed, e.hash, e.expiry, e.groups))
+	}
+	want := []string{
+		`root 0:0 "/root" "/bin/bash" true hash "first" expires "" groups ["root"]`,
+		`four 0:0 "" "" true hash "h" expires "" groups ["root" "sudo"]`,
+		`six 1006:27 "/home/six" "" true hash "h" expires "" groups ["sudo"]`,
+		`more 1007:1007 "/home/more" "/bin/sh:tail" true hash "h" expires "6" groups ["sudo"]`,
+		`front 8:8 "/home/front" "/bin/sh\r" true hash "h" expires "" groups ["sudo"]`,
+		`minus 0:0 "/" "/bin/sh" false hash "" expires "" groups ["root"]`,
+		`most 4294967295:0 "/" "/bin/sh" false hash "" expires "" groups ["root"]`,
+		`late 12:0 "/late" "/bin/sh" false hash "" expires "" groups ["root" "sudo"]`,
+		`nul 0:0 "" "" false hash "" expires "" groups ["root"]`,
+		` 0:0 "" "" false hash "" expires "" groups ["root"]`,
+		`last 13:13 "" "" true hash "h" expires "" groups ["sudo"]`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("accounts\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	unread := []string{
+		"/etc/passwd line 6", "/etc/passwd line 10", "/etc/passwd line 12", "/etc/passwd line 13", "/etc/passwd line 15", "/etc/passwd line 16",
+		"/etc/passwd line 18", "/etc/passwd line 22", "/etc/passwd line 23",
+		"/etc/shadow line 5", "/etc/shadow line 6", "/etc/shadow line 7", "/etc/shadow line 8", "/etc/shadow line 9", "/etc/shadow line 10",
+		"/etc/shadow line 11", "/etc/shadow line 12",
+		"/etc/group line 7", "/etc/group line 8",
+	}
+	if !slices.Equal(h.unread, unread) {
+		t.Errorf("unread %q, want %q", h.unread, unread)
+	}
+}
+
 func TestCreateValidation(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)

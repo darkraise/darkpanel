@@ -109,6 +109,10 @@ earlier; a `!` password alone is the normal key-only account.
 Deleting refuses root and an account with a running process. Its plan warns,
 naming them, when Darkpanel [jobs](jobs.md) run as that account.
 
+An account can sign in although fields are missing from its line in
+`/etc/passwd`, so the list shows it. `usermod` does not find such an account,
+and Darkpanel refuses to change it until the line has its seven fields.
+
 ### Keys
 
 A new key is one public key line without options. Accepted types are

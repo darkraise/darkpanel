@@ -97,6 +97,11 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `hostinfo.parseMemInfo` | `/proc/meminfo` | `./internal/modules/hostinfo` | `FuzzParseMemInfo` | - |
 | `hostinfo.parseLoadAvg` | `/proc/loadavg` | `./internal/modules/hostinfo` | `FuzzParseLoadAvg` | - |
 | `hostinfo.parseUptime` | `/proc/uptime` | `./internal/modules/hostinfo` | `FuzzParseUptime` | - |
+| `users.records` | the lines of `/etc/passwd`, `/etc/shadow` and `/etc/group` | `./internal/modules/users` | `FuzzAccountLines` | - |
+| `users.passwdLine` | a line of `/etc/passwd` | `./internal/modules/users` | `FuzzAccountLines` | - |
+| `users.shadowLine` | a line of `/etc/shadow` | `./internal/modules/users` | `FuzzAccountLines` | - |
+| `users.groupLine` | a line of `/etc/group` | `./internal/modules/users` | `FuzzAccountLines` | - |
+| `users.number` | a number in the account databases | `./internal/modules/users` | `FuzzAccountLines` | - |
 | `system.ParseSim` | `apt-get -s` simulation output | `./internal/modules/system` | `FuzzParseSim` | - |
 | `system.parseSimOp` | an action line of `apt-get -s` output | `./internal/modules/system` | `FuzzParseSim` | - |
 | `system.simOrigins` | the archives of an `apt-get -s` action line | `./internal/modules/system` | `FuzzParseSim` | - |
