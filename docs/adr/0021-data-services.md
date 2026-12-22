@@ -77,12 +77,15 @@ each addition.
   project may declare it as external, and `docker.network.connect` and
   `.disconnect` accept it for containers no module owns. Removing or
   reconfiguring it stays refused.
-- **The untrusted stack policy.** Before every deploy, update and undo, a
-  stack's Compose configuration is checked twice, raw and as Compose resolves
-  it, against an allowlist: no privileged containers, host namespaces, added
-  capabilities, devices or binds outside the stack's own directory. A
-  violation is `stacks.restricted`, naming the file, service and key and
-  never a value. `stacks.stack.trust` lifts the policy, under step-up:
+- **The untrusted stack policy.** Before a deploy, update, undo or delete has
+  Compose start or remove anything, the stack's configuration is checked
+  twice, raw and as Compose resolves it, against an allowlist: no privileged
+  containers, host namespaces, added capabilities, devices or binds outside
+  the stack's own directory. Compose reads the files as the raw check wrote
+  them back, never as they were committed. A violation is
+  `stacks.restricted`, naming the file, service and key and never a value; a
+  delete and the undo of a first deploy then remove the containers without
+  Compose. `stacks.stack.trust` lifts the policy, under step-up:
   whoever can write to a trusted stack's repository holds root on the host,
   and the web UI says so ("Trusted with root"). Untrusting restores the
   policy; its undo needs step-up too.

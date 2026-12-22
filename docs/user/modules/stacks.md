@@ -460,9 +460,9 @@ a step-up cannot run with an API token, so it runs from the web UI.
 
 - `/var/lib/darkpanel-data/stacks/<name>`, holding the checkout in `repo`, the
   data directory `data` (passed to Compose as `DARKPANEL_STACK_DATA`), the
-  `.env` file of mode 600 and, while a deploy is planned, `plan-<id>`. The
-  Compose files in the checkout of an untrusted stack are the ones Darkpanel
-  wrote when it checked them.
+  `.env` file of mode 600 and, while a deploy is planned or its undo is checked
+  before it starts, `plan-<id>`. The Compose files in the checkout of an
+  untrusted stack are the ones Darkpanel wrote when it checked them.
 - The Compose project `<name>`, its containers, networks and volumes.
 - The deploy key, the HTTPS token and the env values, sealed in the agent's
   database; the `.env` file is written from them at deploy.
