@@ -287,7 +287,7 @@ describe("a repository that is already there", () => {
 
     const field = async () => (await screen.findByLabelText("Repository password")) as HTMLInputElement
     expect((await field()).type).toBe("password")
-    expect(screen.getByText("Darkpanel does not hold its password. Paste it from the recovery kit.")).toBeTruthy()
+    expect(screen.getByText("Paste the password from its recovery kit.")).toBeTruthy()
     const use = () => user.click(screen.getByRole("button", { name: "Use the existing repository" }))
     await use()
     expect(await screen.findByText("Paste the password from the recovery kit")).toBeTruthy()
@@ -309,5 +309,44 @@ describe("a repository that is already there", () => {
       { action: "backups.repo.init", input: { hostId: "h1", destination: "dst-01", existing: true } },
     ])
     expect(document.body.innerHTML).not.toContain(PASTED)
+  })
+
+  test("asks for the location when the repository is under another name, and says when that is wrong", async () => {
+    const older = "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/old-name"
+    const { planned } = setup(["backups.repo_exists", "not_found", "not_found", "done"], {
+      "GET /api/v1/changes/c5": { body: makeChange("backups.repo.init", null, { id: "c5", class: "composite" }) },
+      "GET /api/v1/changes/c5/steps": { body: { steps: [] } },
+      "POST /api/v1/changes/c5/output": { body: { value: recoveryKitUnchanged } },
+    })
+    const user = userEvent.setup()
+    await openSetup(user)
+    await review(user)
+    await user.click(await screen.findByRole("button", { name: "Use the existing repository" }))
+    await apply(user)
+
+    const place = async () => (await screen.findByLabelText("Location (optional)")) as HTMLInputElement
+    const use = () => user.click(screen.getByRole("button", { name: "Use the existing repository" }))
+    expect(await screen.findByText("There is no repository where Darkpanel looked. Enter the location from the recovery kit.")).toBeTruthy()
+    expect((await place()).getAttribute("aria-invalid")).toBe("true")
+    expect(screen.getByText((text) => text.includes(`another one than ${LOCATION}`))).toBeTruthy()
+    await user.type(await place(), `${older}r`)
+    await user.type(screen.getByLabelText("Repository password"), PASTED)
+    await use()
+    await apply(user)
+    expect(await screen.findByText("There is no repository at this location")).toBeTruthy()
+    expect((await place()).value).toBe(`${older}r`)
+    await user.clear(await place())
+    await user.type(await place(), ` ${older} `)
+    await user.type(screen.getByLabelText("Repository password"), PASTED)
+    await use()
+    await apply(user)
+    await screen.findByRole("dialog", { name: "Use the existing repository" })
+    await apply(user)
+    await kitDialog()
+    expect(planned.slice(2)).toEqual([
+      { action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED, location: `${older}r` } },
+      { action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED, location: older } },
+      { action: "backups.repo.init", input: { hostId: "h1", destination: "dst-01", existing: true } },
+    ])
   })
 })

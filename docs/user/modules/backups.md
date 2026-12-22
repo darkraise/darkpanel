@@ -165,13 +165,19 @@ repository**. When the controller does not hold the password, the setup asks for
 the one from the kit, so save the kit first, since the forget deletes the host's
 copy. The plans that use the repository have to be deleted before that and
 created again afterwards. A setup without a held password looks for the
-repository where the destination is now, under the host's present name, so
-compare both with the location in the kit first: elsewhere it makes a new, empty
-one. Revoke any other host.
+repository where the destination is now, under the host's present name. If the kit
+names another location, enter that one with the password: where the controller
+looks and finds none, a setup makes a new, empty repository. Revoke any other
+host.
 
-A destination that was moved after that backup is back at its old place. A host
-whose repository is at the new one counts as well, and does not keep you from
-moving the destination there again.
+`backups.destination.list` names a host under `elsewhere` when the host says
+that its repository lies at another place than the controller has it. After the
+controller was restored from a backup, a destination that was moved since is
+back at its old place: move it to the one the host's **Backups** tab shows. In
+any other case find out why the host says so. The controller itself goes by
+where an admin set the repository up, and a later setup looks there. To put that
+right, give the controller the password and the location that the recovery kit
+names.
 
 A destination can be deleted once no host uses it. Forget the repository on
 each host first; the controller notices within a minute or two while the host
@@ -241,7 +247,10 @@ and checks it on the host with `restic cat config` before storing it, in place
 of the one held before, and a second change then uses the repository. The
 history keeps the attempts that failed before. A repository stays under the name
 its host had when it was made: once the controller holds its password, it is
-found there, also when the machine was added again under another name.
+found there. When the machine was renamed, or added again under another name,
+before the controller held the password, enter the location from the kit beside
+it. The controller goes by that and by its own record, never by where the host
+says that the repository is.
 The old snapshots are then restorable again. The repository holds no plans:
 create the backup plans again, after you have restored what you need.
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
@@ -629,11 +638,11 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.destination.create` | Compensable | `admin` on every host | Adds a destination. The undo deletes it, unless the controller holds a repository password for it. |
 | `backups.destination.update` | Compensable | `admin` on every host | Changes a destination. The undo restores the previous settings and secrets as a new credentials version. |
 | `backups.destination.delete` | Irreversible | `admin` on every host | Deletes a destination no host repository uses, with the repository passwords the controller still holds for it. `giveUp` names hosts that cannot forget their repository and will not need its password, and hosts whose word alone says that they have one. The confirmation phrase is its name. |
-| `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. It marks the hosts with older credentials, those with newer ones than a restored controller, those that are sent none because no admin set their repository up, those that cannot forget their repository, and those whose repository password the controller does not hold. |
+| `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. It marks the hosts with older credentials, those with newer ones than a restored controller, those that are sent none because no admin set their repository up, those that say theirs lies elsewhere, those that cannot forget it, and those whose repository password the controller does not hold. |
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
 | `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
 | `backups.repo.init` | Composite | `admin` on the host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` (the controller's sealed copy). The undo removes Darkpanel's record and secrets; the data stays. |
-| `backups.repo.adopt` | Compensable, never undone | `admin` on the host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host. The host is sent the destination's credentials from then on. It replaces another password the controller held, unless the host has the repository as an admin set it up. |
+| `backups.repo.adopt` | Compensable, never undone | `admin` on the host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host, and with `location` where the kit says that the repository is. The host is sent the destination's credentials from then on. It replaces another password the controller held, unless the host has the repository as an admin set it up. |
 | `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the host's name. |
 | `backups.repo.reveal` | Read | `admin` on the host, with a step-up | Shows a repository's recovery kit again. |
 | `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. It also says which repositories the host forgot, for the controller. |

@@ -20,6 +20,9 @@
             "type": "string",
             "writeOnly": true,
             "x-secret": true
+          },
+          "location": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

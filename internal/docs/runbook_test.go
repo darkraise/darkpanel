@@ -392,11 +392,12 @@ func TestRestoreLooksAtTheBackupDestinations(t *testing.T) {
 	_, lines := w10rbSections(dcRead(t, w10rbPage))
 	text := strings.Join(strings.Fields(strings.Join(lines["Restore from backup"], " ")), " ")
 	const unknown = "destinations the controller does not have"
-	wantInOrder(t, text, "quarantine release", "darkpanel backups destination list", "`withoutPassword`", "recovery kit",
-		"`newerCredentials`", "new key pair", "moved since", "added since", unknown, "add the destination again",
+	wantInOrder(t, text, "quarantine release", "darkpanel backups destination list", "`withoutPassword`",
+		"`credentialsWithheld`", "recovery kit", "`newerCredentials`", "new key pair", "forget the repository there again", "`elsewhere`", "moved since",
+		"added since", unknown, "add the destination again",
 		"**Use the existing repository**", "backup plans", "forget the old one")
 	for _, page := range []string{"docs/user/modules/backups.md", "schemas/backups.destination.list/v1.json"} {
-		dcMentions(t, page, "withoutPassword", "newerCredentials", "outOfDate", "cannotForget")
+		dcMentions(t, page, "withoutPassword", "newerCredentials", "outOfDate", "cannotForget", "credentialsWithheld", "elsewhere")
 	}
 	dcMentions(t, "internal/modules/backups/controller/held.go", `w.log.Warn("backups: a host has repositories at `+unknown)
 }

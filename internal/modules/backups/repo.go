@@ -285,9 +285,10 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 	switch {
 	case in.Existing && err == nil:
 	case in.Existing && wrongPassword(err):
-		return Repo{}, core.Definite(errcode.New(errcode.BackupsWrongPassword, "the password does not open this host's repository at "+in.DestinationName))
+		return Repo{}, core.Definite(errcode.New(errcode.BackupsWrongPassword,
+			"the password does not open the repository named "+path.Base(in.Location)+" at "+in.DestinationName))
 	case in.Existing && noRepository(err):
-		return Repo{}, core.Definite(errcode.New(errcode.NotFound, "there is no repository of this host at "+in.DestinationName))
+		return Repo{}, core.Definite(errcode.New(errcode.NotFound, "there is no repository named "+path.Base(in.Location)+" at "+in.DestinationName))
 	case err == nil || wrongPassword(err):
 		return Repo{}, core.Definite(errcode.New(errcode.BackupsRepoExists, "a repository of this host already exists at "+in.DestinationName))
 	case noRepository(err):
@@ -433,9 +434,10 @@ func repoCheck(ctx context.Context, env core.Env, in CheckInput) (core.Revealed[
 	switch {
 	case err == nil:
 	case wrongPassword(err):
-		return core.Revealed[CheckResult]{}, errcode.New(errcode.BackupsWrongPassword, "the password does not open this host's repository at the destination")
+		return core.Revealed[CheckResult]{}, errcode.New(errcode.BackupsWrongPassword,
+			"the password does not open the repository named "+path.Base(in.Location)+" at the destination")
 	case noRepository(err):
-		return core.Revealed[CheckResult]{}, errcode.New(errcode.NotFound, "there is no repository of this host at the destination")
+		return core.Revealed[CheckResult]{}, errcode.New(errcode.NotFound, "there is no repository named "+path.Base(in.Location)+" at the destination")
 	default:
 		return core.Revealed[CheckResult]{}, err
 	}

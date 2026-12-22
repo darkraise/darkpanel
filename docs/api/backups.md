@@ -52,6 +52,7 @@ Returned in the `output` field of the change that apply returns.
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
+| `elsewhere` | array of string | no | Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
@@ -94,6 +95,7 @@ Returned in the `output` field of the change that apply returns.
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
+| `elsewhere` | array of string | no | Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
@@ -133,6 +135,7 @@ Returned in the `output` field of the response.
 | `destinations[].createdAt` | string (date-time) | yes |  |
 | `destinations[].credentialsVersion` | integer | yes |  |
 | `destinations[].credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
+| `destinations[].elsewhere` | array of string | no | Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did. |
 | `destinations[].hosts` | array of string | yes |  |
 | `destinations[].id` | string | yes |  |
 | `destinations[].kind` | string | yes |  |
@@ -252,6 +255,7 @@ Returned in the `output` field of the change that apply returns.
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
 | `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
+| `elsewhere` | array of string | no | Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
@@ -530,6 +534,7 @@ Sent in the `input` field of the request body.
 |---|---|---|---|
 | `destination` | string | yes |  |
 | `hostId` | string | yes |  |
+| `location` | string | no |  |
 | `password` | string | yes | Secret. |
 
 ### Output

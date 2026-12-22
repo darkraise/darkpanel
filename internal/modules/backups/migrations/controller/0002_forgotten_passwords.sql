@@ -1,44 +1,54 @@
 -- Which hosts have a repository at a destination, which of their passwords the
 -- controller has to keep, and which hosts are sent the destination's
--- credentials. password_ct is NULL when only the host has the password, as
--- after the controller was restored from a backup older than the repository:
--- such a row stands only while the host lists the repository. location is where
--- the repository lies, and so the place a held password belongs to: it ends in
--- the name the host had when the repository was made. It is '' while that is not
--- known. attachment names a repository as its host does, by the change there
--- that attached it, '' while the controller knows of none. state is
---   attached:  the host has the repository, as far as the controller knows;
---   missing:   the host lacks it but never said that it gave it up, so it may
---              need the password: it has yet to attach the repository, was
---              rebuilt, or was put back to an older image of its disk;
---   forgotten: the host said that it gave that attachment up. Deleting the
---              destination takes such a password along.
--- set_up_by is the change by which an admin of the fleet set the repository up
--- or gave the controller its password, '' when there was none or the host gave
--- the repository up since. Only those changes write it. The setup stands while
--- that change is completed and backups_given_up has nothing newer, and only a
--- host whose setup stands is sent credentials: they open the repositories of
--- every host at the destination, and a host can say anything.
--- host_version is the destination credentials version the host last said it
--- holds, 0 while that is not known. It is above the destination's after the
--- controller was restored from a backup. revision rises with every change of
--- the password, the attachment or the state, so a repository list asked for
--- before one is not applied after it. host_name is the host's name, for when
--- its record is gone.
+-- credentials. What an admin's change recorded and what the host last said of
+-- itself stand in columns of their own, since a host can say anything.
+--
+-- A change by an admin wrote these:
+--   password_ct is NULL when only the host has the password, as after the
+--     controller was restored from a backup older than the repository. Such a
+--     row stands only while the host lists the repository.
+--   location is the place the held password belongs to. It ends in the name
+--     the host had when the repository was made.
+--   set_up_by is the change by which an admin of the fleet set the repository
+--     up or gave the controller its password, '' when none did or the host
+--     gave the repository up since. The setup stands while that change is
+--     completed and backups_given_up has nothing newer. Only a host whose
+--     setup stands is sent credentials, which open the repositories of every
+--     host at the destination, and only it holds up a change of the
+--     destination.
+--   pushed_version is the credentials version the controller delivered.
+-- The host said these, '' and 0 while it did not:
+--   attachment is the host's change that attached the repository. The setup
+--     records it too, from the host's answer.
+--   host_location is where the repository lies, and host_version the
+--     credentials version it holds. That is above the destination's after the
+--     controller was restored from a backup.
+--   state is
+--     attached:  the host has the repository, as far as the controller knows;
+--     missing:   the host lacks it but never said that it gave it up, so it
+--                may need the password: it has yet to attach the repository,
+--                was rebuilt, or was put back to an older image of its disk;
+--     forgotten: the host said that it gave that attachment up. Deleting the
+--                destination takes such a password along.
+--
+-- revision rises with every change of the password, the attachment or the
+-- state, so a repository list asked for before one is not applied after it.
+-- host_name is the host's name, for when its record is gone.
 CREATE TABLE backups_repo_passwords_new (
     host_id        TEXT NOT NULL,
     destination_id TEXT NOT NULL REFERENCES backups_destinations (id),
-    password_ct    BLOB,
-    pushed_version INTEGER NOT NULL DEFAULT 0,
-    host_version   INTEGER NOT NULL DEFAULT 0,
     host_name      TEXT NOT NULL DEFAULT '',
+    password_ct    BLOB,
     location       TEXT NOT NULL DEFAULT '',
-    attachment     TEXT NOT NULL DEFAULT '',
-    state          TEXT NOT NULL DEFAULT 'attached' CHECK (state IN ('attached', 'missing', 'forgotten')),
     set_up_by      TEXT NOT NULL DEFAULT '',
+    pushed_version INTEGER NOT NULL DEFAULT 0,
+    attachment     TEXT NOT NULL DEFAULT '',
+    host_location  TEXT NOT NULL DEFAULT '',
+    host_version   INTEGER NOT NULL DEFAULT 0,
+    state          TEXT NOT NULL DEFAULT 'attached' CHECK (state IN ('attached', 'missing', 'forgotten')),
     revision       INTEGER NOT NULL DEFAULT 1,
-    CHECK (password_ct IS NOT NULL OR state = 'attached'),
-    CHECK (set_up_by = '' OR password_ct IS NOT NULL AND state != 'forgotten'),
+    CHECK (password_ct IS NOT NULL OR state = 'attached' AND location = '' AND set_up_by = ''),
+    CHECK (set_up_by = '' OR state != 'forgotten'),
     PRIMARY KEY (host_id, destination_id)
 ) STRICT;
 -- core_plan_index does not say which repository a host was asked to forget, so

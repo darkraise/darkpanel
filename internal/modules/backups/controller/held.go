@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -239,7 +240,7 @@ type knownRepo struct {
 	destination       string
 	target            Target
 	attachment, state string
-	location          string // where it lies, "" when that is not known
+	location, claimed string // where an admin set it up, and where the host says it is; "" for neither
 	undone            bool   // the setup that attached it failed and was undone
 	setUp, stands     bool   // an admin's setup of it is recorded, and stands
 	over              bool   // the setup recorded did not complete or was undone
@@ -253,12 +254,12 @@ type knownRepo struct {
 // stands, and so is sent no credentials.
 func (k knownRepo) withheld() bool { return k.state == repoAttached && !k.stands }
 
-func (k knownRepo) elsewhere() bool { return k.target.elsewhere(k.password, k.location) }
+func (k knownRepo) elsewhere() bool { return k.target.elsewhere(k.location, k.claimed) }
 
 // knownRepos has one entry for each destination.
 func knownRepos(ctx context.Context, q querier, hostID string) ([]knownRepo, error) {
-	rows, err := q.QueryContext(ctx, `SELECT d.id, d.kind, d.fields_json, coalesce(p.attachment, ''), coalesce(p.state, ''), coalesce(p.location, ''),
-			EXISTS (SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
+	rows, err := q.QueryContext(ctx, `SELECT d.id, d.kind, d.fields_json, coalesce(p.attachment, ''), coalesce(p.state, ''),
+			coalesce(p.location, ''), coalesce(p.host_location, ''), EXISTS (SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
 				WHERE s.child_change_id = p.attachment AND s.host_id = p.host_id AND c.state = 'reverted' AND c.output_json IS NULL),
 			coalesce(p.set_up_by != '', 0), coalesce(`+stands+`, 0), `+setupOver+`,
 			coalesce(p.pushed_version, 0), coalesce(p.host_version, 0), d.credentials_version, coalesce(p.revision, 0), p.password_ct IS NOT NULL
@@ -272,7 +273,7 @@ func knownRepos(ctx context.Context, q querier, hostID string) ([]knownRepo, err
 		var k knownRepo
 		var d row
 		var f string
-		if err := rows.Scan(&d.ID, &d.Kind, &f, &k.attachment, &k.state, &k.location, &k.undone, &k.setUp, &k.stands, &k.over,
+		if err := rows.Scan(&d.ID, &d.Kind, &f, &k.attachment, &k.state, &k.location, &k.claimed, &k.undone, &k.setUp, &k.stands, &k.over,
 			&k.pushed, &k.version, &k.current, &k.revision, &k.password); err != nil {
 			return nil, fmt.Errorf("backups: read the known repositories of %s: %w", hostID, err)
 		}
@@ -322,11 +323,12 @@ func (t Target) holds(location string) bool {
 	return ok && repoHostPattern().MatchString(host)
 }
 
-// elsewhere reports whether a repository a host lists for the destination t
-// lies at another place, as after the controller was restored from a backup
-// older than the destination's move. What a held password opens lies at t.
-func (t Target) elsewhere(password bool, location string) bool {
-	return !password && location != "" && !t.holds(location)
+// elsewhere reports whether a host says that its repository lies at another
+// place than the controller has it, claimed "" when the host names none: not at
+// t, as after the controller was restored from a backup older than a move of
+// the destination, or not at the place recorded, "" when no admin set it up.
+func (t Target) elsewhere(recorded, claimed string) bool {
+	return claimed != "" && (!t.holds(claimed) || recorded != "" && path.Base(claimed) != path.Base(recorded))
 }
 
 // after is k once its host answered l. A repository the host neither has nor
@@ -346,16 +348,14 @@ func (k knownRepo) after(l repoList) knownRepo {
 		if r.Destination != k.destination {
 			continue
 		}
-		k.state, k.attachment, k.version = repoAttached, r.Attachment, r.CredentialsVersion
+		k.state, k.attachment, k.version, k.claimed = repoAttached, r.Attachment, r.CredentialsVersion, r.Location
 		k.pushed = min(k.pushed, k.version)
-		if !k.password || k.target.holds(r.Location) {
-			k.location = r.Location
-		}
 		return k
 	}
+	k.claimed = ""
 	switch {
 	case !k.password:
-		k.state, k.attachment, k.location = "", "", ""
+		k.state, k.attachment = "", ""
 	case forgot:
 		k.state = repoForgotten
 	case k.state == repoAttached:
@@ -416,7 +416,7 @@ func (w *watcher) checkRepos(ctx context.Context, hostID string) error {
 					"host", hostID, "destination", k.destination)
 			}
 			if next.elsewhere() && !k.elsewhere() {
-				w.log.Warn("backups: a host's repository is not where its destination is, as after a restore of the controller to before the destination was moved",
+				w.log.Warn("backups: a host says that its repository is not where its destination is, or not where an admin set it up",
 					"host", hostID, "destination", k.destination)
 			}
 		}
@@ -458,14 +458,14 @@ func (k knownRepo) record(ctx context.Context, tx *sql.Tx, hostID string, next k
 		_, err = tx.ExecContext(ctx, `DELETE FROM backups_repo_passwords
 			WHERE host_id = ? AND destination_id = ? AND revision = ? AND password_ct IS NULL`, hostID, k.destination, k.revision)
 	case k.state == "":
-		_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, host_name, host_version, location, attachment, state)
+		_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, host_name, host_version, host_location, attachment, state)
 			SELECT h.id, d.id, h.name, ?, ?, ?, ? FROM core_hosts h, backups_destinations d WHERE h.id = ? AND d.id = ?
-			ON CONFLICT DO NOTHING`, next.version, next.location, next.attachment, next.state, hostID, k.destination)
+			ON CONFLICT DO NOTHING`, next.version, next.claimed, next.attachment, next.state, hostID, k.destination)
 	default:
-		_, err = tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, location = ?, set_up_by = iif(?, set_up_by, ''),
+		_, err = tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, host_location = ?, set_up_by = iif(?, set_up_by, ''),
 			pushed_version = min(pushed_version, ?), host_version = ?, revision = revision + 1
 			WHERE host_id = ? AND destination_id = ? AND revision = ?`,
-			next.state, next.attachment, next.location, next.setUp, next.pushed, next.version, hostID, k.destination, k.revision)
+			next.state, next.attachment, next.claimed, next.setUp, next.pushed, next.version, hostID, k.destination, k.revision)
 	}
 	return err
 }

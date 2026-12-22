@@ -79,11 +79,13 @@ type InitInput struct {
 	Existing bool `json:"existing,omitempty"`
 }
 
-// AdoptInput is the input of backups.repo.adopt: a recovery kit's password.
+// AdoptInput is the input of backups.repo.adopt: a recovery kit's password and
+// its location. Without one the repository is where the controller has it.
 type AdoptInput struct {
 	HostID      string `json:"hostId"`
 	Destination string `json:"destination"`
 	Password    string `json:"password" secret:"true"`
+	Location    string `json:"location,omitempty"`
 }
 
 // RepoRef names a host's repository at a destination.
@@ -150,8 +152,9 @@ func repoInitActions() []core.ActionDef {
 
 // hostRepo is a host's repository at a destination as the controller
 // computes it: the destination and the location. That ends in the host's name,
-// or in the one it had when the repository was made, if the controller knows
-// of one: a repository stays where it is, and a held password with it.
+// or in the one it had when the repository was made, if an admin set one up: a
+// repository stays where it is, and a held password with it. Where the host
+// says it is does not count.
 type hostRepo struct {
 	dest     row
 	hostName string
@@ -159,9 +162,15 @@ type hostRepo struct {
 	setUp    bool // an admin's setup of it stands
 }
 
+// invalidRepo refuses the field at path of a repository action's input.
+func invalidRepo(path, msg string) error {
+	return &errcode.Error{Code: errcode.InvalidInput, Detail: "the repository input is invalid",
+		Fields: []errcode.FieldError{{Path: path, Message: msg}}}
+}
+
 func loadHostRepo(ctx context.Context, q querier, hostID, destID string) (hostRepo, error) {
 	if hostID == "" {
-		return hostRepo{}, invalid("/hostId", "is required")
+		return hostRepo{}, invalidRepo("/hostId", "is required")
 	}
 	d, err := load(ctx, q, destID)
 	if err != nil {
@@ -386,7 +395,7 @@ func (in StoreInput) check(env core.Env) error {
 		return err
 	}
 	if in.Password == "" {
-		return invalid("/password", "is required")
+		return invalidRepo("/password", "is required")
 	}
 	if in.Attachment == "" || len(in.Attachment) > maxAttachment {
 		return errcode.New(errcode.InvalidInput,
@@ -462,10 +471,9 @@ type repoAdopt struct{}
 // adoption is the repository an adopt is for.
 type adoption struct {
 	hostRepo
-	// attached says that the host has the repository, as attachment. Its
-	// location is then the one the host recorded.
-	attached   bool
+	attached   bool // the host has the repository, as attachment
 	attachment string
+	recorded   string // where the controller had it, or looks for it
 	// replaces says that the controller holds another password, which the
 	// pasted one takes the place of.
 	replaces bool
@@ -473,20 +481,31 @@ type adoption struct {
 
 // check refuses while the host has the repository as an admin set it up, with
 // a password the controller holds. It asks the host, since the controller
-// learns only a while later that a host no longer has a repository.
+// learns only a while later that a host no longer has a repository. Where the
+// repository is the admin says, from its kit, or the controller: what the host
+// says of that is not recorded, but the admin has to settle the difference.
 func (repoAdopt) check(ctx context.Context, env core.Env, in AdoptInput) (adoption, error) {
-	hr, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination)
+	q := env.DB.Read()
+	hr, err := loadHostRepo(ctx, q, in.HostID, in.Destination)
 	if err != nil {
 		return adoption{}, err
 	}
 	if in.Password == "" {
-		return adoption{}, invalid("/password", "is required")
+		return adoption{}, invalidRepo("/password", "is required")
 	}
-	held, ok, err := heldPassword(ctx, env.DB.Read(), env.Sealer, in.HostID, hr.dest.ID)
+	target := hr.dest.target()
+	a := adoption{hostRepo: hr, recorded: hr.location}
+	if in.Location != "" {
+		if !target.holds(in.Location) {
+			return adoption{}, invalidRepo("/location", "is not a host's repository at destination "+hr.dest.Name)
+		}
+		a.location = target.Location(path.Base(in.Location))
+	}
+	held, ok, err := heldPassword(ctx, q, env.Sealer, in.HostID, hr.dest.ID)
 	if err != nil {
 		return adoption{}, err
 	}
-	a := adoption{hostRepo: hr, replaces: ok && held != in.Password}
+	a.replaces = ok && held != in.Password
 	d, err := dispatcher()
 	if err != nil {
 		return adoption{}, err
@@ -502,20 +521,26 @@ func (repoAdopt) check(ctx context.Context, env core.Env, in AdoptInput) (adopti
 	if err != nil {
 		return adoption{}, fmt.Errorf("backups: read the repositories of %s: %w", in.HostID, err)
 	}
-	target := hr.dest.target()
 	for _, r := range list.Repos {
 		if r.Destination != hr.dest.ID {
 			continue
 		}
-		if !target.holds(r.Location) {
+		a.attached, a.attachment = true, r.Attachment
+		switch {
+		case a.setUp:
+			return adoption{}, invalidRepo("/password", "the controller already holds this repository's password; to replace it, forget the repository on "+
+				hr.hostName+" first")
+		case !target.holds(r.Location):
 			return adoption{}, errcode.New(errcode.PlanStateChanged, "the repository of "+hr.hostName+" is not where destination "+
 				hr.dest.Name+" is; if the destination was moved after the backup this controller was restored from, move it there again first")
+		case path.Base(r.Location) != path.Base(a.location):
+			then := "enter the password and the location that its recovery kit names"
+			if in.Location != "" {
+				then = "to use the one at this location, forget that one on the host first"
+			}
+			return adoption{}, invalidRepo("/location", fmt.Sprintf("%s says that its repository is the one named %s, not %s; %s",
+				hr.hostName, path.Base(r.Location), path.Base(a.location), then))
 		}
-		a.attached, a.attachment, a.location = true, r.Attachment, target.Location(path.Base(r.Location))
-	}
-	if a.attached && a.setUp {
-		return adoption{}, invalid("/password", "the controller already holds this repository's password; to replace it, forget the repository on "+
-			hr.hostName+" first")
 	}
 	return a, nil
 }
@@ -526,6 +551,9 @@ func (h repoAdopt) Plan(ctx context.Context, env core.Env, in AdoptInput) (core.
 		return core.PlanOutcome{}, err
 	}
 	diff := []core.DiffLine{{Op: " ", Text: "check the pasted password on " + a.hostName + " with restic cat config at " + a.location}}
+	if a.location != a.recorded {
+		diff = append(diff, core.DiffLine{Op: "-", Text: "the controller looks for the repository at " + a.recorded})
+	}
 	if a.replaces {
 		diff = append(diff, core.DiffLine{Op: "-", Text: "the password the controller holds for it now; keep that one while it still opens the repository"})
 	}

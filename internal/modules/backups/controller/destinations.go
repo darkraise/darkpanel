@@ -476,8 +476,10 @@ type user struct {
 	SetUp    bool // an admin's setup of its repository stands
 	Attached bool // it has its repository there; what it said before its setup was undone does not count
 	Enrolled bool
-	Pushed   int // the credentials version the controller delivered to it
-	Version  int // the credentials version it last said it holds
+	Pushed   int    // the credentials version the controller delivered to it
+	Version  int    // the credentials version it last said it holds
+	Location string // where an admin set its repository up
+	Claimed  string // where it last said that it has it
 }
 
 // canForget reports whether u can be asked to forget its repository.
@@ -516,7 +518,8 @@ func (u user) behind(r row) bool {
 // the host can say.
 func users(ctx context.Context, q querier, id string) ([]user, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.name, p.password_ct IS NOT NULL, `+stands+`,
-			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.pushed_version, p.host_version
+			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.pushed_version, p.host_version,
+			p.location, p.host_location
 		FROM backups_repo_passwords p JOIN core_hosts h ON h.id = p.host_id
 		WHERE p.destination_id = ? AND (p.state != ? OR EXISTS (
 			SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
@@ -532,7 +535,7 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 	var out []user
 	for rows.Next() {
 		var u user
-		if err := rows.Scan(&u.Name, &u.Password, &u.SetUp, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version); err != nil {
+		if err := rows.Scan(&u.Name, &u.Password, &u.SetUp, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version, &u.Location, &u.Claimed); err != nil {
 			return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 		}
 		out = append(out, u)
@@ -592,6 +595,9 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 		}
 		if u.withheld() {
 			d.CredentialsWithheld = append(d.CredentialsWithheld, u.Name)
+		}
+		if r.target().elsewhere(u.Location, u.Claimed) {
+			d.Elsewhere = append(d.Elsewhere, u.Name)
 		}
 		if !u.canForget() {
 			d.CannotForget = append(d.CannotForget, u.Name)
@@ -1502,6 +1508,7 @@ type Destination struct {
 	NewerCredentials    []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp."`
 	CredentialsWithheld []string  `json:"credentialsWithheld,omitempty" jsonschema_description:"Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp."`
 	WithoutPassword     []string  `json:"withoutPassword,omitempty" jsonschema_description:"Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups."`
+	Elsewhere           []string  `json:"elsewhere,omitempty" jsonschema_description:"Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did."`
 	CannotForget        []string  `json:"cannotForget,omitempty" jsonschema_description:"Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp."`
 	CreatedAt           time.Time `json:"createdAt"`
 	S3                  *S3View   `json:"s3,omitempty" jsonschema:"nullable"`

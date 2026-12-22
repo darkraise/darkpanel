@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -854,6 +855,20 @@ func TestRepoAdoptOfAnAttachedRepository(t *testing.T) {
 	_, err := r.plan(admin, "adopt", in)
 	wantCode(t, "adopt of a repository in another bucket", err, errcode.PlanStateChanged)
 	move("/elsewhere/", "/b/")
+	_, err = r.plan(admin, "adopt", in)
+	wantField(t, "adopt at the place of the host's name", err, "/location")
+	if err == nil || !strings.Contains(fmt.Sprint(errcode.From(err).Fields), "named web-1, not web-9") {
+		t.Errorf("adopt at the place of the host's name: %v; want both names", errcode.From(err).Fields)
+	}
+	in.Location = "s3:https://minio:9000/other/web-1"
+	_, err = r.plan(admin, "adopt", in)
+	wantField(t, "adopt at a place of another destination", err, "/location")
+	in.Location = "s3:https://minio:9000/b/p/web-9"
+	_, err = r.plan(admin, "adopt", in)
+	if wantField(t, "adopt at another place than the host's", err, "/location"); !strings.Contains(fmt.Sprint(errcode.From(err).Fields), "forget that one on the host first") {
+		t.Errorf("adopt at another place than the host's: %v; want what to do", errcode.From(err).Fields)
+	}
+	in.Location = location
 	if _, cv, err := r.apply(admin, "adopt", in); err != nil || cv.State == core.StateCompleted || len(r.listed().WithoutPassword) != 1 {
 		t.Errorf("adopt of a wrong password: %v, state %s", err, cv.State)
 	}
@@ -862,8 +877,11 @@ func TestRepoAdoptOfAnAttachedRepository(t *testing.T) {
 	if err != nil || cv.State != core.StateCompleted {
 		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
 	}
-	if text := diffText(pv); !strings.Contains(text, location) || strings.Contains(text, "web-9 with restic cat config at s3:https://minio:9000/b/p/web-9") {
+	if text := diffText(pv); !strings.Contains(text, "web-9 with restic cat config at "+location) {
 		t.Errorf("the plan checks another place than %s:\n%s", location, text)
+	}
+	if text := diffText(pv); !strings.Contains(text, "- the controller looks for the repository at s3:https://minio:9000/b/p/web-9") {
+		t.Errorf("the plan does not say that the recorded place changes:\n%s", text)
 	}
 	for _, args := range r.run.args {
 		if at := slices.Index(args, "--repo") + 1; at == 0 || args[at] != location {
@@ -933,7 +951,7 @@ func TestRepositoryUnderAnOlderHostName(t *testing.T) {
 	r.hostAction("delete", repoHost)
 	r.addHost("h9", "web-9")
 	r.putBack("h9", image)
-	if _, cv, err := r.adopt("h9", pw); err != nil || cv.State != core.StateCompleted {
+	if _, cv, err := r.apply(admin, "adopt", controller.AdoptInput{HostID: "h9", Destination: r.destination, Password: pw, Location: older}); err != nil || cv.State != core.StateCompleted {
 		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
 	}
 
@@ -967,6 +985,39 @@ func TestRepositoryUnderAnOlderHostName(t *testing.T) {
 	r.watch(&hostReads{})
 	if cv := setUp(true); cv.State != core.StateCompleted || r.kit("h9").Location != older {
 		t.Errorf("attached again after a forget: %s, error %+v, at %s; want it at %s", cv.State, cv.Error, r.kit("h9").Location, older)
+	}
+}
+
+// Where a repository lies the admin says, from its kit. What was recorded wrong
+// is put right by another adoption.
+func TestAdoptionPutsThePlaceRight(t *testing.T) {
+	const right, wrong = "s3:https://minio:9000/b/p/web-1", "s3:https://minio:9000/b/p/old-name"
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{right: "kit-password", wrong: "kit-password"}
+	adopt := func(location string) (core.PlanView, error) {
+		t.Helper()
+		pv, cv, err := r.apply(admin, "adopt", controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: "kit-password", Location: location})
+		if err == nil && cv.State != core.StateCompleted {
+			err = errors.New(cv.Error.Message)
+		}
+		return pv, err
+	}
+	if _, err := adopt(wrong); err != nil {
+		t.Fatal(err)
+	}
+	delete(r.run.repos, wrong)
+	_, cv := r.init(true)
+	if cv.State == core.StateCompleted || cv.Error == nil || !strings.Contains(cv.Error.Message, "no repository named old-name at offsite") {
+		t.Errorf("a setup at the wrong place: %s, error %+v; want the place it looked at", cv.State, cv.Error)
+	}
+	if _, err := adopt(""); err == nil || !strings.Contains(err.Error(), "no repository named old-name") {
+		t.Errorf("an adoption at the wrong place: %v; want the place it looked at", err)
+	}
+	if pv, err := adopt(right); err != nil || !strings.Contains(diffText(pv), "- the controller looks for the repository at "+wrong) {
+		t.Errorf("an adoption at the right place: %v, plan\n%s\nwant the wrong one named", err, diffText(pv))
+	}
+	if _, cv := r.init(true); cv.State != core.StateCompleted || r.kit(repoHost).Location != right {
+		t.Errorf("a setup at the right place: %s, error %+v", cv.State, cv.Error)
 	}
 }
 

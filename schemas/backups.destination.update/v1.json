@@ -251,6 +251,13 @@
             "type": "array",
             "description": "Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups."
           },
+          "elsewhere": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did."
+          },
           "cannotForget": {
             "items": {
               "type": "string"

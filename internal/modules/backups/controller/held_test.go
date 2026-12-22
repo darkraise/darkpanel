@@ -1491,8 +1491,9 @@ func TestRevokedHostHoldsNothingUp(t *testing.T) {
 }
 
 // A host that says it has a repository at a destination uses it, wherever that
-// lies. One that does not lie there is logged, and none keeps the destination
-// from being moved.
+// lies. When it lies elsewhere than the destination, or than where an admin set
+// it up, the list and the log say so. Only the password of one that was set up
+// keeps the destination from being moved.
 func TestWhereARepositoryLies(t *testing.T) {
 	r := newRepoRig(t)
 	s3 := rotated("AKIA2", "S3CRET-rotated")
@@ -1510,33 +1511,45 @@ func TestWhereARepositoryLies(t *testing.T) {
 		second.ID: updateOf(second.ID, six)}
 	for _, c := range []struct {
 		name, destination, location string
-		there                       bool
+		there, own                  bool // at the destination, and where web-1 was set up
 	}{
-		{"no location", r.destination, "", true},
-		{"another bucket", r.destination, "s3:https://minio:9000/other/p/web-1", false},
-		{"a folder below", r.destination, "s3:https://minio:9000/b/p/deeper/web-1", false},
-		{"a longer prefix", r.destination, "s3:https://minio:9000/b/p2/web-1", false},
-		{"no host's name", r.destination, "s3:https://minio:9000/b/p/", false},
-		{"the destination's own", r.destination, "s3:https://minio:9000/b/p/web-1", true},
-		{"another host name at the destination", r.destination, "s3:https://minio:9000/b/p/old-name", true},
-		{"another server", first.ID, "sftp:newuser@other.example.com:/srv/restic/web-1", false},
-		{"no user", first.ID, "sftp:backup.example.com:/srv/restic/web-1", false},
-		{"the user the destination had before", first.ID, "sftp:backup@backup.example.com:/srv/restic/web-1", true},
-		{"another path at an address", second.ID, "sftp://backup@[2001:db8::1]//srv/web-1", false},
-		{"an address", second.ID, "sftp://backup@[2001:db8::1]//srv/restic/web-1", true},
+		{"no location", r.destination, "", true, true},
+		{"another bucket", r.destination, "s3:https://minio:9000/other/p/web-1", false, false},
+		{"a folder below", r.destination, "s3:https://minio:9000/b/p/deeper/web-1", false, false},
+		{"a longer prefix", r.destination, "s3:https://minio:9000/b/p2/web-1", false, false},
+		{"no host's name", r.destination, "s3:https://minio:9000/b/p/", false, false},
+		{"the destination's own", r.destination, "s3:https://minio:9000/b/p/web-1", true, true},
+		{"another host name at the destination", r.destination, "s3:https://minio:9000/b/p/old-name", true, false},
+		{"another server", first.ID, "sftp:newuser@other.example.com:/srv/restic/web-1", false, false},
+		{"no user", first.ID, "sftp:backup.example.com:/srv/restic/web-1", false, false},
+		{"the user the destination had before", first.ID, "sftp:backup@backup.example.com:/srv/restic/web-1", true, true},
+		{"another path at an address", second.ID, "sftp://backup@[2001:db8::1]//srv/web-1", false, false},
+		{"an address", second.ID, "sftp://backup@[2001:db8::1]//srv/restic/web-1", true, true},
 	} {
-		r.sql(`DELETE FROM backups_repo_passwords`)
-		r.destination = c.destination
-		var log bytes.Buffer
-		if err := r.watcher(lists(t, backups.RepoListEntry{Destination: c.destination, Location: c.location, Attachment: "A1", CredentialsVersion: 1}), &log)(); err != nil {
-			t.Fatal(err)
-		}
-		r.wantUsed(c.name, "web-1")
-		if text := log.String(); strings.Contains(text, "not where its destination is") == c.there || strings.Contains(text, "/web-1") {
-			t.Errorf("%s: the log says\n%s\nwant it there: %v, and no location", c.name, text, c.there)
-		}
-		if _, err := r.env.plan("update", moves[c.destination]); err != nil {
-			t.Errorf("%s: a move of the destination: %v", c.name, err)
+		for _, setUp := range []bool{false, true} {
+			label, want := c.name, c.there
+			r.sql(`DELETE FROM backups_repo_passwords`)
+			r.destination = c.destination
+			if setUp {
+				label, want = c.name+", set up", c.own
+				r.sql(`INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, location, attachment, set_up_by) VALUES (?, ?, x'00', ?, 'A1', 'C1')`,
+					repoHost, c.destination, r.listed().Location+"/web-1")
+			}
+			var log bytes.Buffer
+			tick := r.watcher(lists(t, backups.RepoListEntry{Destination: c.destination, Location: c.location, Attachment: "A1", CredentialsVersion: 1}), &log)
+			for range 2 {
+				if err := tick(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.wantUsed(label, "web-1")
+			said, listed := strings.Count(log.String(), "not where its destination is"), r.listed().Elsewhere
+			if want && (said != 0 || len(listed) != 0) || !want && (said != 1 || !slices.Equal(listed, []string{"web-1"})) || strings.Contains(log.String(), "/web-1") {
+				t.Errorf("%s: elsewhere %v, and the log says\n%s\nwant it in its place: %v, else told once, and no location", label, listed, log.String(), want)
+			}
+			if _, err := r.env.plan("update", moves[c.destination]); (errcode.From(err).Code == errcode.BackupsDestinationInUse) != setUp || err != nil && !setUp {
+				t.Errorf("%s: a move of the destination: %v; want it refused: %v", label, err, setUp)
+			}
 		}
 	}
 	r.sql(`DELETE FROM backups_repo_passwords`)
@@ -1982,6 +1995,33 @@ func TestClaimsHoldNothingUp(t *testing.T) {
 			t.Errorf("%d rows are left of the deleted destination, %v", rows, err)
 		}
 	})
+}
+
+// A repository is where an admin set it up. A host that names another place,
+// such as another host's, does not send a later setup there.
+func TestSetupLooksWhereTheAdminPutIt(t *testing.T) {
+	const own, other = "s3:https://minio:9000/b/p/web-1", "s3:https://minio:9000/b/p/web-2"
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{other: "of-another-host"}
+	r.setUp(repoHost, false)
+	r.watch(lists(t, backups.RepoListEntry{Destination: r.destination, Location: other, Attachment: "A1", CredentialsVersion: 1}))
+	r.addAgent(repoHost, &coretest.MemJournal{})
+	r.watch(&hostReads{})
+	if _, cv := r.init(true); cv.State != core.StateCompleted {
+		t.Fatalf("a setup with the existing repository: %s, error %+v", cv.State, cv.Error)
+	}
+	if k := r.kit(repoHost); k.Location != own {
+		t.Errorf("the setup used the repository at %s, want %s", k.Location, own)
+	}
+
+	// The word of a host that no admin set up counts no more than that. A new
+	// repository is made under the host's own name.
+	r = newRepoRig(t)
+	r.run.repos = map[string]string{other: "of-another-host"}
+	r.watch(lists(t, backups.RepoListEntry{Destination: r.destination, Location: other, Attachment: "A1", CredentialsVersion: 1}))
+	if _, cv := r.init(false); cv.State != core.StateCompleted || r.kit(repoHost).Location != own {
+		t.Errorf("a first setup: %s, error %+v, repositories %v; want one at %s", cv.State, cv.Error, r.run.repos, own)
+	}
 }
 
 // A repository that came back by itself keeps its password, which a delete

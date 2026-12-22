@@ -979,6 +979,13 @@
             },
             "type": "array"
           },
+          "elsewhere": {
+            "description": "Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "hosts": {
             "items": {
               "type": "string"
@@ -1199,6 +1206,13 @@
             },
             "type": "array"
           },
+          "elsewhere": {
+            "description": "Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "hosts": {
             "items": {
               "type": "string"
@@ -1398,6 +1412,13 @@
           },
           "credentialsWithheld": {
             "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "elsewhere": {
+            "description": "Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did.",
             "items": {
               "type": "string"
             },
@@ -1867,6 +1888,13 @@
           },
           "credentialsWithheld": {
             "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "elsewhere": {
+            "description": "Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did.",
             "items": {
               "type": "string"
             },
@@ -2627,6 +2655,9 @@
             "type": "string"
           },
           "hostId": {
+            "type": "string"
+          },
+          "location": {
             "type": "string"
           },
           "password": {

@@ -270,15 +270,21 @@ darkpanel backups destination list
 ```
 
    - `withoutPassword` names the hosts whose repositories were set up since.
-     They go on backing up, but the controller does not hold their passwords.
-     While such a host still runs, reveal its recovery kit on its **Backups**
-     tab and keep it outside Darkpanel.
+     They go on backing up, but the controller does not hold their passwords
+     and, as `credentialsWithheld` tells, sends them no new credentials. While
+     such a host still runs, reveal its recovery kit on its **Backups** tab and
+     keep it outside Darkpanel.
    - `newerCredentials` names the hosts that hold newer credentials of the
      destination than the backup did. Update the destination with its current
-     ones, or an SFTP destination with a new key pair.
-   - A destination that was moved since is back at its old place. When a host
-     under `withoutPassword` shows another location on its **Backups** tab, move
-     the destination there.
+     ones, or an SFTP destination with a new key pair. The controller sends
+     them to every host under `hosts` that `credentialsWithheld` does not name.
+     It no longer knows whose repository was forgotten since: if you did that
+     because you do not trust a host any more, forget the repository there
+     again or revoke the host first.
+   - `elsewhere` names the hosts whose repositories are not at the
+     destination's location, since a destination that was moved since is back
+     at its old place. Move it to the location the host's **Backups** tab
+     shows.
 
    [Destinations](user/modules/backups.md#destinations) explains each of them.
    A destination that was added since is missing from the list altogether. The
