@@ -190,6 +190,21 @@ describe("the foot of a list read by pages", () => {
     expect(screen.queryByText(/^Showing/)).toBeNull()
   })
 
+  test("a list whose length is known says how many of how many, as a status, also after its last page", async () => {
+    function Records() {
+      const [shown, setShown] = useState(100)
+      return <ShowMore shown={shown} of={171} thing="records" more={shown < 171} onMore={() => setShown(171)} />
+    }
+    renderWithProviders(<Records />)
+    const line = screen.getByText("Showing 100 of 171 records")
+    expect(line.getAttribute("role")).toBe("status")
+    const button = screen.getByRole("button", { name: "Show more" })
+    button.focus()
+    await userEvent.setup().keyboard("{Enter}")
+    expect([line.isConnected, line.textContent, button.isConnected]).toEqual([true, "Showing 171 of 171 records", false])
+    await waitFor(() => expect(document.activeElement).toBe(line))
+  })
+
   test("an end that comes without a press leaves the focus alone", async () => {
     const { rerender } = renderWithProviders(<ShowMore shown={10} thing="runs" more onMore={() => {}} />)
     expect(screen.getByRole("button", { name: "Show more" })).toBeTruthy()

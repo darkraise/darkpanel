@@ -74,6 +74,8 @@ export function Truncated({ text, width }: { text: string; width: string }) {
 
 export interface ShowMoreProps {
   shown: number
+  // How many there are, where the read gives a total.
+  of?: number
   thing: string
   // Whether more follow. The button goes when none do, and the text beside it
   // takes its focus.
@@ -83,14 +85,13 @@ export interface ShowMoreProps {
   onMore: () => void
 }
 
-// ShowMore is the foot of a list that did not fit on its first page; the reads
-// give no total.
-export function ShowMore({ shown, thing, more, busy = false, label = "Show more", onMore }: ShowMoreProps) {
+// ShowMore is the foot of a list that did not fit on its first page.
+export function ShowMore({ shown, of, thing, more, busy = false, label = "Show more", onMore }: ShowMoreProps) {
   const text = useRef<HTMLParagraphElement>(null)
   return (
     <div className="flex items-center justify-between gap-2">
-      <p ref={text} tabIndex={-1} className="text-xs text-muted-foreground">
-        {`Showing ${more ? "" : "all "}${shown} ${thing}`}
+      <p ref={text} tabIndex={-1} role={of === undefined ? undefined : "status"} className="text-xs text-muted-foreground">
+        {of === undefined ? `Showing ${more ? "" : "all "}${shown} ${thing}` : `Showing ${shown} of ${of} ${thing}`}
       </p>
       {more && (
         <LeavingButton next={text} variant="outline" size="sm" busy={busy} onClick={onMore}>
