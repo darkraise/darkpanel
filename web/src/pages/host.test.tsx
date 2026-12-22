@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { Server } from "lucide-react"
 import { Link, Route, Routes, useNavigate } from "react-router"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import { HOSTS_QUERY_KEY } from "@/api/client"
 import type { Host, ModuleState } from "@/api/types"
 import type { Summary } from "@/modules/hostinfo/summary-page"
 import { fail2banInstalled } from "@/modules/m11-fixtures"
@@ -53,6 +54,7 @@ const summary: Summary = {
 const HOSTS = "POST /api/v1/actions/core.host.list/v1/read"
 const SUMMARY = "GET /api/v1/hosts/h1/resources/hostinfo/summary"
 const STATUS = "POST /api/v1/hosts/h1/actions/core.update.status/v1/read"
+const BUSY = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the controller is busy", code: "unavailable" } }
 
 function renderHost(path: string, modules: ModuleState[]) {
   const calls = stubFetch({ [HOSTS]: { body: { output: { hosts: [host(modules)] } } }, [SUMMARY]: { body: summary }, [STATUS]: { body: { output: { transactions: [] } } } })
@@ -235,10 +237,10 @@ describe("switching to another host", () => {
 
   const on = (...ids: string[]) => ids.map((id) => state(id, true, true))
 
-  function renderHosts(path: string, modules: ModuleState[], routes: (id: string) => Record<string, StubHandler>) {
+  function renderHosts(path: string, modules: ModuleState[], routes: (id: string) => Record<string, StubHandler>, down = false) {
     const two = [host(modules), { ...host(modules), id: "h2", name: "db-2" }].map((h) => ({ ...h, isLocal: false }))
-    const calls = stubFetch({ [HOSTS]: { body: { output: { hosts: two } } }, ...routes("h1"), ...routes("h2") })
-    renderWithProviders(
+    const calls = stubFetch({ [HOSTS]: () => (down ? BUSY : { body: { output: { hosts: two } } }), ...routes("h1"), ...routes("h2") })
+    const { client } = renderWithProviders(
       <>
         <Links />
         <Routes>
@@ -249,32 +251,38 @@ describe("switching to another host", () => {
       { path },
     )
     const plans = () => calls.filter((c) => c.path.endsWith("/plan"))
-    return { user: userEvent.setup(), calls, plans }
+    // read has the list of hosts read again, as any event of the fleet does.
+    const read = (fails: boolean) => {
+      down = fails
+      return act(() => client.invalidateQueries({ queryKey: HOSTS_QUERY_KEY }))
+    }
+    return { user: userEvent.setup(), calls, plans, read }
   }
+
+  async function connect(user: ReturnType<typeof userEvent.setup>, name: string) {
+    const before = Socket.all.length
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    await waitFor(() => expect(Socket.all).toHaveLength(before + 1))
+    act(() => Socket.all[before]!.open())
+    return within(await screen.findByRole("region", { name: `Terminal on ${name}` })).findByText("Connected")
+  }
+
+  const ticket = (id: string) => ({ [`POST /api/v1/hosts/${id}/channels/console/terminal/ticket`]: { body: { ticket: `T-${id}` } } })
 
   // A dialog keeps the pointer from the page behind it, but not the browser's
   // Back button.
   const back = () => act(() => screen.getByText("Browser back").click())
 
   test("a terminal ends with its host's page, and the next host asks for a code of its own", async () => {
-    const { user, calls } = renderHosts("/hosts/h1/console", on("console"), (id) => ({
-      [`POST /api/v1/hosts/${id}/channels/console/terminal/ticket`]: { body: { ticket: `T-${id}` } },
-    }))
-    async function connect(name: string) {
-      const before = Socket.all.length
-      await user.type(await screen.findByLabelText("Authenticator code"), "123456")
-      await user.click(screen.getByRole("button", { name: "Verify" }))
-      await waitFor(() => expect(Socket.all).toHaveLength(before + 1))
-      act(() => Socket.all[before]!.open())
-      return within(await screen.findByRole("region", { name: `Terminal on ${name}` })).findByText("Connected")
-    }
-    await connect("web-1")
+    const { user, calls } = renderHosts("/hosts/h1/console", on("console"), ticket)
+    await connect(user, "web-1")
     await user.click(screen.getByRole("link", { name: "db-2/console" }))
     expect(await screen.findByRole("region", { name: "Terminal on db-2" })).toBeTruthy()
     act(() => terminal.type("reboot\r"))
     const [first] = Socket.all
     expect([first!.readyState, first!.sent]).toEqual([3, []])
-    await connect("db-2")
+    await connect(user, "db-2")
     act(() => terminal.type("uptime\r"))
     expect(Socket.all.map((s) => [new URL(s.url).pathname, s.sent])).toEqual([
       ["/api/v1/hosts/h1/channels/console/terminal", []],
@@ -350,6 +358,35 @@ describe("switching to another host", () => {
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/hosts/h1/jobs"))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(plans().map((c) => c.body)).toEqual([{ input: { hostId: "h1", moduleId: "console" } }])
+  })
+
+  test("a list of hosts that cannot be read again leaves the page and its shell as they are", async () => {
+    const { user, read } = renderHosts("/hosts/h1/console", on("console"), ticket)
+    const connected = await connect(user, "web-1")
+    await read(true)
+    const alert = await screen.findByRole("alert")
+    expect([connected.isConnected, Socket.all[0]!.readyState, document.title]).toEqual([true, 1, "web-1 · Console · Darkpanel"])
+    expect(within(alert).getByText("Couldn't load the host: the controller is busy")).toBeTruthy()
+    await read(false)
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    act(() => terminal.type("uptime\r"))
+    expect(Socket.all.map((s) => s.sent)).toEqual([["uptime\r"]])
+  })
+
+  test("a page whose first read failed comes back with Retry and gives the heading the focus", async () => {
+    const { user, read } = renderHosts("/hosts/h1", [], () => ({}), true)
+    expect(await screen.findByText("Couldn't load the host: the controller is busy")).toBeTruthy()
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull()
+    const retry = screen.getByRole("button", { name: "Retry" })
+    retry.focus()
+    await read(true)
+    expect(document.activeElement).toBe(retry)
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(retry.getAttribute("aria-busy")).toBe("false"))
+    expect(document.activeElement).toBe(retry)
+    await read(false)
+    const heading = await screen.findByRole("heading", { level: 1, name: "web-1" })
+    await waitFor(() => expect(document.activeElement).toBe(heading))
   })
 
   test("the heading and the focus stay where they are", async () => {

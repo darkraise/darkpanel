@@ -54,7 +54,8 @@ test("the host page passes axe while the host list loads", async () => {
 test("the host page passes axe when the host list fails", async () => {
   const problem = { type: "about:blank", title: "Unavailable", status: 503, detail: "the database is busy", code: "unavailable" }
   const { container } = renderHost("/hosts/h1/hostinfo", { status: 503, body: problem })
-  expect((await screen.findByRole("alert")).textContent).toBe("the database is busy")
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the host: the database is busy")
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy()
   await expectNoAxeViolations(container)
 })
 

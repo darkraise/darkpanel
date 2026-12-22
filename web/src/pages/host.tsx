@@ -6,8 +6,9 @@ import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/ale
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "darkraise-ui/components/breadcrumb"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
-import { HOSTS_QUERY_KEY, errorMessage, listHosts } from "@/api/client"
+import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
 import type { Host } from "@/api/types"
+import { ReadState } from "@/components/section"
 import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
 import { usePageTitle } from "@/lib/page-title"
@@ -137,17 +138,18 @@ export function HostPage() {
   const { hostId = "", moduleId } = useParams()
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const host = hosts.data?.hosts.find((h) => h.id === hostId)
-  usePageTitle(hostTitle(hosts.isSuccess, host?.name, moduleId))
+  usePageTitle(hostTitle(hosts.data !== undefined, host?.name, moduleId))
 
-  if (hosts.isPending) return <HostLoading />
-  if (hosts.isError) {
+  const state = <ReadState what="the host" read={hosts} loading={<HostLoading />} />
+  if (hosts.data === undefined) return state
+  if (host === undefined) {
     return (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(hosts.error)}</AlertDescription>
-      </Alert>
+      <>
+        {state}
+        <EmptyState title="Host not found" description={`No host has the id ${hostId}.`} />
+      </>
     )
   }
-  if (host === undefined) return <EmptyState title="Host not found" description={`No host has the id ${hostId}.`} />
 
   const base = `/hosts/${encodeURIComponent(host.id)}`
   const tabs: Tab[] = [
@@ -165,6 +167,7 @@ export function HostPage() {
   return (
     <HostScope value={scope}>
       {header}
+      {state}
       {/* Kept over a switch, an open terminal, dialog or draft of one host would act on the next. */}
       <Fragment key={`${host.id}/${moduleId ?? ""}`}>{body}</Fragment>
     </HostScope>
