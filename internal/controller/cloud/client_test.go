@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -316,6 +317,62 @@ func TestCutOffWaitKeepsTheCode(t *testing.T) {
 		if e := errcode.From(err); e.Code != code || !errors.Is(err, context.DeadlineExceeded) || Status(err) != status || ErrorCode(err) != "971" {
 			t.Errorf("%d: err = %v, want %s with its answer and the deadline", status, err, code)
 		}
+	}
+}
+
+// TestEarlierAttempts: an answer and an error both tell what became of the
+// attempts before them. A deletion that is refused at last may have been
+// carried out by one whose answer got lost.
+func TestEarlierAttempts(t *testing.T) {
+	const none = 0 // the status of an attempt without an answer
+	answers := func(statuses ...int) []int { return statuses }
+	for name, tc := range map[string]struct {
+		attempts []int // how each fails; a request with fewer than four is answered with 200 in the end
+		sleeps   int   // how many waits the caller has time for
+		earlier  []int
+	}{
+		"answered at once":           {nil, 3, nil},
+		"answered at last":           {answers(none, 503), 3, answers(none, 503)},
+		"refused at once":            {answers(403), 3, nil},
+		"refused at last":            {answers(none, 429, 403), 3, answers(none, 429)},
+		"never answered":             {answers(none, none, none, none), 3, answers(none, none, none)},
+		"the first wait is cut off":  {answers(503), 0, nil},
+		"the second wait is cut off": {answers(none, 503), 1, answers(none)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := cloudfake.New(t)
+			fake.Handle(http.MethodDelete, "/api/x", clOK)
+			for _, status := range tc.attempts {
+				fake.Fail(http.MethodDelete, "/api/x", cloudfake.Fault{Status: status, LoseResponse: status == none})
+			}
+			sleeps := 0
+			c, _ := clClient(t, fake, func(cfg *Config) {
+				cfg.Sleep = func(context.Context, time.Duration) error {
+					if sleeps++; sleeps > tc.sleeps {
+						return context.DeadlineExceeded
+					}
+					return nil
+				}
+			})
+			res, err := c.Do(t.Context(), Request{Method: http.MethodDelete, Path: "/x"})
+			earlier := res.Earlier
+			if err != nil {
+				earlier = Earlier(err)
+			}
+			var got []int
+			for _, e := range earlier {
+				got = append(got, Status(e))
+			}
+			if !slices.Equal(got, tc.earlier) {
+				t.Errorf("err %v, earlier attempts answered %v, want %v", err, got, tc.earlier)
+			}
+			if n := len(tc.attempts); err != nil && Status(err) != tc.attempts[n-1] {
+				t.Errorf("err = %v, want that of the last attempt, status %d", err, tc.attempts[n-1])
+			}
+		})
+	}
+	if e := Earlier(errors.New("x")); e != nil {
+		t.Errorf("an error of no request has earlier attempts: %v", e)
 	}
 }
 

@@ -59,9 +59,10 @@ type Request struct {
 
 // Response is a provider's 2xx answer.
 type Response struct {
-	Status int
-	Header http.Header
-	Body   []byte
+	Status  int
+	Header  http.Header
+	Body    []byte
+	Earlier []error // how the attempts before this one failed
 }
 
 // Client sends requests to one provider. It is safe for concurrent use.
@@ -121,6 +122,10 @@ func retried(method string) bool {
 // When ctx ends the wait for a retry, the error is that of the last answer
 // beside the context's.
 //
+// The answer or the error is that of the last attempt. What became of those
+// before it is in Response.Earlier or Earlier: one that got no answer may have
+// been carried out.
+//
 // Every 4xx answer to a method other than GET and DELETE is wrapped with
 // core.Definite: the provider refused it, so nothing committed.
 func (c *Client) Do(ctx context.Context, req Request) (Response, error) {
@@ -132,11 +137,13 @@ func (c *Client) Do(ctx context.Context, req Request) (Response, error) {
 		attempts += MaxRetries
 	}
 	var err error
+	var earlier []error
 	for i := range attempts {
 		var res Response
 		var wait time.Duration
 		res, wait, err = c.attempt(ctx, req)
 		if err == nil {
+			res.Earlier = earlier
 			return res, nil
 		}
 		if wait < 0 || i == attempts-1 {
@@ -149,8 +156,13 @@ func (c *Client) Do(ctx context.Context, req Request) (Response, error) {
 			break
 		}
 		if serr := c.cfg.Sleep(ctx, wait); serr != nil {
-			return Response{}, fmt.Errorf("%w; waiting to retry: %w", err, serr)
+			err = fmt.Errorf("%w; waiting to retry: %w", err, serr)
+			break
 		}
+		earlier = append(earlier, err)
+	}
+	if len(earlier) > 0 {
+		err = &repeatedErr{err, earlier}
 	}
 	return Response{}, err
 }
@@ -357,6 +369,23 @@ func Status(err error) int {
 		return se.status
 	}
 	return 0
+}
+
+// repeatedErr is the error of a request that was sent more than once.
+type repeatedErr struct {
+	error
+	earlier []error
+}
+
+func (e *repeatedErr) Unwrap() error { return e.error }
+
+// Earlier returns the errors of the attempts before the one that err is about.
+func Earlier(err error) []error {
+	var re *repeatedErr
+	if errors.As(err, &re) {
+		return re.earlier
+	}
+	return nil
 }
 
 // ErrorCode returns the provider's error code that err carries, or "".
