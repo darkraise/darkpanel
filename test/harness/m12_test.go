@@ -619,6 +619,7 @@ func (r *m12Run) databases(t *testing.T) {
 	m12Steps(t, []m12Step{
 		{"network", false, func(t *testing.T) { r.dbNetwork(t, pg) }},
 		{"dumps", true, r.dbDumps},
+		{"kit-after-dump", false, r.kitAfterDump},
 		{"restore-postgres", false, func(t *testing.T) { r.dbRestore(t, m12PG, pg) }},
 		{"restore-mysql", false, func(t *testing.T) { r.dbRestore(t, m12My84, my) }},
 		{"new-instance-postgres", false, func(t *testing.T) { r.dbNewPostgres(t, pg) }},
@@ -808,6 +809,22 @@ func (r *m12Run) dbDumps(t *testing.T) {
 			r.dump(t, source)
 		}
 	}
+}
+
+// kitAfterDump: the recovery kit's own command gives the files back although
+// the repository's newest snapshot is a database dump.
+func (r *m12Run) kitAfterDump(t *testing.T) {
+	m12Succeeded(t, r.runNow(t, "m12-files", 10*time.Minute))
+	m12Succeeded(t, r.runNow(t, "m12-db", 10*time.Minute))
+	before, after, ok := strings.Cut(r.s3Kit.RestoreCommand, "<password>")
+	if !ok {
+		t.Fatalf("the kit's command has no place for the password: %s", r.s3Kit.RestoreCommand)
+	}
+	r.root(t, "rm -rf /restore")
+	r.rootInput(t, "the recovery kit's command", "set -eu\nexport PATH=/root:$PATH AWS_ACCESS_KEY_ID="+m3Quote(r.accessKey)+
+		" AWS_SECRET_ACCESS_KEY="+m3Quote(r.secretKey)+"\n"+before+m3Quote(r.s3Kit.Password)+after+" >/dev/null\n")
+	m12Same(t, "the files the kit's command restored", r.manifest(t, "/restore"+m12Files), r.manifest(t, m12Files))
+	r.root(t, "rm -rf /restore")
 }
 
 // dbSnapshots are the dumps of m12-db that the host's repository offers.
