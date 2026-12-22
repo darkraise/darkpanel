@@ -160,6 +160,7 @@ type Env struct {
 	Agents    HostDirectory
 	Units     Units     // the action's module's unit client; nil on the controller
 	Listeners Listeners // controller-side actions only; nil on the agent
+	Names     Names     // the public names in use; controller-side actions only; nil on the agent
 	// ControllerAddrs are the addresses the agent's configured controller
 	// endpoint resolves to, resolved per call; set for module fail2ban.
 	ControllerAddrs []string

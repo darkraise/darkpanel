@@ -83,7 +83,7 @@ func (r probeReader) Read(ctx context.Context, env core.Env, in ServerProbeInput
 }
 
 // probeHost is one core_hosts row.
-type probeHost struct{ ID, Name string }
+type probeHost struct{ ID, Name, State string }
 
 // probeServer is derp.server.probe's whole read: the server's status, the nodes that see and use its region, and one
 // TLS and STUN measurement from the controller and from each chosen agent.
@@ -165,7 +165,7 @@ func probeUnreadableWarning(h probeHost) string {
 
 // probeHosts lists the core_hosts rows by id.
 func probeHosts(ctx context.Context, env core.Env) ([]probeHost, error) {
-	rows, err := env.DB.Read().QueryContext(ctx, `SELECT id, name FROM core_hosts ORDER BY id`)
+	rows, err := env.DB.Read().QueryContext(ctx, `SELECT id, name, state FROM core_hosts ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("derp: read the hosts: %w", err)
 	}
@@ -173,7 +173,7 @@ func probeHosts(ctx context.Context, env core.Env) ([]probeHost, error) {
 	var hosts []probeHost
 	for rows.Next() {
 		var h probeHost
-		if err := rows.Scan(&h.ID, &h.Name); err != nil {
+		if err := rows.Scan(&h.ID, &h.Name, &h.State); err != nil {
 			return nil, fmt.Errorf("derp: read the hosts: %w", err)
 		}
 		hosts = append(hosts, h)

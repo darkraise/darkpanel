@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 )
 
 // asDeps is a contribution that only keeps the deps it was given.
@@ -168,5 +170,62 @@ func TestRuntimeListenerReachesTheAPI(t *testing.T) {
 	}
 	if code, _, err := asPost(t, hc, addr, "/api/v1/actions/core.token.create/v1/plan", token, "203.0.113.9", in); err == nil && code < 400 {
 		t.Errorf("a request after Revoke = %d, want a refusal or no connection", code)
+	}
+}
+
+// namesProbe is a module whose one action answers who uses which name.
+type namesProbe struct{}
+
+type namesProbeOut struct {
+	Users  map[string]string `json:"users"`
+	Unread []string          `json:"unread"`
+}
+
+func (namesProbe) Manifest() core.Manifest {
+	return core.Manifest{ID: "probe", Version: 1, Actions: []core.ActionDef{core.DefineRead(core.ActionSpec{
+		Name: "probe.names.get", Version: 1, Side: core.SideController, HostData: core.HostDataFleet, Summary: "Name the names in use.",
+	}, namesProbe{})}}
+}
+
+func (namesProbe) Read(ctx context.Context, env core.Env, _ struct{}) (namesProbeOut, error) {
+	names := env.Names.InUse(ctx)
+	out := namesProbeOut{Users: map[string]string{}, Unread: names.Unread}
+	for _, n := range names.Names {
+		out.Users[n.Name] = n.User
+	}
+	return out, nil
+}
+
+// TestNamesReachTheEngine: an action of the controller's engine gets the
+// names in use from Env.Names: those of the controller's own agents and
+// modules, and the one it advertises. A module without its tables is unread.
+func TestNamesReachTheEngine(t *testing.T) {
+	opts := testOptions(t)
+	opts.AgentAdvertise = "new.example.com:7443"
+	s := start(t, opts)
+	nmHost(t, s.controllerDB, "vps-1", core.HostEnrolled, "agents.example.com:7443")
+	nmExec(t, s.controllerDB, nmPanelRow)
+	s.unmigrated["derp"] = true
+	reg, err := core.NewRegistry(namesProbe{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, err := lifecycle.New(s.engineConfig(reg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	raw, err := eng.Read(context.Background(), root(s.LocalHostID()), core.ActionRef{Name: "probe.names.get", Version: 1}, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got namesProbeOut
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := namesProbeOut{Unread: []string{"the DERP module"}, Users: map[string]string{
+		"agents.example.com": "the agent of vps-1", "new.example.com": "new agents", "panel.example.com": "the panel"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("names in use = %+v, want %+v", got, want)
 	}
 }

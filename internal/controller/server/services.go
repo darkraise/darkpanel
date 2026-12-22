@@ -219,6 +219,8 @@ func (s *Server) engineConfig(reg *core.Registry) lifecycle.Config {
 		Base: core.Env{
 			DB: s.controllerDB, Sealer: s.controllerSealer, Clock: s.clock, Log: s.log, Agents: s.hosts,
 			Listeners: s.runtimeListeners,
+			Names: &usedNames{db: s.controllerDB, advertise: s.opts.AgentAdvertise, modules: modules.All(),
+				unmigrated: s.unmigrated, hosts: s.hosts, log: s.log},
 		},
 	}
 }

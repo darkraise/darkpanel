@@ -11,12 +11,16 @@ type UsedName struct {
 	Name      string // lower-case ASCII, no final dot
 	User      string // "the panel", "the DERP server of vps-1", "the agents of vps-1, db-1, web-2 and 4 more"
 	Direct    bool   // its users cannot pass Cloudflare's proxy
-	Idle      bool   // nobody reaches it now: no host that dials it is connected; only the collector sets it
+	Idle      bool   // nothing here needs it now: no host that dials it is connected, the host it belongs to is revoked, or its source found that it does not lead to its server
 	Page      string // the web path where it is managed, such as "/derp"; "" when no page manages it
 	PageTitle string // "DERP"
-	Advice    string // without a page: what helps, as the end of a refusal
+	Advice    string // what helps, such as AdviceNewAddress; a refusal says it before the page
 	Source    string // the module's id, or "core"; the collector sets it
 }
+
+// AdviceNewAddress is the Advice for a name whose DNS record somebody keeps by
+// hand: the page that manages the name changes no record.
+const AdviceNewAddress = "add the new address beside the old one first, then delete the old record"
 
 // UsedNames is what the collector of the names in use found, and what it
 // could not find out.
