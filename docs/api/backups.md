@@ -61,7 +61,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## backups.destination.delete v1
 
-Delete a backup destination no host repository uses; the confirmation phrase is its name.
+Delete a backup destination no host repository uses, with the repository passwords still held for it; the confirmation phrase is its name.
 
 | Operation | Request |
 |---|---|
@@ -189,7 +189,7 @@ Returned in the `output` field of the response.
 
 ## backups.destination.update v1
 
-Change a backup destination; omitted secrets are kept, and its location stays while a host repository uses it.
+Change a backup destination; omitted secrets are kept, and its location stays while the controller holds a repository password for it.
 
 | Operation | Request |
 |---|---|

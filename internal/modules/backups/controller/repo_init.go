@@ -218,8 +218,8 @@ func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, d
 	if err != nil {
 		return false, fmt.Errorf("backups: seal the repository password: %w", err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version)
-		VALUES (?, ?, ?, ?)`, hostID, destID, ct, pushed)
+	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version, host_name)
+		VALUES (?, ?, ?, ?, coalesce((SELECT name FROM core_hosts WHERE id = ?), ''))`, hostID, destID, ct, pushed, hostID)
 	if err != nil {
 		return false, fmt.Errorf("backups: store the repository password: %w", err)
 	}
@@ -385,6 +385,7 @@ func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored
 	if err := storeOutsideInit(env); err != nil {
 		return Stored{}, core.Definite(err)
 	}
+	epoch := agentEpoch(env.Agents, in.HostID)
 	var created bool
 	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
 		hr, err := loadHostRepo(ctx, tx, in.HostID, in.Destination)
@@ -395,7 +396,10 @@ func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored
 			return core.Definite(errcode.New(errcode.PlanStateChanged, "destination "+hr.dest.Name+" moved since the repository was planned"))
 		}
 		created, err = holdPassword(ctx, tx, env.Sealer, in.HostID, in.Destination, in.Password, in.CredentialsVersion)
-		return err
+		if err != nil {
+			return err
+		}
+		return attached(ctx, tx, in.HostID, in.Destination, epoch)
 	})
 	return Stored{RepoRef: RepoRef{HostID: in.HostID, Destination: in.Destination, Location: in.Location}, New: created}, err
 }

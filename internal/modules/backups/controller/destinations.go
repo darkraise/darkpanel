@@ -79,7 +79,8 @@ var (
 
 // fields is fields_json: a destination's settings that are not secret.
 // Kind, Endpoint, Bucket, Prefix, Region, Host, Port and BasePath say where
-// its repositories are, and stay while a host repository uses it.
+// its repositories are, and stay while the controller holds a repository
+// password for it.
 type fields struct {
 	Endpoint    string `json:"endpoint,omitempty"`
 	Bucket      string `json:"bucket,omitempty"`
@@ -454,11 +455,12 @@ func load(ctx context.Context, q querier, id string) (row, error) {
 	return rows[0], nil
 }
 
-// users names the hosts whose repositories use destination id: each
-// host's name, or its id once the host is gone.
+// users names the hosts whose repositories use destination id. One that
+// forgot its repository does not, nor does one whose record is gone; a
+// revoked host does, since it can be enrolled again under its record.
 func users(ctx context.Context, q querier, id string) ([]string, error) {
-	rows, err := q.QueryContext(ctx, `SELECT coalesce(h.name, p.host_id) FROM backups_repo_passwords p
-		LEFT JOIN core_hosts h ON h.id = p.host_id WHERE p.destination_id = ? ORDER BY 1 COLLATE NOCASE`, id)
+	rows, err := q.QueryContext(ctx, `SELECT h.name FROM backups_repo_passwords p
+		JOIN core_hosts h ON h.id = p.host_id WHERE p.destination_id = ? AND p.forgotten = 0 ORDER BY 1 COLLATE NOCASE`, id)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 	}
@@ -474,11 +476,11 @@ func users(ctx context.Context, q querier, id string) ([]string, error) {
 	return out, rows.Err()
 }
 
-// outOfDate names the hosts holding an older credentials version of
-// destination r than the controller, as users names them.
+// outOfDate names those of destination r's users that hold an older
+// credentials version of it than the controller.
 func outOfDate(ctx context.Context, q querier, r row) ([]string, error) {
-	rows, err := q.QueryContext(ctx, `SELECT coalesce(h.name, p.host_id) FROM backups_repo_passwords p
-		LEFT JOIN core_hosts h ON h.id = p.host_id WHERE p.destination_id = ? AND p.pushed_version < ?
+	rows, err := q.QueryContext(ctx, `SELECT h.name FROM backups_repo_passwords p
+		JOIN core_hosts h ON h.id = p.host_id WHERE p.destination_id = ? AND p.forgotten = 0 AND p.pushed_version < ?
 		ORDER BY 1 COLLATE NOCASE`, r.ID, r.Version)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the hosts behind on destination %s: %w", r.ID, err)
@@ -512,7 +514,14 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 
 func inUse(name string, hosts []string) error {
 	return errcode.New(errcode.BackupsDestinationInUse,
-		fmt.Sprintf("destination %s holds the repositories of %s", name, strings.Join(hosts, ", ")))
+		fmt.Sprintf("destination %s holds the repositories of %s; forget them on their hosts first", name, strings.Join(hosts, ", ")))
+}
+
+// pinned refuses to move destination name: every held password, also one
+// its host has forgotten, opens a repository at the location it has.
+func pinned(name string, held []holder) error {
+	return errcode.New(errcode.BackupsDestinationInUse, fmt.Sprintf("destination %s keeps its kind and location while the controller "+
+		"holds the repository passwords of %s for it; add another destination for the new location", name, holderNames(held)))
 }
 
 // location is a destination's restic location, without a host's name.
@@ -639,12 +648,12 @@ func write(ctx context.Context, env core.Env, now, want *row, prev map[string]st
 		if now != nil && !sameLocation(now.Kind, now.Fields, want.Kind, want.Fields) {
 			// A host repository may have started using the destination since
 			// the plan read it, and repo.init does not take this lock.
-			hosts, err := users(ctx, tx, id)
+			held, err := holders(ctx, tx, id)
 			if err != nil {
 				return err
 			}
-			if len(hosts) > 0 {
-				return core.Definite(inUse(now.Name, hosts))
+			if len(held) > 0 {
+				return core.Definite(pinned(now.Name, held))
 			}
 		}
 		if fs, err := checkName(ctx, tx, id, want.Name); err != nil {
@@ -699,12 +708,12 @@ func Actions() []core.ActionDef {
 		core.DefineMutating[DestinationUpdateInput, Destination](core.ActionSpec{
 			Name: moduleID + ".destination.update", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
 			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
-			Summary: "Change a backup destination; omitted secrets are kept, and its location stays while a host repository uses it.",
+			Summary: "Change a backup destination; omitted secrets are kept, and its location stays while the controller holds a repository password for it.",
 		}, destinationUpdate{}),
 		core.DefineMutating[IDInput, Destination](core.ActionSpec{
 			Name: moduleID + ".destination.delete", Version: 1, Class: core.ClassIrreversible, Side: core.SideController,
 			MinScope: core.ScopeAdmin, LockKeys: []string{LockKey},
-			Summary: "Delete a backup destination no host repository uses; the confirmation phrase is its name.",
+			Summary: "Delete a backup destination no host repository uses, with the repository passwords still held for it; the confirmation phrase is its name.",
 		}, destinationDelete{}),
 		core.DefineRead[NoInput, DestinationList](core.ActionSpec{
 			Name: moduleID + ".destination.list", Version: 1, Side: core.SideController, MinScope: core.ScopeAdmin,
@@ -778,6 +787,10 @@ func (destinationCreate) Observe(ctx context.Context, env core.Env, e core.Effec
 	return observe(ctx, env, e)
 }
 
+func (destinationCreate) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	return undoCheck(ctx, env, effects)
+}
+
 func (destinationCreate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	return core.InverseResult{}, inverse(ctx, env, e)
 }
@@ -817,12 +830,18 @@ func (destinationUpdate) plan(ctx context.Context, env core.Env, in DestinationU
 	if in.NewKeyPair && in.Kind != KindSFTP {
 		return change{}, invalid("/newKeyPair", "only an sftp destination has a key pair")
 	}
+	if !sameLocation(r.Kind, r.Fields, in.Kind, f) {
+		held, err := holders(ctx, q, r.ID)
+		if err != nil {
+			return change{}, err
+		}
+		if len(held) > 0 {
+			return change{}, pinned(r.Name, held)
+		}
+	}
 	hosts, err := users(ctx, q, r.ID)
 	if err != nil {
 		return change{}, err
-	}
-	if len(hosts) > 0 && !sameLocation(r.Kind, r.Fields, in.Kind, f) {
-		return change{}, inUse(r.Name, hosts)
 	}
 	want := r
 	want.Name, want.Kind, want.Fields, want.Version = in.Name, in.Kind, f, r.Version+1
@@ -888,6 +907,10 @@ func (destinationUpdate) Observe(ctx context.Context, env core.Env, e core.Effec
 	return observe(ctx, env, e)
 }
 
+func (destinationUpdate) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	return undoCheck(ctx, env, effects)
+}
+
 func (destinationUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	if err := inverse(ctx, env, e); err != nil {
 		return core.InverseResult{}, err
@@ -911,18 +934,70 @@ func observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation
 	return obs, nil
 }
 
+// before is the destination e found, nil when there was none.
+func before(e core.Effect) (*stateDoc, error) {
+	if string(e.Before.State) == "null" {
+		return nil, nil
+	}
+	was := &stateDoc{}
+	if err := json.Unmarshal(e.Before.State, was); err != nil {
+		return nil, fmt.Errorf("backups: read the effect's prior state: %w", err)
+	}
+	return was, nil
+}
+
+// undoRefusal refuses to put destination r back to was, or to delete it when
+// was is nil, while the controller holds a repository password for its
+// location: only backups.destination.delete takes passwords, after a plan
+// that names their hosts.
+func undoRefusal(ctx context.Context, q querier, r row, was *stateDoc) error {
+	held, err := holders(ctx, q, r.ID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case was == nil && len(held) > 0:
+		return errcode.New(errcode.BackupsDestinationInUse, fmt.Sprintf("the controller holds the repository passwords of %s "+
+			"for destination %s; delete the destination instead", holderNames(held), r.Name))
+	case was == nil:
+		return notInSetup(ctx, q, r)
+	case len(held) > 0 && !sameLocation(r.Kind, r.Fields, was.Kind, was.Fields):
+		return pinned(r.Name, held)
+	}
+	return nil
+}
+
+// undoCheck refuses, before the engine claims it, an undo that inverse would
+// refuse, so the destinations' lock key stays free for the delete.
+func undoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	q := env.DB.Read()
+	for _, e := range effects {
+		was, err := before(e)
+		if err != nil {
+			return err
+		}
+		r, err := load(ctx, q, strings.TrimPrefix(e.Resource, effectPrefix))
+		if errcode.From(err).Code == errcode.NotFound {
+			continue
+		}
+		if err == nil {
+			err = undoRefusal(ctx, q, r, was)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // inverse puts the destination an effect names back in its Before state:
 // it deletes a created one, or restores an updated one's record and
-// secrets as a new credentials version. Neither moves a location a host
-// repository uses.
+// secrets as a new credentials version, unless undoRefusal refuses.
 func inverse(ctx context.Context, env core.Env, e core.Effect) error {
 	id := strings.TrimPrefix(e.Resource, effectPrefix)
-	var was *stateDoc
-	if string(e.Before.State) != "null" {
-		was = &stateDoc{}
-		if err := json.Unmarshal(e.Before.State, was); err != nil {
-			return core.Definite(fmt.Errorf("backups: read the effect's prior state: %w", err))
-		}
+	was, err := before(e)
+	if err != nil {
+		return core.Definite(err)
 	}
 	var prev map[string]string
 	if was != nil {
@@ -939,21 +1014,14 @@ func inverse(ctx context.Context, env core.Env, e core.Effect) error {
 		if err != nil {
 			return core.Definite(err)
 		}
-		hosts, err := users(ctx, tx, id)
-		if err != nil {
-			return err
+		if err := undoRefusal(ctx, tx, r, was); err != nil {
+			return core.Definite(err)
 		}
 		if was == nil {
-			if len(hosts) > 0 {
-				return core.Definite(inUse(r.Name, hosts))
-			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM backups_destinations WHERE id = ?`, id); err != nil {
 				return fmt.Errorf("backups: delete the destination: %w", err)
 			}
 			return nil
-		}
-		if len(hosts) > 0 && !sameLocation(r.Kind, r.Fields, was.Kind, was.Fields) {
-			return core.Definite(inUse(r.Name, hosts))
 		}
 		if fs, err := checkName(ctx, tx, id, was.Name); err != nil {
 			return err
@@ -972,43 +1040,59 @@ func inverse(ctx context.Context, env core.Env, e core.Effect) error {
 
 type destinationDelete struct{}
 
-func (destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (core.PlanOutcome, error) {
-	q := env.DB.Read()
-	r, err := load(ctx, q, in.ID)
+// check is destination id and the hosts whose held passwords go with it. It
+// refuses while a host uses the destination or a setup there is unfinished.
+func (destinationDelete) check(ctx context.Context, q querier, id string) (row, []holder, error) {
+	r, err := load(ctx, q, id)
 	if err != nil {
-		return core.PlanOutcome{}, err
+		return row{}, nil, err
 	}
 	hosts, err := users(ctx, q, r.ID)
 	if err != nil {
-		return core.PlanOutcome{}, err
+		return row{}, nil, err
 	}
 	if len(hosts) > 0 {
-		return core.PlanOutcome{}, inUse(r.Name, hosts)
+		return row{}, nil, inUse(r.Name, hosts)
 	}
-	return core.PlanOutcome{
-		Diff: []core.DiffLine{
-			{Op: "-", Text: describe(r.Kind, r.Name, r.location())},
-			{Op: " ", Text: "repositories already at this location are not touched"},
-		},
-		Guards: []core.Guard{}, StateHash: rowHash(r), Confirmation: r.Name,
-	}, nil
+	if err := notInSetup(ctx, q, r); err != nil {
+		return row{}, nil, err
+	}
+	held, err := holders(ctx, q, r.ID)
+	return r, held, err
 }
 
-func (destinationDelete) Apply(ctx context.Context, env core.Env, in IDInput) (Destination, error) {
+func (h destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (core.PlanOutcome, error) {
+	r, held, err := h.check(ctx, env.DB.Read(), in.ID)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	diff := []core.DiffLine{
+		{Op: "-", Text: describe(r.Kind, r.Name, r.location())},
+		{Op: " ", Text: "repositories already at this location are not touched"},
+	}
+	hash := rowHash(r)
+	if len(held) > 0 {
+		diff = append(diff,
+			core.DiffLine{Op: "-", Text: "the repository passwords the controller still holds for " + holderNames(held)},
+			core.DiffLine{Op: " ", Text: "afterwards only the recovery kits of these hosts open their backups; a deleted password cannot be brought back"})
+		for _, h := range held {
+			hash += fmt.Sprintf(";%s:%d", h.ID, h.Revision)
+		}
+	}
+	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: hash, Confirmation: r.Name}, nil
+}
+
+func (h destinationDelete) Apply(ctx context.Context, env core.Env, in IDInput) (Destination, error) {
 	var out Destination
 	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-		r, err := load(ctx, tx, in.ID)
+		r, _, err := h.check(ctx, tx, in.ID)
 		if err != nil {
 			return core.Definite(err)
 		}
-		hosts, err := users(ctx, tx, r.ID)
-		if err != nil {
-			return err
+		out = view(r, nil)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_repo_passwords WHERE destination_id = ?`, r.ID); err != nil {
+			return fmt.Errorf("backups: delete the passwords held for the destination: %w", err)
 		}
-		if len(hosts) > 0 {
-			return core.Definite(inUse(r.Name, hosts))
-		}
-		out = view(r, hosts)
 		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_destinations WHERE id = ?`, r.ID); err != nil {
 			return fmt.Errorf("backups: delete the destination: %w", err)
 		}
@@ -1128,8 +1212,8 @@ type DestinationInput struct {
 
 // DestinationUpdateInput is the input of backups.destination.update/v1. It
 // replaces the destination's settings, except a secret it omits; the kind
-// and location stay while a host repository uses the destination. Every
-// update raises the credentials version.
+// and location stay while the controller holds a repository password for the
+// destination. Every update raises the credentials version.
 type DestinationUpdateInput struct {
 	ID         string     `json:"id" jsonschema:"minLength=1" jsonschema_description:"The destination's id."`
 	Name       string     `json:"name" jsonschema:"pattern=^[A-Za-z0-9][A-Za-z0-9 ._-]{0\\,47}$" jsonschema_description:"The name, as backups.destination.create takes it."`
@@ -1178,7 +1262,8 @@ type SFTPView struct {
 	PublicKey  string `json:"publicKey"`
 }
 
-// Destination is a backup destination as reads and changes answer it.
+// Destination is a backup destination as reads and changes answer it. Hosts
+// names the hosts whose repositories use it, not those that forgot theirs.
 // OutOfDate names the hosts in Hosts the controller has not yet delivered
 // CredentialsVersion to: "Credentials out of date".
 type Destination struct {

@@ -88,7 +88,8 @@ type hostView struct {
 // watcher is the service backups.watch (spec 1.8): once a minute it reads
 // each online host's new run records and sends backup.failed for a failed
 // or partial one, sends backup.overdue from every host's last answer,
-// online or not, and pushes pending credentials to a host that is online.
+// online or not, pushes pending credentials to a host that is online and
+// marks the held passwords of the repositories it has forgotten.
 type watcher struct {
 	deps     ext.Deps
 	clock    core.Clock
@@ -164,8 +165,9 @@ type watchedHost struct {
 }
 
 type readResult struct {
-	raw json.RawMessage
-	err error
+	raw  json.RawMessage
+	err  error
+	held error // of checkHeld
 }
 
 func (w *watcher) tick(ctx context.Context) error {
@@ -193,7 +195,12 @@ func (w *watcher) tick(ctx context.Context) error {
 			in, _ := json.Marshal(map[string]string{"since": h.cursor})
 			rctx, cancel := context.WithTimeout(ctx, watchTimeout)
 			defer cancel()
-			results[i].raw, results[i].err = w.deps.Dispatch.Read(rctx, watchPrincipal, h.id, refRunList, in)
+			res := &results[i]
+			res.raw, res.err = w.deps.Dispatch.Read(rctx, watchPrincipal, h.id, refRunList, in)
+			var on struct{ Module string }
+			if res.err == nil && json.Unmarshal(res.raw, &on) == nil && on.Module == "on" {
+				res.held = w.checkHeld(rctx, h.id)
+			}
 		})
 	}
 	wg.Wait()
@@ -219,6 +226,9 @@ func (w *watcher) tick(ctx context.Context) error {
 				w.log.Warn("backups: read a host's backup runs", "host", h.id, "error", res.err)
 			}
 			continue
+		}
+		if res.held != nil && errcode.From(res.held).Code != errcode.HostOffline {
+			w.log.Warn("backups: check which repositories a host has", "host", h.id, "error", res.held)
 		}
 		var ans runList
 		if err := json.Unmarshal(res.raw, &ans); err != nil {

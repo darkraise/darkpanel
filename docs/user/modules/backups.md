@@ -73,9 +73,26 @@ with restic's message when it is not reachable. It writes nothing. restic
 tries again for a while when a server refuses a key, so the answer to a wrong
 S3 key can take 20 seconds.
 
-While a host repository uses a destination, its kind, endpoint, bucket,
-prefix, region, host, port and base path stay as they are, and it cannot be
-deleted; its credentials stay editable.
+A destination's kind, endpoint, bucket, prefix, region, host, port and base
+path stay as they are while the controller holds the password of a repository
+there, also of one its host has forgotten: add another destination for a new
+location. Its credentials stay editable.
+
+A destination can be deleted once no host uses it. Forget the repository on
+each host first; the controller notices within a minute or two while the host
+is online. A host also counts as using the destination while
+
+- it is revoked, since it can be enrolled again under its record;
+- it has yet to attach the repository whose password the controller holds, as
+  after it was enrolled again on a new machine. Attach the repository, then
+  forget it.
+
+A host whose record is deleted no longer counts. That gives up its backups at
+every destination, unless you have their recovery kits.
+
+Deleting the destination also deletes the repository passwords the controller
+still holds for it. The plan names their hosts: afterwards only their recovery
+kits open those backups, and nothing brings a deleted password back.
 
 ### Host repositories
 
@@ -110,9 +127,10 @@ Plans then resume and the old snapshots are restorable again.
 
 `backups.repo.forget` removes Darkpanel's record and secrets of a repository
 on the host; its confirmation phrase is the host's name. The data at the
-destination is never deleted, and the controller keeps its sealed password,
-so attaching the repository again needs no paste. It is refused with
-`backups.repo_in_use` while a plan uses the repository.
+destination is never deleted, and the controller keeps its sealed password
+until the destination is deleted, so attaching the repository again needs no
+paste. It is refused with `backups.repo_in_use` while a plan uses the
+repository.
 `backups.repo.secret`, `backups.repo.attach` and `backups.repo.store` are the
 steps of `backups.repo.init`; none runs on its own.
 
@@ -415,9 +433,9 @@ a step-up cannot run with an API token, so it runs from the web UI.
 
 | Name | Kind | Minimum scope | What it does |
 |---|---|---|---|
-| `backups.destination.create` | Compensable | `admin` on every host | Adds a destination. The undo deletes it. |
+| `backups.destination.create` | Compensable | `admin` on every host | Adds a destination. The undo deletes it, unless the controller holds a repository password for it. |
 | `backups.destination.update` | Compensable | `admin` on every host | Changes a destination. The undo restores the previous settings and secrets as a new credentials version. |
-| `backups.destination.delete` | Irreversible | `admin` on every host | Deletes a destination no host repository uses. The confirmation phrase is its name. |
+| `backups.destination.delete` | Irreversible | `admin` on every host | Deletes a destination no host repository uses, with the repository passwords the controller still holds for it. The confirmation phrase is its name. |
 | `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. |
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
 | `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
@@ -467,7 +485,7 @@ the undo of an earlier one.
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
 | `backups.no_space` | The disk lacks room for a restored copy. Free space or restore fewer paths. |
-| `backups.destination_in_use` | A host repository uses the destination. Forget the repositories first. |
+| `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first. A new location is refused as long as the controller holds a repository password for the destination: add another destination instead. See [Destinations](#destinations). |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
 | `tools.checksum_mismatch`, `tools.download_failed` | The pinned restic did not download or did not match its sums; nothing was installed. Check the host's outbound HTTPS and try again. |

@@ -38,6 +38,7 @@ type env struct {
 	t      *testing.T
 	db     *store.DB
 	audit  *coretest.MemAudit
+	clock  *coretest.FakeClock
 	engine *lifecycle.Engine
 }
 
@@ -63,17 +64,16 @@ func newEnv(t *testing.T) *env {
 	if _, err := store.Migrate(ctx, db, opts, coreSet, []store.MigrationSet{set}); err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, db: db, audit: &coretest.MemAudit{}}
-	clock := coretest.NewFakeClock(t0)
+	e := &env{t: t, db: db, audit: &coretest.MemAudit{}, clock: coretest.NewFakeClock(t0)}
 	params := auth.Params{Memory: 8, Iterations: 1, Parallelism: 1, SaltLen: 16, KeyLen: 32}
-	a := auth.New(db, coretest.Sealer{}, clock, e.audit, auth.Options{Params: params})
+	a := auth.New(db, coretest.Sealer{}, e.clock, e.audit, auth.Options{Params: params})
 	reg, err := core.NewRegistry(coreactions.Module(coreactions.Deps{Auth: a, Audit: e.audit}), m)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.engine, err = lifecycle.New(lifecycle.Config{
 		Side: core.SideController, Registry: reg, Validator: schema.NewValidator(), Journal: e.audit, Redact: schema.Redact,
-		Base: core.Env{DB: db, Sealer: coretest.Sealer{}, Clock: clock, Log: slog.New(slog.DiscardHandler), Agents: coretest.MapHosts{}},
+		Base: core.Env{DB: db, Sealer: coretest.Sealer{}, Clock: e.clock, Log: slog.New(slog.DiscardHandler), Agents: coretest.MapHosts{}},
 	})
 	if err != nil {
 		t.Fatal(err)

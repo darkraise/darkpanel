@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -213,6 +214,29 @@ func (d *hostDispatch) Apply(ctx context.Context, p core.Principal, host string,
 	return e.Apply(ctx, p, planID, o)
 }
 
+// epochHosts is a host directory that names each host's agent database by
+// its journal epoch, as the dispatcher's does.
+type epochHosts struct {
+	coretest.MapHosts
+	mu     sync.Mutex
+	made   int
+	epochs map[string]string
+}
+
+func (h *epochHosts) JournalEpoch(host string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.epochs[host]
+}
+
+// newDatabase gives host an agent database of its own.
+func (h *epochHosts) newDatabase(host string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.made++
+	h.epochs[host] = fmt.Sprintf("epoch-%d", h.made)
+}
+
 // repoRig is a controller and an agent engine over the backups module,
 // the agent's restic answered by run.
 type repoRig struct {
@@ -224,17 +248,20 @@ type repoRig struct {
 	ctrl, agent  *lifecycle.Engine
 	run          *resticRunner
 	disp         *hostDispatch
+	hosts        *epochHosts
 	reg          *core.Registry
 	agents       map[string]*lifecycle.Engine
 	agentDBs     map[string]*store.DB
 	destination  string
+	created      string // the change that created destination
 }
 
 func newRepoRig(t *testing.T) *repoRig {
 	t.Helper()
 	ctx := context.Background()
 	e := newEnv(t)
-	r := &repoRig{t: t, env: e, run: &resticRunner{}, agentJournal: &coretest.MemJournal{}, clock: coretest.NewFakeClock(t0)}
+	r := &repoRig{t: t, env: e, run: &resticRunner{}, agentJournal: &coretest.MemJournal{}, clock: e.clock,
+		hosts: &epochHosts{epochs: map[string]string{}}}
 	if err := e.db.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO core_hosts (id, name, created_at) VALUES (?, 'web-1', ?)`, repoHost, t0.Format(time.RFC3339))
 		return err
@@ -243,8 +270,8 @@ func newRepoRig(t *testing.T) *repoRig {
 	}
 	in := controller.DestinationInput{Name: "offsite", Kind: controller.KindS3, S3: &controller.S3Input{
 		Endpoint: "https://minio:9000", Bucket: "b", Prefix: "p", AccessKeyID: "AKIA1", SecretKey: secret}}
-	d, _ := e.run("create", in)
-	r.destination = d.ID
+	d, cv := e.run("create", in)
+	r.destination, r.created = d.ID, cv.ID
 
 	var err error
 	r.reg, err = core.NewRegistry(backups.Module())
@@ -255,7 +282,7 @@ func newRepoRig(t *testing.T) *repoRig {
 	r.agent, r.agentDB = r.addAgent(repoHost, r.agentJournal)
 	r.ctrl, err = lifecycle.New(lifecycle.Config{
 		Side: core.SideController, Registry: r.reg, Validator: schema.NewValidator(), Journal: e.audit, Redact: schema.Redact,
-		Base: core.Env{DB: e.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.DiscardHandler)},
+		Base: core.Env{DB: e.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.DiscardHandler), Agents: r.hosts},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -271,8 +298,8 @@ func newRepoRig(t *testing.T) *repoRig {
 	return r
 }
 
-// addAgent starts the agent engine of host id, its restic answered by the
-// rig's runner.
+// addAgent starts the agent engine of host id on a new agent database, its
+// restic answered by the rig's runner.
 func (r *repoRig) addAgent(id string, journal *coretest.MemJournal) (*lifecycle.Engine, *store.DB) {
 	t := r.t
 	t.Helper()
@@ -301,6 +328,7 @@ func (r *repoRig) addAgent(id string, journal *coretest.MemJournal) (*lifecycle.
 	}
 	t.Cleanup(a.Close)
 	r.agents[id], r.agentDBs[id] = a, db
+	r.hosts.newDatabase(id)
 	return a, db
 }
 
@@ -332,9 +360,12 @@ func (r *repoRig) apply(p core.Principal, name string, in any) (core.PlanView, c
 }
 
 // await advances the controller clock until change id leaves applying,
-// undoing and pending states.
+// undoing and pending states, and puts it back: how often that takes
+// depends on the machine, and no plan made before may expire by it.
 func (r *repoRig) await(id string) core.ChangeView {
 	r.t.Helper()
+	start := r.clock.Now()
+	defer func() { r.clock.StepBack(r.clock.Now().Sub(start)) }()
 	for deadline := time.Now().Add(10 * time.Second); ; {
 		v, err := r.ctrl.Change(context.Background(), id)
 		if err != nil {

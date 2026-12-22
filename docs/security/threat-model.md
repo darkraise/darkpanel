@@ -444,6 +444,7 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 #### Mitigations
 
 - The controller generates each repository's password, holds it sealed and shows it once as the recovery kit; showing it again needs a step-up. Destination credentials are sealed on the controller and on each host and never shown again (`internal/modules/backups/controller/repo_init.go`).
+- The controller keeps a repository's password after its host is lost or forgot the repository, and deletes it only with its destination. That is refused while a host may still need one, and its plan names the hosts whose passwords go (`internal/modules/backups/controller/held.go`).
 - Secrets travel only in secret input fields, which every journal, audit row and log records redacted, and only in a process's environment, never on an argument vector (`internal/core/schema/redact.go`).
 - An untrusted stack's configuration is checked, raw and as Compose resolves it, before every deploy, update and undo; `stacks.restricted` refuses privileged containers, host namespaces, added capabilities, devices and binds outside the stack's directory. Trusting a stack needs a step-up, and the web UI shows it as "Trusted with root" (`internal/modules/stacks/policy.go`).
 - Automatic changes run through plan and apply as `system:auto-deploy` or `system:auto-update`, appear in the audit under those actors, roll back on failure and notify (`internal/modules/stacks/controller/service.go`, `internal/modules/docker/controller/service.go`).
@@ -455,6 +456,7 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - A destination credential is shared by every host that uses the destination, so one compromised host can delete other hosts' repositories. Turn on the storage provider's object lock or versioning with a retention period, or give each host its own destination.
 - Whoever can write to a trusted stack's repository holds root on the host.
 - Anyone holding a recovery kit can read the backups it names.
+- Deleting a destination, or the record of a host that is gone, gives up the controller's copy of the repository passwords. Whoever lost the recovery kit as well cannot open those backups again.
 - The statements of a restored dump run as the instance's superuser. On a PostgreSQL instance shared by several users, the owner of one database could leave code in it that runs with the superuser's rights when an admin restores that database in place or into a new name. This is inferred from how PostgreSQL restores a dump, not shown by a test. Give users who do not trust each other separate instances. The owner accepted this.
 
 ## Known residual risks
