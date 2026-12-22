@@ -217,6 +217,7 @@ head -c 128M /dev/urandom > `+m12VolumeDir("m12-stop")+`/stop.bin && echo keep >
 		{"agent-update", false, r.backupAgentUpdate},
 		{"reboot", false, r.backupReboot},
 		{"recovery-kit", false, r.backupKit},
+		{"locked", false, r.backupLocked},
 		{"root", false, r.backupRoot},
 		{"reads", false, r.backupReads},
 		// Last: a run that cannot get past a killed one holds the host's
@@ -547,6 +548,38 @@ func (r *m12Run) backupKit(t *testing.T) {
 	}
 }
 
+// backupLocked: a prune that was killed leaves its exclusive lock in the
+// repository, which stops restic's own listing; the reads of snapshots answer.
+func (r *m12Run) backupLocked(t *testing.T) {
+	const unlock = "restic --no-cache unlock --remove-all >/dev/null\n"
+	t.Cleanup(func() {
+		if _, err := r.upstream(r.ctx, unlock); err != nil {
+			t.Error(err)
+		}
+	})
+	// A run that the reboot cut off may have left a lock of its own.
+	locks := m12MinIOData + "/" + m12Bucket + "/fleet/*/locks/*"
+	if _, err := r.upstream(r.ctx, unlock+"restic --no-cache prune >/dev/null 2>&1 &\n"+
+		"until compgen -G '"+locks+"' >/dev/null; do kill -0 $!; sleep 0.02; done\nkill -KILL $!\nwait $! || true\n"); err != nil {
+		t.Fatalf("kill a prune that has its lock: %v", err)
+	}
+	const refusal = "repository is already locked exclusively"
+	if _, err := r.upstream(r.ctx, "restic --no-cache snapshots >/dev/null\n"); err == nil || !strings.Contains(err.Error(), refusal) {
+		t.Fatalf("restic snapshots after the prune was killed: %v, want %q", err, refusal)
+	}
+
+	listed := r.snapshots(t)
+	i := slices.IndexFunc(listed, func(s backups.Snapshot) bool { return s.Plan == "m12-files" && s.Kind == "files" })
+	if i < 0 {
+		t.Fatalf("the locked repository lists %d snapshots, and none of the files of m12-files", len(listed))
+	}
+	var ls backups.SnapshotLs
+	r.read(t, "backups.snapshot.ls", backups.SnapshotLsInput{Repo: r.s3, Snapshot: listed[i].ID, Path: m12Files}, &ls)
+	if !slices.ContainsFunc(ls.Entries, func(e backups.SnapshotEntry) bool { return e.Name == "note.txt" && e.Type == "file" }) {
+		t.Errorf("snapshot %s of the locked repository lists %s in %s, want note.txt too", listed[i].ID, m3JSON(ls.Entries), m12Files)
+	}
+}
+
 // backupRoot: a plan with source / holds nothing at or below the refused
 // roots. The excludes only keep the run short.
 func (r *m12Run) backupRoot(t *testing.T) {
@@ -561,9 +594,10 @@ func (r *m12Run) backupRoot(t *testing.T) {
 	if rec.State != backups.RunSucceeded && rec.State != backups.RunPartial {
 		t.Fatalf("the run of / ended %s: %s", rec.State, m3JSON(rec))
 	}
-	out := r.rootInput(t, "upstream restic ls", "set -eu\nexport RESTIC_PASSWORD="+m3Quote(r.s3Kit.Password)+
-		" AWS_ACCESS_KEY_ID="+m3Quote(r.accessKey)+" AWS_SECRET_ACCESS_KEY="+m3Quote(r.secretKey)+
-		"\n/root/restic --no-cache -q -r "+m3Quote(r.s3Kit.Location)+" ls "+m12Snapshot(t, rec, "files")+"\n")
+	out, err := r.upstream(r.ctx, "restic --no-cache -q ls "+m12Snapshot(t, rec, "files")+"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains("\n"+out, "\n/etc/hostname\n") {
 		t.Fatalf("the snapshot of / lists %d bytes of paths without /etc/hostname", len(out))
 	}
@@ -865,9 +899,7 @@ func (r *m12Run) kitAfterDump(t *testing.T) {
 // dbSnapshots are the dumps of m12-db that the host's repository offers.
 func (r *m12Run) dbSnapshots(t *testing.T) []backups.Snapshot {
 	t.Helper()
-	var l backups.SnapshotList
-	r.read(t, "backups.snapshot.list", backups.SnapshotListInput{Repo: r.s3}, &l)
-	return slices.DeleteFunc(l.Snapshots, func(s backups.Snapshot) bool { return s.Plan != "m12-db" })
+	return slices.DeleteFunc(r.snapshots(t), func(s backups.Snapshot) bool { return s.Plan != "m12-db" })
 }
 
 // dump is the id of the one offered dump of source.

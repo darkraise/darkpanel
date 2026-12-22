@@ -373,6 +373,23 @@ func (r *m12Run) manifest(t *testing.T, dir string) string {
 
 func m12VolumeDir(name string) string { return "/var/lib/docker/volumes/" + name + "/_data" }
 
+// upstream runs script as root with the restic that backupKit downloads and
+// the S3 repository of the agent's host, opened with its recovery kit.
+func (r *m12Run) upstream(ctx context.Context, script string) (string, error) {
+	env := "set -eu\nexport PATH=/root:$PATH RESTIC_REPOSITORY=" + m3Quote(r.s3Kit.Location) + " RESTIC_PASSWORD=" + m3Quote(r.s3Kit.Password) +
+		" AWS_ACCESS_KEY_ID=" + m3Quote(r.accessKey) + " AWS_SECRET_ACCESS_KEY=" + m3Quote(r.secretKey) + "\n"
+	out, err := r.f.agent.RunInput(ctx, "sudo bash -s", strings.NewReader(env+script))
+	return strings.TrimSpace(out), err
+}
+
+// snapshots are the snapshots the agent's S3 repository offers, newest first.
+func (r *m12Run) snapshots(t *testing.T) []backups.Snapshot {
+	t.Helper()
+	var l backups.SnapshotList
+	r.read(t, "backups.snapshot.list", backups.SnapshotListInput{Repo: r.s3}, &l)
+	return l.Snapshots
+}
+
 // runs are plan's recorded runs, oldest first.
 func (r *m12Run) runs(ctx context.Context, plan string) ([]backups.RunRecord, error) {
 	var l backups.RunList
