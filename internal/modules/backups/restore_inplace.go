@@ -40,10 +40,6 @@ const restoreInplaceName = ID + ".restore.inplace"
 // lstatPath is a seam for tests.
 var lstatPath = os.Lstat
 
-// startAgainTimeout bounds starting the containers of a restored volume
-// again. It is a variable so tests can shorten it.
-var startAgainTimeout = putBackTimeout
-
 // shown is code, or unavailable for internal: the engine logs an internal
 // error's detail and shows none, and a restore in place that failed must
 // tell the operator what it left behind and where the way back is.
@@ -629,7 +625,8 @@ func (r inplaceRun) refusedInSnapshot(ctx context.Context) error {
 // volume stops the volume's running containers, listed in the restore's
 // stop-state file before the first stop, takes the pre-restore snapshot,
 // restores, and starts them again whatever happened in between. A container
-// that will not start stays in the file, for the agent's reconcile.
+// that does not go down or will not start stays in the file, for the agent's
+// reconcile.
 func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit string) (RestoredInplace, error) {
 	env, t := r.env, r.t
 	tree, err := openStateTree()
@@ -643,7 +640,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	if left, ok, err := readStopState(tree, file); err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	} else if ok {
-		if err := startAgain(ctx, d, tree, file, left); err != nil {
+		if err := putBackNow(ctx, d, tree, file, left); err != nil {
 			return RestoredInplace{}, core.Definite(fmt.Errorf(
 				"backups: containers an earlier attempt of this restore stopped did not start again, so nothing was restored: %w", err))
 		}
@@ -683,7 +680,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: []string{t.mount}}
 	err = func() error {
 		for _, id := range running {
-			if _, err := docker.StopContainer(ctx, id, stopTimeout); err != nil {
+			if err := stopListed(ctx, docker, tree, file, &st, id); err != nil {
 				return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s did not stop, so nothing was restored: %v", id, err))
 			}
 		}
@@ -707,7 +704,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		return r.restore(ctx, out, t.mount, size, r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"}))
 	}()
 	if len(running) > 0 {
-		if backErr := startAgain(ctx, d, tree, file, st); backErr != nil {
+		if backErr := putBackNow(ctx, d, tree, file, st); backErr != nil {
 			msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
 			if out.PreRestoreSnapshot != "" {
 				msg += "; snapshot " + out.PreRestoreSnapshot + " holds the volume as it was before the restore"
@@ -723,14 +720,6 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		}
 	}
 	return out, err
-}
-
-// startAgain is putBack with startAgainTimeout from now on, whatever is left
-// of ctx: the snapshot and the restore before it may have taken hours.
-func startAgain(ctx context.Context, d RunDeps, tree core.TreeFiles, file string, st stopState) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startAgainTimeout)
-	defer cancel()
-	return putBack(ctx, d, tree, file, st)
 }
 
 // projectNames names the projects of compose: keys for a message.

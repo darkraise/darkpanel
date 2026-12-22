@@ -429,7 +429,9 @@ uncompressed size.
   reading" replaces the volume's contents: files that the snapshot does not
   hold are deleted. The running containers that use the volume are stopped
   for the restore and started again afterwards, also when the restore
-  fails. The restore holds the lock of each Compose project that uses the
+  fails. When one does not stop, nothing is restored. One that goes down late
+  or will not start is started by the agent later, as after a run. The
+  restore holds the lock of each Compose project that uses the
   volume; when another project has begun to use it since the plan, the
   restore fails with `plan.state_changed`, having changed nothing. A volume
   that is a host directory holding Darkpanel's or the system's state is

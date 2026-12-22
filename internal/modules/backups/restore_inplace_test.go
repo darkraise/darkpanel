@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"maps"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -914,12 +915,15 @@ func TestInplaceVolume(t *testing.T) {
 		r.volumeSnapshot(pgdataPath)
 		var files, units []string
 		var containers [][]string
-		r.docker.onStop = func(string) {
+		r.docker.onStop = func(id string) {
 			names := r.stopFiles()
 			files = append(files, names...)
 			for _, name := range names {
 				st, _ := r.stopFile(name)
 				units, containers = append(units, st.Unit), append(containers, st.Containers)
+				if st.Stopping != id {
+					t.Errorf("while %s stops the stop-state file names %q as stopping, so a restore that is killed now leaves it down", id, st.Stopping)
+				}
 			}
 			if rows := r.lockRows(); !slices.ContainsFunc(rows, func(row string) bool { return strings.HasPrefix(row, "compose:shop ") }) {
 				t.Errorf("a container is stopped with lock rows %q, want compose:shop held", rows)
@@ -1007,10 +1011,6 @@ func TestInplaceVolume(t *testing.T) {
 				},
 				[]string{"stop c1 t=60", "stop c2 t=60", "restic backup", "start c1", "start c2"}, "",
 			},
-			"a stop": {
-				func(r *inplaceRig) { r.docker.failStop["c2"] = true },
-				[]string{"stop c1 t=60", "stop c2 t=60", "start c1", "start c2"}, "",
-			},
 		} {
 			t.Run(name, func(t *testing.T) {
 				r := newInplaceRig(t)
@@ -1048,13 +1048,11 @@ func TestInplaceVolume(t *testing.T) {
 
 	// Starting them has its own time, of which a restore of hours uses none.
 	t.Run("containers start again after a long restore", func(t *testing.T) {
-		old := startAgainTimeout
-		startAgainTimeout = time.Second
-		t.Cleanup(func() { startAgainTimeout = old })
+		shorten(t, &putBackTimeout, time.Second)
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
 		r.fake.restore = func(core.Cmd) error {
-			time.Sleep(startAgainTimeout + 100*time.Millisecond)
+			time.Sleep(putBackTimeout + 100*time.Millisecond)
 			return nil
 		}
 		r.restored(in)
@@ -1135,6 +1133,72 @@ func TestInplaceVolume(t *testing.T) {
 		}
 		if left := r.stopFiles(); len(left) != 0 {
 			t.Errorf("stop-state files %q remain", left)
+		}
+	})
+}
+
+// Docker may still be taking a container down when it answers that it did not
+// stop, and a start does nothing until it is, so the restore waits for that,
+// and leaves one that does not go down on record for the agent.
+func TestInplaceStopThatFails(t *testing.T) {
+	in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
+	failing := func(t *testing.T, ends bool) (*inplaceRig, core.ChangeView, string) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		var stops atomic.Int32
+		r.docker.answer = func(w http.ResponseWriter, req *http.Request, id string) bool {
+			if id != "c2" {
+				return false
+			}
+			if ends && stops.Add(1) > 1 {
+				go r.docker.goDown(id)
+				return false
+			}
+			gaveUp(w, req)
+			return true
+		}
+		cv, err := r.act("inplace", in)
+		if cv.State != core.StateFailed || !strings.Contains(fmt.Sprint(err), "container c2 did not stop, so nothing was restored") {
+			t.Errorf("change %s, %v; want failed because c2 did not stop", cv.State, err)
+		}
+		if got := r.changing(); len(got) != 0 {
+			t.Errorf("restic ran %q though a container did not stop", got)
+		}
+		return r, cv, fmt.Sprint(err)
+	}
+
+	t.Run("and ends later", func(t *testing.T) {
+		r, _, err := failing(t, true)
+		r.docker.goDown("c2")
+		if down := r.docker.down(); len(down) != 0 {
+			t.Errorf("containers %q are down after the restore, want none", down)
+		}
+		if got, want := r.docker.take(), []string{"stop c1 t=60", "stop c2 t=60", "start c1", "stop c2 t=60", "start c2"}; !slices.Equal(got, want) {
+			t.Errorf("events %q, want %q", got, want)
+		}
+		if left := r.stopFiles(); len(left) != 0 || strings.Contains(err, "start again") {
+			t.Errorf("stop-state files %q remain and the error is %q, though every container started", left, err)
+		}
+	})
+
+	t.Run("and does not end", func(t *testing.T) {
+		r, cv, err := failing(t, false)
+		if got, want := r.docker.take(), []string{"stop c1 t=60", "stop c2 t=60", "start c1", "stop c2 t=60"}; !slices.Equal(got, want) {
+			t.Errorf("events %q, want %q", got, want)
+		}
+		if !strings.Contains(err, "did not start again") {
+			t.Errorf("the error %q does not say that a container is not back", err)
+		}
+		st, ok := r.stopFile("restore-" + cv.ID + ".restore-stopped")
+		if !ok || !slices.Equal(st.Containers, []string{"c2"}) || st.Stopping != "c2" || st.Unit != lifecycle.TaskUnitName(cv.ID, core.TaskOpApply, 1) {
+			t.Errorf("the stop-state file %+v (%v), want c2 left as stopping for the agent", st, ok)
+		}
+		r.docker.goDown("c2")
+		if err := Reconcile(context.Background(), r.deps, &stateUnits{}); err != nil {
+			t.Error(err)
+		}
+		if got := r.docker.take(); !slices.Equal(got, []string{"start c2"}) || !r.docker.runs("c2") || len(r.stopFiles()) != 0 {
+			t.Errorf("once c2 is down: events %q and stop-state files %q, want it started and none left", got, r.stopFiles())
 		}
 	})
 }
