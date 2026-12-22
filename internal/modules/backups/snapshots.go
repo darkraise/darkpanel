@@ -52,7 +52,7 @@ type Snapshot struct {
 	// PreRestoreOf is the plan whose restore took this snapshot of the
 	// target before overwriting it.
 	PreRestoreOf string `json:"preRestoreOf,omitempty"`
-	Unconfirmed  bool   `json:"unconfirmed,omitempty" jsonschema_description:"A database dump from before this host attached the repository, which no record confirms as complete: it is restored only as a copy or into a new database."`
+	Unconfirmed  bool   `json:"unconfirmed,omitempty" jsonschema_description:"A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."`
 }
 
 // SnapshotList is the output of backups.snapshot.list/v1: at most 200
@@ -217,6 +217,21 @@ type snapshotRecords struct {
 	// complete are the database snapshots whose dump finished: those of the
 	// runs, whose records may be gone, and the restores' pre-restore dumps.
 	complete map[string]bool
+	// begun are the dumps of runs that are not known to have ended.
+	begun []begunDump
+}
+
+// begunDump is a row of backups_dumps_begun.
+type begunDump struct {
+	id                       int64
+	plan, repo, instance, db string
+	began, windowEnd         time.Time
+}
+
+// wrote reports whether snapshot s can be the one dump d left.
+func (d begunDump) wrote(s resticSnapshot) bool {
+	return tagValue(s.Tags, "kind:") == "db" && tagValue(s.Tags, "plan:") == d.plan && tagValue(s.Tags, "instance:") == d.instance &&
+		tagValue(s.Tags, "db:") == d.db && !s.Time.Before(d.began) && s.Time.Before(d.windowEnd)
 }
 
 // recorded reads the records of every repository.
@@ -260,7 +275,35 @@ func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 	}); err != nil {
 		return snapshotRecords{}, fmt.Errorf("backups: read the finished dumps: %w", err)
 	}
+	var err error
+	if recs.begun, err = begunDumps(ctx, q); err != nil {
+		return snapshotRecords{}, fmt.Errorf("backups: read the dumps that have not ended: %w", err)
+	}
 	return recs, nil
+}
+
+func begunDumps(ctx context.Context, q querier) ([]begunDump, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, plan, repo, instance, db, began_at, window_end FROM backups_dumps_begun ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []begunDump
+	for rows.Next() {
+		var d begunDump
+		var began, end string
+		if err := rows.Scan(&d.id, &d.plan, &d.repo, &d.instance, &d.db, &began, &end); err != nil {
+			return nil, err
+		}
+		if d.began, err = time.Parse(timeFormat, began); err == nil {
+			d.windowEnd, err = time.Parse(timeFormat, end)
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 // named reports whether a record names snapshot id.
@@ -269,21 +312,43 @@ func (r snapshotRecords) named(id string) bool {
 	return ok || r.complete[id]
 }
 
-// offered reports whether lists and restores offer snapshot rs of a
-// repository this host attached at attached, and whether it is known to be
-// complete. restic also keeps the snapshot of a dump that was cut short
-// until a run forgets it, so a database snapshot is confirmed only when a
-// record says its dump finished. One that no record names and that is older
-// than the attachment is an earlier enrolment's: this host cannot tell
-// whether it finished, so it is offered unconfirmed.
-func (r snapshotRecords) offered(rs resticSnapshot, attached time.Time) (ok, confirmed bool) {
+// cut are the snapshots, by id, that dumps cut short left among all, a
+// listing of the repository at destination repo. Each dump left at most one,
+// the first in its window: when a record names that one the dump finished
+// after all, and a later one is another dump's.
+func (r snapshotRecords) cut(repo string, all []resticSnapshot) map[string]bool {
+	out := map[string]bool{}
+	for _, d := range r.begun {
+		if d.repo != repo {
+			continue
+		}
+		var first *resticSnapshot
+		for i := range all {
+			if d.wrote(all[i]) && (first == nil || all[i].Time.Before(first.Time)) {
+				first = &all[i]
+			}
+		}
+		if first != nil && !r.named(first.ID) {
+			out[first.ID] = true
+		}
+	}
+	return out
+}
+
+// offered reports whether lists and restores offer snapshot rs, and whether
+// it is known to be complete; cut are the snapshots that dumps cut short
+// left. A database snapshot that no record names can be good all the same:
+// the host may have been rebuilt or put back to an older image since, or the
+// run that took it was killed before its record. Nothing tells whether such
+// a dump finished, so it is offered unconfirmed.
+func (r snapshotRecords) offered(rs resticSnapshot, cut map[string]bool) (ok, confirmed bool) {
 	if tagValue(rs.Tags, "kind:") != "db" || r.complete[rs.ID] {
 		return true, true
 	}
 	if run, named := r.runs[rs.ID]; named {
 		return run.State == RunSucceeded, true
 	}
-	return rs.Time.Before(attached), false
+	return !cut[rs.ID], false
 }
 
 type snapshotList struct{}
@@ -319,6 +384,7 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 	if err != nil {
 		return SnapshotList{}, err
 	}
+	cut := recs.cut(repo.Destination, all)
 	list := make([]Snapshot, 0, len(all))
 	for _, rs := range all {
 		if !snapshotIDPattern.MatchString(rs.ID) {
@@ -329,7 +395,7 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 		if slices.Contains(rs.Tags, "pre-restore") {
 			s.Plan, s.PreRestoreOf = "", tagValue(rs.Tags, "restore-of:")
 		}
-		ok, confirmed := recs.offered(rs, repo.CreatedAt)
+		ok, confirmed := recs.offered(rs, cut)
 		if !ok {
 			continue
 		}

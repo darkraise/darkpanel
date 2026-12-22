@@ -514,8 +514,8 @@ func (r *runner) secrets() []string {
 // record writes rec, ended now, with plan p's next due time, its finished
 // dumps and the dump time of each instance in dumped, and trims the plan's
 // records to the last 200, in one transaction: an instance counts as dumped
-// only once the record that makes its snapshots restorable is written. A
-// cancelled run is still recorded.
+// only once the record that confirms its snapshots is written. A cancelled
+// run is still recorded.
 func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start time.Time, dumped map[string]time.Time) (RunRecord, error) {
 	end := d.Clock.Now()
 	rec.Start, rec.End = stamp(start), stamp(end)

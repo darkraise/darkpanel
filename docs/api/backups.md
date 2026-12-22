@@ -1034,7 +1034,7 @@ Returned in the `output` field of the response.
 | `snapshots[].size` | integer | yes | The bytes the snapshot holds. |
 | `snapshots[].source` | string | yes | What was backed up: paths and volumes, a volume, or instance/database. |
 | `snapshots[].time` | string (date-time) | yes |  |
-| `snapshots[].unconfirmed` | boolean | no | A database dump from before this host attached the repository, which no record confirms as complete: it is restored only as a copy or into a new database. |
+| `snapshots[].unconfirmed` | boolean | no | A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database. |
 
 ## backups.snapshot.ls v1
 

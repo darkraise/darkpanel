@@ -2,12 +2,15 @@ package backups
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -154,7 +157,7 @@ func dumpFeed(api databases.Execer, inst databases.Instance, db string) func(ctx
 }
 
 func (r *runner) dumpDatabase(ctx context.Context, api databases.Execer, inst databases.Instance, db string) SnapshotRun {
-	return r.stdinSnapshot(ctx, inst.Name+"/"+db, ",instance:"+inst.Name+",db:"+db, dumpFile(inst, db), inst.SuperPassword, dumpFeed(api, inst, db))
+	return r.stdinSnapshot(ctx, inst.Name+"/"+db, inst.Name, db, dumpFile(inst, db), inst.SuperPassword, dumpFeed(api, inst, db))
 }
 
 func (r *runner) dumpGlobals(ctx context.Context, api databases.Execer, inst databases.Instance) SnapshotRun {
@@ -164,7 +167,7 @@ func (r *runner) dumpGlobals(ctx context.Context, api databases.Execer, inst dat
 		code, cause := failure(err, append(r.secrets(), inst.SuperPassword))
 		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
-	return r.stdinSnapshot(ctx, source, ",instance:"+inst.Name, globalsFile(inst), inst.SuperPassword, bytesFeed(sql))
+	return r.stdinSnapshot(ctx, source, inst.Name, "", globalsFile(inst), inst.SuperPassword, bytesFeed(sql))
 }
 
 // bytesFeed writes b to w.
@@ -186,20 +189,87 @@ func lastLine(stderr []byte) string {
 
 var errResticEnded = errors.New("restic ended before the dump did")
 
+// dumpWindow is how long after a dump went on record restic may start for
+// it, and so stamp its snapshot: restic 0.20.0 does that before it waits for
+// a lock or reads its input.
+const dumpWindow = time.Minute
+
+// beginDump puts the dump of database db of instance, "" for its users and
+// grants, on record before restic starts for it, and answers the row's id.
+// What an earlier dump of that database left is older, whatever the plan's
+// schedule, so its window ends here.
+func (r *runner) beginDump(ctx context.Context, instance, db string) (id int64, err error) {
+	err = r.d.DB.Write(ctx, func(tx *sql.Tx) error {
+		now := r.d.Clock.Now().UTC()
+		began := now.Format(timeFormat)
+		if _, err := tx.ExecContext(ctx, `UPDATE backups_dumps_begun SET window_end = ?
+			WHERE plan = ? AND repo = ? AND instance = ? AND db = ? AND began_at < ? AND window_end > ?`,
+			began, r.plan.Slug, r.plan.Repo, instance, db, began, began); err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx, `INSERT INTO backups_dumps_begun (plan, repo, instance, db, began_at, window_end)
+			VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, r.plan.Slug, r.plan.Repo, instance, db, began,
+			now.Add(dumpWindow).Format(timeFormat)).Scan(&id)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("the dump was not made, since its start could not be recorded: %w", err)
+	}
+	return id, nil
+}
+
+// endDumps takes the dumps ids off the record, also when the run's own
+// context has ended.
+func (r *runner) endDumps(ctx context.Context, ids ...int64) error {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := r.d.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM backups_dumps_begun WHERE id IN (SELECT value FROM json_each(?))`, string(list))
+		return err
+	}); err != nil {
+		return fmt.Errorf("backups: record that the dumps of plan %s ended: %w", r.plan.Slug, err)
+	}
+	return nil
+}
+
 // stdinSnapshot stores what feed writes as the file of one of the plan's
-// kind:db snapshots.
-func (r *runner) stdinSnapshot(ctx context.Context, source, tags, file, secret string, feed func(ctx context.Context, w io.Writer) error) SnapshotRun {
-	return stdinSnapshot(ctx, r.rc, r.d.HostID, "darkpanel,plan:"+r.plan.Slug+",kind:db"+tags, source, file, append(r.secrets(), secret), feed)
+// kind:db snapshots: of database db of instance, or of its users and grants
+// when db is "". The dump is on record until nothing of a cut one is left. A
+// dump that cannot go on record fails, since one that was cut could not be
+// told from a good one afterwards.
+func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, secret string, feed func(ctx context.Context, w io.Writer) error) SnapshotRun {
+	secrets := append(r.secrets(), secret)
+	id, err := r.beginDump(ctx, instance, db)
+	if err != nil {
+		code, cause := failure(err, secrets)
+		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
+	}
+	tags := "darkpanel,plan:" + r.plan.Slug + ",kind:db,instance:" + instance
+	if db != "" {
+		tags += ",db:" + db
+	}
+	snap, left := stdinSnapshot(ctx, r.rc, r.d.HostID, tags, source, file, secrets, feed)
+	if !left {
+		// A row that stays all the same does no harm to a good dump: the
+		// run's record names it.
+		if err := r.endDumps(ctx, id); err != nil {
+			slog.Warn("backups: take an ended dump off the record", "plan", r.plan.Slug, "source", source, "error", err)
+		}
+	}
+	return snap
 }
 
 // stdinSnapshot stores what feed writes as the file name of one snapshot
 // with tags. The snapshot succeeds only when feed and restic both do. A feed
 // that fails closes restic's input with its error, which the runner answers
 // by killing restic before it can take the cut stream for a whole one; a
-// snapshot restic wrote all the same is forgotten, and is never named in
-// the record, so no list offers it.
+// snapshot restic wrote all the same is forgotten, and left tells that this
+// failed too.
 func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file string, secrets []string,
-	feed func(ctx context.Context, w io.Writer) error) SnapshotRun {
+	feed func(ctx context.Context, w io.Writer) error) (snap SnapshotRun, left bool) {
 	pr, pw := io.Pipe()
 	fctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -217,7 +287,7 @@ func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file
 	stop()
 	ferr := <-fed
 
-	snap := SnapshotRun{Kind: "db", Source: source}
+	snap = SnapshotRun{Kind: "db", Source: source}
 	sum, ok := out.summary()
 	// restic exiting by itself is why a feed then could not write; any
 	// other restic error follows from the feed's.
@@ -229,7 +299,7 @@ func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file
 	case cause == nil && ok:
 		snap.State = RunSucceeded
 		snap.ID, snap.Files, snap.BytesAdded = sum.SnapshotID, sum.TotalFilesProcessed, sum.DataAdded
-		return snap
+		return snap, false
 	case cause == nil:
 		snap.ErrorCode, snap.Cause = string(errcode.Internal), "restic ended without a summary"
 	default:
@@ -240,7 +310,8 @@ func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file
 		if _, err := resticRun(ctx, rc, "forget", "--retry-lock", "30m", sum.SnapshotID); err != nil {
 			_, why := failure(err, secrets)
 			snap.Cause = clip(snap.Cause + "; the snapshot restic wrote from the cut stream was not removed: " + why)
+			return snap, true
 		}
 	}
-	return snap
+	return snap, false
 }

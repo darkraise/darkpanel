@@ -132,17 +132,19 @@ func TestSnapshotListPages(t *testing.T) {
 		snaps = append(snaps, resticSnap(i, base.Add(time.Duration(i)*time.Minute), "darkpanel", "plan:nightly", "kind:files"))
 	}
 	at := func(i int) time.Time { return base.Add(time.Duration(i) * time.Minute) }
-	r.attachedAt(base)
 	// 446 a stop-marked volume; 447 a dump a run names succeeded; 448 one a
 	// run names failed; 449 one no record names; 450 a restore's
-	// pre-restore dump; 451 a pre-restore snapshot of files.
+	// pre-restore dump; 451 a pre-restore snapshot of files; 452 what a dump
+	// that was cut short left.
 	snaps = append(snaps,
 		resticSnap(446, at(446), "darkpanel", "plan:nightly", "kind:volume", "volume:appdata"),
 		resticSnap(447, at(447), "darkpanel", "plan:nightly", "kind:db", "instance:main", "db:shop"),
 		resticSnap(448, at(448), "darkpanel", "plan:nightly", "kind:db", "instance:main", "db:cut"),
 		resticSnap(449, at(449), "darkpanel", "plan:nightly", "kind:db", "instance:main", "db:stray"),
 		resticSnap(450, at(450), "darkpanel", "pre-restore", "restore-of:nightly", "kind:db", "instance:main", "db:shop"),
-		resticSnap(451, at(451), "darkpanel", "pre-restore", "restore-of:nightly"))
+		resticSnap(451, at(451), "darkpanel", "pre-restore", "restore-of:nightly"),
+		resticSnap(452, at(452), "darkpanel", "plan:nightly", "kind:db", "instance:main", "db:cut"))
+	r.begin("D1", "nightly", "main", "cut", at(452))
 	raw, err := json.Marshal(snaps)
 	if err != nil {
 		t.Fatal(err)
@@ -176,20 +178,21 @@ func TestSnapshotListPages(t *testing.T) {
 	want := []Snapshot{
 		{ID: snapID(451), Time: at(451), Kind: "files", Source: "/srv, /etc/app", Size: 1451, PreRestoreOf: "nightly"},
 		{ID: snapID(450), Time: at(450), Kind: "db", Source: "main/shop", Size: 1450, PreRestoreOf: "nightly"},
+		{ID: snapID(449), Time: at(449), Plan: "nightly", Kind: "db", Source: "main/stray", Size: 1449, Unconfirmed: true},
 		{ID: snapID(447), Time: at(447), Plan: "nightly", Kind: "db", Source: "main/shop", Size: 1447},
 		{ID: snapID(446), Time: at(446), Plan: "nightly", Kind: "volume", Source: "volume appdata", Size: 1446},
 		{ID: snapID(445), Time: at(445), Plan: "nightly", Kind: "files", Source: "/srv, /etc/app", Size: 1445},
 	}
-	if got := p1.Snapshots[:5]; !slices.Equal(got, want) {
-		t.Errorf("newest five:\n%+v\nwant\n%+v", got, want)
+	if got := p1.Snapshots[:6]; !slices.Equal(got, want) {
+		t.Errorf("newest six:\n%+v\nwant\n%+v", got, want)
 	}
 	p2 := r.list(p1.Cursor)
 	if len(p2.Snapshots) != 200 || p2.Cursor == "" {
 		t.Fatalf("page 2: %d snapshots, cursor %q; want 200 and a cursor", len(p2.Snapshots), p2.Cursor)
 	}
 	p3 := r.list(p2.Cursor)
-	if len(p3.Snapshots) != 50 || p3.Cursor != "" {
-		t.Fatalf("page 3: %d snapshots, cursor %q; want 50 and none", len(p3.Snapshots), p3.Cursor)
+	if len(p3.Snapshots) != 51 || p3.Cursor != "" {
+		t.Fatalf("page 3: %d snapshots, cursor %q; want 51 and none", len(p3.Snapshots), p3.Cursor)
 	}
 	all := slices.Concat(p1.Snapshots, p2.Snapshots, p3.Snapshots)
 	seen := map[string]bool{}
@@ -202,8 +205,8 @@ func TestSnapshotListPages(t *testing.T) {
 			t.Fatalf("snapshot %d at %s follows %s: want newest first", i, s.Time, all[i-1].Time)
 		}
 	}
-	if seen[snapID(448)] || seen[snapID(449)] {
-		t.Error("a database snapshot no run names as succeeded is listed")
+	if seen[snapID(448)] || seen[snapID(452)] {
+		t.Error("a dump that a run names failed, or one that was cut short, is listed")
 	}
 	// The record's own source is shown for a snapshot a run names.
 	if last := all[len(all)-1]; last.ID != snapID(0) || last.Source != "/srv, volume appdata" {

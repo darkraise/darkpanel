@@ -125,6 +125,16 @@ func resticFails(sub, message string) func(core.Cmd) (core.CmdResult, error) {
 	}
 }
 
+// resticFailsFor fails every call of sub, and answers the others by next.
+func resticFailsFor(sub, message string, next func(core.Cmd) (core.CmdResult, error)) func(core.Cmd) (core.CmdResult, error) {
+	return func(cmd core.Cmd) (core.CmdResult, error) {
+		if cmd.Args[0] == sub {
+			return core.CmdResult{ExitCode: 1, Stderr: []byte(message)}, nil
+		}
+		return next(cmd)
+	}
+}
+
 func TestForgetKeepRules(t *testing.T) {
 	r := newRunRig(t)
 	r.apply("create", validPlan("a"))
@@ -179,7 +189,7 @@ func TestForgetKeepRules(t *testing.T) {
 	allowedByRules(t, r.pipe.ran("forget"))
 
 	// A forget that fails makes the run partial with its code, and nothing
-	// after it runs; the plan's unnamed dumps are looked for before it.
+	// after it runs. With no dump on record as cut short none is looked for.
 	r.clock.Advance(8 * day)
 	listed := func() (n int) {
 		for _, c := range r.pipe.ran("snapshots") {
@@ -199,7 +209,7 @@ func TestForgetKeepRules(t *testing.T) {
 	if prune, _, _ := r.marks("a"); prune != start.Add(8*day).Format(timeFormat) {
 		t.Errorf("last prune %q after a failed prune, want day 8 still", prune)
 	}
-	if len(r.pipe.ran("check")) != checks || listed() != lists+1 {
+	if len(r.pipe.ran("check")) != checks || listed() != lists {
 		t.Errorf("restic ran on after the failed forget: %+v", r.pipe.calls)
 	}
 	if l := r.runList(RunListInput{State: RunPartial}); len(l.Runs) != 1 || l.Runs[0].ErrorCode != rec.ErrorCode {
@@ -207,12 +217,11 @@ func TestForgetKeepRules(t *testing.T) {
 	}
 }
 
-func TestForgetUnnamedDbSnapshots(t *testing.T) {
+func TestForgetCutDbSnapshots(t *testing.T) {
 	r := newRunRig(t)
 	d := r.useDumps("pg1", databases.EnginePostgres)
 	d.names["darkpanel-db-pg1"] = []string{"shop"}
 	r.apply("create", instancePlan("a", "pg1"))
-	created := r.clock.Now()
 	r.numberSnapshots()
 	r.clock.Advance(20 * day)
 	now := r.clock.Now()
@@ -220,24 +229,36 @@ func TestForgetUnnamedDbSnapshots(t *testing.T) {
 	snap := func(n int, at time.Time, tags ...string) map[string]any {
 		return map[string]any{"id": snapshotN(n), "time": at.Format(time.RFC3339Nano), "tags": tags}
 	}
-	// 1 and 2 are this run's; 10 is named by a record, 11 by a restore.
-	r.addRuns("a", agentT0.Add(time.Hour), 1, snapshotN(10))
-	r.exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, pre_restore_snapshot, created_at)
-		VALUES ('r1', 'c1', 'db', 'x', 'pg1/shop', ?, ?)`, snapshotN(11), agentT0.Format(timeFormat))
+	// Three dumps did not end as far as the record tells: shop's at began,
+	// the globals' right after, and an earlier one of shop that a run record
+	// names after all. Those of another repository and plan are not this
+	// run's to forget.
+	began, named := agentT0.Add(3*time.Hour), agentT0.Add(time.Hour)
+	r.begin("D1", "a", "pg1", "shop", began)
+	r.begin("D1", "a", "pg1", "", began.Add(10*time.Second))
+	r.begin("D1", "a", "pg1", "shop", named)
+	r.begin("D2", "a", "pg1", "shop", agentT0.Add(5*time.Hour))
+	r.begin("D1", "b", "pg1", "shop", began)
+	r.addRuns("a", named, 1, snapshotN(10))
+	// 1 and 2 are this run's.
 	r.lists(map[string]string{"plan:a": listing(t,
 		snap(1, now, db...), snap(2, now, "darkpanel", "plan:a", "kind:db", "instance:pg1"),
-		snap(10, agentT0.Add(time.Hour), db...), snap(11, agentT0.Add(2*time.Hour), db...),
-		snap(12, agentT0.Add(3*time.Hour), append(slices.Clone(db), "pre-restore")...),
-		snap(13, agentT0.Add(-time.Second), db...),
-		snap(14, agentT0.Add(3*time.Hour), "darkpanel", "plan:a", "kind:files"),
-		snap(15, agentT0.Add(3*time.Hour), "darkpanel", "plan:b", "kind:db"),
-		snap(21, agentT0.Add(4*time.Hour), db...), snap(20, created, db...),
+		snap(10, named.Add(time.Second), db...), snap(11, named.Add(2*time.Second), db...),
+		snap(12, began, "darkpanel", "pre-restore", "restore-of:a", "kind:db", "instance:pg1", "db:shop"),
+		snap(13, began.Add(-time.Nanosecond), db...),
+		snap(14, began, "darkpanel", "plan:a", "kind:files"),
+		snap(15, began, "darkpanel", "plan:b", "kind:db", "instance:pg1", "db:shop"),
+		snap(16, began, "darkpanel", "plan:a", "kind:db", "instance:pg2", "db:shop"),
+		snap(17, began, "darkpanel", "plan:a", "kind:db", "instance:pg1", "db:other"),
+		snap(18, began.Add(dumpWindow), db...), snap(19, agentT0.Add(5*time.Hour), db...),
+		snap(22, began.Add(11*time.Second), "darkpanel", "plan:a", "kind:db", "instance:pg1"),
+		snap(21, began.Add(30*time.Second), db...), snap(20, began, db...),
 	)})
 	if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.Snapshots[0].ID != snapshotN(1) {
 		t.Fatalf("record %+v, want succeeded with snapshot 1", rec)
 	}
 	forgets := r.pipe.ran("forget")
-	if want := []string{"forget", "--retry-lock", "30m", snapshotN(20), snapshotN(21)}; len(forgets) != 2 || !slices.Equal(bare(forgets[0]), want) ||
+	if want := []string{"forget", "--retry-lock", "30m", snapshotN(20), snapshotN(22)}; len(forgets) != 2 || !slices.Equal(bare(forgets[0]), want) ||
 		!slices.Contains(forgets[1].Args, "--keep-daily") {
 		t.Fatalf("restic forget calls %+v, want %q and then the keep rules", forgets, want)
 	}
@@ -246,30 +267,31 @@ func TestForgetUnnamedDbSnapshots(t *testing.T) {
 		t.Errorf("restic snapshots calls %+v, want first %q", lists, want)
 	}
 	allowedByRules(t, append(lists, forgets...))
-
-	// With 200 records the oldest may have been trimmed, so a snapshot from
-	// before the oldest kept record's start is left to the keep rules.
-	r.exec(`DELETE FROM backups_runs`)
-	r.addRuns("a", agentT0.Add(10*day), keepRuns)
-	r.lists(map[string]string{"plan:a": listing(t,
-		snap(30, agentT0.Add(10*day-time.Second), db...), snap(31, agentT0.Add(10*day), db...), snap(32, agentT0.Add(19*day), db...))})
-	r.numberSnapshots()
-	r.mustRun("a")
-	if got, want := r.pipe.forgotten(), []string{snapshotN(20), snapshotN(21), snapshotN(31), snapshotN(32)}; !slices.Equal(got, want) {
-		t.Errorf("forgotten %q, want %q: snapshot 30 is older than the oldest record", got, want)
+	if rows, want := r.begunRows(), []string{"D2 a pg1/shop", "D1 b pg1/shop"}; !slices.Equal(rows, want) {
+		t.Errorf("dumps on record as begun %q, want %q", rows, want)
 	}
 
-	// With nothing unnamed no forget names an id.
-	r.lists(map[string]string{"plan:a": listing(t, snap(30, agentT0.Add(10*day-time.Second), db...))})
-	before := len(r.pipe.forgotten())
+	// With none of its own left, the next run lists nothing of the plan.
 	r.mustRun("a")
-	if got := r.pipe.forgotten()[before:]; len(got) != 0 {
-		t.Errorf("forgotten %q, want none", got)
+	if got := r.pipe.ran("snapshots")[len(lists):]; len(got) != 2 || slices.ContainsFunc(got, func(c core.Cmd) bool { return values(c.Args, "--tag")[0] == "plan:a" }) {
+		t.Errorf("restic snapshots calls of the next run %+v, want none of the plan's", got)
+	}
+	if got := r.pipe.forgotten(); len(got) != 2 {
+		t.Errorf("forgotten %q, want 20 and 22 only", got)
 	}
 }
 
-func TestForgetUnnamedFailsClosed(t *testing.T) {
-	unnamed := `[{"id":"` + snapshotN(40) + `","time":"2026-12-06T13:00:00Z","tags":["darkpanel","plan:a","kind:db"]}]`
+func TestForgetCutFailsClosed(t *testing.T) {
+	const at = "2026-12-06T13:00:00Z"
+	cut := `[{"id":"` + snapshotN(40) + `","time":"` + at + `","tags":["darkpanel","plan:a","kind:db","instance:pg1","db:shop"]}]`
+	rig := func(t *testing.T) *runRig {
+		r := newRunRig(t)
+		r.apply("create", validPlan("a"))
+		r.begin("D1", "a", "pg1", "shop", agentT0.Add(time.Hour))
+		r.clock.Advance(day)
+		r.lists(map[string]string{"plan:a": cut})
+		return r
+	}
 	for name, breakIt := range map[string]func(r *runRig){
 		"the listing fails": func(r *runRig) {
 			r.pipe.list = func(core.Cmd) (string, error) {
@@ -277,22 +299,15 @@ func TestForgetUnnamedFailsClosed(t *testing.T) {
 			}
 		},
 		"the listing is not understood": func(r *runRig) { r.lists(map[string]string{"plan:a": `{"message_type":"summary"}`}) },
-		"a snapshot has no time":        func(r *runRig) { r.lists(map[string]string{"plan:a": strings.Replace(unnamed, `"time"`, `"at"`, 1)}) },
+		"a snapshot has no time":        func(r *runRig) { r.lists(map[string]string{"plan:a": strings.Replace(cut, `"time"`, `"at"`, 1)}) },
 		"a record is not understood": func(r *runRig) {
 			r.addRuns("b", agentT0, 1)
 			r.exec(`UPDATE backups_runs SET snapshots_json = '[{' WHERE plan = 'b'`)
 		},
-		"the plan's creation time is not understood": func(r *runRig) { r.exec(`UPDATE backups_plans SET created_at = 'soon'`) },
-		"the oldest record's start is not understood": func(r *runRig) {
-			r.addRuns("a", agentT0, keepRuns)
-			r.exec(`UPDATE backups_runs SET started_at = 'soon' WHERE id = (SELECT MIN(id) FROM backups_runs)`)
-		},
+		"when the dump began is not understood": func(r *runRig) { r.exec(`UPDATE backups_dumps_begun SET began_at = 'soon'`) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRunRig(t)
-			r.apply("create", validPlan("a"))
-			r.clock.Advance(day)
-			r.lists(map[string]string{"plan:a": unnamed})
+			r := rig(t)
 			breakIt(r)
 			rec := r.mustRun("a")
 			if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || rec.Cause == "" || rec.Snapshots[0].State != RunSucceeded {
@@ -301,15 +316,16 @@ func TestForgetUnnamedFailsClosed(t *testing.T) {
 			if got := r.pipe.forgotten(); len(got) != 0 {
 				t.Errorf("forgotten %q, want none", got)
 			}
+			var n int
+			if err := r.db.Read().QueryRow(`SELECT count(*) FROM backups_dumps_begun`).Scan(&n); err != nil || n != 1 {
+				t.Errorf("%d dumps on record as begun (%v), want the cut one still there for the next run", n, err)
+			}
 		})
 	}
 	// The same listing with nothing broken does forget the snapshot.
-	r := newRunRig(t)
-	r.apply("create", validPlan("a"))
-	r.clock.Advance(day)
-	r.lists(map[string]string{"plan:a": unnamed})
-	if rec := r.mustRun("a"); rec.State != RunSucceeded || !slices.Equal(r.pipe.forgotten(), []string{snapshotN(40)}) {
-		t.Errorf("record %+v, forgotten %q; want succeeded and snapshot 40 forgotten", rec, r.pipe.forgotten())
+	r := rig(t)
+	if rec := r.mustRun("a"); rec.State != RunSucceeded || !slices.Equal(r.pipe.forgotten(), []string{snapshotN(40)}) || len(r.begunRows()) != 0 {
+		t.Errorf("record %+v, forgotten %q, on record %q; want succeeded, snapshot 40 forgotten and none on record", rec, r.pipe.forgotten(), r.begunRows())
 	}
 }
 
@@ -331,8 +347,8 @@ func TestPreRestoreForget(t *testing.T) {
 	if want := []string{"forget", "--retry-lock", "30m", snapshotN(52), snapshotN(53), snapshotN(54)}; len(forgets) != 2 || !slices.Equal(bare(forgets[1]), want) {
 		t.Fatalf("restic forget calls %+v, want the keep rules and then %q", forgets, want)
 	}
-	if want := []string{"snapshots", "--json", "--no-lock", "--tag", "darkpanel,pre-restore"}; len(lists) != 3 || !slices.Equal(bare(lists[1]), want) {
-		t.Errorf("restic snapshots calls %+v, want second %q", lists, want)
+	if want := []string{"snapshots", "--json", "--no-lock", "--tag", "darkpanel,pre-restore"}; len(lists) != 2 || !slices.Equal(bare(lists[0]), want) {
+		t.Errorf("restic snapshots calls %+v, want first %q", lists, want)
 	}
 	allowedByRules(t, append(lists, forgets...))
 

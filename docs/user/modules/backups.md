@@ -220,18 +220,20 @@ secret replaced by `[redacted]`. The last 200 runs of each plan are kept. A
 run refuses to start while the module is off on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
-It first forgets a database snapshot that a dump cut short left behind, so
-that one never takes the place of a good dump in the keep rules. restic then
-forgets the plan's snapshots beyond the keep rules, counted for each source
-by itself, and removes their data (a prune) at most once in 7 days. The run
-then forgets the snapshots that restores took of their targets once they are 30
-days old, and checks the repository's structure, without reading the data
-back, at most once in 7 days. When one of these steps fails, the run ends
-`partial` with that error and the rest waits for the next run. Each run
-record also holds when the plan is next due: the first time on its schedule
-after the plan's last success, or after the plan was last turned on when that
-is later, plus the random delay. A run whose next due time cannot be worked
-out also ends `partial`, and the plan keeps the due time it had.
+It first forgets the database snapshot that a dump cut short left behind, so
+that one never takes the place of a good dump in the keep rules. A run notes
+each dump before it starts it, so after a kill or a power cut the next run
+knows which one was cut; a dump that this host merely has no record of stays.
+restic then forgets the plan's snapshots beyond the keep rules, counted for
+each source by itself, and removes their data (a prune) at most once in 7
+days. The run then forgets the snapshots that restores took of their targets
+once they are 30 days old, and checks the repository's structure, without
+reading the data back, at most once in 7 days. When one of these steps
+fails, the run ends `partial` with that error and the rest waits for the next
+run. Each run record also holds when the plan is next due: the first time on
+its schedule after the plan's last success, or after the plan was last turned
+on when that is later, plus the random delay. A run whose next due time cannot
+be worked out also ends `partial`, and the plan keeps the due time it had.
 
 The controller reads each online host's new runs once a minute and sends a
 `backup.failed` notification (critical) for each run that ended `failed` or
@@ -253,15 +255,21 @@ The snapshot list of a repository shows what restic holds for this host,
 newest first: when each snapshot was taken, the plan that took it, whether
 it holds files, a volume or a database, its source and its size. A snapshot
 a restore took of its target before overwriting it is marked with the plan
-it belongs to. A database snapshot this host took is listed only when its
-dump finished, so a dump that was cut short is never offered; it stays
-listed as long as the repository holds it, also when its run is no longer
-among the plan's last 200 recorded runs. After a rebuilt host attaches its
-old repository, the database snapshots from before are listed as
-unconfirmed: the host no longer knows whether those dumps finished. Browsing
-a snapshot lists one directory at a time. Both reads ask restic without
-locking the repository, so they work while a backup runs, and give up after
-2 minutes.
+it belongs to. What a dump that was cut short left is never listed. A
+database snapshot whose dump this host recorded as finished stays listed as
+long as the repository holds it, also when its run is no longer among the
+plan's last 200 recorded runs. Any other is listed as unconfirmed ("Not
+confirmed complete"), since nothing on the host tells whether its dump
+finished: one from before the host was rebuilt or put back to an older
+image, one that a run finished before it was killed, and, until that run
+ends, one of a run that is still going. An image taken in the middle of a
+dump holds that dump as running: when the host is put back to it, the
+plan's next run takes the dump for one that was cut and forgets it, and no
+other.
+
+Browsing a snapshot lists one directory at a time. Both reads ask restic
+without locking the repository, so they work while a backup runs, and give up
+after 2 minutes.
 
 ### Restoring a snapshot
 
@@ -364,12 +372,12 @@ the pre-restore snapshot fails or misses files, nothing is restored.
   Darkpanel holds. A PostgreSQL role that exists only reports an error; any
   other statement that fails fails the restore, after the rest ran.
 
-A dump of this host can be restored, in place or as a copy, only when a
-backup run or a restore recorded it as complete. An unconfirmed dump, one
-from before the host attached the repository, is never loaded over existing
-data, since a MySQL dump that was cut short can load without an error.
-Restore it as a copy, or with **Restore into a new database** give a name that
-no database of the instance has, which may be the dump's own name, and check the data before you use it.
+A dump is loaded over existing data only when a backup run or a restore of
+this host recorded it as complete. An unconfirmed dump never is, since a
+MySQL dump that was cut short can load without an error. Restore it as a
+copy, or with **Restore into a new database** give a name that no database of
+the instance has, which may be the dump's own name, and check the data before
+you use it.
 Unconfirmed users and grants are restored only as a copy: its `globals.sql`
 lists the roles a PostgreSQL dump needs, which you create before you restore
 the database.

@@ -37,10 +37,12 @@ const gib = int64(1) << 30
 // running restore. It records each call and whether the host's backup lock
 // was held then, and reports each backup and restore to event.
 type restoreFake struct {
-	mu      sync.Mutex
-	calls   []core.Cmd
-	held    []bool
-	snap    map[string]any
+	mu    sync.Mutex
+	calls []core.Cmd
+	held  []bool
+	snap  map[string]any
+	// others are what a listing by tag holds beside snap.
+	others  []map[string]any
 	size    int64
 	listing string
 	backup  func(cmd core.Cmd, stdout io.Writer) error
@@ -94,7 +96,7 @@ func (f *restoreFake) Stream(context.Context, string, []string, func([]byte) err
 func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
 	f.record(ctx, cmd)
 	f.mu.Lock()
-	snap, size, listing, backup, restore, event, dump := f.snap, f.size, f.listing, f.backup, f.restore, f.event, f.dump
+	snap, others, size, listing, backup, restore, event, dump := f.snap, f.others, f.size, f.listing, f.backup, f.restore, f.event, f.dump
 	f.mu.Unlock()
 	if sub := cmd.Args[0]; event != nil && (sub == "backup" || sub == "restore") {
 		event("restic " + sub)
@@ -104,6 +106,11 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, s
 		list := []any{}
 		if snap != nil {
 			list = append(list, snap)
+		}
+		if slices.Contains(cmd.Args, "--tag") {
+			for _, s := range others {
+				list = append(list, s)
+			}
 		}
 		return json.NewEncoder(stdout).Encode(list)
 	case "stats":

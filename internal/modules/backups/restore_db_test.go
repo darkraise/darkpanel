@@ -358,10 +358,10 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			code   errcode.Code
 			says   string
 		}{
-			"a dump no run names as succeeded": {
+			"a dump that was cut short": {
 				before: func(r *dbRig) {
 					r.exec(`DELETE FROM backups_runs`)
-					r.attachedAt(agentT0.Add(-day))
+					r.begin("D1", "nightly", "pg1", "shop", agentT0.Add(-time.Hour))
 				},
 				code: errcode.NotFound, says: "no backup run",
 			},
@@ -656,24 +656,41 @@ func TestRestoreGlobals(t *testing.T) {
 	})
 }
 
-// A dump that no run record names as succeeded is no source of a copy
-// either: restic keeps the snapshot of a dump that was cut short until a
-// run forgets it.
-func TestCopyRefusesUnnamedDump(t *testing.T) {
+// A dump that was cut short is no source of a copy either: restic keeps its
+// snapshot until a run forgets it.
+func TestCopyRefusesCutDump(t *testing.T) {
 	r := newDBRig(t)
-	r.attachedAt(agentT0.Add(-day))
+	r.begin("D1", "nightly", "pg1", "shop", agentT0.Add(-time.Hour-time.Second))
 	r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", false)
 	_, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)})
 	if e := errcode.From(err); err == nil || e.Code != errcode.NotFound || !strings.Contains(e.Detail, "no backup run") {
 		t.Fatalf("error %v, want not_found that says no backup run recorded the dump", err)
 	}
 	if len(r.fake.ran("restore")) != 0 {
-		t.Errorf("restic restore ran for a dump no run names")
+		t.Errorf("restic restore ran for a dump that was cut short")
 	}
+	allowedByRules(t, r.fake.calls)
 	r.addRuns("nightly", agentT0.Add(-2*time.Hour), 1, snapID(0))
 	if _, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)}); err != nil {
 		t.Fatalf("a copy of a dump a run names as succeeded: %v", err)
 	}
+}
+
+// Of two dumps in the window of one that was cut short only the first is the
+// cut one, as in the snapshot list.
+func TestCopyTakesTheDumpAfterACutOne(t *testing.T) {
+	r := newDBRig(t)
+	r.begin("D1", "nightly", "pg1", "shop", agentT0.Add(-time.Hour-20*time.Second))
+	r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", false)
+	r.fake.others = []map[string]any{resticSnap(1, agentT0.Add(-time.Hour-10*time.Second), "darkpanel", "plan:nightly", "kind:db", "instance:pg1", "db:shop")}
+	if _, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)}); err != nil {
+		t.Errorf("a copy of the second dump in the window: %v", err)
+	}
+	r.fake.snap, r.fake.others[0] = r.fake.others[0], r.fake.snap
+	if _, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(1)}); errcode.From(err).Code != errcode.NotFound {
+		t.Errorf("a copy of the first dump in the window: %v, want %s", err, errcode.NotFound)
+	}
+	allowedByRules(t, r.fake.calls)
 }
 
 // A pre-restore dump of an instance's users and grants has no db: tag and

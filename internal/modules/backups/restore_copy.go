@@ -274,10 +274,20 @@ func findSnapshot(ctx context.Context, q querier, rc resticCtx, repo repoRow, se
 			if err != nil {
 				return resticSnapshot{}, err
 			}
-			ok, confirmed := recs.offered(s, repo.CreatedAt)
+			cut := recs.cut(repo.Destination, all)
+			if cut[s.ID] {
+				// Only the first in its window was cut, which the other
+				// snapshots of its plan tell.
+				peers, err := listSnapshots(ctx, rc, "plan:"+tagValue(s.Tags, "plan:"))
+				if err != nil {
+					return resticSnapshot{}, restoreFailure("read the snapshots of its plan", err, secrets)
+				}
+				cut = recs.cut(repo.Destination, peers)
+			}
+			ok, confirmed := recs.offered(s, cut)
 			if !ok {
 				return resticSnapshot{}, errcode.New(errcode.NotFound, "snapshot "+shortID(s.ID)+
-					" is a database dump that no backup run of this host recorded as complete, so it is not restored")
+					" is a database dump that was cut short: no backup run recorded it as complete, so it is not restored")
 			}
 			s.Unconfirmed = !confirmed
 			return s, nil
