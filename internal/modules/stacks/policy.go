@@ -135,14 +135,6 @@ func (p *policy) refuse(service, key string) {
 	*p.out = append(*p.out, Violation{File: p.file, Service: cut(service), Key: cut(key)})
 }
 
-// cut is a name of the repository's making, cut to maxName bytes.
-func cut(name string) string {
-	if len(name) <= maxName {
-		return name
-	}
-	return strings.ToValidUTF8(name[:maxName], "") + "…"
-}
-
 // reader reads the Compose files of one stack for CheckRaw.
 type reader struct {
 	repoDir, dataDir string

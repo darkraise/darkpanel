@@ -346,6 +346,10 @@ before Compose reads them when
   together they are larger than 4 MiB or hold more than 100,000 values. YAML
   aliases count as what they stand for.
 
+Long lists and names are cut: a plan has at most 500 lines about services and
+500 data directories, a refusal names 50 keys, and a commit's subject and author
+have 300 bytes. A list that is cut says how many entries are missing.
+
 ### Reading stacks
 
 `stacks.stack.list` needs `read` on the host and shows, per stack: the

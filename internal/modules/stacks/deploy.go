@@ -448,9 +448,11 @@ func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit st
 		if err != nil {
 			return nil, core.Definite(err)
 		}
+		var dirs []core.DiffLine
 		for _, sub := range subs {
-			diff = append(diff, core.DiffLine{Op: " ", Text: "data directory " + st.dataDir + "/" + sub + " is created when missing"})
+			dirs = append(dirs, core.DiffLine{Op: " ", Text: "data directory " + st.dataDir + "/" + sub + " is created when missing"})
 		}
+		diff = append(diff, firstLines(dirs, "data directories")...)
 	}
 	next, err := services(cfg)
 	if err != nil {
@@ -460,7 +462,7 @@ func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit st
 	if !known && from != "" {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "the configuration of the deployed commit could not be read, so every service is listed as new"})
 	}
-	diff = append(diff, serviceDiff(old, next)...)
+	diff = append(diff, firstLines(serviceDiff(old, next), "lines about services")...)
 	wait := h.m.healthWait(r)
 	if from == "" {
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, "+
@@ -677,7 +679,7 @@ func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLin
 	for _, name := range slices.Sorted(maps.Keys(next)) {
 		was, ok := old[name]
 		if !ok {
-			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + name + " is added"})
+			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + cut(name) + " is added"})
 			continue
 		}
 		now := next[name]
@@ -693,19 +695,19 @@ func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLin
 			}
 		}
 		if !bytes.Equal(was["image"], now["image"]) {
-			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + name + ": image changed"})
+			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": image changed"})
 		}
 		if len(changed) > 0 {
 			slices.Sort(changed)
-			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + name + ": configuration changed (" + strings.Join(changed, ", ") + ")"})
+			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": configuration changed (" + firstNames(changed) + ")"})
 		}
 		if bytes.Equal(was["image"], now["image"]) && len(changed) == 0 {
-			diff = append(diff, core.DiffLine{Op: " ", Text: "service " + name + " is unchanged"})
+			diff = append(diff, core.DiffLine{Op: " ", Text: "service " + cut(name) + " is unchanged"})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(old)) {
 		if _, ok := next[name]; !ok {
-			diff = append(diff, core.DiffLine{Op: "-", Text: "service " + name + " is removed with its containers"})
+			diff = append(diff, core.DiffLine{Op: "-", Text: "service " + cut(name) + " is removed with its containers"})
 		}
 	}
 	return diff

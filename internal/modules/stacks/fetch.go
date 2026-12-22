@@ -252,7 +252,8 @@ func deployedCommit(ctx context.Context, q querier, name string) (string, error)
 	return from, nil
 }
 
-// parseLog reads git log lines in platform.GitLogFormat.
+// parseLog reads git log lines in platform.GitLogFormat. A long subject or
+// author is cut.
 func parseLog(out []byte) []Commit {
 	commits := []Commit{}
 	for line := range strings.SplitSeq(strings.TrimRight(string(out), "\n"), "\n") {
@@ -260,7 +261,7 @@ func parseLog(out []byte) []Commit {
 		if len(parts) != 4 || !commitPattern.MatchString(parts[0]) {
 			continue
 		}
-		commits = append(commits, Commit{Hash: parts[0], Author: parts[1], Date: parts[2], Subject: parts[3]})
+		commits = append(commits, Commit{Hash: parts[0], Author: cut(parts[1]), Date: parts[2], Subject: cut(parts[3])})
 	}
 	return commits
 }

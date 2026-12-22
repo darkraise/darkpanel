@@ -48,11 +48,45 @@ const (
 	// written out. Compose 5.1.4 reads no file that has more.
 	maxValues = 100000
 	maxLevels = 100
-	// maxNamed is how many violations a refusal names, and maxName how many
-	// bytes of a name.
-	maxNamed = 50
-	maxName  = 200
 )
+
+// What an answer holds of names that are of the repository's making. The
+// controller takes none of more than 4 MiB.
+const (
+	maxNamed = 50  // violations of a refusal, or changed keys of a service
+	maxName  = 300 // bytes of a name
+	maxLines = 500 // lines of a plan about services, or about data directories
+)
+
+// cut is name, cut to maxName bytes.
+func cut(name string) string {
+	if len(name) <= maxName {
+		return name
+	}
+	return strings.ToValidUTF8(name[:maxName], "") + "…"
+}
+
+// firstNames joins names, each cut, to a list of maxNamed and a count of the
+// rest.
+func firstNames(names []string) string {
+	list := make([]string, 0, maxNamed+1)
+	for _, name := range names[:min(len(names), maxNamed)] {
+		list = append(list, cut(name))
+	}
+	if more := len(names) - maxNamed; more > 0 {
+		list = append(list, fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(list, ", ")
+}
+
+// firstLines is lines, cut to maxLines and a count of the rest.
+func firstLines(lines []core.DiffLine, what string) []core.DiffLine {
+	more := len(lines) - maxLines
+	if more <= 0 {
+		return lines
+	}
+	return append(lines[:maxLines:maxLines], core.DiffLine{Op: " ", Text: fmt.Sprintf("and %d more %s", more, what)})
+}
 
 // limitError is why files that ask for more than that are refused. It is the Key
 // of a Violation, and no file is read after it.

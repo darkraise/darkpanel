@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -370,6 +371,70 @@ func TestARefusalStaysShort(t *testing.T) {
 	}
 	if last := (errcode.FieldError{Path: fmt.Sprintf("/and %d more", 5001-maxNamed), Message: "all files"}); len(err.Fields) != maxNamed+1 || err.Fields[maxNamed] != last {
 		t.Errorf("%d fields, the last %+v; want %d and %+v", len(err.Fields), err.Fields[len(err.Fields)-1], maxNamed+1, last)
+	}
+}
+
+// Commits, services, their keys and data directories have names of the
+// repository's making, and stand in answers that have a limit of 4 MiB. One above
+// it is no answer: the stack's page cannot be read, and an automatic deploy is
+// asked for again at every tick.
+func TestAnswersStayShort(t *testing.T) {
+	size := func(v any) int {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(b)
+	}
+	log := parseLog([]byte(c1 + "\x1f" + strings.Repeat("ü", 1<<19) + "\x1f2026-12-01T10:00:00Z\x1f" + strings.Repeat("é", 1<<19) + "\n"))
+	if len(log) != 1 || size(log) > 1000 || !strings.HasSuffix(log[0].Subject, "éé…") || !strings.HasSuffix(log[0].Author, "üü…") {
+		t.Errorf("a commit with a subject and an author of 1 MiB takes %d bytes, want at most 1000 and both cut", size(log))
+	}
+
+	r, _ := deployed(t)
+	const services, dirs, keys = 1200, 900, 5000
+	var file strings.Builder
+	file.WriteString(webCompose)
+	for i := range dirs {
+		fmt.Fprintf(&file, "      - ${DARKPANEL_STACK_DATA}/d%d:/d%d\n", i, i)
+	}
+	for i := range keys {
+		fmt.Fprintf(&file, "    x-%d: 1\n", i)
+	}
+	for i := range services {
+		fmt.Fprintf(&file, "  s%d%s:\n    image: nginx:1\n", i, strings.Repeat("s", 500))
+	}
+	r.w.commit(c2, map[string]string{"compose.yaml": file.String()})
+	pv, err := r.planDeploy("shop", c2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("and %d more data directories", dirs+1-maxLines), fmt.Sprintf("and %d more lines about services", services+1-maxLines),
+		"service s0sss", "s… is added", "are put back",
+	} {
+		if !says(pv.Diff, want) {
+			t.Errorf("the plan of a deploy says no %q", want)
+		}
+	}
+	if n := size(pv.Diff); n > 512<<10 {
+		t.Errorf("the plan of a deploy takes %d bytes, want at most 512 KiB", n)
+	}
+	r.mustDeploy("shop", c2)
+	if pv, err = r.planUpdate("shop"); err != nil {
+		t.Fatal(err)
+	}
+	if n := size(pv.Diff); n > 512<<10 || !says(pv.Diff, fmt.Sprintf("and %d more lines about services", services+1-maxLines)) {
+		t.Errorf("the plan of an update takes %d bytes, want at most 512 KiB and the rest of the services counted", n)
+	}
+
+	changed := map[string]json.RawMessage{}
+	for i := range keys {
+		changed[fmt.Sprintf("x-%d%s", i, strings.Repeat("x", 500))] = json.RawMessage("1")
+	}
+	diff := serviceDiff(map[string]map[string]json.RawMessage{"web": {}}, map[string]map[string]json.RawMessage{"web": changed})
+	if n := size(diff); n > 32<<10 || !says(diff, fmt.Sprintf("and %d more)", keys-maxNamed)) {
+		t.Errorf("a service with %d new keys takes %d bytes, want at most 32 KiB and the rest counted: %.300v", keys, n, diff)
 	}
 }
 

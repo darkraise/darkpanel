@@ -130,9 +130,11 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 		env.Log.Debug("stacks: the images a stack runs are unknown", "stack", r.Name, "error", err)
 	}
 	diff := []core.DiffLine{{Op: " ", Text: "stack " + r.Name + " stays at commit " + short(commit)}}
+	var lines []core.DiffLine
 	for _, name := range slices.Sorted(maps.Keys(svcs)) {
-		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + name + ": " + imageLine(runs.Services[name].Ref, svcs[name]["image"])})
+		lines = append(lines, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": " + imageLine(runs.Services[name].Ref, svcs[name]["image"])})
 	}
+	diff = append(diff, firstLines(lines, "lines about services")...)
 	if st.trusted {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "stack " + r.Name + " is trusted with root: the untrusted stack policy is not checked"})
 	}
