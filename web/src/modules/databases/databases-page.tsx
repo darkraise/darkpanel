@@ -1,20 +1,19 @@
 import { useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Database, MoreHorizontal } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { EmptyState } from "darkraise-ui/components/empty-state"
-import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { changeError, changeInProgress, changeQueryKey, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
-import type { Change } from "@/api/types"
-import { ChangeDialog } from "@/components/change-dialog"
+import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
+import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, LoadError, SectionTitle } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
-import { takeChangeOutput, useChangeEnd } from "@/lib/change-output"
+import { takeChangeOutput } from "@/lib/change-output"
 import { formatAgo, formatBytes } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
+import { useReviews } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
 import { databasesKey, engineText, healthStatus, isUp, onHost, stateStatus, type Instance, type InstanceDetail, type InstanceList, type KeptVolume, type NewSecret, type Review, type SuperuserSecret } from "./databases"
@@ -31,17 +30,6 @@ const settling = (i: Instance) => i.health === "starting" || i.state === "restar
 type Form = { kind: "create" } | { kind: "updates" | "remove"; instance: Instance } | { kind: "database" | "user"; instance: Instance; detail: InstanceDetail }
 
 type MenuPick = Review | "updates" | "remove"
-
-// Applied is a change the page asked for, followed until it ends.
-interface Applied {
-  id: string
-  review: Review
-}
-
-function Followed({ id, onEnd }: { id: string; onEnd: (change: Change) => void }) {
-  useChangeEnd(id, onEnd)
-  return null
-}
 
 function InstanceMenu({ instance, admin, onPick }: { instance: Instance; admin: boolean; onPick: (i: Instance, p: MenuPick) => void }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((p: MenuPick) => onPick(instance, p))
@@ -192,7 +180,6 @@ function KeptVolumes({ volumes, onDelete }: { volumes: KeptVolume[]; onDelete?: 
 export function DatabasesPage({ hostId }: { hostId: string }) {
   const admin = useCanOnHost("admin")
   const operator = useCanOnHost("operate")
-  const client = useQueryClient()
   const list = useQuery({
     queryKey: databasesKey(hostId, "instance.list"),
     queryFn: () => readAction<InstanceList>("databases.instance.list", 1, {}, hostId),
@@ -203,12 +190,18 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
 
   const [sheet, setSheet] = useState<string | null>(null)
   const [form, setForm] = useState<Form | null>(null)
-  const [review, setReview] = useState<Review | null>(null)
-  // The change the open ChangeDialog applied, and all that still run.
-  const [shown, setShown] = useState<string | null>(null)
-  const [running, setRunning] = useState<Applied[]>([])
   const [passwords, setPasswords] = useState<NewPassword[]>([])
   const [superuser, setSuperuser] = useState<{ instance: string; secret: SuperuserSecret } | null>(null)
+  const reviews = useReviews<Review>({
+    queryKey: databasesKey(hostId),
+    onLeave: () => setForm(null),
+    onCompleted: (id, { passwordOf }) => {
+      if (passwordOf !== undefined) void take(id, passwordOf)
+      return passwordOf !== undefined
+    },
+    later: ({ passwordOf }) => (passwordOf === undefined ? undefined : "The password opens on this tab when it is ready."),
+  })
+  const { review, open: setReview } = reviews
   const opened = list.data?.instances.find((i) => i.name === sheet)
   // A password that comes while another dialog is open waits until it closes.
   const made = form === null && review === null && superuser === null ? passwords[0] : undefined
@@ -224,44 +217,6 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
       next = { change, ...of, secret: null, error: errorMessage(err) }
     }
     setPasswords((all) => (all.some((p) => p.change === change) ? all.map((p) => (p.change === change ? next : p)) : [...all, next]))
-  }
-
-  function closeReview() {
-    setReview(null)
-    setShown(null)
-  }
-
-  function ended({ id, review: of }: Applied, change: Change) {
-    setRunning((all) => all.filter((a) => a.id !== id))
-    void client.invalidateQueries({ queryKey: databasesKey(hostId) })
-    const failure = changeError(change)
-    if (failure !== null) {
-      if (shown !== id) toast.error(`Failed: ${of.title}`, { description: failure })
-      return
-    }
-    if (change.state !== "completed") return
-    if (of.passwordOf === undefined) {
-      toast(of.done)
-      return
-    }
-    if (shown === id) {
-      closeReview()
-      setForm(null)
-    }
-    void take(id, of.passwordOf)
-  }
-
-  // leaveReview closes the ChangeDialog. A form comes back unless its change
-  // went through or still runs.
-  function leaveReview() {
-    const change = shown === null ? undefined : client.getQueryData<Change>(changeQueryKey(shown))
-    if (shown !== null && (change === undefined || changeError(change) === null)) {
-      setForm(null)
-      if (review !== null && (change === undefined || changeInProgress(change))) {
-        toast(`Still running: ${review.title}`, { description: review.passwordOf === undefined ? undefined : "The password opens on this tab when it is ready." })
-      }
-    }
-    closeReview()
   }
 
   function pick(instance: Instance, p: MenuPick) {
@@ -322,24 +277,7 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
       {form?.kind === "user" && <AddUserForm {...frame} instance={form.instance} detail={form.detail} />}
       {form?.kind === "updates" && <AutoUpdateForm {...frame} instance={form.instance} />}
       {form?.kind === "remove" && <RemoveForm {...frame} instance={form.instance} />}
-      {review !== null && (
-        <ChangeDialog
-          open
-          onOpenChange={(open) => (open ? undefined : leaveReview())}
-          title={review.title}
-          note={review.note}
-          target={{ name: review.action, version: 1, hostId, module: "databases" }}
-          input={review.input}
-          plan={review.plan}
-          onApplied={(change) => {
-            setShown(change.id)
-            setRunning((all) => [...all, { id: change.id, review }])
-          }}
-        />
-      )}
-      {running.map((a) => (
-        <Followed key={a.id} id={a.id} onEnd={(change) => ended(a, change)} />
-      ))}
+      <ReviewDialog reviews={reviews} hostId={hostId} module="databases" />
       {superuser !== null && <SuperuserDialog {...superuser} onClose={() => setSuperuser(null)} />}
       {made !== undefined && (
         <PasswordDialog

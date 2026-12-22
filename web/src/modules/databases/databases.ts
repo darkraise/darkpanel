@@ -1,6 +1,6 @@
 import { request } from "@/api/client"
-import type { Plan } from "@/api/types"
 import type { Status } from "@/components/visual/status"
+import type { Review as AnyReview } from "@/lib/reviews"
 
 // The reads of the databases module as the page uses them. Times are RFC 3339,
 // "" when there is none.
@@ -48,15 +48,7 @@ export interface SuperuserSecret {
   password: string
 }
 
-// Review is a change the page shows in ChangeDialog, and what it says of it.
-export interface Review {
-  action: string
-  title: string
-  input: Record<string, unknown>
-  done: string
-  note?: string
-  // The plan a form made already.
-  plan?: Plan
+export interface Review extends AnyReview {
   // The user whose password the change makes; it is shown once.
   passwordOf?: { instance: string; user: string }
 }

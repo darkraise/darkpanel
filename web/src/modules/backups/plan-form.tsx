@@ -11,7 +11,7 @@ import { Textarea } from "darkraise-ui/components/textarea"
 import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
 import { LoadError } from "@/components/section"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
-import { useSettled, whole } from "@/lib/form"
+import { lines, useSettled, whole } from "@/lib/form"
 import { formatTime } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
 import { durationText, PERIODS, type BackupPlan, type Period, type Repo } from "./backups"
@@ -28,7 +28,6 @@ export type PlanInput = Pick<BackupPlan, "slug" | "repo" | "sources" | "excludes
 
 // listed joins names in a sentence: "a, b and c".
 const listed = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`)
-const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l !== "")
 
 function Note({ id, error, children }: { id: string; error?: string; children?: ReactNode }) {
   if (error !== undefined) {

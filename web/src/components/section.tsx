@@ -15,6 +15,16 @@ export function SectionTitle({ id, title, action }: { id: string; title: string;
   )
 }
 
+// Section is one part of a sheet.
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
 export function Loading({ label }: { label: string }) {
   return (
     <div className="flex flex-col gap-2" role="status" aria-label={label}>

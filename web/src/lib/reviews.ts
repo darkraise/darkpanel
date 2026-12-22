@@ -1,0 +1,85 @@
+import { useState } from "react"
+import { useQueryClient, type QueryKey } from "@tanstack/react-query"
+import { toast } from "darkraise-ui/components/sonner"
+import { changeError, changeInProgress, changeQueryKey } from "@/api/client"
+import type { Change, Plan } from "@/api/types"
+
+// Review is a change a page shows in ChangeDialog, and what it says of it.
+export interface Review {
+  action: string
+  title: string
+  input: Record<string, unknown>
+  done: string
+  note?: string
+  // What the dialog says while the change runs.
+  doing?: string
+  // The plan a form made already.
+  plan?: Plan
+}
+
+export interface ReviewsOptions<R> {
+  // The reads a change makes stale.
+  queryKey: QueryKey
+  // Called when the dialog closes on a change that went through or still runs:
+  // the form that asked for it is done.
+  onLeave: () => void
+  // Answers true for a completed change that ends in a dialog of its own; any
+  // other one is told in a toast.
+  onCompleted?: (id: string, review: R) => boolean
+  // What to expect of a change whose dialog closes while it runs.
+  later?: (review: R) => string | undefined
+}
+
+// useReviews holds the change a page reviews and follows each one it applied
+// until it ends, also after its dialog was closed. ReviewDialog renders it.
+export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, later }: ReviewsOptions<R>) {
+  const client = useQueryClient()
+  const [review, setReview] = useState<R | null>(null)
+  // The change the open dialog applied, and all that still run.
+  const [shown, setShown] = useState<string | null>(null)
+  const [running, setRunning] = useState<{ id: string; review: R }[]>([])
+
+  function close() {
+    setReview(null)
+    setShown(null)
+  }
+
+  function applied(change: Change, of: R) {
+    setShown(change.id)
+    setRunning((all) => [...all, { id: change.id, review: of }])
+  }
+
+  function ended(change: Change, of: R) {
+    setRunning((all) => all.filter((a) => a.id !== change.id))
+    void client.invalidateQueries({ queryKey })
+    const failure = changeError(change)
+    if (failure !== null) {
+      if (shown !== change.id) toast.error(`Failed: ${of.title}`, { description: failure })
+      return
+    }
+    if (change.state !== "completed") return
+    if (onCompleted?.(change.id, of) !== true) {
+      toast(of.done)
+      return
+    }
+    if (shown === change.id) {
+      close()
+      onLeave()
+    }
+  }
+
+  // leave closes the dialog. The form behind it comes back unless its change
+  // went through or still runs.
+  function leave() {
+    const change = shown === null ? undefined : client.getQueryData<Change>(changeQueryKey(shown))
+    if (shown !== null && (change === undefined || changeError(change) === null)) {
+      onLeave()
+      if (review !== null && (change === undefined || changeInProgress(change))) toast(`Still running: ${review.title}`, { description: later?.(review) })
+    }
+    close()
+  }
+
+  return { review, running, open: setReview, applied, ended, leave }
+}
+
+export type Reviews<R extends Review> = ReturnType<typeof useReviews<R>>

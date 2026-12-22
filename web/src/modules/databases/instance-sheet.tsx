@@ -1,25 +1,16 @@
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "darkraise-ui/components/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, readAction } from "@/api/client"
-import { Loading, LoadError, Truncated } from "@/components/section"
+import { Loading, LoadError, Section, Truncated } from "@/components/section"
 import { formatBytes } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
 import { databasesKey, engineText, inContainers, isUp, manageable, onHost, revealSuperuser, stateText, windowText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
 import { startOf } from "./reviews"
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {children}
-    </section>
-  )
-}
 
 function ActionsHead() {
   return (

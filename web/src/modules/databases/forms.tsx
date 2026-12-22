@@ -1,16 +1,12 @@
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useState } from "react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
-import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
+import { CheckField, FormDialog, Picker, TextField } from "@/components/form-dialog"
 import { whole } from "@/lib/form"
 import { useFormPlan } from "@/lib/form-plan"
 import { formatAgo } from "@/lib/format"
-import { useReopenFocus } from "@/lib/return-focus"
 import { windowErrors } from "@/lib/update-window"
 import { ENGINES, identProblem, instanceNameProblem, isUp, manageable, type Access, type Instance, type InstanceDetail, type InstanceList, type Review } from "./databases"
 
@@ -25,111 +21,6 @@ interface FormProps {
   hidden: boolean
   onCancel: () => void
   onReview: (review: Review) => void
-}
-
-interface FrameProps {
-  title: string
-  description: string
-  hidden: boolean
-  busy?: boolean
-  // What the agent refused that belongs to no field.
-  refused?: string
-  // A second button in place of Cancel.
-  other?: ReactNode
-  onCancel: () => void
-  onSubmit: (form: HTMLFormElement) => void
-  children: ReactNode
-}
-
-function FormFrame({ title, description, hidden, busy = false, refused, other, onCancel, onSubmit, children }: FrameProps) {
-  const review = useReopenFocus(hidden)
-  return (
-    // While the plan is made the code dialog may stand on top, and one Escape
-    // would close both.
-    <Dialog open={!hidden} onOpenChange={(open) => (open || busy ? undefined : onCancel())}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <form
-          className="flex min-w-0 flex-col gap-4"
-          noValidate
-          onSubmit={(e: FormEvent<HTMLFormElement>) => {
-            e.preventDefault()
-            onSubmit(e.currentTarget)
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </DialogHeader>
-          {children}
-          {refused !== undefined && (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription className="wrap-anywhere">{refused}</AlertDescription>
-            </Alert>
-          )}
-          <DialogFooter>
-            {other ?? (
-              <Button type="button" variant="outline" onClick={onCancel}>
-                Cancel
-              </Button>
-            )}
-            <Button ref={review} type="submit" loading={busy}>
-              Review change
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function TextField({ id, label, value, error, note, numeric = false, onChange }: { id: string; label: string; value: string; error?: string; note?: string; numeric?: boolean; onChange: (value: string) => void }) {
-  const said = error ?? note
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        value={value}
-        className="font-mono text-xs"
-        autoComplete="off"
-        spellCheck={false}
-        inputMode={numeric ? "numeric" : undefined}
-        aria-invalid={error !== undefined}
-        aria-describedby={said !== undefined ? `${id}-note` : undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      {said !== undefined && (
-        <p id={`${id}-note`} className={error !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs text-muted-foreground"}>
-          {said}
-        </p>
-      )}
-    </div>
-  )
-}
-
-function Picker({ id, label, value, options, error, onChange }: { id: string; label: string; value: string; options: [value: string, label: string][]; error?: string; onChange: (value: string) => void }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} className="w-full min-w-0" aria-invalid={error !== undefined} aria-describedby={error !== undefined ? `${id}-note` : undefined}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map(([v, text]) => (
-            <SelectItem key={v} value={v}>
-              {text}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {error !== undefined && (
-        <p id={`${id}-note`} className="text-sm wrap-anywhere text-destructive-text">
-          {error}
-        </p>
-      )}
-    </div>
-  )
 }
 
 const CREATE = "databases.instance.create"
@@ -180,7 +71,7 @@ export function CreateForm({ hostId, hostName, list, hidden, onCancel, onReview 
   const field = (name: CreateField) => ({ id: `db-new-${name}`, value: draft[name], error: error(name), onChange: (v: string) => set({ [name]: v }) })
 
   return (
-    <FormFrame
+    <FormDialog
       title={`Add a database instance on ${hostName}`}
       description="A container of its own, with a first database and the user that owns it."
       hidden={hidden}
@@ -205,7 +96,7 @@ export function CreateForm({ hostId, hostName, list, hidden, onCancel, onReview 
       </div>
       <TextField label="Loopback port (optional)" {...field("loopbackPort")} numeric note="Opens the instance to this host at 127.0.0.1, never to the network." />
       <TextField label="Memory limit in MiB (optional)" {...field("memoryMiB")} numeric />
-    </FormFrame>
+    </FormDialog>
   )
 }
 
@@ -223,7 +114,7 @@ export function AddDatabaseForm({ hostId, instance, detail, hidden, onCancel, on
   })
   const problem = identProblem(name) ?? (detail.databases.some((d) => d.name === name) ? `${name} already exists` : undefined)
   return (
-    <FormFrame
+    <FormDialog
       title={`Add a database to ${instance.name}`}
       description="Only users you give access to it can open it."
       hidden={hidden}
@@ -245,7 +136,7 @@ export function AddDatabaseForm({ hostId, instance, detail, hidden, onCancel, on
           plan.forget()
         }}
       />
-    </FormFrame>
+    </FormDialog>
   )
 }
 
@@ -273,7 +164,7 @@ export function AddUserForm({ hostId, instance, detail, hidden, onCancel, onRevi
   })
   const problem = identProblem(user, ENGINES[instance.engine]?.userChars) ?? (detail.users.some((u) => u.name === user) ? `${user} already exists` : undefined)
   return (
-    <FormFrame
+    <FormDialog
       title={`Add a user to ${instance.name}`}
       description="Darkpanel makes the password and shows it once."
       hidden={hidden}
@@ -320,7 +211,7 @@ export function AddUserForm({ hostId, instance, detail, hidden, onCancel, onRevi
         ))}
       </RadioGroup>
       <p className="text-xs text-muted-foreground">Adding a user asks for your authenticator code first.</p>
-    </FormFrame>
+    </FormDialog>
   )
 }
 
@@ -347,7 +238,7 @@ export function AutoUpdateForm({ hostId, instance, hidden, onCancel, onReview }:
     plan.forget()
   }
   return (
-    <FormFrame
+    <FormDialog
       title={`Automatic updates for ${instance.name}`}
       description="Darkpanel updates the image in this daily window, on the host's clock."
       hidden={hidden}
@@ -374,7 +265,7 @@ export function AutoUpdateForm({ hostId, instance, hidden, onCancel, onReview }:
         <AlertTitle as="h3">An update restarts the database</AlertTitle>
         <AlertDescription>Its connections drop while the container is replaced.</AlertDescription>
       </Alert>
-    </FormFrame>
+    </FormDialog>
   )
 }
 
@@ -386,7 +277,7 @@ export function RemoveForm({ instance, hidden, onCancel, onReview }: Omit<FormPr
   const { name, lastDump } = instance
   const [deleteVolume, setDeleteVolume] = useState(false)
   return (
-    <FormFrame
+    <FormDialog
       title={`Remove instance ${name}`}
       description="Its container and its superuser password are removed for good."
       hidden={hidden}
@@ -401,15 +292,13 @@ export function RemoveForm({ instance, hidden, onCancel, onReview }: Omit<FormPr
         })
       }
     >
-      <div className="flex items-start gap-2">
-        <Checkbox id="db-remove-volume" className="mt-0.5" checked={deleteVolume} onCheckedChange={(c) => setDeleteVolume(c === true)} aria-describedby="db-remove-volume-note" />
-        <div className="flex min-w-0 flex-col">
-          <Label htmlFor="db-remove-volume">Also delete the data volume</Label>
-          <span id="db-remove-volume-note" className="text-xs text-muted-foreground">
-            {deleteVolume ? "Every database in it is lost." : "Left off, the volume stays and can be deleted later."}
-          </span>
-        </div>
-      </div>
+      <CheckField
+        id="db-remove-volume"
+        label="Also delete the data volume"
+        note={deleteVolume ? "Every database in it is lost." : "Left off, the volume stays and can be deleted later."}
+        checked={deleteVolume}
+        onChange={setDeleteVolume}
+      />
       {deleteVolume && (
         <Alert variant="destructive">
           <AlertTitle as="h3">{lastDump === "" ? "The databases cannot be restored" : `Last dump: ${formatAgo(lastDump)}`}</AlertTitle>
@@ -417,6 +306,6 @@ export function RemoveForm({ instance, hidden, onCancel, onReview }: Omit<FormPr
         </Alert>
       )}
       {isUp(instance) && <p className="text-sm">It is running now; whatever uses it loses its connection.</p>}
-    </FormFrame>
+    </FormDialog>
   )
 }

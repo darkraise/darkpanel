@@ -27,7 +27,8 @@ export function useFormPlan({ action, hostId, fields, onPlanned }: { action: str
         if (err instanceof ApiError && err.code === "auth.step_up_required") return
         const next: Record<string, string> = {}
         for (const f of err instanceof ApiError ? err.fields : []) {
-          const name = f.path.slice(1)
+          // A refused item of a list shows at the list's field.
+          const name = f.path.split("/")[1] ?? ""
           if (fields.includes(name)) next[name] ??= f.message
         }
         if (Object.keys(next).length === 0) next[""] = errorMessage(err)

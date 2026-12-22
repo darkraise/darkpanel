@@ -15,6 +15,7 @@ import { ChangeDialog } from "@/components/change-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import { useChangeEnd } from "@/lib/change-output"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
+import { lines } from "@/lib/form"
 import { formatBytes, formatTime } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
 import { backupsKey, KIND_TEXT, restoreKind, shortId, sourceName, type RestoredCopy, type RestoredInplace, type RestoreKind, type Snapshot } from "./backups"
@@ -49,7 +50,7 @@ const HOLDS: Record<RestoreKind, string> = {
   globals: "the users and grants as they were",
 }
 
-const lines = (text: string) => [...new Set(text.split("\n").map((l) => l.trim()).filter((l) => l !== ""))]
+const distinct = (text: string) => [...new Set(lines(text))]
 
 function known(s: RestoreOf["snapshot"]): s is Snapshot {
   return s.kind !== undefined && s.source !== undefined && s.time !== undefined && s.size !== undefined
@@ -163,7 +164,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   // A name turns a restore in place into one into a new database.
   const mode: Mode = named && newName !== "" ? "new" : picked
   const takesPaths = kind === null || kind === "files" || (kind === "volume" && mode === "copy")
-  const paths = takesPaths ? lines(pathsText) : []
+  const paths = takesPaths ? distinct(pathsText) : []
   const pathsProblem = paths.some((p) => !p.startsWith("/")) ? "Use absolute paths, one on each line" : paths.length > MAX_PATHS ? `Use at most ${MAX_PATHS} paths` : undefined
   const pathsError = pathsProblem ?? refused.paths
   let nameProblem: string | undefined
