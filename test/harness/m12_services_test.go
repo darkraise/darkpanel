@@ -487,6 +487,7 @@ func (r *m12Run) uninstall(t *testing.T) {
 	}
 	t.Run("rebuilt-record", r.rebuiltRecord)
 	t.Run("rebuilt-host", r.rebuiltHost)
+	t.Run("rebuilt-plan", r.rebuiltPlan)
 }
 
 // rebuiltRecord: a host enrolled anew under the record it had attaches its
@@ -556,5 +557,29 @@ func (r *m12Run) rebuiltHost(t *testing.T) {
 	for _, name := range []string{"app_copy", m12AppDB} {
 		r.restoreDB(t, m12PG, "database", source, name)
 		m12Same(t, "the old dump restored as "+name, r.super(t, m12PG, name, m12Items), r.pg.items)
+	}
+}
+
+// rebuiltPlan: a plan created again on the rebuilt host backs up into the
+// attached repository, and its first run's retention and prune leave every
+// snapshot from before the rebuild.
+func (r *m12Run) rebuiltPlan(t *testing.T) {
+	old := r.snapshots(t)
+	if !slices.ContainsFunc(old, func(s backups.Snapshot) bool { return s.Plan == "m12-files" && s.Kind == "files" }) {
+		t.Fatalf("the attached repository lists %d snapshots, and none of the files of m12-files", len(old))
+	}
+	r.plan(t, "m12-files", r.s3, m12Never, backups.Sources{Paths: []string{m12Files}})
+	id := m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files")
+	now := map[string]bool{}
+	for _, s := range r.snapshots(t) {
+		now[s.ID] = true
+	}
+	if !now[id] {
+		t.Errorf("the repository does not list the new plan's snapshot %s", id)
+	}
+	for _, s := range old {
+		if !now[s.ID] {
+			t.Errorf("after the new plan's run the repository lacks snapshot %s of %s, taken at %s", s.ID, s.Source, s.Time)
+		}
 	}
 }
