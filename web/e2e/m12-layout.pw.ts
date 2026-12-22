@@ -912,7 +912,7 @@ for (const theme of THEMES) {
       for (const label of ["Repository", "Branch", "Compose files, one a line", "Check every (minutes)"]) await page.getByLabel(label).fill("")
       await page.getByRole("switch").click()
       await press("Review change")
-      await expect(page.getByText("The first deploy will not wait for secrets")).toBeVisible()
+      await expect(page.getByText("Enter a repository")).toBeVisible()
       await tall("add-invalid")
 
       await secrets("git@github.com:acme/blog-deploy.git")

@@ -750,19 +750,22 @@ func recordAuto(ctx context.Context, env core.Env, name, commit, result string, 
 // seenByPerson makes stack name's automatic deploy row a seen one: a deploy
 // by a person lifts the stop a failed or refused automatic one left, and the
 // branch head stays as it is until it moves. A head found after the person's
-// plan was made is left due.
+// plan was made is left due. The first deploy leaves a row in any case, with
+// no commit when it saw no head: autoDue waits for one.
 func seenByPerson(ctx context.Context, env core.Env, name string) error {
 	ctx = context.WithoutCancel(ctx)
 	at := env.Clock.Now().UTC().Format(timeFormat)
 	return env.DB.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE stacks_auto SET result = ?, code = '', change_id = '', at = ? WHERE stack = ?`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO stacks_auto (stack, commit_hash, result, at)
+			SELECT name, '', ?, ? FROM stacks_stacks WHERE name = ?
+			ON CONFLICT (stack) DO UPDATE SET result = excluded.result, code = '', change_id = '', at = excluded.at`,
 			autoSeen, at, name); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO stacks_auto (stack, commit_hash, result, at)
-			SELECT f.stack, f.head, ?, ? FROM stacks_fetch f WHERE f.stack = ? AND f.head != '' AND NOT EXISTS (
-				SELECT 1 FROM core_changes c JOIN core_plans p ON p.id = c.plan_id WHERE c.id = ? AND p.created_at < f.head_at)
-			ON CONFLICT (stack) DO UPDATE SET commit_hash = excluded.commit_hash`, autoSeen, at, name, env.ChangeID)
+		_, err := tx.ExecContext(ctx, `UPDATE stacks_auto SET commit_hash = f.head FROM stacks_fetch f
+			WHERE stacks_auto.stack = ? AND f.stack = stacks_auto.stack AND f.head != '' AND NOT EXISTS (
+				SELECT 1 FROM core_changes c JOIN core_plans p ON p.id = c.plan_id WHERE c.id = ? AND p.created_at < f.head_at)`,
+			name, env.ChangeID)
 		return err
 	})
 }

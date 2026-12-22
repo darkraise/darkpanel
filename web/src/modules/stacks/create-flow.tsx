@@ -1,5 +1,4 @@
 import { useState } from "react"
-import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { toast } from "darkraise-ui/components/sonner"
 import { FormDialog, TextField } from "@/components/form-dialog"
 import { useFormPlan } from "@/lib/form-plan"
@@ -84,23 +83,13 @@ function RepositoryForm({ hostId, hostName, stacks, hidden, onClose, onReview, o
         }}
       />
       <StackFields id="stack-new" draft={draft} problems={problems} refused={plan.refused} submitted={submitted} hostKeyNote="Left empty, the first fetch trusts the key the server shows." onChange={set} />
-      {/* The controller reads a public repository by itself, and an automatic deploy waits for no secret. */}
-      {draft.autoDeploy && auth === "none" && (
-        <Alert variant="warning">
-          <AlertTitle as="h3">The first deploy will not wait for secrets</AlertTitle>
-          <AlertDescription>
-            <p>A public repository is fetched and deployed soon after you add it.</p>
-            <p>If the stack needs env values, turn this on with Edit after the first deploy.</p>
-          </AlertDescription>
-        </Alert>
-      )}
     </FormDialog>
   )
 }
 
 // FinishStack leads from a stack that was made to its first deploy: its
-// secrets, then the first fetch, which finds the commit. The secrets come
-// first, since an automatic deploy starts as soon as a fetch succeeds.
+// secrets, which the first fetch may need, then that fetch, which finds the
+// commit.
 function FinishStack({ hostId, stack, hidden, onClose, onReview, onFetched }: StepProps & { stack: NewStack; onFetched: (stack: NewStack & { head: string }) => void }) {
   const { name, auth } = stack
   const [step, setStep] = useState<"secrets" | "fetch">("secrets")

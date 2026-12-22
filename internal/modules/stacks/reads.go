@@ -43,7 +43,7 @@ type StackRow struct {
 	PollMinutes       int      `json:"pollMinutes"`
 	HealthWaitMinutes int      `json:"healthWaitMinutes"`
 	AutoDeploy        bool     `json:"autoDeploy"`
-	AutoDue           bool     `json:"autoDue" jsonschema_description:"The branch head waits for an automatic deploy: auto-deploy is on, and the head is new since the last automatic deploy and the last deploy by a person."`
+	AutoDue           bool     `json:"autoDue" jsonschema_description:"The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person."`
 	Trusted           bool     `json:"trusted" jsonschema_description:"The untrusted stack policy is off for the stack: its containers can hold root on the host."`
 	HostKey           string   `json:"hostKey,omitempty" jsonschema_description:"How an SSH repository's host key is trusted: pinned, or on first use."`
 	CreatedAt         string   `json:"createdAt"`
@@ -173,9 +173,10 @@ func stackRow(ctx context.Context, q querier, r row, n map[string]counts) (Stack
 // autoDue reports whether an automatic deploy of head, the branch head the
 // last fetch of stack r found, is due: auto-deploy is on, and head is not
 // what the stack runs nor the commit of last, which an automatic deploy
-// tried or a person's deploy found.
+// tried or a person's deploy found. Without a last nobody has deployed the
+// stack yet, and its secrets may still be missing.
 func autoDue(r row, head, deployed string, last *AutoAttempt) bool {
-	return r.AutoDeploy && head != "" && head != deployed && (last == nil || head != last.Commit)
+	return r.AutoDeploy && last != nil && head != "" && head != deployed && head != last.Commit
 }
 
 // deployedAt is when stack name started running its deployed commit: the

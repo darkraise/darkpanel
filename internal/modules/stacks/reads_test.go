@@ -56,7 +56,7 @@ func TestStackReads(t *testing.T) {
 	commits, _ := json.Marshal([]Commit{{Hash: c4, Subject: "Change c4"}, {Hash: c3, Subject: "Change c3"}, {Hash: c2, Subject: "Change c2"}})
 	r.exec(`INSERT INTO stacks_fetch (stack, deployed, head, commits_json, fetched_at, result_code) VALUES ('shop', ?, ?, ?, '2026-12-08T12:05:00Z', 'ok')`,
 		c1, c4, string(commits))
-	r.exec(`INSERT INTO stacks_auto (stack, commit_hash, result, code, change_id, at) VALUES ('shop', ?, 'failed', 'stacks.restricted', 'ch-9', '2026-12-08T12:06:00Z')`, c3)
+	r.exec(`INSERT OR REPLACE INTO stacks_auto (stack, commit_hash, result, code, change_id, at) VALUES ('shop', ?, 'failed', 'stacks.restricted', 'ch-9', '2026-12-08T12:06:00Z')`, c3)
 
 	// hashes are the commits stacks.stack.get names, which count as many as
 	// the stack is behind.

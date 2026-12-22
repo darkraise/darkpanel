@@ -177,7 +177,7 @@ type CreateInput struct {
 	KnownHosts        string   `json:"knownHosts,omitempty" jsonschema:"maxLength=4096" jsonschema_description:"The SSH server's known_hosts line; without it the first fetch trusts the key the server shows."`
 	PollMinutes       *int     `json:"pollMinutes,omitempty" jsonschema_description:"How often the repository is fetched, 5 to 1440 minutes; 15 when omitted."`
 	HealthWaitMinutes *int     `json:"healthWaitMinutes,omitempty" jsonschema_description:"How long a deploy waits for its containers to be healthy, 1 to 30 minutes; 3 when omitted."`
-	AutoDeploy        bool     `json:"autoDeploy,omitempty" jsonschema_description:"Deploy new commits of the branch as they are fetched."`
+	AutoDeploy        bool     `json:"autoDeploy,omitempty" jsonschema_description:"Deploy new commits of the branch as they are fetched, once a person has tried a first deploy."`
 }
 
 // fields is in with the defaults of spec section 4 filled in.
@@ -226,7 +226,7 @@ type EditInput struct {
 	KnownHosts        *string   `json:"knownHosts,omitempty" jsonschema_description:"The SSH server's known_hosts line; empty trusts the key the server shows on the first fetch."`
 	PollMinutes       *int      `json:"pollMinutes,omitempty" jsonschema_description:"How often the repository is fetched, 5 to 1440 minutes."`
 	HealthWaitMinutes *int      `json:"healthWaitMinutes,omitempty" jsonschema_description:"How long a deploy waits for its containers, 1 to 30 minutes."`
-	AutoDeploy        *bool     `json:"autoDeploy,omitempty" jsonschema_description:"Deploy new commits of the branch as they are fetched."`
+	AutoDeploy        *bool     `json:"autoDeploy,omitempty" jsonschema_description:"Deploy new commits of the branch as they are fetched, once a person has tried a first deploy."`
 }
 
 // EditOutput is the output of stacks.stack.edit.

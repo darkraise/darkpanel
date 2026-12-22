@@ -20,7 +20,7 @@ Sent in the `input` field of the request body.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `auth` | string | no | How the repository is read: none, token (an HTTPS user and token) or key (a deploy key the host generates); none when omitted. Values: none, token, key. |
-| `autoDeploy` | boolean | no | Deploy new commits of the branch as they are fetched. |
+| `autoDeploy` | boolean | no | Deploy new commits of the branch as they are fetched, once a person has tried a first deploy. |
 | `branch` | string | no | The branch to deploy; main when omitted. |
 | `composeFiles` | array of string | no | One to four Compose files, relative to the subdirectory; compose.yaml when omitted. |
 | `healthWaitMinutes` | integer | no | How long a deploy waits for its containers to be healthy, 1 to 30 minutes; 3 when omitted. |
@@ -121,7 +121,7 @@ Sent in the `input` field of the request body.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `auth` | string | no | none, token or key. |
-| `autoDeploy` | boolean | no | Deploy new commits of the branch as they are fetched. |
+| `autoDeploy` | boolean | no | Deploy new commits of the branch as they are fetched, once a person has tried a first deploy. |
 | `branch` | string | no | The branch to deploy; changing it clears the stack's trust. |
 | `composeFiles` | array of string | no | One to four Compose files; changing them clears the stack's trust. |
 | `healthWaitMinutes` | integer | no | How long a deploy waits for its containers, 1 to 30 minutes. |
@@ -203,7 +203,7 @@ Returned in the `output` field of the response.
 | `auth` | string | yes |  |
 | `auto` | object or null | yes |  |
 | `autoDeploy` | boolean | yes |  |
-| `autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, and the head is new since the last automatic deploy and the last deploy by a person. |
+| `autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. |
 | `behind` | integer or null | yes |  |
 | `branch` | string | yes |  |
 | `commits` | array of object | yes | The commits behind counts, newest first, from the last fetch; at most 50, and empty when behind is null or 0. |
@@ -266,7 +266,7 @@ Returned in the `output` field of the response.
 | `stacks[].auth` | string | yes |  |
 | `stacks[].auto` | object or null | yes |  |
 | `stacks[].autoDeploy` | boolean | yes |  |
-| `stacks[].autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, and the head is new since the last automatic deploy and the last deploy by a person. |
+| `stacks[].autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. |
 | `stacks[].behind` | integer or null | yes |  |
 | `stacks[].branch` | string | yes |  |
 | `stacks[].composeFiles` | array of string | yes |  |

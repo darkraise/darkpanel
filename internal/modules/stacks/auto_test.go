@@ -103,6 +103,17 @@ func call[T any](r *autoRig, ref core.ActionRef, f func() (T, error)) (T, error)
 
 func newAutoRig(t *testing.T) *autoRig {
 	t.Helper()
+	r := newFreshRig(t)
+	r.push(c1)
+	r.person(c1)
+	r.follow()
+	return r
+}
+
+// newFreshRig is an autoRig whose stack nobody has deployed, with auto-deploy
+// off and the service not started.
+func newFreshRig(t *testing.T) *autoRig {
+	t.Helper()
 	ctx := context.Background()
 	r := &autoRig{deployRig: newDeployRig(t), units: &procUnits{active: map[string]bool{}}}
 	r.clock = r.env.Clock.(*coretest.FakeClock)
@@ -156,11 +167,14 @@ func newAutoRig(t *testing.T) *autoRig {
 		t.Fatal(err)
 	}
 
-	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
-	r.person(c1)
+	return r
+}
+
+// follow turns auto-deploy on and starts the service.
+func (r *autoRig) follow() {
+	r.t.Helper()
 	r.done(refEdit, EditInput{Name: "shop", PollMinutes: ptr(5), AutoDeploy: ptr(true)})
 	r.serve()
-	return r
 }
 
 // serve starts the service, ending the one that runs, as a restart of the
@@ -390,6 +404,64 @@ func TestAutoDeployAfterAPerson(t *testing.T) {
 		if s := r.is("after the deploy of c1", c1, "c2"); s.Auto != nil {
 			t.Errorf("auto = %+v after a deploy by a person, want none", s.Auto)
 		}
+	})
+}
+
+// A stack nobody has deployed yet may still lack its secrets, so its head
+// waits for a person. Their first try, one that failed too, is enough.
+func TestAutoDeployWaitsForAFirstTry(t *testing.T) {
+	const interval = 6 * time.Minute
+	waiting := func(t *testing.T, images ...string) *autoRig {
+		t.Helper()
+		r := newFreshRig(t)
+		r.push(c1, images...)
+		r.follow()
+		r.pass(interval)
+		if s := r.is("before anybody deployed it", ""); s.Head != c1 || s.AutoDue {
+			t.Fatalf("head %.2s, due %t; want c1 found and not due", s.Head, s.AutoDue)
+		}
+		return r
+	}
+
+	t.Run("that worked", func(t *testing.T) {
+		r := waiting(t)
+		raw, _ := json.Marshal(DeployInput{Name: "shop", Commit: c1})
+		_, err := r.engine.Plan(context.Background(), autoDeployer, refDeploy, raw, core.PlanOptions{})
+		wantCode(t, err, errcode.ChangeBusy)
+		r.person(c1)
+		r.push(c2)
+		r.pass(interval)
+		r.is("after the next push", c2, "c2")
+	})
+
+	t.Run("that failed", func(t *testing.T) {
+		r := waiting(t, "bad:1")
+		r.w.unhealthy["sha256:bad-1-1"] = true
+		if v := r.person(c1); v.State != core.StateFailed {
+			t.Fatalf("the deploy of a broken commit ended %s", v.State)
+		}
+		r.pass(interval)
+		r.is("after the failed deploy", "")
+		r.push(c2)
+		r.pass(interval)
+		r.is("after the next push", c2, "c2")
+	})
+
+	t.Run("that failed while a newer commit was found", func(t *testing.T) {
+		r := waiting(t, "bad:1")
+		r.w.unhealthy["sha256:bad-1-1"] = true
+		pv, err := r.plan(refDeploy, DeployInput{Name: "shop", Commit: c1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.push(c2)
+		r.clock.Advance(time.Second)
+		r.fetch(context.Background(), "shop")
+		if v := r.applied(pv); v.State != core.StateFailed {
+			t.Fatalf("the deploy of a broken commit ended %s", v.State)
+		}
+		r.pass(interval)
+		r.is("after the failed deploy", c2, "c2")
 	})
 }
 

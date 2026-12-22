@@ -109,7 +109,7 @@
           },
           "autoDue": {
             "type": "boolean",
-            "description": "The branch head waits for an automatic deploy: auto-deploy is on, and the head is new since the last automatic deploy and the last deploy by a person."
+            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person."
           },
           "trusted": {
             "type": "boolean",

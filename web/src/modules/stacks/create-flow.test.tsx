@@ -184,17 +184,6 @@ describe("the repository of a new stack", () => {
     expect((await within(form).findByRole("alert")).textContent).toBe(taken)
   })
 
-  test.each<[string, string, boolean]>([
-    ["a public repository", HTTPS, true],
-    ["an SSH repository, whose key is shown after the secrets", SSH, false],
-  ])("an automatic deploy of %s: warns that it waits for no secret, %s, %s", async (_, repository, warns) => {
-    const { user } = setup()
-    const form = await fill(user, repository)
-    expect(within(form).queryByText("The first deploy will not wait for secrets")).toBeNull()
-    await user.click(within(form).getByRole("switch", { name: "Deploy new commits automatically" }))
-    expect(within(form).queryByText("The first deploy will not wait for secrets") !== null).toBe(warns)
-  })
-
   test("a create that fails leads back to what was typed", async () => {
     const { user } = setup({ end: "failed" })
     await fill(user, SSH)

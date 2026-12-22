@@ -59,7 +59,7 @@
           },
           "autoDeploy": {
             "type": "boolean",
-            "description": "Deploy new commits of the branch as they are fetched."
+            "description": "Deploy new commits of the branch as they are fetched, once a person has tried a first deploy."
           }
         },
         "additionalProperties": false,

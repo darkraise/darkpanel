@@ -108,7 +108,7 @@ func (f *fakeHosts) Read(ctx context.Context, _ core.Principal, host string, a c
 	case refList:
 		out := slices.Clone(f.stacks[host])
 		for i, s := range out {
-			out[i].AutoDue = s.AutoDeploy && s.Head != "" && s.Head != s.Deployed && (s.Auto == nil || s.Auto.Commit != s.Head)
+			out[i].AutoDue = s.AutoDeploy && s.Deployed != "" && s.Head != "" && s.Head != s.Deployed && (s.Auto == nil || s.Auto.Commit != s.Head)
 		}
 		return json.Marshal(map[string][]hostStack{"stacks": out})
 	case refFetch:

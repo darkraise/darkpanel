@@ -44,10 +44,8 @@ the host sees that; the deploy key's public half is shown from `operate` on.
      itself. The first deploy's plan opens once a fetch succeeded.
 
 You can stop after any step with **Later** or Escape: the stack stays, and its
-panel has what is left to do. The secrets come before the deploy key because an
-automatic deploy starts as soon as a fetch succeeds. A public repository is
-fetched soon after you add it, so when its stack needs env values, turn on
-"Deploy new commits automatically" with **Edit** after the first deploy.
+panel has what is left to do. Nothing runs before you start the first deploy,
+with "Deploy new commits automatically" on too.
 
 A stack whose repository is reached over SSH without a pasted host key line
 says "Host key trusted on first use". A trusted stack shows
@@ -245,6 +243,10 @@ With auto-deploy on, the controller fetches the stack at its poll interval and
 deploys the head of its branch when the branch moved. It always deploys the
 newest commit the last fetch found, whoever ran that fetch.
 
+- **The first deploy is yours:** a stack nobody has deployed yet waits for a
+  person, so that no container starts before you entered the stack's secrets.
+  Your first try is enough, also when it fails: later commits are deployed
+  automatically.
 - **One try for each commit:** a commit whose automatic deploy failed, was cut
   off, or whose plan was refused is not tried again. The stack shows
   "Auto-deploy stopped at `<short hash>`" with the error code, and
