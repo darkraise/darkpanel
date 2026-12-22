@@ -1132,7 +1132,7 @@ function RestoreBoard() {
               </div>
               <p className="text-sm">The dump was loaded into:</p>
               <p className="break-all font-mono text-xs">{fx.restoreNewDatabaseResult.targets[0]}</p>
-              <p className="text-sm">No user can open it yet. Grant access in the Databases tab.</p>
+              <p className="text-sm">Check who can open it in the Databases tab.</p>
               <Actions>
                 <Button>Done</Button>
               </Actions>
@@ -1371,7 +1371,7 @@ function DatabasesBoard() {
         </SheetFrame>
       </State>
       <State id="m12-db-once" heading="UI-5 Databases: password shown once">
-        <DialogFrame title="Password for shop" description="This is the only time Darkpanel shows this password. Copy it now.">
+        <DialogFrame title="Password for shop on shop-db" description="This is the only time Darkpanel shows this password. Copy it now.">
           <CopyField id="db-once-pw" label="Password" value={fx.instanceCreated.password} />
           <CopyField id="db-once-conn" label="Connection string" value={fx.instanceCreated.connectionString} />
           <Actions>
@@ -1380,7 +1380,7 @@ function DatabasesBoard() {
         </DialogFrame>
       </State>
       <State id="m12-db-shown" heading="UI-5 Databases: password already shown">
-        <DialogFrame title="Password for shop">
+        <DialogFrame title="Password for shop on shop-db">
           <p className="text-sm">This password was already shown. Reset the password to get a new one.</p>
           <Actions>
             <Button variant="outline">Close</Button>
