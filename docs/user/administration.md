@@ -206,9 +206,20 @@ A host updates to a signed release on its channel. The
 one minor version at a time, a new binary that fails its health check is rolled
 back automatically, and the controller supports agents of its own minor version
 and the one before. A rollout updates hosts one at a time, the controller's own
-host first, and stops at the first failure. While a backup run dumps a database
-or has containers stopped, the host's update is refused with `lock.held`; a
-rollout waits for the run and then goes on.
+host first, and stops at the first failure.
+
+A host's update is refused with `lock.held` while something runs there that
+ends by itself: a backup run that dumps a database or has containers stopped,
+or a change that is being applied or undone, such as an image update or a
+restore. A rollout waits for it and then goes on, as it waits for a host that
+is offline, and the host's row on the Rollouts page says what it waits for.
+The wait has no limit of its own, and a restore may take 24 hours. Until then
+the hosts after this one wait too, no other rollout can start, and an update
+window that passes is not made up for; an update that a window started may
+begin after the window closed. "Cancel rollout" ends the wait and leaves the
+host at its version. A change that needs a person, to confirm or to repair it,
+is not waited for: it fails the host with `update.unconfirmed_changes`, and
+the rollout stops.
 
 - `core.update.apply`: `darkpanel update apply --host <host> --version <version> --channel <channel>`
   needs `operate`. It updates one host to a signed release. The change

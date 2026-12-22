@@ -439,7 +439,7 @@ function RolloutCard({ r }: { r: BoardRollout }) {
                 <TableHead>#</TableHead>
                 <TableHead>Host</TableHead>
                 <TableHead>State</TableHead>
-                <TableHead>Error</TableHead>
+                <TableHead>Reason</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

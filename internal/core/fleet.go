@@ -237,7 +237,7 @@ type RolloutHost struct {
 	State       string       `json:"state" jsonschema:"enum=waiting,enum=updating,enum=committed,enum=failed,enum=skipped" jsonschema_description:"Host state within the rollout."`
 	PlanID      *string      `json:"planId" jsonschema:"nullable" jsonschema_description:"Plan of the host's core.update.apply; null before it is planned."`
 	OperationID *string      `json:"operationId" jsonschema:"nullable" jsonschema_description:"The host's update operation; null before it starts."`
-	Error       *ErrorDetail `json:"error" jsonschema:"nullable" jsonschema_description:"Why the host failed; null otherwise."`
+	Error       *ErrorDetail `json:"error" jsonschema:"nullable" jsonschema_description:"Why the host failed or, while it is updating, what its update waits for; null otherwise."`
 }
 
 // Rollout is an update of selected hosts, one host at a time.

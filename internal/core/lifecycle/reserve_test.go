@@ -41,6 +41,14 @@ func TestReserveTakesTheKey(t *testing.T) {
 	}
 }
 
+// holds seeds a change of class in state that holds the lock key.
+func (f *fixture) holds(class core.Class, state, key string) string {
+	f.t.Helper()
+	id := f.recoverSeed("", refAdd, class, state, "")
+	f.recoverExec("INSERT INTO core_locks (key, owner) VALUES (?, ?)", key, id)
+	return id
+}
+
 func TestReserveRefusals(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -63,6 +71,29 @@ func TestReserveRefusals(t *testing.T) {
 		{"a backup run and a change hold locks", func(f *fixture) {
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly'), ('fix', '01CHANGE')")
 		}, errcode.UpdateUnconfirmedChanges},
+		{"a change is applying", func(f *fixture) {
+			f.holds(core.ClassIrreversible, core.StateApplying, "fix")
+		}, errcode.LockHeld},
+		{"a change is being undone", func(f *fixture) {
+			f.holds(core.ClassCompensable, core.StateUndoing, "fix")
+		}, errcode.LockHeld},
+		{"a change's recovery handler runs", func(f *fixture) {
+			f.holds(core.ClassCompensable, core.StateRecovering, "fix")
+		}, errcode.LockHeld},
+		{"a running change and a backup run hold locks", func(f *fixture) {
+			f.holds(core.ClassCompensable, core.StateApplying, "fix")
+			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly')")
+		}, errcode.LockHeld},
+		{"a change needs repair", func(f *fixture) {
+			f.holds(core.ClassCompensable, core.StateNeedsRepair, "fix")
+		}, errcode.UpdateUnconfirmedChanges},
+		{"a change needs repair beside a running one", func(f *fixture) {
+			f.holds(core.ClassCompensable, core.StateApplying, "a")
+			f.holds(core.ClassCompensable, core.StateNeedsRepair, "b")
+		}, errcode.UpdateUnconfirmedChanges},
+		{"a revertible change is applying", func(f *fixture) {
+			f.holds(core.ClassRevertible, core.StateApplying, "fix")
+		}, errcode.UpdateUnconfirmedChanges},
 		{"a revertible change is pending", func(f *fixture) {
 			f.pending(`{"name":"a","value":"1"}`)
 		}, errcode.UpdateUnconfirmedChanges},
@@ -79,6 +110,14 @@ func TestReserveRefusals(t *testing.T) {
 			c.setup(f)
 			before := f.count("SELECT count(*) FROM core_locks")
 			wantCode(t, f.reserve(opA), c.want)
+			// An update's plan answers what passes by itself, and leaves the
+			// rest to the apply.
+			switch err := HeldForNow(context.Background(), f.db); {
+			case c.want == errcode.LockHeld:
+				wantCode(t, err, errcode.LockHeld)
+			case err != nil:
+				t.Errorf("HeldForNow = %v, want nil", err)
+			}
 			if n := f.count("SELECT count(*) FROM core_locks WHERE owner = ?", opA); n != 0 {
 				t.Errorf("refused Reserve left %d rows of its owner", n)
 			}
@@ -234,6 +273,15 @@ func TestReserveNamesTheFirstHeldLock(t *testing.T) {
 			id := f.recoverSeed("", refAdd, core.ClassCompensable, core.StateNeedsRepair, "")
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('zz', ?), ('fix', ?)", id, id)
 			return "lock fix is held by change " + id + ", which is needs_repair; wait for it to finish"
+		}, errcode.UpdateUnconfirmedChanges},
+		{"a running change", func(f *fixture) string {
+			id := f.holds(core.ClassCompensable, core.StateApplying, "fix")
+			return "lock fix is held by change " + id + ", which is applying; wait for it to finish"
+		}, errcode.LockHeld},
+		{"a change that needs repair, with a later key than a running one", func(f *fixture) string {
+			f.holds(core.ClassCompensable, core.StateUndoing, "a")
+			id := f.holds(core.ClassCompensable, core.StateNeedsRepair, "b")
+			return "lock b is held by change " + id + ", which is needs_repair; wait for it to finish"
 		}, errcode.UpdateUnconfirmedChanges},
 		{"an owner that is not a change", func(f *fixture) string {
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('fix', '01CHANGE')")

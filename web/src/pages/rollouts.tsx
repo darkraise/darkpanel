@@ -183,7 +183,7 @@ function RolloutCard({ rollout, names }: { rollout: Rollout; names: Map<string, 
                   <TableHead>#</TableHead>
                   <TableHead>Host</TableHead>
                   <TableHead>State</TableHead>
-                  <TableHead>Error</TableHead>
+                  <TableHead>Reason</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

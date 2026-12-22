@@ -7589,7 +7589,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/core.update.rollout-cancel.v1.output.ErrorDetail",
-                "description": "Why the host failed; null otherwise."
+                "description": "Why the host failed or, while it is updating, what its update waits for; null otherwise."
               },
               {
                 "type": "null"
@@ -7781,7 +7781,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/core.update.rollout.v1.output.ErrorDetail",
-                "description": "Why the host failed; null otherwise."
+                "description": "Why the host failed or, while it is updating, what its update waits for; null otherwise."
               },
               {
                 "type": "null"
@@ -7952,7 +7952,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/core.update.rollouts.v1.output.ErrorDetail",
-                "description": "Why the host failed; null otherwise."
+                "description": "Why the host failed or, while it is updating, what its update waits for; null otherwise."
               },
               {
                 "type": "null"

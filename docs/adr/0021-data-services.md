@@ -66,8 +66,11 @@ each addition.
   stops a project's containers or dumps a managed instance; the run, its
   finish command and the agent release such rows. A key held by a restore in
   place that waits for the run is borrowed from it and given back. An update
-  meets such a row with `lock.held` at its plan, which a rollout waits out; a
-  change's lock still fails the host with `update.unconfirmed_changes`.
+  meets such a row with `lock.held` at its plan, which a rollout waits out, and
+  so it does the lock of a change that ends by itself: one that is applying,
+  undoing or recovering. The lock of a revertible change, or of one in
+  `needs_repair`, needs a person and still fails the host with
+  `update.unconfirmed_changes`.
 - **The `darkpanel-data` network.** Managed database containers join the
   owned bridge network `darkpanel-data` and publish their port on
   `127.0.0.1` only. It is the one owned network others may join: a Compose

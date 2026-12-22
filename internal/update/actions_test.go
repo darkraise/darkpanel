@@ -218,6 +218,49 @@ func TestApplyActionWaitsForABackupRun(t *testing.T) {
 	}
 }
 
+// TestApplyActionWaitsForARunningChange: an update is refused at its plan,
+// with lock.held, while a change that ends by itself runs on the host, and a
+// rollout asks again until it is over. A change that waits for a person fails
+// the update instead.
+func TestApplyActionWaitsForARunningChange(t *testing.T) {
+	ctx := context.Background()
+	ref := core.ActionRef{Name: ActionApply, Version: 1}
+	input := json.RawMessage(`{"version":"1.3.1","channel":"stable","force":false}`)
+	e := newUpdaterEnv(t, "1.2.0")
+	eng := newActionEngine(t, e, e.updater(t, "1.2.0"))
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := e.db.Writer().Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash, diff_json, guards_json, confirmation,
+		created_at, expires_at) VALUES ('P1', 'h1', 'backups.restore.inplace', 1, 'user:u1', '', '', '[]', '[]', '', '2026-12-22', '2026-12-22')`)
+	exec(`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by, actor, state, input_json, recovery_owner,
+		created_at, updated_at) VALUES ('C1', 'P1', 'h1', 'backups.restore.inplace', 1, 'irreversible', '', 'user:u1', 'applying', '{}', 'engine',
+		'2026-12-22', '2026-12-22')`)
+	exec("INSERT INTO core_locks (key, owner) VALUES ('backups:restore', 'C1')")
+	_, err := eng.Plan(ctx, actionPrincipal, ref, input, core.PlanOptions{})
+	wantCode(t, err, errcode.LockHeld)
+	if !strings.Contains(err.Error(), "change C1, which is applying") {
+		t.Errorf("refusal = %v, want the change named", err)
+	}
+	exec("UPDATE core_changes SET state = 'needs_repair', recovery_owner = '' WHERE id = 'C1'")
+	pv, err := eng.Plan(ctx, actionPrincipal, ref, input, core.PlanOptions{})
+	if err != nil {
+		t.Fatalf("plan beside a change that needs repair: %v", err)
+	}
+	v, err := eng.Apply(ctx, actionPrincipal, pv.PlanID, core.ApplyOptions{})
+	if err != nil || v.State != core.StateFailed || v.Error == nil || v.Error.Code != string(errcode.UpdateUnconfirmedChanges) {
+		t.Errorf("the update beside a change that needs repair = %+v (%+v), %v; want it failed with %s", v, v.Error, err, errcode.UpdateUnconfirmedChanges)
+	}
+	exec("UPDATE core_changes SET state = 'completed' WHERE id = 'C1'")
+	exec("DELETE FROM core_locks WHERE owner = 'C1'")
+	if _, err := eng.Plan(ctx, actionPrincipal, ref, input, core.PlanOptions{}); err != nil {
+		t.Errorf("plan once the change ended: %v", err)
+	}
+}
+
 func TestApplyActionVerify(t *testing.T) {
 	ctx := context.Background()
 	e := newUpdaterEnv(t, "1.2.0")

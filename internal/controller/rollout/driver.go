@@ -211,9 +211,11 @@ func (d *Driver) write(ctx context.Context, r record, fn func(tx *sql.Tx, now ti
 }
 
 // notYet reports whether a dispatcher error only means the host cannot
-// answer now: it is offline, another apply of the same plan or a backup run
-// holds a lock, or the call failed in transport or in this process (an
-// error that carries no *errcode.Error). errcode.From reports an uncoded
+// answer now: it is offline, another apply of the same plan, a backup run or
+// a change that ends by itself holds a lock, or the call failed in transport
+// or in this process (an error that carries no *errcode.Error). A restore can
+// hold its lock for a day, and the driver asks at every pass until it is
+// free or the rollout is cancelled. errcode.From reports an uncoded
 // error as internal too, but an agent that answers internal has answered,
 // and would answer the same forever, so a coded internal fails the host.
 func notYet(err error) bool {
@@ -312,7 +314,8 @@ func (d *Driver) handOff(ctx context.Context, r record, h *hostRecord) (bool, er
 // resolveChange finds the update operation a change started through
 // core.update.status with its change id: none means the change failed
 // before any handoff, so the host fails, or is planned again when only a
-// backup run's lock was in the way; otherwise the operation is followed.
+// lock that is given up by itself was in the way; otherwise the operation is
+// followed.
 func (d *Driver) resolveChange(ctx context.Context, r record, h *hostRecord, v core.ChangeView) (bool, error) {
 	st, err := d.status(ctx, h.HostID, core.UpdateStatusInput{ChangeID: v.ID})
 	if err != nil {
@@ -326,8 +329,8 @@ func (d *Driver) resolveChange(ctx context.Context, r record, h *hostRecord, v c
 		e = &core.ErrorDetail{Code: v.Error.Code, Message: v.Error.Message}
 	}
 	if e.Code == string(errcode.LockHeld) {
-		// A backup run took a lock after the plan. The next plan is refused
-		// until the run is done, which makes no further failed change.
+		// A backup run or a change took a lock after the plan. The next plan
+		// is refused until it is done, which makes no further failed change.
 		return d.write(ctx, r, func(tx *sql.Tx, _ time.Time) error {
 			return d.setPlan(ctx, tx, r.ID, h.HostID, "")
 		})
@@ -336,13 +339,22 @@ func (d *Driver) resolveChange(ctx context.Context, r record, h *hostRecord, v c
 }
 
 // refused handles a dispatcher error: the host fails unless the error only
-// means it cannot answer now.
+// means it cannot answer now, and then says what its update waits for. That
+// can take a day, and every host after it and every other rollout waits too.
 func (d *Driver) refused(ctx context.Context, r record, h *hostRecord, err error) (bool, error) {
-	if notYet(err) {
+	if !notYet(err) {
+		return d.failHost(ctx, r, h, detailOf(err))
+	}
+	e := detailOf(err)
+	if e.Code == string(errcode.Internal) || h.Error != nil && *h.Error == *e {
 		d.cfg.Log.Debug("rollout: host not ready", "rollout", r.ID, "host", h.HostID, "error", err)
 		return false, nil
 	}
-	return d.failHost(ctx, r, h, detailOf(err))
+	d.cfg.Log.Info("rollout: a host's update waits", "rollout", r.ID, "host", h.HostID, "error", err)
+	_, err = d.write(ctx, r, func(tx *sql.Tx, _ time.Time) error {
+		return setRolloutHost(ctx, tx, r.ID, h.HostID, h.State, e)
+	})
+	return false, err
 }
 
 // unenrolled returns the error a host fails with when it was revoked or
@@ -365,14 +377,14 @@ func (d *Driver) unenrolled(ctx context.Context, hostID string) (*core.ErrorDeta
 }
 
 // setPlan stores or, with an empty planID, clears the plan of a host; either
-// way the new plan has not been sent.
+// way the new plan has not been sent, and what the host waited for is over.
 func (d *Driver) setPlan(ctx context.Context, tx *sql.Tx, id, hostID, planID string) error {
 	var plan any
 	if planID != "" {
 		plan = planID
 	}
 	_, err := tx.ExecContext(ctx,
-		"UPDATE core_rollout_hosts SET plan_id = ?, apply_sent_at = NULL WHERE rollout_id = ? AND host_id = ?",
+		"UPDATE core_rollout_hosts SET plan_id = ?, apply_sent_at = NULL, error_code = NULL, error_message = NULL WHERE rollout_id = ? AND host_id = ?",
 		plan, id, hostID)
 	if err != nil {
 		return fmt.Errorf("rollout: store the plan of host %s: %w", hostID, err)
@@ -385,7 +397,7 @@ func (d *Driver) setPlan(ctx context.Context, tx *sql.Tx, id, hostID, planID str
 func (d *Driver) storeOperation(ctx context.Context, r record, h *hostRecord, op string) (bool, error) {
 	return d.write(ctx, r, func(tx *sql.Tx, now time.Time) error {
 		_, err := tx.ExecContext(ctx,
-			"UPDATE core_rollout_hosts SET operation_id = ?, followed_at = ? WHERE rollout_id = ? AND host_id = ?",
+			"UPDATE core_rollout_hosts SET operation_id = ?, followed_at = ?, error_code = NULL, error_message = NULL WHERE rollout_id = ? AND host_id = ?",
 			op, now.Format(timeLayout), r.ID, h.HostID)
 		if err != nil {
 			return fmt.Errorf("rollout: store the operation of host %s: %w", h.HostID, err)

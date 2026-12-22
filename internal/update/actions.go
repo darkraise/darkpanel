@@ -109,7 +109,7 @@ func (h applyAction) Plan(ctx context.Context, _ core.Env, in core.UpdateApplyIn
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	if err := lifecycle.HeldByRuns(ctx, u.cfg.DB); err != nil {
+	if err := lifecycle.HeldForNow(ctx, u.cfg.DB); err != nil {
 		return core.PlanOutcome{}, err
 	}
 	versions := make([]string, len(steps))

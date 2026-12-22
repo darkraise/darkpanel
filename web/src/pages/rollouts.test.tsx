@@ -38,6 +38,16 @@ test("UI-3: each rollout shows its version, state and ordered hosts by name", as
   expect(screen.getByRole("img", { name: "Outcomes: Succeeded 0, In progress 1, Failed 0, Cancelled 0" })).toBeTruthy()
 })
 
+test("a host that waits says for what, a failed one why", async () => {
+  const reasons = ["lock compose:shop is held by backup-run:nightly; wait for it to finish", "the health check failed"]
+  const hosts = rollout().hosts.map((h, i) => ({ ...h, state: ["updating", "failed"][i]!, error: { code: "x", message: reasons[i]! } }))
+  stubFetch({ [ROLLOUTS]: { body: { output: { rollouts: [rollout({ hosts })] } } }, [HOSTS]: { body: { output: { hosts: [] } } } })
+  renderWithProviders(<RolloutsPage />)
+  const card = within(await screen.findByRole("region", { name: "1.2.3 (stable)" }))
+  expect(card.getAllByRole("columnheader")[3]!.textContent).toBe("Reason")
+  expect(card.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[3]!.textContent)).toEqual(reasons)
+})
+
 test("UX-8: an empty list offers to start one", async () => {
   stubFetch({ [ROLLOUTS]: { body: { output: { rollouts: [] } } }, [HOSTS]: { body: { output: { hosts: [] } } } })
   renderWithProviders(<RolloutsPage />)

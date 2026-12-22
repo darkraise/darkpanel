@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -35,11 +34,12 @@ type rowQuerier interface {
 // Reserve gives key to owner in a write transaction of its own, so it must
 // not run inside another Write. It succeeds without change when owner already
 // holds key and nothing else is locked. It fails with update.in_progress
-// while another owner holds ReserveAll, with lock.held while only backup runs
-// hold locks, and with update.unconfirmed_changes, naming the first held
-// lock, its owner and that owner's state, while any other lock is held or a
-// revertible change is applying or pending. While the uninstall barrier is
-// set it fails with core.uninstalling before any other check.
+// while another owner holds ReserveAll, with lock.held while every lock is
+// held by a backup run or a change that ends by itself, and with
+// update.unconfirmed_changes, naming the first other lock, its owner and that
+// owner's state, while any other lock is held or a revertible change is
+// applying or pending. While the uninstall barrier is set it fails with
+// core.uninstalling before any other check.
 func Reserve(ctx context.Context, db *store.DB, key, owner string) error {
 	err := db.Write(ctx, func(tx *sql.Tx) error {
 		if err := uninstallingErr(ctx, tx); err != nil {
@@ -89,10 +89,11 @@ func Reserve(ctx context.Context, db *store.DB, key, owner string) error {
 	return nil
 }
 
-// HeldByRuns fails with lock.held, as Reserve does, while only backup runs
-// hold locks. An update's plan asks it, since every refused Reserve is a
-// failed change in the host's history and a run can take hours.
-func HeldByRuns(ctx context.Context, db *store.DB) error {
+// HeldForNow fails with lock.held, as Reserve does, while every lock held is
+// one that is given up without a person. An update's plan asks it, since
+// every refused Reserve is a failed change in the host's history and a
+// backup run or a restore can take hours.
+func HeldForNow(ctx context.Context, db *store.DB) error {
 	err := heldErr(ctx, db.Read(), "", "")
 	var coded *errcode.Error
 	switch {
@@ -107,27 +108,32 @@ func HeldByRuns(ctx context.Context, db *store.DB) error {
 }
 
 // heldErr is Reserve's refusal while another owner than owner of key holds a
-// lock (1.3, locks across restarts and updates). It names the first lock, by
-// key, that no backup run holds, with its owning change and that change's
-// state. A run frees its locks by itself, so when only runs hold one the
-// refusal is lock.held, which a rollout waits out.
+// lock (1.3, locks across restarts and updates). A backup run gives its locks
+// up by itself, and so does a change that is applying, undoing or recovering,
+// unless it is a revertible one, which somebody has to confirm: when only
+// those hold one the refusal is lock.held, which a rollout waits out. Else it
+// names the first other lock, by key, with its owner and that change's state.
 func heldErr(ctx context.Context, q rowQuerier, key, owner string) error {
 	var held, holder, state string
+	var passes bool
 	err := q.QueryRowContext(ctx,
-		`SELECT l.key, l.owner, coalesce(c.state, '') FROM core_locks l
-		 LEFT JOIN core_changes c ON c.id = l.owner
-		 WHERE NOT (l.key = ? AND l.owner = ?) ORDER BY l.owner LIKE ?, l.key, l.owner LIMIT 1`,
-		key, owner, runOwner+"%").Scan(&held, &holder, &state)
-	switch {
-	case err != nil:
+		`SELECT l.key, l.owner, coalesce(c.state, ''),
+		 l.owner LIKE ? OR coalesce(c.class <> ? AND c.state IN (?, ?, ?), 0) AS passes
+		 FROM core_locks l LEFT JOIN core_changes c ON c.id = l.owner
+		 WHERE NOT (l.key = ? AND l.owner = ?) ORDER BY passes, l.key, l.owner LIMIT 1`,
+		runOwner+"%", string(core.ClassRevertible), core.StateApplying, core.StateUndoing, core.StateRecovering, key, owner).
+		Scan(&held, &holder, &state, &passes)
+	if err != nil {
 		return err
-	case strings.HasPrefix(holder, runOwner):
-		return errcode.New(errcode.LockHeld, fmt.Sprintf("lock %s is held by %s; wait for it to finish", held, holder))
-	case state == "":
-		return errcode.New(errcode.UpdateUnconfirmedChanges, fmt.Sprintf("lock %s is held by %s; wait for it to finish", held, holder))
 	}
-	return errcode.New(errcode.UpdateUnconfirmedChanges,
-		fmt.Sprintf("lock %s is held by change %s, which is %s; wait for it to finish", held, holder, state))
+	code, by := errcode.UpdateUnconfirmedChanges, holder
+	if passes {
+		code = errcode.LockHeld
+	}
+	if state != "" {
+		by = "change " + holder + ", which is " + state
+	}
+	return errcode.New(code, fmt.Sprintf("lock %s is held by %s; wait for it to finish", held, by))
 }
 
 // Release deletes every lock row of owner.

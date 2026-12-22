@@ -182,7 +182,7 @@
             "oneOf": [
               {
                 "$ref": "#/$defs/ErrorDetail",
-                "description": "Why the host failed; null otherwise."
+                "description": "Why the host failed or, while it is updating, what its update waits for; null otherwise."
               },
               {
                 "type": "null"

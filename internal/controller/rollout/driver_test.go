@@ -431,6 +431,46 @@ func TestDriverWaitsForABackupRun(t *testing.T) {
 	e.want(t, r.ID, core.RolloutSucceeded, "OWN=committed")
 }
 
+// A host may wait for hours, and holds every other host and rollout back
+// meanwhile, so the rollout says what it waits for.
+func TestDriverSaysWhatAHostWaitsFor(t *testing.T) {
+	held := func(owner string) error {
+		return errcode.New(errcode.LockHeld, "lock compose:shop is held by "+owner+"; wait for it to finish")
+	}
+	e := newDriverEnv(t)
+	r := mustCreate(t, e.db, "1.3.0", "1.2.0", "OWN")
+	says := func(when string, want error) {
+		t.Helper()
+		h := e.want(t, r.ID, core.RolloutRunning, "OWN=updating").Hosts[0]
+		if want == nil && h.Error != nil || want != nil && (h.Error == nil || *h.Error != *detailOf(want)) {
+			t.Errorf("%s the host says %+v, want %v", when, h.Error, want)
+		}
+	}
+	e.fleet.planErr["OWN"] = held("backup-run:nightly")
+	e.start(t)
+	e.passes(2)
+	says("while a backup run holds its lock", held("backup-run:nightly"))
+	at := mustLoad(t, e.db, r.ID).UpdatedAt
+	e.passes(50)
+	if now := mustLoad(t, e.db, r.ID).UpdatedAt; !now.Equal(at) {
+		t.Errorf("the rollout was written again at %s although nothing changed since %s", now, at)
+	}
+	e.fleet.planErr["OWN"] = held("change 01M")
+	e.passes(1)
+	says("once a change holds it instead", held("change 01M"))
+	// An error without a code says nothing a person may read.
+	e.fleet.planErr["OWN"] = errors.New("transport: connection reset")
+	e.passes(1)
+	says("after an answer that was lost", held("change 01M"))
+	delete(e.fleet.planErr, "OWN")
+	e.fleet.applyErr["OWN"] = offline("OWN")
+	e.passes(1)
+	says("with its plan stored and the host offline", offline("OWN"))
+	delete(e.fleet.applyErr, "OWN")
+	e.passes(1)
+	says("once its update runs", nil)
+}
+
 func TestDriverCancelledWhileABackupRunHoldsItsLock(t *testing.T) {
 	e := newDriverEnv(t)
 	r := mustCreate(t, e.db, "1.3.0", "1.2.0", "OWN")
