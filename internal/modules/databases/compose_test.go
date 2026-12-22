@@ -54,10 +54,10 @@ func TestComposeFile(t *testing.T) {
 	}{
 		{"PostgreSQL 16", record{Name: "pg1", Engine: EnginePostgres, Major: "16"}, "postgres:16",
 			"darkpanel-db-pg1-data:/var/lib/postgresql/data", []string{"CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"},
-			map[string]string{"POSTGRES_INITDB_ARGS": "--auth-host=scram-sha-256"}, nil, "", "POSTGRES_PASSWORD=" + testSuper + "\n"},
+			map[string]string{"POSTGRES_INITDB_ARGS": "--auth-host=scram-sha-256 --set max_locks_per_transaction=256"}, nil, "", "POSTGRES_PASSWORD=" + testSuper + "\n"},
 		{"PostgreSQL 18 with a port and a limit", record{Name: "pg-18", Engine: EnginePostgres, Major: "18", Port: 5433, MemoryMiB: 512},
 			"postgres:18", "darkpanel-db-pg-18-data:/var/lib/postgresql", []string{"CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"},
-			map[string]string{"POSTGRES_INITDB_ARGS": "--auth-host=scram-sha-256"}, []string{"127.0.0.1:5433:5432"}, "512m",
+			map[string]string{"POSTGRES_INITDB_ARGS": "--auth-host=scram-sha-256 --set max_locks_per_transaction=256"}, []string{"127.0.0.1:5433:5432"}, "512m",
 			"POSTGRES_PASSWORD=" + testSuper + "\n"},
 		{"MySQL 8.4", record{Name: "my1", Engine: EngineMySQL, Major: "8.4", Port: 3307}, "mysql:8.4",
 			"darkpanel-db-my1-data:/var/lib/mysql", []string{"CMD", "mysqladmin", "ping", "-h", "127.0.0.1"},
@@ -102,6 +102,13 @@ func TestComposeFile(t *testing.T) {
 				t.Errorf(".env = %q, want %q", got, c.envFile)
 			}
 		})
+	}
+	const manyLocks = " --set max_locks_per_transaction=256"
+	for major, more := range map[string]string{"15": "", "16": manyLocks, "17": manyLocks, "18": manyLocks, "19": manyLocks} {
+		raw, err := renderCompose(record{Name: "pg1", Engine: EnginePostgres, Major: major})
+		if want := " POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256" + more + "\n"; err != nil || !strings.Contains(string(raw), want) {
+			t.Errorf("series %s starts with (%v)\n%s\nwant %q", major, err, raw, want)
+		}
 	}
 	if composeMode != 0o640 || envMode != 0o600 {
 		t.Errorf("modes: compose.yaml %o, .env %o; want 640 and 600", composeMode, envMode)

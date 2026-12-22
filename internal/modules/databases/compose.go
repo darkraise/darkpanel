@@ -74,7 +74,6 @@ type composeNetwork struct {
 type engineSpec struct {
 	port        int
 	passwordEnv string
-	environment map[string]string
 	// health asks over TCP: both official images run a first server on the
 	// socket alone while they initialise, which must not count as healthy.
 	health []string
@@ -85,19 +84,31 @@ func engineOf(engine string) (engineSpec, bool) {
 	case EnginePostgres:
 		return engineSpec{ //nolint:gosec // G101: passwordEnv is an environment variable's name
 			port: 5432, passwordEnv: "POSTGRES_PASSWORD",
-			environment: map[string]string{"POSTGRES_INITDB_ARGS": "--auth-host=scram-sha-256"},
-			health:      []string{"CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"},
+			health: []string{"CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"},
 		}, true
 	case EngineMySQL:
 		return engineSpec{ //nolint:gosec // G101: passwordEnv is an environment variable's name
 			port: 3306, passwordEnv: "MYSQL_ROOT_PASSWORD",
-			// root signs in on the container's socket only; applications
-			// use the users the module creates.
-			environment: map[string]string{"MYSQL_ROOT_HOST": "localhost"},
-			health:      []string{"CMD", "mysqladmin", "ping", "-h", "127.0.0.1"},
+			health: []string{"CMD", "mysqladmin", "ping", "-h", "127.0.0.1"},
 		}, true
 	}
 	return engineSpec{}, false
+}
+
+// environment is what the image of m makes a new instance with.
+func (m Major) environment() map[string]string {
+	if m.Engine == EngineMySQL {
+		// root signs in on the container's socket only; applications use the
+		// users the module creates.
+		return map[string]string{"MYSQL_ROOT_HOST": "localhost"}
+	}
+	args := "--auth-host=scram-sha-256"
+	// A restore over a database is one transaction, which holds a lock for
+	// every object. The initdb of 15 takes no settings.
+	if pgMajor(m.Version) >= 16 {
+		args += " --set max_locks_per_transaction=256"
+	}
+	return map[string]string{"POSTGRES_INITDB_ARGS": args}
 }
 
 // renderCompose is an instance's compose.yaml. The superuser password is
@@ -111,7 +122,7 @@ func renderCompose(r record) ([]byte, error) {
 	owned := map[string]string{core.LabelModule: ID}
 	svc := composeService{
 		Image: m.Image(), Container: projectName(r.Name), Restart: "unless-stopped", EnvFile: []string{envFileName},
-		Environment: e.environment, Labels: owned,
+		Environment: m.environment(), Labels: owned,
 		Healthcheck: composeHealth{Test: e.health, Interval: "5s", Timeout: "5s", Retries: 12, StartPeriod: "60s"},
 		Volumes:     []string{volumeName(r.Name) + ":" + m.DataPath},
 		Networks:    []string{compose.DataNetwork},
