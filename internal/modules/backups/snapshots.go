@@ -451,6 +451,7 @@ type resticNode struct {
 	Path        string    `json:"path"`
 	Size        int64     `json:"size"`
 	ModTime     time.Time `json:"mtime"`
+	Inode       uint64    `json:"inode"`
 	StructType  string    `json:"struct_type"`
 	MessageType string    `json:"message_type"`
 }

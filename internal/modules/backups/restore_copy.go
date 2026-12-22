@@ -298,9 +298,7 @@ func findSnapshot(ctx context.Context, q querier, rc resticCtx, repo repoRow, se
 
 // restoreSize is how many bytes a restore of in writes. restic 0.20.0's
 // stats sizes a whole snapshot only, so chosen paths are sized by the files
-// a recursive listing of them names. restic lists nothing for a path the
-// snapshot does not hold and restores nothing for it, both with exit 0, so
-// a chosen path that no listed node names is refused.
+// a recursive listing of them names.
 func restoreSize(ctx context.Context, rc resticCtx, secrets []string, in RestoreCopyInput) (int64, error) {
 	if len(in.Paths) == 0 {
 		out := &cappedOutput{limit: maxStatsOutput}
@@ -315,8 +313,16 @@ func restoreSize(ctx context.Context, rc resticCtx, secrets []string, in Restore
 		}
 		return *st.TotalSize, nil
 	}
+	return listNodes(ctx, rc, secrets, in.Snapshot, in.Paths, in.Paths, func(resticNode) error { return nil })
+}
+
+// listNodes hands each node at or below paths of snapshot id to visit, and
+// answers the size of the files among them. restic lists nothing for a path
+// the snapshot does not hold and restores nothing for it, both with exit 0,
+// so one of chosen that no listed node names is refused.
+func listNodes(ctx context.Context, rc resticCtx, secrets []string, id string, paths, chosen []string, visit func(resticNode) error) (int64, error) {
 	var total int64
-	held := make([]bool, len(in.Paths))
+	held := make([]bool, len(chosen))
 	out := &lineOutput{line: func(line []byte) error {
 		if len(bytes.TrimSpace(line)) == 0 {
 			return nil
@@ -328,26 +334,26 @@ func restoreSize(ctx context.Context, rc resticCtx, secrets []string, in Restore
 		if n.StructType != "node" && n.MessageType != "node" {
 			return nil
 		}
-		if i := slices.Index(in.Paths, n.Path); i >= 0 {
+		if i := slices.Index(chosen, n.Path); i >= 0 {
 			held[i] = true
 		}
 		if n.Type == "file" && n.Size > 0 {
 			if n.Size > math.MaxInt64-total {
-				return errors.New("backups: the chosen paths are larger than a size can hold")
+				return errors.New("backups: the files to restore are larger than a size can hold")
 			}
 			total += n.Size
 		}
-		return nil
+		return visit(n)
 	}}
-	args := append([]string{"ls", "--no-lock", "--json", "--recursive", in.Snapshot}, in.Paths...)
+	args := append([]string{"ls", "--no-lock", "--json", "--recursive", id}, paths...)
 	if err := resticPipe(ctx, rc, nil, out, args...); err != nil {
-		return 0, restoreFailure("size the chosen paths", err, secrets)
+		return 0, restoreFailure("list the files to restore", err, secrets)
 	}
 	if err := out.end(); err != nil {
 		return 0, err
 	}
 	if i := slices.Index(held, false); i >= 0 {
-		return 0, invalid(fmt.Sprintf("/paths/%d", i), "snapshot "+shortID(in.Snapshot)+" does not hold "+in.Paths[i])
+		return 0, invalid(fmt.Sprintf("/paths/%d", i), "snapshot "+shortID(id)+" does not hold "+chosen[i])
 	}
 	return total, nil
 }

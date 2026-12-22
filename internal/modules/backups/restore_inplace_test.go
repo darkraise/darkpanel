@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,11 +9,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -33,11 +37,37 @@ type inplaceRig struct {
 	on     map[string]string
 	// links are where the paths that are links lead.
 	links map[string]string
+	// files are the paths of the host whose size, other names or file system
+	// matter.
+	files map[string]hostFile
+}
+
+// hostFile is what lstat tells of a path.
+type hostFile struct {
+	fs.FileInfo
+	size   int64
+	holes  int64 // how much of size takes no room
+	time   time.Time
+	linked bool   // the file has another name
+	dev    uint64 // its file system
+}
+
+func (f hostFile) Size() int64 { return f.size }
+
+func (f hostFile) ModTime() time.Time { return f.time }
+
+func (f hostFile) Sys() any {
+	st := &syscall.Stat_t{Nlink: 1, Dev: f.dev, Blocks: (f.size - f.holes + 4095) / 4096 * 8}
+	if f.linked {
+		st.Nlink++
+	}
+	return st
 }
 
 func newInplaceRig(t *testing.T) *inplaceRig {
 	t.Helper()
-	r := &inplaceRig{restoreRig: newRestoreRig(t, time.Hour), on: map[string]string{}, links: map[string]string{}}
+	r := &inplaceRig{restoreRig: newRestoreRig(t, time.Hour), on: map[string]string{}, links: map[string]string{}, files: map[string]hostFile{}}
+	r.hostFree = func(string) uint64 { return 100 << 30 }
 	r.docker = r.useStopDocker()
 	r.fake.event = r.docker.add
 	t.Setenv("RUNTIME_DIRECTORY", "")
@@ -62,13 +92,17 @@ func newInplaceRig(t *testing.T) *inplaceRig {
 	oldDocker, oldLstat, oldEval := newDocker, lstatPath, evalSymlinks
 	newDocker = func() *dockerapi.Client { return dockerapi.New(r.docker.sock) }
 	lstatPath = func(p string) (fs.FileInfo, error) {
+		if f, ok := r.files[p]; ok {
+			f.FileInfo = infos[cmp.Or(r.on[p], "file")]
+			return f, nil
+		}
 		if kind, ok := r.on[p]; ok {
 			return infos[kind], nil
 		}
 		if p == "/" {
 			return infos["dir"], nil
 		}
-		for known := range r.on {
+		for _, known := range slices.AppendSeq(slices.Collect(maps.Keys(r.on)), maps.Keys(r.files)) {
 			if strings.HasPrefix(known, p+"/") {
 				return infos["dir"], nil
 			}
@@ -236,8 +270,9 @@ func TestInplaceFiles(t *testing.T) {
 		if !slices.Equal(out.Targets, []string{"/srv", "/etc/app"}) {
 			t.Errorf("targets %q, want the snapshot's paths", out.Targets)
 		}
-		if len(r.fake.ran("ls"))+len(r.fake.ran("stats")) != 0 {
-			t.Error("a whole snapshot restored in place was sized, which nothing needs")
+		sized := append(r.fake.ran("ls"), r.fake.ran("stats")...)
+		if want := []string{"ls", "--no-lock", "--json", "--recursive", id, "/srv", "/etc/app"}; len(sized) != 1 || !slices.Equal(resticArgs(sized[0]), want) {
+			t.Errorf("the restore was sized by %q, want one call of %q", sized, want)
 		}
 		allowedByRules(t, r.fake.calls)
 	})
@@ -379,8 +414,9 @@ func TestInplaceFiles(t *testing.T) {
 		r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files"})
 		var roots []string
 		for _, c := range r.fake.ran("ls") {
-			args := resticArgs(c)
-			roots = append(roots, args[len(args)-1])
+			if args := resticArgs(c); !slices.Contains(args, "--recursive") {
+				roots = append(roots, args[len(args)-1])
+			}
 		}
 		if !slices.Equal(roots, RefusedRoots) {
 			t.Errorf("a whole snapshot of / was searched for %q, want %q", roots, RefusedRoots)
@@ -519,6 +555,209 @@ func TestInplaceFiles(t *testing.T) {
 			t.Errorf("the restore's record %q, want %q", got, want)
 		}
 	})
+}
+
+// listed is restic's listing of roots, which hold the files in sizes, by path.
+// Those in one are the names of one file. They were all written at agentT0,
+// and their inodes use all 64 bits, as those of some file systems do. A
+// directory comes right before what is in it.
+func listed(roots []string, sizes map[string]int64, one []string) string {
+	nodes := map[string]string{}
+	for i, p := range slices.Sorted(maps.Keys(sizes)) {
+		inode := math.MaxUint64 - uint64(i)
+		if slices.Contains(one, p) {
+			inode = math.MaxUint64
+		}
+		nodes[p] = fmt.Sprintf(`{"name":%q,"type":"file","path":%q,"size":%d,"mtime":%q,"inode":%d,"struct_type":"node"}`,
+			filepath.Base(p), p, sizes[p], agentT0.Format(time.RFC3339Nano), inode)
+		for dir := filepath.Dir(p); slices.ContainsFunc(roots, func(root string) bool { return strings.HasPrefix(dir+"/", root+"/") }); dir = filepath.Dir(dir) {
+			nodes[dir] = fmt.Sprintf(`{"name":%q,"type":"dir","path":%q,"struct_type":"node"}`, filepath.Base(dir), dir)
+		}
+	}
+	var b strings.Builder
+	for _, p := range slices.SortedFunc(maps.Keys(nodes), func(a, b string) int {
+		return slices.Compare(strings.Split(a, "/"), strings.Split(b, "/"))
+	}) {
+		b.WriteString(nodes[p] + "\n")
+	}
+	return b.String()
+}
+
+// A restore that fills the disk leaves its target half restored and the
+// host's other services without room. restic writes over a file in place, so
+// only what a file grows by needs room, and its holes, which restic fills. One
+// with other names it writes anew, but once for them all and not when it is
+// unchanged. A link where the snapshot has a directory it replaces, and writes
+// anew all that the link hid. What --delete removes from a volume it removes
+// last.
+func TestInplaceRoom(t *testing.T) {
+	id := snapID(0)
+	const data = "/var/lib/docker/volumes/pgdata/_data"
+	volume := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "volume"}
+	files := func(paths ...string) RestoreInplaceInput {
+		return RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "files", Paths: paths}
+	}
+	three := map[string]int64{"/srv/a/one": 2 * gib, "/srv/a/two": 2 * gib, "/srv/a/three": 2 * gib}
+	small, deep := map[string]int64{}, map[string]int64{}
+	for i := range 1000 {
+		small[fmt.Sprintf("/srv/a/%d", i)] = 1
+		deep[fmt.Sprintf("/srv/a/%d/%d/%d/%d", i/100, i/10, i, i)] = 1
+	}
+	for name, tt := range map[string]struct {
+		in     RestoreInplaceInput
+		held   map[string]int64 // the snapshot's files
+		one    []string         // those that are names of one file
+		host   map[string]hostFile
+		links  []string          // the host's paths that are links
+		free   map[string]uint64 // of the file system each directory is on
+		refuse []string          // what the refusal says; the restore goes on when empty
+	}{
+		// 5 GiB and the block of the directory that is made for them.
+		"an empty volume": {in: volume, held: map[string]int64{"/old/_data/base/1": 5 * gib},
+			free: map[string]uint64{data: 1 << 30}, refuse: []string{"5121 MiB", "1024 MiB", data}},
+		"files that are gone": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			free: map[string]uint64{"/srv": 1 << 30}, refuse: []string{"5121 MiB", "1024 MiB", "/srv"}},
+		"a whole snapshot of files": {in: files(), held: map[string]int64{"/srv/a/one": 5 * gib},
+			free: map[string]uint64{"/srv": 1 << 30}, refuse: []string{"5121 MiB", "1024 MiB", "/srv"}},
+		"files that fit": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			free: map[string]uint64{"/srv": 5<<30 + 4096}},
+		"files that are there": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib, "/srv/a/two": 3 * gib},
+			host: map[string]hostFile{"/srv/a/one": {size: 6 * gib}, "/srv/a/two": {size: 2 * gib}},
+			free: map[string]uint64{"/srv/a": 1 << 30}},
+		"files that grew since": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv/a/one": {size: 3 * gib}},
+			free: map[string]uint64{"/srv/a": 1 << 30}, refuse: []string{"2048 MiB", "1024 MiB"}},
+		"many small files": {in: files("/srv/a"), held: small,
+			free: map[string]uint64{"/srv": 1 << 20}, refuse: []string{"4 MiB", "1 MiB", "/srv"}},
+		"small files that fit": {in: files("/srv/a"), held: small,
+			free: map[string]uint64{"/srv": 1001 * 4096}},
+		// 1111 directories hold the 1000 files.
+		"many directories": {in: files("/srv/a"), held: deep,
+			free: map[string]uint64{"/srv": 5 << 20}, refuse: []string{"9 MiB", "5 MiB", "/srv"}},
+		"many directories that fit": {in: files("/srv/a"), held: deep,
+			free: map[string]uint64{"/srv": 2111 * 4096}},
+		"directories that are there": {in: files("/srv/a"), held: map[string]int64{"/srv/a/x/one": 3000, "/srv/a/x-y/one": 3000, "/srv/a/z/one": 3000},
+			host: map[string]hostFile{"/srv/a/x/one": {size: 1}, "/srv/a/x-y/one": {size: 1}},
+			free: map[string]uint64{"/srv/a/x": 2 * 4096}},
+		"a directory beside one that is gone": {in: files("/srv/a"), held: map[string]int64{"/srv/a/x/one": 3000, "/srv/a/x-y/one": 5 * gib},
+			host: map[string]hostFile{"/srv/a/x-y/one": {size: 5 * gib, time: agentT0}},
+			free: map[string]uint64{"/srv/a": 2 * 4096}},
+		"small files that are there": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 3000, "/srv/a/two": 5000},
+			host: map[string]hostFile{"/srv/a/one": {size: 1}, "/srv/a/two": {size: 4097}},
+			free: map[string]uint64{"/srv/a": 0}},
+		"a changed file with another name": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv/a/one": {size: 5 * gib, time: agentT0.Add(time.Nanosecond), linked: true}},
+			free: map[string]uint64{"/srv/a": 1 << 30}, refuse: []string{"5120 MiB"}},
+		"an unchanged file with another name": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv/a/one": {size: 5 * gib, time: agentT0, linked: true}},
+			free: map[string]uint64{"/srv/a": 1 << 30}},
+		"a file by three names": {in: files("/srv/a"), held: three, one: slices.Collect(maps.Keys(three)),
+			free: map[string]uint64{"/srv": 3 << 30}},
+		"a file by three names without room": {in: files("/srv/a"), held: three, one: slices.Collect(maps.Keys(three)),
+			free: map[string]uint64{"/srv": 1 << 30}, refuse: []string{"2049 MiB", "1024 MiB"}},
+		"three files of one size and time": {in: files("/srv/a"), held: three,
+			free: map[string]uint64{"/srv": 3 << 30}, refuse: []string{"6145 MiB", "3072 MiB"}},
+		"a file whose other name is gone": {in: files("/srv/a"), held: three, one: slices.Collect(maps.Keys(three)),
+			host: map[string]hostFile{"/srv/a/one": {size: 2 * gib, time: agentT0}},
+			free: map[string]uint64{"/srv/a": 0}},
+		"a file whose first name is gone": {in: files("/srv/a"), held: three, one: slices.Collect(maps.Keys(three)),
+			host: map[string]hostFile{"/srv/a/two": {size: 2 * gib, time: agentT0}},
+			free: map[string]uint64{"/srv/a": 1 << 30}, refuse: []string{"2048 MiB"}},
+		"a file that a full disk cut short": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv/a/one": {size: 5*gib - 1, holes: 3 * gib, time: agentT0.Add(time.Hour)}},
+			free: map[string]uint64{"/srv/a": 1 << 30}, refuse: []string{"3072 MiB", "1024 MiB"}},
+		"an empty image of the same size": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv/a/one": {size: 5 * gib, holes: 5 * gib, time: agentT0.Add(time.Hour)}},
+			free: map[string]uint64{"/srv/a": 1 << 30}, refuse: []string{"5120 MiB", "1024 MiB"}},
+		"an unchanged file with holes": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv/a/one": {size: 5 * gib, holes: 4 * gib, time: agentT0}},
+			free: map[string]uint64{"/srv/a": 0}},
+		// A restore that was killed: restic allots a file's room before it writes.
+		"a file with more room than bytes": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv/a/one": {size: gib, holes: -4 * gib, time: agentT0.Add(time.Hour)}},
+			free: map[string]uint64{"/srv/a": 0}},
+		"a directory that is a link now": {in: files("/srv/a"), held: map[string]int64{"/srv/a/media/film": 5 * gib, "/srv/a/one": gib},
+			host:  map[string]hostFile{"/srv/a/media/film": {size: 5 * gib, time: agentT0, dev: 7}, "/srv/a/one": {size: gib, time: agentT0}},
+			links: []string{"/srv/a/media"},
+			free:  map[string]uint64{"/srv/a": 1 << 30}, refuse: []string{"5121 MiB", "1024 MiB", "/srv/a"}},
+		"a chosen directory that is a link now": {in: files("/srv/a"), held: map[string]int64{"/srv/a/media/film": 5 * gib},
+			host:  map[string]hostFile{"/srv/a/media": {dev: 7}, "/srv/a/media/film": {size: 5 * gib, time: agentT0, dev: 7}},
+			links: []string{"/srv/a"},
+			free:  map[string]uint64{"/srv": 1 << 30}, refuse: []string{"5121 MiB", "1024 MiB", "/srv"}},
+		"a volume's directory that is a link now": {in: volume, held: map[string]int64{"/old/_data/base/1": 5 * gib},
+			host:  map[string]hostFile{data + "/base/1": {size: 5 * gib, time: agentT0, dev: 7}},
+			links: []string{data + "/base"},
+			free:  map[string]uint64{data: 1 << 30}, refuse: []string{"5121 MiB", "1024 MiB", data}},
+		"a volume that is a link now": {in: volume, held: map[string]int64{"/old/_data/base/1": 5 * gib},
+			host:  map[string]hostFile{data + "/base/1": {size: 5 * gib, time: agentT0, dev: 7}},
+			links: []string{data},
+			free:  map[string]uint64{filepath.Dir(data): 1 << 30}, refuse: []string{"5121 MiB", "1024 MiB"}},
+		"a file that is a link now": {in: files("/srv/a"), held: map[string]int64{"/srv/a/one": 5 * gib},
+			host:  map[string]hostFile{"/srv/a/one": {}},
+			links: []string{"/srv/a/one"},
+			free:  map[string]uint64{"/srv/a": 1 << 30}, refuse: []string{"5120 MiB", "1024 MiB"}},
+		"what the restore deletes": {in: volume, held: map[string]int64{"/old/_data/new": 5 * gib},
+			host: map[string]hostFile{data + "/old": {size: 9 * gib}},
+			free: map[string]uint64{data: 1 << 30}, refuse: []string{"5120 MiB"}},
+		"a volume that is mostly there": {in: volume, held: map[string]int64{"/old/_data/base/1": 5 * gib, "/old/_data/base/2": gib},
+			host: map[string]hostFile{data + "/base/1": {size: 5 * gib}},
+			free: map[string]uint64{data + "/base": 1 << 30}},
+		// Inode numbers are those of a file system, so two may share one.
+		"two files of one inode, size and time": {in: files("/etc/app", "/srv/a"), held: map[string]int64{"/etc/app": 5 * gib, "/srv/a/one": 5 * gib},
+			one: []string{"/etc/app", "/srv/a/one"}, host: map[string]hostFile{"/srv": {dev: 7}},
+			free: map[string]uint64{"/etc": 6 << 30, "/srv": 1 << 30}, refuse: []string{"5121 MiB", "1024 MiB", "/srv"}},
+		"two file systems": {in: files("/etc/app", "/srv/a"), held: map[string]int64{"/etc/app": 20, "/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv": {dev: 7}},
+			free: map[string]uint64{"/etc": 1 << 20, "/srv": 6 << 30}},
+		"two file systems of which one is full": {in: files("/etc/app", "/srv/a"), held: map[string]int64{"/etc/app": 20, "/srv/a/one": 5 * gib},
+			host: map[string]hostFile{"/srv": {dev: 7}},
+			free: map[string]uint64{"/etc": 10, "/srv": 6 << 30}, refuse: []string{"1 MiB", "0 MiB", "/etc"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newInplaceRig(t)
+			r.files = tt.host
+			r.on["/etc"], r.on["/srv"] = "dir", "dir"
+			roots := tt.in.Paths
+			if tt.in.Kind == "volume" {
+				roots = []string{"/old/_data"}
+				r.volumeSnapshot(roots[0])
+				r.on[data] = "dir"
+			} else if len(roots) == 0 {
+				roots = []string{"/srv/a"}
+				r.fake.snap["paths"] = roots
+			}
+			for _, p := range tt.links {
+				r.on[p] = "link"
+			}
+			r.fake.listing = listed(roots, tt.held, tt.one)
+			r.hostFree = func(dir string) uint64 {
+				free, ok := tt.free[dir]
+				if !ok {
+					t.Errorf("free space asked of %s, want %v", dir, tt.free)
+				}
+				return free
+			}
+			cv, err := r.act("inplace", tt.in)
+			allowedByRules(t, r.fake.calls)
+			if len(tt.refuse) == 0 {
+				if cv.State != core.StateCompleted || len(r.fake.ran("restore")) != 1 {
+					t.Errorf("change %s, %v and restic restore ran %d times; want it completed", cv.State, err, len(r.fake.ran("restore")))
+				}
+				return
+			}
+			if cv.State != core.StateFailed || errcode.From(err).Code != errcode.BackupsNoSpace {
+				t.Fatalf("change %s, %v; want failed with %s", cv.State, err, errcode.BackupsNoSpace)
+			}
+			for _, says := range tt.refuse {
+				if !strings.Contains(err.Error(), says) {
+					t.Errorf("the refusal %q does not say %q", err, says)
+				}
+			}
+			if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 || r.row(cv.ID) != "" {
+				t.Errorf("restic ran %q, Docker saw %q and the restore is recorded as %q; want nothing touched", got, events, r.row(cv.ID))
+			}
+		})
+	}
 }
 
 // restic's latest is the newest snapshot that has every tag it is asked for,
@@ -677,6 +916,19 @@ func TestInplaceVolume(t *testing.T) {
 					t.Errorf("the restore's record %q, want %q", got, tt.wantRow)
 				}
 			})
+		}
+	})
+
+	// restic's listing of a large volume takes minutes, and the restore starts
+	// again what ran when it began to stop, not what ran before that.
+	t.Run("a container stopped by hand while restic lists the snapshot", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		r.fake.onList = func() { r.docker.stop("c2") }
+		r.restored(in)
+		want := []string{"stop c1 t=60", "restic backup", "restic restore", "start c1"}
+		if got := r.docker.take(); !slices.Equal(got, want) {
+			t.Errorf("events %q, want %q", got, want)
 		}
 	})
 

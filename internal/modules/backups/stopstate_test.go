@@ -74,6 +74,13 @@ func (d *stopDocker) add(e string) {
 	d.events = append(d.events, e)
 }
 
+// stop is container id stopped by somebody else.
+func (d *stopDocker) stop(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.stopped[id] = true
+}
+
 func (d *stopDocker) take() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()

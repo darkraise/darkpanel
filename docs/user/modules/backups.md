@@ -398,6 +398,18 @@ pre-restore snapshot of what it is about to overwrite. The result names that sna
 in place to go back. A run forgets pre-restore snapshots after 30 days. When
 the pre-restore snapshot fails or misses files, nothing is restored.
 
+Before that, and before it stops a container, a restore of files or of a volume
+works out the room it needs on each file system, in blocks of 4 KiB: what every
+file grows by, and one block for every directory the host lacks. When a file
+system has less free, the restore fails with `backups.no_space`, having changed
+nothing. A file that shrinks, or that the restore of a volume deletes, makes no
+room for the others: restic writes them in no fixed order and deletes last. A
+sparse file that has changed, such as a disk image, needs the room of its full
+size, because restic fills its holes. Below a directory that is a symbolic link
+on the host now, every file needs its full room: restic puts a directory in the
+link's place. On a file system that compresses, files count with their
+uncompressed size.
+
 - **Files:** the paths you choose, or every path of the snapshot, are
   written back where they were. Files and directories that the snapshot
   does not hold stay as they are. A path in or below `/proc`, `/sys`,
@@ -533,7 +545,7 @@ the undo of an earlier one.
 | `backups.wrong_password` | restic refused the password. Paste the recovery kit's password of this repository. |
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
-| `backups.no_space` | The disk lacks room for a restored copy. Free space or restore fewer paths. |
+| `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
 | `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first. A new location is refused as long as the controller holds a repository password for the destination: add another destination instead. See [Destinations](#destinations). |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |

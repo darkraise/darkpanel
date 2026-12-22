@@ -48,6 +48,8 @@ type restoreFake struct {
 	backup  func(cmd core.Cmd, stdout io.Writer) error
 	restore func(cmd core.Cmd) error
 	event   func(string)
+	// onList runs before ls answers.
+	onList func()
 	// dump writes what restic dump prints ("file <path>" when nil), and
 	// inputs are what each backup --stdin read.
 	dump   func(cmd core.Cmd, stdout io.Writer) error
@@ -125,6 +127,9 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, s
 		_, err := fmt.Fprintf(stdout, `{"total_size":%d,"total_file_count":3,"snapshots_count":1}`+"\n", size)
 		return err
 	case "ls":
+		if f.onList != nil {
+			f.onList()
+		}
 		_, err := io.WriteString(stdout, listing)
 		return err
 	case "backup":
@@ -220,8 +225,10 @@ type restoreRig struct {
 	tasks *taskUnits
 	dir   string // the restores tree
 	free  uint64 // free bytes under dir
-	eng   *lifecycle.Engine
-	proc  *lifecycle.Engine
+	// hostFree answers the free bytes of every other directory of the host.
+	hostFree func(dir string) uint64
+	eng      *lifecycle.Engine
+	proc     *lifecycle.Engine
 }
 
 func newRestoreRig(t *testing.T, lockWait time.Duration) *restoreRig {
@@ -236,10 +243,13 @@ func newRestoreRig(t *testing.T, lockWait time.Duration) *restoreRig {
 	r.mod = rr.m
 	r.mod.d.restoresDir, r.mod.d.lockWait = r.dir, lockWait
 	r.mod.d.free = func(dir string) (uint64, error) {
-		if dir != r.dir {
-			return 0, fmt.Errorf("free space asked of %s, want %s", dir, r.dir)
+		switch {
+		case dir == r.dir:
+			return r.free, nil
+		case r.hostFree != nil:
+			return r.hostFree(dir), nil
 		}
-		return r.free, nil
+		return 0, fmt.Errorf("free space asked of %s, want %s", dir, r.dir)
 	}
 	r.files = platform.NewFiles(platform.FilesConfig{
 		Owned: map[string][]core.OwnedPath{ID: {

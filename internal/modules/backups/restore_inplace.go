@@ -487,15 +487,11 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
-	var size int64
-	if len(r.in.Paths) > 0 {
-		// The listing that sizes the paths also refuses one the snapshot
-		// does not hold, which restic would restore as nothing.
-		if size, err = restoreSize(ctx, r.rc, r.secrets, RestoreCopyInput{Snapshot: r.snap.ID, Paths: r.in.Paths}); err != nil {
-			return RestoredInplace{}, core.Definite(err)
-		}
-	}
 	if err := r.refusedInSnapshot(ctx); err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	size, err := r.checkRoom(ctx, r.t.paths, func(p string) string { return p })
+	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
 	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: slices.Clone(r.t.paths)}
@@ -517,6 +513,20 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 		args = append(args, "--include", p)
 	}
 	return out, r.restore(ctx, out, "/", size, r.resticRestore(args))
+}
+
+// checkRoom answers the size of the files at or below paths of the snapshot,
+// each of which the restore puts where place says. It refuses a chosen path
+// that the snapshot does not hold and, with backups.no_space, a restore that
+// needs more room on a file system than that has. What a volume's snapshot
+// lacks restic deletes last, so it makes no room.
+func (r inplaceRun) checkRoom(ctx context.Context, paths []string, place func(string) string) (int64, error) {
+	need := newRoom()
+	size, err := listNodes(ctx, r.rc, r.secrets, r.snap.ID, paths, r.in.Paths, func(n resticNode) error { return need.add(place(n.Path), n) })
+	if err != nil {
+		return 0, err
+	}
+	return size, need.check(r.h.m.d.free)
 }
 
 // resticRestore is a restore that restic runs with args.
@@ -619,6 +629,16 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 				"backups: containers an earlier attempt of this restore stopped did not start again, so nothing was restored: %w", err))
 		}
 	}
+	pre, begun, err := r.earlier(ctx, t.mount)
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	size, err := r.checkRoom(ctx, []string{t.recorded}, func(p string) string { return t.mount + strings.TrimPrefix(p, t.recorded) })
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
+	// Listed last: the check before can take minutes, and a container that is
+	// stopped by hand meanwhile is not one to start again.
 	keys, running, err := volumeUsers(ctx, docker, t.volume)
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
@@ -634,10 +654,6 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		return RestoredInplace{}, core.Definite(errcode.New(errcode.PlanStateChanged, fmt.Sprintf(
 			"other Compose projects use volume %s than when the plan was made (then %s, now %s); plan again",
 			t.volume, projectNames(stored), projectNames(keys))))
-	}
-	pre, begun, err := r.earlier(ctx, t.mount)
-	if err != nil {
-		return RestoredInplace{}, core.Definite(err)
 	}
 	st := stopState{Unit: unit, Containers: running}
 	if len(running) > 0 {
@@ -669,7 +685,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			}
 		}
 		out.PreRestoreSnapshot = pre
-		return r.restore(ctx, out, t.mount, 0, r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"}))
+		return r.restore(ctx, out, t.mount, size, r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"}))
 	}()
 	if len(running) > 0 {
 		if backErr := startAgain(ctx, d, tree, file, st); backErr != nil {
