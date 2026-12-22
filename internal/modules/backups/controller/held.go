@@ -162,8 +162,8 @@ func setRepo(ctx context.Context, tx *sql.Tx, hostID, destID, location, attachme
 	if attachment == "" {
 		state = repoMissing
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, location = ?, set_up_by = ?, revision = revision + 1
-		WHERE host_id = ? AND destination_id = ?`, state, attachment, location, change, hostID, destID)
+	_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, location = ?, set_up_by = ?, from_backup = 0,
+		revision = revision + 1 WHERE host_id = ? AND destination_id = ?`, state, attachment, location, change, hostID, destID)
 	if err == nil {
 		_, err = tx.ExecContext(ctx, `DELETE FROM backups_given_up WHERE host_id = ? AND destination_id = ? AND at != '' AND at < ?`,
 			hostID, destID, change)
@@ -473,11 +473,12 @@ func (k knownRepo) record(ctx context.Context, tx *sql.Tx, hostID string, next k
 // AfterRestore makes every held password of a restored controller database
 // count as needed: the host may have attached a repository again that it had
 // forgotten when the backup was taken. Its next list says whether the forget
-// still stands. Credentials stay withheld from it, since nothing in the backup
-// says that an admin set it up again. The hosts may also hold newer credentials
-// than those of the backup, so it records the version of these and forgets the
-// hosts'. A database without the module's schema, because its migrations
-// failed, has nothing to change.
+// still stands. Nor does the backup say what was given up after it was taken,
+// so no host is sent credentials before an admin says so, not even one whose
+// setup it has. The hosts may also hold newer credentials than those of the
+// backup, so it records the version of these and forgets the hosts'. A database
+// without the module's schema, because its migrations failed, has nothing to
+// change.
 func AfterRestore(ctx context.Context, tx *sql.Tx) error {
 	var states int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('backups_repo_passwords') WHERE name = 'state'`).Scan(&states); err != nil {
@@ -492,10 +493,10 @@ func AfterRestore(ctx context.Context, tx *sql.Tx) error {
 	}
 	for _, q := range []string{
 		`UPDATE backups_destinations SET restored_version = credentials_version WHERE restored_version = 0`,
-		`UPDATE backups_repo_passwords SET host_version = 0`,
+		`UPDATE backups_repo_passwords SET host_version = 0, from_backup = set_up_by != ''`,
 	} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
-			return fmt.Errorf("backups: record the credentials versions of the backup: %w", err)
+			return fmt.Errorf("backups: record what the backup says of the hosts: %w", err)
 		}
 	}
 	return nil

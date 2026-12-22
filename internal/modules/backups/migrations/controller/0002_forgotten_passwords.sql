@@ -16,6 +16,10 @@
 --     setup stands is sent credentials, which open the repositories of every
 --     host at the destination, and only it holds up a change of the
 --     destination.
+--   from_backup says that set_up_by comes from the backup the controller was
+--     restored from, which does not know whether the repository was given up
+--     after it was taken. Nothing is sent to the host then until an admin
+--     changes the destination or sets the repository up again.
 --   pushed_version is the credentials version the controller delivered.
 -- The host said these, '' and 0 while it did not:
 --   attachment is the host's change that attached the repository. The setup
@@ -41,6 +45,7 @@ CREATE TABLE backups_repo_passwords_new (
     password_ct    BLOB,
     location       TEXT NOT NULL DEFAULT '',
     set_up_by      TEXT NOT NULL DEFAULT '',
+    from_backup    INTEGER NOT NULL DEFAULT 0 CHECK (from_backup IN (0, 1)),
     pushed_version INTEGER NOT NULL DEFAULT 0,
     attachment     TEXT NOT NULL DEFAULT '',
     host_location  TEXT NOT NULL DEFAULT '',

@@ -471,15 +471,16 @@ func load(ctx context.Context, q querier, id string) (row, error) {
 // since it can be enrolled again under its record; one that gave its
 // repository up does not, nor does one whose record is gone.
 type user struct {
-	ID, Name string
-	Password bool // the controller holds the password of its repository
-	SetUp    bool // an admin's setup of its repository stands
-	Attached bool // it has its repository there; what it said before its setup was undone does not count
-	Enrolled bool
-	Pushed   int    // the credentials version the controller delivered to it
-	Version  int    // the credentials version it last said it holds
-	Location string // where an admin set its repository up
-	Claimed  string // where it last said that it has it
+	ID, Name   string
+	Password   bool // the controller holds the password of its repository
+	SetUp      bool // an admin's setup of its repository stands
+	FromBackup bool // the setup is known only from the backup the controller was restored from
+	Attached   bool // it has its repository there; what it said before its setup was undone does not count
+	Enrolled   bool
+	Pushed     int    // the credentials version the controller delivered to it
+	Version    int    // the credentials version it last said it holds
+	Location   string // where an admin set its repository up
+	Claimed    string // where it last said that it has it
 }
 
 // canForget reports whether u can be asked to forget its repository.
@@ -517,7 +518,7 @@ func (u user) behind(r row) bool {
 // and so left nothing: it may have left the repository on the host, which only
 // the host can say.
 func users(ctx context.Context, q querier, id string) ([]user, error) {
-	rows, err := q.QueryContext(ctx, `SELECT h.id, h.name, p.password_ct IS NOT NULL, `+stands+`,
+	rows, err := q.QueryContext(ctx, `SELECT h.id, h.name, p.password_ct IS NOT NULL, `+stands+`, p.from_backup,
 			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.pushed_version, p.host_version,
 			p.location, p.host_location
 		FROM backups_repo_passwords p JOIN core_hosts h ON h.id = p.host_id
@@ -535,7 +536,7 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 	var out []user
 	for rows.Next() {
 		var u user
-		if err := rows.Scan(&u.ID, &u.Name, &u.Password, &u.SetUp, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version,
+		if err := rows.Scan(&u.ID, &u.Name, &u.Password, &u.SetUp, &u.FromBackup, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version,
 			&u.Location, &u.Claimed); err != nil {
 			return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 		}
@@ -1034,6 +1035,15 @@ func (c change) record(ctx context.Context, env core.Env, tx *sql.Tx) error {
 			return fmt.Errorf("backups: record that %s is sent no credentials: %w", u.Name, err)
 		}
 	}
+	for _, u := range c.hosts {
+		if !u.SetUp || !u.FromBackup {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET from_backup = 0 WHERE host_id = ? AND destination_id = ?`,
+			u.ID, c.r.ID); err != nil {
+			return fmt.Errorf("backups: record that %s is sent credentials: %w", u.Name, err)
+		}
+	}
 	return nil
 }
 
@@ -1057,6 +1067,10 @@ func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in Destinatio
 	if names := userNamesOf(c.hosts, func(u user) bool { return !u.SetUp && !slices.Contains(withheld, u.Name) }); len(names) > 0 {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "not sent to " + strings.Join(names, ", ") +
 			": no setup of its repository here by an admin stands"})
+	}
+	if names := userNamesOf(c.hosts, func(u user) bool { return u.SetUp && u.FromBackup }); len(names) > 0 {
+		diff = append(diff, core.DiffLine{Op: "+", Text: "sent to " + strings.Join(names, ", ") + " from now on: the controller knows of its setup " +
+			"from the backup it was restored from; name the host in withhold if its repository was given up after that"})
 	}
 	if len(withheld) > 0 {
 		diff = append(diff, core.DiffLine{Op: "-", Text: "sent to " + strings.Join(withheld, ", ") + " no more, until an admin sets its repository up again; " +
@@ -1541,7 +1555,8 @@ type SFTPView struct {
 // Destination is a backup destination as reads and changes answer it. Hosts
 // names the hosts whose repositories use it, not those that forgot theirs.
 // OutOfDate names the hosts in Hosts the controller has not yet delivered
-// CredentialsVersion to: "Credentials out of date".
+// CredentialsVersion to: "Credentials out of date". After a restore of the
+// controller they are sent only what the next update stores.
 type Destination struct {
 	ID                  string    `json:"id"`
 	Name                string    `json:"name"`

@@ -80,8 +80,14 @@ hour when it failed otherwise. A recovery kit names the access key or the SFTP
 user the host had when it was shown: after you change one, reveal each host's
 kit again and save it.
 
-After the controller was restored from a backup older than a destination's last
-change, the hosts hold newer credentials than it does. They keep these, and
+After the controller was restored from a backup, it sends no host the
+credentials of a destination until you update the destination or set the host up
+there again. The backup does not know whose repository was given up after it was
+taken, so read the plan of that update: it names the hosts that are sent the
+credentials from then on. Name a host that is not to have them in `withhold`.
+
+When the backup is older than a destination's last change, the hosts hold newer
+credentials than the controller. They keep these, and
 `backups.destination.list` names them under `newerCredentials`. The next update
 of the destination has to bring the current credentials, or it would send the
 hosts the old ones: it is refused without the secret key or the application

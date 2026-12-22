@@ -144,9 +144,9 @@ func (p pusher) run(ctx context.Context) error {
 
 // pushDue is the SQL condition that the host of p is sent the credentials of
 // destination d: it has its repository there, an admin's setup of it stands,
-// and its credentials are older. user.newer says when they are not, which after
-// a restore only the host's list tells.
-const pushDue = stands + ` AND p.state = 'attached'
+// not only by the word of a backup, and its credentials are older. user.newer
+// says when they are not, which after a restore only the host's list tells.
+const pushDue = stands + ` AND p.from_backup = 0 AND p.state = 'attached'
 	AND p.pushed_version < d.credentials_version AND p.host_version <= d.credentials_version
 	AND (d.restored_version = 0 OR p.host_version BETWEEN 1 AND max(d.restored_version, p.pushed_version))`
 

@@ -1568,6 +1568,84 @@ func TestForgottenBeforeAControllerRestore(t *testing.T) {
 	}
 }
 
+// A backup knows the setups of its time, not what was given up after it. A
+// controller restored from it sends nobody anything until an admin changes the
+// destination, whose plan names the hosts, or sets one up again.
+func TestNothingIsSentOnABackupsWord(t *testing.T) {
+	restored := func(t *testing.T) *repoRig {
+		r := newRepoRig(t)
+		r.setUp(repoHost, false)
+		r.watch(&hostReads{})
+		r.disp.setOffline(repoHost, true)
+		r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-of-now")))
+		image := r.image(repoHost)
+		r.disp.setOffline(repoHost, false)
+		r.restored(func() { r.forget(repoHost) })
+		r.putBack(repoHost, image)
+		r.disp.plans = nil
+		for range 2 {
+			r.watch(&hostReads{})
+			if err := r.push(repoHost); err != nil {
+				t.Error(err)
+			}
+		}
+		if got := r.hostSecret(repoHost); got != secret || len(r.disp.plans) != 0 {
+			t.Fatalf("restored, the host holds %q after %v; want nothing sent to it", got, r.disp.plans)
+		}
+		return r
+	}
+	wantSent := func(t *testing.T, r *repoRig, want string) {
+		t.Helper()
+		r.watch(&hostReads{})
+		if got := r.hostSecret(repoHost); got != want {
+			t.Errorf("the host holds %q, want %q", got, want)
+		}
+	}
+	t.Run("an update that names it", func(t *testing.T) {
+		r := restored(t)
+		in := updateOf(r.destination, rotated("AKIA2", "S3CRET-next"))
+		if pv, err := r.env.plan("update", in); err != nil || !strings.Contains(diffText(pv), "+ sent to web-1 from now on") {
+			t.Errorf("update: %v, plan\n%s\nwant web-1 named", err, diffText(pv))
+		}
+		r.env.run("update", in)
+		wantSent(t, r, "S3CRET-next")
+		if pv, err := r.env.plan("update", in); err != nil || strings.Contains(diffText(pv), "from now on") {
+			t.Errorf("the next update: %v, plan\n%s\nwant no more said of the backup", err, diffText(pv))
+		}
+	})
+	t.Run("an update that leaves it out", func(t *testing.T) {
+		r := restored(t)
+		if pv, err := r.env.plan("update", r.withholding("S3CRET-next")); err != nil || strings.Contains(diffText(pv), "from now on") {
+			t.Errorf("update: %v, plan\n%s\nwant web-1 not promised anything", err, diffText(pv))
+		}
+		r.env.run("update", r.withholding("S3CRET-next"))
+		wantSent(t, r, secret)
+		r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-third")))
+		wantSent(t, r, secret)
+	})
+	t.Run("an undo", func(t *testing.T) {
+		r := restored(t)
+		var update string
+		if err := r.env.db.Read().QueryRow(`SELECT max(id) FROM core_changes WHERE action = 'backups.destination.update'`).Scan(&update); err != nil {
+			t.Fatal(err)
+		}
+		r.env.undo(update)
+		wantSent(t, r, secret)
+	})
+	t.Run("a setup", func(t *testing.T) {
+		r := restored(t)
+		r.forget(repoHost)
+		r.setUp(repoHost, true)
+		wantSent(t, r, "S3CRET-of-now")
+		in := updateOf(r.destination, rotated("AKIA2", "S3CRET-next"))
+		if pv, err := r.env.plan("update", in); err != nil || strings.Contains(diffText(pv), "from now on") {
+			t.Errorf("the next update: %v, plan\n%s\nwant nothing said of the backup", err, diffText(pv))
+		}
+		r.env.run("update", in)
+		wantSent(t, r, "S3CRET-next")
+	})
+}
+
 // A revoked host is sent nothing, so what it said last of its credentials holds
 // nothing up. It is shown all the same: it can be enrolled again.
 func TestRevokedHostHoldsNothingUp(t *testing.T) {

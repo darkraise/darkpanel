@@ -111,7 +111,9 @@ each addition.
   The host's refusal counts only as long as the credentials did not change.
   The ids of the controller's changes tell whether it was asked before or after
   a setup began. An update of the destination can end a setup without asking the
-  host at all.
+  host at all. A backup of the controller says nothing of what was given up after
+  it was taken, so a restored controller sends nothing until an admin updates the
+  destination.
 - **Automatic changes.** Two controller services change hosts with no person
   acting: the stacks poller deploys new commits of a stack with automatic
   deploy on as `system:auto-deploy`, and the image check service updates

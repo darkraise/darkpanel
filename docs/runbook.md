@@ -262,8 +262,9 @@ sudo darkpanel controller quarantine release
    [Settle the restore quarantine](user/administration.md#settle-the-restore-quarantine).
 
 8. Look for what changed at the backup destinations after the backup was taken.
-   Run this a minute after the quarantine has ended, and again when a host that
-   was offline is back:
+   Until you update a destination, the restored controller sends no host the
+   credentials of that destination. Run this a minute after the quarantine has
+   ended, and again when a host that was offline is back:
 
 ```sh
 darkpanel backups destination list
@@ -282,9 +283,10 @@ darkpanel backups destination list
      at its old place. Move it to the location the host's **Backups** tab
      shows.
 
-   The controller no longer knows whose repository was given up since. If you did
-   that because you no longer trust a host, forget the repository there again,
-   revoke the host, or leave it out of the update:
+   The plan of an update names the hosts that are sent its credentials from then
+   on. The controller knows of their setups from the backup, not whose repository
+   was given up since. If you did that because you no longer trust a host, leave
+   it out of the update, or revoke it before:
 
 ```sh
 darkpanel backups destination update --id <id> --withhold <host> --input offsite.json
