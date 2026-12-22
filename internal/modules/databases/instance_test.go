@@ -642,7 +642,7 @@ func TestCreateFlow(t *testing.T) {
 	}
 
 	wantExec := []execCall{{
-		Container: "darkpanel-db-pg1", User: "postgres",
+		Container: "darkpanel-db-pg1", User: "postgres", Env: pgServerNames,
 		Cmd: []string{"psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres",
 			"-v", "db=app", "-v", "owner=app_owner"},
 		Stdin: pgUnlogged + `CREATE ROLE :"owner" LOGIN PASSWORD '` + rigOwner + `';
@@ -923,7 +923,7 @@ func TestExecSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []execCall{
-		{Container: "darkpanel-db-pg1", User: "postgres", Stdin: "SELECT 1;\n",
+		{Container: "darkpanel-db-pg1", User: "postgres", Env: pgServerNames, Stdin: "SELECT 1;\n",
 			Cmd: []string{"psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "app", "-v", "a=x y", "-v", "b=2"}},
 		{Container: "darkpanel-db-my1", Env: []string{"MYSQL_PWD=" + rigSuper}, Stdin: "SELECT 1;\n",
 			Cmd: []string{"mysql", "--batch", "--skip-column-names", "-u", "root", "shop"}},

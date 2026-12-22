@@ -423,6 +423,36 @@ func TestLoadCommands(t *testing.T) {
 	}
 }
 
+// A database's owner can put a function or an operator beside the server's
+// own, and one that fits a call better wins over them. Every session of the
+// superuser therefore looks names up in the server's schema alone, whatever
+// the owner has set for the database.
+func TestSuperuserSessionsFindOnlyTheServersNames(t *testing.T) {
+	pg := Instance{Name: "pg1", Engine: EnginePostgres, Major: "17", Container: "darkpanel-db-pg1", SuperPassword: "s3cretPW"}
+	const pinned = "PGOPTIONS=-c search_path=pg_catalog,pg_temp"
+	var envs [][]string
+	api := execFunc(func(ec dockerapi.ExecCreate, _ string) (string, int, string) {
+		if ec.Cmd[0] == "psql" {
+			envs = append(envs, ec.Env)
+		}
+		return "", 0, ""
+	})
+	if _, err := execSQL(context.Background(), api, pg, "app", "SELECT 1;\n", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreGlobals(context.Background(), api, pg, []byte("CREATE ROLE a;\n")); err != nil {
+		t.Fatal(err)
+	}
+	if len(envs) < 2 {
+		t.Fatalf("%d sessions, want one for the statement and one for the globals at least", len(envs))
+	}
+	for i, env := range envs {
+		if !slices.Contains(env, pinned) {
+			t.Errorf("session %d has the environment %q, want %s", i, env, pinned)
+		}
+	}
+}
+
 // globalsExecs records the execs of a RestoreGlobals call.
 type globalsExecs struct {
 	cmds   [][]string

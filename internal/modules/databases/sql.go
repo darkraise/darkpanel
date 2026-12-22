@@ -129,6 +129,11 @@ REVOKE ALL ON DATABASE :"db" FROM :"user";
 `
 )
 
+// pgServerNames makes a superuser's session find the server's own functions
+// and operators only. The owner of a database can put others beside them, and
+// one of those that fits a call better would run as the superuser.
+var pgServerNames = []string{"PGOPTIONS=-c search_path=pg_catalog,pg_temp"}
+
 func mysqlIdent(name string) string { return "`" + name + "`" }
 
 // mysqlGrantDB is db as a database-level GRANT or REVOKE names it. MySQL
@@ -412,7 +417,7 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 	secrets := []string{inst.SuperPassword}
 	switch inst.Engine {
 	case EnginePostgres:
-		ec = dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-U", "postgres", "-d", "postgres"}, User: "postgres", AttachStdin: true}
+		ec = dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-U", "postgres", "-d", "postgres"}, User: "postgres", Env: pgServerNames, AttachStdin: true}
 		salt := make([]byte, 16)
 		_, _ = rand.Read(salt) // never fails
 		verifier, err := pgVerifier(inst.SuperPassword, salt)

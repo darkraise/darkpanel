@@ -291,7 +291,7 @@ func execScript(ctx context.Context, api Execer, inst Instance, db, stmt string,
 		for _, k := range slices.Sorted(maps.Keys(vars)) {
 			cmd = append(cmd, "-v", k+"="+vars[k])
 		}
-		ec = dockerapi.ExecCreate{Cmd: cmd, User: "postgres", AttachStdin: true}
+		ec = dockerapi.ExecCreate{Cmd: cmd, User: "postgres", Env: pgServerNames, AttachStdin: true}
 		if len(secrets) > 0 {
 			stmt = pgUnlogged + stmt
 		}
