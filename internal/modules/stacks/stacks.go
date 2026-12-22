@@ -79,6 +79,8 @@ type deps struct {
 	healthPoll, healthWait time.Duration
 	// planFetch, when set, replaces planFetchTimeout.
 	planFetch time.Duration
+	// planLock, when set, replaces planLockWait.
+	planLock time.Duration
 	// resolved checks a resolved configuration; CheckResolved when nil.
 	resolved func(cfg []byte, repoDir, dataDir string) []Violation
 }

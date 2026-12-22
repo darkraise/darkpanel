@@ -178,7 +178,8 @@ untrusted stack policy on the commit and lists the data directories the
 deploy creates. The preview reads the commit as `git archive` writes it,
 which applies the repository's `.gitattributes`; a Compose file the archive
 leaves out is named in the plan. A plan made while a fetch or a deploy of the
-same stack is running is refused with `core.change_busy`.
+same stack is running waits up to 10 seconds for it to end, and is then refused
+with `core.change_busy`.
 
 The deploy then records the image each service runs, checks the commit out,
 writes the `.env` file from the stored values, and, for an untrusted stack,

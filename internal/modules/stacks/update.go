@@ -93,7 +93,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	unlock, ok, err := tryLockStack(filepath.Join(h.m.d.treeDir, r.Name))
+	unlock, ok, err := h.m.planLock(ctx, r.Name)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}

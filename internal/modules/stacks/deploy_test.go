@@ -76,6 +76,7 @@ func newWorld(t *testing.T, r *rig) *world {
 	}
 	r.docker.w = w
 	r.m.d.healthWait, r.m.d.healthPoll = 80*time.Millisecond, time.Millisecond
+	r.m.d.planLock = 20 * time.Millisecond
 	r.m.d.resolved = func(cfg []byte, repoDir, dataDir string) []Violation {
 		w.mu.Lock()
 		w.resolvedSeen = append(w.resolvedSeen, cfg)
@@ -1313,5 +1314,43 @@ func TestAutoAttemptRecorded(t *testing.T) {
 	}
 	if a := auto(); a != nil {
 		t.Errorf("a deploy by a person left auto %+v", a)
+	}
+}
+
+// A plan made while the controller fetches the stack waits for the fetch and
+// is refused only when the holder keeps the stack longer than that.
+func TestPlansWaitForAFetch(t *testing.T) {
+	for name, plan := range map[string]func(*deployRig) error{
+		"deploy": func(r *deployRig) error { _, err := r.planDeploy("shop", c1); return err },
+		"update": func(r *deployRig) error { _, err := r.planUpdate("shop"); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := deployed(t)
+			hold := func() (unlock func()) {
+				unlock, ok, err := tryLockStack(filepath.Join(r.treeDir, "shop"))
+				if err != nil || !ok {
+					t.Fatalf("hold the stack: %v, %v", ok, err)
+				}
+				return unlock
+			}
+			unlock := hold()
+			err := plan(r)
+			unlock()
+			wantCode(t, err, errcode.ChangeBusy)
+
+			r.m.d.planLock = time.Minute
+			time.AfterFunc(100*time.Millisecond, hold())
+			if err := plan(r); err != nil {
+				t.Errorf("a plan while a short fetch held the stack: %v", err)
+			}
+
+			gone, cancel := context.WithCancel(context.Background())
+			unlock = hold()
+			defer unlock()
+			time.AfterFunc(50*time.Millisecond, cancel)
+			if _, _, err := r.m.planLock(gone, "shop"); !errors.Is(err, context.Canceled) {
+				t.Errorf("a plan whose caller went away while it waited: %v, want its cancellation", err)
+			}
+		})
 	}
 }

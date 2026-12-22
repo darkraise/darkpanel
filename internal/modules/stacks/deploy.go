@@ -36,8 +36,10 @@ const (
 	// apply's own plan share the caller's time, and one that a server which
 	// hangs uses up would hold the stack's mutex and end without an answer.
 	planFetchTimeout = time.Minute
-	// lockPoll is how often a deploy or an undo tries the stack's mutex
-	// while a fetch holds it.
+	// planLockWait is how long a plan waits for the stack's mutex.
+	planLockWait = 10 * time.Second
+	// lockPoll is how often a plan, a deploy or an undo tries the stack's
+	// mutex while a fetch holds it.
 	lockPoll = 500 * time.Millisecond
 	// keepDeploys is how many deploy rows a stack keeps.
 	keepDeploys = 20
@@ -133,6 +135,19 @@ func lockStack(ctx context.Context, dir string) (unlock func(), err error) {
 	}
 }
 
+// planLock takes the mutex of stack name for a plan: the controller fetches a
+// stack by itself, and a plan made in that moment waits for the fetch. ok is
+// false when the holder still has it after planLockWait.
+func (m module) planLock(ctx context.Context, name string) (unlock func(), ok bool, err error) {
+	wctx, cancel := context.WithTimeout(ctx, cmp.Or(m.d.planLock, planLockWait))
+	defer cancel()
+	unlock, err = lockStack(wctx, filepath.Join(m.d.treeDir, name))
+	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil, false, nil
+	}
+	return unlock, err == nil, err
+}
+
 // target is the stack in names and the commit it asks for, or the refusal.
 func (h deploy) target(ctx context.Context, env core.Env, in DeployInput) (row, error) {
 	r, err := h.m.recorded(ctx, env, in.Name)
@@ -180,7 +195,7 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	unlock, ok, err := tryLockStack(filepath.Join(h.m.d.treeDir, r.Name))
+	unlock, ok, err := h.m.planLock(ctx, r.Name)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
