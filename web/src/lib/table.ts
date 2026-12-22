@@ -25,6 +25,9 @@ export const STACKED_BODY = "@max-3xl:flex @max-3xl:flex-col @max-3xl:gap-3"
 export const STACKED_ROW = "@max-3xl:flex @max-3xl:flex-col @max-3xl:gap-1 @max-3xl:rounded-lg @max-3xl:border @max-3xl:border-border @max-3xl:p-3"
 export const STACKED_CELL =
   "@max-3xl:flex @max-3xl:max-w-none @max-3xl:items-center @max-3xl:whitespace-normal @max-3xl:text-right @max-3xl:wrap-anywhere @max-3xl:justify-between @max-3xl:gap-3 @max-3xl:h-auto @max-3xl:overflow-visible @max-3xl:p-0 @max-3xl:text-left @max-3xl:before:shrink-0 @max-3xl:before:text-xs @max-3xl:before:text-muted-foreground @max-3xl:before:content-[attr(data-label)]"
+// A cell that needs the whole width of the card has its column's name above it.
+export const STACKED_WIDE_CELL =
+  "@max-3xl:flex @max-3xl:max-w-none @max-3xl:flex-col @max-3xl:items-start @max-3xl:gap-1 @max-3xl:whitespace-normal @max-3xl:wrap-anywhere @max-3xl:h-auto @max-3xl:overflow-visible @max-3xl:p-0 @max-3xl:before:text-xs @max-3xl:before:text-muted-foreground @max-3xl:before:content-[attr(data-label)]"
 
 // The same for a table in a sheet, which is never as wide as 48rem: it stacks
 // below 28rem.

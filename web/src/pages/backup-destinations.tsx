@@ -16,19 +16,21 @@ import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, ReadState } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
-import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
+import { DESTINATIONS_QUERY_KEY, hostNames, hostStates, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
 import { useReviews } from "@/lib/reviews"
+import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 import { DestinationForm } from "./destination-form"
+import { DestinationHosts } from "./destination-hosts"
 
 type Dialogue =
   | { kind: "form"; destination: BackupDestination | null }
   | { kind: "test"; destination: BackupDestination }
   | { kind: "delete"; destination: BackupDestination }
 
-// How often the list is read while hosts still hold old credentials: they are
-// sent after the change that made them has ended.
+// How often the list is read while hosts still have to be sent the credentials,
+// which happens after the change that made them has ended.
 const STALE_POLL_MS = 10_000
 // How often it is read otherwise: the controller checks once a minute which
 // hosts still have their repositories, and no event says that one is gone.
@@ -47,10 +49,6 @@ const PROBE: Record<ProbeResult["result"], [Status, string, (host: string) => st
 
 function listDestinations(): Promise<{ destinations: BackupDestination[] }> {
   return readAction("backups.destination.list", 1)
-}
-
-function hostNames(ids: string[], hosts: Host[] | undefined): string[] {
-  return ids.map((id) => hosts?.find((h) => h.id === id || h.name === id)?.name ?? id)
 }
 
 function Truncated({ text, width }: { text: string; width: string }) {
@@ -134,7 +132,7 @@ function RowActions({ destination, hosts, onPick }: { destination: BackupDestina
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onPick)
   const users = hostNames(destination.hosts, hosts)
   return (
-    <div className="flex justify-end">
+    <div className="flex w-full justify-end">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" ref={trigger} aria-label={`Actions for ${destination.name}`}>
@@ -161,45 +159,44 @@ function RowActions({ destination, hosts, onPick }: { destination: BackupDestina
 
 function DestinationsTable({ destinations, hosts, onPick }: { destinations: BackupDestination[]; hosts: Host[] | undefined; onPick: (d: Dialogue) => void }) {
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead>Kind</TableHead>
-          <TableHead>Location</TableHead>
-          <TableHead>Hosts using it</TableHead>
-          <TableHead>
-            <span className="sr-only">Actions</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {destinations.map((d) => {
-          const stale = hostNames(d.outOfDate, hosts)
-          return (
-            <TableRow key={d.id}>
-              <TableCell className="font-medium">
+    <div className={STACKED_FRAME}>
+      <Table aria-label="Backup destinations" ref={focusableScroller("Backup destinations table")} className={STACKED_TABLE}>
+        <TableHeader className={STACKED_HEAD}>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Kind</TableHead>
+            <TableHead>Location</TableHead>
+            <TableHead>Hosts using it</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className={STACKED_BODY}>
+          {destinations.map((d) => (
+            <TableRow key={d.id} className={STACKED_ROW}>
+              <TableCell data-label="Name" className={`font-medium ${STACKED_CELL}`}>
                 <Truncated text={d.name} width="24ch" />
               </TableCell>
-              <TableCell>{KIND_LABELS[d.kind]}</TableCell>
-              <TableCell className="font-mono text-xs">
-                <Truncated text={d.location} width="40ch" />
+              <TableCell data-label="Kind" className={STACKED_CELL}>
+                {KIND_LABELS[d.kind]}
               </TableCell>
-              <TableCell>
-                <div className="flex w-max max-w-[36ch] flex-col items-start gap-1 wrap-anywhere whitespace-normal">
-                  <span>{d.hosts.length === 0 ? "None" : hostNames(d.hosts, hosts).join(", ")}</span>
-                  {stale.length > 0 && <StatusPill status="warn" label={`Credentials out of date on ${stale.length === 1 ? stale[0] : `${stale.length} hosts`}`} />}
-                  {stale.length > 1 && <span className="text-xs text-muted-foreground">{`Out of date: ${stale.join(", ")}`}</span>}
-                </div>
+              <TableCell data-label="Location" className={STACKED_WIDE_CELL}>
+                <span className="block max-w-[40ch] truncate font-mono text-xs @max-3xl:max-w-none @max-3xl:whitespace-normal" title={d.location}>
+                  {d.location}
+                </span>
               </TableCell>
-              <TableCell>
+              <TableCell data-label="Hosts using it" className={STACKED_WIDE_CELL}>
+                <DestinationHosts destination={d} hosts={hosts} onEdit={(destination) => onPick({ kind: "form", destination })} />
+              </TableCell>
+              <TableCell className={STACKED_CELL}>
                 <RowActions destination={d} hosts={hosts} onPick={onPick} />
               </TableCell>
             </TableRow>
-          )
-        })}
-      </TableBody>
-    </Table>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   )
 }
 
@@ -208,7 +205,7 @@ export function BackupDestinationsPage() {
   const destinations = useQuery({
     queryKey: DESTINATIONS_QUERY_KEY,
     queryFn: listDestinations,
-    refetchInterval: ({ state }) => (state.data?.destinations.some((d) => d.outOfDate.length > 0) ? STALE_POLL_MS : IDLE_POLL_MS),
+    refetchInterval: ({ state }) => (state.data?.destinations.some((d) => hostStates(d).behind.length > 0) ? STALE_POLL_MS : IDLE_POLL_MS),
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const [dialogue, setDialogue] = useState<Exclude<Dialogue, { kind: "delete" }> | null>(null)

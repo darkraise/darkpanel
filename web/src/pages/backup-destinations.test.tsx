@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, expect, test, vi } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Host, Session } from "@/api/types"
 import { App } from "@/app"
 import { adminSession, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
@@ -173,6 +173,105 @@ test("the mark goes once the hosts have the new credentials", async () => {
   outOfDate = []
   await vi.advanceTimersByTimeAsync(10_000)
   await waitFor(() => expect(screen.queryByText("Credentials out of date on db-2")).toBeNull())
+})
+
+describe("how the hosts stand", () => {
+  // told are the lines the row of Offsite S3 has under the hosts using it.
+  async function told(over: Partial<BackupDestination>, kind: BackupDestination = s3) {
+    stub([{ ...kind, name: "Offsite S3", hosts: ["db-2", "web-1"], ...over }])
+    renderWithProviders(<BackupDestinationsPage />)
+    const row = (await screen.findByRole("cell", { name: "Offsite S3" })).closest("tr")!
+    // The links need the hosts' ids, which another read answers.
+    await waitFor(() => expect(within(row).queryByText(/h[12]/)).toBeNull())
+    return row
+  }
+  const lines = (row: HTMLElement) => within(row).queryAllByRole("listitem").map((l) => l.textContent)
+
+  test("one that is sent no credentials is named, with the place where it is set up again", async () => {
+    const row = await told({ credentialsWithheld: ["web-1"] })
+    expect(await within(row).findByText("No new credentials for web-1")).toBeTruthy()
+    const again = await within(row).findByRole("link", { name: "Set up again on web-1" })
+    expect([again.textContent, again.getAttribute("href")]).toEqual(["Set up again", "/hosts/h1/backups"])
+    await userEvent.setup().click(within(row).getByRole("button", { name: "About: No new credentials for web-1" }))
+    expect((await screen.findAllByText(/Revoke a host you do not know/)).length).toBeGreaterThan(0)
+  })
+
+  test.each([
+    ["No new credentials for 2 hosts", "Set up again", { credentialsWithheld: ["db-2", "web-1"] }],
+    ["Repositories of 2 hosts are elsewhere", "Compare the location", { elsewhere: ["db-2", "web-1"] }],
+  ])("several are named one by one, each with its own link: %s", async (label, what, over) => {
+    const row = await told(over)
+    expect(await within(row).findByText(label)).toBeTruthy()
+    await within(row).findByRole("link", { name: `${what} on db-2` })
+    expect(within(row).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([["db-2", "/hosts/h2/backups"], ["web-1", "/hosts/h1/backups"]])
+  })
+
+  test("several with newer credentials are named beside the one edit they need", async () => {
+    const row = await told({ newerCredentials: ["db-2", "web-1"] })
+    expect(await within(row).findByText("Newer credentials on 2 hosts")).toBeTruthy()
+    expect(within(row).getByText("Newer: db-2, web-1")).toBeTruthy()
+  })
+
+  test("one whose repository lies elsewhere is named, with the place that shows where", async () => {
+    const row = await told({ elsewhere: ["db-2"] })
+    expect(await within(row).findByText("Repository of db-2 is elsewhere")).toBeTruthy()
+    const compare = await within(row).findByRole("link", { name: "Compare the location on db-2" })
+    expect([compare.textContent, compare.getAttribute("href")]).toEqual(["Compare the location", "/hosts/h2/backups"])
+  })
+
+  test.each([
+    ["S3", s3, "Enter the current key"],
+    ["SFTP", sftp, "Make a new key pair"],
+  ])("newer credentials than the controller's ask for an edit: %s", async (_kind, of, way) => {
+    const row = await told({ newerCredentials: ["web-1"] }, of)
+    expect(await within(row).findByText("Newer credentials on web-1")).toBeTruthy()
+    const edit = within(row).getByRole("button", { name: `${way} of Offsite S3` })
+    expect(edit.textContent).toBe(way)
+    const user = userEvent.setup()
+    await user.click(edit)
+    await screen.findByRole("dialog", { name: "Edit destination Offsite S3" })
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(document.activeElement).toBe(edit))
+  })
+
+  test("each host is told once, by what comes first, the worst on top", async () => {
+    const all = ["a", "b", "c", "d"]
+    const row = await told({ hosts: all, outOfDate: ["b", "d"], newerCredentials: ["a", "c"], credentialsWithheld: ["a", "b"], withoutPassword: ["a", "b"], elsewhere: ["a"] })
+    expect(lines(row)).toEqual([
+      expect.stringMatching(/^Repository of a is elsewhere/),
+      expect.stringMatching(/^No new credentials for b/),
+      expect.stringMatching(/^Newer credentials on c/),
+      expect.stringMatching(/^Credentials out of date on d/),
+    ])
+  })
+
+  test.each([
+    ["out of date", { outOfDate: ["db-2"] }],
+    ["without a setup", { credentialsWithheld: ["db-2"], withoutPassword: ["db-2"] }],
+    ["elsewhere", { elsewhere: ["db-2"] }],
+  ])("nothing is asked for a host that is not enrolled: %s", async (_state, over) => {
+    expect(lines(await told({ hosts: ["db-2"], cannotForget: ["db-2"], ...over }))).toEqual([])
+  })
+
+  test("the key an edit has to bring is asked for, also when the host that holds it is not enrolled", async () => {
+    expect(lines(await told({ hosts: ["db-2"], cannotForget: ["db-2"], newerCredentials: ["db-2"] }))).toEqual([expect.stringMatching(/^Newer credentials on db-2/)])
+  })
+})
+
+test.each([
+  ["is sent none", { credentialsWithheld: ["h2"] }],
+  ["is not enrolled", { cannotForget: ["h2"] }],
+  ["has its repository elsewhere", { elsewhere: ["h2"] }],
+])("the list is not read in haste for a host that %s", async (_why, over) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const calls = stub([{ ...s3, outOfDate: ["h2"], ...over }])
+  renderWithProviders(<BackupDestinationsPage />)
+  await screen.findByRole("cell", { name: "Offsite S3" })
+  const listed = () => calls.filter((c) => c.path.includes("backups.destination.list")).length
+  await vi.advanceTimersByTimeAsync(50_000)
+  expect(listed()).toBe(1)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await waitFor(() => expect(listed()).toBe(2))
 })
 
 test("a repository its host forgot frees the destination without a reload", async () => {

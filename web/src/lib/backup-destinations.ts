@@ -1,3 +1,5 @@
+import type { Host } from "@/api/types"
+
 export type DestinationKind = "s3" | "b2" | "sftp"
 
 export interface BackupDestination {
@@ -31,3 +33,27 @@ export interface BackupDestination {
 export const KIND_LABELS: Record<DestinationKind, string> = { s3: "S3", b2: "B2", sftp: "SFTP" }
 
 export const DESTINATIONS_QUERY_KEY = ["backups", "destinations"] as const
+
+export function hostOf(ref: string, hosts: Host[] | undefined): Host | undefined {
+  return hosts?.find((h) => h.id === ref || h.name === ref)
+}
+
+export function hostNames(refs: string[], hosts: Host[] | undefined): string[] {
+  return refs.map((ref) => hostOf(ref, hosts)?.name ?? ref)
+}
+
+const without = (hosts: string[] = [], ...others: (string[] | undefined)[]) => hosts.filter((h) => !others.some((o) => o?.includes(h)))
+
+// hostStates are the hosts at d that their admin has to know something about,
+// the worst first and each under what to settle first: where its repository
+// lies, before it is set up again, and that, before the age of its credentials
+// matters. Of a host that is not enrolled only newer credentials count, since
+// they refuse an edit without the current key.
+export function hostStates(d: BackupDestination) {
+  return {
+    elsewhere: without(d.elsewhere, d.cannotForget),
+    withheld: without(d.credentialsWithheld, d.cannotForget, d.elsewhere),
+    newer: without(d.newerCredentials, d.credentialsWithheld),
+    behind: without(d.outOfDate, d.credentialsWithheld, d.cannotForget, d.elsewhere),
+  }
+}
