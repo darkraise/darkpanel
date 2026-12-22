@@ -94,6 +94,9 @@ func resticCtxFor(exec core.Runner, bin string, t controller.Target, location, p
 	return rc
 }
 
+// sshSaid begins a line of ssh's in restic's stderr.
+const sshSaid = "subprocess ssh: "
+
 // resticExit is a restic call that exited non-zero; Stderr is redacted of
 // every secret environment value by the runner. It still tells where the
 // repository is, which said leaves out.
@@ -112,6 +115,12 @@ func (e *resticExit) Error() string {
 // change's error or a log, which every reader of the host may see.
 func (e *resticExit) said() string {
 	text := lastMessage(e.Stderr, e.location)
+	// ssh says why no session started; restic knows only that the connection
+	// closed.
+	if i := strings.LastIndex(e.Stderr, sshSaid); i >= 0 && strings.Contains(text, "unable to start the sftp session") {
+		line, _, _ := strings.Cut(e.Stderr[i+len(sshSaid):], "\n")
+		text = strings.TrimRight(line, ". \r") + "; " + text
+	}
 	if e.hides == nil {
 		return text
 	}
