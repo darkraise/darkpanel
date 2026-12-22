@@ -204,7 +204,7 @@ func dialledBy(name string, hosts []enrolledHost) core.UsedName {
 // advertised is the name that new agents are told to dial. A connected agent
 // among silent, which do not say what they dial, may well dial it too.
 func advertised(name string, silent []enrolledHost) core.UsedName {
-	n := core.UsedName{Name: name, User: "new agents", Direct: true, Idle: true, Source: core.ModuleIDCore}
+	n := core.UsedName{Name: name, User: core.NewAgents, Direct: true, Idle: true, Source: core.ModuleIDCore}
 	live := slices.DeleteFunc(silent, func(h enrolledHost) bool { return !h.connected })
 	switch len(live) {
 	case 0:

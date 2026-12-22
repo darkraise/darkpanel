@@ -22,6 +22,9 @@ type UsedName struct {
 // hand: the page that manages the name changes no record.
 const AdviceNewAddress = "add the new address beside the old one first, then delete the old record"
 
+// NewAgents is the User of the name that new agents are told to dial.
+const NewAgents = "new agents"
+
 // UsedNames is what the collector of the names in use found, and what it
 // could not find out.
 type UsedNames struct {
