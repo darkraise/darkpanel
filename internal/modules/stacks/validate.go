@@ -177,7 +177,10 @@ func checkRelPath(field, p string) error {
 	return nil
 }
 
-func checkKnownHosts(line string) error {
+// checkKnownHosts refuses line unless it is one known_hosts line in which ssh
+// finds the server of u: with another server's, every fetch would end as a
+// changed host key.
+func checkKnownHosts(line string, u repoURL) error {
 	bad := invalid("/knownHosts", "a known_hosts line is one line: <host> <key type> <key>")
 	if len(line) > maxKnownHostsBytes || strings.ContainsAny(line, "\r\n") {
 		return bad
@@ -185,6 +188,9 @@ func checkKnownHosts(line string) error {
 	marker, hosts, _, _, rest, err := ssh.ParseKnownHosts([]byte(line))
 	if err != nil || marker != "" || len(hosts) == 0 || len(bytes.TrimSpace(rest)) != 0 {
 		return bad
+	}
+	if !u.namedIn(hosts) {
+		return invalid("/knownHosts", "the known_hosts line does not name the repository's server; a line for it starts with "+u.sshHost())
 	}
 	return nil
 }
@@ -256,7 +262,7 @@ func (f fields) check() error {
 		if !u.SSH {
 			return invalid("/knownHosts", "only an SSH repository takes a known_hosts line")
 		}
-		if err := checkKnownHosts(f.KnownHosts); err != nil {
+		if err := checkKnownHosts(f.KnownHosts, u); err != nil {
 			return err
 		}
 	}

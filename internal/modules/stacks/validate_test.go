@@ -1,6 +1,9 @@
 package stacks
 
 import (
+	"crypto/hmac"
+	"crypto/sha1" //nolint:gosec // G505: the hash of OpenSSH's known_hosts
+	"encoding/base64"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +57,76 @@ func TestRepoURLs(t *testing.T) {
 			continue
 		}
 		wantRefusal(t, err, errcode.StacksURLRefused, "/repository")
+	}
+}
+
+// hashedHost is host as ssh-keygen -H writes it into known_hosts.
+func hashedHost(host string) string {
+	salt := []byte("0123456789abcdefghij")
+	mac := hmac.New(sha1.New, salt)
+	mac.Write([]byte(host))
+	return "|1|" + base64.StdEncoding.EncodeToString(salt) + "|" + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// What OpenSSH 10.0 finds and does not find in a pasted line. One that it does
+// not find fails every fetch as a changed host key, which reads as an attack.
+func TestKnownHostsNamesTheServer(t *testing.T) {
+	const (
+		plain = "git@git.example.com:a/b.git"
+		other = "ssh://git@git.example.com:2222/a/b.git"
+		ipv6  = "ssh://git@[2001:DB8:0:0::1]/a/b.git"
+		ipv6p = "ssh://git@[2001:DB8:0:0::1]:2222/a/b.git"
+	)
+	_, key, _ := strings.Cut(testHostKey, " ")
+	for _, c := range []struct {
+		url, hosts string
+		found      bool
+	}{
+		{plain, "git.example.com", true},
+		{plain, "github.com", false},
+		{plain, "Git.Example.COM", true},
+		{"git@Git.Example.COM:a/b.git", "git.example.com", true},
+		{plain, "192.0.2.4,git.example.com", true},
+		{plain, "*.example.com", true},
+		{plain, "gi?.example.com", true},
+		{plain, "*.example.org", false},
+		{plain, "*.example.com,!git.example.com", false},
+		{plain, "!github.com", false},
+		{plain, "git.example.co", false},
+		{plain, "gitXexample.com", false},
+		{plain, "[git.example.com]:22", false},
+		{plain, "[git.example.com]:2222", false},
+		{plain, hashedHost("git.example.com"), true},
+		{plain, hashedHost("github.com"), false},
+		{plain, "|1|nonsense", false},
+		{plain, "|2|" + strings.TrimPrefix(hashedHost("git.example.com"), "|1|"), false},
+		{other, "[git.example.com]:2222", true},
+		{other, "[*.example.com]:2222", true},
+		{other, "[git.example.com]:23", false},
+		{other, hashedHost("[git.example.com]:2222"), true},
+		// ssh looks for the host alone when it finds no line with the port.
+		{other, "git.example.com", true},
+		{other, hashedHost("git.example.com"), true},
+		{other, "github.com", false},
+		{ipv6, "2001:db8::1", true},
+		{ipv6, "2001:DB8::1", true},
+		{ipv6, "2001:DB8:0:0::1", false},
+		{ipv6, "[2001:db8::1]", false},
+		{ipv6p, "[2001:db8::1]:2222", true},
+	} {
+		u := mustRepo(t, c.url)
+		err := checkKnownHosts(c.hosts+" "+key, u)
+		switch {
+		case c.found && err != nil:
+			t.Errorf("%s with a line for %s: %v", c.url, c.hosts, err)
+		case !c.found && err == nil:
+			t.Errorf("%s with a line for %s is accepted", c.url, c.hosts)
+		case !c.found:
+			wantRefusal(t, err, errcode.InvalidInput, "/knownHosts")
+			if !strings.Contains(err.Error(), u.sshHost()) {
+				t.Errorf("%s with a line for %s: %q does not say that a line names %s", c.url, c.hosts, err, u.sshHost())
+			}
+		}
 	}
 }
 
@@ -120,6 +193,7 @@ func TestStackFields(t *testing.T) {
 		"no key over ssh":         {func(f *fields) { ssh(f); f.Auth = AuthNone }, "/auth"},
 		"a host key over ssh":     {func(f *fields) { ssh(f); f.KnownHosts = testHostKey }, ""},
 		"a host key over https":   {func(f *fields) { f.KnownHosts = testHostKey }, "/knownHosts"},
+		"another server's key":    {func(f *fields) { ssh(f); f.URL, f.KnownHosts = "git@github.com:a/b.git", testHostKey }, "/knownHosts"},
 		"two host key lines":      {func(f *fields) { ssh(f); f.KnownHosts = testHostKey + "\n" + testHostKey }, "/knownHosts"},
 		"a certificate authority": {func(f *fields) { ssh(f); f.KnownHosts = "@cert-authority " + testHostKey }, "/knownHosts"},
 		"no host key at all":      {func(f *fields) { ssh(f); f.KnownHosts = "git.example.com ssh-ed25519 nonsense" }, "/knownHosts"},

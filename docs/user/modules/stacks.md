@@ -82,7 +82,9 @@ Creating a stack takes:
 - **Host key line** (optional, SSH only): the server's `known_hosts` line. With
   it the host key is pinned from the first fetch. Without it the first
   fetch accepts the key the server shows, and the plan and the stack say
-  "Host key trusted on first use".
+  "Host key trusted on first use". The line names the repository's server, as
+  `host` or, on another port than 22, `[host]:port`; a line for another server
+  is refused.
 - **Check every (minutes):** how often the repository is fetched, 5 minutes to
   24 hours; 15 minutes unless you say otherwise.
 - **Wait for health (minutes):** how long a deploy waits for its containers, 1
@@ -125,6 +127,9 @@ secret, and the next fetch and deploy use the new values.
   stack's trust.
 - A new repository or branch forgets what the last fetch found; the
   controller fetches the stack again within a minute.
+- A stack with a host key line moves to another SSH server only together with
+  that server's line, or with an empty one (`knownHosts`, in the CLI and the
+  API), which trusts the key the next fetch finds.
 
 The plan lists the trust and credentials the change clears. Changing the sign-in
 to "Deploy key (SSH)" needs a stack that has a deploy key: **Rotate key** makes

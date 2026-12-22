@@ -3,6 +3,8 @@ package stacks
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha1" //nolint:gosec // G505: the hash OpenSSH's known_hosts uses
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -143,6 +146,54 @@ func (u repoURL) sshHost() string {
 		port = strconv.Itoa(n)
 	}
 	return knownhosts.Normalize(net.JoinHostPort(host, port))
+}
+
+// namedIn reports whether ssh finds the repository's server in hosts, the host
+// field of a known_hosts line. Off port 22 it looks for [host]:port and then
+// for the host alone.
+func (u repoURL) namedIn(hosts []string) bool {
+	return namesHost(hosts, u.sshHost()) || namesHost(hosts, repoURL{Host: u.Host}.sshHost())
+}
+
+// namesHost reports whether ssh reads host, as sshHost gives it, in the host
+// field of a known_hosts line: one hashed name, or patterns with * and ?, of
+// which one after ! rules out what it matches.
+func namesHost(hosts []string, host string) bool {
+	if strings.HasPrefix(hosts[0], "|") {
+		return len(hosts) == 1 && hashes(hosts[0], host)
+	}
+	named := false
+	for _, h := range hosts {
+		pattern, negated := strings.CutPrefix(strings.ToLower(h), "!")
+		if ok, _ := path.Match(hostPattern.Replace(pattern), host); !ok {
+			continue
+		}
+		if negated {
+			return false
+		}
+		named = true
+	}
+	return named
+}
+
+// hostPattern makes a known_hosts pattern one of path.Match, where brackets
+// and backslashes mean something too.
+var hostPattern = strings.NewReplacer(`\`, `\\`, `[`, `\[`)
+
+// hashes reports whether entry, |1|<salt>|<hash>, is host's name as
+// HashKnownHosts writes it.
+func hashes(entry, host string) bool {
+	parts := strings.Split(entry, "|")
+	if len(parts) != 4 || parts[1] != "1" {
+		return false
+	}
+	salt, err := base64.StdEncoding.DecodeString(parts[2])
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha1.New, salt)
+	mac.Write([]byte(host))
+	return parts[3] == base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // coversHost reports whether every line of known names host and holds a
