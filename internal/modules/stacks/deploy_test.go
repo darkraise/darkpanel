@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,6 +46,8 @@ type world struct {
 	// history is the branch's commits, oldest first.
 	history []string
 	head    string
+	// heads are the heads of other branches than the stack's first.
+	heads   map[string]string
 	written map[string][]string // the files a checkout wrote, by checkout directory
 	at      map[string]string   // the commit each checkout directory holds
 	// tags names the image ID of each reference, next the ID a pull moves
@@ -129,7 +132,7 @@ func (w *world) git(cmd core.Cmd) (core.CmdResult, error) {
 		if a[3] == "HEAD" {
 			return core.CmdResult{Stdout: []byte(w.at[dir] + "\n")}, nil
 		}
-		return core.CmdResult{Stdout: []byte(w.head + "\n")}, nil
+		return core.CmdResult{Stdout: []byte(cmp.Or(w.heads[strings.TrimPrefix(a[3], "refs/remotes/origin/")], w.head) + "\n")}, nil
 	case "log":
 		from, to, _ := strings.Cut(a[6], "..")
 		i, j := slices.Index(w.history, from), slices.Index(w.history, to)

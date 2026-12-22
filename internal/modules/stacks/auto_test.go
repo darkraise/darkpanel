@@ -784,6 +784,29 @@ func TestEditForgetsTheFetch(t *testing.T) {
 	if s := r.list()[0]; s.Head != "" {
 		t.Errorf("a fetch of the branch before stored its head %.2s", s.Head)
 	}
+
+	// The next fetch and deploy use the new branch, whose head is c3 while
+	// main moved on to c4.
+	r.push(c3)
+	r.push(c4)
+	r.w.heads = map[string]string{"next": c3}
+	r.run.calls = nil
+	if got := r.fetch(context.Background(), "shop"); got.Result != fetchOK || got.Head != c3 {
+		t.Errorf("the fetch after the edit = %+v, want the head of next, c3", got)
+	}
+	want := "-C " + r.repo("shop") + " fetch --prune --no-tags -- " + shopHTTPS.URL + " +refs/heads/next:refs/remotes/origin/next"
+	if got := r.gitVectors(); len(got) == 0 || got[0] != want {
+		t.Errorf("the fetch after the edit ran %q, want %q first", got, want)
+	}
+	if s := r.list()[0]; s.Head != c3 || !s.AutoDue {
+		t.Errorf("after the fetch the head is %.2s, due %t; want c3 due", s.Head, s.AutoDue)
+	}
+	r.serve()
+	r.pass(time.Minute)
+	r.is("after the edit of the branch", c3, "c3")
+	if got := r.w.at[r.repo("shop")]; got != c3 {
+		t.Errorf("the checkout holds %.2s, want c3", got)
+	}
 }
 
 var _ core.Notifier = (*autoRig)(nil)
