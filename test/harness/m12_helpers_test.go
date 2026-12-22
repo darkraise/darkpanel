@@ -31,6 +31,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/update"
 )
 
@@ -296,9 +297,14 @@ for p in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do readlink "/proc
 func (r *m12Run) acrossRestart(t *testing.T, action string, input, out any) (changeID string) {
 	t.Helper()
 	const cgroups = "/sys/fs/cgroup/system.slice/"
+	// A task that is frozen in the middle of a write holds the database's
+	// lock, and no agent starts beside it: that one goes on for a moment.
 	r.put(t, "/run/m12-freeze.sh", "0600", []byte(`until u=$(compgen -G '`+cgroups+`darkpanel-task-*.service/cgroup.procs') &&
 	for p in $(cat "$u"); do readlink "/proc/$p/exe"; done | grep -q /darkpanel; do sleep 0.02; done
-echo 1 > "${u%procs}freeze"
+until echo 1 > "${u%procs}freeze" && sqlite3 `+paths.Production().AgentDB()+` 'BEGIN IMMEDIATE; ROLLBACK;'; do
+	echo 0 > "${u%procs}freeze"
+	sleep 0.02
+done
 `))
 	r.root(t, "systemd-run --quiet --collect --unit=m12-freeze bash /run/m12-freeze.sh")
 	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl stop m12-freeze.service") })
@@ -308,7 +314,7 @@ echo 1 > "${u%procs}freeze"
 	thaw := "[ ! -e " + file + " ] || echo 0 > " + file
 	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo bash -c "+m3Quote(thaw)) })
 	r.eventually(t, time.Minute, func(ctx context.Context) error {
-		got, err := r.f.agent.Run(ctx, "sudo cat "+file)
+		got, err := r.f.agent.Run(ctx, "! systemctl -q is-active m12-freeze.service && sudo cat "+file)
 		if err == nil && strings.TrimSpace(got) != "1" {
 			err = fmt.Errorf("harness: %s is not frozen", unit)
 		}
