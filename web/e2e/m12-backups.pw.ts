@@ -94,6 +94,7 @@ test("set up a repository, keep its kit, add a plan and run it by keyboard", asy
   let taken = 0
   await page.route(/\/actions\/backups\.repo\.list\/v1\/read$/, (route) => json(route, { output: { repos } }))
   await page.route(/\/actions\/backups\.plan\.list\/v1\/read$/, (route) => json(route, { output: { plans } }))
+  await page.route(/\/resources\/docker\/containers$/, (route) => json(route, { containers: ["shop-web-1", "shop-worker-1"].map((name) => ({ name, state: "running" })) }))
   await page.route(/\/actions\/backups\.(repo\.init|plan\.create|plan\.run)\/v1\/plan$/, (route) => {
     const action = /actions\/([^/]+)/.exec(route.request().url())![1]!
     planned[action] = (route.request().postDataJSON() as { input: unknown }).input

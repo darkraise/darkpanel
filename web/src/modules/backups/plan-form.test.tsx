@@ -3,12 +3,14 @@ import userEvent from "@testing-library/user-event"
 import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { formatTime } from "@/lib/format"
+import { dkContainer } from "@/modules/docker/fixtures"
 import { destinationsDefault, instancesDefault, plansDefault, reposDefault, reposWorst, scheduleNext, snapshotsDefault } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 
 const HOST = "POST /api/v1/hosts/h1/actions"
 const VOLUMES = "GET /api/v1/hosts/h1/resources/docker/volumes"
+const CONTAINERS = "GET /api/v1/hosts/h1/resources/docker/containers"
 const INSTANCES = `${HOST}/databases.instance.list/v1/read`
 const CHECK = `${HOST}/backups.schedule.check/v1/read`
 const ok = (output: unknown): StubResponse => ({ body: { output } })
@@ -33,6 +35,7 @@ function render(routes: Record<string, StubHandler> = {}) {
     [`${HOST}/backups.restore.list/v1/read`]: ok({ restores: [] }),
     [CHECK]: ok(scheduleNext),
     [VOLUMES]: { body: { volumes: [volume("grafana_data", ["grafana"]), volume("shop_uploads", ["shop-web-1", "shop-worker-1"]), volume("spare", [])] } },
+    [CONTAINERS]: { body: { containers: [["grafana", "running"], ["grafana-old", "exited"], ["report", "created"], ["shop-web-1", "running"], ["shop-worker-1", "running"]].map(([name, state]) => dkContainer({ id: name, name, state })) } },
     [INSTANCES]: ok(instancesDefault),
     "GET /api/v1/hosts/h1/modules/backups/availability": { body: { module: "backups", available: true, reason: null, actions: [] } },
     "GET /api/v1/changes/c1": { body: makeChange("backups.plan.create", null, { hostId: "h1", class: "compensable" }) },
@@ -105,17 +108,28 @@ describe("a new plan", () => {
   }, 20_000)
 
   test("a stop switch names what it stops, one container or none", async () => {
-    render()
+    render({ [VOLUMES]: { body: { volumes: [volume("grafana_data", ["grafana", "grafana-old"]), volume("reports", ["grafana-old", "report"]), volume("spare", [])] } } })
     const user = userEvent.setup()
     await add(user)
     expect(screen.queryByRole("switch")).toBeNull()
-    for (const [name, note] of [["grafana_data", "Stops grafana for the read, then starts it again."], ["spare", "No container uses it now."]] as const) {
+    for (const [name, note] of [["grafana_data", "Stops grafana for the read, then starts it again."], ["reports", "No running container uses it now."], ["spare", "No container uses it now."]] as const) {
       await user.click(await screen.findByRole("checkbox", { name }))
       const stop = screen.getByRole("switch", { name: `Stop containers while reading ${name}` })
       expect(screen.queryByText(note)).toBeNull()
       await user.click(stop)
       expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe(note)
     }
+  })
+
+  test.each([["volumes", VOLUMES], ["containers", CONTAINERS]])("without the host's %s a stop switch still says what it does", async (_, route) => {
+    render({
+      [`${HOST}/backups.plan.list/v1/read`]: ok({ plans: [{ ...plansDefault[0], sources: { paths: [], volumes: [{ name: "shop_uploads", stopContainers: true }], instances: [] } }] }),
+      [route]: problem(503, "docker.engine_unavailable", "the Docker Engine cannot be reached"),
+    })
+    const form = await edit(userEvent.setup(), "nightly-files")
+    await nextRuns()
+    const stop = within(form).getByRole("switch", { name: "Stop containers while reading shop_uploads" })
+    await waitFor(() => expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe("Stops the running containers that use it, then starts them again."))
   })
 
   test("says what is missing at its field and moves to the first one", async () => {

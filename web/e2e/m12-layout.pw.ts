@@ -297,8 +297,13 @@ for (const theme of THEMES) {
       await boot(page, here, true)
       await answers({})
 
-      const form = async (volumes: unknown[]) => {
+      const answerVolumes = async (volumes: { name: string; containers: string[] }[]) => {
+        const containers = volumes.flatMap((v) => v.containers).map((name) => ({ name, state: "running" }))
         await page.route(/\/resources\/docker\/volumes$/, (r) => r.fulfill(json({ volumes })))
+        await page.route(/\/resources\/docker\/containers$/, (r) => r.fulfill(json({ containers })))
+      }
+      const form = async (volumes: { name: string; containers: string[] }[]) => {
+        await answerVolumes(volumes)
         await page.goto(tab)
         await page.getByRole("button", { name: "Actions for nightly-files" }).click()
         await page.getByRole("menuitem", { name: "Edit" }).click()
@@ -312,6 +317,7 @@ for (const theme of THEMES) {
       }
       await form([{ name: "shop_uploads", containers: ["shop-web-1", "shop-worker-1"] }])
       await page.getByRole("switch", { name: /shop_uploads/ }).click()
+      await expect(page.getByText("Stops shop-web-1 and shop-worker-1 for the read, then starts them again.")).toBeVisible()
       await shot("plan-form")
       await tall("plan-form-whole")
       await page.route(/\/actions\/backups\.schedule\.check\/v1\/read$/, (r) => r.fulfill(json({ type: "about:blank", title: "Invalid input", status: 400, detail: "systemd cannot read this schedule: hour 25 is out of range", code: "request.invalid_input" }, 400)))
@@ -321,11 +327,12 @@ for (const theme of THEMES) {
       await page.unroute(/\/actions\/backups\.schedule\.check\/v1\/read$/)
       await page.unroute(/\/resources\/docker\/volumes$/)
       await answers({ repos: { repos: m12.reposWorst }, plans: { plans: [{ ...m12.plansWorst[0]!, repo: "dst-01" }] } })
-      await page.route(/\/resources\/docker\/volumes$/, (r) => r.fulfill(json({ volumes: Array.from({ length: 100 }, (_, i) => ({ name: `volume-${String(i).padStart(3, "0")}-${"segment".repeat(8)}`, containers: Array.from({ length: 6 }, (_, c) => `tenant-${i}-service-${c}-1`) })) })))
+      await answerVolumes(Array.from({ length: 100 }, (_, i) => ({ name: `volume-${String(i).padStart(3, "0")}-${"segment".repeat(8)}`, containers: Array.from({ length: 6 }, (_, c) => `tenant-${i}-service-${c}-1`) })))
       await page.getByRole("button", { name: `Actions for ${m12.plansWorst[0]!.slug}` }).click()
       await page.getByRole("menuitem", { name: "Edit" }).click()
       await page.getByRole("checkbox", { name: /^volume-000-segmentsegment/ }).click()
       await page.getByRole("switch", { name: /volume-000-segmentsegment/ }).click()
+      await expect(page.getByText(/^Stops tenant-0-service-0-1, .* and tenant-0-service-5-1 for the read/)).toBeVisible()
       const blank = await page.getByRole("dialog").evaluate((el) => {
         el.scrollTop = el.scrollHeight
         return el.getBoundingClientRect().bottom - el.querySelector("form")!.getBoundingClientRect().bottom

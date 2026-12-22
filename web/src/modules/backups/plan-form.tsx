@@ -44,10 +44,26 @@ function Note({ id, error, children }: { id: string; error?: string; children?: 
   )
 }
 
+interface UsedBy {
+  name: string
+  running: boolean
+}
+
+// stopNote says what a volume's stop switch does: a run stops the running
+// containers that mount the volume, and only those start again. usedBy is
+// undefined until the host has told which run.
+function stopNote(usedBy: UsedBy[] | undefined): string {
+  if (usedBy === undefined) return "Stops the running containers that use it, then starts them again."
+  if (usedBy.length === 0) return "No container uses it now."
+  const running = usedBy.filter((c) => c.running).map((c) => c.name)
+  if (running.length === 0) return "No running container uses it now."
+  return `Stops ${listed(running)} for the read, then starts ${running.length === 1 ? "it" : "them"} again.`
+}
+
 interface VolumeRowProps {
   index: number
   name: string
-  containers: string[]
+  usedBy: UsedBy[] | undefined
   gone: boolean
   picked: boolean
   stop: boolean
@@ -55,9 +71,9 @@ interface VolumeRowProps {
   onStop: (on: boolean) => void
 }
 
-function VolumeRow({ index, name, containers, gone, picked, stop, onPick, onStop }: VolumeRowProps) {
+function VolumeRow({ index, name, usedBy, gone, picked, stop, onPick, onStop }: VolumeRowProps) {
   const id = `plan-volume-${index}`
-  const note = gone ? "Not on this host now." : stop ? (containers.length === 0 ? "No container uses it now." : `Stops ${listed(containers)} for the read, then starts ${containers.length === 1 ? "it" : "them"} again.`) : null
+  const note = gone ? "Not on this host now." : stop ? stopNote(usedBy) : null
   return (
     <li className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -127,6 +143,14 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
     queryFn: () => readResource<{ volumes: { name: string; containers: string[] }[] }>(hostId, "docker", "volumes"),
     retry: false,
   })
+  // The volumes name every container that mounts them, running or not. This
+  // read measures each running container, so a plan without volumes skips it.
+  const containers = useQuery({
+    queryKey: ["resource", hostId, "docker.containers"],
+    queryFn: () => readResource<{ containers: { name: string; state: string }[] }>(hostId, "docker", "containers"),
+    enabled: Object.keys(volumes).length > 0,
+    retry: false,
+  })
   const managed = useQuery({
     queryKey: ["resource", hostId, "databases.instance.list"],
     queryFn: () => readAction<{ instances: { name: string }[] }>("databases.instance.list", 1, {}, hostId),
@@ -135,6 +159,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
 
   // What the plan names and the host no longer has stays listed, to be unpicked.
   const volumeNames = [...new Set([...(plan?.sources.volumes ?? []).map((v) => v.name), ...(onHost.data?.volumes ?? []).map((v) => v.name)])].sort()
+  const running = containers.data && new Set(containers.data.containers.filter((c) => c.state === "running").map((c) => c.name))
   const instanceNames = [...new Set([...(plan?.sources.instances ?? []), ...(managed.data?.instances ?? []).map((i) => i.name)])].sort()
 
   const paths = lines(pathsText)
@@ -233,7 +258,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
                       key={name}
                       index={i}
                       name={name}
-                      containers={found?.containers ?? []}
+                      usedBy={running && found?.containers.map((c) => ({ name: c, running: running.has(c) }))}
                       gone={onHost.data !== undefined && found === undefined}
                       picked={name in volumes}
                       stop={volumes[name] === true}

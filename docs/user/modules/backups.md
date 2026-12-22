@@ -160,9 +160,9 @@ A plan backs up sources on one host into one of its repositories on a
 schedule. **Add plan** and **Edit** in a plan's menu open its form, where a
 path or an exclude pattern takes a line of its own. The form shows the
 schedule's next three runs, or why the host cannot read it, and names the
-containers a volume's stop switch stops. A plan's name cannot change. The form
-shows the random delay but does not set it; the API and the CLI do. Its
-settings:
+running containers a volume's stop switch stops; one that does not run is
+neither stopped nor started. A plan's name cannot change. The form shows the
+random delay but does not set it; the API and the CLI do. Its settings:
 
 - **Sources:** absolute paths, Docker volumes by name (each with "Stop
   containers while reading", off by default) and managed database
