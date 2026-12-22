@@ -107,6 +107,25 @@ test("Retry, until the list is there and its heading takes the focus", async ({ 
   await expect(page.getByRole("heading", { level: 2, name: "Databases" })).toBeFocused()
 })
 
+test("Upload, which asks for the code first", async ({ page }) => {
+  await mockApi(page, { signedIn: true, m11: true, console: true })
+  const sent = await held(page, /\/files\/upload\?/, () => ({ body: { sha256: "", size: 1 } }))
+  await page.goto(url(`/hosts/${HOST_ID}/console?path=/etc`))
+  const button = page.getByRole("button", { name: "Upload", exact: true })
+  await button.focus()
+  const chooser = page.waitForEvent("filechooser")
+  await page.keyboard.press("Enter")
+  await (await chooser).setFiles({ name: "motd", mimeType: "text/plain", buffer: Buffer.from("x") })
+  await expect(page.getByLabel("Authenticator code", { exact: true })).toBeFocused()
+  await page.keyboard.type("123456")
+  await page.keyboard.press("Enter")
+  await expect.poll(sent.asked).toBe(1)
+  await expect(button).toBeFocused()
+  sent.release()
+  await expect(page.locator(".dr-toast-title", { hasText: "Uploaded motd" })).toBeVisible()
+  await expect(button).toBeFocused()
+})
+
 test("Reveal, when the code is not given", async ({ page }) => {
   await mockApi(page, { signedIn: true, m12: true })
   await page.route(/databases\.superuser\.reveal\/v1\/reveal$/, (route) => route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify(refusal(403, "auth.step_up_required", "enter an authenticator code to continue").body) }))

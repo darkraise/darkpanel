@@ -166,6 +166,7 @@ Both pages were read on 2026-11-05 for heading order and for link text that name
 | 4.1.2 Name, role, value | A | automated | `web/src/modules/console/console-page.a11y.test.tsx` |
 | 4.1.3 Status messages | AA | automated | `web/src/modules/console/console-page.a11y.test.tsx` (the terminal state is a status message) |
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/console/files-view.a11y.test.tsx` |
+| 2.4.3 Focus order | A | automated | `web/e2e/busy-buttons.pw.ts` (Upload has the focus again after the code, and keeps it while it sends), `web/src/modules/console/files-view.test.tsx` (the count of entries takes it from Show more with the last page) |
 | 3.3.1 Error identification | A | automated | `web/src/modules/console/files-view.a11y.test.tsx` (the typed path, name and mode errors are tied to their fields) |
 | 4.1.2 Name, role, value | A | automated | `web/src/modules/console/files-view.a11y.test.tsx` (disabled menu items carry their reason) |
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/jobs/jobs-page.a11y.test.tsx` |

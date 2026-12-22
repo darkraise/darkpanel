@@ -335,7 +335,7 @@ describe("navigation and states", () => {
     xhr.upload.onprogress?.({ loaded: 50 })
     await waitFor(() => expect(screen.getByRole("progressbar", { name: "Upload progress" }).getAttribute("aria-valuenow")).toBe("50"))
     expect(screen.getByText("50 B of 100 B · 50%")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Upload" })).toHaveProperty("disabled", true)
+    expect(screen.getByRole("button", { name: "Upload" }).getAttribute("aria-disabled")).toBe("true")
     await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }))
     expect(xhr.abort).toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull())

@@ -401,10 +401,10 @@ export function FilesView({ hostId }: { hostId: string }) {
         <PathBar path={path} onGo={go} />
         <div className="flex flex-col items-end gap-1">
           <div className="flex gap-2">
-            <Button variant="outline" {...{ [FALLBACK_FOCUS]: "" }} disabled={protectedDir !== undefined || uploading !== null} onClick={() => picker.current?.click()}>
-              <Upload aria-hidden="true" />
+            <BusyButton variant="outline" {...{ [FALLBACK_FOCUS]: "" }} busy={uploading !== null} disabled={protectedDir !== undefined} onClick={() => picker.current?.click()}>
+              {uploading === null && <Upload aria-hidden="true" />}
               Upload
-            </Button>
+            </BusyButton>
             <Button variant="outline" disabled={protectedDir !== undefined} onClick={() => setPending({ op: "mkdir" })}>
               <FolderPlus aria-hidden="true" />
               New folder
