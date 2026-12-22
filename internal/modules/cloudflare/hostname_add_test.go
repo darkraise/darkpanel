@@ -710,9 +710,20 @@ func TestHALiveDNSRefusalRollsTheRuleBack(t *testing.T) {
 	}
 }
 
+// TestHAUncertainRecordCreateNeedsRepair: a record that was made although no
+// answer came, or one with an internal error, can be found by its marker.
 func TestHAUncertainRecordCreateNeedsRepair(t *testing.T) {
+	for name, fault := range map[string]cloudfake.Fault{
+		"no answer":         {LoseResponse: true},
+		"an internal error": {LoseResponse: true, Status: 500, Body: `{"success":false,"errors":[{"code":1000,"message":"Internal Server Error"}]}`},
+	} {
+		t.Run(name, func(t *testing.T) { haUncertainRecordCreate(t, fault) })
+	}
+}
+
+func haUncertainRecordCreate(t *testing.T, fault cloudfake.Fault) {
 	f := newHAFixture(t)
-	f.srv.Cloud().Fail(http.MethodPost, f.path("/zones/"+f.zoneID+"/dns_records"), cloudfake.Fault{LoseResponse: true})
+	f.srv.Cloud().Fail(http.MethodPost, f.path("/zones/"+f.zoneID+"/dns_records"), fault)
 	cv := f.apply(haInput("app.example.com"))
 	cv = f.settle(cv.ID, core.StateNeedsRepair)
 	effs := f.effects(cv.ID)

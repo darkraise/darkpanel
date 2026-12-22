@@ -600,6 +600,15 @@ func TestHRRecoverAfterTheRowIsGone(t *testing.T) {
 // nothing, so apply fails definitely, skips the effect and keeps the record,
 // the rule and the row in removing_record.
 func TestHRRecordDeleteRefused(t *testing.T) {
+	for name, fault := range map[string]cloudfake.Fault{
+		"no permission":  {Status: http.StatusForbidden},
+		"the rate limit": {Status: http.StatusOK, Body: `{"success":false,"errors":[{"code":971,"message":"x"}]}`},
+	} {
+		t.Run(name, func(t *testing.T) { hrRecordDeleteRefused(t, fault) })
+	}
+}
+
+func hrRecordDeleteRefused(t *testing.T, fault cloudfake.Fault) {
 	ctx := context.Background()
 	w := hrNew(t)
 	var path string
@@ -611,7 +620,7 @@ func TestHRRecordDeleteRefused(t *testing.T) {
 	if path == "" {
 		t.Fatal("the fixture's record create was not recorded")
 	}
-	w.srv.Cloud().Fail(http.MethodDelete, path, cloudfake.Fault{Status: http.StatusForbidden})
+	w.srv.Cloud().Fail(http.MethodDelete, path, fault)
 	_, err := w.def.Handler.Apply(ctx, w.h.env("01J00000000000000000000002"), hrIn)
 	if err == nil || !core.IsDefinite(err) {
 		t.Fatalf("apply error %v (definite %v), want a definite refusal", err, core.IsDefinite(err))

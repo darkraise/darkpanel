@@ -454,21 +454,26 @@ func TestTuDeleteGoneFromProvider(t *testing.T) {
 }
 
 func TestTuDeleteRefusedAndLost(t *testing.T) {
-	t.Run("refused", func(t *testing.T) {
-		r := tuNew(t)
-		row := tuTunnel(t, r.h, r.srv)
-		r.srv.Cloud().Fail(http.MethodDelete, tuCollection(t, r)+"/"+row.ID, cloudfake.Fault{Status: http.StatusForbidden})
-		_, err := r.apply(r.c.tunnelDelete(), "chg-del", tuInput(row.ID))
-		if tuCode(err) != errcode.CloudPermissionMissing || !core.IsDefinite(err) {
-			t.Fatalf("error %v, want a definite cloud.permission_missing", err)
-		}
-		if effs := r.h.journal.effects(); len(effs) != 1 || effs[0].State != core.EffectSkipped {
-			t.Errorf("effects %+v, want one skipped effect", effs)
-		}
-		if _, found, _ := loadTunnel(context.Background(), r.h.db.Read(), row.ID); !found || len(r.srv.Tunnels()) != 1 {
-			t.Error("a refused delete removed the row or the tunnel")
-		}
-	})
+	for code, fault := range map[errcode.Code]cloudfake.Fault{
+		errcode.CloudPermissionMissing: {Status: http.StatusForbidden},
+		errcode.CloudRateLimited:       {Status: http.StatusOK, Body: `{"success":false,"errors":[{"code":971,"message":"x"}]}`},
+	} {
+		t.Run("refused with "+string(code), func(t *testing.T) {
+			r := tuNew(t)
+			row := tuTunnel(t, r.h, r.srv)
+			r.srv.Cloud().Fail(http.MethodDelete, tuCollection(t, r)+"/"+row.ID, fault)
+			_, err := r.apply(r.c.tunnelDelete(), "chg-del", tuInput(row.ID))
+			if tuCode(err) != code || !core.IsDefinite(err) {
+				t.Fatalf("error %v, want a definite %s", err, code)
+			}
+			if effs := r.h.journal.effects(); len(effs) != 1 || effs[0].State != core.EffectSkipped {
+				t.Errorf("effects %+v, want one skipped effect", effs)
+			}
+			if _, found, _ := loadTunnel(context.Background(), r.h.db.Read(), row.ID); !found || len(r.srv.Tunnels()) != 1 {
+				t.Error("a refused delete removed the row or the tunnel")
+			}
+		})
+	}
 	t.Run("lost response converges", func(t *testing.T) {
 		r := tuNew(t)
 		row := tuTunnel(t, r.h, r.srv)

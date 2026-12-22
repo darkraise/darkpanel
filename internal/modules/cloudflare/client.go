@@ -1,6 +1,7 @@
 package cloudflare
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,18 +83,51 @@ func (c cf) newAPI(accountID string, token []byte, clock core.Clock) (*api, erro
 	return &api{c: client, account: accountID}, nil
 }
 
-// errorCode is the decimal text of errors[0].code in a Cloudflare answer, or
-// "" when it has none.
+// errorCode is the decimal text of the error code in a Cloudflare answer, or
+// "" when it has none: the first that refuses whatever the status is,
+// otherwise the first. That of 1004, a value that did not pass a check, is in
+// its error_chain. Cloudflare answers 9109 for an unknown token, an unknown
+// zone and a missing permission alike, and 1001 for an unknown zone and for
+// other faults. Only the message tells them apart, so badToken or badZone
+// follows the number.
 func errorCode(body []byte) string {
+	type coded struct {
+		Code    *int64 `json:"code"`
+		Message string `json:"message"`
+	}
 	var e struct {
 		Errors []struct {
-			Code *int64 `json:"code"`
+			coded
+			Chain []coded `json:"error_chain"`
 		} `json:"errors"`
 	}
-	if json.Unmarshal(body, &e) != nil || len(e.Errors) == 0 || e.Errors[0].Code == nil {
+	if json.Unmarshal(body, &e) != nil {
 		return ""
 	}
-	return strconv.FormatInt(*e.Errors[0].Code, 10)
+	first := ""
+	for _, one := range e.Errors {
+		codes := []coded{one.coded}
+		if one.Code != nil && *one.Code == 1004 {
+			codes = append(codes, one.Chain...)
+		}
+		for _, c := range codes {
+			if c.Code == nil {
+				continue
+			}
+			code := strconv.FormatInt(*c.Code, 10)
+			switch strings.ToLower(c.Message) {
+			case "invalid access token":
+				code += badToken
+			case "invalid zone identifier":
+				code += badZone
+			}
+			if _, known := refusalOf(code, 0); known {
+				return code
+			}
+			first = cmp.Or(first, code)
+		}
+	}
+	return first
 }
 
 // Tunnel is one Cloudflare tunnel.
@@ -184,18 +218,14 @@ func (i resultInfo) pages() int {
 	return (i.TotalCount + i.PerPage - 1) / i.PerPage
 }
 
-// call sends one request and decodes the envelope's result into out (nil
-// skips it). Failed answers keep the cloud client's error; a 2xx answer that
-// is not a successful envelope is cloud.unavailable for a read or delete,
-// which committed nothing or may be retried, and cloud.uncertain_outcome for a
-// write, which may have committed.
-func (a *api) call(ctx context.Context, method, path string, query url.Values, body []byte, out any) (*resultInfo, error) {
+// send sends one request and gives Cloudflare's 2xx answer to it.
+func (a *api) send(ctx context.Context, method, path string, query url.Values, body []byte, accept string) (cloud.Response, error) {
 	// An empty id leaves an empty path segment, which would name the
 	// collection instead of one object.
 	if strings.HasSuffix(path, "/") || strings.Contains(path, "//") {
-		return nil, core.Definite(fmt.Errorf("cloudflare: the request path %s names an empty id", path))
+		return cloud.Response{}, core.Definite(fmt.Errorf("cloudflare: the request path %s names an empty id", path))
 	}
-	req := cloud.Request{Method: method, Path: path, Query: query, Header: http.Header{"Accept": {"application/json"}}}
+	req := cloud.Request{Method: method, Path: path, Query: query, Header: http.Header{"Accept": {accept}}}
 	if inZones(path) {
 		req.Header.Set("api-version", apiVersion)
 	}
@@ -205,6 +235,21 @@ func (a *api) call(ctx context.Context, method, path string, query url.Values, b
 	}
 	res, err := a.c.Do(ctx, req)
 	if err != nil {
+		return cloud.Response{}, judge(method, path, err, cloud.Earlier(err))
+	}
+	return res, nil
+}
+
+func inZones(path string) bool { return strings.HasPrefix(path, "/zones") }
+
+// call sends one request and decodes the envelope's result into out (nil
+// skips it). Failed answers keep the cloud client's error; a 2xx answer that
+// is not a successful envelope is cloud.unavailable for a read or delete,
+// which committed nothing or may be retried, and cloud.uncertain_outcome for a
+// write, which may have committed, unless its error code says otherwise.
+func (a *api) call(ctx context.Context, method, path string, query url.Values, body []byte, out any) (*resultInfo, error) {
+	res, err := a.send(ctx, method, path, query, body, "application/json")
+	if err != nil {
 		return nil, err
 	}
 	var env envelope
@@ -212,11 +257,7 @@ func (a *api) call(ctx context.Context, method, path string, query url.Values, b
 		return nil, answerError(method, err, "cloudflare answered JSON that could not be read")
 	}
 	if !env.Success {
-		detail := "cloudflare reported a failure"
-		if code := errorCode(res.Body); code != "" {
-			detail += " (" + code + ")"
-		}
-		return nil, answerError(method, nil, detail)
+		return nil, reportedFailure(method, path, res)
 	}
 	if out != nil {
 		if err := json.Unmarshal(env.Result, out); err != nil {
@@ -226,7 +267,14 @@ func (a *api) call(ctx context.Context, method, path string, query url.Values, b
 	return env.ResultInfo, nil
 }
 
-func inZones(path string) bool { return strings.HasPrefix(path, "/zones") }
+// reportedFailure is the error of a 2xx answer whose body says it failed.
+func reportedFailure(method, path string, res cloud.Response) error {
+	detail, code := "cloudflare reported a failure", errorCode(res.Body)
+	if code != "" {
+		detail += " (" + code + ")"
+	}
+	return judge(method, path, cloud.WithErrorCode(answerError(method, nil, detail), code), res.Earlier)
+}
 
 func answerError(method string, err error, detail string) error {
 	if method == http.MethodGet || method == http.MethodDelete {

@@ -554,6 +554,39 @@ func TestAPFailuresMapToTheCloudCodes(t *testing.T) {
 		{"missing permission", http.MethodGet, "/zones", 403,
 			`{"success":false,"errors":[{"code":10000,"message":"Authentication error"}],"result":null}`,
 			func(a *api) error { _, err := a.Zones(ctx); return err }, errcode.CloudPermissionMissing, "cloudflare answered 403 (10000)", false},
+		{"the rate limit with status 200 on a write", http.MethodPost, "/accounts/" + apAccount + "/cfd_tunnel", 200,
+			`{"success":false,"errors":[{"code":971,"message":"x"}],"result":null}`,
+			func(a *api) error { _, err := a.CreateTunnel(ctx, "n"); return err }, errcode.CloudRateLimited, "cloudflare refused the request (971)", true},
+		{"the rate limit with status 200 on a read", http.MethodGet, "/accounts/" + apAccount + "/cfd_tunnel", 200,
+			`{"success":false,"errors":[{"code":971,"message":"x"}],"result":null}`,
+			func(a *api) error { _, err := a.Tunnels(ctx, ""); return err }, errcode.CloudRateLimited, "cloudflare refused the request (971)", false},
+		{"the rate limit with status 200 on a deletion", http.MethodDelete, "/accounts/" + apAccount + "/cfd_tunnel/t1", 200,
+			`{"success":false,"errors":[{"code":971,"message":"x"}],"result":null}`,
+			func(a *api) error { return a.DeleteTunnel(ctx, "t1") }, errcode.CloudRateLimited, "cloudflare refused the request (971)", true},
+		{"the rate limit with status 500 on a deletion", http.MethodDelete, "/accounts/" + apAccount + "/cfd_tunnel/t1", 500,
+			`{"success":false,"errors":[{"code":971,"message":"x"}],"result":null}`,
+			func(a *api) error { return a.DeleteTunnel(ctx, "t1") }, errcode.CloudRateLimited, "cloudflare refused the request (971)", true},
+		{"a refused record with status 200", http.MethodPost, "/zones/z1/dns_records", 200,
+			`{"success":false,"errors":[{"code":81053,"message":"x"}],"result":null}`,
+			func(a *api) error { _, err := a.CreateDNSRecord(ctx, "z1", DNSRecord{}); return err }, errcode.CloudConflict, "cloudflare refused the request (81053)", true},
+		{"a refused record with status 500", http.MethodPost, "/zones/z1/dns_records", 500,
+			`{"success":false,"errors":[{"code":1004,"message":"x","error_chain":[{"code":7,"message":"x"},{"code":9021,"message":"x"}]}],"result":null}`,
+			func(a *api) error { _, err := a.CreateDNSRecord(ctx, "z1", DNSRecord{}); return err }, errcode.InvalidInput, "cloudflare refused the request (9021)", true},
+		{"a token Cloudflare does not know", http.MethodGet, "/zones", 403,
+			`{"success":false,"errors":[{"code":9109,"message":"Invalid access token"}],"result":null}`,
+			func(a *api) error { _, err := a.Zones(ctx); return err }, errcode.CloudAuthFailed, "cloudflare refused the request (9109 invalid token)", false},
+		{"an internal error on a write", http.MethodPost, "/zones/z1/dns_records", 500,
+			`{"success":false,"errors":[{"code":1000,"message":"Internal Server Error"}],"result":null}`,
+			func(a *api) error { _, err := a.CreateDNSRecord(ctx, "z1", DNSRecord{}); return err }, errcode.CloudUncertainOutcome, "", false},
+		{"an internal error on a deletion", http.MethodDelete, "/zones/z1/dns_records/r1", 500,
+			`{"success":false,"errors":[{"code":1001,"message":"Invalid zone identifier"}],"result":null}`,
+			func(a *api) error { return a.DeleteDNSRecord(ctx, "z1", "r1") }, errcode.CloudUnavailable, "", false},
+		{"a write that failed with a code nobody knows", http.MethodPost, "/zones/z1/dns_records", 500,
+			`{"success":false,"errors":[{"code":1234,"message":"x"}],"result":null}`,
+			func(a *api) error { _, err := a.CreateDNSRecord(ctx, "z1", DNSRecord{}); return err }, errcode.CloudUncertainOutcome, "", false},
+		{"a code of another product", http.MethodPost, "/accounts/" + apAccount + "/cfd_tunnel", 500,
+			`{"success":false,"errors":[{"code":1046,"message":"x"}],"result":null}`,
+			func(a *api) error { _, err := a.CreateTunnel(ctx, "n"); return err }, errcode.CloudUncertainOutcome, "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -572,6 +605,34 @@ func TestAPFailuresMapToTheCloudCodes(t *testing.T) {
 				t.Errorf("definite = %v, want %v", core.IsDefinite(err), tc.definite)
 			}
 		})
+	}
+}
+
+func TestAPErrorCode(t *testing.T) {
+	for body, want := range map[string]string{ //nolint:gosec // G101: answers with an error, no credentials
+		`{"errors":[{"code":81053}]}`:                                                      "81053",
+		`{"errors":[{"code":1234},{"code":81053}]}`:                                        "81053",
+		`{"errors":[{"code":1234},{"code":4321}]}`:                                         "1234",
+		`{"errors":[{"code":1004,"error_chain":[{"code":7},{"code":9021}]}]}`:              "9021",
+		`{"errors":[{"code":1004,"error_chain":[{"code":7}]}]}`:                            "1004",
+		`{"errors":[{"code":1004}]}`:                                                       "1004",
+		`{"errors":[{"code":1003,"error_chain":[{"code":9021}]}]}`:                         "1003",
+		`{"errors":[{"message":"no code"}]}`:                                               "",
+		`{"errors":[]}`:                                                                    "",
+		`{"errors":null}`:                                                                  "",
+		`{"errors":[{"code":"81053"}]}`:                                                    "",
+		`<html>`:                                                                           "",
+		`{"success":true,"errors":[],"result":{"id":"x"}}`:                                 "",
+		`{"errors":[{"code":10000,"documentation_url":"https://example.com/#x"}]}`:         "10000",
+		`{"errors":[{"code":9109,"message":"Invalid access token"}]}`:                      "9109 invalid token",
+		`{"errors":[{"code":9109,"message":"Invalid zone identifier"}]}`:                   "9109 invalid zone",
+		`{"errors":[{"code":1001,"message":"invalid zone identifier"}]}`:                   "1001 invalid zone",
+		`{"errors":[{"code":9109,"message":"Unauthorized to access requested resource"}]}`: "9109",
+		`{"errors":[{"code":1004,"error_chain":[{"code":9041}]},{"code":81045}]}`:          "9041",
+	} {
+		if got := errorCode([]byte(body)); got != want {
+			t.Errorf("errorCode(%s) = %q, want %q", body, got, want)
+		}
 	}
 }
 
