@@ -130,6 +130,9 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `metrics.parseLoadavg` | `/proc/loadavg` | `./internal/modules/metrics` | `FuzzLoadavg` | - |
 | `metrics.parseNetDev` | `/proc/net/dev` | `./internal/modules/metrics` | `FuzzNetDev` | - |
 | `metrics.parseMounts` | `/proc/self/mounts`, with its octal escapes | `./internal/modules/metrics` | `FuzzMounts` | - |
+| `databases.parseDumpList` | the list of a PostgreSQL dump, as `pg_restore -l` prints it | `./internal/modules/databases` | `FuzzDumpList` | - |
+| `databases.ChooseLoad` | the list of a PostgreSQL dump, as `pg_restore -l` prints it | `./internal/modules/databases` | `FuzzDumpList` | - |
+| `databases.scanNames` | the rights, policies, user mappings and views of a PostgreSQL dump, as `pg_restore` prints them | `./internal/modules/databases` | `FuzzDumpNames` | - |
 
 ## Not fuzzed
 

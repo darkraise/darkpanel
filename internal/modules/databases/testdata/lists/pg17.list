@@ -1,0 +1,230 @@
+;
+; Archive created at 2026-12-22 23:04:16 UTC
+;     dbname: zoo
+;     TOC Entries: 218
+;     Compression: gzip
+;     Dump Version: 1.16-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 17.12 (Debian 17.12-1.pgdg13+1)
+;     Dumped by pg_dump version: 17.12 (Debian 17.12-1.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+4191; 1262 16385 DATABASE - zoo zoo_app
+4192; 0 0 COMMENT - DATABASE zoo zoo_app
+4193; 0 0 ACL - DATABASE zoo zoo_app
+4194; 0 0 DATABASE PROPERTIES - zoo zoo_app
+12; 2615 17499 SCHEMA - ATTACH zoo_app
+10; 2615 17489 SCHEMA - DATA zoo_app
+13; 2615 17504 SCHEMA - My Schema zoo_app
+4195; 0 0 COMMENT - SCHEMA "My Schema" zoo_app
+11; 2615 17497 SCHEMA - SET zoo_app
+4196; 0 0 COMMENT - SCHEMA public pg_database_owner
+4197; 0 0 ACL - SCHEMA public pg_database_owner
+14; 2615 17838 SCHEMA - w web
+15; 2615 16390 SCHEMA - z zoo_app
+4198; 0 0 COMMENT - SCHEMA z zoo_app
+4199; 0 0 ACL - SCHEMA z zoo_app
+2715; 3456 17306 COLLATION z c1 zoo_app
+2; 3079 16391 EXTENSION - btree_gist 
+4200; 0 0 COMMENT - EXTENSION btree_gist 
+4; 3079 17169 EXTENSION - citext 
+4201; 0 0 COMMENT - EXTENSION citext 
+3; 3079 17041 EXTENSION - hstore 
+4202; 0 0 COMMENT - EXTENSION hstore 
+5; 3079 17274 EXTENSION - uuid-ossp 
+4203; 0 0 COMMENT - EXTENSION "uuid-ossp" 
+1221; 1247 17287 TYPE z comp zoo_app
+1316; 1247 17289 TYPE z en zoo_app
+4204; 0 0 ACL z TYPE en zoo_app
+1213; 1247 17296 TYPE z fr zoo_app
+1231; 1247 17304 DOMAIN z pos zoo_app
+578; 1255 17310 FUNCTION z c2t(z.comp) zoo_app
+3900; 2605 17311 CAST - CAST (z.comp AS text) 
+581; 1255 17461 FUNCTION public tf() zoo_app
+579; 1255 17315 PROCEDURE z pr(integer) zoo_app
+583; 1255 17307 FUNCTION z sfunc(integer, integer) zoo_app
+4205; 0 0 ACL z FUNCTION sfunc(integer, integer) zoo_app
+580; 1255 17369 FUNCTION z vtrg() zoo_app
+1332; 1255 17308 AGGREGATE z mysum(integer) zoo_app
+2190; 2617 17309 OPERATOR z |+| zoo_app
+3665; 2607 17312 CONVERSION z conv zoo_app
+2622; 3600 17313 TEXT SEARCH DICTIONARY z sd zoo_app
+2652; 3602 17314 TEXT SEARCH CONFIGURATION z sc zoo_app
+253; 1259 17500 TABLE ATTACH customers zoo_app
+251; 1259 17491 TABLE DATA customers zoo_app
+250; 1259 17490 SEQUENCE DATA customers_id_seq zoo_app
+4206; 0 0 SEQUENCE OWNED BY DATA customers_id_seq zoo_app
+255; 1259 17510 TABLE My Schema By Day zoo_app
+256; 1259 17515 TABLE My Schema By Day 1 zoo_app
+254; 1259 17505 TABLE My Schema My Table zoo_app
+4207; 0 0 COMMENT My Schema TABLE "My Table" zoo_app
+4208; 0 0 ACL My Schema TABLE "My Table" zoo_app
+252; 1259 17498 SEQUENCE SET numbers zoo_app
+248; 1259 17480 VIEW public by_customer zoo_app
+4209; 0 0 ACL public TABLE by_customer zoo_app
+246; 1259 17468 TABLE public customers zoo_app
+4210; 0 0 ACL public TABLE customers zoo_app
+258; 1259 17524 TABLE public forced zoo_app
+4211; 0 0 ACL public TABLE forced zoo_app
+259; 1259 17535 TABLE public hidden zoo_app
+257; 1259 17520 TABLE public line break;--TO zoo_app
+4212; 0 0 ACL public TABLE "line break;--TO" zoo_app
+249; 1259 17484 VIEW public over_that zoo_app
+4213; 0 0 ACL public TABLE over_that zoo_app
+239; 1259 17380 TABLE public p zoo_app
+4214; 0 0 ACL public TABLE p zoo_app
+240; 1259 17388 TABLE public p0 zoo_app
+4215; 0 0 ACL public TABLE p0 zoo_app
+241; 1259 17398 TABLE public p1 zoo_app
+4216; 0 0 ACL public TABLE p1 zoo_app
+242; 1259 17408 TABLE public p2 zoo_app
+4217; 0 0 ACL public TABLE p2 zoo_app
+243; 1259 17416 TABLE public p2a zoo_app
+4218; 0 0 ACL public TABLE p2a zoo_app
+244; 1259 17426 TABLE public p2b zoo_app
+4219; 0 0 ACL public TABLE p2b zoo_app
+245; 1259 17436 TABLE public ref zoo_app
+4220; 0 0 ACL public TABLE ref zoo_app
+263; 1259 17850 TABLE public visits web
+4221; 0 0 ACL public TABLE visits web
+262; 1259 17849 SEQUENCE public visits_id_seq web
+4222; 0 0 SEQUENCE OWNED BY public visits_id_seq web
+260; 1259 17839 TABLE w x web
+234; 1259 17341 TABLE z a1 zoo_app
+235; 1259 17346 TABLE z b1 zoo_app
+231; 1259 17332 TABLE z parent zoo_app
+232; 1259 17335 TABLE z child zoo_app
+228; 1259 17316 SEQUENCE z freeseq zoo_app
+4223; 0 0 ACL z SEQUENCE freeseq zoo_app
+230; 1259 17318 TABLE z t zoo_app
+4224; 0 0 COMMENT z COLUMN t.n zoo_app
+4225; 0 0 ACL z COLUMN t.id zoo_app
+4226; 0 0 ACL z COLUMN t.n zoo_app
+238; 1259 17372 MATERIALIZED VIEW z mv zoo_app
+229; 1259 17317 SEQUENCE z t_id_seq zoo_app
+233; 1259 17338 TABLE z ul zoo_app
+236; 1259 17361 VIEW z vw zoo_app
+237; 1259 17365 VIEW z vw2 zoo_app
+261; 1259 17846 TABLE z webs web
+3906; 0 0 TABLE ATTACH My Schema By Day 1 zoo_app
+3901; 0 0 TABLE ATTACH public p0 zoo_app
+3902; 0 0 TABLE ATTACH public p1 zoo_app
+3903; 0 0 TABLE ATTACH public p2 zoo_app
+3904; 0 0 TABLE ATTACH public p2a zoo_app
+3905; 0 0 TABLE ATTACH public p2b zoo_app
+3910; 2604 17494 DEFAULT DATA customers id zoo_app
+3911; 2604 17853 DEFAULT public visits id web
+4172; 0 17500 TABLE DATA ATTACH customers zoo_app
+4170; 0 17491 TABLE DATA DATA customers zoo_app
+4174; 0 17515 TABLE DATA My Schema By Day 1 zoo_app
+4173; 0 17505 TABLE DATA My Schema My Table zoo_app
+4167; 0 17468 TABLE DATA public customers zoo_app
+4176; 0 17524 TABLE DATA public forced zoo_app
+4177; 0 17535 TABLE DATA public hidden zoo_app
+4175; 0 17520 TABLE DATA public line break;--TO zoo_app
+4162; 0 17388 TABLE DATA public p0 zoo_app
+4163; 0 17398 TABLE DATA public p1 zoo_app
+4164; 0 17416 TABLE DATA public p2a zoo_app
+4165; 0 17426 TABLE DATA public p2b zoo_app
+4166; 0 17436 TABLE DATA public ref zoo_app
+4181; 0 17850 TABLE DATA public visits web
+4178; 0 17839 TABLE DATA w x web
+4159; 0 17341 TABLE DATA z a1 zoo_app
+4160; 0 17346 TABLE DATA z b1 zoo_app
+4157; 0 17335 TABLE DATA z child zoo_app
+4156; 0 17332 TABLE DATA z parent zoo_app
+4155; 0 17318 TABLE DATA z t zoo_app
+4158; 0 17338 TABLE DATA z ul zoo_app
+4179; 0 17846 TABLE DATA z webs web
+4227; 0 0 SEQUENCE SET DATA customers_id_seq zoo_app
+4228; 0 0 SEQUENCE SET SET numbers zoo_app
+4229; 0 0 SEQUENCE SET public visits_id_seq web
+4230; 0 0 SEQUENCE SET z freeseq zoo_app
+4231; 0 0 SEQUENCE SET z t_id_seq zoo_app
+4184; 2613 17538 BLOB METADATA - 17538..17837 zoo_app
+4182; 2613 4711 BLOB METADATA - 4711 zoo_app
+4232; 0 0 COMMENT - LARGE OBJECT 4711 zoo_app
+4233; 0 0 ACL - LARGE OBJECT 4711 zoo_app
+4185; 0 0 BLOBS - 17538..17837 zoo_app
+4183; 0 0 BLOBS - 4711 zoo_app
+3956; 2606 17472 CONSTRAINT public customers customers_pkey zoo_app
+4234; 0 0 COMMENT public CONSTRAINT customers_pkey ON customers zoo_app
+582; 1255 17488 FUNCTION public customers_from(integer) zoo_app
+247; 1259 17473 MATERIALIZED VIEW public per_customer zoo_app
+4235; 0 0 ACL public TABLE per_customer zoo_app
+3958; 2606 17496 CONSTRAINT DATA customers customers_pkey zoo_app
+3963; 2606 17514 CONSTRAINT My Schema By Day By Day_pkey zoo_app
+3965; 2606 17519 CONSTRAINT My Schema By Day 1 By Day 1_pkey zoo_app
+3961; 2606 17509 CONSTRAINT My Schema My Table My Table_pkey zoo_app
+3924; 2606 17386 CONSTRAINT public p p_d_t_id_key zoo_app
+3929; 2606 17394 CONSTRAINT public p0 p0_d_t_id_key zoo_app
+3926; 2606 17384 CONSTRAINT public p p_pkey zoo_app
+3931; 2606 17392 CONSTRAINT public p0 p0_pkey zoo_app
+3934; 2606 17404 CONSTRAINT public p1 p1_d_t_id_key zoo_app
+3936; 2606 17402 CONSTRAINT public p1 p1_pkey zoo_app
+3939; 2606 17414 CONSTRAINT public p2 p2_d_t_id_key zoo_app
+3941; 2606 17412 CONSTRAINT public p2 p2_pkey zoo_app
+3944; 2606 17422 CONSTRAINT public p2a p2a_d_t_id_key zoo_app
+3946; 2606 17420 CONSTRAINT public p2a p2a_pkey zoo_app
+3949; 2606 17432 CONSTRAINT public p2b p2b_d_t_id_key zoo_app
+3951; 2606 17430 CONSTRAINT public p2b p2b_pkey zoo_app
+3954; 2606 17440 CONSTRAINT public ref ref_pkey zoo_app
+3969; 2606 17856 CONSTRAINT public visits visits_pkey web
+3967; 2606 17845 CONSTRAINT w x x_pkey web
+3919; 2606 17345 CONSTRAINT z a1 a1_pkey zoo_app
+3921; 2606 17350 CONSTRAINT z b1 b1_pkey zoo_app
+3913; 2606 17330 CHECK CONSTRAINT z t nn zoo_app
+3915; 2606 17327 CONSTRAINT z t t_pkey zoo_app
+4236; 0 0 COMMENT z CONSTRAINT t_pkey ON t zoo_app
+3917; 2606 17329 CONSTRAINT z t t_r_excl zoo_app
+3959; 1259 17503 INDEX ATTACH customers_a zoo_app
+3927; 1259 17387 INDEX public p_t_idx zoo_app
+3932; 1259 17395 INDEX public p0_t_idx zoo_app
+3937; 1259 17405 INDEX public p1_t_idx zoo_app
+3942; 1259 17415 INDEX public p2_t_idx zoo_app
+3947; 1259 17423 INDEX public p2a_t_idx zoo_app
+3952; 1259 17433 INDEX public p2b_t_idx zoo_app
+3922; 1259 17379 INDEX z mvi zoo_app
+3985; 0 0 INDEX ATTACH My Schema By Day 1_pkey zoo_app
+3970; 0 0 INDEX ATTACH public p0_d_t_id_key zoo_app
+3971; 0 0 INDEX ATTACH public p0_pkey zoo_app
+3972; 0 0 INDEX ATTACH public p0_t_idx zoo_app
+3973; 0 0 INDEX ATTACH public p1_d_t_id_key zoo_app
+3974; 0 0 INDEX ATTACH public p1_pkey zoo_app
+3975; 0 0 INDEX ATTACH public p1_t_idx zoo_app
+3976; 0 0 INDEX ATTACH public p2_d_t_id_key zoo_app
+3977; 0 0 INDEX ATTACH public p2_pkey zoo_app
+3978; 0 0 INDEX ATTACH public p2_t_idx zoo_app
+3979; 0 0 INDEX ATTACH public p2a_d_t_id_key zoo_app
+3980; 0 0 INDEX ATTACH public p2a_pkey zoo_app
+3981; 0 0 INDEX ATTACH public p2a_t_idx zoo_app
+3982; 0 0 INDEX ATTACH public p2b_d_t_id_key zoo_app
+3983; 0 0 INDEX ATTACH public p2b_pkey zoo_app
+3984; 0 0 INDEX ATTACH public p2b_t_idx zoo_app
+3986; 3381 17331 STATISTICS z st zoo_app
+4142; 2618 17483 RULE public by_customer _RETURN zoo_app
+4139; 2618 17371 RULE z parent ru zoo_app
+3991; 2620 17462 TRIGGER public p tr zoo_app
+3990; 2620 17370 TRIGGER z vw vt zoo_app
+3989; 2606 17441 FK CONSTRAINT public ref ref_pid_pd_fkey zoo_app
+3987; 2606 17356 FK CONSTRAINT z a1 a1_b_fkey zoo_app
+3988; 2606 17351 FK CONSTRAINT z b1 b1_a_fkey zoo_app
+4145; 0 17524 ROW SECURITY public forced zoo_app
+4147; 3256 17529 POLICY public forced own zoo_app
+4146; 3256 17523 POLICY z t pp zoo_app
+4144; 0 17318 ROW SECURITY z t zoo_app
+4149; 6104 17857 PUBLICATION - web_pub web
+4148; 6104 17530 PUBLICATION - zp zoo_app
+4151; 6106 17532 PUBLICATION TABLE public zp p zoo_app
+4152; 6106 17858 PUBLICATION TABLE w web_pub x web
+4150; 6106 17531 PUBLICATION TABLE z zp t zoo_app
+2654; 826 16389 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES web
+2653; 826 16388 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES zoo_app
+2655; 826 17533 DEFAULT ACL z DEFAULT PRIVILEGES FOR TABLES zoo_app
+2656; 826 17534 DEFAULT ACL - DEFAULT PRIVILEGES FOR FUNCTIONS zoo_app
+4168; 0 17473 MATERIALIZED VIEW DATA public per_customer zoo_app
+4161; 0 17372 MATERIALIZED VIEW DATA z mv zoo_app

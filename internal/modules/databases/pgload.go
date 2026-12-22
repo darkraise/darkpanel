@@ -45,6 +45,12 @@ func loaderVars(loader string) map[string]string {
 	return map[string]string{"loader": loader, "helper": loader + helperSuffix}
 }
 
+// loaderOf is the loader that role is or is the helper of.
+func loaderOf(role string) (string, bool) {
+	loader := strings.TrimSuffix(role, helperSuffix)
+	return loader, loaderPattern.MatchString(loader)
+}
+
 // Volume is the Docker volume that holds the instance's data.
 func (i Instance) Volume() string { return volumeName(i.Name) }
 
