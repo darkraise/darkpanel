@@ -153,6 +153,12 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `rules.DecodeFacts` | the facts an agent sends for the security check | `./internal/modules/baseline/rules` | `FuzzJudge` | - |
 | `rules.Clean` | every answer of an agent that the security check judges | `./internal/modules/baseline/rules` | `FuzzJudge` | - |
 | `rules.Judge` | every answer of an agent that the security check judges | `./internal/modules/baseline/rules` | `FuzzJudge` | - |
+| `check.ParseTarget` | the target of a monitor, as a person typed it | `./internal/modules/monitors/check` | `FuzzTarget` | - |
+| `check.ParseStatus` | the status codes a monitor accepts, as a person typed them | `./internal/modules/monitors/check` | `FuzzTarget` | - |
+| `check.judge` | the certificates of a monitored server | `./internal/modules/monitors/check` | `FuzzCertificate` | - |
+| `check.issuerText` | the issuer in the certificate of a monitored server | `./internal/modules/monitors/check` | `FuzzCertificate` | - |
+| `check.parseEcho` | ICMP packets that reach the host while it pings | `./internal/modules/monitors/check` | `FuzzEcho` | - |
+| `check.find` | the answer of a monitored server | `./internal/modules/monitors/check` | `FuzzFinder` | - |
 
 ## Not fuzzed
 
