@@ -130,14 +130,14 @@ func (r *m12Run) stacks(t *testing.T) {
 		good = append(good, "      "+name+": ${"+name+"}")
 	}
 	file := m12StackFile(m12AppImage, good...)
-	var deployed, pushed string
+	var deployed, pushed, data string
 	m12Steps(t, []m12Step{
-		{"auto-commit", false, func(t *testing.T) { pushed = r.stackAutoCommit(t) }},
+		{"auto-commit", false, func(t *testing.T) { pushed, data = r.stackAutoCommit(t) }},
 		{"first", true, func(t *testing.T) { deployed = r.stackFirst(t, file) }},
 		{"refused", false, func(t *testing.T) { r.stackRefused(t, file, deployed) }},
 		{"rolled-back", false, func(t *testing.T) { r.stackRolledBack(t, good, deployed) }},
 		// Before the steps that freeze a task unit: this deploy is one.
-		{"auto", false, func(t *testing.T) { r.stackAuto(t, pushed) }},
+		{"auto", false, func(t *testing.T) { r.stackAuto(t, pushed, data) }},
 		{"agent-restart", false, func(t *testing.T) { r.stackAgentRestart(t, file) }},
 	})
 }
@@ -266,17 +266,23 @@ func (r *m12Run) stackRolledBack(t *testing.T, good []string, deployed string) {
 	}
 }
 
-// stackAutoCommit deploys a stack with automatic deploys on, and pushes a
-// commit that stackAuto expects to run once the branch was polled.
-func (r *m12Run) stackAutoCommit(t *testing.T) string {
-	first := r.commit(t, m12Auto, m12StackFile(m12AppImage, "    restart: unless-stopped"))
+// stackAutoCommit deploys a stack with automatic deploys on, lets its
+// container write a file, and pushes a commit that stackAuto expects to run
+// once the branch was polled. data is the manifest of the stack's data.
+func (r *m12Run) stackAutoCommit(t *testing.T) (pushed, data string) {
+	service := []string{"    restart: unless-stopped", `    volumes: ["${DARKPANEL_STACK_DATA}/db:/m12"]`}
+	first := r.commit(t, m12Auto, m12StackFile(m12AppImage, service...))
 	five := 5
 	r.stack(t, m12Auto, stacks.CreateInput{Name: m12Auto, PollMinutes: &five, AutoDeploy: true})
 	r.deploy(t, m12Auto, first)
-	return r.commit(t, m12Auto, m12StackFile(m12AppImage, "    restart: unless-stopped", "    working_dir: /tmp"))
+	r.root(t, "docker exec "+m12Auto+"-app-1 sh -c 'echo kept > /m12/note.txt && chown 1234:1234 /m12/note.txt'")
+	data = r.manifest(t, m12StackDir(m12Auto)+"/data")
+	return r.commit(t, m12Auto, m12StackFile(m12AppImage, append(service, "    working_dir: /tmp")...)), data
 }
 
-func (r *m12Run) stackAuto(t *testing.T, pushed string) {
+// stackAuto: the pushed commit is deployed by itself and leaves the files of
+// the stack's data as they were.
+func (r *m12Run) stackAuto(t *testing.T, pushed, data string) {
 	if pushed == "" {
 		t.Fatal("no commit was pushed")
 	}
@@ -296,6 +302,10 @@ func (r *m12Run) stackAuto(t *testing.T, pushed string) {
 	r.completed(t, d.Deploys[0].ChangeID, new(stacks.Deployed))
 	if got, err := r.container(r.ctx, m12Auto+"-app-1", "{{.State.Running}} {{.Config.WorkingDir}}"); err != nil || got != "true /tmp" {
 		t.Errorf("the container of %s is %q (%v), want it running the pushed commit", m12Auto, got, err)
+	}
+	m12Same(t, "the data of "+m12Auto+" after the automatic deploy", r.manifest(t, m12StackDir(m12Auto)+"/data"), data)
+	if got := r.root(t, "docker exec "+m12Auto+"-app-1 cat /m12/note.txt"); got != "kept" {
+		t.Errorf("after the automatic deploy the container reads %q from its data, want kept", got)
 	}
 	// No more deploys of its own while later steps freeze task units.
 	off := false
