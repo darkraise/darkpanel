@@ -832,6 +832,30 @@ func TestStaleReadSendsNoDeliveryTwice(t *testing.T) {
 	}
 }
 
+// The last event of its kind that a host's journal sends for a while says that
+// more may follow unannounced, and where to find them.
+func TestLastEventSaysSo(t *testing.T) {
+	x := newOutboxEnv(t)
+	x.exec(`INSERT INTO core_hosts (id, name, created_at) VALUES ('h1', 'web', ?)`, t0.Format(timeFormat))
+	ctx := context.Background()
+	for _, kind := range []string{core.NotifyChangeFailed, core.NotifyChangeAutoReverted, core.NotifyStackDeployFailed, core.NotifyImageAutoUpdateFailed} {
+		var bodies [2]string
+		for i, until := range []time.Time{{}, time.Date(2026, 12, 23, 9, 30, 0, 0, time.FixedZone("", 7*3600))} {
+			if err := x.db.Write(ctx, func(tx *sql.Tx) error {
+				e, err := render(ctx, tx, core.NotifyEvent{Kind: kind, HostID: "h1", Facts: &core.NotifyFacts{
+					ChangeID: "01J", Action: "stacks.stack.deploy", State: core.StateFailed, Subject: "shop", LastUntil: until}})
+				bodies[i] = e.Body
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if want := bodies[0] + " No further message of this kind is sent about a change on web until 2026-12-23 02:30 UTC; the change history lists them all."; bodies[1] != want {
+			t.Errorf("the last %s reads %q, want %q", kind, bodies[1], want)
+		}
+	}
+}
+
 // The data service kinds name only the host and a subject checked against
 // its kind's pattern (spec 1.7), and the automatic ones never claim a
 // rollback.

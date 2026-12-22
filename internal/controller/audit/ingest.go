@@ -106,6 +106,7 @@ type Ingester struct {
 	mu      sync.Mutex
 	acked   map[ackKey]int64       // the last sequence acknowledged per journal by this process
 	states  map[string]ingestState // each host's last result stored by this process
+	sent    map[string]hostNotices // what each host's journal sent since this process started
 	timer   core.Timer
 	started bool
 	stopped bool
@@ -114,7 +115,7 @@ type Ingester struct {
 // NewIngester returns an ingester for cfg. Call Start to ingest every
 // IngestInterval.
 func NewIngester(cfg IngesterConfig) *Ingester {
-	return &Ingester{cfg: cfg, acked: map[ackKey]int64{}, states: map[string]ingestState{}}
+	return &Ingester{cfg: cfg, acked: map[ackKey]int64{}, states: map[string]ingestState{}, sent: map[string]hostNotices{}}
 }
 
 // Notifier is the notifier the ingester records change notifications with.
@@ -290,9 +291,11 @@ func (in *Ingester) ingest(ctx context.Context, hostID string) error {
 			}
 			prev = e.Seq
 		}
-		if err := in.cfg.Store.advance(ctx, hostID, epoch, entries, prev, in.cfg.Notifier); err != nil {
+		n := in.notices(hostID)
+		if err := in.cfg.Store.advance(ctx, hostID, epoch, entries, prev, n); err != nil {
 			return err
 		}
+		in.keep(hostID, n)
 		if in.cfg.OnEntries != nil {
 			in.cfg.OnEntries(hostID, entries)
 		}

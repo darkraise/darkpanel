@@ -140,6 +140,10 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 	default:
 		return e, fmt.Errorf("notify: the %s kind has no template", e.Kind)
 	}
+	if !f.LastUntil.IsZero() {
+		e.Body += fmt.Sprintf(" No further message of this kind is sent about a change on %s until %s; the change history lists them all.",
+			host, f.LastUntil.UTC().Format("2006-01-02 15:04 MST"))
+	}
 	if e.Severity == "" {
 		e.Severity = templateSeverity[e.Kind]
 	}

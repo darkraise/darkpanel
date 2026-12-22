@@ -1,10 +1,12 @@
 package audit
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -16,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/store"
 )
 
@@ -517,5 +520,112 @@ func TestNoChangeFailedForAutoActors(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("emitted\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// failNth fails the n-th event it is given, once.
+type failNth struct {
+	recordingNotifier
+	n int
+}
+
+func (f *failNth) Emit(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) error {
+	if f.n--; f.n == 0 {
+		return errors.New("the disk is full")
+	}
+	return f.recordingNotifier.Emit(ctx, tx, e)
+}
+
+// A host writes its own journal. Whatever that says, it sends at most
+// maxNotices notifications of a kind in a noticeWindow, the last of which says
+// so, and every entry is stored.
+func TestNoticesOfAHostAreBounded(t *testing.T) {
+	ctx := context.Background()
+	e := newIngestEnv(t)
+	n := &failNth{}
+	var log bytes.Buffer
+	e.ingester = NewIngester(IngesterConfig{Store: e.store, Agents: e.hosts, Clock: e.clock, Notifier: n,
+		Log: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))})
+	journals := map[string]*memJournal{"h1": e.host(t, "h1"), "h2": e.host(t, "h2")}
+	// ingest gives host's journal count entries of a failed automatic update
+	// each and one of a revert by the timer, and answers what was sent, by kind.
+	seq := int64(0)
+	ingest := func(host string, count int) map[string][]core.NotifyEvent {
+		t.Helper()
+		m := journals[host]
+		m.mu.Lock()
+		for i := range count + 1 {
+			seq++
+			en := journalEntry(seq, e.clock.Now())
+			en.ChangeID, en.Actor, en.Phase, en.Result, en.ErrorCode = fmt.Sprintf("c%d", seq), core.ActorAutoUpdate, "apply", "error", "docker.compose_failed"
+			en.Input = json.RawMessage(`{"project":"blog"}`)
+			if i == count {
+				en.Actor, en.Phase, en.Result, en.ErrorCode = lifecycle.ActorRevertTimer, "revert", "ok", ""
+			}
+			m.entries = append(m.entries, en)
+		}
+		m.mu.Unlock()
+		n.events = nil
+		if err := e.ingester.IngestHost(ctx, host); err != nil {
+			t.Fatal(err)
+		}
+		sent := map[string][]core.NotifyEvent{}
+		for _, ev := range n.events {
+			sent[ev.Kind] = append(sent[ev.Kind], ev)
+		}
+		return sent
+	}
+	stored := func(host string) (rows int) {
+		t.Helper()
+		if err := e.db.Read().QueryRow("SELECT count(*) FROM core_audit WHERE host_id = ?", host).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+
+	start := e.clock.Now()
+	sent := ingest("h1", 2*journalPage+maxNotices)
+	failed := sent[core.NotifyImageAutoUpdateFailed]
+	if len(failed) != maxNotices || len(sent) != 2 || len(sent[core.NotifyChangeAutoReverted]) != 1 {
+		t.Fatalf("%d notices of failed updates and %d kinds, want %d and the revert's one", len(failed), len(sent), maxNotices)
+	}
+	for i, ev := range failed {
+		want := time.Time{}
+		if i == maxNotices-1 {
+			want = start.Add(noticeWindow)
+		}
+		if !ev.Facts.LastUntil.Equal(want) {
+			t.Fatalf("notice %d is the last until %s, want %s", i+1, ev.Facts.LastUntil, want)
+		}
+	}
+	if got := stored("h1"); got != 2*journalPage+maxNotices+1 {
+		t.Errorf("%d rows of h1 in the audit log, want every entry", got)
+	}
+	e.clock.Advance(noticeWindow - time.Second)
+	if got := ingest("h1", 3); len(got[core.NotifyImageAutoUpdateFailed]) != 0 || len(got[core.NotifyChangeAutoReverted]) != 1 {
+		t.Errorf("sent %+v before the day was over, want the revert's alone", got)
+	}
+	if got := strings.Count(log.String(), "host=h1"); got != 1 {
+		t.Errorf("%d warnings about h1, want one:\n%s", got, log.String())
+	}
+	if got := ingest("h2", 3); len(got[core.NotifyImageAutoUpdateFailed]) != 3 {
+		t.Errorf("sent %+v of another host, want all three", got)
+	}
+	e.clock.Advance(time.Second)
+	if got := ingest("h1", 3); len(got[core.NotifyImageAutoUpdateFailed]) != 3 {
+		t.Errorf("sent %+v a day later, want all three", got)
+	}
+
+	// Entries whose page was not stored are read again, and count once.
+	e.clock.Advance(noticeWindow)
+	ingest("h2", 1)
+	rows := stored("h2")
+	n.n = maxNotices // the page's last entry, the revert
+	if got := ingest("h2", maxNotices-1); len(got[core.NotifyImageAutoUpdateFailed]) != maxNotices-1 || stored("h2") != rows {
+		t.Fatalf("%d notices and %d new rows, want a page that failed at its last entry", len(got[core.NotifyImageAutoUpdateFailed]), stored("h2")-rows)
+	}
+	if got := ingest("h2", 0); len(got[core.NotifyImageAutoUpdateFailed]) != maxNotices-1 || len(got[core.NotifyChangeAutoReverted]) != 2 {
+		t.Errorf("sent %d failed updates and %d reverts when the page is read again, want %d and 2",
+			len(got[core.NotifyImageAutoUpdateFailed]), len(got[core.NotifyChangeAutoReverted]), maxNotices-1)
 	}
 }

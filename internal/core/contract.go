@@ -1142,12 +1142,14 @@ type NotifyEvent struct {
 
 // NotifyFacts are what a kind's template names: the change, action, state
 // and error code of a change event, the rollout and version of a rollout
-// event, the subject of a data service event. They are never stored; only
-// the text written from them is.
+// event, the subject of a data service event. LastUntil is set on the last
+// event of its kind that a host's journal sends until then. They are never
+// stored; only the text written from them is.
 type NotifyFacts struct {
 	ChangeID, Action, State, ErrorCode string
 	RolloutID, Version                 string
 	Subject                            string
+	LastUntil                          time.Time
 }
 
 // Notifier records a notification in the transaction that writes its fact,
