@@ -1,12 +1,19 @@
 package controller_test
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"net/url"
 	"path"
 	"strings"
 	"testing"
 
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // resticReads is what restic 0.20.0 takes an sftp location for. One that
@@ -95,5 +102,91 @@ func TestKitOf(t *testing.T) {
 		if kit.Location != location || strings.Contains(location, "23") {
 			t.Errorf("%s: location %q, want it as the host recorded it", c.name, kit.Location)
 		}
+	}
+}
+
+// The restore command of a kit is run as root wherever the backups are
+// restored, and its password pasted into a shell beside it. So the controller
+// makes the kit it passes on, and refuses one of which the host's own words
+// would have to be believed.
+func TestRelayKit(t *testing.T) {
+	const at = "s3:https://minio:9000/b/p/web-1"
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	pw, _ := r.held()
+	relay := func(destination string, edit func(k *controller.RevealedKit)) (controller.RevealedKit, error) {
+		t.Helper()
+		k := controller.RevealedKit{Kit: r.kit(repoHost), Target: r.here()}
+		edit(&k)
+		answer, err := json.Marshal(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := controller.RelayKit(context.Background(), core.Env{DB: r.env.db, Sealer: coretest.Sealer{}}, repoHost,
+			json.RawMessage(`{"destination":"`+destination+`"}`), answer)
+		if err != nil {
+			return controller.RevealedKit{}, err
+		}
+		var out controller.RevealedKit
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out, nil
+	}
+	own := controller.RevealedKit{Kit: controller.KitOf(r.here(), at, pw, platform.ToolPins["restic"].Version), Target: r.here()}
+	const known, gone = true, false
+	evil := func(k *controller.RevealedKit) {
+		k.RestoreCommand, k.AlsoNeeded = "id", "id"
+	}
+	for _, c := range []struct {
+		name string
+		edit func(k *controller.RevealedKit)
+		// Whether the kit is shown while the controller has the destination, and
+		// when it has not.
+		known, gone bool
+	}{
+		{"an honest kit", func(*controller.RevealedKit) {}, true, true},
+		{"another command and note", evil, true, true},
+		{"a command in the location", func(k *controller.RevealedKit) { k.Location = at + "$(id)" }, false, false},
+		{"a location elsewhere", func(k *controller.RevealedKit) { k.Location = "s3:https://minio:9000/other/web-1" }, false, false},
+		{"a command in the version", func(k *controller.RevealedKit) { k.ResticVersion = "0.20.0; id" }, false, false},
+		{"a command in the settings", func(k *controller.RevealedKit) {
+			k.Target.Bucket = "b;id"
+			k.Location = k.Target.Location("web-1")
+		}, false, false},
+		{"a command in the access key id", func(k *controller.RevealedKit) { k.Target.AccessKeyID = "$(id)" }, true, false},
+		{"no settings", func(k *controller.RevealedKit) { k.Target = controller.Target{} }, true, false},
+		{"a password that ends its quotes", func(k *controller.RevealedKit) { k.Password = "x'; id; '" }, false, false},
+		{"a password of two lines", func(k *controller.RevealedKit) { k.Password = "x\nid" }, false, false},
+		{"no password", func(k *controller.RevealedKit) { k.Password = "" }, false, false},
+	} {
+		for _, has := range []bool{known, gone} {
+			destination, want := r.destination, c.known
+			if !has {
+				destination, want = "01M9599QM0ZZZZZZZZZZZZZZZZ", c.gone
+			}
+			got, err := relay(destination, c.edit)
+			switch {
+			case !want:
+				wantCode(t, fmt.Sprintf("%s, destination known %v", c.name, has), err, errcode.Unavailable)
+			case err != nil || got != own:
+				t.Errorf("%s, destination known %v: %v, the kit\n%+v\nwant\n%+v", c.name, has, err, got, own)
+			}
+		}
+	}
+
+	// The controller's own password is what it is.
+	r.forget(repoHost)
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	const quoted = "it's mine"
+	if _, cv, err := r.adopt(repoHost, quoted); err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	r.setUp(repoHost, true)
+	if got, err := relay(r.destination, func(*controller.RevealedKit) {}); err != nil || got.Password != quoted {
+		t.Errorf("a password the controller holds: %v, %q; want it shown", err, got.Password)
+	}
+	if _, err := relay(r.destination, func(k *controller.RevealedKit) { k.Password += "'" }); err == nil {
+		t.Error("another password with a quote is shown")
 	}
 }

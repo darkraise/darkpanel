@@ -3183,9 +3183,9 @@
         "type": "object"
       },
       "backups.repo.reveal.v1.output": {
-        "$ref": "#/components/schemas/backups.repo.reveal.v1.output.Kit"
+        "$ref": "#/components/schemas/backups.repo.reveal.v1.output.RevealedKit"
       },
-      "backups.repo.reveal.v1.output.Kit": {
+      "backups.repo.reveal.v1.output.RevealedKit": {
         "properties": {
           "alsoNeeded": {
             "type": "string"
@@ -3202,6 +3202,10 @@
           },
           "restoreCommand": {
             "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/backups.repo.reveal.v1.output.Target",
+            "description": "The destination's settings that are not secret: what it takes to add it again."
           }
         },
         "required": [
@@ -3209,7 +3213,57 @@
           "password",
           "resticVersion",
           "restoreCommand",
-          "alsoNeeded"
+          "alsoNeeded",
+          "target"
+        ],
+        "type": "object"
+      },
+      "backups.repo.reveal.v1.output.Target": {
+        "properties": {
+          "accessKeyId": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "s3",
+              "b2",
+              "sftp"
+            ],
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },

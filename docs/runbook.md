@@ -302,7 +302,8 @@ sudo journalctl -u darkpanel-controller.service | grep 'destinations the control
 
    Reveal the kit of that repository on the host's **Backups** tab, and add the
    destination again: its location is the one in the kit without the host's
-   name. On the host, set up a repository there with **Use the existing
+   name. Only the host says where that is, so make sure that it is a place of
+   yours. On the host, set up a repository there with **Use the existing
    repository** and the kit's password. Then choose it in the host's backup
    plans, and forget the old one.
 

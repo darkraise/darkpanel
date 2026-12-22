@@ -782,6 +782,19 @@ Returned in the `value` field of the response.
 | `password` | string | yes | Secret. |
 | `resticVersion` | string | yes |  |
 | `restoreCommand` | string | yes |  |
+| `target` | object | yes | The destination's settings that are not secret: what it takes to add it again. |
+| `target.accessKeyId` | string | no |  |
+| `target.basePath` | string | no |  |
+| `target.bucket` | string | no |  |
+| `target.endpoint` | string | no |  |
+| `target.host` | string | no |  |
+| `target.keyId` | string | no |  |
+| `target.kind` | string | yes | Values: s3, b2, sftp. |
+| `target.knownHosts` | string | no |  |
+| `target.port` | integer | no |  |
+| `target.prefix` | string | no |  |
+| `target.region` | string | no |  |
+| `target.user` | string | no |  |
 
 ## backups.repo.store v1
 

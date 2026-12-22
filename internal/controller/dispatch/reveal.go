@@ -14,9 +14,10 @@ var _ core.DispatcherReveal = (*Dispatcher)(nil)
 // Reveal runs a reveal action (spec 1.14): a controller-side one on the
 // controller engine, an agent one on hostID's agent once its module is
 // usable and the action available there. The executing side audits the
-// reveal before it answers; the value passes through unchanged and is never
-// indexed, ingested or kept. An Internal action is action.unknown here, as
-// is any action that is not a reveal.
+// reveal before it answers; the value passes through unchanged, unless the
+// action declares a Relay, and is never indexed, ingested or kept. An
+// Internal action is action.unknown here, as is any action that is not a
+// reveal.
 func (d *Dispatcher) Reveal(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
 	return d.reveal(ctx, p, hostID, a, input, false)
 }
@@ -75,5 +76,9 @@ func (d *Dispatcher) reveal(ctx context.Context, p core.Principal, hostID string
 	if err := d.available(ctx, hostID, def); err != nil {
 		return nil, err
 	}
-	return c.Reveal(ctx, p, ref, input, internal)
+	out, err := c.Reveal(ctx, p, ref, input, internal)
+	if err != nil || def.Spec.Relay == nil {
+		return out, err
+	}
+	return d.cfg.Engine.Relay(ctx, p, def, hostID, input, out)
 }

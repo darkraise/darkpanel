@@ -179,8 +179,9 @@ func repoActions() []core.ActionDef {
 			LockKeys: []string{LockKey}, Planned: controller.ForgetPlanned, Sent: controller.ForgetSent,
 			Summary: "Remove Darkpanel's record and secrets of a repository on this host; the repository's data is never deleted.",
 		}, repoForget{}),
-		core.DefineReveal[RepoInput, controller.Kit](core.ActionSpec{
+		core.DefineReveal[RepoInput, controller.RevealedKit](core.ActionSpec{
 			Name: ID + ".repo.reveal", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true, StepUp: true,
+			Relay:   controller.RelayKit,
 			Summary: "Show a repository's recovery kit: its location, password, restic version and restore command.",
 		}, repoReveal),
 		core.DefineMutating[CredentialsInput, Repo](core.ActionSpec{
@@ -497,17 +498,17 @@ func (repoForget) Verify(ctx context.Context, env core.Env, in RepoInput, _ Repo
 	return fmt.Errorf("backups: repository %s is still recorded", in.Destination)
 }
 
-func repoReveal(ctx context.Context, env core.Env, in RepoInput) (core.Revealed[controller.Kit], error) {
+func repoReveal(ctx context.Context, env core.Env, in RepoInput) (core.Revealed[controller.RevealedKit], error) {
 	r, err := loadRepo(ctx, env.DB.Read(), in.Destination)
 	if err != nil {
-		return core.Revealed[controller.Kit]{}, err
+		return core.Revealed[controller.RevealedKit]{}, err
 	}
 	pw, _, err := opened(env, r)
 	if err != nil {
-		return core.Revealed[controller.Kit]{}, err
+		return core.Revealed[controller.RevealedKit]{}, err
 	}
-	return core.Revealed[controller.Kit]{Identity: "recovery kit of the repository " + r.Location,
-		Value: controller.KitOf(r.Target, r.Location, pw, resticVersion())}, nil
+	return core.Revealed[controller.RevealedKit]{Identity: "recovery kit of the repository " + r.Location,
+		Value: controller.RevealedKit{Kit: controller.KitOf(r.Target, r.Location, pw, resticVersion()), Target: r.Target}}, nil
 }
 
 // CredentialsInput is the input of backups.repo.credentials: a

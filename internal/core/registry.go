@@ -730,6 +730,8 @@ func checkAction(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: a read action has no plan to record", ref)
 	case (s.Planned == nil) != (s.Sent == nil):
 		return fmt.Errorf("action %s: an action declares both Planned and Sent or neither", ref)
+	case s.Relay != nil && (!s.Reveal || s.Side != SideAgent):
+		return fmt.Errorf("action %s: only an agent's reveal has an answer to relay", ref)
 	case s.Refreshes && (s.Class != ClassRead || s.Side != SideAgent || s.Reveal || s.Internal):
 		return fmt.Errorf("action %s: only an agent read action refreshes", ref)
 	case s.Refreshes && s.MinScope != ScopeOperate && s.MinScope != ScopeAdmin:

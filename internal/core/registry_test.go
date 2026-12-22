@@ -1254,6 +1254,33 @@ func TestPlannedAndSentGoTogether(t *testing.T) {
 	}
 }
 
+// Only an agent's reveal has an answer the controller could rewrite.
+func TestRelayNeedsAnAgentsReveal(t *testing.T) {
+	relay := func(context.Context, Env, string, json.RawMessage, json.RawMessage) (json.RawMessage, error) {
+		return nil, nil
+	}
+	reveal := func(side Side) ActionDef {
+		return DefineReveal(ActionSpec{Name: "demo.key.reveal", Version: 1, Side: side, MinScope: ScopeAdmin, Relay: relay},
+			func(context.Context, Env, struct{}) (Revealed[struct{}], error) { return Revealed[struct{}]{}, nil })
+	}
+	read := readAction("demo.item.get")
+	read.Spec.Relay = relay
+	for _, c := range []struct {
+		name string
+		def  ActionDef
+		ok   bool
+	}{
+		{"an agent's reveal", reveal(SideAgent), true},
+		{"a controller's reveal", reveal(SideController), false},
+		{"a read", read, false},
+	} {
+		_, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{c.def}})
+		if (err == nil) != c.ok || err != nil && !strings.Contains(err.Error(), "only an agent's reveal") {
+			t.Errorf("%s with a Relay: NewRegistry error = %v, want it accepted: %v", c.name, err, c.ok)
+		}
+	}
+}
+
 // An AdminRecord action hides its record below admin, so one that others may
 // run cannot declare it: they could not read what their own change did.
 func TestAdminRecordNeedsAdmin(t *testing.T) {

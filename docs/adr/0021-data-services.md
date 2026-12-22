@@ -99,7 +99,9 @@ each addition.
   destination's credentials to the host, which holds its own sealed copy. The
   first initialisation shows a recovery kit once: location, password and an
   upstream restic command that restores without Darkpanel.
-  `backups.repo.reveal` shows the password again under step-up. Adopting an
+  `backups.repo.reveal` shows the password again under step-up. The kit's
+  command runs as root on another machine, so the controller makes it and checks
+  what it takes from the host's answer, through `ActionSpec.Relay`. Adopting an
   existing repository takes its pasted password through `backups.repo.adopt`,
   under step-up, because `ActionSpec.StepUp` is static. A password is kept from
   before a host is told it, and kept when another takes its place, until the

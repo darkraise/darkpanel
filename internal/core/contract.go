@@ -466,6 +466,11 @@ type ActionSpec struct {
 	Planned func(ctx context.Context, tx *sql.Tx, hostID, planID string, input json.RawMessage) error
 	Sent    func(ctx context.Context, tx *sql.Tx, hostID, planID string, sent bool) error
 
+	// Relay makes, on the controller, what the caller of an agent's reveal is
+	// given from what host hostID answered to input, for a module that must
+	// not pass a host's word on as it is. Its error answers the reveal.
+	Relay func(ctx context.Context, env Env, hostID string, input, answer json.RawMessage) (json.RawMessage, error)
+
 	MinScope Scope // raises the scope the class and side require; "" keeps it
 	// AdminRecord keeps what the action records from callers below admin on
 	// its host, or on the fleet for a controller-side action: the output of

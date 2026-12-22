@@ -1,12 +1,18 @@
 package controller
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"net/netip"
 	"path"
 	"strconv"
 	"strings"
+	"unicode"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // Target is what a host needs to reach a destination: its kind and the
@@ -83,6 +89,13 @@ type Kit struct {
 	AlsoNeeded     string `json:"alsoNeeded"`
 }
 
+// RevealedKit is the kit a host reveals, with what the controller needs to make
+// it anew when it does not have the destination.
+type RevealedKit struct {
+	Kit
+	Target Target `json:"target" jsonschema_description:"The destination's settings that are not secret: what it takes to add it again."`
+}
+
 // latestRunFiles is the newest snapshot of files that a run took, as restic
 // restore finds it. A run stores its dumps last, so its latest snapshot is
 // normally one dump, and what a restore in place is about to overwrite is
@@ -112,6 +125,58 @@ func KitOf(t Target, location, password, version string) Kit {
 		AlsoNeeded: needed + "; the command restores one snapshot, the newest of files. Each backup plan has files snapshots of its own, " +
 			"and volumes and database dumps have theirs: to list them, put snapshots --tag run in place of restore and what follows it; " +
 			"to restore another, put its id in place of " + latestRunFiles}
+}
+
+// versionPattern is a restic version as a kit names it.
+var versionPattern = lazyregexp.New(`^[0-9]{1,4}(\.[0-9]{1,4}){1,3}$`)
+
+// RelayKit is the kit an admin is given for the one host hostID revealed. Its
+// restore command is run as root wherever the backups are restored, and its
+// password pasted beside it, so of the host's words only those are kept that
+// can be nothing but a password, a version and a repository at the destination:
+// the controller's own when it has the destination, and otherwise, as after it
+// was restored from an older backup, one it would let an admin add.
+func RelayKit(ctx context.Context, env core.Env, hostID string, input, answer json.RawMessage) (json.RawMessage, error) {
+	var in struct {
+		Destination string `json:"destination"`
+	}
+	var k RevealedKit
+	if err := json.Unmarshal(input, &in); err != nil {
+		return nil, fmt.Errorf("backups: read which kit was asked for: %w", err)
+	}
+	bad := func(what string) error {
+		return errcode.New(errcode.Unavailable, "the host's recovery kit is not shown: "+what)
+	}
+	if err := json.Unmarshal(answer, &k); err != nil {
+		return nil, bad("it is not understood")
+	}
+	q := env.DB.Read()
+	target := k.Target
+	d, err := load(ctx, q, in.Destination)
+	switch {
+	case err == nil:
+		target = d.target()
+	case errcode.From(err).Code != errcode.NotFound:
+		return nil, err
+	case target.Check() != nil:
+		return nil, bad("the destination's settings in it are not valid")
+	}
+	if !target.holds(k.Location) {
+		return nil, bad("the repository is not where the destination is; if the destination was moved after the backup the controller was " +
+			"restored from, move it there again first")
+	}
+	if !versionPattern.MatchString(k.ResticVersion) {
+		return nil, bad("its restic version is not valid")
+	}
+	held, ok, err := heldPassword(ctx, q, env.Sealer, hostID, in.Destination)
+	if err != nil {
+		return nil, err
+	}
+	// A shell reads all else between single quotes as it is.
+	if k.Password == "" || strings.ContainsFunc(k.Password, func(r rune) bool { return r == '\'' || unicode.IsControl(r) }) && (!ok || held != k.Password) {
+		return nil, bad("its password holds a quote or a control character, or is none")
+	}
+	return json.Marshal(RevealedKit{KitOf(target, target.Location(path.Base(k.Location)), k.Password, k.ResticVersion), target})
 }
 
 // alsoNeeded says what else restoring needs besides the kit.

@@ -1427,6 +1427,24 @@ func (r *repoRig) answering(edit func(output map[string]any), ids func(change st
 
 func sameID(id string) string { return id }
 
+// The kit of a setup is the controller's own, whatever the host answers: its
+// command is run as root wherever the backups are restored.
+func TestSetupsKitHasNothingOfTheHosts(t *testing.T) {
+	r := newRepoRig(t)
+	r.ctrl.SetChildren(r.answering(func(m map[string]any) {
+		m["location"], m["resticVersion"] = "s3:https://minio:9000/b/p/web-1$(id)", "0.1; id"
+	}, sameID))
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	_, cv := r.init(false)
+	if cv.State != core.StateCompleted {
+		t.Fatalf("init: %s, error %+v", cv.State, cv.Error)
+	}
+	pw, _ := r.held()
+	if got, want := r.output(cv.ID), controller.KitOf(r.here(), "s3:https://minio:9000/b/p/web-1", pw, platform.ToolPins["restic"].Version); got != want {
+		t.Errorf("the kit is\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 // The attachment a host answers is bounded as those in its lists are, and it is
 // not left out.
 func TestStoreWantsAnAttachment(t *testing.T) {

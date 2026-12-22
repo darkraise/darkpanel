@@ -223,6 +223,58 @@ func TestDispatcherRevealKeepsTheValueOutOfLogsAndErrors(t *testing.T) {
 	}
 }
 
+// relayed is a module whose reveal on a host answers what relay makes of it.
+type relayed struct {
+	relay func(ctx context.Context, env core.Env, hostID string, input, answer json.RawMessage) (json.RawMessage, error)
+}
+
+func (m relayed) Manifest() core.Manifest {
+	return core.Manifest{ID: "relayed", Version: 1, DefaultEnabled: true, Actions: []core.ActionDef{
+		core.DefineReveal(core.ActionSpec{Name: "relayed.key.reveal", Version: 1, Side: core.SideAgent, MinScope: core.ScopeAdmin, Relay: m.relay}, drvValue),
+	}}
+}
+
+// What a host reveals passes its module on the controller, which can rewrite or
+// refuse it. A host that refuses the reveal is not second-guessed.
+func TestRelayOfAReveal(t *testing.T) {
+	ref := core.ActionRef{Name: "relayed.key.reveal", Version: 1}
+	var seen []string
+	var refuse error
+	h := newHarnessWith(t, relayed{func(_ context.Context, env core.Env, hostID string, input, answer json.RawMessage) (json.RawMessage, error) {
+		seen = append(seen, fmt.Sprintf("%s for %s asked %s got %s", hostID, env.Principal.Actor, input, answer))
+		if env.DB == nil || env.HostID != "" {
+			t.Errorf("Relay ran with database %v on host %q, want the controller's", env.DB, env.HostID)
+		}
+		return json.RawMessage(`{"secret":"checked"}`), refuse
+	}})
+	d, err := New(h.config(&coretest.MemAudit{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reveal := func() (json.RawMessage, error) {
+		return d.Reveal(context.Background(), alice, testHost, ref, json.RawMessage(`{"name":"a"}`))
+	}
+	if out, err := reveal(); err != nil || string(out) != `{"secret":"checked"}` {
+		t.Errorf("Reveal = %s, %v; want what the module made of it", out, err)
+	}
+	if want := []string{`h1 for user:alice asked {"name":"a"} got {"secret":"s-a-user:alice"}`}; !slices.Equal(seen, want) {
+		t.Errorf("Relay saw %q, want %q", seen, want)
+	}
+	refuse = errcode.New(errcode.Unavailable, "not shown")
+	if out, err := reveal(); !errors.Is(err, refuse) {
+		t.Errorf("Reveal = %s, %v; want the module's refusal", out, err)
+	}
+	seen = nil
+	h.clients.Add(testHost, &coretest.FakeAgent{HelloFunc: h.rt.Hello,
+		RevealFunc: func(context.Context, core.Principal, core.ActionRef, json.RawMessage, bool) (json.RawMessage, error) {
+			return nil, errcode.New(errcode.NotFound, "no key a")
+		}})
+	_, err = reveal()
+	if _ = wantCode(t, err, errcode.NotFound); len(seen) != 0 {
+		t.Errorf("Relay saw %q of a refused reveal", seen)
+	}
+}
+
 func TestDispatcherReadInternal(t *testing.T) {
 	ctx := context.Background()
 	_, d, a, journal, _ := drvDispatcher(t, "", "", nil)

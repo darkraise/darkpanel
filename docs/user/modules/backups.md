@@ -77,8 +77,8 @@ it. A host whose disk was put back to an older image is sent them again. When
 an online host does not take them, the controller tries again: each
 minute while another change holds the host's backup lock key, and after an
 hour when it failed otherwise. A recovery kit names the access key or the SFTP
-user the host had when it was shown: after you change one, reveal each host's
-kit again and save it.
+user the destination had when it was shown: after you change one, reveal each
+host's kit again and save it.
 
 After the controller was restored from a backup, it sends no host the
 credentials of a destination until you update the destination or set the host up
@@ -288,7 +288,10 @@ and by its own record, never by where the host says that the repository is.
 The old snapshots are then restorable again. The repository holds no plans:
 create the backup plans again, after you have restored what you need.
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
-the host is online.
+the host is online. The host knows its password; the restore command and the
+rest are the controller's own, since a kit is pasted into a root shell
+somewhere else. It shows none when the host's answer does not fit the
+destination.
 
 `backups.repo.forget` removes Darkpanel's record and secrets of a repository
 on the host; its confirmation phrase is the host's name. The data at the

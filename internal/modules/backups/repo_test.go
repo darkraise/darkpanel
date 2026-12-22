@@ -379,11 +379,11 @@ func TestRepoRevealAndForget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var kit controller.Kit
+	var kit controller.RevealedKit
 	if err := json.Unmarshal(out, &kit); err != nil {
 		t.Fatal(err)
 	}
-	want := controller.KitOf(s3Target(), "s3:https://minio:9000/b/p/web-1", repoPassword, resticVersion())
+	want := controller.RevealedKit{Kit: controller.KitOf(s3Target(), "s3:https://minio:9000/b/p/web-1", repoPassword, resticVersion()), Target: s3Target()}
 	if kit != want {
 		t.Errorf("kit %+v\nwant %+v", kit, want)
 	}

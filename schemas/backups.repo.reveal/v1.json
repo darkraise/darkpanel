@@ -24,9 +24,9 @@
   },
   "output": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$ref": "#/$defs/Kit",
+    "$ref": "#/$defs/RevealedKit",
     "$defs": {
-      "Kit": {
+      "RevealedKit": {
         "properties": {
           "location": {
             "type": "string"
@@ -43,6 +43,10 @@
           },
           "alsoNeeded": {
             "type": "string"
+          },
+          "target": {
+            "$ref": "#/$defs/Target",
+            "description": "The destination's settings that are not secret: what it takes to add it again."
           }
         },
         "type": "object",
@@ -51,7 +55,57 @@
           "password",
           "resticVersion",
           "restoreCommand",
-          "alsoNeeded"
+          "alsoNeeded",
+          "target"
+        ]
+      },
+      "Target": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "b2",
+              "sftp"
+            ]
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "accessKeyId": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
         ]
       }
     }
