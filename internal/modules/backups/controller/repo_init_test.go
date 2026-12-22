@@ -33,6 +33,7 @@ const repoHost = "h1"
 // and records each call's subcommand.
 type resticRunner struct {
 	mu      sync.Mutex
+	delay   time.Duration // how long each call takes
 	answers map[string]core.CmdResult
 	calls   []string
 	envs    []map[string]string
@@ -40,6 +41,7 @@ type resticRunner struct {
 }
 
 func (r *resticRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	time.Sleep(r.delay)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	sub := cmd.Args[0]
@@ -361,12 +363,15 @@ func (r *repoRig) apply(p core.Principal, name string, in any) (core.PlanView, c
 
 // await advances the controller clock until change id leaves applying,
 // undoing and pending states, and puts it back: how often that takes
-// depends on the machine, and no plan made before may expire by it.
+// depends on the machine, and no plan made before may expire by it. Each
+// advance waits twice as long as the one before: a setup's steps deadline is
+// some 80 polls away, which would pass within the time a busy machine needs
+// for one step.
 func (r *repoRig) await(id string) core.ChangeView {
 	r.t.Helper()
-	start := r.clock.Now()
+	start, pause := r.clock.Now(), time.Millisecond
 	defer func() { r.clock.StepBack(r.clock.Now().Sub(start)) }()
-	for deadline := time.Now().Add(10 * time.Second); ; {
+	for deadline := time.Now().Add(30 * time.Second); ; {
 		v, err := r.ctrl.Change(context.Background(), id)
 		if err != nil {
 			r.t.Fatal(err)
@@ -379,8 +384,9 @@ func (r *repoRig) await(id string) core.ChangeView {
 		}
 		if r.clock.Pending() > 0 {
 			r.clock.Advance(lifecycle.ChildPoll)
+			pause *= 2
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(pause)
 	}
 }
 
@@ -464,6 +470,13 @@ func (r *repoRig) leaks(values ...string) {
 			}
 		}
 	}
+}
+
+// A setup that takes long on the machine must not run out of the rig's time.
+func TestSlowSetup(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.delay = 200 * time.Millisecond
+	r.setUp(repoHost, false)
 }
 
 var base64url43 = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
