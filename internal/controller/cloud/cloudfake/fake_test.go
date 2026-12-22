@@ -135,6 +135,15 @@ func TestLoseResponseCommitsAndDropsTheAnswer(t *testing.T) {
 	if committed.Load() != 1 {
 		t.Fatalf("handler ran %d times, want 1: the write must commit", committed.Load())
 	}
+
+	s.Fail(http.MethodPost, "/tunnels", Fault{LoseResponse: true, Status: http.StatusBadGateway, Body: "down"})
+	res, err = cfDo(t, s, http.MethodPost, "/tunnels", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := cfBody(t, res); res.StatusCode != http.StatusBadGateway || body != "down" || committed.Load() != 2 {
+		t.Errorf("answered %d %q after %d writes, want the fault's answer to a write that committed", res.StatusCode, body, committed.Load())
+	}
 }
 
 func TestRequestsReturnsCopies(t *testing.T) {

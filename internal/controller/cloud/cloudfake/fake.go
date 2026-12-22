@@ -32,7 +32,8 @@ type hold struct{ arrived, released chan struct{} }
 // Fault is one injected failure. Status answers with that status (and
 // RetryAfter as the Retry-After header when set) without running the
 // handler. LoseResponse runs the handler, so the write commits, and then
-// closes the connection without sending its answer.
+// closes the connection without sending its answer; with a Status it answers
+// that instead.
 type Fault struct {
 	Status       int
 	RetryAfter   string
@@ -121,9 +122,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		close(held.arrived)
 		<-held.released
 	}
+	if faulted && f.LoseResponse {
+		// Into a recorder: whatever the handler commits is committed.
+		s.mux.ServeHTTP(httptest.NewRecorder(), r)
+	}
 	switch {
-	case faulted && f.LoseResponse:
-		s.loseResponse(w, r)
+	case faulted && f.LoseResponse && f.Status == 0:
+		drop(w)
 	case faulted:
 		if f.RetryAfter != "" {
 			w.Header().Set("Retry-After", f.RetryAfter)
@@ -153,11 +158,8 @@ func (s *Server) record(r *http.Request, body []byte) (f Fault, faulted bool, he
 	return f, faulted, held
 }
 
-// loseResponse runs the handler into a recorder, so whatever it commits is
-// committed, and then drops the connection: the client sees a transport
-// failure after the provider acted.
-func (s *Server) loseResponse(w http.ResponseWriter, r *http.Request) {
-	s.mux.ServeHTTP(httptest.NewRecorder(), r)
+// drop closes the connection, which the client sees as a transport failure.
+func drop(w http.ResponseWriter) {
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		panic("cloudfake: the response writer cannot be hijacked")
