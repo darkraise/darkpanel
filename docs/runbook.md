@@ -276,15 +276,19 @@ darkpanel backups destination list
      keep it outside Darkpanel.
    - `newerCredentials` names the hosts that hold newer credentials of the
      destination than the backup did. Update the destination with its current
-     ones, or an SFTP destination with a new key pair. The controller sends
-     them to every host under `hosts` that `credentialsWithheld` does not name.
-     It no longer knows whose repository was forgotten since: if you did that
-     because you do not trust a host any more, forget the repository there
-     again or revoke the host first.
+     ones, or an SFTP destination with a new key pair.
    - `elsewhere` names the hosts whose repositories are not at the
      destination's location, since a destination that was moved since is back
      at its old place. Move it to the location the host's **Backups** tab
      shows.
+
+   The controller no longer knows whose repository was given up since. If you did
+   that because you no longer trust a host, forget the repository there again,
+   revoke the host, or leave it out of the update:
+
+```sh
+darkpanel backups destination update --id <id> --withhold <host> --input offsite.json
+```
 
    [Destinations](user/modules/backups.md#destinations) explains each of them.
    A destination that was added since is missing from the list altogether. The

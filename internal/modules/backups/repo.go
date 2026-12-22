@@ -449,6 +449,10 @@ type repoForget struct{}
 
 func (repoForget) Plan(ctx context.Context, env core.Env, in RepoInput) (core.PlanOutcome, error) {
 	r, err := loadRepo(ctx, env.DB.Read(), in.Destination)
+	if errcode.From(err).Code == errcode.NotFound {
+		return core.PlanOutcome{}, errcode.New(errcode.NotFound, "this host has no repository at destination "+in.Destination+" to forget; "+
+			"to send the host none of the destination's credentials from now on all the same, name it in withhold of backups.destination.update")
+	}
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}

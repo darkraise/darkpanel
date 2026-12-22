@@ -48,17 +48,17 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
-| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp. |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
-| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
+| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
 | `elsewhere` | array of string | no | Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
-| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp. |
+| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
@@ -91,17 +91,17 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
-| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp. |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
-| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
+| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
 | `elsewhere` | array of string | no | Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
-| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp. |
+| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
@@ -131,17 +131,17 @@ Returned in the `output` field of the response.
 |---|---|---|---|
 | `destinations` | array of object | yes |  |
 | `destinations[].b2` | object or null | no |  |
-| `destinations[].cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp. |
+| `destinations[].cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp. |
 | `destinations[].createdAt` | string (date-time) | yes |  |
 | `destinations[].credentialsVersion` | integer | yes |  |
-| `destinations[].credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
+| `destinations[].credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
 | `destinations[].elsewhere` | array of string | no | Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did. |
 | `destinations[].hosts` | array of string | yes |  |
 | `destinations[].id` | string | yes |  |
 | `destinations[].kind` | string | yes |  |
 | `destinations[].location` | string | yes |  |
 | `destinations[].name` | string | yes |  |
-| `destinations[].newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp. |
+| `destinations[].newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold. |
 | `destinations[].outOfDate` | array of string | yes |  |
 | `destinations[].s3` | object or null | no |  |
 | `destinations[].sftp` | object or null | no |  |
@@ -243,6 +243,7 @@ Sent in the `input` field of the request body.
 | `sftp.knownHosts` | string | yes | The server's known_hosts line, naming the host (as [host]:port off port 22). |
 | `sftp.port` | integer | no | The SSH port; 22 when omitted. |
 | `sftp.user` | string | yes | The user to sign in as. |
+| `withhold` | array of string | no | Hosts of the destination to send no credentials from this update on, until an admin sets their repository up there again; the host is not asked, and an undo does not change it. For a host that is not to have the new credentials but does not forget its repository, or says that it has none. |
 
 ### Output
 
@@ -251,17 +252,17 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `b2` | object or null | no |  |
-| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp. |
+| `cannotForget` | array of string | no | Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp. |
 | `createdAt` | string (date-time) | yes |  |
 | `credentialsVersion` | integer | yes |  |
-| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
+| `credentialsWithheld` | array of string | no | Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp. |
 | `elsewhere` | array of string | no | Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did. |
 | `hosts` | array of string | yes |  |
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
-| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp. |
+| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |

@@ -471,7 +471,7 @@ func load(ctx context.Context, q querier, id string) (row, error) {
 // since it can be enrolled again under its record; one that gave its
 // repository up does not, nor does one whose record is gone.
 type user struct {
-	Name     string
+	ID, Name string
 	Password bool // the controller holds the password of its repository
 	SetUp    bool // an admin's setup of its repository stands
 	Attached bool // it has its repository there; what it said before its setup was undone does not count
@@ -517,7 +517,7 @@ func (u user) behind(r row) bool {
 // and so left nothing: it may have left the repository on the host, which only
 // the host can say.
 func users(ctx context.Context, q querier, id string) ([]user, error) {
-	rows, err := q.QueryContext(ctx, `SELECT h.name, p.password_ct IS NOT NULL, `+stands+`,
+	rows, err := q.QueryContext(ctx, `SELECT h.id, h.name, p.password_ct IS NOT NULL, `+stands+`,
 			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.pushed_version, p.host_version,
 			p.location, p.host_location
 		FROM backups_repo_passwords p JOIN core_hosts h ON h.id = p.host_id
@@ -527,7 +527,7 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 				AND c.output_json IS NULL AND c.state != ?
 				AND c.id > coalesce((SELECT change_id FROM core_composite_steps
 					WHERE child_change_id = p.attachment AND host_id = p.host_id), '')))
-		ORDER BY 1 COLLATE NOCASE`, repoAttached, core.HostEnrolled, id, repoForgotten, refAttach.String(), core.StateFailed)
+		ORDER BY 2 COLLATE NOCASE`, repoAttached, core.HostEnrolled, id, repoForgotten, refAttach.String(), core.StateFailed)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 	}
@@ -535,7 +535,7 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 	var out []user
 	for rows.Next() {
 		var u user
-		if err := rows.Scan(&u.Name, &u.Password, &u.SetUp, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version,
+		if err := rows.Scan(&u.ID, &u.Name, &u.Password, &u.SetUp, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version,
 			&u.Location, &u.Claimed); err != nil {
 			return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 		}
@@ -749,9 +749,10 @@ func doc(r *row) core.StateDoc {
 }
 
 // write records the effect of moving destination id from now to want,
-// stores want in one transaction that still finds now, and marks the effect
-// made. prev, when not nil, are now's secrets, which an undo puts back.
-func write(ctx context.Context, env core.Env, now, want *row, prev map[string]string) error {
+// stores want in one transaction that still finds now, together with what more
+// stores, and marks the effect made. prev, when not nil, are now's secrets,
+// which an undo puts back.
+func write(ctx context.Context, env core.Env, now, want *row, prev map[string]string, more func(tx *sql.Tx) error) error {
 	id := want.ID
 	var secret []byte
 	if prev != nil {
@@ -790,7 +791,10 @@ func write(ctx context.Context, env core.Env, now, want *row, prev map[string]st
 		} else if len(fs) > 0 {
 			return core.Definite(refusal(fs))
 		}
-		return writeRow(ctx, tx, *want)
+		if err := writeRow(ctx, tx, *want); err != nil || more == nil {
+			return err
+		}
+		return more(tx)
 	})
 	if err != nil {
 		if core.IsDefinite(err) {
@@ -895,7 +899,7 @@ func (destinationCreate) Apply(ctx context.Context, env core.Env, in Destination
 	if err := sealed(env, &r, s, nil, nil); err != nil {
 		return Destination{}, err
 	}
-	if err := write(ctx, env, nil, &r, nil); err != nil {
+	if err := write(ctx, env, nil, &r, nil, nil); err != nil {
 		return Destination{}, err
 	}
 	return destinationView(ctx, env.DB.Read(), r.ID)
@@ -948,11 +952,13 @@ func (in DestinationUpdateInput) keepsSecret(kind string) (at, how string) {
 }
 
 // change is an update's move of destination r to want; prev are r's
-// secrets.
+// secrets. The setups of the withheld hosts end with it, so that hosts has them
+// as hosts without one.
 type change struct {
-	r, want row
-	prev, s map[string]string
-	hosts   []user
+	r, want  row
+	prev, s  map[string]string
+	hosts    []user
+	withheld []user
 }
 
 func (destinationUpdate) plan(ctx context.Context, env core.Env, in DestinationUpdateInput) (change, error) {
@@ -983,6 +989,12 @@ func (destinationUpdate) plan(ctx context.Context, env core.Env, in DestinationU
 	if err != nil {
 		return change{}, err
 	}
+	for i, name := range in.Withhold {
+		if !slices.Contains(userNames(hosts), name) {
+			return change{}, invalid(fmt.Sprintf("/withhold/%d", i), "is no host that uses the destination")
+		}
+	}
+	withheld := leaveOut(hosts, in.Withhold)
 	want := r
 	want.Name, want.Kind, want.Fields = in.Name, in.Kind, f
 	if at, how := in.keepsSecret(r.Kind); at == "" {
@@ -990,13 +1002,39 @@ func (destinationUpdate) plan(ctx context.Context, env core.Env, in DestinationU
 	} else if newer := newerOn(hosts, r); len(newer) > 0 {
 		// The secret of the backup would take the place of the current one.
 		return change{}, invalid(at, "newer credentials than the controller's are on "+strings.Join(newer, ", ")+
-			", by the word of the hosts, as after the controller was restored from a backup: "+how)
+			", by the word of the hosts, as after the controller was restored from a backup: "+how+
+			", or name in withhold a host that is to be sent none")
 	}
 	want.Version = nextVersion(hosts, r)
 	if in.Kind != KindSFTP {
 		want.PublicKey = ""
 	}
-	return change{r: r, want: want, prev: prev, s: s, hosts: hosts}, nil
+	return change{r: r, want: want, prev: prev, s: s, hosts: hosts, withheld: withheld}, nil
+}
+
+// leaveOut ends, in hosts, the setups of those that names has, and returns them
+// as they were.
+func leaveOut(hosts []user, names []string) []user {
+	var out []user
+	for i, u := range hosts {
+		if slices.Contains(names, u.Name) {
+			out = append(out, u)
+			hosts[i].SetUp = false
+		}
+	}
+	return out
+}
+
+// record stores what c changes of the hosts, in the transaction that stores the
+// update env runs. The plan named the hosts it touches.
+func (c change) record(ctx context.Context, env core.Env, tx *sql.Tx) error {
+	for _, u := range c.withheld {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_given_up (origin, host_id, destination_id, at) VALUES (?, ?, ?, `+newestChange+`)`,
+			env.ChangeID, u.ID, c.r.ID); err != nil {
+			return fmt.Errorf("backups: record that %s is sent no credentials: %w", u.Name, err)
+		}
+	}
+	return nil
 }
 
 func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in DestinationUpdateInput) (core.PlanOutcome, error) {
@@ -1015,9 +1053,14 @@ func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in Destinatio
 	if len(c.hosts) > 0 {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "used by " + strings.Join(userNames(c.hosts), ", ")})
 	}
-	if names := userNamesOf(c.hosts, func(u user) bool { return !u.SetUp }); len(names) > 0 {
+	withheld := userNames(c.withheld)
+	if names := userNamesOf(c.hosts, func(u user) bool { return !u.SetUp && !slices.Contains(withheld, u.Name) }); len(names) > 0 {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "not sent to " + strings.Join(names, ", ") +
 			": no setup of its repository here by an admin stands"})
+	}
+	if len(withheld) > 0 {
+		diff = append(diff, core.DiffLine{Op: "-", Text: "sent to " + strings.Join(withheld, ", ") + " no more, until an admin sets its repository up again; " +
+			"an undo does not change that"})
 	}
 	if at, _ := in.keepsSecret(c.r.Kind); at != "" {
 		if names := userNamesOf(c.hosts, func(u user) bool { return u.newer(c.r) }); len(names) > 0 {
@@ -1043,7 +1086,7 @@ func (h destinationUpdate) Apply(ctx context.Context, env core.Env, in Destinati
 	if err := sealed(env, &c.want, c.s, c.prev, &c.r); err != nil {
 		return Destination{}, err
 	}
-	if err := write(ctx, env, &c.r, &c.want, c.prev); err != nil {
+	if err := write(ctx, env, &c.r, &c.want, c.prev, func(tx *sql.Tx) error { return c.record(ctx, env, tx) }); err != nil {
 		return Destination{}, err
 	}
 	credentialsChanged()
@@ -1453,6 +1496,7 @@ type DestinationUpdateInput struct {
 	B2         *B2Input   `json:"b2,omitempty" jsonschema_description:"The settings of a b2 destination."`
 	SFTP       *SFTPInput `json:"sftp,omitempty" jsonschema_description:"The settings of an sftp destination."`
 	NewKeyPair bool       `json:"newKeyPair,omitempty" jsonschema_description:"Make a new key pair for an sftp destination; its public key replaces the old one on the server."`
+	Withhold   []string   `json:"withhold,omitempty" jsonschema_description:"Hosts of the destination to send no credentials from this update on, until an admin sets their repository up there again; the host is not asked, and an undo does not change it. For a host that is not to have the new credentials but does not forget its repository, or says that it has none."`
 }
 
 // IDInput is the input of backups.destination.delete/v1.
@@ -1506,11 +1550,11 @@ type Destination struct {
 	CredentialsVersion  int       `json:"credentialsVersion"`
 	Hosts               []string  `json:"hosts"`
 	OutOfDate           []string  `json:"outOfDate"`
-	NewerCredentials    []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp."`
-	CredentialsWithheld []string  `json:"credentialsWithheld,omitempty" jsonschema_description:"Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp."`
+	NewerCredentials    []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold."`
+	CredentialsWithheld []string  `json:"credentialsWithheld,omitempty" jsonschema_description:"Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp."`
 	WithoutPassword     []string  `json:"withoutPassword,omitempty" jsonschema_description:"Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups."`
 	Elsewhere           []string  `json:"elsewhere,omitempty" jsonschema_description:"Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did."`
-	CannotForget        []string  `json:"cannotForget,omitempty" jsonschema_description:"Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp."`
+	CannotForget        []string  `json:"cannotForget,omitempty" jsonschema_description:"Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp."`
 	CreatedAt           time.Time `json:"createdAt"`
 	S3                  *S3View   `json:"s3,omitempty" jsonschema:"nullable"`
 	B2                  *B2View   `json:"b2,omitempty" jsonschema:"nullable"`

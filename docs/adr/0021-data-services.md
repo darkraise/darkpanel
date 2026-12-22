@@ -110,7 +110,8 @@ each addition.
   `ActionSpec.Sent`, because a host that is no longer trusted need not say so.
   The host's refusal counts only as long as the credentials did not change.
   The ids of the controller's changes tell whether it was asked before or after
-  a setup began.
+  a setup began. An update of the destination can end a setup without asking the
+  host at all.
 - **Automatic changes.** Two controller services change hosts with no person
   acting: the stacks poller deploys new commits of a stack with automatic
   deploy on as `system:auto-deploy`, and the image check service updates

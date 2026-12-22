@@ -1147,6 +1147,9 @@ func TestForgetRefusedAfterAnUpdate(t *testing.T) {
 		return cv
 	}
 	for name, prepare := range map[string]func(r *repoRig) (change func()){
+		"which left it out by name": func(r *repoRig) func() {
+			return func() { r.env.run("update", r.withholding("S3CRET-new")) }
+		},
 		"whose plan left it out": func(r *repoRig) func() { return func() { update(r) } },
 		"which was undone":       func(r *repoRig) func() { cv := update(r); return func() { r.env.undo(cv.ID) } },
 	} {
@@ -1163,6 +1166,103 @@ func TestForgetRefusedAfterAnUpdate(t *testing.T) {
 			r.watch(&hostReads{})
 			r.wantWithheld("refused after the update", "S3CRET-third")
 		})
+	}
+}
+
+// withholding is a change of the rig's destination that leaves web-1 out.
+func (r *repoRig) withholding(key string) controller.DestinationUpdateInput {
+	in := updateOf(r.destination, rotated("AKIA2", key))
+	in.Withhold = []string{"web-1"}
+	return in
+}
+
+// An admin can end what a host is entitled to without asking the host: one that
+// says it has no repository cannot be asked to forget it, and may say later
+// that it has it again.
+func TestWithheldByAnUpdate(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	image := r.image(repoHost)
+	r.addAgent(repoHost, &coretest.MemJournal{})
+	r.watch(&hostReads{})
+	_, err := r.agents[repoHost].Plan(context.Background(), admin, repoRef("forget"), json.RawMessage(`{"destination":"`+r.destination+`"}`), core.PlanOptions{})
+	wantCode(t, "a forget on a host without the repository", err, errcode.NotFound)
+	if err == nil || !strings.Contains(err.Error(), "withhold of backups.destination.update") {
+		t.Errorf("a forget on a host without the repository: %v; want the other way named", err)
+	}
+
+	unknown := r.withholding("S3CRET-new")
+	unknown.Withhold = append(unknown.Withhold, "web-7")
+	_, err = r.env.plan("update", unknown)
+	wantField(t, "an unknown host", err, "/withhold/1")
+	pv, err := r.env.plan("update", r.withholding("S3CRET-new"))
+	if err != nil || !strings.Contains(diffText(pv), "- sent to web-1 no more") {
+		t.Errorf("update: %v, plan\n%s\nwant web-1 named", err, diffText(pv))
+	}
+	_, cv := r.env.run("update", r.withholding("S3CRET-new"))
+	r.putBack(repoHost, image)
+	r.watch(&hostReads{})
+	if d := r.listed(); r.hostSecret(repoHost) != secret || !slices.Equal(d.CredentialsWithheld, []string{"web-1"}) {
+		t.Errorf("once it has the repository again the host holds %q, withheld from %v; want nothing sent to it", r.hostSecret(repoHost), d.CredentialsWithheld)
+	}
+	r.env.undo(cv.ID)
+	r.wantWithheld("after the update was undone", "S3CRET-third")
+
+	r.forget(repoHost)
+	r.setUp(repoHost, true)
+	r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-fourth")))
+	r.watch(&hostReads{})
+	if got := r.hostSecret(repoHost); got != "S3CRET-fourth" {
+		t.Errorf("set up again the host holds %q, want the new credentials", got)
+	}
+}
+
+func TestOnlyTheNamedHostIsWithheld(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.addHost("h2", "web-2")
+	r.setUp("h2", false)
+	r.env.run("update", r.withholding("S3CRET-new"))
+	for host, want := range map[string]string{repoHost: secret, "h2": "S3CRET-new"} {
+		if err := r.push(host); err != nil || r.hostSecret(host) != want {
+			t.Errorf("host %s holds %q, push: %v; want %q", host, r.hostSecret(host), err, want)
+		}
+	}
+}
+
+// A host chooses the ids of its plans. One it names like the update that
+// withheld the credentials from another host is still a plan of its own.
+func TestForgetNamedLikeAnUpdate(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	r.addHost("h2", "web-2")
+	r.setUp("h2", false)
+	_, cv := r.env.run("update", r.withholding("S3CRET-new"))
+	forget := r.planForget("h2")
+	forget.PlanID = cv.ID
+	r.index("h2", forget)
+	r.sent(forget, true)
+	r.sent(forget, false)
+	for host, want := range map[string]string{repoHost: secret, "h2": "S3CRET-new"} {
+		r.sql(`UPDATE backups_repo_passwords SET state = 'attached'`)
+		if err := r.push(host); err != nil || r.hostSecret(host) != want {
+			t.Errorf("host %s holds %q, push: %v; want %q", host, r.hostSecret(host), err, want)
+		}
+	}
+}
+
+// What a withheld host claims to hold does not hold up the update that leaves
+// it out.
+func TestWithheldHostHoldsNothingUp(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(lists(t, r.entry(900)))
+	in := r.withholding("")
+	d, _ := r.env.run("update", in)
+	if d.CredentialsVersion != 2 || r.hostSecret(repoHost) != secret {
+		t.Errorf("the update made version %d, the host holds %q; want version 2, and nothing sent", d.CredentialsVersion, r.hostSecret(repoHost))
 	}
 }
 

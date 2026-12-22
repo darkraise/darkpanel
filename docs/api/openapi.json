@@ -959,7 +959,7 @@
             ]
           },
           "cannotForget": {
-            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp.",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp.",
             "items": {
               "type": "string"
             },
@@ -973,7 +973,7 @@
             "type": "integer"
           },
           "credentialsWithheld": {
-            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1005,7 +1005,7 @@
             "type": "string"
           },
           "newerCredentials": {
-            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp.",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold.",
             "items": {
               "type": "string"
             },
@@ -1186,7 +1186,7 @@
             ]
           },
           "cannotForget": {
-            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp.",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1200,7 +1200,7 @@
             "type": "integer"
           },
           "credentialsWithheld": {
-            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1232,7 +1232,7 @@
             "type": "string"
           },
           "newerCredentials": {
-            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp.",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold.",
             "items": {
               "type": "string"
             },
@@ -1397,7 +1397,7 @@
             ]
           },
           "cannotForget": {
-            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp.",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1411,7 +1411,7 @@
             "type": "integer"
           },
           "credentialsWithheld": {
-            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1443,7 +1443,7 @@
             "type": "string"
           },
           "newerCredentials": {
-            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp.",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold.",
             "items": {
               "type": "string"
             },
@@ -1743,6 +1743,13 @@
           "sftp": {
             "$ref": "#/components/schemas/backups.destination.update.v1.input.SFTPInput",
             "description": "The settings of an sftp destination."
+          },
+          "withhold": {
+            "description": "Hosts of the destination to send no credentials from this update on, until an admin sets their repository up there again; the host is not asked, and an undo does not change it. For a host that is not to have the new credentials but does not forget its repository, or says that it has none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1873,7 +1880,7 @@
             ]
           },
           "cannotForget": {
-            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp.",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1887,7 +1894,7 @@
             "type": "integer"
           },
           "credentialsWithheld": {
-            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp.",
             "items": {
               "type": "string"
             },
@@ -1919,7 +1926,7 @@
             "type": "string"
           },
           "newerCredentials": {
-            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp.",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold.",
             "items": {
               "type": "string"
             },
