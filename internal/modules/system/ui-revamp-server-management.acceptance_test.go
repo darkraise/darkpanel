@@ -83,6 +83,7 @@ func qaUpdates(t *testing.T, h *sysHost, sim string) struct {
 	h.updatesReadable()
 	h.run(aptGet+" "+strings.Join(platform.SystemAptRead("dist-upgrade", nil, nil), " "), sim, 0)
 	h.run(aptGet+" "+strings.Join(platform.SystemAptRead("dist-upgrade", []string{"-o", "APT::Get::Always-Include-Phased-Updates=true"}, nil), " "), sim, 0)
+	h.run("/usr/bin/apt-cache policy -- openssl", "openssl:\n  Installed: 3.0\n  Candidate: 3.1\n", 0)
 	var got struct {
 		Upgradable []struct {
 			Name, From, To, Origin string

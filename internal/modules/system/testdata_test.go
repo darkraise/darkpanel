@@ -4,12 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
 var fixtureReleases = []string{"ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04", "debian-12", "debian-13"}
 
-var fixtureNames = []string{"install", "remove", "purge", "upgrade", "dist-upgrade", "dist-upgrade-phased", "fix-install", "summary-only", "lock-held", "dpkg-interrupted", "update-bad-source", "proc-version", "sudo-provider", "docker-io-policy"}
+var fixtureNames = []string{"install", "remove", "purge", "upgrade", "dist-upgrade", "dist-upgrade-phased", "fix-install", "summary-only", "lock-held", "dpkg-interrupted", "update-bad-source", "proc-version", "sudo-provider", "docker-io-policy", "set-back"}
 
 // The riskiest assumption: every release prints one action line per package
 // and a summary line. A release that breaks the format stops the plan here.
@@ -33,4 +34,19 @@ func TestFixturesCoverEveryRelease(t *testing.T) {
 			}
 		}
 	}
+}
+
+// fixtureBlock is what the n-th command of a fixture printed.
+func fixtureBlock(t *testing.T, release, name string, n int) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", release, name+".txt")) //nolint:gosec // G304: a committed fixture under testdata
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := strings.Split("\n"+string(b), "\n$ ")[1:]
+	if n >= len(blocks) {
+		t.Fatalf("%s/%s has %d commands, not %d", release, name, len(blocks), n+1)
+	}
+	_, out, _ := strings.Cut(blocks[n], "\n")
+	return out[:strings.LastIndex(out, "exit=")]
 }

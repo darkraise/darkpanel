@@ -1,0 +1,71 @@
+$ apt-get -s -q -o Debug::NoLocking=true dist-upgrade
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following packages will be upgraded:
+  base-files openssh-sftp-server tar tzdata udev
+5 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+Inst base-files [12.4+deb12u15~] (12.4+deb12u15 Debian:12.15/oldstable [amd64])
+Conf base-files (12.4+deb12u15 Debian:12.15/oldstable [amd64])
+Inst tar [1.34+dfsg-1.2+deb12u1~] (1.34+dfsg-1.2+deb12u1 Debian:12.15/oldstable [amd64])
+Conf tar (1.34+dfsg-1.2+deb12u1 Debian:12.15/oldstable [amd64])
+Inst tzdata [2025b-0+deb12u1~] (2026f-0+deb12u1 Debian-Security:12/oldstable-security [all])
+Inst udev [252.38-1~deb12u1~] (252.39-1~deb12u2 Debian:12.15/oldstable [amd64])
+Inst openssh-sftp-server [1:9.2p1-2+deb12u7~] (1:9.2p1-2+deb12u10 Debian:12.15/oldstable [amd64])
+Conf tzdata (2026f-0+deb12u1 Debian-Security:12/oldstable-security [all])
+Conf udev (252.39-1~deb12u2 Debian:12.15/oldstable [amd64])
+Conf openssh-sftp-server (1:9.2p1-2+deb12u10 Debian:12.15/oldstable [amd64])
+exit=0
+$ apt-cache policy -- base-files openssh-sftp-server tar tzdata udev
+base-files:
+  Installed: 12.4+deb12u15~
+  Candidate: 12.4+deb12u15
+  Version table:
+     12.4+deb12u15 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+ *** 12.4+deb12u15~ 100
+        100 /var/lib/dpkg/status
+openssh-sftp-server:
+  Installed: 1:9.2p1-2+deb12u7~
+  Candidate: 1:9.2p1-2+deb12u10
+  Version table:
+     1:9.2p1-2+deb12u10 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+     1:9.2p1-2+deb12u9 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+     1:9.2p1-2+deb12u7 500
+        500 http://deb.debian.org/debian bookworm-updates/main amd64 Packages
+ *** 1:9.2p1-2+deb12u7~ 100
+        100 /var/lib/dpkg/status
+tar:
+  Installed: 1.34+dfsg-1.2+deb12u1~
+  Candidate: 1.34+dfsg-1.2+deb12u1
+  Version table:
+     1.34+dfsg-1.2+deb12u1 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+ *** 1.34+dfsg-1.2+deb12u1~ 100
+        100 /var/lib/dpkg/status
+tzdata:
+  Installed: 2025b-0+deb12u1~
+  Candidate: 2026f-0+deb12u1
+  Version table:
+     2026f-0+deb12u1 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+     2026b-0+deb12u1 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+     2025b-0+deb12u1 500
+        500 http://deb.debian.org/debian bookworm-updates/main amd64 Packages
+ *** 2025b-0+deb12u1~ 100
+        100 /var/lib/dpkg/status
+udev:
+  Installed: 252.38-1~deb12u1~
+  Candidate: 252.39-1~deb12u2
+  Version table:
+     252.39-1~deb12u2 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+     252.38-1~deb12u1 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 252.38-1~deb12u1~ 100
+        100 /var/lib/dpkg/status
+exit=0

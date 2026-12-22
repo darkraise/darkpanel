@@ -110,6 +110,21 @@ quiet "${run[@]}" dist-upgrade
 fresh summary-only; block summary-only "${readsim[@]}" dist-upgrade
 
 . /etc/os-release
+# Packages set back in dpkg's records wait again. For some of them an ordinary
+# update is newer than the last security fix: apt names no security archive for
+# the version it would install, and only the version table shows the fix.
+back="base-files openssh-sftp-server tar tzdata udev"
+quiet "${run[@]}" install -- $back
+cp -p /var/lib/dpkg/status /root/status
+for p in $back; do
+  v=$(apt-cache madison "$p" | awk -F'|' '{gsub(/ /, "", $2); print $2}' | sort -V | head -1)
+  sed -i "/^Package: $p\$/,/^\$/s/^Version: .*/Version: $v~/" /var/lib/dpkg/status
+done
+fresh set-back
+block set-back "${readsim[@]}" dist-upgrade
+block set-back apt-cache policy -- $back
+cp -p /root/status /var/lib/dpkg/status
+
 # A container shares the host's kernel, so uname and /proc/version describe
 # the host; the kernel package's version format is what a container can show.
 if [ "$ID" = ubuntu ]; then kernel=linux-image-generic; else kernel=linux-image-amd64; fi

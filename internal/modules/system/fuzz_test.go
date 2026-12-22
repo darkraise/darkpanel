@@ -136,14 +136,17 @@ func FuzzParseDpkgQuery(f *testing.F) {
 	})
 }
 
-// FuzzParseAptPolicy checks that every section is named and "(none)" never
-// survives as a version.
+// FuzzParseAptPolicy checks that every section is named, "(none)" never
+// survives as a version, and only an installed package has a security fix.
 func FuzzParseAptPolicy(f *testing.F) {
 	fixtureSeeds(f)
 	f.Add([]byte("docker.io:\n  Installed: (none)\n  Candidate: 24.0.7-0ubuntu2\n"))
+	f.Add([]byte("a:\n  Installed: 1\n  Version table:\n     2 500 (phased 10%)\n        500 http://x noble-security/main amd64 Packages\n *** 1 100\n"))
+	f.Add([]byte("a:\n  Installed: 1\n  Version table:\n     2 500\n        500 http://x noble-security/main amd64 Packages\n  Installed:\n"))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for name, e := range parseAptPolicy(in) {
-			if name == "" || e.installed == "(none)" || e.candidate == "(none)" {
+			if name == "" || e.installed == "(none)" || e.candidate == "(none)" ||
+				e.security && (e.installed == "" || !strings.Contains(string(in), "-security")) {
 				t.Errorf("parseAptPolicy(%q)[%q] = %+v", in, name, e)
 			}
 		}

@@ -14,13 +14,18 @@
           },
           "reason": {
             "type": "string"
+          },
+          "security": {
+            "type": "boolean",
+            "description": "As for an upgradable package."
           }
         },
         "type": "object",
         "required": [
           "name",
           "version",
-          "reason"
+          "reason",
+          "security"
         ]
       },
       "Updates": {
@@ -88,7 +93,8 @@
             "type": "string"
           },
           "security": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The security archive offers a version newer than the installed one, also when the update is a later one from another archive."
           }
         },
         "type": "object",

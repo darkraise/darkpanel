@@ -453,6 +453,7 @@ Returned in the `output` field of the response.
 | `heldBack` | array of object | yes |  |
 | `heldBack[].name` | string | yes |  |
 | `heldBack[].reason` | string | yes |  |
+| `heldBack[].security` | boolean | yes | As for an upgradable package. |
 | `heldBack[].version` | string | yes |  |
 | `refreshedAt` | string or null | yes |  |
 | `removals` | array of string | yes |  |
@@ -460,5 +461,5 @@ Returned in the `output` field of the response.
 | `upgradable[].from` | string | yes |  |
 | `upgradable[].name` | string | yes |  |
 | `upgradable[].origin` | string | yes |  |
-| `upgradable[].security` | boolean | yes |  |
+| `upgradable[].security` | boolean | yes | The security archive offers a version newer than the installed one, also when the update is a later one from another archive. |
 | `upgradable[].to` | string | yes |  |

@@ -29,6 +29,9 @@ const (
 	failedSourcesFile = failedSourcesDir + "/failed-sources"
 )
 
+// policyNames is how many names one run of apt-cache policy is given.
+const policyNames = 500
+
 // phasedOpts makes a simulation include phased updates, so the names it adds
 // over the plain one are the updates phasing holds back.
 var phasedOpts = []string{"-o", "APT::Get::Always-Include-Phased-Updates=true"}
@@ -49,14 +52,15 @@ type Upgradable struct {
 	From     string `json:"from"`
 	To       string `json:"to"`
 	Origin   string `json:"origin"`
-	Security bool   `json:"security"`
+	Security bool   `json:"security" jsonschema_description:"The security archive offers a version newer than the installed one, also when the update is a later one from another archive."`
 }
 
 // Held is a package with a newer version a full upgrade leaves alone.
 type Held struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	Reason  string `json:"reason"` // "held" or "phased"
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Reason   string `json:"reason"` // "held" or "phased"
+	Security bool   `json:"security" jsonschema_description:"As for an upgradable package."`
 }
 
 // updatesKey keys the cache by host and agent database, so two agents in one
@@ -133,24 +137,38 @@ func (m module) readUpdates(ctx context.Context, env core.Env) (Updates, error) 
 	if err != nil {
 		return Updates{}, err
 	}
+	b, err := runOK(ctx, env, aptMark, platform.SystemAptMarkShowhold())
+	if err != nil {
+		return Updates{}, err
+	}
+	holds := parseShowhold(b)
+	policy, err := waitingPolicy(ctx, env, slices.Concat(plain.Ops, phased.Ops), holds)
+	if err != nil {
+		return Updates{}, err
+	}
+	update := func(op SimOp) Upgradable {
+		u := upgradable(op)
+		u.Security = u.Security || policy[op.Name].security
+		return u
+	}
 	inPlain := map[string]bool{}
 	for _, op := range plain.Ops {
 		switch op.Kind {
 		case "Inst":
 			inPlain[op.Name] = true
-			out.Upgradable = append(out.Upgradable, upgradable(op))
+			out.Upgradable = append(out.Upgradable, update(op))
 		case "Remv", "Purg":
 			out.Removals = append(out.Removals, op.Name)
 		}
 	}
-	held, err := heldPackages(ctx, env)
-	if err != nil {
-		return Updates{}, err
+	for _, n := range holds {
+		if p := policy[n]; p.candidate != "" && p.candidate != p.installed {
+			out.HeldBack = append(out.HeldBack, Held{Name: n, Version: p.candidate, Reason: "held", Security: p.security})
+		}
 	}
-	out.HeldBack = append(out.HeldBack, held...)
 	for _, op := range phased.Ops {
-		if op.Kind == "Inst" && !inPlain[op.Name] && !slices.ContainsFunc(held, func(h Held) bool { return h.Name == op.Name }) {
-			out.HeldBack = append(out.HeldBack, Held{Name: op.Name, Version: op.To, Reason: "phased"})
+		if op.Kind == "Inst" && !inPlain[op.Name] && !slices.ContainsFunc(out.HeldBack, func(h Held) bool { return h.Name == op.Name }) {
+			out.HeldBack = append(out.HeldBack, Held{Name: op.Name, Version: op.To, Reason: "phased", Security: update(op).Security})
 		}
 	}
 	slices.SortFunc(out.Upgradable, func(a, b Upgradable) int { return strings.Compare(a.Name, b.Name) })
@@ -176,28 +194,21 @@ func upgradable(op SimOp) Upgradable {
 	return u
 }
 
-// heldPackages are the apt-mark holds that have a newer candidate.
-func heldPackages(ctx context.Context, env core.Env) ([]Held, error) {
-	b, err := runOK(ctx, env, aptMark, platform.SystemAptMarkShowhold())
-	if err != nil {
-		return nil, err
+// waitingPolicy is apt's policy of the packages that ops would install and of
+// those on hold. apt names in a simulation only the archives of the version it
+// would install, so a security fix that a later update replaces shows in the
+// policy alone. A name with an architecture is not one apt-cache is asked for.
+func waitingPolicy(ctx context.Context, env core.Env, ops []SimOp, holds []string) (map[string]policyEntry, error) {
+	names := map[string]bool{}
+	for _, n := range holds {
+		names[n] = true
 	}
-	names := parseShowhold(b)
-	if len(names) == 0 {
-		return nil, nil
-	}
-	policy, err := aptPolicy(ctx, env, names)
-	if err != nil {
-		return nil, err
-	}
-	var held []Held
-	for _, n := range names {
-		p := policy[n]
-		if p.candidate != "" && p.candidate != p.installed {
-			held = append(held, Held{Name: n, Version: p.candidate, Reason: "held"})
+	for _, op := range ops {
+		if op.Kind == "Inst" && namePattern.MatchString(op.Name) {
+			names[op.Name] = true
 		}
 	}
-	return held, nil
+	return aptPolicy(ctx, env, slices.Sorted(maps.Keys(names)))
 }
 
 // parseShowhold reads the package names of apt-mark showhold, skipping a line
@@ -212,42 +223,63 @@ func parseShowhold(out []byte) []string {
 	return names
 }
 
-type policyEntry struct{ installed, candidate string }
-
-// aptPolicy reads the installed and candidate versions of names from
-// apt-cache policy; "(none)" reads as "".
-func aptPolicy(ctx context.Context, env core.Env, names []string) (map[string]policyEntry, error) {
-	b, err := runOK(ctx, env, aptCache, platform.SystemAptCachePolicy(names))
-	if err != nil {
-		return nil, err
-	}
-	return parseAptPolicy(b), nil
+// policyEntry is one package as apt-cache policy prints it; security says
+// that an archive whose name ends in -security offers a version above the
+// installed one.
+type policyEntry struct {
+	installed, candidate string
+	security             bool
 }
 
-// parseAptPolicy reads the Installed and Candidate lines of each package
-// section of apt-cache policy.
+// aptPolicy reads the policy of names from apt-cache policy; "(none)" reads
+// as "".
+func aptPolicy(ctx context.Context, env core.Env, names []string) (map[string]policyEntry, error) {
+	out := map[string]policyEntry{}
+	for some := range slices.Chunk(names, policyNames) {
+		b, err := runOK(ctx, env, aptCache, platform.SystemAptCachePolicy(some))
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, parseAptPolicy(b))
+	}
+	return out, nil
+}
+
+// parseAptPolicy reads the package sections of apt-cache policy: the
+// Installed and Candidate lines, then the version table, where each version
+// is followed by the archives that offer it.
 func parseAptPolicy(b []byte) map[string]policyEntry {
 	out := map[string]policyEntry{}
-	var cur string
+	var cur, version string
 	for line := range strings.Lines(string(b)) {
 		line = strings.TrimRight(line, "\n")
 		if line != "" && line[0] != ' ' && strings.HasSuffix(line, ":") {
 			cur = strings.TrimSuffix(line, ":")
 			continue
 		}
-		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
-		if !ok || cur == "" {
+		if cur == "" {
 			continue
 		}
-		if value = strings.TrimSpace(value); value == "(none)" {
-			value = ""
-		}
 		e := out[cur]
-		switch key {
-		case "Installed":
-			e.installed = value
-		case "Candidate":
-			e.candidate = value
+		switch {
+		case strings.HasPrefix(line, "       "): // "500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages"
+			if f := strings.Fields(line); len(f) > 2 && e.installed != "" && debVersionCompare(version, e.installed) > 0 {
+				suite, _, _ := strings.Cut(f[2], "/")
+				e.security = e.security || strings.HasSuffix(suite, "-security")
+			}
+		case strings.HasPrefix(line, "     "), strings.HasPrefix(line, " *** "): // "255.4-1ubuntu8.18 500"
+			version, _, _ = strings.Cut(line[5:], " ")
+		default:
+			key, value, _ := strings.Cut(strings.TrimSpace(line), ":")
+			if value = strings.TrimSpace(value); value == "(none)" {
+				value = ""
+			}
+			switch key {
+			case "Installed":
+				e.installed, e.security = value, false // the table that follows is compared with it
+			case "Candidate":
+				e.candidate = value
+			}
 		}
 		out[cur] = e
 	}

@@ -28074,6 +28074,10 @@
           "reason": {
             "type": "string"
           },
+          "security": {
+            "description": "As for an upgradable package.",
+            "type": "boolean"
+          },
           "version": {
             "type": "string"
           }
@@ -28081,7 +28085,8 @@
         "required": [
           "name",
           "version",
-          "reason"
+          "reason",
+          "security"
         ],
         "type": "object"
       },
@@ -28147,6 +28152,7 @@
             "type": "string"
           },
           "security": {
+            "description": "The security archive offers a version newer than the installed one, also when the update is a later one from another archive.",
             "type": "boolean"
           },
           "to": {
