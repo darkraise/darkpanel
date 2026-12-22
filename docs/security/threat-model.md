@@ -469,7 +469,8 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 #### Residual risk
 
 - A destination credential is shared by every host that uses the destination, so one compromised host can delete other hosts' repositories. Turn on the storage provider's object lock or versioning with a retention period, or give each host its own destination.
-- Whoever controls an enrolled host can claim a repository at a destination whose id they know, and every admin of a host is shown the ids. The claim keeps the destination from being deleted or moved, and can make its updates ask for the secret again. A fleet admin who then gives the controller a password for that host gives the host the destination's credentials. Do that only for a host you know to back up there, and revoke a host you no longer trust.
+- Whoever controls an enrolled host can claim a repository at a destination whose id they know, and every admin of a host is shown the ids. The destination then shows the host, and a delete of it asks for the host by name; no other change waits for it. A fleet admin who sets up a repository on that host, or gives the controller a password for it, gives the host the destination's credentials. Do that only for a host you know to back up there.
+- A host that an admin set up is sent the destination's new credentials until its repository is forgotten there or the host is revoked. Do one of the two before you change the credentials because of a host you no longer trust. A restore of the controller from an older backup brings back a setup that ended since.
 - Whoever can write to a trusted stack's repository holds root on the host.
 - Anyone holding a recovery kit can read the backups it names.
 - Deleting a destination, or the record of a host that is gone, gives up the controller's copy of the repository passwords. Whoever lost the recovery kit as well cannot open those backups again.

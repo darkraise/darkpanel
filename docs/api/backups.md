@@ -57,7 +57,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
-| `newerCredentials` | array of string | no | Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp. |
+| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
@@ -80,7 +80,7 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `giveUp` | array of string | no | Hosts from the destination's cannotForget to give up: their repository passwords are deleted too, though they may still need them. |
+| `giveUp` | array of string | no | Hosts from the destination's cannotForget or credentialsWithheld to give up: their repository passwords are deleted too, though they may still need them. |
 | `id` | string | yes | The destination's id. |
 
 ### Output
@@ -99,7 +99,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
-| `newerCredentials` | array of string | no | Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp. |
+| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
@@ -138,7 +138,7 @@ Returned in the `output` field of the response.
 | `destinations[].kind` | string | yes |  |
 | `destinations[].location` | string | yes |  |
 | `destinations[].name` | string | yes |  |
-| `destinations[].newerCredentials` | array of string | no | Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp. |
+| `destinations[].newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp. |
 | `destinations[].outOfDate` | array of string | yes |  |
 | `destinations[].s3` | object or null | no |  |
 | `destinations[].sftp` | object or null | no |  |
@@ -202,7 +202,7 @@ Returned in the `output` field of the response.
 
 ## backups.destination.update v1
 
-Change a backup destination; omitted secrets are kept, and its location stays while the controller knows of a repository there.
+Change a backup destination; omitted secrets are kept, and its location stays while the controller holds the password of a repository there.
 
 | Operation | Request |
 |---|---|
@@ -257,7 +257,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
-| `newerCredentials` | array of string | no | Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp. |
+| `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |

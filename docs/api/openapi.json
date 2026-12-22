@@ -998,7 +998,7 @@
             "type": "string"
           },
           "newerCredentials": {
-            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp.",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp.",
             "items": {
               "type": "string"
             },
@@ -1119,7 +1119,7 @@
         "additionalProperties": false,
         "properties": {
           "giveUp": {
-            "description": "Hosts from the destination's cannotForget to give up: their repository passwords are deleted too, though they may still need them.",
+            "description": "Hosts from the destination's cannotForget or credentialsWithheld to give up: their repository passwords are deleted too, though they may still need them.",
             "items": {
               "type": "string"
             },
@@ -1218,7 +1218,7 @@
             "type": "string"
           },
           "newerCredentials": {
-            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp.",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp.",
             "items": {
               "type": "string"
             },
@@ -1422,7 +1422,7 @@
             "type": "string"
           },
           "newerCredentials": {
-            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp.",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp.",
             "items": {
               "type": "string"
             },
@@ -1891,7 +1891,7 @@
             "type": "string"
           },
           "newerCredentials": {
-            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp.",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp.",
             "items": {
               "type": "string"
             },
@@ -30516,7 +30516,7 @@
             "token": []
           }
         ],
-        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while the controller knows of a repository there."
+        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while the controller holds the password of a repository there."
       }
     },
     "/api/v1/actions/backups.destination.update/v1/plan": {
@@ -30564,7 +30564,7 @@
             "token": []
           }
         ],
-        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while the controller knows of a repository there."
+        "summary": "Change a backup destination; omitted secrets are kept, and its location stays while the controller holds the password of a repository there."
       }
     },
     "/api/v1/actions/backups.repo.adopt/v1/apply": {

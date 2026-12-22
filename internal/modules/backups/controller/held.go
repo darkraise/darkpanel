@@ -25,8 +25,10 @@ import (
 //
 // Every host at the destination shares its credentials, so these go only to a
 // host an admin of the fleet put there, as long as its repository was not given
-// up since. Whoever controls a host can make it say that it has a repository,
-// or that it still has one. That is enough to show the host at the destination.
+// up since. Only such a host holds up a change of the destination, too: whoever
+// controls a host can make it say that it has a repository, or still has one,
+// wherever and with whatever credentials. That is shown, and a delete of the
+// destination asks about the host.
 
 // setupOver is the SQL condition that the change by which an admin set the
 // repository of p up has not completed, or was undone.
@@ -55,6 +57,9 @@ const (
 const (
 	maxAttachment = 64
 	maxLocation   = 2048
+	// maxVersionsBehind is how many credentials versions a controller restored
+	// from a backup may be behind its hosts.
+	maxVersionsBehind = 1000
 )
 
 // setupLock is the lock key the engine holds for backups.repo.init, the
@@ -67,24 +72,19 @@ var refRepoList = core.ActionRef{Name: moduleID + ".repo.list", Version: 1}
 // tells where they are.
 var reposPrincipal = core.Principal{Actor: watchPrincipal.Actor, Scope: core.ScopeAdmin}
 
-// holder is a host with a repository at a destination, or whose password for
-// one the controller still holds; Name is its last one once its record is
-// gone.
+// holder is a host whose password for a repository at a destination the
+// controller holds; Name is its last one once its record is gone.
 type holder struct {
 	ID, Name string
 	Revision int
-	Password bool   // the controller holds the repository's password
-	Location string // where the repository lies, "" when that is not known
 }
 
 // holders are the hosts whose repository passwords for destination id the
-// controller holds, those that no longer use it included, and those that have
-// a repository there whose password it lacks.
+// controller holds, those that no longer use it included.
 func holders(ctx context.Context, q querier, id string) ([]holder, error) {
-	rows, err := q.QueryContext(ctx, `SELECT p.host_id, coalesce(h.name, nullif(p.host_name, ''), p.host_id), p.revision,
-			p.password_ct IS NOT NULL, p.location
+	rows, err := q.QueryContext(ctx, `SELECT p.host_id, coalesce(h.name, nullif(p.host_name, ''), p.host_id), p.revision
 		FROM backups_repo_passwords p LEFT JOIN core_hosts h ON h.id = p.host_id
-		WHERE p.destination_id = ? AND (p.password_ct IS NOT NULL OR h.id IS NOT NULL) ORDER BY 2 COLLATE NOCASE, 1`, id)
+		WHERE p.destination_id = ? AND p.password_ct IS NOT NULL ORDER BY 2 COLLATE NOCASE, 1`, id)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the passwords held for destination %s: %w", id, err)
 	}
@@ -92,7 +92,7 @@ func holders(ctx context.Context, q querier, id string) ([]holder, error) {
 	var out []holder
 	for rows.Next() {
 		var h holder
-		if err := rows.Scan(&h.ID, &h.Name, &h.Revision, &h.Password, &h.Location); err != nil {
+		if err := rows.Scan(&h.ID, &h.Name, &h.Revision); err != nil {
 			return nil, fmt.Errorf("backups: read the passwords held for destination %s: %w", id, err)
 		}
 		out = append(out, h)
@@ -244,6 +244,7 @@ type knownRepo struct {
 	setUp, stands     bool   // an admin's setup of it is recorded, and stands
 	over              bool   // the setup recorded did not complete or was undone
 	pushed, version   int    // the credentials version delivered, and the one the host lists
+	current           int    // the destination's own
 	revision          int
 	password          bool // the controller holds its password
 }
@@ -260,7 +261,7 @@ func knownRepos(ctx context.Context, q querier, hostID string) ([]knownRepo, err
 			EXISTS (SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
 				WHERE s.child_change_id = p.attachment AND s.host_id = p.host_id AND c.state = 'reverted' AND c.output_json IS NULL),
 			coalesce(p.set_up_by != '', 0), coalesce(`+stands+`, 0), `+setupOver+`,
-			coalesce(p.pushed_version, 0), coalesce(p.host_version, 0), coalesce(p.revision, 0), p.password_ct IS NOT NULL
+			coalesce(p.pushed_version, 0), coalesce(p.host_version, 0), d.credentials_version, coalesce(p.revision, 0), p.password_ct IS NOT NULL
 		FROM backups_destinations d LEFT JOIN backups_repo_passwords p ON p.destination_id = d.id AND p.host_id = ?`, hostID)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the known repositories of %s: %w", hostID, err)
@@ -272,7 +273,7 @@ func knownRepos(ctx context.Context, q querier, hostID string) ([]knownRepo, err
 		var d row
 		var f string
 		if err := rows.Scan(&d.ID, &d.Kind, &f, &k.attachment, &k.state, &k.location, &k.undone, &k.setUp, &k.stands, &k.over,
-			&k.pushed, &k.version, &k.revision, &k.password); err != nil {
+			&k.pushed, &k.version, &k.current, &k.revision, &k.password); err != nil {
 			return nil, fmt.Errorf("backups: read the known repositories of %s: %w", hostID, err)
 		}
 		if err := json.Unmarshal([]byte(f), &d.Fields); err != nil {
@@ -303,7 +304,7 @@ func readRepoList(raw json.RawMessage) (repoList, error) {
 	}
 	named := map[string]bool{}
 	for _, r := range l.Repos {
-		if r.Destination == "" || named[r.Destination] || len(r.Attachment) > maxAttachment || len(r.Location) > maxLocation {
+		if r.Destination == "" || named[r.Destination] || len(r.Attachment) > maxAttachment || len(r.Location) > maxLocation || r.CredentialsVersion < 0 {
 			return repoList{}, bad
 		}
 		named[r.Destination] = true
@@ -384,6 +385,11 @@ func (w *watcher) checkRepos(ctx context.Context, hostID string) error {
 	list, err := readRepoList(raw)
 	if err != nil {
 		return err
+	}
+	for _, k := range known {
+		if v := k.after(list).version; v > k.current+maxVersionsBehind {
+			return fmt.Errorf("the answer claims credentials version %d of destination %s, which has version %d", v, k.destination, k.current)
+		}
 	}
 	if err := w.tellUnknown(ctx, hostID, list); err != nil {
 		return err

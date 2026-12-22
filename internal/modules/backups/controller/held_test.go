@@ -966,6 +966,10 @@ func TestGivingUpTakesTheCredentialsAtOnce(t *testing.T) {
 			if d := r.listed(); len(d.CredentialsWithheld) != 0 || len(d.OutOfDate) != 0 || !slices.Equal(d.CannotForget, []string{"web-1"}) {
 				t.Errorf("before the next list: withheld from %v, out of date on %v, cannot forget %v; want web-1 in the last alone", d.CredentialsWithheld, d.OutOfDate, d.CannotForget)
 			}
+			pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-newer")))
+			if err != nil || !strings.Contains(diffText(pv), "not sent to web-1") {
+				t.Errorf("another change: %v, plan\n%s\nwant it to say that web-1 is sent nothing", err, diffText(pv))
+			}
 			r.watch(&hostReads{})
 			if d := r.listed(); len(d.Hosts) != 0 || len(d.CannotForget) != 0 {
 				t.Errorf("once the host said that it forgot: used by %v, cannot forget %v; want none", d.Hosts, d.CannotForget)
@@ -1162,6 +1166,17 @@ func TestForgetRefusedAfterAnUpdate(t *testing.T) {
 	}
 }
 
+// entry is web-1's repository as an honest list has it, but for the
+// credentials version.
+func (r *repoRig) entry(version int) backups.RepoListEntry {
+	r.t.Helper()
+	var attachment string
+	if err := r.env.db.Read().QueryRow(`SELECT attachment FROM backups_repo_passwords WHERE host_id = ?`, repoHost).Scan(&attachment); err != nil {
+		r.t.Fatal(err)
+	}
+	return backups.RepoListEntry{Destination: r.destination, Location: "s3:https://minio:9000/b/p/web-1", Attachment: attachment, CredentialsVersion: version}
+}
+
 // A list can tell of the forget and of another repository at once. The setup
 // was of the one that was given up.
 func TestForgottenAndClaimedInOneList(t *testing.T) {
@@ -1262,15 +1277,16 @@ func TestNoCredentialsAfterAForget(t *testing.T) {
 // It uses the destination like any other host.
 func TestRepositoryWithoutAHeldPassword(t *testing.T) {
 	for _, c := range []struct {
-		name string
-		lose func(r *repoRig) (host, hostName string)
+		name     string
+		pinnedBy string // whose held password keeps the destination in its place
+		lose     func(r *repoRig) (host, hostName string)
 	}{
-		{"the controller restored from before the setup", func(r *repoRig) (string, string) {
+		{"the controller restored from before the setup", "", func(r *repoRig) (string, string) {
 			r.setUp(repoHost, false)
 			r.sql(`DELETE FROM backups_repo_passwords`)
 			return repoHost, "web-1"
 		}},
-		{"a first setup abandoned after the host attached it", func(r *repoRig) (string, string) {
+		{"a first setup abandoned after the host attached it", "", func(r *repoRig) (string, string) {
 			r.abandonSetup(false, func() {
 				r.watch(&hostReads{})
 				if _, err := r.planDelete(); errcode.From(err).Code != errcode.BackupsDestinationInUse || len(r.usedBy()) != 0 {
@@ -1279,7 +1295,7 @@ func TestRepositoryWithoutAHeldPassword(t *testing.T) {
 			})
 			return repoHost, "web-1"
 		}},
-		{"the machine added again under a new record", func(r *repoRig) (string, string) {
+		{"the machine added again under a new record", "web-1", func(r *repoRig) (string, string) {
 			r.setUp(repoHost, false)
 			image := r.image(repoHost)
 			r.hostAction("revoke", repoHost)
@@ -1302,17 +1318,20 @@ func TestRepositoryWithoutAHeldPassword(t *testing.T) {
 				t.Errorf("delete: %v; want the recovery kit of %s saved before the forget", err, name)
 			}
 
-			// A host that uses the destination pins its location, held password
-			// or not. Its credentials wait for an admin to adopt the password.
+			// The host's word does not keep the destination where it is, as a held
+			// password does, also that of a record that is gone. The plan says
+			// that the host is sent nothing.
 			moved := rotated("AKIA2", "S3CRET-rotated")
 			moved.S3.Bucket = "other"
-			_, err := r.env.plan("update", updateOf(r.destination, moved))
-			wantCode(t, "a new bucket", err, errcode.BackupsDestinationInUse)
-			if err == nil || !strings.Contains(err.Error(), name) {
-				t.Errorf("a new bucket: %v; want %s named", err, name)
+			pv, err := r.env.plan("update", updateOf(r.destination, moved))
+			switch {
+			case c.pinnedBy == "":
+				if err != nil || !strings.Contains(diffText(pv), "not sent to "+name) {
+					t.Errorf("a new bucket: %v, plan\n%s\nwant %s named as sent nothing", err, diffText(pv), name)
+				}
+			case errcode.From(err).Code != errcode.BackupsDestinationInUse, !strings.Contains(err.Error(), c.pinnedBy), strings.Contains(err.Error(), name):
+				t.Errorf("a new bucket: %v; want it refused for %s alone", err, c.pinnedBy)
 			}
-			_, err = r.env.engine.Undo(context.Background(), admin, r.created, nil)
-			wantCode(t, "undo of the creation", err, errcode.BackupsDestinationInUse)
 			if got := r.listed().OutOfDate; len(got) != 0 {
 				t.Errorf("out of date before the update: %v", got)
 			}
@@ -1449,8 +1468,31 @@ func TestForgottenBeforeAControllerRestore(t *testing.T) {
 	}
 }
 
+// A revoked host is sent nothing, so what it said last of its credentials holds
+// nothing up. It is shown all the same: it can be enrolled again.
+func TestRevokedHostHoldsNothingUp(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	_, cv := r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-2")))
+	r.watch(lists(t, r.entry(900)))
+	renamed := rotated("AKIA2", "")
+	renamed.Name = "renamed"
+	_, err := r.env.plan("update", updateOf(r.destination, renamed))
+	wantField(t, "a rename while the host is enrolled", err, "/s3/secretKey")
+	r.hostAction("revoke", repoHost)
+	if got := r.listed().NewerCredentials; !slices.Equal(got, []string{"web-1"}) {
+		t.Errorf("newer credentials on %v, want web-1", got)
+	}
+	if _, err := r.env.plan("update", updateOf(r.destination, renamed)); err != nil {
+		t.Errorf("a rename once the host is revoked: %v", err)
+	}
+	r.env.undo(cv.ID)
+}
+
 // A host that says it has a repository at a destination uses it, wherever that
-// lies. The destination has to stay where it is only for one that lies there.
+// lies. One that does not lie there is logged, and none keeps the destination
+// from being moved.
 func TestWhereARepositoryLies(t *testing.T) {
 	r := newRepoRig(t)
 	s3 := rotated("AKIA2", "S3CRET-rotated")
@@ -1485,11 +1527,16 @@ func TestWhereARepositoryLies(t *testing.T) {
 	} {
 		r.sql(`DELETE FROM backups_repo_passwords`)
 		r.destination = c.destination
-		r.watch(lists(t, backups.RepoListEntry{Destination: c.destination, Location: c.location, Attachment: "A1", CredentialsVersion: 1}))
+		var log bytes.Buffer
+		if err := r.watcher(lists(t, backups.RepoListEntry{Destination: c.destination, Location: c.location, Attachment: "A1", CredentialsVersion: 1}), &log)(); err != nil {
+			t.Fatal(err)
+		}
 		r.wantUsed(c.name, "web-1")
-		_, err := r.env.plan("update", moves[c.destination])
-		if there := errcode.From(err).Code == errcode.BackupsDestinationInUse; there != c.there || err != nil && !there {
-			t.Errorf("%s: a move of the destination: %v; want it refused: %v", c.name, err, c.there)
+		if text := log.String(); strings.Contains(text, "not where its destination is") == c.there || strings.Contains(text, "/web-1") {
+			t.Errorf("%s: the log says\n%s\nwant it there: %v, and no location", c.name, text, c.there)
+		}
+		if _, err := r.env.plan("update", moves[c.destination]); err != nil {
+			t.Errorf("%s: a move of the destination: %v", c.name, err)
 		}
 	}
 	r.sql(`DELETE FROM backups_repo_passwords`)
@@ -1822,6 +1869,7 @@ func TestKeyPairAfterAControllerRestore(t *testing.T) {
 	box, _ := r.env.run("create", in)
 	r.destination = box.ID
 	r.watch(lists(t, backups.RepoListEntry{Destination: box.ID, Location: "sftp:backup@backup.example.com:/srv/restic/web-1", Attachment: "A1", CredentialsVersion: 3}))
+	r.sql(`UPDATE backups_repo_passwords SET password_ct = x'00', set_up_by = 'C1'`)
 	same := updateOf(box.ID, in)
 	_, err := r.env.plan("update", same)
 	wantField(t, "an update that keeps the key pair of the backup", err, "/newKeyPair")
@@ -1832,15 +1880,130 @@ func TestKeyPairAfterAControllerRestore(t *testing.T) {
 }
 
 // The version is the host's word, which must not run up the number every other
-// host has to follow.
+// host has to follow. A list with one that cannot be true is no list.
 func TestCredentialsVersionAHostMadeUp(t *testing.T) {
 	r := newRepoRig(t)
 	r.setUp(repoHost, false)
-	r.watch(&hostReads{answer: func() (json.RawMessage, error) {
-		return json.RawMessage(`{"repos":[{"destination":"` + r.destination + `","attachment":"A1","credentialsVersion":9000000000000000000}]}`), nil
-	}})
-	if d, _ := r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-rotated"))); d.CredentialsVersion != 2 {
-		t.Errorf("credentials version %d after the first change, want 2", d.CredentialsVersion)
+	claims := func(version int) string {
+		var log bytes.Buffer
+		if err := r.watcher(lists(t, backups.RepoListEntry{Destination: r.destination, Attachment: "A1", CredentialsVersion: version}), &log)(); err != nil {
+			t.Fatal(err)
+		}
+		return log.String()
+	}
+	in := rotated("AKIA2", "S3CRET-rotated")
+	version := 1
+	for _, c := range []struct {
+		claimed, next int
+		refused       bool
+	}{{-1, 2, true}, {9000000000000000000, 3, true}, {3 + 1001, 4, true}, {4 + 1000, 1005, false}} {
+		if log := claims(c.claimed); strings.Contains(log, "check which repositories a host has") != c.refused {
+			t.Errorf("version %d claimed at version %d: the log says\n%s\nwant the list refused: %v", c.claimed, version, log, c.refused)
+		}
+		d, _ := r.env.run("update", updateOf(r.destination, in))
+		if version = d.CredentialsVersion; version != c.next {
+			t.Fatalf("version %d claimed: the next change has version %d, want %d", c.claimed, version, c.next)
+		}
+	}
+}
+
+// Whoever controls a host can make it say anything of a repository at a
+// destination: where it lies, and which credentials it has. All of it shows,
+// and a delete asks about the host, but no other change waits for it.
+func TestClaimsHoldNothingUp(t *testing.T) {
+	for name, location := range map[string]string{
+		"at no place":                  "",
+		"at the destination":           "s3:https://minio:9000/b/p/web-1",
+		"at another host's repository": "s3:https://minio:9000/b/p/web-2",
+		"elsewhere":                    "s3:https://minio:9000/other/web-1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.watch(lists(t, backups.RepoListEntry{Destination: r.destination, Location: location, Attachment: "A1", CredentialsVersion: 900}))
+			shown := func(label string) {
+				t.Helper()
+				if d := r.listed(); !slices.Equal(d.Hosts, []string{"web-1"}) || !slices.Equal(d.CredentialsWithheld, d.Hosts) || !slices.Equal(d.NewerCredentials, d.Hosts) {
+					t.Errorf("%s: used by %v, withheld from %v, newer on %v; want web-1 in each", label, d.Hosts, d.CredentialsWithheld, d.NewerCredentials)
+				}
+			}
+			shown("claimed")
+
+			renamed := rotated("AKIA1", "")
+			renamed.Name = "renamed"
+			pv, err := r.env.plan("update", updateOf(r.destination, renamed))
+			if err != nil {
+				t.Fatalf("an update without the secret: %v", err)
+			}
+			for _, want := range []string{"not sent to web-1", "web-1 says that it holds newer credentials"} {
+				if text := diffText(pv); !strings.Contains(text, want) {
+					t.Errorf("the update's plan lacks %q:\n%s", want, text)
+				}
+			}
+			if d, _ := r.env.run("update", updateOf(r.destination, renamed)); d.CredentialsVersion != 2 {
+				t.Errorf("credentials version %d after the first change, want 2 whatever the host claims", d.CredentialsVersion)
+			}
+			moved := rotated("AKIA2", "S3CRET-new")
+			moved.S3.Bucket = "moved"
+			d, cv := r.env.run("update", updateOf(r.destination, moved))
+			if d.CredentialsVersion != 3 || d.S3.Bucket != "moved" {
+				t.Errorf("moved to bucket %s as version %d, want moved as 3", d.S3.Bucket, d.CredentialsVersion)
+			}
+			if v := r.env.undo(cv.ID); v.State != core.StateReverted {
+				t.Errorf("undo of the move: %s, error %+v", v.State, v.Error)
+			}
+			shown("after the changes")
+
+			r.wantUsed("claimed", "web-1")
+			if _, err := r.planDelete(); err == nil || !strings.Contains(err.Error(), "giveUp") {
+				t.Errorf("delete: %v; want the way past the host named", err)
+			}
+			pv, err = r.planDelete("web-1")
+			if err != nil {
+				t.Fatalf("a delete that gives the host up: %v", err)
+			}
+			if text := diffText(pv); !strings.Contains(text, "web-1") || strings.Contains(text, "passwords the controller still holds") {
+				t.Errorf("the delete's plan\n%s\nwant web-1 named as given up, and no password", text)
+			}
+			if cv, err := r.env.applyLater(pv); err != nil || cv.State != core.StateCompleted {
+				t.Errorf("delete: %v, state %s, error %+v", err, cv.State, cv.Error)
+			}
+		})
+	}
+	t.Run("undo of the creation", func(t *testing.T) {
+		r := newRepoRig(t)
+		r.claim(r.destination, r.here())
+		r.watch(&hostReads{})
+		r.wantUsed("claimed", "web-1")
+		if v := r.env.undo(r.created); v.State != core.StateReverted {
+			t.Errorf("undo of the creation: %s, error %+v", v.State, v.Error)
+		}
+		var rows int
+		if err := r.env.db.Read().QueryRow(`SELECT count(*) FROM backups_repo_passwords`).Scan(&rows); err != nil || rows != 0 {
+			t.Errorf("%d rows are left of the deleted destination, %v", rows, err)
+		}
+	})
+}
+
+// A repository that came back by itself keeps its password, which a delete
+// would take: giving the host up says so.
+func TestDeleteGivesUpARepositoryThatCameBack(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	image := r.image(repoHost)
+	r.forget(repoHost)
+	r.watch(&hostReads{})
+	r.putBack(repoHost, image)
+	r.watch(&hostReads{})
+	r.wantUsed("back from an image", "web-1")
+	pv, err := r.planDelete("web-1")
+	if err != nil {
+		t.Fatalf("a delete that gives the host up: %v", err)
+	}
+	for _, want := range []string{"\n- the repository passwords the controller still holds for web-1\n", "they may need the password again: web-1\n"} {
+		if text := diffText(pv); !strings.Contains(text, want) {
+			t.Errorf("the delete's plan lacks %q:\n%s", want, text)
+		}
 	}
 }
 

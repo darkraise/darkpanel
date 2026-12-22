@@ -59,10 +59,7 @@ const (
 	maxSecretBytes  = 512
 	maxPrefix       = 256
 	maxBasePath     = 1024
-	// maxVersionsBehind is how many credentials versions a restored controller
-	// may be behind its hosts; what a host claims beyond that does not count.
-	maxVersionsBehind = 1000
-	keyComment        = "darkpanel-backup"
+	keyComment      = "darkpanel-backup"
 )
 
 // Built on first use: every agent links this controller-only package, and
@@ -83,8 +80,8 @@ var (
 
 // fields is fields_json: a destination's settings that are not secret.
 // Kind, Endpoint, Bucket, Prefix, Region, Host, Port and BasePath say where
-// its repositories are, and stay while the controller knows of a repository
-// there.
+// its repositories are, and stay while the controller holds the password of
+// one.
 type fields struct {
 	Endpoint    string `json:"endpoint,omitempty"`
 	Bucket      string `json:"bucket,omitempty"`
@@ -486,6 +483,11 @@ type user struct {
 // canForget reports whether u can be asked to forget its repository.
 func (u user) canForget() bool { return u.Attached && u.Enrolled }
 
+// mustForget reports whether a destination is deleted only once u forgot its
+// repository there. One that no admin set up can be given up as well, since
+// only u itself says that it has it.
+func (u user) mustForget() bool { return u.canForget() && u.SetUp }
+
 // newer reports whether u holds newer credentials than destination r, as after
 // the controller was restored from a backup: a version that r has not reached,
 // or one from after the backup that this controller did not send. A host
@@ -546,22 +548,28 @@ func userNames(users []user) []string {
 	return names
 }
 
-// newerOn are the users that hold newer credentials than r.
+// userNamesOf names those of users that which picks.
+func userNamesOf(users []user, which func(user) bool) []string {
+	return userNames(slices.DeleteFunc(slices.Clone(users), func(u user) bool { return !which(u) }))
+}
+
+// newerOn are the users that hold newer credentials than r, by the word of a
+// host that is sent r's. A revoked one is not, and cannot correct its word.
 func newerOn(users []user, r row) []string {
-	return userNames(slices.DeleteFunc(slices.Clone(users), func(u user) bool { return !u.newer(r) }))
+	return userNamesOf(users, func(u user) bool { return u.SetUp && u.Enrolled && u.newer(r) })
 }
 
 // nextVersion is the credentials version of r's next change. It passes the
-// versions the hosts hold: they take none older than their own, and a
-// controller restored from a backup is behind them.
-func nextVersion(ctx context.Context, q querier, r row) (int, error) {
-	var held int
-	err := q.QueryRowContext(ctx, `SELECT coalesce(max(host_version), 0) FROM backups_repo_passwords
-		WHERE destination_id = ? AND host_version <= ?`, r.ID, r.Version+maxVersionsBehind).Scan(&held)
-	if err != nil {
-		return 0, fmt.Errorf("backups: read the credentials versions of destination %s: %w", r.ID, err)
+// versions of the hosts that are sent the change: they take none older than
+// their own, and a controller restored from a backup is behind them.
+func nextVersion(users []user, r row) int {
+	v := r.Version
+	for _, u := range users {
+		if u.SetUp {
+			v = max(v, u.Version)
+		}
 	}
-	return max(held, r.Version) + 1, nil
+	return v + 1
 }
 
 // listed is r as the reads and changes answer it.
@@ -595,9 +603,10 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 // inUse refuses to delete destination name while hosts count as using it.
 // Only a host that has its repository can forget it, and with that its copy of
 // the password, which may be the only one besides the kit; whether another one
-// will need its password again is for the admin to say.
+// will need its password again is for the admin to say, and so is whether to
+// believe a host that no admin set up.
 func inUse(name string, hosts []user) error {
-	var forget, kit, giveUp []string
+	var forget, kit, claim, giveUp []string
 	for _, u := range hosts {
 		if !u.canForget() {
 			giveUp = append(giveUp, u.Name)
@@ -607,6 +616,9 @@ func inUse(name string, hosts []user) error {
 		if !u.Password {
 			kit = append(kit, u.Name)
 		}
+		if !u.mustForget() {
+			claim = append(claim, u.Name)
+		}
 	}
 	detail := fmt.Sprintf("destination %s holds the repositories of %s", name, strings.Join(userNames(hosts), ", "))
 	if len(forget) > 0 {
@@ -615,6 +627,10 @@ func inUse(name string, hosts []user) error {
 	if len(kit) > 0 {
 		detail += fmt.Sprintf("; save the recovery kit of %s before that, because the controller does not hold its password", strings.Join(kit, ", "))
 	}
+	if len(claim) > 0 {
+		detail += fmt.Sprintf("; the controller has only the word of %s for a repository there: to delete the destination all the same, "+
+			"name the host in giveUp", strings.Join(claim, ", "))
+	}
 	if len(giveUp) > 0 {
 		detail += fmt.Sprintf("; on %s the repository cannot be forgotten, because the host is not enrolled or does not have it now: "+
 			"attach it there again, or name the host in giveUp if it will never need the repository's password again", strings.Join(giveUp, ", "))
@@ -622,21 +638,16 @@ func inUse(name string, hosts []user) error {
 	return errcode.New(errcode.BackupsDestinationInUse, detail)
 }
 
-// pinned refuses to move destination r to the location of kind and f while a
-// repository is at the one it has: also one its host has forgotten, whose
-// password the controller still holds.
+// pinned refuses to move destination r to the location of kind and f while the
+// controller holds the password of a repository at the one it has, also of one
+// its host has forgotten.
 func pinned(ctx context.Context, q querier, r row, kind string, f fields) error {
 	if sameLocation(r.Kind, r.Fields, kind, f) {
 		return nil
 	}
 	held, err := holders(ctx, q, r.ID)
-	if err != nil {
+	if err != nil || len(held) == 0 {
 		return err
-	}
-	t := r.target()
-	held = slices.DeleteFunc(held, func(h holder) bool { return t.elsewhere(h.Password, h.Location) })
-	if len(held) == 0 {
-		return nil
 	}
 	return errcode.New(errcode.BackupsDestinationInUse, fmt.Sprintf("destination %s keeps its kind and location, since the repositories of %s are there; "+
 		"add another destination for the new location", r.Name, holderNames(held)))
@@ -819,7 +830,7 @@ func Actions() []core.ActionDef {
 		core.DefineMutating[DestinationUpdateInput, Destination](core.ActionSpec{
 			Name: moduleID + ".destination.update", Version: 1, Class: core.ClassCompensable, Side: core.SideController,
 			MinScope: core.ScopeAdmin, AdminRecord: true, LockKeys: []string{LockKey},
-			Summary: "Change a backup destination; omitted secrets are kept, and its location stays while the controller knows of a repository there.",
+			Summary: "Change a backup destination; omitted secrets are kept, and its location stays while the controller holds the password of a repository there.",
 		}, destinationUpdate{}),
 		core.DefineMutating[IDInput, Destination](core.ActionSpec{
 			Name: moduleID + ".destination.delete", Version: 1, Class: core.ClassIrreversible, Side: core.SideController,
@@ -913,10 +924,12 @@ func (in DestinationUpdateInput) definition() definition {
 }
 
 // keepsSecret says where in could bring a new secret and how, when it keeps
-// the stored one of the same kind; at is "" when it does not. Darkpanel makes
-// the key of an sftp destination, so there is none to enter for it.
-func (in DestinationUpdateInput) keepsSecret() (at, how string) {
+// the stored one of the destination, which is of kind; at is "" when it does
+// not. Darkpanel makes the key of an sftp destination, so there is none to
+// enter for it.
+func (in DestinationUpdateInput) keepsSecret(kind string) (at, how string) {
 	switch {
+	case in.Kind != kind:
 	case in.S3 != nil && in.S3.SecretKey == "":
 		return "/s3/secretKey", "enter the current secret access key"
 	case in.B2 != nil && in.B2.ApplicationKey == "":
@@ -965,16 +978,14 @@ func (destinationUpdate) plan(ctx context.Context, env core.Env, in DestinationU
 	}
 	want := r
 	want.Name, want.Kind, want.Fields = in.Name, in.Kind, f
-	if at, how := in.keepsSecret(); at == "" || in.Kind != r.Kind {
+	if at, how := in.keepsSecret(r.Kind); at == "" {
 		want.Restored = 0
 	} else if newer := newerOn(hosts, r); len(newer) > 0 {
 		// The secret of the backup would take the place of the current one.
 		return change{}, invalid(at, "newer credentials than the controller's are on "+strings.Join(newer, ", ")+
-			", as after it was restored from a backup: "+how)
+			", by the word of the hosts, as after the controller was restored from a backup: "+how)
 	}
-	if want.Version, err = nextVersion(ctx, q, r); err != nil {
-		return change{}, err
-	}
+	want.Version = nextVersion(hosts, r)
 	if in.Kind != KindSFTP {
 		want.PublicKey = ""
 	}
@@ -996,6 +1007,16 @@ func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in Destinatio
 	}
 	if len(c.hosts) > 0 {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "used by " + strings.Join(userNames(c.hosts), ", ")})
+	}
+	if names := userNamesOf(c.hosts, func(u user) bool { return !u.SetUp }); len(names) > 0 {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "not sent to " + strings.Join(names, ", ") +
+			": no setup of its repository here by an admin stands"})
+	}
+	if at, _ := in.keepsSecret(c.r.Kind); at != "" {
+		if names := userNamesOf(c.hosts, func(u user) bool { return u.newer(c.r) }); len(names) > 0 {
+			diff = append(diff, core.DiffLine{Op: " ", Text: strings.Join(names, ", ") + " says that it holds newer credentials than the controller; " +
+				"if the controller was restored from a backup, enter the current ones"})
+		}
 	}
 	diff = append(diff, core.DiffLine{Op: " ",
 		Text: "undone by restoring the previous settings and secrets as a new credentials version"})
@@ -1078,9 +1099,9 @@ func before(e core.Effect) (*stateDoc, error) {
 
 // undoRefusal refuses to put destination r back to was, or to delete it when
 // was is nil, while the controller holds a repository password for its
-// location, or a host has a repository there: only backups.destination.delete
-// takes passwords, after a plan that names their hosts. Nor does an undo
-// replace credentials that a restored controller does not have.
+// location: only backups.destination.delete takes passwords, after a plan that
+// names their hosts. Nor does an undo replace credentials that a restored
+// controller does not have.
 func undoRefusal(ctx context.Context, q querier, r row, was *stateDoc) error {
 	if was == nil {
 		held, err := holders(ctx, q, r.ID)
@@ -1102,7 +1123,8 @@ func undoRefusal(ctx context.Context, q querier, r row, was *stateDoc) error {
 	}
 	if newer := newerOn(hosts, r); len(newer) > 0 {
 		return errcode.New(errcode.BackupsDestinationInUse, fmt.Sprintf("newer credentials of destination %s than the controller's are on %s, "+
-			"as after it was restored from a backup; change the destination and enter the current ones instead", r.Name, strings.Join(newer, ", ")))
+			"by the word of the hosts, as after the controller was restored from a backup; change the destination and enter the current ones instead",
+			r.Name, strings.Join(newer, ", ")))
 	}
 	return nil
 }
@@ -1158,7 +1180,7 @@ func inverse(ctx context.Context, env core.Env, e core.Effect) error {
 			return core.Definite(err)
 		}
 		if was == nil {
-			// What is left is of hosts whose record is gone, without a password.
+			// undoRefusal let through only what hosts say of themselves.
 			for _, q := range []string{
 				`DELETE FROM backups_repo_passwords WHERE destination_id = ? AND password_ct IS NULL`,
 				`DELETE FROM backups_destinations WHERE id = ?`,
@@ -1178,9 +1200,11 @@ func inverse(ctx context.Context, env core.Env, e core.Effect) error {
 		if err != nil {
 			return err
 		}
-		if r.Version, err = nextVersion(ctx, tx, r); err != nil {
+		hosts, err := users(ctx, tx, id)
+		if err != nil {
 			return err
 		}
+		r.Version = nextVersion(hosts, r)
 		r.Name, r.Kind, r.Fields, r.PublicKey = was.Name, was.Kind, was.Fields, was.PublicKey
 		r.SecretCT, r.SecretsTag = ct, was.SecretsTag
 		return writeRow(ctx, tx, r)
@@ -1189,16 +1213,16 @@ func inverse(ctx context.Context, env core.Env, e core.Effect) error {
 
 type destinationDelete struct{}
 
-// deletion is a destination that can be deleted, the hosts whose repositories
-// there the controller knows of, and those of them the input gives up although
-// they never forgot theirs.
+// deletion is a destination that can be deleted, the hosts whose passwords for
+// it the controller holds, and the hosts the input gives up although they never
+// forgot their repositories.
 type deletion struct {
 	r       row
 	held    []holder
 	givenUp []string
 }
 
-// check refuses while a host uses the destination, unless it cannot forget
+// check refuses while a host uses the destination, unless it need not forget
 // its repository and the input gives it up, or while a setup there is
 // unfinished.
 func (destinationDelete) check(ctx context.Context, q querier, in IDInput) (deletion, error) {
@@ -1215,7 +1239,7 @@ func (destinationDelete) check(ctx context.Context, q querier, in IDInput) (dele
 	}
 	d := deletion{r: r}
 	hosts = slices.DeleteFunc(hosts, func(u user) bool {
-		if u.canForget() || !slices.Contains(in.GiveUp, u.Name) {
+		if u.mustForget() || !slices.Contains(in.GiveUp, u.Name) {
 			return false
 		}
 		d.givenUp = append(d.givenUp, u.Name)
@@ -1256,9 +1280,9 @@ func (h destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (
 		{Op: "-", Text: describe(d.r.Kind, d.r.Name, d.r.location())},
 		{Op: " ", Text: "repositories already at this location are not touched"},
 	}
-	if held := slices.DeleteFunc(slices.Clone(d.held), func(h holder) bool { return !h.Password }); len(held) > 0 {
+	if len(d.held) > 0 {
 		diff = append(diff,
-			core.DiffLine{Op: "-", Text: "the repository passwords the controller still holds for " + holderNames(held)},
+			core.DiffLine{Op: "-", Text: "the repository passwords the controller still holds for " + holderNames(d.held)},
 			core.DiffLine{Op: " ", Text: "afterwards only the recovery kits of these hosts open their backups; a deleted password cannot be brought back"})
 	}
 	if len(d.givenUp) > 0 {
@@ -1412,8 +1436,8 @@ type DestinationInput struct {
 
 // DestinationUpdateInput is the input of backups.destination.update/v1. It
 // replaces the destination's settings, except a secret it omits; the kind
-// and location stay while the controller knows of a repository there. Every
-// update raises the credentials version.
+// and location stay while the controller holds the password of a repository
+// there. Every update raises the credentials version.
 type DestinationUpdateInput struct {
 	ID         string     `json:"id" jsonschema:"minLength=1" jsonschema_description:"The destination's id."`
 	Name       string     `json:"name" jsonschema:"pattern=^[A-Za-z0-9][A-Za-z0-9 ._-]{0\\,47}$" jsonschema_description:"The name, as backups.destination.create takes it."`
@@ -1427,7 +1451,7 @@ type DestinationUpdateInput struct {
 // IDInput is the input of backups.destination.delete/v1.
 type IDInput struct {
 	ID     string   `json:"id" jsonschema:"minLength=1" jsonschema_description:"The destination's id."`
-	GiveUp []string `json:"giveUp,omitempty" jsonschema_description:"Hosts from the destination's cannotForget to give up: their repository passwords are deleted too, though they may still need them."`
+	GiveUp []string `json:"giveUp,omitempty" jsonschema_description:"Hosts from the destination's cannotForget or credentialsWithheld to give up: their repository passwords are deleted too, though they may still need them."`
 }
 
 // NoInput is the input of the destination reads.
@@ -1475,7 +1499,7 @@ type Destination struct {
 	CredentialsVersion  int       `json:"credentialsVersion"`
 	Hosts               []string  `json:"hosts"`
 	OutOfDate           []string  `json:"outOfDate"`
-	NewerCredentials    []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp."`
+	NewerCredentials    []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp."`
 	CredentialsWithheld []string  `json:"credentialsWithheld,omitempty" jsonschema_description:"Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, or the host was asked to forget the repository since. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp."`
 	WithoutPassword     []string  `json:"withoutPassword,omitempty" jsonschema_description:"Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups."`
 	CannotForget        []string  `json:"cannotForget,omitempty" jsonschema_description:"Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. backups.destination.delete takes them in giveUp."`

@@ -235,7 +235,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp."
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp."
           },
           "credentialsWithheld": {
             "items": {
