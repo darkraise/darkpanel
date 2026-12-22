@@ -95,6 +95,24 @@ otherwise, and puts the previous values back at its deadline.
 | `net.ipv4.tcp_fastopen` | 0 to 3 |
 | `net.ipv4.tcp_tw_reuse` | 0 to 2 |
 | `net.ipv4.ip_local_port_range` | two ports, low then high |
+| `kernel.randomize_va_space` | 0 to 2 |
+| `kernel.unprivileged_bpf_disabled` | 0 or 2 |
+| `kernel.yama.ptrace_scope` | 0 to 2 |
+| `kernel.kptr_restrict` | 0 to 2 |
+| `kernel.dmesg_restrict` | 0 or 1 |
+| `kernel.apparmor_restrict_unprivileged_userns` | 0 or 1; only the kernels of Ubuntu 24.04 and later have it |
+| `fs.protected_symlinks` | 0 or 1 |
+| `fs.protected_hardlinks` | 0 or 1 |
+| `fs.protected_fifos` | 0 to 2 |
+| `fs.protected_regular` | 0 to 2 |
+| `fs.suid_dumpable` | 0 or 2 |
+| `net.ipv4.tcp_syncookies` | 0 to 2 |
+
+The last twelve protect the host rather than speed it up. A value that the
+kernel keeps until it restarts is not offered, because the change could not
+revert: 1 for `kernel.unprivileged_bpf_disabled` and 3 for
+`kernel.yama.ptrace_scope`. The kernel refuses to change either on a host that
+has it.
 
 The values are written live and to `/etc/sysctl.d/99-zz-darkpanel.conf`, which
 sorts after `99-sysctl.conf`, so it wins among the `sysctl.d` files at boot.

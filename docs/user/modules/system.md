@@ -28,10 +28,10 @@ the command line. `--yes` skips the `Apply? [y/N]` question.
 
 | Name | Command | Kind | Minimum scope | What it does |
 |---|---|---|---|---|
-| `system.updates` | `darkpanel system updates get` | Read | `read` | Lists the upgradable packages with their versions and whether each is a security update, the packages a full upgrade would remove, the held-back packages, when the index was last refreshed, the sources that failed, and whether dpkg was interrupted. |
+| `system.updates` | `darkpanel system updates get` | Read | `read` | Lists the upgradable packages with their versions and whether each is a security update, the packages a full upgrade would remove, the held-back packages, when the index was last refreshed, when the distribution signed the list of its security archive that apt holds, the sources that failed, and whether dpkg was interrupted. |
 | `system.packages` | `darkpanel system packages get` | Read | `read` | Lists the installed packages with their version, architecture and description, and why a package is protected. |
 | `system.reboot` | `darkpanel system reboot get` | Read | `read` | Shows whether a reboot is required, the packages that require it, the running and newest kernel, and the services that run outdated code. |
-| `system.autoupdates` | `darkpanel system autoupdates get` | Read | `read` | Shows whether `unattended-upgrades` is installed and whether automatic updates are on. |
+| `system.autoupdates` | `darkpanel system autoupdates get` | Read | `read` | Shows whether `unattended-upgrades` is installed, whether automatic updates are on and how many days lie between two runs, whether systemd starts apt's two timers, when a run last ended without an error, and when the setting was written. |
 | `system.docker` | `darkpanel system docker get` | Read | `read` | Shows whether Docker Engine is absent, installed from Docker's repository, or installed from the distribution, with its version, whether an update is available, and its container, image and volume counts. |
 | `system.packages.search` | `darkpanel system packages search` | Read | `read` | Finds up to 50 package names that contain a term, with their candidate version and whether each is installed. |
 | `system.index.refresh` | `darkpanel system index refresh` | Compensable, nothing to undo | `operate` | Refreshes the package index of every configured source. |
@@ -77,11 +77,14 @@ every action is disabled.
 ## Updates tab
 
 The Updates tab lists the upgradable packages in two groups, Security and
-Other updates, each with its current and new version. Select packages and
-upgrade them, or upgrade all. Two more groups explain what an upgrade leaves:
-Will be removed lists the packages a full upgrade removes, and Held back lists
-the packages apt keeps back, either because they are held (`apt-mark hold`) or
-because Ubuntu is still phasing the update in.
+Other updates, each with its current and new version. A package is under
+Security when the distribution's security archive offers a version newer than
+the installed one, also when apt would install a still newer one from another
+archive. Select packages and upgrade them, or upgrade all. Two more groups
+explain what an upgrade leaves: Will be removed lists the packages a full
+upgrade removes, and Held back lists the packages apt keeps back, either
+because they are held (`apt-mark hold`) or because Ubuntu is still phasing the
+update in.
 
 ## Packages tab
 

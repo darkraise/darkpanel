@@ -25,6 +25,9 @@ browser session.
   `sshd_config.d/*.conf` before any other directive, as the stock file of
   every supported host does. Otherwise the SSH daemon half is unavailable and
   says why.
+- SSH settings and keys can be managed before anybody has signed in over SSH.
+  Where systemd starts sshd with the first connection, as on Ubuntu 24.04,
+  `sshd -T` fails until then, and Darkpanel asks `sshd -G` instead.
 - Key actions need sshd's default key files. When `sshd -T` shows an
   `authorizedkeysfile` other than `.ssh/authorized_keys
   .ssh/authorized_keys2`, they are unavailable with that reason.
@@ -143,10 +146,12 @@ rest in a JSON document with `--input`:
 
 The apply runs `sshd -t` and reverts at once when it fails, then reloads
 `ssh.service` when it is active; under socket activation new connections read
-the file. It then compares `sshd -T` with what you set. The change waits for
-confirmation, 60 seconds unless `--confirm-timeout` says otherwise, and
-reverts by itself at its deadline, also across an agent restart.
-`users.sshd.repair` puts the file back to the last confirmed settings.
+the file. While `ssh.service` does not run, `/run/sshd` is missing and
+`sshd -t` fails for that alone; sshd looks for it after everything else, so
+the file is good and stays. The apply then compares `sshd -T` with what you
+set. The change waits for confirmation, 60 seconds unless `--confirm-timeout`
+says otherwise, and reverts by itself at its deadline, also across an agent
+restart. `users.sshd.repair` puts the file back to the last confirmed settings.
 
 `AllowUsers`, `AllowGroups`, `DenyUsers` and `DenyGroups` add up across files
 instead of taking the first value. Darkpanel manages `allowUsers` and
