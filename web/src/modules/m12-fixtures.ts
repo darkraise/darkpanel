@@ -113,6 +113,20 @@ export const reposDefault: M12Repo[] = [
   },
 ]
 
+// reposWorst is a host with three repositories: destination names of 48
+// characters, credentials older than the destination's, a size not read yet.
+export const reposWorst: M12Repo[] = destinationsDefault.map((d, i) => ({
+  destination: d.id,
+  destinationName: LONG(d.name, 48),
+  kind: d.kind,
+  location: `${d.location}/${"nightly-".repeat(8)}web-1`,
+  credentialsVersion: i === 0 ? 1 : d.credentialsVersion,
+  size: i === 2 ? 0 : 18_734_000_000 * (i + 1),
+  snapshots: i === 2 ? 0 : 500,
+  lastCheck: i === 0 ? at(60 * 9) : null,
+  createdAt: at(60 * 24 * 30),
+}))
+
 // The recovery kit (backups.repo.init, backups.repo.reveal).
 export const recoveryKit = {
   location: "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1",

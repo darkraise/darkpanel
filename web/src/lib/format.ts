@@ -41,3 +41,14 @@ export function formatTime(iso: string | null): string {
   if (Number.isNaN(date.getTime())) return iso
   return (date.getFullYear() === new Date().getFullYear() ? timeFormat : yearTimeFormat).format(date)
 }
+
+// formatAgo says how long before now a time was: "9 h ago".
+export function formatAgo(iso: string, now: number = Date.now()): string {
+  const at = Date.parse(iso)
+  if (Number.isNaN(at)) return iso
+  const minutes = Math.floor((now - at) / 60_000)
+  if (minutes < 1) return "Just now"
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)} h ago`
+  return `${Math.floor(minutes / (60 * 24))} d ago`
+}

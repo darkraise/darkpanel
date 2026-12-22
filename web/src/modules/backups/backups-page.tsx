@@ -1,0 +1,468 @@
+import { useEffect, useRef, useState } from "react"
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
+import { DatabaseBackup, MoreHorizontal, RotateCw } from "lucide-react"
+import { Link } from "react-router"
+import { Alert, AlertDescription } from "darkraise-ui/components/alert"
+import { Badge } from "darkraise-ui/components/badge"
+import { Button } from "darkraise-ui/components/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
+import { EmptyState } from "darkraise-ui/components/empty-state"
+import { Label } from "darkraise-ui/components/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
+import { toast } from "darkraise-ui/components/sonner"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { ApiError, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
+import { ChangeDialog } from "@/components/change-dialog"
+import { StatusPill } from "@/components/visual/status-pill"
+import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type DestinationKind } from "@/lib/backup-destinations"
+import { formatAgo, formatBytes, formatTime } from "@/lib/format"
+import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
+import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
+import { applied } from "@/lib/users"
+import { useCanOnHost } from "@/session/can"
+import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourcesSummary, type BackupPlan, type RecoveryKit, type Repo, type Snapshot } from "./backups"
+import { revealKit } from "./kit"
+import { RecoveryKitDialog } from "./recovery-kit"
+import { RunsPanel } from "./runs-panel"
+import { Loading, LoadError, SectionTitle, ShowMore, Truncated } from "./section"
+
+const RUNNING_REFRESH_MS = 5000
+const IDLE_REFRESH_MS = 60_000
+
+// Pending is one change a button or a menu asks for, planned in ChangeDialog.
+interface Pending {
+  action: string
+  title: string
+  input: Record<string, unknown>
+  done: string
+  note?: string
+}
+
+function destinationLabel(repo: Repo): string {
+  return `${repo.destinationName} (${KIND_LABELS[repo.kind as DestinationKind] ?? repo.kind})`
+}
+
+function RepoMenu({ repo, plans, onPick }: { repo: Repo; plans: number; onPick: (p: "reveal" | "forget") => void }) {
+  const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onPick)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button ref={trigger} variant="ghost" size="icon" aria-label={`Actions for ${repo.destinationName}`}>
+          <MoreHorizontal aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+        <DropdownMenuItem onSelect={() => pick("reveal")}>Reveal recovery kit</DropdownMenuItem>
+        <DropdownMenuItem disabled={plans > 0} onSelect={() => pick("forget")}>
+          <span className="flex flex-col">
+            Forget
+            {plans > 0 && <span className="text-xs">{`Used by ${plans} ${plans === 1 ? "plan" : "plans"}`}</span>}
+          </span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function RepoCard({ repo, plans, outOfDate, admin, onPick }: { repo: Repo; plans: number; outOfDate: boolean; admin: boolean; onPick: (repo: Repo, p: "reveal" | "forget") => void }) {
+  const figures: [string, string][] = [
+    ["Size", repo.size === 0 ? "Not measured yet" : formatBytes(repo.size)],
+    ["Snapshots", String(repo.snapshots)],
+    ["Last check", (repo.lastCheck ?? "") === "" ? "Never" : formatAgo(repo.lastCheck ?? "")],
+  ]
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <CardTitle>
+            <h3>Repository</h3>
+          </CardTitle>
+          <CardDescription className="wrap-anywhere">{destinationLabel(repo)}</CardDescription>
+          {outOfDate && <StatusPill status="warn" label="Credentials out of date" />}
+        </div>
+        {admin && <RepoMenu repo={repo} plans={plans} onPick={(p) => onPick(repo, p)} />}
+      </CardHeader>
+      <CardContent>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
+          {repo.location !== undefined && (
+            <div className="col-span-2 min-w-0 md:col-span-4">
+              <dt className="text-muted-foreground">Location</dt>
+              <dd className="font-mono text-xs wrap-anywhere">{repo.location}</dd>
+            </div>
+          )}
+          {figures.map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
+  )
+}
+
+function PlanMenu({ plan, onPick }: { plan: BackupPlan; onPick: (p: Pending) => void }) {
+  const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onPick)
+  const s = plan.slug
+  const items: [string, Pending][] = [
+    plan.enabled
+      ? ["Disable", { action: "backups.plan.disable", title: `Disable ${s}`, input: { slug: s }, done: `${s} disabled` }]
+      : ["Enable", { action: "backups.plan.enable", title: `Enable ${s}`, input: { slug: s }, done: `${s} enabled` }],
+    ["Delete", { action: "backups.plan.delete", title: `Delete ${s}`, input: { slug: s }, done: `${s} deleted`, note: "The plan stops. The snapshots it made stay in the repository." }],
+  ]
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button ref={trigger} variant="ghost" size="icon" aria-label={`Actions for ${s}`}>
+          <MoreHorizontal aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+        {items.map(([label, item]) => (
+          <DropdownMenuItem key={label} onSelect={() => pick(item)}>
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function nextRun(p: BackupPlan): string {
+  if (!p.enabled) return "Disabled"
+  return (p.nextRun ?? "") === "" ? "—" : formatTime(p.nextRun ?? null)
+}
+
+function PlansTable({ plans, operator, admin, onPick, onRuns }: { plans: BackupPlan[]; operator: boolean; admin: boolean; onPick: (p: Pending) => void; onRuns: (slug: string, opener: HTMLElement) => void }) {
+  return (
+    <div className={STACKED_FRAME}>
+      <Table aria-label="Backup plans" ref={focusableScroller("Backup plans table")} className={STACKED_TABLE}>
+        <TableHeader className={STACKED_HEAD}>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Sources</TableHead>
+            <TableHead>Schedule</TableHead>
+            <TableHead>Next run</TableHead>
+            <TableHead>Last run</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className={STACKED_BODY}>
+          {plans.map((p) => {
+            const [status, label] = planStatus(p)
+            const s = p.slug
+            return (
+              <TableRow key={s} className={STACKED_ROW}>
+                <TableCell data-label="Name" className={STACKED_CELL}>
+                  <span className="font-mono text-xs">
+                    <Truncated text={s} width="24ch" />
+                  </span>
+                </TableCell>
+                <TableCell data-label="Sources" className={`min-w-36 whitespace-normal ${STACKED_CELL}`}>
+                  <span className="@max-3xl:text-right">{sourcesSummary(p)}</span>
+                </TableCell>
+                <TableCell data-label="Schedule" className={`min-w-40 whitespace-normal ${STACKED_CELL}`}>
+                  <span className="@max-3xl:text-right">{p.scheduleText}</span>
+                </TableCell>
+                <TableCell data-label="Next run" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                  {nextRun(p)}
+                </TableCell>
+                <TableCell data-label="Last run" className={STACKED_CELL}>
+                  <StatusPill status={status} label={label} icon={p.running ? RotateCw : undefined} live />
+                </TableCell>
+                <TableCell className={STACKED_CELL}>
+                  <div className="flex w-full justify-end gap-1">
+                    <Button size="sm" variant="ghost" aria-label={`View runs of ${s}`} onClick={(e) => onRuns(s, e.currentTarget)}>
+                      View runs
+                    </Button>
+                    {operator && (
+                      // Not the disabled attribute, which would drop the focus
+                      // the moment the run this button started shows.
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Run now: ${s}`}
+                        aria-disabled={p.running}
+                        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                        onClick={() => {
+                          if (!p.running) onPick({ action: "backups.plan.run", title: `Run ${s} now`, input: { slug: s }, done: "Started" })
+                        }}
+                      >
+                        Run now
+                      </Button>
+                    )}
+                    {admin && <PlanMenu plan={p} onPick={onPick} />}
+                  </div>
+                </TableCell>
+              </TableRow>
+            )
+          })}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+function SnapshotsTable({ hostId, repo, snapshots }: { hostId: string; repo: string; snapshots: Snapshot[] }) {
+  return (
+    <div className={STACKED_FRAME}>
+      <Table aria-label="Snapshots" ref={focusableScroller("Snapshots table")} className={STACKED_TABLE}>
+        <TableHeader className={STACKED_HEAD}>
+          <TableRow>
+            <TableHead>Time</TableHead>
+            <TableHead>Plan</TableHead>
+            <TableHead>Kind</TableHead>
+            <TableHead>Source</TableHead>
+            <TableHead>Size</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className={STACKED_BODY}>
+          {snapshots.map((s) => (
+            <TableRow key={s.id} className={STACKED_ROW}>
+              <TableCell data-label="Time" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                {formatTime(s.time)}
+              </TableCell>
+              <TableCell data-label="Plan" className={STACKED_CELL}>
+                {s.preRestoreOf !== undefined ? (
+                  <Badge variant="outline" title={`Taken before a restore of ${s.preRestoreOf}`}>
+                    Pre-restore
+                  </Badge>
+                ) : (
+                  <span className="font-mono text-xs">
+                    <Truncated text={s.plan ?? "—"} width="24ch" />
+                  </span>
+                )}
+              </TableCell>
+              <TableCell data-label="Kind" className={STACKED_CELL}>
+                {KIND_TEXT[s.kind]}
+              </TableCell>
+              <TableCell data-label="Source" className={STACKED_CELL}>
+                <div className="flex min-w-0 flex-col items-start gap-1 @max-3xl:items-end">
+                  <span className="max-w-full font-mono text-xs">
+                    <Truncated text={s.source} width="28ch" />
+                  </span>
+                  {s.unconfirmed === true && <StatusPill status="warn" label="Not confirmed complete" />}
+                </div>
+              </TableCell>
+              <TableCell data-label="Size" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                {formatBytes(s.size)}
+              </TableCell>
+              <TableCell className={s.kind === "db" ? "@max-3xl:hidden" : STACKED_CELL}>
+                {s.kind !== "db" && (
+                  <div className="flex w-full justify-end">
+                    <Button asChild size="sm" variant="ghost">
+                      <Link to={snapshotPath(hostId, repo, s.id)} state={s} aria-label={`Browse snapshot ${shortId(s.id)}`}>
+                        Browse
+                      </Link>
+                    </Button>
+                  </div>
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+function Snapshots({ hostId, repos }: { hostId: string; repos: Repo[] }) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const repo = repos.find((r) => r.destination === picked)?.destination ?? repos[0]?.destination ?? ""
+  const list = useInfiniteQuery({
+    queryKey: backupsKey(hostId, "snapshot.list", repo),
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => readAction<{ snapshots: Snapshot[]; cursor?: string }>("backups.snapshot.list", 1, { repo, ...(pageParam !== "" && { cursor: pageParam }) }, hostId),
+    getNextPageParam: (last) => ((last.cursor ?? "") === "" ? undefined : last.cursor),
+  })
+  const snapshots = list.data?.pages.flatMap((p) => p.snapshots) ?? []
+  return (
+    <section aria-labelledby="backup-snapshots" className="flex flex-col gap-3">
+      <SectionTitle
+        id="backup-snapshots"
+        title="Snapshots"
+        action={
+          repos.length > 1 ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <Label htmlFor="snapshots-repo">Repository</Label>
+              <Select value={repo} onValueChange={setPicked}>
+                <SelectTrigger id="snapshots-repo" className="w-56 min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {repos.map((r) => (
+                    <SelectItem key={r.destination} value={r.destination}>
+                      {destinationLabel(r)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : undefined
+        }
+      />
+      {list.isPending ? (
+        <Loading label="Loading the snapshots" />
+      ) : list.data === undefined ? (
+        <LoadError what="the snapshots" error={list.error} onRetry={() => void list.refetch()} />
+      ) : snapshots.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No snapshots yet. The first run of a plan makes them.</p>
+      ) : (
+        <SnapshotsTable hostId={hostId} repo={repo} snapshots={snapshots} />
+      )}
+      {snapshots.some((s) => s.unconfirmed === true) && (
+        <p className="text-sm text-muted-foreground">These dumps are older than this host's record, so nothing tells whether they finished.</p>
+      )}
+      {list.isFetchNextPageError && <LoadError what="more snapshots" error={list.error} onRetry={() => void list.fetchNextPage()} />}
+      {list.hasNextPage && !list.isFetchNextPageError && <ShowMore shown={snapshots.length} thing="snapshots" busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} />}
+    </section>
+  )
+}
+
+// useRunEnd refreshes what a run changes once the plan list shows a new last
+// run: a run ends on the host, and no event tells the browser.
+function useRunEnd(hostId: string, plans: BackupPlan[] | undefined) {
+  const client = useQueryClient()
+  const lastRuns = plans?.map((p) => `${p.slug} ${p.lastRunAt ?? ""}`).join("\n")
+  const seen = useRef(lastRuns)
+  useEffect(() => {
+    if (lastRuns === undefined || seen.current === lastRuns) return
+    const first = seen.current === undefined
+    seen.current = lastRuns
+    if (first) return
+    for (const read of ["repo.list", "run.list", "snapshot.list"]) void client.invalidateQueries({ queryKey: backupsKey(hostId, read) })
+  }, [client, hostId, lastRuns])
+}
+
+// BackupsPage is the Backups tab (UI-2): the host's repositories, its plans
+// with their runs, and the snapshots.
+export function BackupsPage({ hostId }: { hostId: string }) {
+  const admin = useCanOnHost("admin")
+  const operator = useCanOnHost("operate")
+  const client = useQueryClient()
+  const repos = useQuery({ queryKey: backupsKey(hostId, "repo.list"), queryFn: () => readAction<{ repos: Repo[] }>("backups.repo.list", 1, {}, hostId) })
+  const plans = useQuery({
+    queryKey: backupsKey(hostId, "plan.list"),
+    queryFn: () => readAction<{ plans: BackupPlan[] }>("backups.plan.list", 1, {}, hostId),
+    refetchInterval: (q) => (q.state.data?.plans.some((p) => p.running) ? RUNNING_REFRESH_MS : IDLE_REFRESH_MS),
+  })
+  const names = useQuery({
+    queryKey: [...DESTINATIONS_QUERY_KEY, "names"],
+    queryFn: () => readAction<{ destinations: { id: string; credentialsVersion: number }[] }>("backups.destination.names", 1),
+    enabled: admin,
+  })
+  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
+  useRunEnd(hostId, plans.data?.plans)
+
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [kit, setKit] = useState<RecoveryKit | null>(null)
+  const [revealError, setRevealError] = useState<string | null>(null)
+  const [runsOf, setRunsOf] = useState<string | null>(null)
+  const runsRef = useRef<HTMLElement>(null)
+  const runsOpener = useRef<HTMLElement | null>(null)
+  useFocusFallback(pending !== null || kit !== null)
+
+  function openRuns(slug: string, opener: HTMLElement) {
+    runsOpener.current = opener
+    setRunsOf(slug)
+    window.setTimeout(() => runsRef.current?.focus(), 0)
+  }
+
+  function closeRuns() {
+    setRunsOf(null)
+    runsOpener.current?.focus()
+  }
+
+  async function pickRepo(repo: Repo, p: "reveal" | "forget") {
+    setRevealError(null)
+    if (p === "forget") {
+      setPending({
+        action: "backups.repo.forget",
+        title: `Forget ${repo.destinationName}`,
+        input: { destination: repo.destination },
+        done: `${repo.destinationName} forgotten`,
+        note: "Darkpanel forgets the repository on this host. Its data at the destination stays.",
+      })
+      return
+    }
+    try {
+      setKit(await revealKit(hostId, repo.destination))
+    } catch (err) {
+      // The caller closed the step-up dialog.
+      if (err instanceof ApiError && err.code === "auth.step_up_required") return
+      setRevealError(errorMessage(err))
+    }
+  }
+
+  const outOfDate = (repo: Repo) => (names.data?.destinations.find((d) => d.id === repo.destination)?.credentialsVersion ?? 0) > repo.credentialsVersion
+  const usedBy = (repo: Repo) => plans.data?.plans.filter((p) => p.repo === repo.destination).length ?? 0
+
+  let body
+  if (repos.isPending) body = <Loading label="Loading the repositories" />
+  else if (repos.data === undefined) body = <LoadError what="the repositories" error={repos.error} onRetry={() => void repos.refetch()} />
+  else if (repos.data.repos.length === 0) {
+    body = <EmptyState icon={<DatabaseBackup aria-hidden />} title="No repository on this host" description="A repository holds this host's snapshots at a backup destination." />
+  } else {
+    body = (
+      <>
+        <div className={repos.data.repos.length > 1 ? "grid gap-4 xl:grid-cols-2" : "grid gap-4"}>
+          {repos.data.repos.map((r) => (
+            <RepoCard key={r.destination} repo={r} plans={usedBy(r)} outOfDate={outOfDate(r)} admin={admin} onPick={(repo, p) => void pickRepo(repo, p)} />
+          ))}
+        </div>
+        {revealError !== null && (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{`Couldn't reveal the recovery kit: ${revealError}`}</AlertDescription>
+          </Alert>
+        )}
+        <section aria-labelledby="backup-plans" className="flex flex-col gap-3">
+          <SectionTitle id="backup-plans" title="Plans" />
+          {plans.isPending ? (
+            <Loading label="Loading the plans" />
+          ) : plans.data === undefined ? (
+            <LoadError what="the backup plans" error={plans.error} onRetry={() => void plans.refetch()} />
+          ) : plans.data.plans.length === 0 ? (
+            <EmptyState title="No backup plans yet" description="A plan backs up paths, volumes and databases on a schedule." />
+          ) : (
+            <PlansTable plans={plans.data.plans} operator={operator} admin={admin} onPick={setPending} onRuns={openRuns} />
+          )}
+        </section>
+        {runsOf !== null && <RunsPanel key={runsOf} hostId={hostId} plan={runsOf} ref={runsRef} onClose={closeRuns} />}
+        <Snapshots hostId={hostId} repos={repos.data.repos} />
+      </>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <h2 className="sr-only" tabIndex={-1} {...{ [FALLBACK_FOCUS]: "" }}>
+        Backups
+      </h2>
+      {body}
+      {kit !== null && <RecoveryKitDialog hostName={hostName} kit={kit} onClose={() => setKit(null)} />}
+      {pending !== null && (
+        <ChangeDialog
+          open
+          onOpenChange={(open) => (open ? undefined : setPending(null))}
+          title={pending.title}
+          note={pending.note}
+          target={{ name: pending.action, version: 1, hostId, module: "backups" }}
+          input={pending.input}
+          onApplied={(c) => {
+            void client.invalidateQueries({ queryKey: backupsKey(hostId, "plan.list") })
+            void client.invalidateQueries({ queryKey: backupsKey(hostId, "repo.list") })
+            if (applied(c)) toast(pending.done)
+          }}
+        />
+      )}
+    </div>
+  )
+}

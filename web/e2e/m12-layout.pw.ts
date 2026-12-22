@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs"
 import { expect, test, type Page, type Route } from "@playwright/test"
 import * as m12 from "../src/modules/m12-fixtures"
-import { mockApi } from "./fixtures"
+import { HOST_ID, mockApi } from "./fixtures"
 import { axeScan, clipped, escaping, overprinted, settle, squeezed } from "./page-checks"
 
 // The M12 screens in every state of the state matrix (UX-10), at every
@@ -20,10 +20,10 @@ test.beforeAll(() => void mkdirSync(EVIDENCE, { recursive: true }))
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) })
 const busy = json({ type: "about:blank", title: "Unavailable", status: 503, detail: "The controller is busy; try again", code: "unavailable" }, 503)
 
-async function boot(page: Page, here: Here) {
+async function boot(page: Page, here: Here, m12Scope?: true | "operate" | "read") {
   await page.setViewportSize(here.vp)
   await page.addInitScript((mode) => localStorage.setItem("mode", mode), here.theme)
-  await mockApi(page, { signedIn: true })
+  await mockApi(page, { signedIn: true, m12: m12Scope })
   await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 200\n\n" }))
 }
 
@@ -147,6 +147,105 @@ for (const theme of THEMES) {
         await dialog.getByRole("button", { name: /^Test/ }).click()
         await expect(dialog.locator("[data-status]")).toHaveText(new RegExp(result.replace(/_/g, " "), "i"))
         await shot(`test-${result.replace(/_/g, "-")}`)
+      }
+    })
+
+    // UI-2, UX-1, UX-4: the Backups tab, a plan's runs, the recovery kit and
+    // the snapshot browser.
+    test(`backups ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "backups", state)
+      const tab = url(`/hosts/${HOST_ID}/backups`)
+      const answers = async (over: { repos?: unknown; plans?: unknown; snapshots?: unknown }) => {
+        await answerRead(page, "backups.repo.list", over.repos ?? { repos: m12.reposDefault })
+        await answerRead(page, "backups.plan.list", over.plans ?? { plans: m12.plansDefault })
+        await answerRead(page, "backups.snapshot.list", over.snapshots ?? { snapshots: m12.snapshotsDefault })
+        await page.goto(tab)
+      }
+      await boot(page, here, true)
+
+      await answers({ repos: "hang" })
+      await expect(page.getByLabel("Loading the repositories")).toBeVisible()
+      await shot("loading")
+      await answers({ plans: "hang", snapshots: "hang" })
+      await expect(page.getByLabel("Loading the snapshots")).toBeVisible()
+      await shot("loading-tables")
+      await answers({ repos: "error" })
+      await expect(page.getByRole("button", { name: "Retry" })).toBeVisible()
+      await shot("error")
+      await answers({ plans: "error", snapshots: "error" })
+      await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(2)
+      await shot("error-tables")
+      await answers({ repos: { repos: [] }, plans: { plans: [] } })
+      await expect(page.getByText("No repository on this host")).toBeVisible()
+      await shot("no-repository")
+      await answers({ plans: { plans: [] } })
+      await expect(page.getByText("No backup plans yet")).toBeVisible()
+      await shot("no-plans")
+      await answers({ plans: { plans: m12.plansRunning } })
+      await expect(page.getByText("Running")).toBeVisible()
+      await shot("running")
+      await answers({ snapshots: { snapshots: m12.snapshotsRebuilt } })
+      await expect(page.getByText("Not confirmed complete")).toHaveCount(2)
+      await shot("unconfirmed")
+
+      await answers({ repos: { repos: m12.reposWorst }, plans: { plans: m12.plansWorst }, snapshots: { snapshots: m12.snapshotsWorst.slice(0, 200), cursor: "page-2" } })
+      await expect(page.getByRole("button", { name: "Show more" })).toBeVisible()
+      await expect(page.getByText("Credentials out of date")).toBeVisible()
+      const lastPlan = page.getByRole("button", { name: `Actions for ${m12.plansWorst[0]!.slug}` })
+      if (vp.width === 1440) await expect(lastPlan, "the row menu needs no sideways scroll").toBeInViewport({ ratio: 1 })
+      await shot("worst")
+
+      await answers({})
+      await expect(page.getByRole("link", { name: "Browse snapshot a81d33e0" })).toBeVisible()
+      await shot("default")
+      await page.getByRole("button", { name: "Actions for Offsite S3" }).click()
+      await expect(page.getByRole("menuitem", { name: /Forget/ })).toContainText("Used by 3 plans")
+      await shot("menu-repository")
+      await page.keyboard.press("Escape")
+      await page.getByRole("button", { name: "Actions for nightly-files" }).click()
+      await shot("menu-plan")
+      await page.keyboard.press("Escape")
+
+      await answerRead(page, "backups.run.list", { runs: m12.runsDefault.filter((r) => r.plan === "databases"), cursor: "", module: "on", plans: [] })
+      await page.getByRole("button", { name: "View runs of databases" }).click()
+      await expect(page.getByText("The run failed: backups.no_space")).toBeVisible()
+      await shot("failed-run")
+
+      await page.route(/\/actions\/backups\.repo\.reveal\/v1\/reveal$/, (r) => r.fulfill(json({ value: m12.recoveryKit })))
+      await page.getByRole("button", { name: "Actions for Offsite S3" }).click()
+      await page.getByRole("menuitem", { name: "Reveal recovery kit" }).click()
+      await expect(page.getByRole("dialog", { name: "Recovery kit of web-1" })).toBeVisible()
+      await shot("kit")
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("dialog")).toBeHidden()
+
+      const browser = `/hosts/${HOST_ID}/backups/snapshots/dst-01/a81d33e0f2c4`
+      await page.getByRole("link", { name: "Browse snapshot a81d33e0" }).click()
+      await expect(page.getByRole("table", { name: "Folder entries" })).toBeVisible()
+      await page.getByRole("link", { name: "config/" }).click()
+      await expect(page.getByRole("navigation", { name: "Path" }).getByText("config")).toBeVisible()
+      await shot("browser")
+      await answerRead(page, "backups.snapshot.ls", {
+        path: "/",
+        entries: Array.from({ length: 30 }, (_, i) => ({ name: `${"tenant-".repeat(30)}${i}`, type: i % 2 === 0 ? "dir" : "file", size: 9_400_000_000, mtime: "2026-12-01T00:00:00Z" })),
+        cursor: "page-2",
+      })
+      await page.goto(url(`${browser}?path=${encodeURIComponent(`/srv/${"nightly-".repeat(20)}/${"tenant-".repeat(20)}`)}`))
+      await expect(page.getByRole("button", { name: "Show more" })).toBeVisible()
+      await shot("browser-worst")
+    })
+
+    // UX-1: what a viewer and an operator see of the Backups tab.
+    test(`backups roles ${vp.width} ${theme}`, async ({ page }) => {
+      for (const scope of ["read", "operate"] as const) {
+        await page.unrouteAll({ behavior: "ignoreErrors" })
+        await boot(page, here, scope)
+        await answerRead(page, "backups.repo.list", { repos: [{ ...m12.reposDefault[0], location: undefined }] })
+        await page.goto(url(`/hosts/${HOST_ID}/backups`))
+        await expect(page.getByRole("table", { name: "Snapshots" })).toBeVisible()
+        await expect(page.getByRole("button", { name: /^Actions for/ })).toHaveCount(0)
+        await expect(page.getByRole("button", { name: /^Run now/ })).toHaveCount(scope === "read" ? 0 : 3)
+        await snap(page, here, "backups", scope === "read" ? "viewer" : "operator")
       }
     })
   }

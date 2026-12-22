@@ -114,6 +114,7 @@ describe("M12 fixtures", () => {
   const CASES: Record<string, [action: string, output: unknown]> = {
     destinationsDefault: ["backups.destination.list", { destinations: fx.destinationsDefault }],
     reposDefault: ["backups.repo.list", { repos: fx.reposDefault }],
+    reposWorst: ["backups.repo.list", { repos: fx.reposWorst }],
     recoveryKit: ["backups.repo.init", fx.recoveryKit],
     recoveryKitUnchanged: ["backups.repo.init", fx.recoveryKitUnchanged],
     plansDefault: ["backups.plan.list", { plans: fx.plansDefault }],

@@ -5,6 +5,7 @@ import {
   Cloud,
   Cog,
   Container,
+  DatabaseBackup,
   ExternalLink,
   Globe,
   Info,
@@ -102,6 +103,7 @@ export const moduleRegistry: ModuleEntry[] = [
     routes: lazy(() => import("./jobs/routes")),
     off: { allows: "Turning it on lets admins schedule commands to run on this host." },
   },
+  { id: "backups", label: "Backups", icon: DatabaseBackup, routes: lazy(() => import("./backups/routes")) },
   { id: "tuning", label: "Tuning", icon: SlidersHorizontal, routes: lazy(() => import("./tuning/routes")) },
 ]
 

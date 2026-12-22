@@ -698,11 +698,15 @@ interface Applied {
   jobs: m11.M11Job[]
   // Reshapes each host core.host.list answers, for the states a page must show.
   editHost: (h: Host) => Host
+  m12: M12
 }
 
 // M11 is how mockApi gives web-1 the M11 modules: not at all, or with the
 // caller's scope on the host.
 type M11 = false | "admin" | "operate" | "read"
+
+// M12 is the same for the M12 modules.
+type M12 = M11
 
 // m11Host gives web-1 the six M11 modules, console and jobs off as they ship,
 // and the caller scope on it.
@@ -712,12 +716,19 @@ function m11Host(h: Host, scope: "admin" | "operate" | "read", enabled: Set<stri
   return { ...h, scope, modules: [...h.modules, ...added] }
 }
 
+// m12Host gives web-1 the M12 modules and the caller scope on it.
+function m12Host(h: Host, scope: "admin" | "operate" | "read"): Host {
+  if (h.id !== HOST_ID) return h
+  return { ...h, scope, modules: [...h.modules, ...["backups", "databases", "stacks"].map((id) => moduleState(id))] }
+}
+
 // The M12 reads; worstCase answers each list's worst case: 200 plans, 500
 // snapshots of which a read answers 200, the longest names, 50 commits behind
 // and every image status.
 export const M12_READS: Record<string, (worstCase: boolean) => unknown> = {
   "backups.destination.list": () => ({ destinations: m12.destinationsDefault }),
-  "backups.repo.list": () => ({ repos: m12.reposDefault }),
+  "backups.destination.names": () => ({ destinations: m12.destinationsDefault.map(({ id, name, kind, credentialsVersion }) => ({ id, name, kind, credentialsVersion })) }),
+  "backups.repo.list": (worstCase) => ({ repos: worstCase ? m12.reposWorst : m12.reposDefault }),
   "backups.plan.list": (worstCase) => ({ plans: worstCase ? m12.plansWorst : m12.plansDefault }),
   "backups.run.list": () => ({ runs: m12.runsDefault, cursor: m12.runsDefault[0]!.id, module: "on", plans: [] }),
   "backups.schedule.check": () => m12.scheduleNext,
@@ -737,6 +748,7 @@ const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemCo
       .filter((h) => !applied.deleted.has(h.id))
       .map((h) => systemHost(applied.revoked.has(h.id) ? { ...h, state: "revoked" } : h, sys))
       .map((h) => (withM11 === false ? h : m11Host(h, withM11, applied.enabled)))
+      .map((h) => (applied.m12 === false ? h : m12Host(h, applied.m12)))
       .map((h) => applied.editHost(h)),
   }),
   // The M11 reads; worstCase answers each list's worst case.
@@ -982,14 +994,15 @@ export interface Fixtures {
 // state (SYSTEM_STATES) for web-1. m11 gives web-1 the six M11 modules, console
 // and jobs off, whose reads answer from src/modules/m11-fixtures.ts, and the
 // caller admin on it ("operate" makes the caller an operator there); console
-// and jobs turn those modules on; "read" makes the caller a viewer there;
+// and jobs turn those modules on; "read" makes the caller a viewer there; m12
+// does the same for the M12 modules, all on, whose reads are M12_READS;
 // editHost reshapes each host the list answers; the step-up endpoint accepts
 // the code 123456.
-export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?: boolean; systemState?: SystemState; m11?: boolean | "operate" | "read"; console?: boolean; jobs?: boolean; editHost?: (h: Host) => Host }): Promise<Fixtures> {
+export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?: boolean; systemState?: SystemState; m11?: boolean | "operate" | "read"; m12?: boolean | "operate" | "read"; console?: boolean; jobs?: boolean; editHost?: (h: Host) => Host }): Promise<Fixtures> {
   const fixtures: Fixtures = { unhandled: [] }
   const changes = new Map<string, Change>()
   const planned = new Map<string, Record<string, unknown>>()
-  const applied: Applied = { revoked: new Set(), deleted: new Set(), rollouts: [], accounts: [], keys: new Map(), elevated: false, unbanned: new Set(), enabled: new Set([...(opts.console === true ? ["console"] : []), ...(opts.jobs === true ? ["jobs"] : [])]), files: new Map(), jobs: [], editHost: opts.editHost ?? ((h) => h) }
+  const applied: Applied = { revoked: new Set(), deleted: new Set(), rollouts: [], accounts: [], keys: new Map(), elevated: false, unbanned: new Set(), enabled: new Set([...(opts.console === true ? ["console"] : []), ...(opts.jobs === true ? ["jobs"] : [])]), files: new Map(), jobs: [], editHost: opts.editHost ?? ((h) => h), m12: opts.m12 === true ? "admin" : (opts.m12 ?? false) }
   const worstCase = opts.worstCase ?? false
   const sys = systemContext(opts.systemState, worstCase)
   const steps = new Map<string, Step[]>()
@@ -1040,7 +1053,8 @@ function answer(method: string, path: string, route: Route, signedIn: boolean, s
   const { changes, planned, applied, worstCase, sys, steps } = state
   if (path === "/api/v1/auth/session") {
     // An operator on web-1 is a member whose access to other hosts the host list gives.
-    const who = state.m11 === "operate" || state.m11 === "read" ? { ...session, user: { ...session.user, role: "member" as const, allHosts: "" as const } } : session
+    const member = [state.m11, applied.m12].some((scope) => scope === "operate" || scope === "read")
+    const who = member ? { ...session, user: { ...session.user, role: "member" as const, allHosts: "" as const } } : session
     return signedIn ? { json: who } : problem(401, "auth.required", "Sign in to continue.")
   }
   if (path === "/api/v1/auth/login") return problem(401, "auth.invalid", "Login failed.")

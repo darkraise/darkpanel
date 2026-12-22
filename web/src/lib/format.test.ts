@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { formatBytes, formatDuration, formatTime, formatUptime } from "./format"
+import { formatAgo, formatBytes, formatDuration, formatTime, formatUptime } from "./format"
 
 describe("formatBytes", () => {
   test.each([
@@ -57,5 +57,18 @@ describe("formatUptime", () => {
     [90_061, "1 d 1 h"],
   ])("%d seconds read %s", (seconds, want) => {
     expect(formatUptime(seconds)).toBe(want)
+  })
+})
+
+describe("formatAgo", () => {
+  test.each([
+    ["2026-12-12T09:39:30Z", "Just now"],
+    ["2026-12-12T09:41:00Z", "Just now"],
+    ["2026-12-12T08:41:00Z", "59 min ago"],
+    ["2026-12-12T00:40:00Z", "9 h ago"],
+    ["2026-12-10T09:41:00Z", "1 d ago"],
+    ["soon", "soon"],
+  ])("%s is %s", (iso, want) => {
+    expect(formatAgo(iso, Date.parse("2026-12-12T09:40:00Z"))).toBe(want)
   })
 })

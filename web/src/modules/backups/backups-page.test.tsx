@@ -1,0 +1,388 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { toast, Toaster } from "darkraise-ui/components/sonner"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import type { Scope } from "@/api/types"
+import { StepUpProvider } from "@/components/step-up-dialog"
+import { destinationsDefault, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, runsDefault, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { BackupsPage } from "./backups-page"
+import { kitText } from "./kit"
+
+const BASE = "POST /api/v1/hosts/h1/actions"
+const PLANS = `${BASE}/backups.plan.list/v1/read`
+const REPOS = `${BASE}/backups.repo.list/v1/read`
+const RUNS = `${BASE}/backups.run.list/v1/read`
+const SNAPSHOTS = `${BASE}/backups.snapshot.list/v1/read`
+const NAMES = "POST /api/v1/actions/backups.destination.names/v1/read"
+const REVEAL = `${BASE}/backups.repo.reveal/v1/reveal`
+const ok = (output: unknown): StubResponse => ({ body: { output } })
+const problem = (status: number, code: string, detail: string): StubResponse => ({ status, body: { type: "about:blank", title: detail, status, detail, code } })
+
+function render(scope: Scope = "admin", routes: Record<string, StubHandler> = {}) {
+  const calls = stubFetch({
+    [REPOS]: ok({ repos: reposDefault }),
+    [PLANS]: ok({ plans: plansDefault }),
+    [RUNS]: ok({ runs: runsDefault, cursor: "", module: "on", plans: [] }),
+    [SNAPSHOTS]: ok({ snapshots: snapshotsDefault }),
+    [NAMES]: ok({ destinations: destinationsDefault.map(({ id, name, kind, credentialsVersion }) => ({ id, name, kind, credentialsVersion })) }),
+    "GET /api/v1/hosts/h1/modules/backups/availability": { body: { module: "backups", available: true, reason: null, actions: [] } },
+    ...routes,
+  })
+  renderWithProviders(
+    <StepUpProvider>
+      <BackupsPage hostId="h1" />
+      <Toaster />
+    </StepUpProvider>,
+    { hostScope: scope },
+  )
+  return calls
+}
+
+const reads = (calls: ReturnType<typeof render>, name: string) => calls.filter((c) => c.path.includes(`/${name}/`))
+const plansTable = () => screen.findByRole("table", { name: "Backup plans" })
+const row = async (slug: string) => within(await plansTable()).getByText(slug).closest("tr")!
+
+afterEach(() => {
+  toast.dismiss()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe("repositories", () => {
+  test("an admin sees the location, figures and credentials that are out of date", async () => {
+    render("admin", { [REPOS]: ok({ repos: [{ ...reposDefault[0], credentialsVersion: 1 }] }) })
+    expect(await screen.findByText("Offsite S3 (S3)")).toBeTruthy()
+    expect(screen.getByText(reposDefault[0]!.location!)).toBeTruthy()
+    expect(screen.getByText("17.4 GiB")).toBeTruthy()
+    expect(screen.getByText("142")).toBeTruthy()
+    expect(await screen.findByText("Credentials out of date")).toBeTruthy()
+  })
+
+  test("credentials of the destination's version carry no label", async () => {
+    const calls = render()
+    await screen.findByText("Offsite S3 (S3)")
+    await waitFor(() => expect(reads(calls, "backups.destination.names")).toHaveLength(1))
+    expect(screen.queryByText("Credentials out of date")).toBeNull()
+  })
+
+  test("a size that was never read and a check that never ran say so", async () => {
+    render("admin", { [REPOS]: ok({ repos: [{ ...reposDefault[0], size: 0, lastCheck: null }] }) })
+    expect(await screen.findByText("Not measured yet")).toBeTruthy()
+    expect(screen.getByText("Never")).toBeTruthy()
+  })
+
+  test("no repository shows the empty state and reads no snapshots", async () => {
+    const calls = render("admin", { [REPOS]: ok({ repos: [] }), [PLANS]: ok({ plans: [] }) })
+    expect(await screen.findByText("No repository on this host")).toBeTruthy()
+    expect(screen.queryByText("Snapshots")).toBeNull()
+    expect(reads(calls, "backups.snapshot.list")).toHaveLength(0)
+  })
+
+  test("Reveal asks for a code, shows the kit and forgets it on Done", async () => {
+    let elevated = false
+    render("admin", {
+      [REVEAL]: () => (elevated ? { body: { value: recoveryKit } } : problem(403, "auth.step_up_required", "enter an authenticator code to continue")),
+      "POST /api/v1/auth/step-up": () => {
+        elevated = true
+        return { status: 204 }
+      },
+    })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
+    await user.click(screen.getByRole("menuitem", { name: "Reveal recovery kit" }))
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    const dialog = await screen.findByRole("dialog", { name: /^Recovery kit of/ })
+    expect((within(dialog).getByLabelText("Password") as HTMLInputElement).value).toBe(recoveryKit.password)
+    expect(within(dialog).getByText("Store this outside Darkpanel; without it the backups cannot be read.")).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "Done" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(document.body.innerHTML).not.toContain(recoveryKit.password)
+  })
+
+  test("a cancelled code shows no error, a refused reveal its reason", async () => {
+    let answer = problem(403, "auth.step_up_required", "enter an authenticator code to continue")
+    render("admin", { [REVEAL]: () => answer })
+    const user = userEvent.setup()
+    const reveal = async () => {
+      await user.click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
+      await user.click(screen.getByRole("menuitem", { name: "Reveal recovery kit" }))
+    }
+    await reveal()
+    await user.click(await screen.findByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.queryByRole("alert")).toBeNull()
+    answer = problem(503, "unavailable", "the host did not answer in time")
+    await reveal()
+    expect(await screen.findByText("Couldn't reveal the recovery kit: the host did not answer in time")).toBeTruthy()
+  })
+
+  test("Forget names the plans in use, and without one plans the forget", async () => {
+    const plans: unknown[] = []
+    const forget: StubHandler = (c) => {
+      plans.push(c.body)
+      return { body: makePlan("backups.repo.forget", { hostId: "h1", confirmation: "web-1" }) }
+    }
+    render("admin", { [REPOS]: ok({ repos: [reposDefault[0], { ...reposDefault[0], destination: "dst-03", destinationName: "Storage box", kind: "sftp" }] }), [`${BASE}/backups.repo.forget/v1/plan`]: forget })
+    await plansTable()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: "Actions for Offsite S3" }))
+    const used = screen.getByRole("menuitem", { name: /Forget/ })
+    expect(used.textContent).toContain("Used by 3 plans")
+    expect(used.getAttribute("aria-disabled") ?? used.getAttribute("data-disabled")).not.toBeNull()
+    await user.keyboard("{Escape}")
+    await user.click(screen.getByRole("button", { name: "Actions for Storage box" }))
+    await user.click(screen.getByRole("menuitem", { name: "Forget" }))
+    expect(await screen.findByLabelText("Type web-1 to confirm")).toBeTruthy()
+    expect(screen.getByText("Darkpanel forgets the repository on this host. Its data at the destination stays.")).toBeTruthy()
+    expect(plans).toEqual([{ input: { destination: "dst-03" } }])
+  })
+})
+
+describe("plans", () => {
+  test("a plan shows its sources, schedule, next run and last run in words", async () => {
+    render("admin", { [PLANS]: ok({ plans: [plansDefault[0], { ...plansDefault[1], enabled: false, nextRun: "", lastRunState: "", lastRunAt: "" }] }) })
+    expect(within(await row("nightly-files")).getByText("2 paths, 1 volume")).toBeTruthy()
+    expect(within(await row("nightly-files")).getByText("Daily at 02:30, up to 15 minutes later")).toBeTruthy()
+    expect(within(await row("nightly-files")).getByText("Succeeded")).toBeTruthy()
+    expect(within(await row("databases")).getByText("2 database instances")).toBeTruthy()
+    expect(within(await row("databases")).getByText("Disabled")).toBeTruthy()
+    expect(within(await row("databases")).getByText("Not run yet")).toBeTruthy()
+  })
+
+  test("no plans still lists the snapshots of the repository", async () => {
+    render("admin", { [PLANS]: ok({ plans: [] }) })
+    expect(await screen.findByText("No backup plans yet")).toBeTruthy()
+    expect(await screen.findByRole("table", { name: "Snapshots" })).toBeTruthy()
+  })
+
+  test("Run now gives the toast Started, then the row reads Running and ends with its state", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let plans = plansDefault
+    const planned: unknown[] = []
+    const calls = render("operate", {
+      [PLANS]: () => ok({ plans }),
+      [`${BASE}/backups.plan.run/v1/plan`]: (c) => {
+        planned.push(c.body)
+        return { body: makePlan("backups.plan.run", { hostId: "h1" }) }
+      },
+      [`${BASE}/backups.plan.run/v1/apply`]: () => {
+        plans = plansRunning
+        return { body: makeChange("backups.plan.run", { slug: "nightly-files" }, { class: "compensable" }) }
+      },
+    })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await user.click(await screen.findByRole("button", { name: "Run now: nightly-files" }))
+    await user.click(await screen.findByRole("button", { name: "Apply" }))
+    await waitFor(() => expect(document.querySelector(".dr-toast-title")?.textContent).toBe("Started"))
+    expect(planned).toEqual([{ input: { slug: "nightly-files" } }])
+    await screen.findByTestId("change-done")
+    await user.keyboard("{Escape}")
+    expect(await within(await row("nightly-files")).findByText("Running")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Run now: nightly-files" }).getAttribute("aria-disabled")).toBe("true")
+    const listed = reads(calls, "backups.snapshot.list").length
+
+    plans = plansDefault.map((p, i) => (i === 0 ? { ...p, lastRunState: "partial", lastRunAt: "2026-12-12T09:40:00Z" } : p))
+    await vi.advanceTimersByTimeAsync(5100)
+    await waitFor(async () => expect(within(await row("nightly-files")).getByRole("status").textContent).toBe("Partial"))
+    await waitFor(() => expect(reads(calls, "backups.snapshot.list").length).toBeGreaterThan(listed))
+  }, 20_000)
+
+  test("a plan that runs cannot be started again", async () => {
+    const calls = render("admin", { [PLANS]: ok({ plans: plansRunning }) })
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Run now: nightly-files" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(reads(calls, "backups.plan.run")).toHaveLength(0)
+  })
+
+  test.each([
+    ["Disable", "nightly-files", "backups.plan.disable"],
+    ["Enable", "databases", "backups.plan.enable"],
+    ["Delete", "nightly-files", "backups.plan.delete"],
+  ])("%s plans its action", async (item, slug, action) => {
+    const planned: unknown[] = []
+    render("admin", {
+      [PLANS]: ok({ plans: plansDefault.map((p) => (p.slug === "databases" ? { ...p, enabled: false } : p)) }),
+      [`${BASE}/${action}/v1/plan`]: (c) => {
+        planned.push(c.body)
+        return { body: makePlan(action, { hostId: "h1" }) }
+      },
+    })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: `Actions for ${slug}` }))
+    await user.click(screen.getByRole("menuitem", { name: item }))
+    await screen.findByRole("button", { name: "Apply" })
+    expect(planned).toEqual([{ input: { slug } }])
+  })
+})
+
+describe("runs", () => {
+  test("a failed run opens its error and each snapshot's outcome, and gives the focus back", async () => {
+    const calls = render("read")
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "View runs of databases" }))
+    const runs = await screen.findByRole("region", { name: "Runs of databases" })
+    await waitFor(() => expect(document.activeElement).toBe(runs))
+    expect(await within(runs).findByText("The run failed: backups.no_space")).toBeTruthy()
+    expect(within(runs).getAllByText("pg_dump: could not write to output: no space left on device")).toHaveLength(1)
+    expect(within(runs).getByText("Database shop-db/shop")).toBeTruthy()
+    expect(within(runs).getByText("Database analytics/events")).toBeTruthy()
+    expect(reads(calls, "backups.run.list")[0]?.body).toEqual({ input: { plan: "databases" } })
+    await user.click(within(runs).getByRole("button", { name: "Close runs" }))
+    expect(screen.queryByRole("region", { name: "Runs of databases" })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "View runs of databases" }))
+  })
+
+  test("a partial run names the source that failed; the newest of many runs come first", async () => {
+    const base = runsDefault[0]!
+    const runs = Array.from({ length: 25 }, (_, i) => ({ ...base, id: `R${String(i).padStart(2, "0")}`, errorCode: undefined, cause: undefined, state: "partial" as const, snapshots: [{ ...base.snapshots[1]!, source: `db/s${i}`, errorCode: "backups.busy", cause: `lock ${i}` }] }))
+    render("read", { [RUNS]: ok({ runs, cursor: "", module: "on", plans: [] }) })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "View runs of databases" }))
+    const list = await screen.findByRole("list", { name: "Runs of databases" })
+    expect(within(list).getByText("backups.busy: lock 24")).toBeTruthy()
+    expect(within(list).queryByText("backups.busy: lock 14")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Show more" }))
+    expect(within(list).getByText("backups.busy: lock 14")).toBeTruthy()
+    expect(within(list).queryByText("backups.busy: lock 4")).toBeNull()
+  })
+
+  test("a plan without a run says so, and a failed read can be retried", async () => {
+    let answer = problem(503, "unavailable", "the host did not answer in time")
+    render("read", { [RUNS]: () => answer })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "View runs of databases" }))
+    expect(await screen.findByText("Couldn't load the runs: the host did not answer in time")).toBeTruthy()
+    answer = ok({ runs: [], cursor: "", module: "on", plans: [] })
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    expect(await screen.findByText("No runs yet.")).toBeTruthy()
+  })
+})
+
+test.each([
+  ["2026-12-12T03:40:00Z", "2026-12-12T03:42:00Z", /^\S+ \d+, \d\d:40 to \d\d:42$/],
+  ["2026-12-10T03:40:00Z", "2026-12-12T03:42:00Z", /^\S+ \d+, \d\d:40 to \S+ \d+, \d\d:42$/],
+])("a run from %s to %s names its day once when it can", async (start, end, want) => {
+  render("read", { [RUNS]: ok({ runs: [{ ...runsDefault[1]!, start, end }], cursor: "", module: "on", plans: [] }) })
+  await userEvent.setup().click(await screen.findByRole("button", { name: "View runs of databases" }))
+  expect(await screen.findByText(want)).toBeTruthy()
+})
+
+test("the kit downloads as a text file that names what a restore needs", () => {
+  expect(kitText("web-1", recoveryKit).split("\n")).toEqual([
+    "Recovery kit of web-1",
+    "Store this outside Darkpanel; without it the backups cannot be read.",
+    "",
+    `Location: ${recoveryKit.location}`,
+    `Password: ${recoveryKit.password}`,
+    `Restore command: ${recoveryKit.restoreCommand}`,
+    `Also needed: ${recoveryKit.alsoNeeded}`,
+    `restic version: ${recoveryKit.resticVersion}`,
+    "",
+  ])
+})
+
+describe("snapshots", () => {
+  test("Browse is offered for files and volumes, not for a database", async () => {
+    render("read")
+    const table = await screen.findByRole("table", { name: "Snapshots" })
+    expect(within(table).getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual([
+      "/hosts/h1/backups/snapshots/dst-01/a81d33e0f2c4",
+      "/hosts/h1/backups/snapshots/dst-01/c02e9f17b8a1",
+      "/hosts/h1/backups/snapshots/dst-01/9e7b1c04aa3f",
+    ])
+    expect(within(table).getByText("Pre-restore")).toBeTruthy()
+  })
+
+  test("a dump nothing confirms says so", async () => {
+    render("read", { [SNAPSHOTS]: ok({ snapshots: snapshotsRebuilt }) })
+    expect(await screen.findAllByText("Not confirmed complete")).toHaveLength(2)
+    expect(screen.getByText("These dumps are older than this host's record, so nothing tells whether they finished.")).toBeTruthy()
+  })
+
+  test("Show more reads the next page with the cursor, and a failed page keeps the rows", async () => {
+    const asked: unknown[] = []
+    let fail = true
+    render("read", {
+      [SNAPSHOTS]: (c) => {
+        const { cursor } = (c.body as { input: { cursor?: string } }).input
+        asked.push(cursor)
+        if (cursor === undefined) return ok({ snapshots: snapshotsWorst.slice(0, 20), cursor: "page-2" })
+        return fail ? problem(503, "unavailable", "the destination did not answer") : ok({ snapshots: snapshotsWorst.slice(20, 30) })
+      },
+    })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Show more" }))
+    expect(await screen.findByText("Couldn't load more snapshots: the destination did not answer")).toBeTruthy()
+    const table = screen.getByRole("table", { name: "Snapshots" })
+    expect(within(table).getAllByRole("row")).toHaveLength(21)
+    fail = false
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(31))
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
+    expect(asked).toEqual([undefined, "page-2", "page-2"])
+  })
+
+  test("with two repositories the list follows the one picked", async () => {
+    const asked: unknown[] = []
+    render("read", {
+      [REPOS]: ok({ repos: reposWorst }),
+      [SNAPSHOTS]: (c) => {
+        asked.push((c.body as { input: { repo: string } }).input.repo)
+        return ok({ snapshots: [] })
+      },
+    })
+    expect(await screen.findByText("No snapshots yet. The first run of a plan makes them.")).toBeTruthy()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("combobox", { name: "Repository" }))
+    await user.click(await screen.findByRole("option", { name: /^Storage box/ }))
+    await waitFor(() => expect(asked).toEqual(["dst-01", "dst-03"]))
+  })
+})
+
+describe("roles and states", () => {
+  test("a viewer reads everything and has no action, no location and no label of the destinations", async () => {
+    const calls = render("read", { [REPOS]: ok({ repos: [{ ...reposDefault[0], location: undefined, credentialsVersion: 1 }] }) })
+    await plansTable()
+    await screen.findByRole("table", { name: "Snapshots" })
+    expect(screen.queryByText("Location")).toBeNull()
+    expect(screen.queryByText("Credentials out of date")).toBeNull()
+    expect(new Set(screen.getAllByRole("button").map((b) => b.textContent))).toEqual(new Set(["View runs"]))
+    expect(reads(calls, "backups.destination.names")).toHaveLength(0)
+  })
+
+  test("an operator has Run now and no menu", async () => {
+    render("operate")
+    await plansTable()
+    await screen.findByRole("table", { name: "Snapshots" })
+    expect(new Set(screen.getAllByRole("button").map((b) => b.textContent))).toEqual(new Set(["View runs", "Run now"]))
+  })
+
+  test("setting up a repository and adding a plan are not offered yet", async () => {
+    render()
+    await plansTable()
+    expect(screen.queryByRole("button", { name: /Set up a repository|Add plan/ })).toBeNull()
+  })
+
+  test.each([
+    ["the repositories", REPOS, "Couldn't load the repositories: the host did not answer in time"],
+    ["the plans", PLANS, "Couldn't load the backup plans: the host did not answer in time"],
+    ["the snapshots", SNAPSHOTS, "Couldn't load the snapshots: the host did not answer in time"],
+  ])("%s that cannot be read say why and can be retried", async (_what, route, text) => {
+    let broken = true
+    const good: Record<string, StubResponse> = { [REPOS]: ok({ repos: reposDefault }), [PLANS]: ok({ plans: plansDefault }), [SNAPSHOTS]: ok({ snapshots: snapshotsDefault }) }
+    render("read", { [route]: () => (broken ? problem(503, "unavailable", "the host did not answer in time") : good[route]!) })
+    expect(await screen.findByText(text)).toBeTruthy()
+    broken = false
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }))
+    await waitFor(() => expect(screen.queryByText(text)).toBeNull())
+  })
+
+  test("200 plans keep their full names in a tooltip", async () => {
+    render("read", { [PLANS]: ok({ plans: plansWorst }) })
+    const table = await plansTable()
+    expect(within(table).getAllByRole("row")).toHaveLength(201)
+    expect(within(table).getByTitle(plansWorst[199]!.slug)).toBeTruthy()
+  }, 20_000)
+})
