@@ -1,13 +1,9 @@
 import { useState } from "react"
-import { Copy } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { ClipboardTrigger } from "darkraise-ui/components/clipboard"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
-import { Input } from "darkraise-ui/components/input"
-import { Label } from "darkraise-ui/components/label"
 import { ApiError, errorMessage } from "@/api/client"
-import { SecretClipboard } from "@/components/secret-clipboard"
+import { CopyField } from "@/components/secret-clipboard"
 import type { RecoveryKit } from "./backups"
 import { KEEP, kitText, revealKit } from "./kit"
 
@@ -20,27 +16,6 @@ function download(hostName: string, kit: RecoveryKit) {
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
-}
-
-function CopyField({ id, label, value }: { id: string; label: string; value: string }) {
-  return (
-    <SecretClipboard value={value}>
-      <Label htmlFor={id}>{label}</Label>
-      <div className="flex min-w-0 items-center gap-2">
-        <Input
-          id={id}
-          readOnly
-          value={value}
-          className="min-w-0 flex-1 font-mono text-xs"
-          // Backward, so a long value keeps its start in view.
-          onFocus={(e) => e.currentTarget.setSelectionRange(0, value.length, "backward")}
-        />
-        <ClipboardTrigger aria-label={`Copy ${label.toLowerCase()}`} className="shrink-0">
-          <Copy aria-hidden />
-        </ClipboardTrigger>
-      </div>
-    </SecretClipboard>
-  )
 }
 
 export interface RecoveryKitDialogProps {

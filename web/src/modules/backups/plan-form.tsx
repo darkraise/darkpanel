@@ -9,12 +9,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "d
 import { Switch } from "darkraise-ui/components/switch"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
+import { LoadError } from "@/components/section"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { useSettled, whole } from "@/lib/form"
 import { formatTime } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
 import { durationText, PERIODS, type BackupPlan, type Period, type Repo } from "./backups"
-import { LoadError } from "./section"
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/
 // What the agent uses for a field the plan leaves out.

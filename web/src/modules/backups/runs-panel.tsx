@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { readAction } from "@/api/client"
+import { Loading, LoadError, SectionTitle, ShowMore } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes, formatTime } from "@/lib/format"
 import { backupsKey, KIND_TEXT, runStatus, sourceName, type Run, type SnapshotRun } from "./backups"
-import { Loading, LoadError, SectionTitle, ShowMore } from "./section"
 
 const PAGE = 10
 

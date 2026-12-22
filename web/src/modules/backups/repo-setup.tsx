@@ -11,10 +11,10 @@ import { toast } from "darkraise-ui/components/sonner"
 import { changeError, changeInProgress, changeQueryKey, errorMessage, getChange, listSteps, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { Loading, LoadError } from "@/components/section"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
 import { takeChangeOutput, useChangeEnd } from "@/lib/change-output"
 import { backupsKey, type RecoveryKit } from "./backups"
-import { Loading, LoadError } from "./section"
 
 // NewKit is how a finished setup leaves its kit: the kit, or why there is none.
 export interface NewKit {
