@@ -81,6 +81,17 @@ describe("the Containers tab", () => {
     expect(screen.getByText(/^Checked /)).toBeTruthy()
   })
 
+  test("a container outside Compose says that it has an update and offers none", async () => {
+    const proxy = { name: "proxy", ref: "nginx:1.27", status: "update_available" as const, update: true, updatable: false }
+    setup({ ...imagesEvery, containers: [...imagesEvery.containers, proxy] })
+    const containers = within(await table())
+    await containers.findAllByText("Update available")
+    const row = within(containers.getByRole("link", { name: "proxy" }).closest("tr")!)
+    expect(row.getByText("Update available")).toBeTruthy()
+    expect(row.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Stop proxy", "Restart proxy", "Remove proxy"])
+    expect(containers.queryByRole("button", { name: /^Update/ })).toBeNull()
+  })
+
   test("a filter that nothing matches says so", async () => {
     const { user } = setup(imagesCurrent)
     await user.click(await screen.findByRole("tab", { name: "Update available" }))
