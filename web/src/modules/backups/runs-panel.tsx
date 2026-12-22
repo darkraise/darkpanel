@@ -12,6 +12,13 @@ const PAGE = 10
 
 const ENDED: Record<string, string> = { failed: "The run failed", partial: "Some sources failed", skipped: "The run was skipped" }
 
+// headline says how a run with an error ended. A partial run whose sources all
+// succeeded failed in what comes after them: its retention or its check.
+function headline(run: Run, label: string): string {
+  if (run.state === "partial" && run.snapshots.every((s) => s.state === "succeeded")) return "The sources are stored, but a later step failed"
+  return ENDED[run.state] ?? label
+}
+
 // span is a run's start and end; an end on the same day is its time alone.
 function span(run: Run): string {
   const start = formatTime(run.start)
@@ -54,7 +61,7 @@ function RunItem({ run }: { run: Run }) {
       )}
       {(code !== "" || cause !== "") && (
         <Alert variant={run.state === "failed" ? "destructive" : "warning"}>
-          <AlertTitle as="h4">{`${ENDED[run.state] ?? label}${code === "" ? "" : `: ${code}`}`}</AlertTitle>
+          <AlertTitle as="h4">{`${headline(run, label)}${code === "" ? "" : `: ${code}`}`}</AlertTitle>
           {cause !== "" && <AlertDescription className="font-mono text-xs wrap-anywhere">{cause}</AlertDescription>}
         </Alert>
       )}

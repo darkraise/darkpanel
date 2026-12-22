@@ -316,6 +316,25 @@ describe("runs", () => {
     expect(within(list).queryByText("backups.busy: lock 4")).toBeNull()
   })
 
+  test("a run whose sources are stored but whose later step failed says so", async () => {
+    const base = runsDefault[0]!
+    const run = { ...base, id: "R1", state: "partial" as const, errorCode: "internal", cause: "repository is already locked", snapshots: [{ ...base.snapshots[0]!, state: "succeeded" as const, errorCode: undefined, cause: undefined }] }
+    render("read", { [RUNS]: ok({ runs: [run], cursor: "", module: "on", plans: [] }) })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "View runs of databases" }))
+    expect(await screen.findByText("The sources are stored, but a later step failed: internal")).toBeTruthy()
+    expect(screen.queryByText(/Some sources failed/)).toBeNull()
+    expect(screen.getByText("repository is already locked")).toBeTruthy()
+  })
+
+  test("a run that failed before its first source shows its error alone", async () => {
+    const run = { ...runsDefault[0]!, id: "R1", state: "failed" as const, errorCode: "tools.checksum_mismatch", cause: "restic does not match its pinned checksum", snapshots: [] }
+    render("read", { [RUNS]: ok({ runs: [run], cursor: "", module: "on", plans: [] }) })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "View runs of databases" }))
+    expect(await screen.findByText("The run failed: tools.checksum_mismatch")).toBeTruthy()
+  })
+
   test("a plan without a run says so, and a failed read can be retried", async () => {
     let answer = problem(503, "unavailable", "the host did not answer in time")
     render("read", { [RUNS]: () => answer })
