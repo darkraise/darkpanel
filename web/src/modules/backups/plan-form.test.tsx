@@ -78,7 +78,7 @@ describe("a new plan", () => {
     await user.type(screen.getByLabelText("Name"), "nightly")
     await user.type(screen.getByLabelText("Paths"), "/etc{Enter}  /srv/www  {Enter}")
     await user.click(await screen.findByRole("checkbox", { name: "shop_uploads" }))
-    await user.click(screen.getByRole("switch", { name: "Stop containers while read shop_uploads" }))
+    await user.click(screen.getByRole("switch", { name: "Stop containers while reading shop_uploads" }))
     expect(screen.getByText("Stops shop-web-1 and shop-worker-1 for the read, then starts them again.")).toBeTruthy()
     await user.click(await screen.findByRole("checkbox", { name: "shop-db, every database" }))
     await user.type(screen.getByLabelText("Excludes"), "*.tmp{Enter}/srv/www/a, b")
@@ -111,7 +111,7 @@ describe("a new plan", () => {
     expect(screen.queryByRole("switch")).toBeNull()
     for (const [name, note] of [["grafana_data", "Stops grafana for the read, then starts it again."], ["spare", "No container uses it now."]] as const) {
       await user.click(await screen.findByRole("checkbox", { name }))
-      const stop = screen.getByRole("switch", { name: `Stop containers while read ${name}` })
+      const stop = screen.getByRole("switch", { name: `Stop containers while reading ${name}` })
       expect(screen.queryByText(note)).toBeNull()
       await user.click(stop)
       expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe(note)

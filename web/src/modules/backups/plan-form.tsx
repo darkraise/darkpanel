@@ -71,7 +71,7 @@ function VolumeRow({ index, name, containers, gone, picked, stop, onPick, onStop
           <div className="flex items-center gap-2">
             <Switch id={`${id}-stop`} checked={stop} onCheckedChange={onStop} aria-labelledby={`${id}-stop-label ${id}-name`} aria-describedby={note !== null ? `${id}-note` : undefined} />
             <Label id={`${id}-stop-label`} htmlFor={`${id}-stop`}>
-              Stop containers while read
+              Stop containers while reading
             </Label>
           </div>
         )}

@@ -200,7 +200,7 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
     "admin",
     async () => {
       await menu("nightly-files", "Edit")
-      await userEvent.setup().click(await screen.findByRole("switch", { name: "Stop containers while read shop_uploads" }))
+      await userEvent.setup().click(await screen.findByRole("switch", { name: "Stop containers while reading shop_uploads" }))
       await screen.findByText(/^Next runs:/)
       await screen.findByRole("checkbox", { name: "shop-db, every database" })
     },

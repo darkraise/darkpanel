@@ -110,7 +110,11 @@ function Overwritten({ snapshot, kind, paths, folder }: { snapshot: Snapshot; ki
       "Containers that use the volume stop meanwhile.",
       "Darkpanel first takes a pre-restore snapshot of the volume.",
     ],
-    database: [`Database ${name.slice(slash + 1)} on ${name.slice(0, slash)} is replaced`, "Darkpanel first dumps the current database into a pre-restore snapshot."],
+    database: [
+      `Database ${name.slice(slash + 1)} on ${name.slice(0, slash)} is overwritten`,
+      "Tables and other objects that are not in the dump stay.",
+      "Darkpanel first dumps the current database into a pre-restore snapshot.",
+    ],
     globals: [
       `Users and grants on ${name.replace(/ globals$/, "")} are overwritten`,
       "Those the snapshot does not hold stay.",
@@ -375,7 +379,7 @@ function Progress({ mode, snapshot, ended, onClose }: { mode: Mode; snapshot: Re
               </Alert>
             </>
           )}
-          {ended === null && <p className="text-sm">You can close this dialog. The restore goes on, and Changes shows how it ends.</p>}
+          {ended === null && <p className="text-sm">You can close this dialog. The restore goes on; while this page is open, a message tells how it ends.</p>}
           {done && ended.output !== null && <Result mode={mode} output={ended.output} />}
         </div>
         <DialogFooter>

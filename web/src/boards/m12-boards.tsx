@@ -728,7 +728,7 @@ function PlanForm({ invalid }: { invalid: boolean }) {
             <span className="font-mono text-xs">shop_uploads</span>
             <div className="flex items-center gap-2">
               <Switch id={`p-stop-${invalid}`} checked aria-describedby={`p-stop-note-${invalid}`} />
-              <Label htmlFor={`p-stop-${invalid}`}>Stop containers while read</Label>
+              <Label htmlFor={`p-stop-${invalid}`}>Stop containers while reading</Label>
             </div>
           </div>
           <p id={`p-stop-note-${invalid}`} className="text-xs text-muted-foreground">
@@ -1038,8 +1038,12 @@ function RestoreBoard() {
             <p className="text-xs text-muted-foreground">With a name, the dump goes into a new database and shop stays as it is.</p>
           </Field>
           <Alert variant="warning">
-            <AlertTitle>Database shop on shop-db is replaced</AlertTitle>
-            <AlertDescription>Darkpanel first dumps the current database into a pre-restore snapshot. It cannot be undone: that snapshot is the way back.</AlertDescription>
+            <AlertTitle>Database shop on shop-db is overwritten</AlertTitle>
+            <AlertDescription>
+              <span className="block">Tables and other objects that are not in the dump stay.</span>
+              <span className="block">Darkpanel first dumps the current database into a pre-restore snapshot.</span>
+              <span className="block">It cannot be undone: that snapshot is the way back.</span>
+            </AlertDescription>
           </Alert>
           <div className="flex flex-col gap-2">
             <Label htmlFor="rs-db-phrase">Type databases to confirm</Label>
@@ -1090,7 +1094,7 @@ function RestoreBoard() {
       <State id="m12-rs-running" heading="UI-4 Restore: running">
         <DialogFrame title="Restoring a copy">
           <StatusPill status="info" label="Restoring: 3 min so far" icon={RotateCw} live />
-          <p className="text-sm">You can close this dialog. The restore goes on, and Changes shows how it ends.</p>
+          <p className="text-sm">You can close this dialog. The restore goes on; while this page is open, a message tells how it ends.</p>
           <Actions>
             <Button variant="outline">Close</Button>
           </Actions>
