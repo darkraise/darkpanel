@@ -39,8 +39,9 @@ func realPatterns(x string, sources []place) []string {
 	var out []string
 	for _, s := range sources {
 		written, typed := rests(p, s.named), rests(p, s.real)
-		if slices.Contains(written, "") {
-			// The plan names the source, so it is not left out as a whole.
+		if slices.Contains(written, "") && !negated {
+			// The plan names the source, so it is not left out as a whole; one
+			// with ! brings it back.
 			continue
 		}
 		for _, rest := range written {
@@ -48,7 +49,7 @@ func realPatterns(x string, sources []place) []string {
 			if slices.Contains(typed, rest) || slices.Contains(written, "**/"+rest) {
 				continue
 			}
-			there := strings.TrimSuffix(literalPattern.Replace(s.real), "/") + "/" + rest
+			there := filepath.Join(literalPattern.Replace(s.real), rest)
 			switch {
 			case negated:
 				there = "!" + there
@@ -71,13 +72,46 @@ func takesMore(there, p string, o place) bool {
 		slices.ContainsFunc(rests(there, o.real), func(rest string) bool { return !slices.Contains(taken, rest) })
 }
 
-// rests are what is left of the absolute pattern to match below the
-// directory dir, one for each way its first parts match dir's own names:
-// every part matches one name and ** any number of them. "" is among them
-// when the pattern matches dir or a directory above it, and so takes all
-// that is in dir.
+// emptiedBy is the index in patterns of the one that takes all that is in the
+// directory s, by either of its paths, so that nothing of s but the directory
+// itself is backed up; -1 when none does. restic 0.20.0 stores each source
+// itself whatever the patterns say. A later pattern with ! brings back what it
+// names right in s, but nothing deeper, since restic does not walk down to it.
+func emptiedBy(patterns []string, s place) int {
+	by := -1
+	for i, x := range patterns {
+		p, negated := strings.CutPrefix(x, "!")
+		left := rests(p, s.real)
+		if filepath.IsAbs(p) {
+			left = append(left, rests(p, s.named)...)
+		}
+		for _, rest := range left {
+			names := slices.DeleteFunc(strings.Split(rest, "/"), func(part string) bool { return part == "" || part == "**" })
+			switch {
+			case negated && len(names) <= 1:
+				by = -1
+			case !negated && (len(names) == 0 || len(names) == 1 && names[0] == "*"):
+				by = i
+			}
+		}
+	}
+	return by
+}
+
+// rests are what is left of the pattern to match below the directory dir, one
+// for each way its first parts match dir's own names: every part matches one
+// name and ** any number of them, which a relative pattern begins with. "" is
+// among them when the pattern matches dir or a directory above it, and so
+// takes all that is in dir.
 func rests(pattern, dir string) []string {
-	parts := strings.Split(filepath.Clean(pattern), "/")
+	parts := strings.Split(strings.TrimSuffix(filepath.Clean(pattern), "/"), "/")
+	switch parts[0] {
+	case "":
+	case ".", "..":
+		return nil // which are no names
+	default:
+		parts = append([]string{"", "**"}, parts...)
+	}
 	// at[i] tells whether the first i parts match the names so far.
 	at := make([]bool, len(parts)+1)
 	at[0] = true

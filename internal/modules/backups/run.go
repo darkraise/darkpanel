@@ -467,6 +467,11 @@ func (r *runner) volumePlace(ctx context.Context, name string) (place, error) {
 	if err != nil {
 		return place{}, err
 	}
+	return dataOf(name, v)
+}
+
+// dataOf is volumePlace of volume name, which Docker describes as v.
+func dataOf(name string, v dockerapi.Volume) (place, error) {
 	if v.Mountpoint == "" || !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) != v.Mountpoint {
 		return place{}, fmt.Errorf("docker volume %s has no usable mount point (%q)", name, v.Mountpoint)
 	}

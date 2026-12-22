@@ -26,6 +26,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // fakeUnits is a core.Units and core.TimerReader in memory: Start makes a
@@ -308,7 +309,10 @@ func newPlanRig(t *testing.T) *planRig {
 			}
 			return dirInfo, nil
 		},
-		volume:   func(_ context.Context, name string) (bool, error) { return rigVolumes[name], nil },
+		volume: func(_ context.Context, name string) (place, bool, error) {
+			mount := "/var/lib/docker/volumes/" + name + "/_data"
+			return place{named: mount, real: mount}, rigVolumes[name], nil
+		},
 		instance: managedInstance,
 	}}
 	// The agent runs every module's migrations; instance sources read the
@@ -560,6 +564,118 @@ func TestPlanValidation(t *testing.T) {
 	in.Sources.Paths = []string{"/srv", copied}
 	if _, err := r.planAs(agentAdmin, "create", in); len(errcode.From(err).Fields) != 1 || errcode.From(err).Fields[0].Path != "/sources/paths/1" {
 		t.Errorf("a restored copy as the second source: %v, want it refused at its field", err)
+	}
+}
+
+// TestPlanRefusesExcludesThatEmptyASource: restic stores a directory whose
+// content the excludes take in as an empty one, and the run would read
+// succeeded.
+func TestPlanRefusesExcludesThatEmptyASource(t *testing.T) {
+	r, base := linkRig(t, []string{"disk/srv", "home/al"}, map[string]string{"srv": "disk/srv"})
+	file := filepath.Join(base, "home/al/app.conf")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := r.useStopDocker()
+	oldDocker, dirs := newDocker, r.m.d.stat
+	newDocker = func() *dockerapi.Client { return dockerapi.New(d.sock) }
+	t.Cleanup(func() { newDocker = oldDocker })
+	r.m.d.volume = dockerVolume
+	r.m.d.stat = func(p string) (fs.FileInfo, error) {
+		if strings.HasPrefix(p, base) {
+			return os.Stat(p)
+		}
+		return dirs(p)
+	}
+	r.engine = r.newEngine()
+	path := func(p string) Sources { return Sources{Paths: []string{"/etc", base + p}} }
+	volume := func(name string) Sources { return Sources{Volumes: []VolumeSource{{Name: "cache"}, {Name: name}}} }
+
+	al, srv := path("/home/al"), path("/srv") // which a link leads to B/disk/srv
+	for _, c := range []struct {
+		sources  Sources
+		excludes []string
+		refused  int    // the exclude that is, -1 for none
+		names    string // the source the refusal names
+	}{
+		{al, []string{"B/home/al"}, 0, "B/home/al"},
+		{al, []string{"B/home"}, 0, "B/home/al"},
+		{al, []string{"B/home/"}, 0, "B/home/al"},
+		{al, []string{"*.tmp", "B/home/cache", "B/h*/a[l]"}, 2, "B/home/al"},
+		{al, []string{"/**/al"}, 0, "B/home/al"},
+		// A name alone matches in the source's own path as well.
+		{al, []string{"al"}, 0, "B/home/al"},
+		{al, []string{"home/al"}, 0, "B/home/al"},
+		{al, []string{"hom?"}, 0, "B/home/al"},
+		{volume("pgdata"), []string{"_data"}, 0, "volume cache (/var/lib/docker/volumes/cache/_data)"},
+		// So does all that is in it.
+		{al, []string{"B/home/al/*"}, 0, "B/home/al"},
+		{al, []string{"B/home/al/**"}, 0, "B/home/al"},
+		{al, []string{"/"}, 0, "/etc"},
+		{al, []string{"*"}, 0, "/etc"},
+		// By either of its paths.
+		{srv, []string{"B/srv"}, 0, "B/srv (B/disk/srv)"},
+		{srv, []string{"B/disk"}, 0, "B/srv (B/disk/srv)"},
+		{volume("pgdata"), []string{"/var/lib/docker/volumes/pgdata"}, 0, "volume pgdata (" + pgdataPath + ")"},
+		{volume("data"), []string{"/data"}, 0, "volume data (/data/lib)"},
+		{volume("data"), []string{"/var/lib/docker/volumes/data"}, 0, "volume data (/data/lib)"},
+
+		// All but one directory of a source.
+		{al, []string{"B/home/al/*", "!B/home/al/keep"}, -1, ""},
+		{al, []string{"B/home/al/**", "!B/home/al/keep/**"}, -1, ""},
+		{al, []string{"B/home", "!keep"}, -1, ""},
+		{srv, []string{"B/srv/*", "!B/disk/srv/keep"}, -1, ""},
+		{al, []string{"B/home", "!B/home/al"}, -1, ""},
+		{srv, []string{"B/disk", "!B/srv"}, -1, ""},
+		// restic does not walk down to what a later pattern brings back.
+		{al, []string{"B/home", "!B/home/al/x/y"}, 0, "B/home/al"},
+		{al, []string{"B/home", "!"}, 0, "B/home/al"},
+		{al, []string{"!B/home/al", "B/home"}, 1, "B/home/al"},
+		{al, []string{"B/home", "!B/home/al", "B/home/al/*"}, 2, "B/home/al"},
+
+		{al, []string{"B/home/al/cache", "cache", "B/home/a", "B/home/al/*/*", "../al", ".", "B/home/bob"}, -1, ""},
+		// restic knows only the real path, and a name alone is not followed.
+		{volume("data"), []string{"docker"}, 0, "volume cache (/var/lib/docker/volumes/cache/_data)"},
+		{Sources{Volumes: []VolumeSource{{Name: "data"}}}, []string{"docker"}, -1, ""},
+		{Sources{Volumes: []VolumeSource{{Name: "data"}}}, []string{"/data", "!volumes/data"}, 0, "volume data (/data/lib)"},
+		// restic stores a source that is a file, whatever the excludes say.
+		{Sources{Paths: []string{file}}, []string{"*.conf", "B/home/al"}, -1, ""},
+		// Its run fails, and tells why.
+		{Sources{Volumes: []VolumeSource{{Name: "disk"}}}, []string{"/var/lib/docker"}, -1, ""},
+	} {
+		at := strings.NewReplacer("B/", base+"/")
+		in := validPlan("a")
+		in.Sources = c.sources
+		for _, x := range c.excludes {
+			in.Excludes = append(in.Excludes, at.Replace(x))
+		}
+		_, err := r.planAs(agentAdmin, "create", in)
+		if c.refused < 0 {
+			if err != nil {
+				t.Errorf("excludes %q of %+v: %v, want them accepted", c.excludes, c.sources, err)
+			}
+			continue
+		}
+		e := errcode.From(err)
+		if e.Code != errcode.InvalidInput || len(e.Fields) != 1 || e.Fields[0].Path != fmt.Sprintf("/excludes/%d", c.refused) ||
+			!strings.HasPrefix(e.Detail, in.Excludes[c.refused]+" ") || !strings.Contains(e.Detail, " "+at.Replace(c.names)+":") {
+			t.Errorf("excludes %q of %+v: %v, want exclude %d refused, naming it and %s", c.excludes, c.sources, err, c.refused, c.names)
+			continue
+		}
+		// What the refusal says to add lets the plan through.
+		_, add, _ := strings.Cut(e.Detail, "or add ")
+		add, _, ok := strings.Cut(add, " after it")
+		in.Excludes = slices.Insert(in.Excludes, c.refused+1, add)
+		if _, err := r.planAs(agentAdmin, "create", in); !ok || err != nil && strings.Contains(err.Error(), at.Replace(c.names)) {
+			t.Errorf("%q: with the exclude %q added as it says: %v", e.Detail, add, err)
+		}
+	}
+
+	r.apply("create", validPlan("a"))
+	in := validPlan("a")
+	in.Excludes = []string{"/srv"}
+	if _, err := r.planAs(agentAdmin, "update", in); errcode.From(err).Code != errcode.InvalidInput {
+		t.Errorf("an update that excludes the plan's source: %v, want %s", err, errcode.InvalidInput)
 	}
 }
 

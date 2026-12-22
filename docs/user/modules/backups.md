@@ -190,7 +190,13 @@ random delay but does not set it; the API and the CLI do. Its settings:
   cache on that disk out of the source `/srv`. A symbolic link inside a source
   is stored as a link, and no exclude is followed through it, so whoever can
   put one there takes nothing out of the backup. What another source of the
-  plan holds too stays, unless the pattern names it there as well.
+  plan holds too stays, unless the pattern names it there as well. A pattern
+  that covers a whole source, as `/var/lib/docker` covers every volume, is
+  refused, because runs would back up nothing of that source and still read
+  `succeeded`. Name only parts of the source, or bring it back in a later
+  line: `!/var/lib/docker/volumes/shop/_data` for the volume `shop`.
+  `/srv/*` followed by `!/srv/keep` leaves out all of `/srv` but that
+  directory.
 - **Schedule:** a systemd calendar expression, `daily` by default, checked
   as scheduled jobs are, and a random delay of up to 6 hours, 1 hour by
   default.

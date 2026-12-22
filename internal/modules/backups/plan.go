@@ -206,6 +206,9 @@ func (m module) check(ctx context.Context, env core.Env, in PlanInput) (planReco
 			return planRecord{}, invalid(fmt.Sprintf("/excludes/%d", i), "Use one line of 1 to 1024 characters")
 		}
 	}
+	if err := m.checkExcludes(ctx, p); err != nil {
+		return planRecord{}, err
+	}
 	r := p.Retention
 	switch {
 	case p.TimeoutSeconds < minPlanTimeout || p.TimeoutSeconds > maxPlanTimeout:
@@ -264,7 +267,7 @@ func (m module) checkSources(ctx context.Context, env core.Env, s Sources) error
 		if slices.IndexFunc(s.Volumes, func(o VolumeSource) bool { return o.Name == v.Name }) != i {
 			return invalid(at, v.Name+" is listed twice")
 		}
-		ok, err := m.d.volume(ctx, v.Name)
+		_, ok, err := m.d.volume(ctx, v.Name)
 		switch {
 		case err != nil:
 			return invalid(at, "Docker did not answer for volume "+v.Name+": "+err.Error())
@@ -286,6 +289,55 @@ func (m module) checkSources(ctx context.Context, env core.Env, s Sources) error
 			return err
 		case !ok:
 			return invalid(at, "No managed database instance "+name+" on this host")
+		}
+	}
+	return nil
+}
+
+// checkExcludes refuses an exclude that leaves nothing of a source of p: a
+// run would store that directory empty and count as a success. A source that
+// is a file is stored whatever the excludes say.
+func (m module) checkExcludes(ctx context.Context, p planRecord) error {
+	if len(p.Excludes) == 0 {
+		return nil
+	}
+	refuse := func(source string, at place) error {
+		i := emptiedBy(p.Excludes, at)
+		if i < 0 {
+			return nil
+		}
+		if at.real != source {
+			source += " (" + at.real + ")"
+		}
+		return invalid(fmt.Sprintf("/excludes/%d", i), p.Excludes[i]+" covers the whole source "+source+
+			": exclude only parts of it, or add !"+literalPattern.Replace(at.named)+" after it to keep the source")
+	}
+	for _, path := range p.Sources.Paths {
+		info, err := m.d.stat(path)
+		if err != nil {
+			return fmt.Errorf("backups: look at %s: %w", path, err)
+		}
+		if !info.IsDir() {
+			continue
+		}
+		resolved, err := evalSymlinks(path)
+		if err != nil {
+			return fmt.Errorf("backups: resolve %s: %w", path, err)
+		}
+		if err := refuse(path, place{named: path, real: resolved}); err != nil {
+			return err
+		}
+	}
+	for _, v := range p.Sources.Volumes {
+		at, _, err := m.d.volume(ctx, v.Name)
+		if err != nil {
+			return errcode.Wrap(errcode.Unavailable, err, "Docker did not answer for volume "+v.Name)
+		}
+		if at.real == "" {
+			continue
+		}
+		if err := refuse("volume "+v.Name, at); err != nil {
+			return err
 		}
 	}
 	return nil

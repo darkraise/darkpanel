@@ -557,6 +557,19 @@ func linkRig(t *testing.T, dirs []string, links map[string]string) (r *runRig, b
 	return r, base
 }
 
+// createExcluding creates the plan in with excludes that its check would not
+// let through, as a link made since can leave them.
+func (r *runRig) createExcluding(in PlanInput) {
+	r.t.Helper()
+	raw, err := json.Marshal(in.Excludes)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	in.Excludes = nil
+	r.apply("create", in)
+	r.exec(`UPDATE backups_plans SET excludes_json = ? WHERE slug = ?`, string(raw), in.Slug)
+}
+
 // TestExcludesBelowALink: restic walks each source with its symbolic links
 // resolved, where a pattern with the source's written path matches nothing.
 // Such a pattern is also given with the source's real path.
@@ -581,6 +594,9 @@ func TestExcludesBelowALink(t *testing.T) {
 		// All of a source but one directory.
 		{"B/srv/*", srv + "/*"},
 		{"!B/srv/[x]", "!" + srv + "/[x]"},
+		// A source that an earlier pattern covers is brought back whole.
+		{"!B/srv", "!" + srv},
+		{"!B/home/*", "!B/disk/al"},
 		// restic stores a link in a source as one and does not follow it, so
 		// what such a link leads to stays.
 		{"B/srv/www/cache", srv + "/www/cache"},
@@ -617,7 +633,7 @@ func TestExcludesBelowALink(t *testing.T) {
 		}
 	}
 	want = append(want, fixedExcludes...)
-	r.apply("create", in)
+	r.createExcluding(in)
 	r.mustRun("a")
 	c := r.pipe.ran("backup")[0]
 	got := values(c.Args, "--exclude")
@@ -668,7 +684,7 @@ func TestExcludesSpareOtherSources(t *testing.T) {
 		for _, x := range c.excludes {
 			in.Excludes = append(in.Excludes, base+"/"+x)
 		}
-		r.apply("create", in)
+		r.createExcluding(in)
 		r.mustRun("a")
 		var also []string
 		for _, x := range values(r.pipe.ran("backup")[0].Args, "--exclude") {

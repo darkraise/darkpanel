@@ -49,7 +49,7 @@ type deps struct {
 	binary   string // the darkpanel binary the plan units run
 	readFile func(name string) ([]byte, error)
 	stat     func(name string) (fs.FileInfo, error)
-	volume   func(ctx context.Context, name string) (bool, error)
+	volume   func(ctx context.Context, name string) (at place, ok bool, err error)
 	instance func(ctx context.Context, env core.Env, name string) (bool, error)
 	// restoresDir is the tree side-by-side restores go to, lockWait how
 	// long a restore waits for the host's backup lock, and free the free
@@ -69,13 +69,23 @@ func Module() core.Module {
 		volume: dockerVolume, instance: managedInstance, restoresDir: RestoresDir, lockWait: HostLockWait, free: freeBytes}}
 }
 
-// dockerVolume reports whether the Docker volume name exists.
-func dockerVolume(ctx context.Context, name string) (bool, error) {
-	_, err := dockerapi.New(dockerapi.DefaultSocket).InspectVolume(ctx, name)
-	if dockerapi.IsNotFound(err) {
-		return false, nil
+// dockerVolume is where the data of Docker volume name is; ok is false when
+// there is no such volume. One that no run reads has no place: its runs tell
+// why.
+func dockerVolume(ctx context.Context, name string) (at place, ok bool, err error) {
+	docker := newDocker()
+	defer docker.Close()
+	v, err := docker.InspectVolume(ctx, name)
+	if err != nil {
+		if dockerapi.IsNotFound(err) {
+			err = nil
+		}
+		return place{}, false, err
 	}
-	return err == nil, err
+	if at, err = dataOf(name, v); err != nil {
+		at = place{}
+	}
+	return at, true, nil
 }
 
 // Manifest declares the module: its trees, its actions and migrations.
