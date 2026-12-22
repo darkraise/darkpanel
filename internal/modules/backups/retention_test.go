@@ -8,14 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
@@ -58,15 +63,14 @@ func (r *runRig) exec(query string, args ...any) {
 	}
 }
 
-// marks are when plan slug last pruned and last checked, and when its
-// repository was last checked.
-func (r *runRig) marks(slug string) (prune, check, repo string) {
+// marks are when the repository at destination dest was last pruned and
+// last checked.
+func (r *runRig) marks(dest string) (prune, check string) {
 	r.t.Helper()
-	if err := r.db.Read().QueryRow(`SELECT p.last_prune, p.last_check, d.last_check FROM backups_plans p
-		JOIN backups_repos d ON d.destination_id = p.repo WHERE p.slug = ?`, slug).Scan(&prune, &check, &repo); err != nil {
+	if err := r.db.Read().QueryRow(`SELECT last_prune, last_check FROM backups_repos WHERE destination_id = ?`, dest).Scan(&prune, &check); err != nil {
 		r.t.Fatal(err)
 	}
-	return prune, check, repo
+	return prune, check
 }
 
 // addRuns records n runs of plan slug, an hour apart from first, each
@@ -165,10 +169,10 @@ func TestForgetKeepRules(t *testing.T) {
 		t.Errorf("day 0: restic %q, want %q", got, want)
 	}
 	if got, want := kept("b"), []string{"forget", "--tag", "plan:b", "--group-by", "tags", "--keep-last", "3", "--keep-hourly", "24", "--keep-yearly", "2",
-		"--retry-lock", "30m", "--prune"}; !slices.Equal(got, want) {
-		t.Errorf("plan b: restic %q, want %q", got, want)
+		"--retry-lock", "30m"}; !slices.Equal(got, want) {
+		t.Errorf("plan b, whose repository plan a has just pruned: restic %q, want %q", got, want)
 	}
-	if prune, _, _ := r.marks("a"); prune != start.Format(timeFormat) {
+	if prune, _ := r.marks("D1"); prune != start.Format(timeFormat) {
 		t.Errorf("last prune %q, want day 0", prune)
 	}
 	r.clock.Advance(3 * day)
@@ -183,7 +187,7 @@ func TestForgetKeepRules(t *testing.T) {
 	if got, want := kept("a"), append(slices.Clone(rules), "--prune"); !slices.Equal(got, want) {
 		t.Errorf("day 8: restic %q, want %q", got, want)
 	}
-	if prune, _, _ := r.marks("a"); prune != start.Add(8*day).Format(timeFormat) {
+	if prune, _ := r.marks("D1"); prune != start.Add(8*day).Format(timeFormat) {
 		t.Errorf("last prune %q, want day 8", prune)
 	}
 	allowedByRules(t, r.pipe.ran("forget"))
@@ -206,7 +210,7 @@ func TestForgetKeepRules(t *testing.T) {
 		strings.Contains(rec.Cause, repoSecret) || rec.Snapshots[0].State != RunSucceeded {
 		t.Errorf("record %+v, want partial with restic's message redacted and its snapshot succeeded", rec)
 	}
-	if prune, _, _ := r.marks("a"); prune != start.Add(8*day).Format(timeFormat) {
+	if prune, _ := r.marks("D1"); prune != start.Add(8*day).Format(timeFormat) {
 		t.Errorf("last prune %q after a failed prune, want day 8 still", prune)
 	}
 	if len(r.pipe.ran("check")) != checks || listed() != lists {
@@ -377,8 +381,8 @@ func TestCheckWeekly(t *testing.T) {
 		t.Errorf("after the check ran %q, want only the repository measured and the next due time", after)
 	}
 	allowedByRules(t, c)
-	if _, check, repo := r.marks("a"); check != start.Format(timeFormat) || repo != check {
-		t.Errorf("last check %q, repository %q; want day 0", check, repo)
+	if _, check := r.marks("D1"); check != start.Format(timeFormat) {
+		t.Errorf("last check %q, want day 0", check)
 	}
 	r.clock.Advance(3 * day)
 	r.mustRun("a")
@@ -395,26 +399,159 @@ func TestCheckWeekly(t *testing.T) {
 	if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || !strings.Contains(rec.Cause, "repository contains errors") {
 		t.Errorf("record %+v, want partial with the check's message", rec)
 	}
-	if _, check, repo := r.marks("a"); checks() != 2 || check != start.Format(timeFormat) || repo != check {
-		t.Errorf("%d checks, last check %q, repository %q; want a second check and day 0 still", checks(), check, repo)
+	if _, check := r.marks("D1"); checks() != 2 || check != start.Format(timeFormat) {
+		t.Errorf("%d checks, last check %q; want a second check and day 0 still", checks(), check)
 	}
 	r.pipe.run = nil
 	if rec := r.mustRun("a"); rec.State != RunSucceeded || checks() != 3 {
 		t.Errorf("record %+v after %d checks, want succeeded with a third check", rec, checks())
 	}
-	if _, check, repo := r.marks("a"); check != start.Add(7*day).Format(timeFormat) || repo != check {
-		t.Errorf("last check %q, repository %q; want day 7", check, repo)
+	if _, check := r.marks("D1"); check != start.Add(7*day).Format(timeFormat) {
+		t.Errorf("last check %q, want day 7", check)
 	}
 
 	// A last check and prune in the future, left by a clock that was set
 	// back, do not put the next ones off.
 	ahead := start.Add(400 * day).Format(timeFormat)
-	r.exec(`UPDATE backups_plans SET last_check = ?, last_prune = ?`, ahead, ahead)
+	r.exec(`UPDATE backups_repos SET last_check = ?, last_prune = ?`, ahead, ahead)
 	r.mustRun("a")
 	forgets := r.pipe.ran("forget")
-	if prune, check, _ := r.marks("a"); checks() != 4 || !slices.Contains(forgets[len(forgets)-1].Args, "--prune") || check != start.Add(7*day).Format(timeFormat) || prune != check {
+	if prune, check := r.marks("D1"); checks() != 4 || !slices.Contains(forgets[len(forgets)-1].Args, "--prune") || check != start.Add(7*day).Format(timeFormat) || prune != check {
 		t.Errorf("%d checks, last forget %q, last prune %q and check %q; want a check and a prune now", checks(), forgets[len(forgets)-1].Args, prune, check)
 	}
+}
+
+// addRepo gives the rig's host a second repository like D1 at destination
+// dest.
+func (r *runRig) addRepo(dest string) {
+	r.t.Helper()
+	pw, err := coretest.Sealer{}.Seal(passwordAD(dest), []byte(repoPassword))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	sec, err := coretest.Sealer{}.Seal(secretAD(dest), []byte(repoSecret))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.exec(`INSERT INTO backups_repos (destination_id, destination_name, location, target_json, credentials_version, password_ct, secret_ct, created_at)
+		SELECT ?, ?, location || '-' || ?, target_json, 1, ?, ?, created_at FROM backups_repos WHERE destination_id = 'D1'`, dest, dest, dest, pw, sec)
+}
+
+// TestPruneAndCheckOncePerRepository: a repository is pruned and checked at
+// most once every 7 days, whichever of its plans runs, and each repository
+// on its own.
+func TestPruneAndCheckOncePerRepository(t *testing.T) {
+	r := newRunRig(t)
+	r.addRepo("D2")
+	r.apply("create", validPlan("a"))
+	r.apply("create", validPlan("b"))
+	other := validPlan("c")
+	other.Repo = "D2"
+	r.apply("create", other)
+	// upkeep runs plan slug and tells whether it pruned and checked, and
+	// that it touched no repository but the plan's.
+	upkeep := func(slug, dest string) (pruned, checked bool) {
+		t.Helper()
+		before := len(r.pipe.calls)
+		if rec := r.mustRun(slug); rec.State != RunSucceeded {
+			t.Fatalf("run of %s: %+v, want succeeded", slug, rec)
+		}
+		var location string
+		if err := r.db.Read().QueryRow(`SELECT location FROM backups_repos WHERE destination_id = ?`, dest).Scan(&location); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range r.pipe.calls[before:] {
+			if c.Path == platform.ResticPath() && !slices.Equal(values(c.Args, "--repo"), []string{location}) {
+				t.Errorf("run of %s: restic %q, want it in repository %s", slug, c.Args, dest)
+			}
+			pruned = pruned || slices.Contains(c.Args, "--prune")
+			checked = checked || c.Args[0] == "check"
+		}
+		return pruned, checked
+	}
+	want := func(when, slug, dest string, due bool) {
+		t.Helper()
+		if pruned, checked := upkeep(slug, dest); pruned != due || checked != due {
+			t.Errorf("%s: the run of %s pruned %v and checked %v repository %s, want %v", when, slug, pruned, checked, dest, due)
+		}
+	}
+	want("day 0", "a", "D1", true)
+	want("day 0", "b", "D1", false)
+	want("day 0", "c", "D2", true)
+	r.clock.Advance(7*day - time.Second)
+	want("a second short of day 7", "b", "D1", false)
+	r.clock.Advance(time.Second)
+	want("day 7", "b", "D1", true)
+	want("day 7", "a", "D1", false)
+
+	// The marks are the repository's: they outlast the plan that made them,
+	// and a plan that moves to another repository does not take them along.
+	r.apply("delete", SlugInput{Slug: "b"})
+	want("day 7, plan b deleted", "a", "D1", false)
+	moved := validPlan("a")
+	moved.Repo = "D2"
+	r.apply("update", moved)
+	want("day 7, plan a moved", "a", "D2", true)
+	want("day 7, after plan a moved", "c", "D2", false)
+}
+
+// TestPruneMarkMovesToTheRepository: the migration that keeps the marks with
+// the repository takes the newest prune of its plans over, and leaves theirs
+// to the binary before it, which a rollback runs on this schema (ADR 0005).
+func TestPruneMarkMovesToTheRepository(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	set, err := store.CoreMigrations(store.SideAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backups := filepath.Join(t.TempDir(), "backups")
+	migrate := func(version string, files fs.FS) {
+		t.Helper()
+		res, err := store.Migrate(ctx, db, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: version, BackupRoot: backups, Keep: 5, Now: agentT0},
+			set, []store.MigrationSet{{Module: ID, FS: files}})
+		if err != nil || len(res.Failed) != 0 {
+			t.Fatalf("migrate to %s: %+v, %v", version, res, err)
+		}
+	}
+	exec := func(query string) {
+		t.Helper()
+		if err := db.Write(ctx, func(tx *sql.Tx) error { _, err := tx.Exec(query); return err }); err != nil {
+			t.Errorf("%s: %v", query, err)
+		}
+	}
+	now := Module().Manifest().Migrations[core.SideAgent]
+	before := fstest.MapFS{}
+	for _, name := range []string{"0001_backups.sql", "0002_enabled_at.sql", "0003_dumps_begun.sql"} {
+		data, err := fs.ReadFile(now, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = &fstest.MapFile{Data: data}
+	}
+	migrate("before", before)
+	const plan = `INSERT INTO backups_plans (slug, repo, sources_json, schedule, retention_json, timeout_s, created_at, last_prune) VALUES `
+	exec(`INSERT INTO backups_repos (destination_id, destination_name, location, target_json, credentials_version, password_ct, secret_ct, last_check, created_at)
+		SELECT value, value, value, '{}', 1, x'00', x'00', '2026-12-04T00:00:00Z', '' FROM json_each('["D1", "D2", "D3"]')`)
+	exec(plan + `('a', 'D1', '{}', 'daily', '{}', 600, '', '2026-12-01T00:00:00Z'), ('b', 'D1', '{}', 'daily', '{}', 600, '', '2026-12-03T00:00:00Z'),
+		('c', 'D1', '{}', 'daily', '{}', 600, '', ''), ('d', 'D2', '{}', 'daily', '{}', 600, '', '')`)
+	migrate("now", now)
+
+	var marks string
+	if err := db.Read().QueryRow(`SELECT group_concat(destination_id || ' ' || last_prune || ' ' || last_check, '; ')
+		FROM (SELECT * FROM backups_repos ORDER BY destination_id)`).Scan(&marks); err != nil {
+		t.Fatal(err)
+	}
+	const check = "2026-12-04T00:00:00Z"
+	if want := "D1 2026-12-03T00:00:00Z " + check + "; D2  " + check + "; D3  " + check; marks != want {
+		t.Errorf("last prune and check of the repositories %q, want %q", marks, want)
+	}
+	exec(plan + `('e', 'D2', '{}', 'daily', '{}', 600, '', '')`)
+	exec(`UPDATE backups_plans SET last_prune = '2026-12-06T00:00:00Z', last_check = '2026-12-06T00:00:00Z' WHERE slug = 'e'`)
 }
 
 func TestNextDue(t *testing.T) {

@@ -17,8 +17,8 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
-// How often a plan's run prunes and checks its repository, and how long a
-// pre-restore snapshot is kept (spec 2.4 step 6).
+// How often a repository is pruned and checked, by whichever of its plans
+// runs, and how long a pre-restore snapshot is kept (spec 2.4 step 6).
 const (
 	pruneEvery     = 7 * 24 * time.Hour
 	checkEvery     = 7 * 24 * time.Hour
@@ -55,14 +55,15 @@ func keepArgs(k Retention) []string {
 // snapshots are taken, under the same host lock (spec 2.4 step 6): first it
 // forgets what dumps that were cut short left, since that would take the
 // place of a good dump in the keep rules; then come the keep rules, with a
-// prune when the last one is a week old; the pre-restore snapshots older
-// than 30 days; and a check when the last one is a week old. It stops at the
-// first step that fails, and the next run starts over.
+// prune when the repository's last one is a week old; the pre-restore
+// snapshots older than 30 days; and a check when the repository's last one
+// is a week old. It stops at the first step that fails, and the next run
+// starts over.
 func (r *runner) retain(ctx context.Context) error {
 	var lastPrune, lastCheck string
-	if err := r.d.DB.Read().QueryRowContext(ctx, `SELECT last_prune, last_check FROM backups_plans WHERE slug = ?`, r.plan.Slug).
+	if err := r.d.DB.Read().QueryRowContext(ctx, `SELECT last_prune, last_check FROM backups_repos WHERE destination_id = ?`, r.plan.Repo).
 		Scan(&lastPrune, &lastCheck); err != nil {
-		return fmt.Errorf("backups: read when plan %s last pruned: %w", r.plan.Slug, err)
+		return fmt.Errorf("backups: read when repository %s was last pruned: %w", r.plan.Repo, err)
 	}
 	if err := r.forgetCut(ctx); err != nil {
 		return err
@@ -78,7 +79,7 @@ func (r *runner) retain(ctx context.Context) error {
 		return err
 	}
 	if prune {
-		if err := r.mark(ctx, now, `UPDATE backups_plans SET last_prune = ? WHERE slug = ?`, r.plan.Slug); err != nil {
+		if err := r.mark(ctx, now, `UPDATE backups_repos SET last_prune = ? WHERE destination_id = ?`); err != nil {
 			return err
 		}
 	}
@@ -91,16 +92,13 @@ func (r *runner) retain(ctx context.Context) error {
 	if _, err := resticRun(ctx, r.rc, "check", "--retry-lock", "30m"); err != nil {
 		return err
 	}
-	if err := r.mark(ctx, now, `UPDATE backups_plans SET last_check = ? WHERE slug = ?`, r.plan.Slug); err != nil {
-		return err
-	}
-	return r.mark(ctx, now, `UPDATE backups_repos SET last_check = ? WHERE destination_id = ?`, r.plan.Repo)
+	return r.mark(ctx, now, `UPDATE backups_repos SET last_check = ? WHERE destination_id = ?`)
 }
 
-// mark writes at through statement, whose second parameter is key.
-func (r *runner) mark(ctx context.Context, at time.Time, statement, key string) error {
+// mark writes at to the plan's repository through statement.
+func (r *runner) mark(ctx context.Context, at time.Time, statement string) error {
 	err := r.d.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, statement, at.UTC().Format(timeFormat), key)
+		_, err := tx.ExecContext(ctx, statement, at.UTC().Format(timeFormat), r.plan.Repo)
 		return err
 	})
 	if err != nil {

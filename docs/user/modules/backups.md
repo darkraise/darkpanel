@@ -275,11 +275,11 @@ each dump before it starts it, so after a kill or a power cut the next run
 knows which one was cut; a dump that this host merely has no record of stays.
 restic then forgets the plan's snapshots beyond the keep rules, counted for
 each source by itself, and removes their data (a prune) at most once in 7
-days. The run then forgets the snapshots that restores took of their targets
-once they are 30 days old, and checks the repository's structure, without
-reading the data back, at most once in 7 days. When one of these steps
-fails, the run ends `partial` with that error and the rest waits for the next
-run. Each run record also holds when the plan is next due: the first time on
+days for each repository, whichever of its plans runs. The run then forgets
+the snapshots that restores took of their targets once they are 30 days old,
+and checks the repository's structure, without reading the data back, at most
+once in 7 days for each repository as well. When one of these steps fails,
+the run ends `partial` with that error and the rest waits for the next run. Each run record also holds when the plan is next due: the first time on
 its schedule after the plan's last success, or after the plan was last turned
 on when that is later, plus the random delay. A run whose next due time cannot
 be worked out also ends `partial`, and the plan keeps the due time it had.
