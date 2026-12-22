@@ -4,8 +4,9 @@ import { escaping } from "./page-checks"
 import * as m12 from "../src/modules/m12-fixtures"
 
 // The Backups tab (spec UI-2, UI-3, UX-1, UX-3, UX-4, UX-10): a repository set
-// up, a plan added and run, and a failed run's error opened by keyboard alone, a
-// snapshot browsed and left with Back, and no sideways scroll at each viewport.
+// up, or set up again, a plan added and run, and a failed run's error opened by
+// keyboard alone, a snapshot browsed and left with Back, and no sideways scroll
+// at each viewport.
 const TAB = () => `http://127.0.0.1:${process.env.E2E_PORT}/hosts/${HOST_ID}/backups`
 const VIEWPORTS = [
   { width: 375, height: 812 },
@@ -93,6 +94,7 @@ test("set up a repository, keep its kit, add a plan and run it by keyboard", asy
   const planned: Record<string, unknown> = {}
   let taken = 0
   await page.route(/\/actions\/backups\.repo\.list\/v1\/read$/, (route) => json(route, { output: { repos } }))
+  await page.route(/\/actions\/backups\.destination\.list\/v1\/read$/, (route) => json(route, { output: { destinations: m12.destinationsDefault.map((d) => (repos.length === 0 ? { ...d, hosts: d.hosts.filter((h) => h !== "web-1"), outOfDate: [] } : d)) } }))
   await page.route(/\/actions\/backups\.plan\.list\/v1\/read$/, (route) => json(route, { output: { plans } }))
   await page.route(/\/resources\/docker\/containers$/, (route) => json(route, { containers: ["shop-web-1", "shop-worker-1"].map((name) => ({ name, state: "running" })) }))
   await page.route(/\/actions\/backups\.(repo\.init|plan\.create|plan\.run)\/v1\/plan$/, (route) => {
@@ -169,6 +171,70 @@ test("set up a repository, keep its kit, add a plan and run it by keyboard", asy
   expect(planned["backups.repo.init"]).toEqual({ hostId: HOST_ID, destination: "dst-01" })
   expect(planned["backups.plan.create"]).toMatchObject({ slug: "etc-daily", repo: "dst-01", sources: { paths: ["/etc"], volumes: [{ name: "shop_uploads", stopContainers: true }], instances: [] } })
   expect(planned["backups.plan.run"]).toEqual({ slug: "etc-daily" })
+})
+
+test("set a repository up again from the destinations page by keyboard, with the kit's password and a code", async ({ page }) => {
+  await open(page, true)
+  let destinations = m12.destinationsRestored
+  let elevated = false
+  const planned: unknown[] = []
+  const other: string[] = []
+  await page.route(/\/actions\/backups\.destination\.list\/v1\/read$/, (route) => json(route, { output: { destinations } }))
+  await page.route(/\/actions\/backups\.repo\.(init|forget)\/v1\//, (route) => {
+    other.push(route.request().url())
+    return route.abort()
+  })
+  await page.route(/\/api\/v1\/auth\/step-up$/, (route) => {
+    elevated = (route.request().postDataJSON() as { code: string }).code === "123456"
+    return route.fulfill({ status: 204 })
+  })
+  await page.route(/\/actions\/backups\.repo\.adopt\/v1\/plan$/, (route) => {
+    if (!elevated) return route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Step-up required", status: 403, detail: "enter an authenticator code to continue", code: "auth.step_up_required" }) })
+    planned.push((route.request().postDataJSON() as { input: unknown }).input)
+    return json(route, planOf("backups.repo.adopt", null, "the controller holds the pasted password of the repository"))
+  })
+  await page.route(/\/actions\/backups\.repo\.adopt\/v1\/apply$/, (route) => {
+    destinations = m12.destinationsDefault
+    return json(route, changeOf("backups.repo.adopt", null, {}))
+  })
+  await page.route(/\/api\/v1\/changes\/change-backups\.repo\.adopt$/, (route) => json(route, changeOf("backups.repo.adopt", null, {})))
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`http://127.0.0.1:${process.env.E2E_PORT}/settings/backup-destinations`)
+  const link = page.getByRole("row", { name: /Offsite S3/ }).getByRole("link", { name: "Set up again on web-1" })
+  await expect(link).toBeVisible()
+  await tabTo(page, link)
+  await page.keyboard.press("Enter")
+  const again = page.getByRole("button", { name: "Set up again: Offsite S3" })
+  await expect(page.getByText("Password not held by Darkpanel")).toBeVisible()
+  await expect(page.getByText("No new credentials")).toBeVisible()
+  await tabTo(page, again)
+  await page.keyboard.press("Enter")
+  const form = page.getByRole("dialog", { name: "Set up the repository on web-1 again" })
+  await expect(form.getByLabel("Repository password")).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(form).toBeHidden()
+  await expect(again, "leaving gives the focus back").toBeFocused()
+
+  await page.keyboard.press("Enter")
+  await expect(form.getByLabel("Repository password")).toBeFocused()
+  await page.keyboard.type(m12.recoveryKit.password)
+  await page.keyboard.press("Enter")
+  await expect(page.getByLabel("Authenticator code", { exact: true })).toBeFocused()
+  await page.keyboard.type("123456")
+  await page.keyboard.press("Enter")
+  const apply = page.getByRole("dialog", { name: "Set up the repository on web-1 again" }).getByRole("button", { name: "Apply" })
+  await expect(apply).toBeEnabled()
+  await tabTo(page, apply)
+  await page.keyboard.press("Enter")
+  await expect(page.locator(".dr-toast-title")).toHaveText("Offsite S3 set up again")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(again).toHaveCount(0)
+  await expect(page.getByText("Password not held by Darkpanel")).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent), "the button is gone, so a heading has the focus").toMatch(/^(Backups|Repository)$/)
+  await expect(page.getByRole("button", { name: "Run now: nightly-files" }), "the plans stay").toBeVisible()
+  expect(planned).toEqual([{ hostId: HOST_ID, destination: "dst-01", password: m12.recoveryKit.password }])
+  expect(other, "nothing was forgotten or set up anew").toEqual([])
 })
 
 test("browse a snapshot and come back", async ({ page }) => {

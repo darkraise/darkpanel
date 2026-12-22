@@ -67,13 +67,21 @@ async function snap(page: Page, here: Here, screen: string, state: string) {
 
 // 40 destinations with the longest names (48 characters) and long locations,
 // each used by six hosts, some unknown to the host list and shown by their id.
+// Those of every other one stand in all the states there are.
+const worstHosts = Array.from({ length: 6 }, (_, h) => `01JE0000000000000000000W${String(h).padStart(2, "0")}`)
 const destinationsWorst = Array.from({ length: 40 }, (_, i) => ({
   ...m12.destinationsDefault[i % 3]!,
   id: `dst-w${i}`,
   name: `Destination ${String(i).padStart(2, "0")} ${"x".repeat(33)}`,
   location: `s3:https://s3.eu-central-1.amazonaws.com/acme-${"nightly-".repeat(8)}`,
-  hosts: Array.from({ length: 6 }, (_, h) => `01JE0000000000000000000W${String(h).padStart(2, "0")}`),
-  outOfDate: i % 2 === 0 ? ["01JE0000000000000000000W00", "01JE0000000000000000000W01"] : [],
+  hosts: worstHosts,
+  outOfDate: [],
+  ...(i % 2 === 0 && {
+    elsewhere: worstHosts.slice(0, 1),
+    credentialsWithheld: worstHosts.slice(0, 3),
+    newerCredentials: worstHosts.slice(3, 4),
+    outOfDate: worstHosts.slice(4),
+  }),
 }))
 
 const probes: [string, string | undefined][] = [
@@ -181,6 +189,36 @@ for (const theme of THEMES) {
         await expect(form).toBeHidden()
       }
 
+      await list({ destinations: m12.destinationsRestored })
+      await expect(page.getByRole("link", { name: "Set up again on web-1" })).toHaveCount(2)
+      await shot("hosts")
+      await page.getByRole("button", { name: "About: No new credentials for web-1" }).first().click()
+      await expect(page.getByText(/Revoke a host you do not know/).first()).toBeVisible()
+      await shot("hosts-tip")
+      await page.keyboard.press("Escape")
+      await page.route(/\/actions\/backups\.destination\.(delete|update)\/v1\/plan$/, (r) =>
+        r.fulfill(
+          r.request().url().includes(".delete/")
+            ? json({ planId: "plan-delete", hostId: null, action: "backups.destination.delete", version: 1, inputHash: "sha256:fixture", diff: [{ op: "-", text: "b2 destination Backblaze archive" }, { op: " ", text: "given up without having forgotten their repository, so they may need the password again: old-1, web-1" }], guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: "Backblaze archive" })
+            : json({ type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path: "/newKeyPair", message: m12.newKeyPairRefusal }] }, 422),
+        ),
+      )
+      await menu("Backblaze archive", "Delete")
+      await expect(page.getByText(/^Darkpanel holds no password for web-1/)).toBeVisible()
+      await expect(page.getByLabel("Type Backblaze archive to confirm")).toBeVisible()
+      await shot("give-up")
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("dialog")).toBeHidden()
+      for (const [name, way, state] of [["Offsite S3", "Enter the current key", "s3"], ["Storage box", "Make a new key pair", "sftp"]] as const) {
+        await page.getByRole("button", { name: `${way} of ${name}` }).click()
+        const form = page.getByRole("dialog", { name: `Edit destination ${name}` })
+        await form.getByRole("button", { name: "Review change" }).click()
+        await expect(form.locator("[aria-invalid=true]")).toBeFocused()
+        await shot(`form-newer-${state}`)
+        await form.getByRole("button", { name: "Cancel" }).click()
+        await expect(form).toBeHidden()
+      }
+
       await page.getByRole("button", { name: "Add destination" }).click()
       const add = page.getByRole("dialog", { name: "Add a backup destination" })
       await add.getByRole("button", { name: "Review change" }).click()
@@ -265,6 +303,16 @@ for (const theme of THEMES) {
       await page.getByRole("menuitem", { name: "Reveal recovery kit" }).click()
       await expect(page.getByRole("dialog", { name: "Recovery kit of web-1" })).toBeVisible()
       await shot("kit")
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("dialog")).toBeHidden()
+
+      await answerRead(page, "backups.destination.list", { destinations: m12.destinationsRestored.map((d) => ({ ...d, elsewhere: ["web-1"] })) })
+      await answers({ repos: { repos: [{ ...m12.reposDefault[0]!, location: "s3:https://s3.eu-central-1.amazonaws.com/acme-new/darkpanel/web-1" }] } })
+      await expect(page.getByText("Not where Darkpanel expects it")).toBeVisible()
+      await shot("again-card")
+      await page.getByRole("button", { name: "Set up again: Offsite S3" }).click()
+      await expect(page.getByLabel("Repository password")).toBeFocused()
+      await shot("again")
       await page.keyboard.press("Escape")
       await expect(page.getByRole("dialog")).toBeHidden()
 
@@ -361,11 +409,16 @@ for (const theme of THEMES) {
         await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
         await page.getByRole("button", { name: "Apply" }).click()
       }
-      const setup = async () => {
+      // The controller holds the password of a repository web-1 lacks, or knows of none.
+      const setup = async (held = false) => {
+        await answerRead(page, "backups.destination.list", { destinations: m12.destinationsDefault.map((d) => ({ ...d, hosts: held ? ["web-1"] : [], outOfDate: [] })) })
         await answers({ repos: { repos: [] }, plans: { plans: [] } })
         await page.getByRole("button", { name: "Set up a repository" }).click()
         await expect(page.getByRole("combobox", { name: "Destination" })).toBeVisible()
       }
+      await setup(true)
+      await expect(page.getByText("The setup uses its place and password.")).toBeVisible()
+      await shot("setup-held")
       await setup()
       await shot("setup")
       code = "backups.repo_exists"

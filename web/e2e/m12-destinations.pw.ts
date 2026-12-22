@@ -4,8 +4,9 @@ import { escaping } from "./page-checks"
 import * as m12 from "../src/modules/m12-fixtures"
 
 // The backup destinations page (spec UI-1, UX-2, UX-10): an SFTP destination
-// added by keyboard alone, its public key copied and a test run from a host;
-// the page keeps from scrolling sideways at each viewport.
+// added by keyboard alone, its public key copied and a test run from a host; one
+// deleted with its hosts given up; the page and its table keep from scrolling
+// sideways at each viewport.
 const URL = () => `http://127.0.0.1:${process.env.E2E_PORT}/settings/backup-destinations`
 const KNOWN = "[box.example.com]:23 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 const VIEWPORTS = [
@@ -194,12 +195,103 @@ test("a repository forgotten on its host frees the destination without a reload"
   await expect(page.getByText("No backup destinations yet")).toBeVisible()
 })
 
+test("a destination whose hosts never free it is deleted by keyboard, giving them up", async ({ page }) => {
+  let destinations = m12.destinationsRestored
+  const planned: unknown[] = []
+  await open(page, () => destinations)
+  const plan = [
+    { op: "-", text: "the repository passwords the controller still holds for old-1" },
+    { op: " ", text: "given up without having forgotten their repository, so they may need the password again: old-1, web-1" },
+  ]
+  await page.route(/\/actions\/backups\.destination\.delete\/v1\/plan$/, (route) => {
+    planned.push((route.request().postDataJSON() as { input: unknown }).input)
+    return json(route, planOf("backups.destination.delete", null, "Backblaze archive", plan))
+  })
+  await page.route(/\/actions\/backups\.destination\.delete\/v1\/apply$/, (route) => {
+    destinations = destinations.filter((d) => d.name !== "Backblaze archive")
+    return json(route, changeOf("backups.destination.delete", null))
+  })
+  await page.route(/\/api\/v1\/changes\/change-backups\.destination\.delete$/, (route) => json(route, changeOf("backups.destination.delete", null)))
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(URL())
+  await page.getByRole("button", { name: "Actions for Offsite S3" }).click()
+  await expect(page.getByRole("menuitem", { name: /^Delete/ }), "only the hosts that have to forget hold it up").toHaveText("DeleteUsed by app-1, db-1, mail-1")
+  await page.keyboard.press("Escape")
+  const menu = page.getByRole("button", { name: "Actions for Backblaze archive" })
+  await tabTo(page, menu)
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("menuitem", { name: "Edit" })).toBeFocused()
+  await page.keyboard.press("End")
+  await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toBeFocused()
+  await page.keyboard.press("Enter")
+  const dialog = page.getByRole("dialog", { name: "Delete Backblaze archive" })
+  await expect(dialog.getByText("Darkpanel holds no password for web-1. Afterwards only its recovery kit opens its backups.")).toBeVisible()
+  for (const { text } of plan) await expect(dialog.getByLabel("Planned changes")).toContainText(text)
+  const phrase = dialog.getByLabel("Type Backblaze archive to confirm")
+  await tabTo(page, phrase)
+  await page.keyboard.type("Backblaze archive")
+  await tabTo(page, dialog.getByRole("button", { name: "Apply" }))
+  await page.keyboard.press("Enter")
+  await expect(dialog.getByTestId("change-done")).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Backblaze archive", includeHidden: true })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole("button", { name: "Add destination" }), "the row is gone, so the page's button has the focus").toBeFocused()
+  expect(planned).toEqual([{ id: "dst-02", giveUp: ["old-1", "web-1"] }])
+})
+
+test("an edit the controller refuses without a new key pair leads to its box, by keyboard", async ({ page }) => {
+  let destinations = m12.destinationsRestored
+  const planned: unknown[] = []
+  await open(page, () => destinations)
+  await page.route(/\/actions\/backups\.destination\.update\/v1\/plan$/, (route) => {
+    const { newKeyPair } = (route.request().postDataJSON() as { input: { newKeyPair?: boolean } }).input
+    planned.push(newKeyPair)
+    if (newKeyPair === true) return json(route, { ...planOf("backups.destination.update", null, "", [{ op: "+", text: "a new ed25519 key pair; add its public key to the server's authorized_keys" }]), confirmation: null })
+    return route.fulfill({ status: 422, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path: "/newKeyPair", message: m12.newKeyPairRefusal }] }) })
+  })
+  await page.route(/\/actions\/backups\.destination\.update\/v1\/apply$/, (route) => {
+    destinations = m12.destinationsDefault
+    return json(route, changeOf("backups.destination.update", null))
+  })
+  await page.route(/\/api\/v1\/changes\/change-backups\.destination\.update$/, (route) => json(route, changeOf("backups.destination.update", null)))
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(URL())
+  const way = page.getByRole("button", { name: "Make a new key pair of Storage box" })
+  await expect(way).toBeVisible()
+  await tabTo(page, way)
+  await page.keyboard.press("Enter")
+  const form = page.getByRole("dialog", { name: "Edit destination Storage box" })
+  await expect(form.getByLabel("Name")).toBeFocused()
+  await page.keyboard.press("Enter")
+  const box = form.getByRole("checkbox", { name: "Make a new key pair" })
+  await expect(form.getByText(m12.newKeyPairRefusal)).toBeVisible()
+  await expect(box, "the refused field has the focus").toBeFocused()
+  await page.keyboard.press("Space")
+  await tabTo(page, form.getByRole("button", { name: "Review change" }))
+  await page.keyboard.press("Enter")
+  const change = page.getByRole("dialog", { name: "Edit Storage box" })
+  await expect(change.getByRole("button", { name: "Apply" })).toBeEnabled()
+  await tabTo(page, change.getByRole("button", { name: "Apply" }))
+  await page.keyboard.press("Enter")
+  await expect(change.getByTestId("change-done")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(way, "its work is done").toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent), "the focus is not dropped with the button").toMatch(/^(Add destination|Backup destinations)$/)
+  expect(planned).toEqual([undefined, true])
+})
+
 for (const vp of VIEWPORTS) {
   test(`no sideways scroll at ${vp.width}`, async ({ page }) => {
-    await open(page, () => m12.destinationsDefault)
+    await open(page, () => m12.destinationsRestored)
     await page.setViewportSize(vp)
     await page.goto(URL())
     await expect(page.getByText("Storage box").first()).toBeVisible()
     expect(await escaping(page)).toEqual([])
+    const table = page.getByRole("region", { name: "Backup destinations table" })
+    expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth), "nothing a host needs is out of sight").toBeLessThanOrEqual(1)
   })
 }
