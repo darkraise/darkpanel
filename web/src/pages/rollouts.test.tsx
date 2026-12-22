@@ -106,6 +106,26 @@ test("UX-10: cancelling a running rollout sends force and refreshes", async () =
   await waitFor(() => expect(calls.filter((c) => c.path.endsWith("rollouts/v1/read")).length).toBeGreaterThan(1))
 })
 
+test("a poll that fails says so and keeps the rollouts and the cancel being asked for", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let down = false
+  const busy = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the controller is busy", code: "unavailable" } }
+  stubFetch({ [ROLLOUTS]: () => (down ? busy : { body: { output: { rollouts: [rollout()] } } }), [HOSTS]: { body: { output: { hosts: [] } } } })
+  renderWithProviders(<RolloutsPage />)
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  await user.click(await screen.findByRole("button", { name: "Cancel rollout" }))
+  await user.click(screen.getByRole("checkbox", { name: "Cancel without waiting for the host that is updating" }))
+  down = true
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(await screen.findByText("Couldn't load the rollouts: the controller is busy")).toBeTruthy()
+  expect(screen.getByRole("checkbox", { name: "Cancel without waiting for the host that is updating" }).getAttribute("aria-checked")).toBe("true")
+  await user.keyboard("{Escape}")
+  expect(await screen.findByRole("region", { name: "1.2.3 (stable)" })).toBeTruthy()
+  down = false
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+})
+
 test("UX-10: a finished rollout has no cancel button", async () => {
   stubFetch({ [ROLLOUTS]: { body: { output: { rollouts: [rollout({ state: "failed", error: { code: "rollout.host_failed", message: "web-2 failed its health check" } })] } } }, [HOSTS]: { body: { output: { hosts: [] } } } })
   renderWithProviders(<RolloutsPage />)

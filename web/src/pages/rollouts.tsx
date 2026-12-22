@@ -11,9 +11,10 @@ import { Label } from "darkraise-ui/components/label"
 import { Progress } from "darkraise-ui/components/progress"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { HOSTS_QUERY_KEY, ROLLOUTS_QUERY_KEY, changeError, changeInProgress, errorMessage, listHosts, listRollouts } from "@/api/client"
+import { HOSTS_QUERY_KEY, ROLLOUTS_QUERY_KEY, changeError, changeInProgress, listHosts, listRollouts } from "@/api/client"
 import type { Rollout } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { LoadError } from "@/components/section"
 import { Fact } from "@/components/visual/fact"
 import { StatusDonut } from "@/components/visual/status-donut"
 import { StatusDot } from "@/components/visual/status-dot"
@@ -214,18 +215,14 @@ function RolloutsBody({ startAction }: { startAction: ReactNode }) {
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   if (rollouts.isPending) return <Spinner aria-label="Loading the rollouts" />
-  if (rollouts.isError) {
-    return (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(rollouts.error)}</AlertDescription>
-      </Alert>
-    )
-  }
+  const failed = rollouts.isError && <LoadError what="the rollouts" error={rollouts.error} onRetry={() => void rollouts.refetch()} />
+  if (rollouts.data === undefined) return failed
   if (rollouts.data.rollouts.length === 0) {
     // darkraise-ui's EmptyState title is an h3, so a hidden h2 keeps the
     // heading levels under the page's h1 from skipping one.
     return (
       <>
+        {failed}
         <h2 className="sr-only">Rollout list</h2>
         <EmptyState title="No rollouts yet" action={startAction} />
       </>
@@ -234,6 +231,7 @@ function RolloutsBody({ startAction }: { startAction: ReactNode }) {
   const names = new Map((hosts.data?.hosts ?? []).map((h) => [h.id, h.name]))
   return (
     <div className="flex flex-col gap-4">
+      {failed}
       <Card>
         <CardContent className="p-4">
           <StatusDonut segments={outcomeSegments(rollouts.data.rollouts)} label="Outcomes" />

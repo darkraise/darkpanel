@@ -109,11 +109,13 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: FiredAler
 function AlertsSection() {
   const alerts = useQuery({ queryKey: ALERTS_QUERY_KEY, queryFn: listAlerts, refetchInterval: ALERTS_REFRESH_MS })
   if (alerts.isPending) return <Loading label="Loading the alerts" />
-  if (alerts.isError) return <LoadError thing="alerts" error={alerts.error} onRetry={() => void alerts.refetch()} />
+  const failed = alerts.isError && <LoadError thing="alerts" error={alerts.error} onRetry={() => void alerts.refetch()} />
+  if (alerts.data === undefined) return failed
   const firing = alerts.data.alerts.filter((a) => a.state === "firing")
   const resolved = alerts.data.alerts.filter((a) => a.state === "resolved")
   return (
     <>
+      {failed}
       <section aria-labelledby="alerts-firing" className="flex flex-col gap-3">
         <h2 id="alerts-firing" className="text-base font-semibold">
           Firing
@@ -163,16 +165,15 @@ function ruleInput(rule: AlertRule, enabled: boolean): Record<string, unknown> {
 }
 
 // hold keeps the section out of the page, its read already running, until the
-// firing list above it has settled, so that list growing never pushes a drawn
-// skeleton down (a layout shift).
+// firing list above it was read or refused, so that list growing never pushes a
+// drawn skeleton down (a layout shift).
 function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: boolean }) {
   const rules = useQuery({ queryKey: ALERT_RULES_QUERY_KEY, queryFn: listRules })
   if (hold) return null
   let body
   if (rules.isPending) body = <Loading label="Loading the alert rules" />
-  else if (rules.isError) body = <LoadError thing="alert rules" error={rules.error} onRetry={() => void rules.refetch()} />
-  else if (rules.data.rules.length === 0) body = <EmptyState icon={<BellRing aria-hidden />} title="No alert rules" description="Add one to hear about busy or full hosts." />
-  else
+  else if (rules.data?.rules.length === 0) body = <EmptyState icon={<BellRing aria-hidden />} title="No alert rules" description="Add one to hear about busy or full hosts." />
+  else if (rules.data !== undefined)
     body = (
       <div className={STACKED_FRAME}>
         <Table aria-label="Alert rules" className={STACKED_TABLE}>
@@ -225,6 +226,7 @@ function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: b
       <h2 id="alerts-rules" className="text-base font-semibold">
         Rules
       </h2>
+      {rules.isError && <LoadError thing="alert rules" error={rules.error} onRetry={() => void rules.refetch()} />}
       {body}
     </section>
   )
@@ -251,7 +253,7 @@ export function AlertsPage() {
         actions={admin ? <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setDialogue({ kind: "form", rule: null })}>New rule</Button> : undefined}
       />
       <AlertsSection />
-      {admin && <RulesSection onPick={setDialogue} hold={alerts.isPending} />}
+      {admin && <RulesSection onPick={setDialogue} hold={!alerts.isFetched} />}
       {dialogue?.kind === "form" && (
         <RuleForm
           rule={dialogue.rule}

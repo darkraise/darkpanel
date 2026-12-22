@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { expect, test } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 import type { AlertRule, FiredAlert, HostGroup } from "@/api/types"
+import { ALERT_RULES_QUERY_KEY } from "@/lib/alerts"
 import { formatTime } from "@/lib/format"
-import { makeChange, makePlan, memberSession, renderWithProviders, stubFetch } from "@/test/utils"
+import { makeChange, makePlan, memberSession, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { AlertsPage } from "./alerts"
 
 const route = (action: string, op: string) => `POST /api/v1/actions/${action}/v1/${op}`
@@ -42,6 +43,8 @@ function stub(extra: Parameters<typeof stubFetch>[0] = {}) {
     ...extra,
   })
 }
+
+afterEach(() => vi.useRealTimers())
 
 const rows = (table: HTMLElement) => within(table).getAllByRole("row").slice(1)
 
@@ -86,6 +89,58 @@ test("no firing alert says so, and no rule shows the empty state", async () => {
   expect(await screen.findByText("No alerts are firing.")).toBeTruthy()
   expect(await screen.findByText("No alert rules")).toBeTruthy()
   expect(screen.queryByRole("heading", { name: "Resolved in the last 24 hours" })).toBeNull()
+})
+
+test("a read that fails says so and keeps the alerts, the rules and the focus", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let down = false
+  const busy = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the controller is busy", code: "unavailable" } }
+  stub({
+    [route("metrics.alert.list", "read")]: () => (down ? busy : { body: { output: { alerts } } }),
+    [route("metrics.alert.list-rules", "read")]: () => (down ? busy : { body: { output: { rules } } }),
+  })
+  const { client } = renderWithProviders(<AlertsPage />)
+  const link = within(await screen.findByRole("table", { name: "Firing alerts" })).getByRole("link", { name: "db-1" })
+  await screen.findByRole("table", { name: "Alert rules" })
+  link.focus()
+  down = true
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load alerts: the controller is busy")
+  // Every change of a rule reads the rules again.
+  await act(() => client.invalidateQueries({ queryKey: ALERT_RULES_QUERY_KEY }))
+  expect(await screen.findByText("Couldn't load alert rules: the controller is busy")).toBeTruthy()
+  expect(document.activeElement).toBe(link)
+  expect(screen.getByRole("switch", { name: "Host offline enabled" })).toBeTruthy()
+  down = false
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  await act(() => client.invalidateQueries({ queryKey: ALERT_RULES_QUERY_KEY }))
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+})
+
+test("alerts that were never read keep the rules and the focus through each poll", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const waiting: ((r: StubResponse) => void)[] = []
+  const busy = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the controller is busy", code: "unavailable" } }
+  stub({ [route("metrics.alert.list", "read")]: () => new Promise((resolve) => waiting.push(resolve)) })
+  renderWithProviders(<AlertsPage />)
+  const answer = async (r: StubResponse) => {
+    await waitFor(() => expect(waiting).toHaveLength(1))
+    await act(async () => waiting.pop()!(r))
+  }
+  expect(await screen.findByRole("status", { name: "Loading the alerts" })).toBeTruthy()
+  expect(screen.queryByRole("heading", { name: "Rules" })).toBeNull()
+  await answer(busy)
+  expect(await screen.findByText("Couldn't load alerts: the controller is busy")).toBeTruthy()
+  const held = await screen.findByRole("switch", { name: "Host offline enabled" })
+  held.focus()
+  for (const next of [busy, { body: { output: { alerts } } }]) {
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    await waitFor(() => expect(waiting).toHaveLength(1))
+    expect([held.isConnected, document.activeElement === held]).toEqual([true, true])
+    await answer(next)
+    expect([held.isConnected, document.activeElement === held]).toEqual([true, true])
+  }
+  expect(await screen.findByRole("table", { name: "Firing alerts" })).toBeTruthy()
 })
 
 test("UX-5 the rule's switch applies through the change dialog", async () => {
