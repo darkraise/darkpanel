@@ -139,7 +139,7 @@ test.each([
 })
 
 test("delete in use is disabled", async () => {
-  stub([s3, sftp], {
+  const calls = stub([s3, sftp], {
     [route("backups.destination.delete", "plan")]: { body: makePlan("backups.destination.delete", { confirmation: "Storage box", diff: [{ op: "-", text: "destination Storage box" }] }) },
   })
   renderWithProviders(<BackupDestinationsPage />)
@@ -154,6 +154,50 @@ test("delete in use is disabled", async () => {
   await user.click(await screen.findByRole("menuitem", { name: "Delete" }))
   const dialog = await screen.findByRole("dialog", { name: "Delete Storage box" })
   expect(await within(dialog).findByText(/Storage box/, { selector: "code, kbd, strong, b, span" })).toBeTruthy()
+  expect(calls.find((c) => c.path.includes("delete/v1/plan"))?.body).toEqual({ input: { id: "d2" } })
+})
+
+describe("deleting a destination its hosts do not free", () => {
+  // remove picks Delete of a destination used by db-2 and web-1, standing there
+  // as over says, and answers its dialog and the input that was planned.
+  async function remove(over: Partial<BackupDestination>) {
+    const calls = stub([{ ...s3, hosts: ["db-2", "web-1"], ...over }], {
+      [route("backups.destination.delete", "plan")]: { body: makePlan("backups.destination.delete", { confirmation: "Offsite S3" }) },
+    })
+    renderWithProviders(<BackupDestinationsPage />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Delete" }))
+    const dialog = await screen.findByRole("dialog", { name: "Delete Offsite S3" })
+    await within(dialog).findByLabelText("Type Offsite S3 to confirm")
+    return { dialog, input: (calls.find((c) => c.path.includes("delete/v1/plan"))?.body as { input: unknown }).input }
+  }
+
+  test("gives them up by name and says whose backups only a kit opens", async () => {
+    const { dialog, input } = await remove({ cannotForget: ["db-2"], credentialsWithheld: ["web-1"], withoutPassword: ["web-1"] })
+    expect(input).toEqual({ id: "d1", giveUp: ["db-2", "web-1"] })
+    expect(within(dialog).getByText("Darkpanel holds no password for web-1. Afterwards only its recovery kit opens its backups.")).toBeTruthy()
+  })
+
+  test("names every host without a held password", async () => {
+    const { dialog } = await remove({ credentialsWithheld: ["db-2", "web-1"], withoutPassword: ["db-2", "web-1"] })
+    expect(within(dialog).getByText("Darkpanel holds no password for db-2, web-1. Afterwards only their recovery kits open their backups.")).toBeTruthy()
+  })
+
+  test("leaves the held passwords to the plan, which names their hosts", async () => {
+    const { dialog, input } = await remove({ cannotForget: ["db-2", "web-1"] })
+    expect(input).toEqual({ id: "d1", giveUp: ["db-2", "web-1"] })
+    expect(within(dialog).queryByText(/recovery kit/)).toBeNull()
+  })
+
+  test("waits for the host that has to forget its repository, and names only that one", async () => {
+    stub([{ ...s3, hosts: ["db-2", "web-1"], cannotForget: ["db-2"] }])
+    renderWithProviders(<BackupDestinationsPage />)
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
+    const item = await screen.findByRole("menuitem", { name: /Delete/ })
+    expect(item.getAttribute("aria-disabled") ?? item.getAttribute("data-disabled")).not.toBeNull()
+    expect(within(item).getByText("Used by web-1")).toBeTruthy()
+  })
 })
 
 test("hosts with old credentials are named", async () => {

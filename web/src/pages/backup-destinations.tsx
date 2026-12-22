@@ -16,7 +16,7 @@ import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, ReadState } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
-import { DESTINATIONS_QUERY_KEY, hostNames, hostStates, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
+import { DESTINATIONS_QUERY_KEY, hostNames, hostStates, KIND_LABELS, mustForget, type BackupDestination } from "@/lib/backup-destinations"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
 import { useReviews } from "@/lib/reviews"
@@ -130,7 +130,7 @@ function TestDialog({ destination, hosts, onClose }: { destination: BackupDestin
 
 function RowActions({ destination, hosts, onPick }: { destination: BackupDestination; hosts: Host[] | undefined; onPick: (d: Dialogue) => void }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onPick)
-  const users = hostNames(destination.hosts, hosts)
+  const holders = hostNames(mustForget(destination), hosts)
   return (
     <div className="flex w-full justify-end">
       <DropdownMenu>
@@ -143,18 +143,25 @@ function RowActions({ destination, hosts, onPick }: { destination: BackupDestina
           <DropdownMenuItem onSelect={() => pick({ kind: "form", destination })}>Edit</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => pick({ kind: "test", destination })}>Test</DropdownMenuItem>
           <DropdownMenuItem
-            disabled={users.length > 0}
+            disabled={holders.length > 0}
             onSelect={() => pick({ kind: "delete", destination })}
           >
             <span className="flex flex-col">
               Delete
-              {users.length > 0 && <span className="max-w-[32ch] text-xs wrap-anywhere whitespace-normal">{`Used by ${users.join(", ")}`}</span>}
+              {holders.length > 0 && <span className="max-w-[32ch] text-xs wrap-anywhere whitespace-normal">{`Used by ${holders.join(", ")}`}</span>}
             </span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
   )
+}
+
+// kitOnly says of the hosts named what the plan of a delete does not: it names
+// only those whose passwords the controller holds.
+function kitOnly(names: string[]): string | undefined {
+  if (names.length === 0) return undefined
+  return `Darkpanel holds no password for ${names.join(", ")}. Afterwards only ${names.length === 1 ? "its recovery kit opens its" : "their recovery kits open their"} backups.`
 }
 
 function DestinationsTable({ destinations, hosts, onPick }: { destinations: BackupDestination[]; hosts: Host[] | undefined; onPick: (d: Dialogue) => void }) {
@@ -214,8 +221,9 @@ export function BackupDestinationsPage() {
   useFocusFallback(dialogue !== null || reviews.review !== null)
   function pick(d: Dialogue) {
     if (d.kind !== "delete") return setDialogue(d)
-    const { id, name } = d.destination
-    reviews.open({ action: "backups.destination.delete", title: `Delete ${name}`, input: { id }, done: `${name} deleted` })
+    const { id, name, hosts: giveUp } = d.destination
+    const input = { id, ...(giveUp.length > 0 && { giveUp }) }
+    reviews.open({ action: "backups.destination.delete", title: `Delete ${name}`, input, note: kitOnly(hostNames(d.destination.withoutPassword ?? [], hosts.data?.hosts)), done: `${name} deleted` })
   }
   const add = () => setDialogue({ kind: "form", destination: null })
   const empty = destinations.data?.destinations.length === 0

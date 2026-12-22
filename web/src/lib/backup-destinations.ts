@@ -57,3 +57,9 @@ export function hostStates(d: BackupDestination) {
     behind: without(d.outOfDate, d.credentialsWithheld, d.cannotForget, d.elsewhere),
   }
 }
+
+// mustForget are the hosts that have to forget their repository before d can be
+// deleted. A delete can give all others up.
+export function mustForget(d: BackupDestination): string[] {
+  return without(d.hosts, d.cannotForget, d.credentialsWithheld)
+}
