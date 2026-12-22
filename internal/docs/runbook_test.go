@@ -394,15 +394,15 @@ func TestRestoreLooksAtTheBackupDestinations(t *testing.T) {
 	const unknown = "destinations the controller does not have"
 	wantInOrder(t, text, "quarantine release", "sends no host the credentials", "darkpanel backups destination list", "`elsewhere`",
 		"moved since", "`newerCredentials`", "new key pair", "`withoutPassword`", "`credentialsWithheld`", "recovery kit",
-		"**Enter its password**", "names the hosts that are sent its credentials", "given up", "--withhold", "added since", unknown, "add the destination again",
+		"**Set up again**", "names the hosts that are sent its credentials", "given up", "--withhold", "added since", unknown, "add the destination again",
 		"**Use the existing repository**", "backup plans", "forget the old one")
 	for _, page := range []string{"docs/user/modules/backups.md", "schemas/backups.destination.list/v1.json"} {
 		dcMentions(t, page, "withoutPassword", "newerCredentials", "outOfDate", "cannotForget", "credentialsWithheld", "elsewhere")
 	}
 	dcMentions(t, "docs/user/modules/backups.md", "darkpanel change release", "`withhold`")
 	// What brings a host under credentialsWithheld its credentials back.
-	dcMentions(t, "docs/user/modules/backups.md", "**Enter its password**", "`backups.repo.adopt`")
-	dcMentions(t, "web/src/modules/backups/backups-page.tsx", ">Enter its password<", "Sent no new credentials")
+	dcMentions(t, "docs/user/modules/backups.md", "**Set up again**", "`backups.repo.adopt`")
+	dcMentions(t, "web/src/modules/backups/backups-page.tsx", "Set up again", "No new credentials")
 	dcMentions(t, "schemas/backups.destination.list/v1.json", "backups.repo.adopt")
 	dcMentions(t, "internal/modules/backups/controller/held.go", `w.log.Warn("backups: a host has repositories at `+unknown)
 }

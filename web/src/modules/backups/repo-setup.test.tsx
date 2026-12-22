@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
-import { destinationsDefault, plansDefault, recoveryKit, recoveryKitUnchanged, reposDefault, snapshotsDefault } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, plansDefault, recoveryKit, recoveryKitUnchanged, reposDefault, snapshotsDefault } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 
@@ -382,8 +382,8 @@ describe("a repository that is already there", () => {
     const use = () => user.click(screen.getByRole("button", { name: "Use the existing repository" }))
     expect(await screen.findByText("There is no repository where Darkpanel looked. Enter the location from the recovery kit.")).toBeTruthy()
     expect((await place()).getAttribute("aria-invalid")).toBe("true")
-    expect(screen.getByText((text) => text.includes(`another one than ${LOCATION}`))).toBeTruthy()
     await user.type(await place(), `${older}r`)
+    expect(document.getElementById((await place()).getAttribute("aria-describedby")!)?.textContent).toBe(`Only if the recovery kit names another one than ${LOCATION}, as when the host was renamed since.`)
     await user.type(screen.getByLabelText("Repository password"), PASTED)
     await use()
     await apply(user)
@@ -402,5 +402,88 @@ describe("a repository that is already there", () => {
       { action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED, location: older } },
       { action: "backups.repo.init", input: { hostId: "h1", destination: "dst-01", existing: true } },
     ])
+  })
+})
+
+describe("a repository that is set up again", () => {
+  const LIST = `${ACTIONS}/backups.destination.list/v1/read`
+  const AGAIN = "Set up the repository on web-1 again"
+
+  // rig shows the tab of web-1, whose repository no admin set up as far as the
+  // controller knows, until the password was taken.
+  function rig(ends: Ends[], routes: Record<string, StubHandler> = {}) {
+    let settled = false
+    const made = setup(ends, { [LIST]: () => ok({ destinations: settled ? destinationsDefault : destinationsRestored }), ...routes }, reposDefault)
+    return Object.assign(made, { settle: () => (settled = true) })
+  }
+
+  async function paste(user: ReturnType<typeof userEvent.setup>, password: string) {
+    const dialog = await screen.findByRole("dialog", { name: AGAIN })
+    await user.type(within(dialog).getByLabelText("Repository password"), password)
+    await user.click(within(dialog).getByRole("button", { name: "Set up again" }))
+  }
+
+  const open = async (user: ReturnType<typeof userEvent.setup>) => user.click(await screen.findByRole("button", { name: "Set up again: Offsite S3" }))
+  const toasts = () => [...document.querySelectorAll(".dr-toast-title")].map((t) => t.textContent)
+
+  test("takes the kit's password alone, and the card has nothing left to say", async () => {
+    const { planned, settle, calls } = rig(["done"])
+    const user = userEvent.setup()
+    await open(user)
+    expect(screen.getByText("Password not held by Darkpanel")).toBeTruthy()
+    expect(screen.getByText("No new credentials")).toBeTruthy()
+    const dialog = await screen.findByRole("dialog", { name: AGAIN })
+    expect(within(dialog).getByText("Darkpanel then holds its password and sends this host new credentials. The plans stay.")).toBeTruthy()
+    expect(within(dialog).getByText("Do this only for a host you trust: with the credentials it can delete every backup at Offsite S3.")).toBeTruthy()
+    const field = within(dialog).getByLabelText("Repository password")
+    expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent).toBe("It is in the recovery kit. Reveal recovery kit shows it while the host is online.")
+    await paste(user, PASTED)
+    settle()
+    await apply(user)
+    await waitFor(() => expect(toasts()).toContain("Offsite S3 set up again"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(planned).toEqual([{ action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED } }])
+    expect(taken(calls)).toBe(0)
+    expect(document.body.innerHTML).not.toContain(PASTED)
+    for (const gone of ["Password not held by Darkpanel", "No new credentials", "Set up again"]) expect(screen.queryByText(gone)).toBeNull()
+    // The heading of the tab, or of the card when the new list came late.
+    await waitFor(() => expect(["Backups", "Repository"]).toContain(document.activeElement?.textContent))
+  })
+
+  test("a wrong password is told at its field, and leaving gives the focus back to the button", async () => {
+    const { planned } = rig(["backups.wrong_password"])
+    const user = userEvent.setup()
+    await open(user)
+    await paste(user, "wrong")
+    await apply(user)
+    const alert = await screen.findByText("The password does not open the repository")
+    const field = (await screen.findByLabelText("Repository password")) as HTMLInputElement
+    expect([field.value, field.getAttribute("aria-invalid"), field.getAttribute("aria-describedby")]).toEqual(["", "true", alert.id])
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set up again: Offsite S3" })))
+    expect(planned).toHaveLength(1)
+  })
+
+  test("one closed while it runs says how it ended, and promises no kit", async () => {
+    const { finish, settle } = rig(["running"])
+    const user = userEvent.setup()
+    await open(user)
+    await paste(user, PASTED)
+    await apply(user)
+    await screen.findByRole("link", { name: "View change" })
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(toasts()).toEqual(["Still setting up the repository"]))
+    expect(screen.queryByText(/recovery kit opens/)).toBeNull()
+    settle()
+    await finish("c1", "done")
+    await waitFor(() => expect(toasts()).toContain("Offsite S3 set up again"))
+  })
+
+  test("a host whose password is held gains the credentials only", async () => {
+    const held = destinationsRestored.map((d) => ({ ...d, withoutPassword: [] }))
+    setup([], { [LIST]: ok({ destinations: held }) }, reposDefault)
+    await open(userEvent.setup())
+    expect(await screen.findByText("Darkpanel then sends this host new credentials. The plans stay.")).toBeTruthy()
+    expect(screen.queryByText("Password not held by Darkpanel")).toBeNull()
   })
 })

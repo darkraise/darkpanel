@@ -282,8 +282,8 @@ darkpanel backups destination list
      and, as `credentialsWithheld` tells, sends them no new credentials. While
      such a host still runs, reveal its recovery kit on its **Backups** tab and
      keep it outside Darkpanel. The kit says that only the host vouches for it.
-     If you know the host to back up there, choose **Enter its password** in the
-     repository's menu and paste the one from the kit: the controller holds it
+     If you know the host to back up there, press **Set up again** on the
+     repository's card and paste the kit's password: the controller holds it
      then, and sends the host the credentials again.
 
    The plan of an update names the hosts that are sent its credentials from then

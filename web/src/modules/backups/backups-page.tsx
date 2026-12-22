@@ -16,10 +16,10 @@ import { ApiError, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "
 import { ChangeDialog } from "@/components/change-dialog"
 import { Loading, MorePages, ReadState, SectionTitle, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
-import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type BackupDestination, type DestinationKind } from "@/lib/backup-destinations"
+import { DESTINATIONS_QUERY_KEY, KIND_LABELS, listDestinations, type DestinationKind } from "@/lib/backup-destinations"
 import { useChangeEnd } from "@/lib/change-output"
 import { formatAgo, formatBytes, formatTime } from "@/lib/format"
-import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
+import { FALLBACK_FOCUS, useFocusFallback, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { applied } from "@/lib/users"
 import { isAdmin, useCanOnHost } from "@/session/can"
@@ -28,7 +28,7 @@ import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourceName, s
 import { revealKit } from "./kit"
 import { PlanForm } from "./plan-form"
 import { RecoveryKitDialog } from "./recovery-kit"
-import { RepoSetup, type NewKit } from "./repo-setup"
+import { RepoSetup, type Again, type NewKit } from "./repo-setup"
 import { Restore, type RestoreOf } from "./restore-dialog"
 import { RunsPanel } from "./runs-panel"
 
@@ -50,9 +50,7 @@ function destinationLabel(repo: Repo): string {
   return `${repo.destinationName} (${KIND_LABELS[repo.kind as DestinationKind] ?? repo.kind})`
 }
 
-type RepoPick = "reveal" | "password" | "forget"
-
-function RepoMenu({ repo, plans, withheld, onPick }: { repo: Repo; plans: number; withheld: boolean; onPick: (p: RepoPick) => void }) {
+function RepoMenu({ repo, plans, onPick }: { repo: Repo; plans: number; onPick: (p: "reveal" | "forget") => void }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onPick)
   return (
     <DropdownMenu>
@@ -63,7 +61,6 @@ function RepoMenu({ repo, plans, withheld, onPick }: { repo: Repo; plans: number
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
         <DropdownMenuItem onSelect={() => pick("reveal")}>Reveal recovery kit</DropdownMenuItem>
-        {withheld && <DropdownMenuItem onSelect={() => pick("password")}>Enter its password</DropdownMenuItem>}
         <DropdownMenuItem disabled={plans > 0} onSelect={() => pick("forget")}>
           <span className="flex flex-col">
             Forget
@@ -75,7 +72,42 @@ function RepoMenu({ repo, plans, withheld, onPick }: { repo: Repo; plans: number
   )
 }
 
-function RepoCard({ repo, plans, outOfDate, withheld, admin, onPick }: { repo: Repo; plans: number; outOfDate: boolean; withheld: boolean; admin: boolean; onPick: (repo: Repo, p: RepoPick) => void }) {
+// SetUpAgain goes once the repository is set up again.
+function SetUpAgain({ repo, onPick }: { repo: Repo; onPick: (repo: Repo) => void }) {
+  const { trigger, pick } = useMenuDialogFocus(onPick)
+  useHandOver(trigger)
+  return (
+    <Button ref={trigger} size="sm" variant="outline" className="mt-1" aria-label={`Set up again: ${repo.destinationName}`} onClick={() => pick(repo)}>
+      Set up again
+    </Button>
+  )
+}
+
+// Standing is what the controller says of a repository, which only a fleet admin
+// can read.
+interface Standing {
+  // The destination's location, when the repository is not where the controller
+  // has it.
+  expected?: string
+  // The controller does not hold its password.
+  unheld: boolean
+  // The host is sent no credentials.
+  withheld: boolean
+}
+
+interface RepoCardProps extends Standing {
+  repo: Repo
+  plans: number
+  outOfDate: boolean
+  admin: boolean
+  onPick: (repo: Repo, p: "reveal" | "forget" | "again") => void
+}
+
+function RepoCard({ repo, plans, outOfDate, expected, unheld, withheld, admin, onPick }: RepoCardProps) {
+  const places: [string, string | undefined][] = [
+    ["Location", repo.location],
+    ["Location of the destination", expected],
+  ]
   const figures: [string, string][] = [
     ["Size", repo.size === 0 ? "Not measured yet" : formatBytes(repo.size)],
     ["Snapshots", String(repo.snapshots)],
@@ -89,18 +121,23 @@ function RepoCard({ repo, plans, outOfDate, withheld, admin, onPick }: { repo: R
             <h3>Repository</h3>
           </CardTitle>
           <CardDescription className="wrap-anywhere">{destinationLabel(repo)}</CardDescription>
-          {outOfDate && <StatusPill status="warn" label="Credentials out of date" />}
-          {withheld && <StatusPill status="warn" label="Sent no new credentials" />}
+          {expected !== undefined && <StatusPill status="warn" label="Not where Darkpanel expects it" />}
+          {unheld && <StatusPill status="warn" label="Password not held by Darkpanel" />}
+          {withheld ? <StatusPill status="warn" label="No new credentials" /> : outOfDate && <StatusPill status="warn" label="Credentials out of date" />}
+          {(withheld || unheld) && <SetUpAgain repo={repo} onPick={(r) => onPick(r, "again")} />}
         </div>
-        {admin && <RepoMenu repo={repo} plans={plans} withheld={withheld} onPick={(p) => onPick(repo, p)} />}
+        {admin && <RepoMenu repo={repo} plans={plans} onPick={(p) => onPick(repo, p)} />}
       </CardHeader>
       <CardContent>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
-          {repo.location !== undefined && (
-            <div className="col-span-2 min-w-0 md:col-span-4">
-              <dt className="text-muted-foreground">Location</dt>
-              <dd className="font-mono text-xs wrap-anywhere">{repo.location}</dd>
-            </div>
+          {places.map(
+            ([label, place]) =>
+              place !== undefined && (
+                <div key={label} className="col-span-2 min-w-0 md:col-span-4">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-mono text-xs wrap-anywhere">{place}</dd>
+                </div>
+              ),
           )}
           {figures.map(([label, value]) => (
             <div key={label}>
@@ -436,19 +473,14 @@ export function BackupsPage({ hostId }: { hostId: string }) {
     queryFn: () => readAction<{ destinations: { id: string; credentialsVersion: number }[] }>("backups.destination.names", 1),
     enabled: admin,
   })
-  const destinations = useQuery({
-    queryKey: DESTINATIONS_QUERY_KEY,
-    queryFn: () => readAction<{ destinations: BackupDestination[] }>("backups.destination.list", 1),
-    enabled: fleetAdmin,
-  })
+  const destinations = useQuery({ queryKey: DESTINATIONS_QUERY_KEY, queryFn: listDestinations, enabled: fleetAdmin })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
   useRunEnd(hostId, plans.data?.plans)
 
   const [pending, setPending] = useState<Pending | null>(null)
   const [kit, setKit] = useState<NewKit | null>(null)
-  // The setup that is open: of a new repository, or of one the host has.
-  const [settingUp, setSettingUp] = useState<"new" | Repo | null>(null)
+  const [setup, setSetup] = useState<{ again?: Again } | null>(null)
   const [form, setForm] = useState<{ plan?: BackupPlan } | null>(null)
   // Whether the change the form asked for was applied, which ends the form.
   const saved = useRef(false)
@@ -460,7 +492,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   const [runsOf, setRunsOf] = useState<string | null>(null)
   const runsRef = useRef<HTMLElement>(null)
   const runsOpener = useRef<HTMLElement | null>(null)
-  useFocusFallback(pending !== null || kit !== null || settingUp !== null || form !== null || restoring !== null)
+  useFocusFallback(pending !== null || kit !== null || setup !== null || form !== null || restoring !== null)
 
   function openRuns(slug: string, opener: HTMLElement) {
     runsOpener.current = opener
@@ -473,10 +505,10 @@ export function BackupsPage({ hostId }: { hostId: string }) {
     runsOpener.current?.focus()
   }
 
-  async function pickRepo(repo: Repo, p: RepoPick) {
+  async function pickRepo(repo: Repo, p: "reveal" | "forget" | "again") {
     setRevealError(null)
-    if (p === "password") {
-      setSettingUp(repo)
+    if (p === "again") {
+      setSetup({ again: { destination: { id: repo.destination, name: repo.destinationName, location: destinationOf(repo)?.location ?? "" }, held: !standing(repo).unheld } })
       return
     }
     if (p === "forget") {
@@ -485,7 +517,9 @@ export function BackupsPage({ hostId }: { hostId: string }) {
         title: `Forget ${repo.destinationName}`,
         input: { destination: repo.destination },
         done: `${repo.destinationName} forgotten`,
-        note: "Darkpanel forgets the repository on this host. Its data at the destination stays.",
+        note: standing(repo).unheld
+          ? "Save the recovery kit first: Darkpanel does not hold the password, and forgetting deletes the host's copy. The data at the destination stays."
+          : "Darkpanel forgets the repository on this host. Its data at the destination stays.",
       })
       return
     }
@@ -499,12 +533,17 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   }
 
   const outOfDate = (repo: Repo) => (names.data?.destinations.find((d) => d.id === repo.destination)?.credentialsVersion ?? 0) > repo.credentialsVersion
-  const withheld = (repo: Repo) => destinations.data?.destinations.find((d) => d.id === repo.destination)?.credentialsWithheld?.includes(hostName) === true
+  const destinationOf = (repo: Repo) => destinations.data?.destinations.find((d) => d.id === repo.destination)
+  function standing(repo: Repo): Standing {
+    const d = destinationOf(repo)
+    const has = (named: string[] | undefined) => named?.includes(hostName) === true
+    return { expected: has(d?.elsewhere) ? d?.location : undefined, unheld: has(d?.withoutPassword), withheld: has(d?.credentialsWithheld) }
+  }
   const usedBy = (repo: Repo) => plans.data?.plans.filter((p) => p.repo === repo.destination).length ?? 0
 
   const taken = repos.data?.repos.map((r) => r.destination) ?? []
   const setUp = (
-    <Button variant={taken.length === 0 ? "default" : "outline"} onClick={() => setSettingUp("new")}>
+    <Button variant={taken.length === 0 ? "default" : "outline"} onClick={() => setSetup({})}>
       Set up a repository
     </Button>
   )
@@ -525,7 +564,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
       <>
         <div className={repos.data.repos.length > 1 ? "grid gap-4 xl:grid-cols-2" : "grid gap-4"}>
           {repos.data.repos.map((r) => (
-            <RepoCard key={r.destination} repo={r} plans={usedBy(r)} outOfDate={outOfDate(r)} withheld={withheld(r)} admin={admin} onPick={(repo, p) => void pickRepo(repo, p)} />
+            <RepoCard key={r.destination} repo={r} plans={usedBy(r)} outOfDate={outOfDate(r)} {...standing(r)} admin={admin} onPick={(repo, p) => void pickRepo(repo, p)} />
           ))}
         </div>
         {fleetAdmin && names.data?.destinations.some((d) => !taken.includes(d.id)) === true && <div className="flex justify-end">{setUp}</div>}
@@ -571,15 +610,15 @@ export function BackupsPage({ hostId }: { hostId: string }) {
       </h2>
       <ReadState what="the repositories" read={repos} />
       {body}
-      {settingUp !== null && (
+      {setup !== null && (
         <RepoSetup
           hostId={hostId}
           hostName={hostName}
           taken={taken}
-          attached={settingUp === "new" ? undefined : { id: settingUp.destination, location: settingUp.location ?? "" }}
-          onClose={() => setSettingUp(null)}
+          again={setup.again}
+          onClose={() => setSetup(null)}
           onKit={(made) => {
-            setSettingUp(null)
+            setSetup(null)
             setKit(made)
           }}
         />

@@ -5,7 +5,7 @@ import { Link, Route, Routes, useParams } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope, Session } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
-import { destinationsDefault, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, restoresDefault, runsDefault, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, restoresDefault, runsDefault, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
 import { adminSession, makeChange, makeHost, makePlan, memberSession, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 import { kitText } from "./kit"
@@ -119,50 +119,6 @@ describe("repositories", () => {
     expect(kitText("web-1", { ...recoveryKit, caution }).split("\n").slice(1, 4)).toEqual(["Store this outside Darkpanel; without it the backups cannot be read.", caution, ""])
   })
 
-  test("a host that is sent no credentials gets them back with the kit's password, and keeps its plans", async () => {
-    let withheld = ["web-1"]
-    const planned: unknown[] = []
-    const change = makeChange("backups.repo.adopt", null, { id: "c1", class: "compensable", state: "applying" })
-    render("admin", {
-      [HOSTS]: ok({ hosts: [makeHost()] }),
-      [DESTINATIONS]: () => ok({ destinations: destinationsDefault.map((d, i) => (i === 0 ? { ...d, credentialsWithheld: withheld } : d)) }),
-      "POST /api/v1/actions/backups.repo.adopt/v1/plan": (c) => {
-        planned.push((c.body as { input: unknown }).input)
-        return { body: makePlan("backups.repo.adopt") }
-      },
-      "POST /api/v1/actions/backups.repo.adopt/v1/apply": () => {
-        withheld = []
-        return { status: 202, body: change }
-      },
-      "GET /api/v1/changes/c1": { body: { ...change, state: "completed" } },
-    })
-    const user = userEvent.setup()
-    expect(await screen.findByText("Sent no new credentials")).toBeTruthy()
-    await user.click(screen.getByRole("button", { name: "Actions for Offsite S3" }))
-    await user.click(screen.getByRole("menuitem", { name: "Enter its password" }))
-    const dialog = await screen.findByRole("dialog", { name: "Give Darkpanel the repository's password" })
-    expect(within(dialog).getByText("Paste the password from its recovery kit. The host is then sent the destination's credentials again.")).toBeTruthy()
-    await user.type(within(dialog).getByLabelText("Repository password"), "from-the-kit")
-    await user.click(within(dialog).getByRole("button", { name: "Check the password" }))
-    const apply = await screen.findByRole("button", { name: "Apply" })
-    await waitFor(() => expect((apply as HTMLButtonElement).disabled).toBe(false))
-    await user.click(apply)
-    await waitFor(() => expect(screen.queryByText("Sent no new credentials")).toBeNull())
-    expect(screen.queryByRole("dialog")).toBeNull()
-    expect(planned).toEqual([{ hostId: "h1", destination: "dst-01", password: "from-the-kit" }])
-  })
-
-  test("only a repository that is sent no credentials asks for its password, and only a fleet admin reads which", async () => {
-    render()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
-    expect(screen.queryByRole("menuitem", { name: "Enter its password" })).toBeNull()
-    cleanup()
-    const calls = render("admin", {}, memberSession())
-    await screen.findByText("Offsite S3 (S3)")
-    expect(reads(calls, "backups.destination.list")).toHaveLength(0)
-  })
-
   test("a cancelled code shows no error, a refused reveal its reason", async () => {
     let answer = problem(403, "auth.step_up_required", "enter an authenticator code to continue")
     render("admin", { [REVEAL]: () => answer })
@@ -199,6 +155,58 @@ describe("repositories", () => {
     expect(await screen.findByLabelText("Type web-1 to confirm")).toBeTruthy()
     expect(screen.getByText("Darkpanel forgets the repository on this host. Its data at the destination stays.")).toBeTruthy()
     expect(plans).toEqual([{ input: { destination: "dst-03" } }])
+  })
+})
+
+describe("a repository the controller knows only from the host", () => {
+  const routes = (over: object = {}): Record<string, StubHandler> => ({
+    [HOSTS]: ok({ hosts: [makeHost()] }),
+    [DESTINATIONS]: ok({ destinations: [{ ...destinationsRestored[0], ...over }] }),
+    [REPOS]: ok({ repos: [{ ...reposDefault[0], credentialsVersion: 1 }] }),
+    [PLANS]: ok({ plans: [] }),
+    [`${BASE}/backups.repo.forget/v1/plan`]: { body: makePlan("backups.repo.forget", { hostId: "h1", confirmation: "web-1" }) },
+  })
+  async function forget() {
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
+    await user.click(screen.getByRole("menuitem", { name: "Forget" }))
+    await screen.findByLabelText("Type web-1 to confirm")
+  }
+
+  test("says that it is sent no new credentials, not that they are out of date", async () => {
+    render("admin", routes())
+    expect(await screen.findByText("No new credentials")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Set up again: Offsite S3" }).textContent).toBe("Set up again")
+    expect(screen.queryByText("Credentials out of date")).toBeNull()
+  })
+
+  test("Forget asks to save the kit first when the controller holds no password", async () => {
+    render("admin", routes())
+    await screen.findByText("Password not held by Darkpanel")
+    await forget()
+    expect(screen.getByText("Save the recovery kit first: Darkpanel does not hold the password, and forgetting deletes the host's copy. The data at the destination stays.")).toBeTruthy()
+  })
+
+  test("Forget promises no loss when the controller holds it", async () => {
+    render("admin", routes({ withoutPassword: [] }))
+    await screen.findByText("No new credentials")
+    await forget()
+    expect(screen.getByText("Darkpanel forgets the repository on this host. Its data at the destination stays.")).toBeTruthy()
+  })
+
+  test("one that lies elsewhere is shown beside the place of its destination", async () => {
+    const location = "s3:https://s3.eu-central-1.amazonaws.com/acme-new/darkpanel/web-1"
+    render("admin", { ...routes({ elsewhere: ["web-1"] }), [REPOS]: ok({ repos: [{ ...reposDefault[0], location }] }) })
+    expect(await screen.findByText("Not where Darkpanel expects it")).toBeTruthy()
+    expect(screen.getByText(location).previousElementSibling?.textContent).toBe("Location")
+    expect(screen.getByText(destinationsRestored[0]!.location).previousElementSibling?.textContent).toBe("Location of the destination")
+  })
+
+  test("an admin of this host only is not offered what a fleet admin has to do", async () => {
+    const calls = render("admin", routes(), memberSession())
+    expect(await screen.findByText("Credentials out of date")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Set up again/ })).toBeNull()
+    expect(reads(calls, "backups.destination.list")).toHaveLength(0)
   })
 })
 

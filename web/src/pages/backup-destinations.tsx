@@ -16,7 +16,7 @@ import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, ReadState } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
-import { DESTINATIONS_QUERY_KEY, hostNames, hostStates, KIND_LABELS, mustForget, type BackupDestination } from "@/lib/backup-destinations"
+import { DESTINATIONS_QUERY_KEY, hostNames, hostStates, KIND_LABELS, listDestinations, mustForget, type BackupDestination } from "@/lib/backup-destinations"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
 import { useReviews } from "@/lib/reviews"
@@ -45,10 +45,6 @@ const PROBE: Record<ProbeResult["result"], [Status, string, (host: string) => st
   unauthorised: ["error", "Unauthorised", (host) => `the destination refused the credentials from ${host}`],
   host_key_mismatch: ["error", "Host key mismatch", (host) => `the server's key as ${host} sees it is not the stored one`],
   unreachable: ["warn", "Unreachable", (host) => `${host} could not connect to the destination`],
-}
-
-function listDestinations(): Promise<{ destinations: BackupDestination[] }> {
-  return readAction("backups.destination.list", 1)
 }
 
 function Truncated({ text, width }: { text: string; width: string }) {

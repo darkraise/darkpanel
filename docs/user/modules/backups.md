@@ -186,9 +186,9 @@ password, it names the host under `withoutPassword` as well: should that host
 be lost, only the recovery kit opens its backups. Reveal the kit on the host's
 **Backups** tab and keep it outside Darkpanel.
 
-The host's **Backups** tab shows a fleet admin "Sent no new credentials" at the
-repository. If you know the host to back up there, choose **Enter its password**
-in the repository's menu and paste the one from the recovery kit, with the
+The host's **Backups** tab shows a fleet admin "No new credentials" at the
+repository. If you know the host to back up there, press **Set up again** on the
+repository's card and paste the password from the recovery kit, with the
 location if the kit names another one than the form: `backups.repo.adopt` has the
 host check the password, and the host is sent the credentials again. It keeps its
 repository, and the plans that use it. Revoke any other host.

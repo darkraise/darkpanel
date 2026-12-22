@@ -1,3 +1,4 @@
+import { readAction } from "@/api/client"
 import type { Host } from "@/api/types"
 
 export type DestinationKind = "s3" | "b2" | "sftp"
@@ -33,6 +34,11 @@ export interface BackupDestination {
 export const KIND_LABELS: Record<DestinationKind, string> = { s3: "S3", b2: "B2", sftp: "SFTP" }
 
 export const DESTINATIONS_QUERY_KEY = ["backups", "destinations"] as const
+
+// listDestinations is for fleet admins only.
+export function listDestinations(): Promise<{ destinations: BackupDestination[] }> {
+  return readAction("backups.destination.list", 1)
+}
 
 export function hostOf(ref: string, hosts: Host[] | undefined): Host | undefined {
   return hosts?.find((h) => h.id === ref || h.name === ref)
