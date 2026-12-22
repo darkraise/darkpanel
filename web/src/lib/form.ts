@@ -10,6 +10,10 @@ export function whole(text: string, min: number, max: number): number | null {
 // lines are the lines typed, without the blank ones.
 export const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l !== "")
 
+// severalLines tells whether a pasted or dropped text has more than one line. An
+// input drops line breaks without a word; a last one is no loss.
+export const severalLines = (data: DataTransfer) => /[\r\n]/.test(data.getData("text").replace(/\r?\n$/, ""))
+
 // useSettled is value once it has held still for ms.
 export function useSettled(value: string, ms: number): string {
   const [settled, setSettled] = useState(value)

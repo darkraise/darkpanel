@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "darkraise-ui/components/input"
 import { CheckField, FormDialog, TextField } from "@/components/form-dialog"
 import { ReadState } from "@/components/section"
+import { severalLines } from "@/lib/form"
 import { useFormPlan } from "@/lib/form-plan"
 import type { Review } from "@/lib/reviews"
 import { envNameProblem, envValueProblem, stackQuery, type Stack, type StackDetail } from "./stacks"
@@ -43,10 +44,9 @@ interface PairInputProps {
 }
 
 function PairInput({ id, label, value, error, secret = false, placeholder, autoFocus, onChange, onSeveral }: PairInputProps) {
-  // An input drops line breaks without a word, and a value is never shown
-  // again, so a pasted key would be stored broken. A last one is no loss.
+  // A value is never shown again, so a pasted key would be stored broken.
   function insert(e: SyntheticEvent, data: DataTransfer) {
-    if (onSeveral === undefined || !/[\r\n]/.test(data.getData("text").replace(/\r?\n$/, ""))) return
+    if (onSeveral === undefined || !severalLines(data)) return
     e.preventDefault()
     onSeveral()
   }

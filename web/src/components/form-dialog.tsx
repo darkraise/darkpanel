@@ -1,4 +1,4 @@
-import { useId, type FormEvent, type ReactNode } from "react"
+import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode, type SyntheticEvent } from "react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
@@ -7,6 +7,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { severalLines } from "@/lib/form"
 import { useReopenFocus } from "@/lib/return-focus"
 import { BusyButton } from "./busy-button"
 
@@ -38,7 +39,11 @@ export function FormDialog({ title, description, hidden, busy = false, refused, 
           noValidate
           onSubmit={(e: FormEvent<HTMLFormElement>) => {
             e.preventDefault()
-            onSubmit(e.currentTarget)
+            // A secret TextField that left a pasted text out holds something else
+            // than whoever pasted it believes.
+            const leftOut = e.currentTarget.querySelector<HTMLElement>("[data-left-out]")
+            if (leftOut === null) onSubmit(e.currentTarget)
+            else leftOut.focus()
           }}
         >
           <DialogHeader>
@@ -74,15 +79,26 @@ export interface TextFieldProps {
   error?: string
   note?: string
   numeric?: boolean
-  // Masks what is typed.
+  // Masks what is typed. A pasted text of several lines is left out, since nobody
+  // would see that it lost its line breaks, and FormDialog is not sent until
+  // something is typed or deleted in the field.
   secret?: boolean
   // Makes it a field of several lines.
   rows?: number
   onChange: (value: string) => void
 }
 
+const SEVERAL_LINES = "The pasted text has several lines and was left out: a password is one line"
+
 export function TextField({ id, label, value, error, note, numeric = false, secret = false, rows, onChange }: TextFieldProps) {
-  const said = error ?? note
+  const [leftOut, setLeftOut] = useState(false)
+  const wrong = leftOut ? SEVERAL_LINES : error
+  const said = wrong ?? note
+  function insert(e: SyntheticEvent, data: DataTransfer) {
+    if (!secret || !severalLines(data)) return
+    e.preventDefault()
+    setLeftOut(true)
+  }
   const shared = {
     id,
     value,
@@ -90,19 +106,35 @@ export function TextField({ id, label, value, error, note, numeric = false, secr
     // Browsers fill a saved password into a masked field unless it is a new one.
     autoComplete: secret ? "new-password" : "off",
     spellCheck: false,
-    "aria-invalid": error !== undefined,
+    "aria-invalid": wrong !== undefined,
     "aria-describedby": said !== undefined ? `${id}-note` : undefined,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setLeftOut(false)
+      onChange(e.target.value)
+    },
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
       {rows === undefined ? (
-        <Input {...shared} type={secret ? "password" : undefined} inputMode={numeric ? "numeric" : undefined} onChange={(e) => onChange(e.target.value)} />
+        <Input
+          {...shared}
+          type={secret ? "password" : undefined}
+          inputMode={numeric ? "numeric" : undefined}
+          data-left-out={leftOut || undefined}
+          // An empty field does not change, but whoever deletes in it wants it empty.
+          onKeyDown={(e) => {
+            if (value === "" && (e.key === "Backspace" || e.key === "Delete")) setLeftOut(false)
+          }}
+          onPaste={(e) => insert(e, e.clipboardData)}
+          onDrop={(e) => insert(e, e.dataTransfer)}
+        />
       ) : (
-        <Textarea {...shared} rows={rows} onChange={(e) => onChange(e.target.value)} />
+        <Textarea {...shared} rows={rows} />
       )}
+      {/* The key makes the alert a new element: a note that turns into one is not reliably read out. */}
       {said !== undefined && (
-        <p id={`${id}-note`} className={error !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs text-muted-foreground"}>
+        <p key={String(leftOut)} id={`${id}-note`} role={leftOut ? "alert" : undefined} className={wrong !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs text-muted-foreground"}>
           {said}
         </p>
       )}

@@ -1,0 +1,99 @@
+import { useState } from "react"
+import { createEvent, fireEvent, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, test, vi } from "vitest"
+import { expectNoAxeViolations } from "@/test/a11y"
+import { renderWithProviders } from "@/test/utils"
+import { FormDialog, TextField } from "./form-dialog"
+
+// said is what stands under a field and is read out with it.
+const said = (field: HTMLElement) => {
+  const id = field.getAttribute("aria-describedby")
+  return id === null ? null : (document.getElementById(id)?.textContent ?? "")
+}
+
+describe("TextField", () => {
+  const SEVERAL = "The pasted text has several lines and was left out: a password is one line"
+
+  function Field({ secret, error }: { secret?: boolean; error?: string }) {
+    const [value, setValue] = useState("")
+    return <TextField id="password" label="Password or token" secret={secret} value={value} error={error} note="Never shown again after you save." onChange={setValue} />
+  }
+  const field = () => screen.getByLabelText<HTMLInputElement>("Password or token")
+
+  test("a secret leaves out a pasted text of several lines and says so until something is typed", async () => {
+    const { container } = renderWithProviders(<Field secret error="Enter the password or token" />)
+    const user = userEvent.setup()
+    await user.click(field())
+    await user.paste("one\ntwo")
+    expect([field().value, said(field()), field().getAttribute("aria-invalid")]).toEqual(["", SEVERAL, "true"])
+    expect(screen.getByRole("alert").textContent).toBe(SEVERAL)
+    await expectNoAxeViolations(container)
+    // A last line break is no loss.
+    await user.paste("ghp_1\r\n")
+    expect([field().value, said(field())]).toEqual(["ghp_1", "Enter the password or token"])
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  test.each([
+    ["the value typed before it is still there", "old-token"],
+    ["the field may stay empty", ""],
+  ])("a form is not sent while a pasted password was left out, though %s", async (_, before) => {
+    const onSubmit = vi.fn()
+    function Form() {
+      const [password, setPassword] = useState(before)
+      return (
+        <FormDialog title="Sign in" description="Every pull on this host uses it." hidden={false} onCancel={() => {}} onSubmit={onSubmit}>
+          <TextField id="user" label="User" value="acme" onChange={() => {}} />
+          <TextField id="password" label="Password or token" secret value={password} onChange={setPassword} />
+        </FormDialog>
+      )
+    }
+    renderWithProviders(<Form />)
+    const user = userEvent.setup()
+    const review = () => user.click(screen.getByRole("button", { name: "Review change" }))
+    await user.tripleClick(field())
+    await user.paste("new-\ntoken")
+    await review()
+    expect(document.activeElement).toBe(field())
+    expect([field().value, said(field())]).toEqual([before, SEVERAL])
+    await user.click(screen.getByLabelText("User"))
+    await user.keyboard("{Enter}")
+    expect(document.activeElement).toBe(field())
+    expect(onSubmit).not.toHaveBeenCalled()
+    await user.tripleClick(field())
+    await user.paste("new-token")
+    await review()
+    expect(field().value).toBe("new-token")
+    expect(onSubmit).toHaveBeenCalledOnce()
+  })
+
+  test.each(["{Backspace}", "{Delete}"])("after a text was left out, %s in the empty field says that it stays empty", async (key) => {
+    renderWithProviders(<Field secret />)
+    const user = userEvent.setup()
+    await user.click(field())
+    await user.paste("one\ntwo")
+    expect(field().dataset.leftOut).toBe("true")
+    await user.keyboard(key)
+    expect([field().dataset.leftOut, said(field()), field().getAttribute("aria-invalid")]).toEqual([undefined, "Never shown again after you save.", "false"])
+    await user.paste("old")
+    await user.paste("one\ntwo")
+    await user.keyboard("{Home}{Backspace}")
+    expect([field().value, field().dataset.leftOut]).toEqual(["old", "true"])
+  })
+
+  test("a text dropped on a secret is held to the same", () => {
+    renderWithProviders(<Field secret />)
+    const drop = createEvent.drop(field(), { dataTransfer: { getData: () => "one\ntwo" } })
+    fireEvent(field(), drop)
+    expect([drop.defaultPrevented, said(field())]).toEqual([true, SEVERAL])
+  })
+
+  test("a field that shows what it holds takes any text", async () => {
+    renderWithProviders(<Field />)
+    const user = userEvent.setup()
+    await user.click(field())
+    await user.paste("one\ntwo")
+    expect([field().value, said(field())]).toEqual(["onetwo", "Never shown again after you save."])
+  })
+})

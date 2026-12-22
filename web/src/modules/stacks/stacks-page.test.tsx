@@ -568,6 +568,26 @@ describe("the secrets of a stack", () => {
     expect(planned.map((p) => p.input)).toEqual([{ name: "shop", env: { DATABASE_URL: "one line" }, removeEnv: ["SMTP_PASSWORD"] }])
   })
 
+  test("a pasted token of several lines sends neither an earlier one nor the other changes", async () => {
+    const { user, planned } = setup({ routes: one({ auth: "token", hostKey: undefined, credentials: true } as Partial<M12Stack>) })
+    const dialog = await form(user)
+    const token = within(dialog).getByLabelText<HTMLInputElement>("HTTPS token")
+    await user.type(within(dialog).getByLabelText("HTTPS user"), "deploy")
+    await user.type(token, "old-token")
+    await user.type(within(dialog).getByLabelText("New value of DATABASE_URL"), "postgresql://new")
+    await user.tripleClick(token)
+    await user.paste("new-\ntoken")
+    await press(user, "Review change")
+    expect(document.activeElement).toBe(token)
+    await user.clear(token)
+    await user.clear(within(dialog).getByLabelText("HTTPS user"))
+    await user.click(token)
+    await user.paste("new-\ntoken")
+    await press(user, "Review change")
+    expect(document.activeElement).toBe(token)
+    expect(planned).toEqual([])
+  })
+
   test("a stored user and token stay, are replaced together or go", async () => {
     const { user, planned } = setup({ routes: one({ auth: "token", hostKey: undefined, credentials: true } as Partial<M12Stack>) })
     const dialog = await form(user)
