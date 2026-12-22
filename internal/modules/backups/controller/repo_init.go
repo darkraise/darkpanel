@@ -411,10 +411,30 @@ func (repoStore) Plan(ctx context.Context, env core.Env, in StoreInput) (core.Pl
 	if _, err := loadHostRepo(ctx, env.DB.Read(), in.HostID, in.Destination); err != nil {
 		return core.PlanOutcome{}, err
 	}
+	was, err := recorded(ctx, env.DB.Read(), in.HostID, in.Destination)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	return core.PlanOutcome{
 		Diff:   []core.DiffLine{{Op: "+", Text: "the controller holds the password of the repository " + in.Location}},
-		Guards: []core.Guard{}, StateHash: "repository password of " + in.HostID + " at " + in.Destination,
+		Guards: []core.Guard{}, StateHash: "repository password of " + in.HostID + " at " + in.Destination + ", " + was,
 	}, nil
+}
+
+// recorded is what the controller has recorded of the repository of hostID at
+// destination destID, all of which the store step writes over.
+func recorded(ctx context.Context, q querier, hostID, destID string) (string, error) {
+	var held bool
+	var location, attachment, state, setUpBy string
+	err := q.QueryRowContext(ctx, `SELECT password_ct IS NOT NULL, location, attachment, state, set_up_by FROM backups_repo_passwords
+		WHERE host_id = ? AND destination_id = ?`, hostID, destID).Scan(&held, &location, &attachment, &state, &setUpBy)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "none recorded", nil
+	case err != nil:
+		return "", fmt.Errorf("backups: read the repository of %s at %s: %w", hostID, destID, err)
+	}
+	return fmt.Sprintf("held %t at %q, %s as %q, set up by %q", held, location, state, attachment, setUpBy), nil
 }
 
 func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored, error) {
@@ -477,6 +497,13 @@ type adoption struct {
 	// replaces says that the controller holds another password, which the
 	// pasted one takes the place of.
 	replaces bool
+	givenUp  string // when the host was last told to give it up
+}
+
+// hash is the state hash of a plan made for a, of host hostID.
+func (a adoption) hash(hostID string) string {
+	return fmt.Sprintf("password of %s at %s: repository %s, recorded at %s, attached %t as %q, set up %t, given up at %q, replaces %t",
+		hostID, a.dest.ID, a.location, a.recorded, a.attached, a.attachment, a.setUp, a.givenUp, a.replaces)
 }
 
 // check refuses while the host has the repository as an admin set it up, with
@@ -506,6 +533,10 @@ func (repoAdopt) check(ctx context.Context, env core.Env, in AdoptInput) (adopti
 		return adoption{}, err
 	}
 	a.replaces = ok && held != in.Password
+	if err := q.QueryRowContext(ctx, `SELECT coalesce(max(at), '') FROM backups_given_up WHERE host_id = ? AND destination_id = ?`,
+		in.HostID, hr.dest.ID).Scan(&a.givenUp); err != nil {
+		return adoption{}, fmt.Errorf("backups: read whether %s gave its repository up: %w", in.HostID, err)
+	}
 	d, err := dispatcher()
 	if err != nil {
 		return adoption{}, err
@@ -560,7 +591,7 @@ func (h repoAdopt) Plan(ctx context.Context, env core.Env, in AdoptInput) (core.
 	return core.PlanOutcome{
 		Diff: append(diff, core.DiffLine{Op: "+", Text: "the controller holds the pasted password of the repository " + a.location},
 			core.DiffLine{Op: "+", Text: a.hostName + " is given the credentials of destination " + a.dest.Name + ", now and whenever they change"}),
-		Guards: []core.Guard{}, StateHash: fmt.Sprintf("password of %s for the repository %s: replaces %t, attached %t", in.HostID, a.location, a.replaces, a.attached),
+		Guards: []core.Guard{}, StateHash: a.hash(in.HostID),
 	}, nil
 }
 
@@ -568,6 +599,15 @@ func (h repoAdopt) Apply(ctx context.Context, env core.Env, in AdoptInput) (Repo
 	a, err := h.check(ctx, env, in)
 	if err != nil {
 		return RepoRef{}, core.Definite(err)
+	}
+	// The host can answer otherwise than it did when the engine asked.
+	planned, err := plannedHash(ctx, env.DB.Read(), env.ChangeID)
+	if err != nil {
+		return RepoRef{}, core.Definite(err)
+	}
+	if a.hash(in.HostID) != planned {
+		return RepoRef{}, core.Definite(errcode.New(errcode.PlanStateChanged,
+			"the repository of "+a.hostName+" at destination "+a.dest.Name+" changed since the plan was made; plan again"))
 	}
 	d, err := dispatcher()
 	if err != nil {

@@ -535,7 +535,8 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 	var out []user
 	for rows.Next() {
 		var u user
-		if err := rows.Scan(&u.Name, &u.Password, &u.SetUp, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version, &u.Location, &u.Claimed); err != nil {
+		if err := rows.Scan(&u.Name, &u.Password, &u.SetUp, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version,
+			&u.Location, &u.Claimed); err != nil {
 			return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 		}
 		out = append(out, u)

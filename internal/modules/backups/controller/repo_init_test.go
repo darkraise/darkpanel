@@ -988,6 +988,128 @@ func TestRepositoryUnderAnOlderHostName(t *testing.T) {
 	}
 }
 
+// readHook runs before each read of a host.
+type readHook struct {
+	*hostDispatch
+	before func()
+}
+
+func (d readHook) Read(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+	d.before()
+	return d.hostDispatch.Read(ctx, p, host, a, in)
+}
+
+// An adoption records where the host has the repository and as which
+// attachment, so its plan is for these. The host is asked once more when the
+// adoption runs, after the engine compared the plan with the host.
+func TestRepoAdoptOfWhatItsPlanSaw(t *testing.T) {
+	for name, c := range map[string]struct {
+		query string
+		code  errcode.Code
+	}{
+		"attached anew":      {`UPDATE backups_repos SET attachment = 'A2'`, errcode.PlanStateChanged},
+		"at another place":   {`UPDATE backups_repos SET location = replace(location, 'web-1', 'old-name')`, errcode.InvalidInput},
+		"no longer attached": {`DELETE FROM backups_repos`, errcode.PlanStateChanged},
+	} {
+		for when, read := range map[string]int{"before the apply": 2, "as it runs": 3} {
+			t.Run(name+" "+when, func(t *testing.T) {
+				r := newRepoRig(t)
+				r.claim(r.destination, r.here())
+				r.watch(&hostReads{})
+				r.run.set(map[string]core.CmdResult{"cat config": opened})
+				reads := 0
+				controller.UseDispatcher(readHook{r.disp, func() {
+					if reads++; reads == read {
+						if _, err := r.agentDB.Writer().Exec(c.query); err != nil {
+							t.Error(err)
+						}
+					}
+				}})
+				_, cv, err := r.adopt(repoHost, "pasted-password")
+				code := errcode.From(err).Code
+				if err == nil && cv.Error != nil {
+					code = errcode.Code(cv.Error.Code)
+				}
+				if code != c.code || reads != read {
+					t.Errorf("the adoption after %d reads: %v, state %s, error %+v; want %s after %d", reads, err, cv.State, cv.Error, c.code, read)
+				}
+				if d := r.listed(); len(d.WithoutPassword) != 1 || len(r.run.ran()) != 0 {
+					t.Errorf("the password is held, but for %v, or was tried on the host: %v", d.WithoutPassword, r.run.ran())
+				}
+			})
+		}
+	}
+}
+
+// A setup's plan names the destination as it is then, and with it the place of
+// the repository, which only the later steps are given.
+func TestSetupPlanCoversTheDestination(t *testing.T) {
+	r := newRepoRig(t)
+	pv, err := r.plan(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := rotated("AKIA1", secret)
+	moved.S3.Bucket = "moved"
+	r.env.run("update", updateOf(r.destination, moved))
+	_, err = r.ctrl.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+	wantCode(t, "a setup planned before the destination was moved", err, errcode.PlanStateChanged)
+	if r.agentRows() != 0 {
+		t.Error("the host has a repository")
+	}
+}
+
+// The store step writes over what the controller has recorded of the host's
+// repository, so its plan is for that record.
+func TestStorePlanCoversTheRecord(t *testing.T) {
+	const location = "s3:https://minio:9000/b/p/web-1"
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.forget(repoHost)
+	r.watch(&hostReads{})
+	pw, _ := r.held()
+	raw, err := json.Marshal(map[string]any{"hostId": repoHost, "destination": r.destination, "location": location, "attachment": "A2",
+		"credentialsVersion": 1, "password": pw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := core.PlanOptions{Call: &core.CallContext{ParentChangeID: "C2", ParentAction: "backups.repo.init", StepID: "store"}}
+	store := func(before string) (core.ChangeView, error) {
+		t.Helper()
+		pv, err := r.ctrl.Plan(context.Background(), admin, repoRef("store"), raw, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before != "" {
+			r.sql(`UPDATE backups_repo_passwords SET ` + before)
+		}
+		return r.ctrl.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{Call: options.Call})
+	}
+	for _, change := range []string{`location = 's3:https://minio:9000/b/p/old-name'`, `attachment = 'A9'`, `state = 'missing'`, `set_up_by = 'C1'`} {
+		_, err := store(change)
+		wantCode(t, "a store planned before "+change, err, errcode.PlanStateChanged)
+	}
+	if cv, err := store(""); err != nil || cv.State != core.StateCompleted {
+		t.Errorf("a store nothing overtook: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+}
+
+// The plan of a forget is for the repository the host had when it was made. One
+// attached since at the same place is another, which the admin did not mean.
+func TestForgetPlanIsForOneAttachment(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	stale := r.planForget(repoHost)
+	r.forget(repoHost)
+	r.setUp(repoHost, true)
+	_, err := r.agents[repoHost].Apply(context.Background(), admin, stale.PlanID, core.ApplyOptions{Confirmation: stale.Confirmation})
+	wantCode(t, "a forget planned before the repository was attached again", err, errcode.PlanStateChanged)
+	if r.agentRows() != 1 {
+		t.Error("the repository attached since is gone")
+	}
+	r.forget(repoHost)
+}
+
 // Where a repository lies the admin says, from its kit. What was recorded wrong
 // is put right by another adoption.
 func TestAdoptionPutsThePlaceRight(t *testing.T) {
