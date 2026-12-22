@@ -181,8 +181,8 @@ func (m module) answer(ctx context.Context, inst Instance, s script) (facts, err
 	return f, nil
 }
 
-func createDatabase(ctx context.Context, api Execer, inst Instance, db string) error {
-	_, err := run(ctx, api, inst, createDatabaseScript(inst.Engine, db))
+func createDatabase(ctx context.Context, api Execer, inst Instance, db, owner string, coOwners []string) error {
+	_, err := run(ctx, api, inst, createDatabaseScript(inst.Engine, db, owner, coOwners))
 	return err
 }
 
@@ -192,7 +192,7 @@ func CreateDatabase(ctx context.Context, _ core.Env, inst Instance, name string)
 	if err := checkIdent(inst.Engine, "/database", name, reservedDatabases[inst.Engine]); err != nil {
 		return err
 	}
-	return createDatabase(ctx, dockerClient(), inst, name)
+	return createDatabase(ctx, dockerClient(), inst, name, "", nil)
 }
 
 // databaseCreate has no undo: removing a database is databases.database.drop
@@ -232,7 +232,7 @@ func (h databaseCreate) Apply(ctx context.Context, env core.Env, in DatabaseInpu
 	if err != nil {
 		return DatabaseRef{}, err
 	}
-	if err := createDatabase(ctx, h.m.d.docker, inst, in.Database); err != nil {
+	if err := createDatabase(ctx, h.m.d.docker, inst, in.Database, "", nil); err != nil {
 		return DatabaseRef{}, err
 	}
 	return DatabaseRef(in), nil

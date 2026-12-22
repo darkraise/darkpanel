@@ -40,10 +40,13 @@ func run(ctx context.Context, api Execer, inst Instance, s script, secrets ...st
 // as a value, both filled in by psql; a statement the server builds from
 // its catalogs quotes with format's %I and runs through \gexec.
 const (
-	// pgCreateDatabase creates :db unless it is there, and closes it to
-	// every role it was not granted to.
-	pgCreateDatabase = `SELECT 'CREATE DATABASE ' || quote_ident(:'db') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
+	// pgCreateDatabase creates :db unless it is there, for the superuser when
+	// :owner is empty, and closes it to every role but its owner and :others,
+	// a JSON list of those who may create in it too.
+	pgCreateDatabase = `SELECT format('CREATE DATABASE %I', :'db') || CASE WHEN :'owner' = '' THEN '' ELSE format(' OWNER %I', :'owner') END
+  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;
+SELECT format('GRANT CONNECT, CREATE, TEMPORARY ON DATABASE %I TO %I', :'db', u) FROM json_array_elements_text(:'others'::json) u \gexec
 `
 	pgDropDatabase = `DROP DATABASE :"db" WITH (FORCE);
 `
@@ -155,10 +158,21 @@ func mysqlGrant(access, db, user string) string {
 	return "GRANT " + privileges + " ON " + mysqlGrantDB(db) + ".* TO " + mysqlUser(user) + ";\n"
 }
 
-// createDatabaseScript creates db unless it exists.
-func createDatabaseScript(engine, db string) script {
+// jsonList is names as a statement takes them.
+func jsonList(names []string) string {
+	if len(names) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(names)
+	return string(b)
+}
+
+// createDatabaseScript creates db unless it exists. On PostgreSQL it belongs
+// to owner, or to the superuser when that is "", and coOwners may create in
+// it too; MySQL knows no owner of a database.
+func createDatabaseScript(engine, db, owner string, coOwners []string) script {
 	if engine == EnginePostgres {
-		return script{text: pgCreateDatabase, vars: map[string]string{"db": db}}
+		return script{text: pgCreateDatabase, vars: map[string]string{"db": db, "owner": owner, "others": jsonList(coOwners)}}
 	}
 	return script{text: "CREATE DATABASE IF NOT EXISTS " + mysqlIdent(db) + ";\n"}
 }

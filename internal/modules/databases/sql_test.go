@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -33,8 +34,15 @@ func wantInOrder(t *testing.T, text string, parts ...string) {
 
 func TestGrantStatements(t *testing.T) {
 	// PostgreSQL: the statements of spec 3, with every name a psql variable.
-	create := createDatabaseScript(EnginePostgres, "app_db")
+	create := createDatabaseScript(EnginePostgres, "app_db", "", nil)
 	wantInOrder(t, create.text, "CREATE DATABASE", `REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;`)
+	if want := map[string]string{"db": "app_db", "owner": "", "others": "[]"}; !maps.Equal(create.vars, want) {
+		t.Errorf("a database of the superuser is created with %v, want %v", create.vars, want)
+	}
+	owned := createDatabaseScript(EnginePostgres, "app_db", "app", []string{"web", `o"dd`}).vars
+	if want := map[string]string{"db": "app_db", "owner": "app", "others": `["web","o\"dd"]`}; !maps.Equal(owned, want) {
+		t.Errorf("a database of app is created with %v, want %v", owned, want)
+	}
 	owner := grantScript(EnginePostgres, AccessOwner, "app_db", "u")
 	wantInOrder(t, owner.text,
 		`GRANT CONNECT, CREATE, TEMPORARY ON DATABASE :"db" TO :"user";`,
@@ -70,7 +78,7 @@ func TestGrantStatements(t *testing.T) {
 		{grantScript(EngineMySQL, AccessReadOnly, "app_db", "u").text, "GRANT SELECT, SHOW VIEW ON `app\\_db`.* TO 'u'@'%';\n"},
 		{grantScript(EngineMySQL, AccessOwner, "_a_b_", "u_1").text, "GRANT ALL PRIVILEGES ON `\\_a\\_b\\_`.* TO 'u_1'@'%';\n"},
 		{grantScript(EngineMySQL, AccessOwner, "shop", "u").text, "GRANT ALL PRIVILEGES ON `shop`.* TO 'u'@'%';\n"},
-		{createDatabaseScript(EngineMySQL, "app_db").text, "CREATE DATABASE IF NOT EXISTS `app_db`;\n"},
+		{createDatabaseScript(EngineMySQL, "app_db", "", nil).text, "CREATE DATABASE IF NOT EXISTS `app_db`;\n"},
 		{dropDatabaseScript(EngineMySQL, "app_db", []string{"u", "v_w"}, []string{"old"}).text, "DROP DATABASE `app_db`;\n" +
 			"REVOKE ALL PRIVILEGES ON `app\\_db`.* FROM 'u'@'%';\nREVOKE ALL PRIVILEGES ON `app\\_db`.* FROM 'v_w'@'%';\n" +
 			"REVOKE ALL PRIVILEGES ON `app_db`.* FROM 'old'@'%';\n"},
