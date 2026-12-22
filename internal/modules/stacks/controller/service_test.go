@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -63,6 +64,7 @@ type fakeHosts struct {
 	planWait map[string]chan struct{}
 	onFetch  func()
 	planErr  error
+	applyErr error
 	// lost keeps an applied change from recording its attempt, as one whose
 	// task unit does not start.
 	lost     bool
@@ -157,6 +159,9 @@ func (f *fakeHosts) Plan(ctx context.Context, p core.Principal, host string, a c
 func (f *fakeHosts) Apply(_ context.Context, _ core.Principal, host string, _ core.ActionRef, planID string, _ core.ApplyOptions) (core.ChangeView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.applyErr != nil {
+		return core.ChangeView{}, f.applyErr
+	}
 	f.applies++
 	id := fmt.Sprintf("ch%d", f.applies)
 	if name, commit, _ := strings.Cut(planID, " "); !f.lost {
@@ -551,4 +556,117 @@ func TestHostAnswersAreBounded(t *testing.T) {
 	if len(r.p.stacks) != 0 {
 		t.Errorf("the service keeps %d stacks that no host lists", len(r.p.stacks))
 	}
+}
+
+// A host may report what it likes as due: it gets at most maxFlying automatic
+// deploys in a tick, those that have not ended included, and maxDeploys in a
+// day.
+func TestAutomaticDeploysAreBounded(t *testing.T) {
+	// due are n stacks that wait for a deploy, whose heads moved round times.
+	due := func(n, round int) []hostStack {
+		out := make([]hostStack, n)
+		for i := range out {
+			out[i] = hostStack{Name: fmt.Sprintf("s%d", i), PollMinutes: 1e6, AutoDeploy: true, Deployed: c1,
+				Head: fmt.Sprintf("%040x", round*n+i), FetchedAt: t0.Format(timeFormat)}
+		}
+		return out
+	}
+	// rounds is more ticks than a day's deploys take.
+	const rounds = maxDeploys/maxFlying + 5
+
+	t.Run("at a time", func(t *testing.T) {
+		r := newRig(t, "h1", "h2")
+		release := make(chan struct{})
+		r.f.planWait["h1"] = release
+		for round := range 3 {
+			r.f.set("h1", due(maxStacks, round)...)
+			r.f.set("h2", due(1, round)...)
+			if err := r.p.tick(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			r.eventually("h2's deploy did not start", func() bool {
+				return slices.ContainsFunc(r.f.plans, func(p string) bool { return strings.HasPrefix(p, "h2 ") })
+			})
+			r.clock.Advance(tick)
+		}
+		close(release)
+		r.p.wg.Wait()
+		_, plans, _, _ := r.f.take()
+		if plans = slices.DeleteFunc(plans, func(p string) bool { return strings.HasPrefix(p, "h2 ") }); len(plans) != maxFlying {
+			t.Errorf("%d plans waited for h1, want %d", len(plans), maxFlying)
+		}
+	})
+
+	for name, applyErr := range map[string]error{"in a day": nil, "in a day, each refused at its apply": core.Definite(errcode.New(errcode.LockHeld, "held"))} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "h1", "h2")
+			var warnings bytes.Buffer
+			r.p.log = slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			r.f.applyErr = applyErr
+			started := 0
+			for round := range rounds {
+				r.f.set("h1", due(maxStacks, round)...)
+				r.tickAt(time.Duration(round) * tick)
+				_, plans, _, _ := r.f.take()
+				if len(plans) > maxFlying {
+					t.Fatalf("tick %d started %d deploys, want at most %d", round, len(plans), maxFlying)
+				}
+				started += len(plans)
+			}
+			if started != maxDeploys {
+				t.Errorf("%d deploys in %d ticks, want %d", started, rounds, maxDeploys)
+			}
+			if n := strings.Count(warnings.String(), "host=h1"); n != 1 {
+				t.Errorf("%d warnings that h1's deploys wait, want one:\n%s", n, warnings.String())
+			}
+			r.f.set("h2", due(1, 0)...)
+			r.tickAt(rounds * tick)
+			if _, plans, _, _ := r.f.take(); len(plans) != 1 {
+				t.Errorf("plans %q beside a host whose deploys ran out, want h2's one", plans)
+			}
+			r.f.set("h2")
+			r.tickAt(noticeWindow)
+			if _, plans, _, _ := r.f.take(); len(plans) != maxFlying {
+				t.Errorf("%d deploys a day later, want %d", len(plans), maxFlying)
+			}
+		})
+	}
+
+	t.Run("50 stacks with a new head at every fetch meet none", func(t *testing.T) {
+		r := newRig(t, "h1")
+		for round := range 96 {
+			r.f.set("h1", due(50, round)...)
+			r.tickAt(time.Duration(round) * 15 * time.Minute)
+			if _, _, _, applies := r.f.take(); applies != 50 {
+				t.Fatalf("%d deploys after fetch %d of the day, want every stack's", applies, round+1)
+			}
+		}
+	})
+
+	// A backup or a change that waits for a repair can hold a stack for
+	// hours, in which it is asked for at every tick.
+	t.Run("a busy plan is none", func(t *testing.T) {
+		r := newRig(t, "h1")
+		r.f.set("h1", due(maxFlying, 0)...)
+		r.f.planErr = core.Definite(errcode.New(errcode.ChangeBusy, "not now"))
+		r.ticks(0, rounds*tick)
+		r.f.planErr = nil
+		r.tickAt((rounds + 1) * tick)
+		if _, _, _, applies := r.f.take(); applies != maxFlying {
+			t.Errorf("%d deploys once the stacks are free, want %d", applies, maxFlying)
+		}
+	})
+
+	t.Run("a head that is no commit", func(t *testing.T) {
+		r := newRig(t, "h1")
+		stacks := due(5, 0)
+		for i, head := range []string{"not a commit", "--upload-pack=x", strings.ToUpper(c2), c2 + "\n", c2 + "00"} {
+			stacks[i].Head = head
+		}
+		r.f.set("h1", stacks...)
+		r.ticks(0, 3*tick)
+		if _, plans, _, _ := r.f.take(); len(plans) != 0 {
+			t.Errorf("plans %q, want none", plans)
+		}
+	})
 }

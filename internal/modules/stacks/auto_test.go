@@ -691,6 +691,35 @@ func TestAutoDeployPlanChecksDue(t *testing.T) {
 	}
 }
 
+// While a backup holds the stack's Compose project, an automatic deploy is
+// refused at its plan: the controller asks at every tick, and keeps a row for
+// each plan it is given.
+func TestAutoDeployWaitsForTheLock(t *testing.T) {
+	ctx := context.Background()
+	r := newAutoRig(t)
+	const owner = "backup-run:nightly"
+	if ok, err := lifecycle.HoldLockKey(ctx, r.db, "compose:shop", owner); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	r.push(c2)
+	r.pass(10 * time.Minute)
+	var plans int
+	if err := r.db.Read().QueryRow("SELECT count(*) FROM core_plans WHERE actor = ?", core.ActorAutoDeploy).Scan(&plans); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.is("while a backup holds the stack", c1); plans != 0 || !s.AutoDue || s.Auto != nil {
+		t.Errorf("%d plans, due %t, auto %+v; want none, and c2 still due", plans, s.AutoDue, s.Auto)
+	}
+	if _, err := r.plan(refDeploy, DeployInput{Name: "shop", Commit: c2}); err != nil {
+		t.Errorf("a person's plan meanwhile: %v", err)
+	}
+	if err := lifecycle.ReleaseLockOwner(ctx, r.db, owner); err != nil {
+		t.Fatal(err)
+	}
+	r.pass(time.Minute)
+	r.is("after the backup", c2, "c2")
+}
+
 // A stack moved to another branch forgets the head of the branch before,
 // which would be deployed otherwise.
 func TestEditForgetsTheFetch(t *testing.T) {

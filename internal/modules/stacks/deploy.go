@@ -21,6 +21,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -200,6 +201,11 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 		return core.PlanOutcome{}, err
 	}
 	auto := env.Principal.Actor == core.ActorAutoDeploy
+	if auto {
+		if err := locksFree(ctx, env.DB.Read(), r.Name); err != nil {
+			return core.PlanOutcome{}, err
+		}
+	}
 	// Read before the wait: a fetch that holds the lock may find a new head.
 	shown, err := cachedFetch(ctx, env.DB.Read(), r.Name)
 	if err != nil {
@@ -252,6 +258,23 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	fields, _ := json.Marshal(r.fields)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t\x00%s", r.Name, from, in.Commit, r.Trusted, fields))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
+}
+
+// locksFree refuses an automatic deploy as busy while a change, a backup run
+// or an update of the agent holds stack name's lock keys, which can take
+// hours. The controller asks again at every tick and keeps a row for each
+// plan it is given, though the apply would be refused every time.
+func locksFree(ctx context.Context, q querier, name string) error {
+	var held bool
+	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM core_locks WHERE key IN (?, ?, ?))",
+		lifecycle.ReserveAll, composeKeyPrefix+name, stackKeyPrefix+name).Scan(&held)
+	switch {
+	case err != nil:
+		return core.Definite(fmt.Errorf("stacks: read the locks of %s: %w", name, err))
+	case held:
+		return refuse(errcode.ChangeBusy, "stack %s is held by another change or a backup; its automatic deploy waits", name)
+	}
+	return nil
 }
 
 // stillDue refuses an automatic deploy of a commit that is no longer due.

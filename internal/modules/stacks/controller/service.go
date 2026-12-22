@@ -30,10 +30,16 @@ const (
 	fetchBudget = 5 * time.Minute
 	timeFormat  = "2006-01-02T15:04:05Z"
 
-	// maxStacks, and maxNotices in each noticeWindow, bound what one host's
-	// answers can start, store and announce.
+	// maxStacks, and maxNotices and maxDeploys in each noticeWindow, bound
+	// what one host's answers can start, store and announce. maxFlying bounds
+	// the automatic deploys that a tick starts for a host, with those still
+	// being planned or applied. A stack has one of them at a time, and at the
+	// default poll interval of 15 minutes at most 96 new heads a day, so a
+	// host with 50 stacks meets neither maxFlying nor maxDeploys.
 	maxStacks    = 500
 	maxNotices   = 200
+	maxFlying    = 50
+	maxDeploys   = 5000
 	noticeWindow = 24 * time.Hour
 )
 
@@ -81,10 +87,12 @@ type state struct {
 	applied string
 }
 
-// noticeBudget counts the notices of refusals a host caused since start.
-type noticeBudget struct {
-	start time.Time
-	n     int
+// hostBudget counts the notices of refusals and the automatic deploys a host
+// caused since start. flying are the deploys still being planned or applied.
+type hostBudget struct {
+	start                    time.Time
+	notices, deploys, flying int
+	warned                   bool // that the deploys ran out
 }
 
 // Services returns the stacks.poll service.
@@ -105,7 +113,7 @@ type poller struct {
 
 	mu      sync.Mutex
 	stacks  map[key]*state
-	notices map[string]*noticeBudget // by host
+	budgets map[string]*hostBudget // by host
 	wg      sync.WaitGroup
 }
 
@@ -118,7 +126,7 @@ func newPoller(deps ext.Deps) *poller {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &poller{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, stacks: map[key]*state{}, notices: map[string]*noticeBudget{}}
+	return &poller{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, stacks: map[key]*state{}, budgets: map[string]*hostBudget{}}
 }
 
 func (p *poller) run(ctx context.Context) error {
@@ -200,13 +208,15 @@ func (p *poller) checked(host string, stacks []stack) []stack {
 func (p *poller) host(ctx context.Context, host string, stacks []stack) {
 	now := p.clock.Now()
 	p.forget(host, stacks)
+	free := p.freeDeploys(host)
 	for _, s := range stacks {
 		if a := s.Auto; a != nil && a.Result == "refused" && commitHash.MatchString(a.Commit) {
 			p.refused(ctx, host, s.Name, a)
 		}
 		k := key{host, s.Name}
-		fetch, deploy := p.due(k, s, now)
+		fetch, deploy := p.due(k, s, now, free > 0)
 		if deploy {
+			free--
 			p.wg.Go(func() { p.deploy(context.WithoutCancel(ctx), k, s.Head) })
 		}
 		if fetch {
@@ -230,27 +240,50 @@ func (p *poller) forget(host string, listed []stack) {
 	}
 }
 
+// budget is host's budget, a new one once the window of the last is over.
+// The caller holds p.mu.
+func (p *poller) budget(host string) *hostBudget {
+	now := p.clock.Now()
+	b := p.budgets[host]
+	if b == nil {
+		b = &hostBudget{start: now}
+		p.budgets[host] = b
+	}
+	if now.Sub(b.start) >= noticeWindow {
+		*b = hostBudget{start: now, flying: b.flying}
+	}
+	return b
+}
+
 // allow takes one notice from host's budget and reports whether there was
 // one left.
 func (p *poller) allow(host string) bool {
-	now := p.clock.Now()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	b := p.notices[host]
-	if b == nil || now.Sub(b.start) >= noticeWindow {
-		b = &noticeBudget{start: now}
-		p.notices[host] = b
-	}
-	if b.n >= maxNotices {
+	b := p.budget(host)
+	if b.notices >= maxNotices {
 		return false
 	}
-	b.n++
+	b.notices++
 	return true
 }
 
-// due takes in what the host reports of stack s and claims the fetch and the
-// automatic deploy to start now.
-func (p *poller) due(k key, s stack, now time.Time) (fetch, deploy bool) {
+// freeDeploys is how many automatic deploys a tick may start for host.
+func (p *poller) freeDeploys(host string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	b := p.budget(host)
+	left := maxDeploys - b.deploys - b.flying
+	if left <= 0 && !b.warned {
+		b.warned = true
+		p.log.Warn("stacks: a host used up its automatic deploys", "host", host, "deploys", maxDeploys, "until", b.start.Add(noticeWindow))
+	}
+	return min(left, maxFlying-b.flying)
+}
+
+// due takes in what the host reports of stack s and claims the fetch and,
+// while the host has one free, the automatic deploy to start now.
+func (p *poller) due(k key, s stack, now time.Time, free bool) (fetch, deploy bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	st, known := p.stacks[k]
@@ -278,8 +311,9 @@ func (p *poller) due(k key, s stack, now time.Time) (fetch, deploy bool) {
 	if !s.AutoDue || s.Head != st.applied {
 		st.applied = ""
 	}
-	if deploy = s.AutoDue && s.Head != "" && st.applied == "" && !st.planning; deploy {
+	if deploy = free && s.AutoDue && commitHash.MatchString(s.Head) && st.applied == "" && !st.planning; deploy {
 		st.planning = true
+		p.budget(k.host).flying++
 	}
 	return fetch, deploy
 }
@@ -345,18 +379,28 @@ func (p *poller) deploy(ctx context.Context, k key, head string) {
 	pctx, cancel := context.WithTimeout(ctx, fetchBudget)
 	defer cancel()
 	pv, err := p.deps.Dispatch.Plan(pctx, autoPrincipal, k.host, refDeploy, in, core.PlanOptions{})
-	if err == nil {
+	planned := err == nil
+	if planned {
 		_, err = p.deps.Dispatch.Apply(pctx, autoPrincipal, k.host, refDeploy, pv.PlanID, core.ApplyOptions{})
 	}
+	code := errcode.From(err).Code
+	busy := code == errcode.ChangeBusy || code == errcode.LockHeld
 	if err != nil {
 		level := slog.LevelInfo
-		if code := errcode.From(err).Code; code == errcode.ChangeBusy || code == errcode.LockHeld {
+		if busy {
 			level = slog.LevelDebug
 		}
 		p.log.Log(ctx, level, "stacks: an automatic deploy was not started", "host", k.host, "stack", k.stack, "commit", head, "error", err)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	b := p.budget(k.host)
+	b.flying--
+	// A plan refused as busy leaves nothing on the controller, and is asked
+	// for at every tick while a backup or another change holds the stack.
+	if planned || !busy {
+		b.deploys++
+	}
 	st := p.stacks[k]
 	st.planning = false
 	if err == nil {
