@@ -238,16 +238,40 @@ func (r *m12Run) agentUp(t *testing.T) {
 // run of unit outlives it.
 func (r *m12Run) restartAgent(t *testing.T, unit string) {
 	t.Helper()
+	r.outlives(t, unit, "the agent's restart", func() {
+		r.root(t, "systemctl restart "+update.AgentUnit)
+		r.agentUp(t)
+	})
+}
+
+// outlives requires that the run of unit under way before during, which what
+// names, is still under way after it.
+func (r *m12Run) outlives(t *testing.T, unit, what string, during func()) {
+	t.Helper()
 	const show = "systemctl show -p InvocationID --value "
 	before := r.root(t, show+unit)
-	r.root(t, "systemctl restart "+update.AgentUnit)
-	r.agentUp(t)
+	during()
 	if after := r.root(t, show+unit); before == "" || after != before {
-		t.Errorf("%s runs as invocation %q after the agent's restart, want %q", unit, after, before)
+		t.Errorf("%s runs as invocation %q after %s, want %q", unit, after, what, before)
 	}
 	if err := r.inUnit(r.ctx, unit, "/"); err != nil {
-		t.Errorf("the agent's restart ended %s: %v", unit, err)
+		t.Errorf("%s ended %s: %v", what, unit, err)
 	}
+}
+
+// release is the version the controller's host runs, and so the one an agent
+// is installed at: the update step moves both hosts to a later one.
+func (r *m12Run) release(t *testing.T) string {
+	t.Helper()
+	hosts, err := r.f.api.Hosts(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := findHost(hosts, r.f.localID)
+	if h.AgentVersion == nil {
+		t.Fatal("the controller's host reports no version")
+	}
+	return *h.AgentVersion
 }
 
 // inUnit reports an error unless a process of unit runs a program whose path

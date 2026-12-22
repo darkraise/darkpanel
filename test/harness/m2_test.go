@@ -255,15 +255,15 @@ func scenarioInstall(ctx context.Context, t *testing.T, f *fleet) {
 	local, _ := localHost(hosts)
 	f.localID = local.ID
 
-	enrollAgent(ctx, t, f)
+	enrollAgent(ctx, t, f, versionN)
 	for _, v := range []*vm.VM{f.controller, f.agent} {
 		requireBinaryVersion(ctx, t, v, paths.Production().Binary(), versionN)
 	}
 }
 
-// enrollAgent creates the host agent on the controller, installs the agent
-// with its token, and waits until both hosts are online.
-func enrollAgent(ctx context.Context, t *testing.T, f *fleet) {
+// enrollAgent creates the host agent on the controller, installs version of
+// the agent with its token, and waits until both hosts are online at it.
+func enrollAgent(ctx context.Context, t *testing.T, f *fleet, version string) {
 	t.Helper()
 	var grant core.EnrollmentGrant
 	if _, err := f.api.Apply(ctx, "", "core.host.create/v1", core.HostCreateInput{Name: "agent", ControllerAddress: agentAddress}, &grant); err != nil {
@@ -271,9 +271,9 @@ func enrollAgent(ctx context.Context, t *testing.T, f *fleet) {
 	}
 	f.agentID = grant.Host.ID
 	writeToken(ctx, t, f.agent, grant.Token)
-	installRole(ctx, t, f.agent, versionN, "--role agent --token-file "+enrollFile)
+	installRole(ctx, t, f.agent, version, "--role agent --token-file "+enrollFile)
 	removeToken(ctx, t, f.agent)
-	waitHosts(ctx, t, f, 2*time.Minute, hostsAt(versionN, f.localID, f.agentID))
+	waitHosts(ctx, t, f, 2*time.Minute, hostsAt(version, f.localID, f.agentID))
 }
 
 // installRole runs install.sh for version with args, quoting the services'

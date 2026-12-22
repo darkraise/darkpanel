@@ -490,14 +490,15 @@ func (r *m12Run) rebuiltRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeToken(r.ctx, t, r.f.agent, grant.Token)
-	installRole(r.ctx, t, r.f.agent, versionN, "--role agent --token-file "+enrollFile)
+	version := r.release(t)
+	installRole(r.ctx, t, r.f.agent, version, "--role agent --token-file "+enrollFile)
 	t.Cleanup(func() {
 		if out, err := r.f.agent.Run(r.ctx, "sudo darkpanel uninstall --yes"); err != nil {
 			t.Errorf("uninstall: %v\n%s", err, out)
 		}
 	})
 	removeToken(r.ctx, t, r.f.agent)
-	waitHosts(r.ctx, t, r.f, 2*time.Minute, hostsAt(versionN, r.f.localID, r.f.agentID))
+	waitHosts(r.ctx, t, r.f, 2*time.Minute, hostsAt(version, r.f.localID, r.f.agentID))
 	for _, m := range []string{"docker", "backups"} {
 		r.waitUsable(t, m)
 	}
@@ -515,7 +516,7 @@ func (r *m12Run) rebuiltHost(t *testing.T) {
 	for _, action := range []string{"core.host.revoke", "core.host.delete"} {
 		r.applyOn(t, "", action, core.HostIDInput{HostID: r.f.agentID}, nil)
 	}
-	enrollAgent(r.ctx, t, r.f)
+	enrollAgent(r.ctx, t, r.f, r.release(t))
 	for _, m := range []string{"docker", "backups", "databases"} {
 		r.waitUsable(t, m)
 	}

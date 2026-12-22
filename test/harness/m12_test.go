@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
@@ -213,6 +214,7 @@ head -c 128M /dev/urandom > `+m12VolumeDir("m12-stop")+`/stop.bin && echo keep >
 		{"restores", false, r.backupRestores},
 		{"agent-restart", false, r.backupAgentRestart},
 		{"agent-stopped", false, r.backupAgentStopped},
+		{"agent-update", false, r.backupAgentUpdate},
 		{"reboot", false, r.backupReboot},
 		{"recovery-kit", false, r.backupKit},
 		{"root", false, r.backupRoot},
@@ -409,6 +411,26 @@ func (r *m12Run) backupAgentStopped(t *testing.T) {
 	}) {
 		t.Errorf("no succeeded run began between %d and %d, while the agent was stopped: %s", at, back, m3JSON(runs))
 	}
+}
+
+// backupAgentUpdate: a run that holds no lock, since its container belongs to
+// no Compose project, does not hold up an update of the agent, goes on beside
+// it and is recorded.
+func (r *m12Run) backupAgentUpdate(t *testing.T) {
+	n := r.countRuns(t, "m12-held")
+	r.hold(t, "m12-held")
+	requireNoLocks(r.ctx, t, r.f.agent)
+	r.outlives(t, m12BackupUnit("m12-held"), "the agent's update", func() {
+		ro := followRollout(r.ctx, t, r.f, startRollout(r.ctx, t, r.f, versionGood).ID, pollInterval, nil)
+		if ro.State != core.RolloutSucceeded {
+			t.Fatalf("the rollout to %s ended %s, want %s: %s", versionGood, ro.State, core.RolloutSucceeded, m3JSON(ro))
+		}
+		requireFleetVersion(r.ctx, t, r.f, versionGood)
+	})
+	r.waitRunning(t, m12Stopper, false, 10*time.Second)
+	r.resumeS3()
+	m12Succeeded(t, r.waitRun(t, "m12-held", n, 10*time.Minute))
+	r.waitRunning(t, m12Stopper, true, time.Minute)
 }
 
 // backupReboot: a reboot during a run leaves no stopped container, and the
