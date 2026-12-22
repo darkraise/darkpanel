@@ -300,6 +300,25 @@ func TestCancelledWaitEndsTheRetries(t *testing.T) {
 	}
 }
 
+// TestCutOffWaitKeepsTheCode: a caller whose time runs out during the wait
+// for a retry still learns what the provider answered.
+func TestCutOffWaitKeepsTheCode(t *testing.T) {
+	for status, code := range map[int]errcode.Code{429: errcode.CloudRateLimited, 503: errcode.CloudUnavailable} {
+		fake := cloudfake.New(t)
+		fake.Fail(http.MethodGet, "/api/x", cloudfake.Fault{Status: status, Body: "971"})
+		c, _ := clClient(t, fake, func(cfg *Config) {
+			cfg.Sleep = nil
+			cfg.ErrorCode = func(body []byte) string { return string(body) }
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		_, err := c.Do(ctx, Request{Method: http.MethodGet, Path: "/x"})
+		cancel()
+		if e := errcode.From(err); e.Code != code || !errors.Is(err, context.DeadlineExceeded) || Status(err) != status || ErrorCode(err) != "971" {
+			t.Errorf("%d: err = %v, want %s with its answer and the deadline", status, err, code)
+		}
+	}
+}
+
 func TestDefaultSleepWaitsOnTheClock(t *testing.T) {
 	fake := cloudfake.New(t)
 	fake.Handle(http.MethodGet, "/api/x", clOK)
@@ -389,6 +408,31 @@ func TestDefaultClientDoesNotFollowRedirects(t *testing.T) {
 func TestStatusWithoutAProviderAnswer(t *testing.T) {
 	if Status(nil) != 0 || Status(errors.New("x")) != 0 {
 		t.Fatal("Status of an error without a provider answer is not 0")
+	}
+}
+
+func TestErrorCode(t *testing.T) {
+	fake := cloudfake.New(t)
+	fake.Fail(http.MethodPost, "/api/x", cloudfake.Fault{Status: 400, Body: "1004"})
+	c, _ := clClient(t, fake, func(cfg *Config) { cfg.ErrorCode = func(body []byte) string { return string(body) } })
+	_, err := c.Do(t.Context(), Request{Method: http.MethodPost, Path: "/x"})
+	if ErrorCode(err) != "1004" {
+		t.Errorf("ErrorCode(%v) = %q, want the provider's", err, ErrorCode(err))
+	}
+	if ErrorCode(nil) != "" || ErrorCode(errors.New("x")) != "" {
+		t.Error("an error without a provider's answer has a code")
+	}
+
+	inner := core.Definite(errcode.New(errcode.CloudRateLimited, "asked too often"))
+	coded := WithErrorCode(inner, "971")
+	if ErrorCode(coded) != "971" || Status(coded) != 0 || coded.Error() != inner.Error() {
+		t.Errorf("with a code: %v, code %q, status %d; want the same text, 971 and no status", coded, ErrorCode(coded), Status(coded))
+	}
+	if errcode.From(coded).Code != errcode.CloudRateLimited || !core.IsDefinite(coded) || !errors.Is(coded, inner) {
+		t.Errorf("%v lost what it said before", coded)
+	}
+	if again := WithErrorCode(err, "971"); ErrorCode(again) != "971" || Status(again) != 400 {
+		t.Errorf("a second code: code %q, status %d; want 971 and 400", ErrorCode(again), Status(again))
 	}
 }
 

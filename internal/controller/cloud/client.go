@@ -118,6 +118,9 @@ func retried(method string) bool {
 //   - any other status → errcode.InvalidInput for 4xx, CloudUnavailable
 //     otherwise.
 //
+// When ctx ends the wait for a retry, the error is that of the last answer
+// beside the context's.
+//
 // Every 4xx answer to a method other than GET and DELETE is wrapped with
 // core.Definite: the provider refused it, so nothing committed.
 func (c *Client) Do(ctx context.Context, req Request) (Response, error) {
@@ -146,7 +149,7 @@ func (c *Client) Do(ctx context.Context, req Request) (Response, error) {
 			break
 		}
 		if serr := c.cfg.Sleep(ctx, wait); serr != nil {
-			return Response{}, fmt.Errorf("cloud: %s: waiting to retry: %w", c.cfg.Provider, serr)
+			return Response{}, fmt.Errorf("%w; waiting to retry: %w", err, serr)
 		}
 	}
 	return Response{}, err
@@ -355,3 +358,28 @@ func Status(err error) int {
 	}
 	return 0
 }
+
+// ErrorCode returns the provider's error code that err carries, or "".
+func ErrorCode(err error) string {
+	var ce *codeErr
+	if errors.As(err, &ce) {
+		return ce.code
+	}
+	var se *statusErr
+	if errors.As(err, &se) {
+		return se.code
+	}
+	return ""
+}
+
+// codeErr gives an error the provider's code.
+type codeErr struct {
+	error
+	code string
+}
+
+func (e *codeErr) Unwrap() error { return e.error }
+
+// WithErrorCode is err carrying the provider's error code, for an answer that
+// reports a failure although its status is no error.
+func WithErrorCode(err error, code string) error { return &codeErr{err, code} }
