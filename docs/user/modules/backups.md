@@ -242,7 +242,9 @@ has had no success by its next due time plus a grace of 6 hours, or of the
 plan's timeout plus 1 hour when that is longer; a plan that never succeeded
 counts from its creation, and the runs of a deleted plan that had its name
 do not count. A plan turned on again after a pause counts from then, also
-when the module was turned off and on. A host that went offline keeps being
+when the module was turned off and on, and one created or turned on while the
+host's clock was ahead counts from its first run after the clock was set
+right. A host that went offline keeps being
 checked from its last answer. The next notification for that plan comes only
 after a new gap, which a success opens or the plan being turned on again. A
 disabled plan, or a plan on a host with the module off, is never overdue. When

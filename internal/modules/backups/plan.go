@@ -555,6 +555,13 @@ func (u planUndo) Observe(ctx context.Context, env core.Env, e core.Effect) (cor
 	if err != nil {
 		return core.Observation{}, err
 	}
+	// A run sets back a creation time stamped while the clock was ahead. That
+	// is no change of the plan, which an undo would stop at.
+	if now != nil && e.After != nil {
+		if was, err := docRecord(*e.After); err == nil && was != nil && was.CreatedAt > now.CreatedAt {
+			now.CreatedAt = was.CreatedAt
+		}
+	}
 	return core.Observation{Current: u.m.doc(now), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 

@@ -756,6 +756,124 @@ func TestNextDueAfterBeingTurnedOn(t *testing.T) {
 	}
 }
 
+// TestClockThatWasAhead: a time stamped while the host's clock was ahead
+// does not keep a plan from being due once the clock is right again.
+func TestClockThatWasAhead(t *testing.T) {
+	const ahead = 365 * day
+	for name, before := range map[string]func(r *runRig){
+		"a plan created then": func(r *runRig) {
+			r.clock.Advance(ahead)
+			r.apply("create", validPlan("a"))
+			r.clock.StepBack(ahead)
+		},
+		"a plan turned on then": func(r *runRig) {
+			r.apply("create", validPlan("a"))
+			r.apply("disable", SlugInput{Slug: "a"})
+			r.clock.Advance(ahead)
+			r.apply("enable", SlugInput{Slug: "a"})
+			r.clock.StepBack(ahead)
+		},
+		"a plan created then that ran then": func(r *runRig) {
+			r.clock.Advance(ahead)
+			r.apply("create", validPlan("a"))
+			r.clock.Advance(time.Hour)
+			r.mustRun("a")
+			r.clock.StepBack(ahead)
+		},
+		"an older plan that ran then": func(r *runRig) {
+			r.apply("create", validPlan("a"))
+			r.clock.Advance(ahead)
+			r.mustRun("a")
+			r.clock.StepBack(ahead)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRunRig(t)
+			r.run.answer = func(cmd core.Cmd) (core.CmdResult, error) {
+				if len(cmd.Args) == 5 {
+					return elapseAt0300(cmd)
+				}
+				return calendarAnswer(cmd)
+			}
+			before(r)
+			r.clock.Advance(time.Hour)
+			check := func(what string, rec RunRecord, success, due string) {
+				t.Helper()
+				p := r.runList(RunListInput{}).Plans[0]
+				if rec.NextDue != due || p.NextDue != due || p.LastSuccess != success || p.Created > rec.Start || p.EnabledAt > rec.Start {
+					t.Errorf("%s at %s: due %q, the plan %+v; want both due %s, last success %q and no time after the run", what, rec.Start, rec.NextDue, p, due, success)
+				}
+			}
+			r.pipe.backup = func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: "Fatal: boom"} }
+			check("a failed run", r.mustRun("a"), "", "2026-12-07T04:00:00Z")
+			r.pipe.backup = summaryOK
+			r.clock.Advance(day)
+			rec := r.mustRun("a")
+			check("a success", rec, rec.Start, "2026-12-08T04:00:00Z")
+		})
+	}
+
+	t.Run("a clock set right during a run", func(t *testing.T) {
+		r := newRunRig(t)
+		r.clock.Advance(ahead)
+		r.apply("create", validPlan("a"))
+		r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+			r.clock.StepBack(ahead)
+			return summaryOK(cmd, stdout)
+		}
+		rec := r.mustRun("a")
+		p := r.runList(RunListInput{}).Plans[0]
+		if rec.NextDue != "2026-12-07T04:00:00Z" || p.NextDue != rec.NextDue || p.LastSuccess != rec.End || rec.Start != rec.End || p.Created != rec.End {
+			t.Errorf("record %+v of the plan %+v, want every time at the end %s, the only one from the right clock", rec, p, rec.End)
+		}
+	})
+}
+
+// TestUndoAfterTheClockWasSetRight: the creation time a run set back is no
+// change to the plan, so its changes can be undone still.
+func TestUndoAfterTheClockWasSetRight(t *testing.T) {
+	const ahead = 365 * day
+	r := newRunRig(t)
+	r.clock.Advance(ahead)
+	made := r.apply("create", validPlan("a"))
+	r.clock.StepBack(ahead)
+	r.clock.Advance(time.Hour)
+	r.mustRun("a")
+	off := r.apply("disable", SlugInput{Slug: "a"})
+	r.mustRun("a")
+	r.undo(off.ID)
+	if p := r.runList(RunListInput{}).Plans; len(p) != 1 || !p[0].Enabled {
+		t.Errorf("after the undo of its disabling: %+v, want the plan enabled", p)
+	}
+	r.mustRun("a")
+	r.undo(made.ID)
+	if p := r.runList(RunListInput{}).Plans; len(p) != 0 {
+		t.Errorf("after the undo of its creation: %+v, want no plan", p)
+	}
+}
+
+// TestPlanTurnedOnDuringARun: the run that is under way when a plan is
+// turned on again leaves that time as it is.
+func TestPlanTurnedOnDuringARun(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	created := r.runList(RunListInput{}).Plans[0].Created
+	r.clock.Advance(day)
+	var on string
+	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+		r.clock.Advance(time.Minute)
+		r.apply("disable", SlugInput{Slug: "a"})
+		r.apply("enable", SlugInput{Slug: "a"})
+		on = stamp(r.clock.Now())
+		r.clock.Advance(time.Minute)
+		return summaryOK(cmd, stdout)
+	}
+	rec := r.mustRun("a")
+	if p := r.runList(RunListInput{}).Plans[0]; p.EnabledAt != on || p.Created != created || p.LastSuccess != rec.Start {
+		t.Errorf("after the run %s to %s: %+v, want it created at %s and turned on at %s still", rec.Start, rec.End, p, created, on)
+	}
+}
+
 func TestRunMeasuresTheRepository(t *testing.T) {
 	r := newRunRig(t)
 	r.apply("create", validPlan("a"))

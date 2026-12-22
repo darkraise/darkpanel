@@ -518,6 +518,10 @@ func (r *runner) secrets() []string {
 // run is still recorded.
 func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start time.Time, dumped map[string]time.Time) (RunRecord, error) {
 	end := d.Clock.Now()
+	if start.After(end) {
+		// The clock was set back during the run: only its end is right.
+		start = end
+	}
 	rec.Start, rec.End = stamp(start), stamp(end)
 	if rec.State != RunSucceeded && rec.ErrorCode == "" {
 		for _, s := range rec.Snapshots {
@@ -533,14 +537,24 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	// A creation or turn-on time later than the end was stamped while the
+	// clock was ahead. It would pass for newer than every success until that
+	// time came, so the plan counts from this run on.
+	began, until := start.UTC().Format(timeFormat), end.UTC().Format(timeFormat)
+	plan := *p
+	for _, at := range []*string{&plan.CreatedAt, &plan.EnabledAt} {
+		if *at > until {
+			*at = began
+		}
+	}
 	// An empty next due time reads as never overdue, so one that cannot be
 	// worked out is not left empty in silence: the run does not count as a
 	// success, which leaves the plan's last success, and so the due time its
 	// newest record holds, as they were.
-	due, err := d.nextDueAfter(ctx, p, start, rec.State == RunSucceeded)
+	due, err := d.nextDueAfter(ctx, &plan, start, rec.State == RunSucceeded)
 	if err != nil {
 		slog.Warn("backups: work out when the plan is next due", "plan", p.Slug, "error", err)
-		due = d.lastNextDue(ctx, p)
+		due = d.lastNextDue(ctx, &plan)
 		if rec.State == RunSucceeded {
 			rec.State = RunPartial
 		}
@@ -561,8 +575,13 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 		}
 		rec.ID = id
 		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json, error_code,
-			cause, next_due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, rec.ID, rec.Plan, start.UTC().Format(timeFormat),
-			end.UTC().Format(timeFormat), rec.State, string(snaps), rec.ErrorCode, rec.Cause, rec.NextDue); err != nil {
+			cause, next_due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, rec.ID, rec.Plan, began, until, rec.State, string(snaps),
+			rec.ErrorCode, rec.Cause, rec.NextDue); err != nil {
+			return err
+		}
+		// The plan may have been turned on again since the run read it.
+		if _, err := tx.ExecContext(ctx, `UPDATE backups_plans SET created_at = CASE WHEN created_at > ? THEN ? ELSE created_at END,
+			enabled_at = CASE WHEN enabled_at > ? THEN ? ELSE enabled_at END WHERE slug = ?`, until, began, until, began, p.Slug); err != nil {
 			return err
 		}
 		for _, s := range rec.Snapshots {
@@ -857,13 +876,15 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 		return RunList{}, fmt.Errorf("backups: read the runs: %w", err)
 	}
 	// Runs from before the plan's creation are of a deleted plan of its name,
-	// and one from before its timer was last turned on holds an old due time.
-	prows, err := q.QueryContext(ctx, `SELECT p.slug, p.created_at, p.enabled_at, p.enabled, p.timeout_s,
-		COALESCE((SELECT MAX(r.started_at) FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at AND r.state = 'succeeded'), ''),
-		COALESCE((SELECT r.next_due FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at)
+	// one from before its timer was last turned on holds an old due time, and
+	// one from later than now was stamped while the clock was ahead.
+	prows, err := q.QueryContext(ctx, `WITH runs AS (SELECT id, plan, started_at, state, next_due FROM backups_runs WHERE started_at <= ?)
+		SELECT p.slug, p.created_at, p.enabled_at, p.enabled, p.timeout_s,
+		COALESCE((SELECT MAX(r.started_at) FROM runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at AND r.state = 'succeeded'), ''),
+		COALESCE((SELECT r.next_due FROM runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at)
 			ORDER BY r.id DESC LIMIT 1), ''),
-		EXISTS (SELECT 1 FROM backups_runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at))
-		FROM backups_plans p ORDER BY p.slug`)
+		EXISTS (SELECT 1 FROM runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at))
+		FROM backups_plans p ORDER BY p.slug`, env.Clock.Now().UTC().Format(timeFormat))
 	if err != nil {
 		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 	}
@@ -904,7 +925,7 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	// the host.
 	dctx, cancel := context.WithTimeout(ctx, neverRanTimeout)
 	defer cancel()
-	d := RunDeps{DB: env.DB, Exec: env.Exec}
+	d := RunDeps{DB: env.DB, Exec: env.Exec, Clock: env.Clock}
 	for _, i := range neverRan {
 		slug := out.Plans[i].Slug
 		p, err := loadPlan(dctx, q, slug)
