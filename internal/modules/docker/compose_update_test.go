@@ -247,8 +247,16 @@ func TestComposeUpdate(t *testing.T) {
 		w.h.docker.mu.Unlock()
 		_, err := w.h.dk().composeUpdate().Handler.Inverse(ctx, w.env("chg2", ""), w.h.journal.effects()[0])
 		ccRefused(t, err, errcode.DockerImageGone)
+		// The engine asks UndoCheck before the undo starts.
+		check := w.h.dk().composeUpdate().Handler.UndoCheck
+		es := w.h.journal.effects()
+		ccRefused(t, check(ctx, w.env("chg1", ""), es), errcode.DockerImageGone)
 		if !slices.Equal(w.verbs(), []string{"pull", "up"}) || w.image() != uwFresh {
 			t.Errorf("verbs %v, image %s; an undo of a pruned image must change nothing", w.verbs(), w.image())
+		}
+		es[0].State = core.EffectSkipped
+		if err := check(ctx, w.env("chg1", ""), es); err != nil {
+			t.Errorf("UndoCheck of an update that was rolled back: %v", err)
 		}
 	})
 

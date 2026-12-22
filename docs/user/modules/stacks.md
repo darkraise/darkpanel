@@ -356,9 +356,13 @@ it checks the previous commit out, checks the policy for an untrusted stack,
 puts the images the services ran back and starts them, or for a first deploy
 runs `docker compose down`. The undo of an update puts the images the
 services ran back at the same commit, after the policy check for an
-untrusted stack. The undo of a trust checks the policy again, and the undo
-of an untrust trusts the stack again and needs a step-up. A change is undone
-only while no later change of the same stack followed it.
+untrusted stack. Both are refused before they start, and leave the stack as
+it is, when an image the services ran is no longer on the host, for example
+after an image prune (`docker.image_gone`), when the policy refuses what they
+would run, or when a data directory it mounts is a file or a link
+(`stacks.restricted`). The undo of a trust checks the policy again, and the
+undo of an untrust trusts the stack again and needs a step-up. A change is
+undone only while no later change of the same stack followed it.
 
 ## Use it from the CLI
 
@@ -407,7 +411,7 @@ stack to lift it. Each refusal changes nothing.
 |---|---|
 | `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first. |
 | `stacks.url_refused` | The repository is not an `https://` or SSH URL, or it carries credentials. |
-| `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. |
+| `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. Or the stack runs another commit than the update that is undone; deploy the commit you want instead. |
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
-| `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. |
+| `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. Or a file or a link stands where one of its data directories goes; move it away. |
 | `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |

@@ -154,8 +154,8 @@ the rollback failed too.
 
 An undo does the same. It restores the image, not data the new version
 wrote. When the previous image is no longer on the host, for example after
-an image prune, the undo is refused with `docker.image_gone` and changes
-nothing.
+an image prune, the undo is refused with `docker.image_gone`: it changes
+nothing, and the instance stays free for other changes and backups.
 
 Image tags are host-wide. An update's pull and its rollback's re-tag move
 the tag, such as `postgres:16`, for every Compose project on the host that

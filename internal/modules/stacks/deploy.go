@@ -338,19 +338,20 @@ func (h deploy) commitLines(ctx context.Context, st stackCtx, from, to string) (
 	return lines, nil
 }
 
-// preview extracts commit into the stack's plan directory and answers the
-// plan's lines for it: the Compose files the archive lacks, the policy
-// preview of an untrusted stack, the data directories and the service diff.
-func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit string) ([]core.DiffLine, error) {
+// resolve extracts commit into the stack's plan directory and answers its
+// configuration as docker compose config resolves it, with the paths it has
+// in the checkout. The policy of an untrusted stack has passed it. missing are
+// the Compose files the archive lacks, which it leaves out.
+func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) (cfg []byte, missing []string, err error) {
 	id, err := planID()
 	if err != nil {
-		return nil, core.Definite(err)
+		return nil, nil, core.Definite(err)
 	}
 	rel := r.Name + "/" + planDirPrefix + id
 	abs := h.m.d.treeDir + "/" + rel
 	defer func() { _ = st.tree.RemoveAll(rel) }()
 	if err := extract(ctx, st, rel, commit); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	work := abs
 	if r.Subdirectory != "" {
@@ -358,41 +359,57 @@ func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit st
 	}
 	p := update.Project{Name: r.Name, Dir: work, EnvFiles: st.project.EnvFiles, Profiles: r.Profiles}
 	var present []string
-	var diff []core.DiffLine
 	for i, f := range st.files {
 		switch info, err := st.tree.Stat(rel + "/" + f); {
 		case err == nil && info.Mode().IsRegular():
 			present = append(present, f)
 			p.Files = append(p.Files, work+"/"+r.ComposeFiles[i])
 		case err == nil || errors.Is(err, fs.ErrNotExist):
-			diff = append(diff, core.DiffLine{Op: " ", Text: "Compose file " + f + " is not in the archive of commit " + short(commit) +
-				", so this preview leaves it out; the deploy checks the checkout, which may hold it"})
+			missing = append(missing, f)
 		default:
-			return nil, core.Definite(fmt.Errorf("stacks: look for %s in the archive of %s: %w", f, short(commit), err))
+			return nil, nil, core.Definite(fmt.Errorf("stacks: look for %s in the archive of %s: %w", f, short(commit), err))
 		}
 	}
 	if len(present) == 0 {
-		return nil, refuse(errcode.InvalidInput, "commit %s holds none of stack %s's Compose files (%s)", short(commit), r.Name, strings.Join(st.files, ", "))
+		return nil, nil, refuse(errcode.InvalidInput, "commit %s holds none of stack %s's Compose files (%s)", short(commit), r.Name, strings.Join(st.files, ", "))
 	}
 	if !st.trusted {
 		if vs := CheckRaw(abs, present, st.dataDir); len(vs) > 0 {
-			return nil, restricted(vs)
+			return nil, nil, restricted(vs)
 		}
 	}
-	cfg, err := composeConfig(ctx, st, p)
+	cfg, err = composeConfig(ctx, st, p)
 	if err != nil {
-		return nil, core.Definite(err)
+		return nil, nil, core.Definite(err)
 	}
 	cfg, err = rebase(cfg, abs, st.dir)
 	if err != nil {
-		return nil, core.Definite(errcode.New(errcode.DockerComposeUnavailable, "docker compose config printed no JSON object for commit "+short(commit)))
+		return nil, nil, core.Definite(errcode.New(errcode.DockerComposeUnavailable, "docker compose config printed no JSON object for commit "+short(commit)))
+	}
+	if !st.trusted {
+		if vs := st.checkResolved(cfg, st.dir, st.dataDir); len(vs) > 0 {
+			return nil, nil, restricted(vs)
+		}
+	}
+	return cfg, missing, nil
+}
+
+// preview answers the plan's lines for a deploy of commit: the Compose files
+// its archive lacks, the policy preview of an untrusted stack, the data
+// directories and the service diff.
+func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit string) ([]core.DiffLine, error) {
+	cfg, missing, err := h.resolve(ctx, st, r, commit)
+	if err != nil {
+		return nil, err
+	}
+	var diff []core.DiffLine
+	for _, f := range missing {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "Compose file " + f + " is not in the archive of commit " + short(commit) +
+			", so this preview leaves it out; the deploy checks the checkout, which may hold it"})
 	}
 	if st.trusted {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "stack " + r.Name + " is trusted with root: the untrusted stack policy is not checked"})
 	} else {
-		if vs := st.checkResolved(cfg, st.dir, st.dataDir); len(vs) > 0 {
-			return nil, restricted(vs)
-		}
 		subs, err := dataSubs(cfg, st.dataDir)
 		if err != nil {
 			return nil, core.Definite(err)
@@ -449,6 +466,9 @@ func planID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// errNotExtracted is the cause of extract's refusal of a commit that is there.
+var errNotExtracted = errors.New("stacks: the commit could not be extracted")
+
 // extract writes the archive git makes of commit into rel below the tree.
 func extract(ctx context.Context, st stackCtx, rel, commit string) error {
 	pr, pw := io.Pipe()
@@ -480,12 +500,14 @@ func extract(ctx context.Context, st stackCtx, rel, commit string) error {
 			return perr
 		}
 		if !strings.Contains(perr.Error(), "not a valid object name") && !strings.Contains(perr.Error(), "not a tree object") {
-			return refuse(errcode.Unavailable, "git archive of commit %s of stack %s failed: %s", short(commit), st.name, lastLines(perr.Error(), 2))
+			return core.Definite(errcode.Wrap(errcode.Unavailable, errNotExtracted, fmt.Sprintf(
+				"git archive of commit %s of stack %s failed: %s", short(commit), st.name, lastLines(perr.Error(), 2))))
 		}
 		return refuse(errcode.NotFound, "commit %s is not in what stack %s fetched from branch %s; fetch the stack, or name a commit of its branch",
 			short(commit), st.name, st.branch)
 	case xerr != nil:
-		return refuse(errcode.InvalidInput, "commit %s cannot be previewed: %s", short(commit), strings.TrimPrefix(xerr.Error(), "stacks: "))
+		return core.Definite(errcode.Wrap(errcode.InvalidInput, errNotExtracted, fmt.Sprintf(
+			"commit %s cannot be previewed: %s", short(commit), strings.TrimPrefix(xerr.Error(), "stacks: "))))
 	}
 	return nil
 }
@@ -637,40 +659,57 @@ func dataSubs(cfg []byte, dataDir string) ([]string, error) {
 	return slices.Sorted(maps.Keys(seen)), nil
 }
 
-// checkBeforeUp runs the untrusted stack policy on the checkout before an
-// up: the raw Compose files, then docker compose config in the directory
-// the up runs in, then the resolved configuration. It then creates each
-// data subdirectory a writable bind mounts, through the tree, and checks
-// that it is a directory, so no symlink planted there becomes a mount. A
-// trusted stack passes unchecked.
+// checkFiles runs the untrusted stack policy on the checkout: the raw
+// Compose files, then docker compose config in the directory an up runs in,
+// then the resolved configuration, which it answers.
+func checkFiles(ctx context.Context, st stackCtx) ([]byte, error) {
+	if vs := CheckRaw(st.dir, st.files, st.dataDir); len(vs) > 0 {
+		return nil, restricted(vs)
+	}
+	cfg, err := composeConfig(ctx, st, st.project)
+	if err != nil {
+		return nil, err
+	}
+	if vs := st.checkResolved(cfg, st.dir, st.dataDir); len(vs) > 0 {
+		return nil, restricted(vs)
+	}
+	return cfg, nil
+}
+
+// checkBeforeUp runs checkFiles before an up and readies the data
+// directories. A trusted stack passes unchecked.
 func checkBeforeUp(ctx context.Context, st stackCtx) error {
 	if st.trusted {
 		return nil
 	}
-	if vs := CheckRaw(st.dir, st.files, st.dataDir); len(vs) > 0 {
-		return restricted(vs)
-	}
-	cfg, err := composeConfig(ctx, st, st.project)
+	cfg, err := checkFiles(ctx, st)
 	if err != nil {
 		return err
 	}
-	if vs := st.checkResolved(cfg, st.dir, st.dataDir); len(vs) > 0 {
-		return restricted(vs)
-	}
+	return dataDirs(st, cfg, true)
+}
+
+// dataDirs checks that each data subdirectory a writable bind of cfg mounts
+// is a directory, so no symlink planted there becomes a mount. A missing one
+// is created, through the tree, or passed over when create is false.
+func dataDirs(st stackCtx, cfg []byte, create bool) error {
 	subs, err := dataSubs(cfg, st.dataDir)
 	if err != nil {
 		return err
 	}
 	for _, sub := range subs {
 		rel := st.name + "/" + dataDir + "/" + sub
-		err := st.tree.MkdirAll(rel, 0o755)
+		var err error
+		if create {
+			err = st.tree.MkdirAll(rel, 0o755)
+		}
 		if err == nil {
 			var info fs.FileInfo
 			if info, err = st.tree.Stat(rel); err == nil && !info.IsDir() {
 				err = errors.New("it is not a directory")
 			}
 		}
-		if err != nil {
+		if err != nil && (create || !errors.Is(err, fs.ErrNotExist)) {
 			return refuse(errcode.StacksRestricted, "the data directory %s/%s of stack %s cannot be mounted: %s; move what is there away",
 				st.dataDir, sub, st.name, strings.TrimPrefix(err.Error(), "platform: "))
 		}
@@ -678,18 +717,38 @@ func checkBeforeUp(ctx context.Context, st stackCtx) error {
 	return nil
 }
 
-// freshEnv writes the stack's .env file from its sealed values before an
-// up, so a file edited or lost on the host never outlives the record.
-func (m module) freshEnv(ctx context.Context, env core.Env, st stackCtx) error {
-	s, err := loadSecrets(ctx, env.DB.Read(), env.Sealer, st.name)
+// sealedEnv is stack name's .env file as its sealed values make it.
+func (m module) sealedEnv(ctx context.Context, env core.Env, name string) ([]byte, error) {
+	s, err := loadSecrets(ctx, env.DB.Read(), env.Sealer, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var values map[string]string
 	if s != nil {
 		values = s.Env
 	}
-	return m.writeEnv(st.tree, st.name, values)
+	return m.envFile(name, values)
+}
+
+// freshEnv writes the stack's .env file from its sealed values before an
+// up, so a file edited or lost on the host never outlives the record.
+func (m module) freshEnv(ctx context.Context, env core.Env, st stackCtx) error {
+	file, err := m.sealedEnv(ctx, env, st.name)
+	if err != nil {
+		return err
+	}
+	return writeEnvFile(st.tree, st.name, file)
+}
+
+// staleEnv reports whether the stack's .env file is not what freshEnv will
+// write, so that what docker compose config says before that is no answer.
+func (m module) staleEnv(ctx context.Context, env core.Env, st stackCtx) (bool, error) {
+	file, err := m.sealedEnv(ctx, env, st.name)
+	if err != nil {
+		return false, err
+	}
+	now, err := st.tree.ReadFile(st.name + "/" + envFileName)
+	return err != nil || !bytes.Equal(now, file), nil
 }
 
 func checkout(ctx context.Context, st stackCtx, commit string) error {
@@ -988,33 +1047,88 @@ func (h deploy) Observe(ctx context.Context, env core.Env, e core.Effect) (core.
 	return core.Observation{Current: deployState{Commit: commit, Images: rec}.doc(), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 
-// Inverse undoes a deploy as its rollback does: the previous commit, its
-// check and the recorded images, or down for a first deploy. It records an
-// undone row naming the undoer.
-func (h deploy) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+// undoTarget is the stack effect e deployed, the state its undo puts back
+// and the one it undoes.
+func (h deploy) undoTarget(ctx context.Context, env core.Env, e core.Effect) (r row, back, undone deployState, err error) {
 	name, err := h.stackOf(e)
 	if err != nil {
-		return core.InverseResult{}, core.Definite(err)
+		return r, back, undone, core.Definite(err)
 	}
 	to := e.Before
 	if e.UndoTo != nil {
 		to = *e.UndoTo
 	}
-	var back deployState
 	if err := json.Unmarshal(to.State, &back); err != nil {
-		return core.InverseResult{}, core.Definite(fmt.Errorf("stacks: the recorded deploy of %s cannot be read: %w", name, err))
+		return r, back, undone, core.Definite(fmt.Errorf("stacks: the recorded deploy of %s cannot be read: %w", name, err))
 	}
-	var undone deployState
 	if e.Post != nil {
 		if err := json.Unmarshal(e.Post.State, &undone); err != nil {
-			return core.InverseResult{}, core.Definite(fmt.Errorf("stacks: the deploy of %s cannot be read: %w", name, err))
+			return r, back, undone, core.Definite(fmt.Errorf("stacks: the deploy of %s cannot be read: %w", name, err))
 		}
 	}
-	r, err := h.m.recorded(ctx, env, name)
+	r, err = h.m.recorded(ctx, env, name)
+	return r, back, undone, err
+}
+
+// checkImages refuses to put stack st back to s when an image s names is
+// gone. A state without a commit is put back with down, which needs none.
+func (h deploy) checkImages(ctx context.Context, env core.Env, st stackCtx, s deployState) error {
+	if s.Commit == "" {
+		s.Images = update.Record{}
+	}
+	return update.CheckRollback(ctx, h.m.updateDeps(env), st.project, s.Images)
+}
+
+// UndoCheck refuses an undo that Inverse would refuse, before the engine
+// claims it: an image the services ran was pruned, or an untrusted stack may
+// not run its previous commit. It takes no lock: a fetch only adds to what git
+// archive reads, and what else holds the stack Inverse waits for.
+func (h deploy) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	for _, e := range effects {
+		if strings.HasPrefix(e.Resource, deployEffectPrefix) && e.State != core.EffectSkipped && e.State != core.EffectUndone {
+			if err := h.undoCheck(ctx, env, e); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (h deploy) undoCheck(ctx context.Context, env core.Env, e core.Effect) error {
+	r, back, _, err := h.undoTarget(ctx, env, e)
+	if err != nil {
+		return err
+	}
+	st, err := h.m.stackCtx(ctx, env, r)
+	if err != nil {
+		return err
+	}
+	if err := h.checkImages(ctx, env, st, back); err != nil || back.Commit == "" || st.trusted {
+		return err
+	}
+	if stale, err := h.m.staleEnv(ctx, env, st); err != nil || stale {
+		return err
+	}
+	cfg, _, err := h.resolve(ctx, st, r, back.Commit)
+	switch {
+	case errors.Is(err, errNotExtracted):
+		// Inverse checks the commit out and extracts nothing.
+		return nil
+	case err != nil:
+		return err
+	}
+	return dataDirs(st, cfg, false)
+}
+
+// Inverse undoes a deploy as its rollback does: the previous commit, its
+// check and the recorded images, or down for a first deploy. It records an
+// undone row naming the undoer.
+func (h deploy) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	r, back, undone, err := h.undoTarget(ctx, env, e)
 	if err != nil {
 		return core.InverseResult{}, err
 	}
-	unlock, err := lockStack(ctx, filepath.Join(h.m.d.treeDir, name))
+	unlock, err := lockStack(ctx, filepath.Join(h.m.d.treeDir, r.Name))
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
@@ -1023,8 +1137,18 @@ func (h deploy) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
-	if err := h.m.restore(ctx, env, st, r, back); err != nil {
+	if err := h.checkImages(ctx, env, st, back); err != nil {
 		return core.InverseResult{}, err
 	}
-	return core.InverseResult{}, recordDeploy(ctx, env, name, env.Principal.Actor, back.Commit, undone.Commit, deployUndone)
+	if err := h.m.restore(ctx, env, st, r, back); err != nil {
+		if core.IsDefinite(err) && back.Commit != "" && undone.Commit != "" {
+			// Nothing was started, but the previous commit is checked out.
+			if cerr := checkout(ctx, st, undone.Commit); cerr != nil {
+				return core.InverseResult{}, fmt.Errorf("stacks: the undo of %s was refused (%s) and commit %s was not checked out again: %w",
+					r.Name, err.Error(), short(undone.Commit), cerr)
+			}
+		}
+		return core.InverseResult{}, err
+	}
+	return core.InverseResult{}, recordDeploy(ctx, env, r.Name, env.Principal.Actor, back.Commit, undone.Commit, deployUndone)
 }

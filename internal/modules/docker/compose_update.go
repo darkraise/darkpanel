@@ -358,15 +358,8 @@ func (h composeUpdateHandler) undoRefusal(ctx context.Context, env core.Env, e c
 	if err != nil {
 		return composeRun{}, update.Record{}, core.Definite(err)
 	}
-	for _, s := range slices.Sorted(maps.Keys(rec.Services)) {
-		id := rec.Services[s].ID
-		switch _, err := h.k.d.docker.InspectImage(ctx, id); {
-		case dockerapi.IsNotFound(err):
-			return composeRun{}, update.Record{}, refuse(errcode.DockerImageGone, "the image %s that service %s of project %s ran is no "+
-				"longer on this host, so it cannot be restored; nothing was changed", id, s, name)
-		case err != nil:
-			return composeRun{}, update.Record{}, core.Definite(engineError("image", id, err))
-		}
+	if err := update.CheckRollback(ctx, h.k.updateDeps(env), updateProject(r), rec); err != nil {
+		return composeRun{}, update.Record{}, err
 	}
 	return r, rec, nil
 }

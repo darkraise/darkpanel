@@ -373,9 +373,11 @@ when a container belongs to a service the files no longer declare. Run
 includes database instances, and a project in the stacks directory
 `/var/lib/darkpanel-data/stacks`, which `stacks.stack.update` updates.
 
-The undo restores the images, not data the new version wrote. When a
-recorded image is no longer on the host, for example after an image prune,
-the undo is refused with `docker.image_gone` and changes nothing.
+The undo restores the images, not data the new version wrote. It makes the
+checks of an update first. When one of them fails, or a recorded image is no
+longer on the host, for example after an image prune (`docker.image_gone`),
+the undo is refused with the reason: it changes nothing, and the project
+stays free for other changes.
 
 Image tags are host-wide. An update's pull and its rollback's re-tag move
 the tag, such as `nginx:1.27`, for every Compose project on the host that

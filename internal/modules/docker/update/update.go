@@ -221,14 +221,14 @@ func splitRef(ref string) (repo, tag string, ok bool) {
 	return ref, "latest", true
 }
 
-// Rollback tags each recorded image as the reference its service names
-// again and runs up, which recreates the containers a pull had moved to
-// another image. It answers a Definite docker.image_gone, and changes
-// nothing, when a recorded image is no longer on the host. It does not
-// wait: the caller decides with WaitHealthy whether the result runs.
-func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
-	services := slices.Sorted(maps.Keys(r.Services))
-	for _, s := range services {
+// CheckRollback reports why Rollback of p to r would be refused: Compose
+// must not run, or a recorded image is no longer on the host, which answers
+// docker.image_gone. It only reads, so its errors are Definite.
+func CheckRollback(ctx context.Context, d Deps, p Project, r Record) error {
+	if err := engine.CheckComposeRun(d.Lstat, d.ReadFile); err != nil {
+		return core.Definite(err)
+	}
+	for _, s := range slices.Sorted(maps.Keys(r.Services)) {
 		img := r.Services[s]
 		switch _, err := d.Docker.InspectImage(ctx, img.ID); {
 		case dockerapi.IsNotFound(err):
@@ -240,6 +240,18 @@ func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 				"Docker could not look up image %s of service %s in project %s: %v; nothing was changed", img.ID, s, p.Name, err)))
 		}
 	}
+	return nil
+}
+
+// Rollback tags each recorded image as the reference its service names
+// again and runs up, which recreates the containers a pull had moved to
+// another image. It changes nothing when CheckRollback refuses it. It does
+// not wait: the caller decides with WaitHealthy whether the result runs.
+func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
+	if err := CheckRollback(ctx, d, p, r); err != nil {
+		return err
+	}
+	services := slices.Sorted(maps.Keys(r.Services))
 	for _, s := range services {
 		img := r.Services[s]
 		repo, tag, ok := splitRef(img.Ref)

@@ -665,6 +665,23 @@ func TestRollback(t *testing.T) {
 		}
 	})
 
+	t.Run("a Compose run that must not start moves no tag", func(t *testing.T) {
+		api, run, d := rig()
+		d.Lstat = func(path string) (fs.FileInfo, error) {
+			if path == engine.ComposePlugin {
+				return nil, fs.ErrNotExist
+			}
+			return enginetest.Lstat(path)
+		}
+		err := Rollback(ctx, d, shop, rec)
+		if errcode.From(err).Code != errcode.DockerComposeUnavailable || !core.IsDefinite(err) {
+			t.Errorf("err = %v, want a Definite %s", err, errcode.DockerComposeUnavailable)
+		}
+		if got := api.logged(); len(got) != 0 || len(run.vectors()) != 0 {
+			t.Errorf("calls = %q, commands = %q, want none: a Definite error says that nothing changed", got, run.vectors())
+		}
+	})
+
 	t.Run("a failed tag stops before up", func(t *testing.T) {
 		api, run, d := rig()
 		api.tagErr["nginx:1.27"] = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}

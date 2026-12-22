@@ -9,13 +9,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -651,6 +654,46 @@ func TestInstanceUpdate(t *testing.T) {
 		}
 	})
 
+	t.Run("an undo that cannot start is refused before it is claimed", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			prepare func(r *rig, im *fakeImages)
+			code    errcode.Code
+		}{
+			{"the previous image was pruned", func(_ *rig, im *fakeImages) {
+				im.mu.Lock()
+				defer im.mu.Unlock()
+				delete(im.known, pgFirst)
+			}, errcode.DockerImageGone},
+			{"the instance was removed", func(r *rig, _ *fakeImages) { r.completed(refRemove, RemoveInput{Name: "pg1"}, "pg1") }, errcode.NotFound},
+			{"its Compose file is gone", func(r *rig, _ *fakeImages) {
+				if err := os.Remove(filepath.Join(r.treeDir, "pg1", composeFileName)); err != nil {
+					t.Fatal(err)
+				}
+			}, errcode.NotFound},
+		} {
+			r, im, h, env, e := updated(t)
+			e.UndoTo = nil
+			if err := h.UndoCheck(ctx, env, []core.Effect{e}); err != nil {
+				t.Fatalf("%s: UndoCheck refuses before it: %v", tc.name, err)
+			}
+			tc.prepare(r, im)
+			before := len(r.run.vectors())
+			wantRefusal(t, h.UndoCheck(ctx, env, []core.Effect{e}), tc.code, "")
+			_, err := h.Inverse(ctx, env, e)
+			if wantRefusal(t, err, tc.code, ""); !core.IsDefinite(err) {
+				t.Errorf("%s: the inverse's refusal %v is not Definite", tc.name, err)
+			}
+			if got := tagCalls(r); len(got) != 0 || len(r.run.vectors()) != before || im.tag(pgRef) != pgNext {
+				t.Errorf("%s: the refused undo tagged %q or ran %q", tc.name, got, r.run.vectors()[before:])
+			}
+			e.State = core.EffectSkipped
+			if err := h.UndoCheck(ctx, env, []core.Effect{e}); err != nil {
+				t.Errorf("%s: UndoCheck of an effect that was rolled back: %v", tc.name, err)
+			}
+		}
+	})
+
 	t.Run("a corrupt effect is refused", func(t *testing.T) {
 		_, _, h, env, e := updated(t)
 		e.UndoTo = &core.StateDoc{State: json.RawMessage(`{"services":`)}
@@ -666,6 +709,128 @@ func TestInstanceUpdate(t *testing.T) {
 			t.Errorf("err = %v, want a Definite refusal of another resource", err)
 		}
 	})
+}
+
+// taskUnits runs a task unit as the agent task process does, in this
+// process: the unit is active until the attempt ends.
+type taskUnits struct {
+	core.Units
+	mu     sync.Mutex
+	active map[string]bool
+	run    func(changeID, op string, attempt int)
+}
+
+func (u *taskUnits) set(name string, on bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.active[name] = on
+}
+
+func (u *taskUnits) StartTransientService(_ context.Context, name string, svc core.TransientService) error {
+	u.set(name, true)
+	go func() {
+		defer u.set(name, false)
+		attempt, _ := strconv.Atoi(svc.ExecStart[5])
+		u.run(svc.ExecStart[3], svc.ExecStart[4], attempt)
+	}()
+	return nil
+}
+
+func (u *taskUnits) State(_ context.Context, name string) (core.UnitState, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.active[name] {
+		return core.UnitState{LoadState: "loaded", ActiveState: "active"}, nil
+	}
+	return core.UnitState{LoadState: "not-found", ActiveState: "inactive"}, nil
+}
+
+// runTasks reopens the rig's engine with units for its task actions.
+func (r *rig) runTasks() {
+	r.t.Helper()
+	r.open()
+	proc := r.engine
+	r.engine = nil
+	units := &taskUnits{active: map[string]bool{}, run: func(changeID, op string, attempt int) {
+		if err := proc.RunTask(context.Background(), changeID, op, attempt); err != nil {
+			r.t.Errorf("RunTask %s %s: %v", changeID, op, err)
+		}
+	}}
+	r.cfg.Units, r.cfg.TaskBinary = units, "/usr/local/bin/darkpanel"
+	r.open()
+}
+
+// taskEnded follows the task of change id until it left state.
+func (r *rig) taskEnded(id, state string) core.ChangeView {
+	r.t.Helper()
+	clock := r.cfg.Base.Clock.(*coretest.FakeClock)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		v, err := r.engine.Change(context.Background(), id)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if v.State != state {
+			return v
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("change %s is still %s", id, state)
+		}
+		if clock.Pending() > 0 {
+			clock.Advance(lifecycle.TaskPoll)
+		}
+	}
+}
+
+// TestUpdateUndoOfAPrunedImage undoes an update through the engine: with the
+// previous image pruned the undo is refused with the reason, and the instance
+// stays free for a backup and for other changes.
+func TestUpdateUndoOfAPrunedImage(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	im := r.keepImages()
+	r.runTasks()
+	if v := r.create(pg1); v.State != core.StateCompleted {
+		t.Fatalf("create ended %s: %+v", v.State, v.Error)
+	}
+	im.mu.Lock()
+	im.next[pgRef] = pgNext
+	im.mu.Unlock()
+	pv, err := r.planOf(refUpdate, UpdateInput{Name: "pg1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.engine.Apply(ctx, rigAdmin, pv.PlanID, core.ApplyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v = r.taskEnded(v.ID, core.StateApplying); v.State != core.StateCompleted || r.docker.container("darkpanel-db-pg1").Image != pgNext {
+		t.Fatalf("the update ended %s: %+v", v.State, v.Error)
+	}
+	prune := func(gone bool) {
+		im.mu.Lock()
+		defer im.mu.Unlock()
+		im.known[pgFirst] = !gone
+	}
+	prune(true)
+	_, err = r.engine.Undo(ctx, rigAdmin, v.ID, nil)
+	wantRefusal(t, err, errcode.DockerImageGone, "")
+	if now := r.taskEnded(v.ID, core.StateUndoing); now.State != core.StateCompleted {
+		t.Errorf("after the refused undo the change is %s, want it still completed", now.State)
+	}
+	const run = "backup-run:nightly"
+	if ok, err := lifecycle.HoldLockKey(ctx, r.db, "compose:darkpanel-db-pg1", run); err != nil || !ok {
+		t.Errorf("a backup run cannot take the instance after the refused undo: %t, %v", ok, err)
+	}
+	if err := lifecycle.ReleaseLockOwner(ctx, r.db, run); err != nil {
+		t.Fatal(err)
+	}
+	prune(false)
+	if _, err := r.engine.Undo(ctx, rigAdmin, v.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v = r.taskEnded(v.ID, core.StateUndoing); v.State != core.StateReverted || r.docker.container("darkpanel-db-pg1").Image != pgFirst {
+		t.Errorf("with the image there the undo ended %s: %+v", v.State, v.Error)
+	}
 }
 
 // TestUpdateVectorsPassTheExecRule runs the update's Compose vectors

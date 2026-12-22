@@ -199,17 +199,20 @@ func (w *world) archive(cmd core.Cmd, out io.Writer) error {
 
 // composeCall is a docker compose vector read back.
 type composeCall struct {
-	dir, project string
-	files        []string
-	verb         string
+	dir, project    string
+	files, envFiles []string
+	verb            string
 }
 
 func readCompose(args []string) composeCall {
 	c := composeCall{dir: args[2], project: args[4]}
 	rest := args[5:]
 	for len(rest) >= 2 && strings.HasPrefix(rest[0], "-") {
-		if rest[0] == "-f" {
+		switch rest[0] {
+		case "-f":
 			c.files = append(c.files, rest[1])
+		case "--env-file":
+			c.envFiles = append(c.envFiles, rest[1])
 		}
 		rest = rest[2:]
 	}
@@ -321,11 +324,21 @@ func (w *world) running(project string) map[string]string {
 }
 
 // resolve is a small docker compose config: it merges the files' services
-// and top-level objects, resolves @DIR@ and ${DARKPANEL_STACK_DATA}, and
-// writes paths absolute and mounts, env files and secret files long-form,
-// as Compose does. images is the reference of each service.
+// and top-level objects, resolves @DIR@ and, from the env file, which it
+// needs, ${DARKPANEL_STACK_DATA}, and writes paths absolute and mounts, env
+// files and secret files long-form, as Compose does. images is the reference
+// of each service.
 func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
-	data := w.treeDir + "/" + c.project + "/" + dataDir
+	data := ""
+	for _, f := range c.envFiles {
+		raw, err := os.ReadFile(f) //nolint:gosec // G304: a test's own file
+		if err != nil {
+			return nil, nil, fmt.Errorf("couldn't find env file: %s", f)
+		}
+		if _, rest, ok := strings.Cut(string(raw), dataEnv+"='"); ok {
+			data, _, _ = strings.Cut(rest, "'")
+		}
+	}
 	repl := strings.NewReplacer("@DIR@", c.dir, "${"+dataEnv+"}", data)
 	abs := func(p string) string {
 		if filepath.IsAbs(p) {

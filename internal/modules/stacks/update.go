@@ -332,26 +332,84 @@ func (h stackUpdate) Observe(ctx context.Context, env core.Env, e core.Effect) (
 	return core.Observation{Current: deployState{Commit: commit, Images: rec}.doc(), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 
-// Inverse puts back the images the update found, at the same commit,
-// which the stack must still run.
-func (h stackUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+// undoTarget is the stack effect e updated and the state its undo puts back.
+func (h stackUpdate) undoTarget(ctx context.Context, env core.Env, e core.Effect) (r row, back deployState, err error) {
 	name, err := h.stackOf(e)
 	if err != nil {
-		return core.InverseResult{}, core.Definite(err)
+		return r, back, core.Definite(err)
 	}
 	to := e.Before
 	if e.UndoTo != nil {
 		to = *e.UndoTo
 	}
-	var back deployState
 	if err := json.Unmarshal(to.State, &back); err != nil {
-		return core.InverseResult{}, core.Definite(fmt.Errorf("stacks: the recorded update of %s cannot be read: %w", name, err))
+		return r, back, core.Definite(fmt.Errorf("stacks: the recorded update of %s cannot be read: %w", name, err))
 	}
-	r, err := h.m.recorded(ctx, env, name)
+	r, err = h.m.recorded(ctx, env, name)
+	return r, back, err
+}
+
+// sameCommit refuses the undo of an update that ran at commit once the stack
+// runs another one.
+func sameCommit(ctx context.Context, env core.Env, st stackCtx, commit string) error {
+	now, err := deployedHead(ctx, env, st)
+	if err != nil {
+		return err
+	}
+	if now != commit {
+		return refuse(errcode.StacksUndoRefused, "stack %s runs commit %s now, not %s that the update ran; deploy "+
+			"instead", st.name, short(now), short(commit))
+	}
+	return nil
+}
+
+// UndoCheck refuses an undo that Inverse would refuse, before the engine
+// claims it: the stack runs another commit, an image the services ran was
+// pruned, or an untrusted stack may not run its checkout.
+func (h stackUpdate) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	for _, e := range effects {
+		if strings.HasPrefix(e.Resource, updateEffectPrefix) && e.State != core.EffectSkipped && e.State != core.EffectUndone {
+			if err := h.undoCheck(ctx, env, e); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (h stackUpdate) undoCheck(ctx context.Context, env core.Env, e core.Effect) error {
+	r, back, err := h.undoTarget(ctx, env, e)
+	if err != nil {
+		return err
+	}
+	st, err := h.m.stackCtx(ctx, env, r)
+	if err != nil {
+		return err
+	}
+	if err := sameCommit(ctx, env, st, back.Commit); err != nil {
+		return err
+	}
+	if err := update.CheckRollback(ctx, h.m.updateDeps(env), st.project, back.Images); err != nil || st.trusted {
+		return err
+	}
+	if stale, err := h.m.staleEnv(ctx, env, st); err != nil || stale {
+		return err
+	}
+	cfg, err := checkFiles(ctx, st)
+	if err != nil {
+		return err
+	}
+	return dataDirs(st, cfg, false)
+}
+
+// Inverse puts back the images the update found, at the same commit,
+// which the stack must still run.
+func (h stackUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	r, back, err := h.undoTarget(ctx, env, e)
 	if err != nil {
 		return core.InverseResult{}, err
 	}
-	unlock, err := lockStack(ctx, filepath.Join(h.m.d.treeDir, name))
+	unlock, err := lockStack(ctx, filepath.Join(h.m.d.treeDir, r.Name))
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
@@ -360,13 +418,8 @@ func (h stackUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
-	commit, err := deployedHead(ctx, env, st)
-	if err != nil {
+	if err := sameCommit(ctx, env, st, back.Commit); err != nil {
 		return core.InverseResult{}, err
-	}
-	if commit != back.Commit {
-		return core.InverseResult{}, refuse(errcode.StacksUndoRefused, "stack %s runs commit %s now, not %s that the update ran; deploy "+
-			"instead", name, short(commit), short(back.Commit))
 	}
 	return core.InverseResult{}, h.m.putBack(ctx, env, st, r, back.Images)
 }

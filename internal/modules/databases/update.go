@@ -125,17 +125,23 @@ func (h updateHandler) target(ctx context.Context, env core.Env, name string) (*
 	case !c.State.Running:
 		return nil, c, invalid("/name", "instance "+name+" is not running; start it before updating it")
 	}
+	return r, c, h.composeFile(env, name)
+}
+
+// composeFile refuses instance name when the file its container is
+// recreated from is gone. Its errors are Definite.
+func (h updateHandler) composeFile(env core.Env, name string) error {
 	tree, err := env.Files.Tree(h.m.d.treeDir)
 	if err != nil {
-		return nil, c, core.Definite(fmt.Errorf("databases: open %s: %w", h.m.d.treeDir, err))
+		return core.Definite(fmt.Errorf("databases: open %s: %w", h.m.d.treeDir, err))
 	}
 	switch _, err := tree.Stat(name + "/" + composeFileName); {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, c, refuse(errcode.NotFound, "instance %s has no %s to recreate its container from", name, composeFileName)
+		return refuse(errcode.NotFound, "instance %s has no %s to recreate its container from", name, composeFileName)
 	case err != nil:
-		return nil, c, core.Definite(fmt.Errorf("databases: look for %s of %s: %w", composeFileName, name, err))
+		return core.Definite(fmt.Errorf("databases: look for %s of %s: %w", composeFileName, name, err))
 	}
-	return r, c, nil
+	return nil
 }
 
 // Plan previews the update; an automatic update's refusal is recorded as
@@ -342,14 +348,13 @@ func (h updateHandler) Observe(ctx context.Context, env core.Env, e core.Effect)
 	return core.Observation{Current: imageDoc(rec), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 
-// Inverse undoes an update: it tags the recorded image as the major tag
-// again, recreates the container from it and waits for it. It is Definite,
-// having changed nothing, for an instance that is gone and for a recorded
-// image that was pruned (docker.image_gone).
-func (h updateHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+// undoTarget is the instance an undo of e acts on and the image it puts
+// back, or the refusal for an instance that is gone or cannot be recreated.
+// It only reads, so its refusals are Definite.
+func (h updateHandler) undoTarget(ctx context.Context, env core.Env, e core.Effect) (string, update.Record, error) {
 	name, ok := strings.CutPrefix(e.Resource, imageEffectPrefix)
 	if !ok || !namePattern.MatchString(name) {
-		return core.InverseResult{}, core.Definite(fmt.Errorf("databases: %q is not an instance's image", e.Resource))
+		return "", update.Record{}, core.Definite(fmt.Errorf("databases: %q is not an instance's image", e.Resource))
 	}
 	to := e.Before
 	if e.UndoTo != nil {
@@ -357,12 +362,40 @@ func (h updateHandler) Inverse(ctx context.Context, env core.Env, e core.Effect)
 	}
 	var rec update.Record
 	if err := json.Unmarshal(to.State, &rec); err != nil {
-		return core.InverseResult{}, core.Definite(fmt.Errorf("databases: the recorded image of instance %s cannot be read: %w", name, err))
+		return "", update.Record{}, core.Definite(fmt.Errorf("databases: the recorded image of instance %s cannot be read: %w", name, err))
 	}
 	if len(rec.Services) == 0 {
-		return core.InverseResult{}, core.Definite(fmt.Errorf("databases: the effect of instance %s records no image", name))
+		return "", update.Record{}, core.Definite(fmt.Errorf("databases: the effect of instance %s records no image", name))
 	}
 	if _, err := h.m.recorded(ctx, env, name); err != nil {
+		return "", update.Record{}, err
+	}
+	return name, rec, h.composeFile(env, name)
+}
+
+// UndoCheck refuses an undo that Inverse would refuse, before the engine
+// claims it.
+func (h updateHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	for _, e := range effects {
+		if !strings.HasPrefix(e.Resource, imageEffectPrefix) || e.State == core.EffectSkipped || e.State == core.EffectUndone {
+			continue
+		}
+		name, rec, err := h.undoTarget(ctx, env, e)
+		if err == nil {
+			err = update.CheckRollback(ctx, h.m.updateDeps(env), h.m.project(name), rec)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Inverse undoes an update: it tags the recorded image as the major tag
+// again, recreates the container from it and waits for it.
+func (h updateHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	name, rec, err := h.undoTarget(ctx, env, e)
+	if err != nil {
 		return core.InverseResult{}, err
 	}
 	if err := update.Rollback(ctx, h.m.updateDeps(env), h.m.project(name), rec); err != nil {
