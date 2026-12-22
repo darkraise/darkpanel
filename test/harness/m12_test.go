@@ -683,6 +683,7 @@ func (r *m12Run) databases(t *testing.T) {
 		{"drops", false, r.dbDrops},
 		{"dumps", true, r.dbDumps},
 		{"kit-after-dump", false, r.kitAfterDump},
+		{"runbook", false, func(t *testing.T) { r.runbook(t, users) }},
 		{"restore-postgres", false, func(t *testing.T) { r.dbRestore(t, m12PG, pg) }},
 		{"restore-mysql", false, func(t *testing.T) { r.dbRestore(t, m12My84, my) }},
 		{"new-instance-postgres", false, func(t *testing.T) { r.dbNewPostgres(t, pg) }},
@@ -930,6 +931,54 @@ func (r *m12Run) kitAfterDump(t *testing.T) {
 		" AWS_SECRET_ACCESS_KEY="+m3Quote(r.secretKey)+"\n"+before+m3Quote(r.s3Kit.Password)+after+" >/dev/null\n")
 	m12Same(t, "the files the kit's command restored", r.manifest(t, "/restore"+m12Files), want)
 	r.root(t, "rm -rf /restore")
+}
+
+// runbook: without Darkpanel, a dump of each engine loads into a server of
+// one's own.
+func (r *m12Run) runbook(t *testing.T, users map[string]*m12Users) {
+	engines := []m12DB{m12PG, m12My84}
+	password := rand.Text()
+	r.put(t, "/root/m12-own.env", "0600", []byte("POSTGRES_PASSWORD="+password+"\nMYSQL_ROOT_PASSWORD="+password+"\n"))
+	for _, d := range engines {
+		t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo docker rm -f -v "+m12Own(d)) })
+		r.root(t, "docker run -d --name "+m12Own(d)+" --hostname "+m12Own(d)+" --env-file /root/m12-own.env "+d.client)
+	}
+	for _, d := range engines {
+		t.Run(d.engine, func(t *testing.T) { r.runbookLoad(t, d, users[d.name], password) })
+	}
+}
+
+// m12Own names the server of d's engine that is no managed instance.
+func m12Own(d m12DB) string { return "m12-own-" + d.engine }
+
+// runbookLoad restores the dump of a database of d and its instance's users,
+// and loads them into m12Own, all with the commands of docs/runbook.md, typed
+// as they stand there. The owner signs in there with the password it had.
+func (r *m12Run) runbookLoad(t *testing.T, d m12DB, u *m12Users, password string) {
+	script := "set -eu\nexport PATH=/root:$PATH\n" + m12Runbook(t, "export RESTIC_PASSWORD=",
+		"<password>", r.s3Kit.Password, "<key-id>", r.accessKey, "<secret-key>", r.secretKey)
+	for _, source := range []string{d.name + "/" + m12AppDB, d.name + " globals"} {
+		script += m12Runbook(t, "restore <snapshot-id>", "<location>", r.s3Kit.Location, "<snapshot-id>", r.dump(t, source))
+	}
+	r.root(t, "rm -rf /restore")
+	r.rootInput(t, "the runbook's restore of the dumps", script)
+	r.root(t, "docker cp /restore "+m12Own(d)+":/ && rm -rf /restore")
+
+	// Until its first start is done, a server answers on its socket alone.
+	ready, load := "pg_isready -q -h 127.0.0.1", "pg_restore "
+	if d.engine == databases.EngineMySQL {
+		ready, load = "mysqladmin ping --silent -h 127.0.0.1", "mysql "
+	}
+	r.eventually(t, 3*time.Minute, func(ctx context.Context) error {
+		_, err := r.f.agent.Run(ctx, "sudo docker exec "+m12Own(d)+" "+ready)
+		return err
+	})
+	r.typed(t, m12Own(d), password, m12Runbook(t, load, "<instance>", d.name, "<database>", m12AppDB))
+	got, err := r.client(r.ctx, "exec -i "+m12Own(d)+" sh", d.script(), u.owner, m12Items,
+		m12Own(d), strconv.Itoa(d.enginePort()), u.owner.user, u.owner.db)
+	if err != nil || got != u.items {
+		t.Errorf("the owner reads %q from the loaded dump of %s, %v; want %q", got, d.name, err, u.items)
+	}
 }
 
 // dbSnapshots are the dumps of m12-db that the host's repository offers.

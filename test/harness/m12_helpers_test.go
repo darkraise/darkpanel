@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -624,6 +625,76 @@ func (r *m12Run) super(t *testing.T, d m12DB, db, statements string) string {
 	return out
 }
 
+// m12Typed runs its arguments on a terminal of its own and answers every
+// question for a password with the first line of standard input, as a person
+// would: mysql -p asks the terminal, whatever its standard input is. The
+// terminal does not show the answers.
+const m12Typed = `import os, pty, sys
+
+answer = sys.stdin.buffer.readline()
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+shown = b""
+while True:
+    try:
+        text = os.read(terminal, 4096)
+    except OSError:
+        break
+    if not text:
+        break
+    shown += text
+    if shown.endswith(b"password: "):
+        os.write(terminal, answer)
+sys.stdout.buffer.write(shown)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+`
+
+// typed runs commands in container as a person types them at its terminal.
+func (r *m12Run) typed(t *testing.T, container, password, commands string) {
+	t.Helper()
+	r.put(t, "/run/m12-typed.py", "0600", []byte(m12Typed))
+	cmd := "sudo python3 /run/m12-typed.py timeout --foreground 120 docker exec -it " + container + " sh -ec " + m3Quote(commands)
+	if out, err := r.f.agent.RunInput(r.ctx, cmd, strings.NewReader(password+"\n")); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// m12Runbook is the runbook's shell block that holds text, its placeholders
+// replaced by the pairs of fill. The block may hold a secret then.
+func m12Runbook(t *testing.T, text string, fill ...string) string {
+	t.Helper()
+	page, err := os.ReadFile("../../docs/runbook.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := m12xBlock(string(page), text, fill...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return block
+}
+
+var m12Placeholder = regexp.MustCompile(`<[a-z-]+>`)
+
+func m12xBlock(page, text string, fill ...string) (string, error) {
+	var found []string
+	for _, rest := range strings.Split(page, "\n```sh\n")[1:] {
+		if block, _, ok := strings.Cut(rest, "```\n"); ok && strings.Contains(block, text) {
+			found = append(found, block)
+		}
+	}
+	if len(found) != 1 {
+		return "", fmt.Errorf("harness: %d shell blocks of the runbook hold %q, want 1", len(found), text)
+	}
+	for _, name := range m12Placeholder.FindAllString(found[0], -1) {
+		if i := slices.Index(fill, name); i < 0 || i%2 != 0 {
+			return "", fmt.Errorf("harness: the runbook's block with %q has the placeholder %s, which nothing fills", text, name)
+		}
+	}
+	return strings.NewReplacer(fill...).Replace(found[0]), nil
+}
+
 // must requires that statements run as l and answers what they print.
 func (r *m12Run) must(t *testing.T, d m12DB, l m12Login, statements string) string {
 	t.Helper()
@@ -721,6 +792,50 @@ func TestM12xDenied(t *testing.T) {
 	} {
 		if err == nil {
 			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+// TestM12xRunbook holds the runbook to the commands runbookLoad types.
+func TestM12xRunbook(t *testing.T) {
+	for _, c := range []struct {
+		text       string
+		fill, want []string
+	}{
+		{"export RESTIC_PASSWORD=", []string{"<password>", "p1", "<key-id>", "k2", "<secret-key>", "s3"},
+			[]string{"RESTIC_PASSWORD='p1'", "AWS_ACCESS_KEY_ID='k2'", "AWS_SECRET_ACCESS_KEY='s3'"}},
+		{"restore <snapshot-id>", []string{"<location>", "s3:https://host/b/web-1", "<snapshot-id>", "0a1b"},
+			[]string{"restic -r s3:https://host/b/web-1 restore 0a1b --target /restore\n"}},
+		{"pg_restore ", []string{"<instance>", "pg", "<database>", "app"},
+			[]string{"psql ", " /restore/pg/globals.sql\n", "createdb ", " app\n", " /restore/pg/app.pgdump\n"}},
+		{"mysql ", []string{"<instance>", "my", "<database>", "app"},
+			[]string{"CREATE DATABASE `app`", " app < /restore/my/app.sql\n", " < /restore/my/globals.sql\n"}},
+	} {
+		got := m12Runbook(t, c.text, c.fill...)
+		for _, want := range c.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("the runbook's block with %q is\n%s\nwant it to hold %q", c.text, got, want)
+			}
+		}
+	}
+}
+
+func TestM12xBlock(t *testing.T) {
+	const page = "# Page\n\n```sh\nlist <name>\n```\n\n```go\ndrop\n```\n\n```sh\nlist all\ncopy <name> <to>\n```\n"
+	if got, err := m12xBlock(page, "copy", "<to>", "b", "<name>", "a"); err != nil || got != "list all\ncopy a b\n" {
+		t.Errorf("m12xBlock = %q, %v", got, err)
+	}
+	for name, c := range map[string]struct {
+		text string
+		fill []string
+	}{
+		"two blocks":              {"list", []string{"<name>", "a", "<to>", "b"}},
+		"another language":        {"drop", nil},
+		"an unfilled placeholder": {"copy", []string{"<name>", "a"}},
+		"a value for a name":      {"copy", []string{"<name>", "<to>"}},
+	} {
+		if got, err := m12xBlock(page, c.text, c.fill...); err == nil {
+			t.Errorf("%s: m12xBlock = %q, want an error", name, got)
 		}
 	}
 }
