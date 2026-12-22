@@ -235,13 +235,14 @@ of each Compose project whose containers mount the volume, so no change runs
 on those projects meanwhile; a key a change holds is asked for again for 10
 minutes, after which that volume fails with `backups.busy`. The run lists the
 running containers in `/var/lib/darkpanel/backups/<plan>.stopped`, stops
-them (60 s each), takes the snapshot and starts them again. If the run is
-killed or a container will not start, the unit's stop step
-(`darkpanel agent backup finish <plan>`) starts the listed containers and
-frees the keys, and the agent does the same at start and on each read of
-the run list for a run whose unit has ended. While containers an earlier
-volume or run stopped will not start again, the plan's other stop-marked
-volumes are not read.
+them (60 s each), takes the snapshot and starts them again. A volume with a
+container that does not stop is not read. If the run is killed, or a container
+does not go down or will not start again, the unit's stop step
+(`darkpanel agent backup finish <plan>`) starts the listed containers, one
+that Docker is still stopping once it is down, and frees the keys. The agent
+does the same at start and on each read of the run list for a run whose unit
+has ended. Until every container is back, the projects stay locked and the
+plan's other stop-marked volumes are not read.
 
 A managed database instance is dumped database by database, each dump
 streamed into a snapshot of its own tagged `kind:db`, `instance:<name>` and

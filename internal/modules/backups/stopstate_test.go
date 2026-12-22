@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -47,11 +49,19 @@ type stopDocker struct {
 	events    []string
 	failStart map[string]bool
 	failStop  map[string]bool
-	// stopped are the containers a stop left exited until a start, stopping
-	// those a stop is still taking down, which a start leaves as they are.
-	stopped, stopping map[string]bool
-	onStop            func(id string)
-	onStart           func(id string)
+	// stopped are the containers a stop left exited until a start.
+	stopped map[string]bool
+	// stopping are those a stop is still taking down, which a start leaves
+	// as they are, each with a channel that its end closes.
+	stopping map[string]chan struct{}
+	// starts counts the starts of each container, whose number is the time
+	// it says it was started at.
+	starts  map[string]int
+	onStop  func(id string)
+	onStart func(id string)
+	// answer, when set, may answer a stop before the container is down, as
+	// the daemon does when it gives up on one: true when it did.
+	answer func(w http.ResponseWriter, req *http.Request, id string) bool
 	// users, when set, answers the list of the containers that mount
 	// pgdata in place of c1, c2 and c3.
 	users func() string
@@ -72,16 +82,33 @@ func (d *stopDocker) take() []string {
 	return out
 }
 
-func (d *stopDocker) setStopping(id string, on bool) {
+// goDown ends the stop that is taking id down.
+func (d *stopDocker) goDown(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.stopping[id] = on
+	if ended := d.stopping[id]; ended != nil {
+		delete(d.stopping, id)
+		if !d.failStop[id] {
+			d.stopped[id] = true
+		}
+		close(ended)
+	}
 }
 
-func (d *stopDocker) isStopping(id string) bool {
+// again puts every container back as it was at first: running since its
+// first start.
+func (d *stopDocker) again() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.stopping[id]
+	d.events = nil
+	clear(d.stopped)
+	clear(d.starts)
+}
+
+func (d *stopDocker) runs(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !d.stopped[id]
 }
 
 // down are the containers that a stop left exited, once no stop is under
@@ -89,7 +116,7 @@ func (d *stopDocker) isStopping(id string) bool {
 func (d *stopDocker) down() []string {
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		d.mu.Lock()
-		busy, out := slices.Contains(slices.Collect(maps.Values(d.stopping)), true), slices.Sorted(maps.Keys(d.stopped))
+		busy, out := len(d.stopping) > 0, slices.Sorted(maps.Keys(d.stopped))
 		d.mu.Unlock()
 		if !busy {
 			return out
@@ -123,7 +150,8 @@ func serveDocker(t *testing.T, mux *http.ServeMux) string {
 // restic backup there by its tags.
 func (r *runRig) useStopDocker() *stopDocker {
 	r.t.Helper()
-	d := &stopDocker{failStart: map[string]bool{}, failStop: map[string]bool{}, stopped: map[string]bool{}, stopping: map[string]bool{}}
+	d := &stopDocker{failStart: map[string]bool{}, failStop: map[string]bool{}, stopped: map[string]bool{}, stopping: map[string]chan struct{}{},
+		starts: map[string]int{}}
 	volumes := map[string]string{
 		"pgdata":   `{"Name":"pgdata","Driver":"local","Mountpoint":"` + pgdataPath + `"}`,
 		"cache":    `{"Name":"cache","Driver":"local","Mountpoint":"/var/lib/docker/volumes/cache/_data"}`,
@@ -163,9 +191,7 @@ func (r *runRig) useStopDocker() *stopDocker {
 			return
 		}
 		state := func(id string) string {
-			d.mu.Lock()
-			defer d.mu.Unlock()
-			if d.stopped[id] {
+			if !d.runs(id) {
 				return "exited"
 			}
 			return "running"
@@ -174,23 +200,53 @@ func (r *runRig) useStopDocker() *stopDocker {
 			`{"Id":"c2","State":"`+state("c2")+`","Labels":{"com.docker.compose.project":"shop"}},`+
 			`{"Id":"c3","State":"exited","Labels":{"com.docker.compose.project":"shop"}}]`)
 	})
+	mux.HandleFunc("GET /v1.49/containers/{id}/json", func(w http.ResponseWriter, req *http.Request) {
+		id := req.PathValue("id")
+		if id == "gone" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"no such container"}`)
+			return
+		}
+		runs := d.runs(id)
+		d.mu.Lock()
+		at := time.Unix(int64(d.starts[id]), 0).UTC().Format(time.RFC3339Nano)
+		d.mu.Unlock()
+		_, _ = fmt.Fprintf(w, `{"Id":%q,"State":{"Running":%t,"StartedAt":%q}}`, id, runs, at)
+	})
 	mux.HandleFunc("POST /v1.49/containers/{id}/stop", func(w http.ResponseWriter, req *http.Request) {
 		id := req.PathValue("id")
 		d.add("stop " + id + " t=" + req.URL.Query().Get("t"))
-		// Docker goes on with a stop whose caller has left.
-		d.setStopping(id, true)
+		// Docker goes on with a stop whose caller has left, and answers one
+		// asked for meanwhile at the same end.
+		d.mu.Lock()
+		ended, again := d.stopping[id]
+		if d.stopped[id] {
+			d.mu.Unlock()
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if !again {
+			ended = make(chan struct{})
+			d.stopping[id] = ended
+		}
+		d.mu.Unlock()
+		if d.answer != nil && d.answer(w, req, id) {
+			return
+		}
+		if again {
+			<-ended
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if d.onStop != nil {
 			d.onStop(id)
 		}
-		d.setStopping(id, false)
+		d.goDown(id)
 		if d.failStop[id] {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"cannot stop"}`)
 			return
 		}
-		d.mu.Lock()
-		d.stopped[id] = true
-		d.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /v1.49/containers/{id}/start", func(w http.ResponseWriter, req *http.Request) {
@@ -200,17 +256,19 @@ func (r *runRig) useStopDocker() *stopDocker {
 			d.onStart(id)
 		}
 		switch {
-		case d.isStopping(id):
-			w.WriteHeader(http.StatusNotModified)
 		case id == "gone":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"message":"no such container"}`)
 		case d.failStart[id]:
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"cannot start"}`)
+		case d.runs(id):
+			// Also one that a stop is still taking down.
+			w.WriteHeader(http.StatusNotModified)
 		default:
 			d.mu.Lock()
 			delete(d.stopped, id)
+			d.starts[id]++
 			d.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		}
@@ -311,8 +369,8 @@ func TestStopMarkedVolume(t *testing.T) {
 		}
 	}
 	d.onStart = func(id string) {
-		if _, ok := r.stopFile("a.stopped"); !ok {
-			t.Errorf("starting %s after the stop-state file was cleared", id)
+		if st, ok := r.stopFile("a.stopped"); !ok || st.Stopping != "" {
+			t.Errorf("starting %s with stop-state file %+v (%v), want it there with no stop under way", id, st, ok)
 		}
 	}
 
@@ -573,6 +631,179 @@ func TestRunPastItsTimeoutWhileStopping(t *testing.T) {
 	}
 }
 
+// gaveUp answers a stop as Docker does when a container outlasts the kill:
+// it is still taken for running, and goes down later.
+func gaveUp(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusInternalServerError)
+	_, _ = io.WriteString(w, `{"message":"cannot stop container: tried to kill container, but did not receive an exit event"}`)
+}
+
+// TestStopThatFails: a stop may fail while Docker is still taking the
+// container down, and a start does nothing until it is, so the run waits for
+// that before it starts the container again.
+func TestStopThatFails(t *testing.T) {
+	shorten(t, &stopLimit, 2*time.Second)
+	for name, first := range map[string]func(w http.ResponseWriter, req *http.Request){
+		"Docker gives up": gaveUp,
+		"the connection is cut": func(w http.ResponseWriter, _ *http.Request) {
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_ = conn.Close()
+		},
+		"Docker does not answer in time": func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRunRig(t)
+			d := r.useStopDocker()
+			r.apply("create", stopPlan("a"))
+			var stops atomic.Int32
+			d.answer = func(w http.ResponseWriter, req *http.Request, id string) bool {
+				if id != "c2" {
+					return false
+				}
+				if stops.Add(1) == 1 {
+					first(w, req)
+					return true
+				}
+				go d.goDown(id)
+				return false
+			}
+			rec := r.mustRun("a")
+			d.goDown("c2")
+			if down := d.down(); len(down) != 0 {
+				t.Errorf("containers %q are down after the run, want none", down)
+			}
+			if got, want := d.take(), []string{"stop c1 t=60", "stop c2 t=60", "start c1", "stop c2 t=60", "start c2"}; !slices.Equal(got, want) {
+				t.Errorf("events %q, want %q", got, want)
+			}
+			if rec.State != RunFailed || !strings.Contains(rec.Cause, "stop container c2") || strings.Contains(rec.Cause, "start again") {
+				t.Errorf("record %+v, want failed for the stop alone", rec)
+			}
+			if _, left := r.stopFile("a.stopped"); left || len(r.lockRows()) != 0 {
+				t.Errorf("the stop-state file is there: %v, lock rows %q; want neither", left, r.lockRows())
+			}
+		})
+	}
+}
+
+// TestStopThatDoesNotEnd: a container that Docker cannot get down stays on
+// record with its project's key, through the run, its unit's finish step and
+// the agent's reads, none of which takes the start that does nothing for
+// one. It is started once it is down.
+func TestStopThatDoesNotEnd(t *testing.T) {
+	ctx := context.Background()
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	r.apply("create", stopPlan("a"))
+	d.answer = func(w http.ResponseWriter, req *http.Request, id string) bool {
+		if id == "c2" {
+			gaveUp(w, req)
+		}
+		return id == "c2"
+	}
+	kept := func(after string, want ...string) {
+		t.Helper()
+		if got := d.take(); !slices.Equal(got, want) {
+			t.Errorf("%s: events %q, want %q", after, got, want)
+		}
+		if st, _ := r.stopFile("a.stopped"); !slices.Equal(st.Containers, []string{"c2"}) || st.Stopping != "c2" {
+			t.Errorf("%s: stop-state file %+v, want c2 left as stopping", after, st)
+		}
+		if got := r.lockRows(); !slices.Equal(got, []string{"compose:shop backup-run:a"}) {
+			t.Errorf("%s: lock rows %q, want compose:shop kept", after, got)
+		}
+	}
+	rec := r.mustRun("a")
+	kept("the run", "stop c1 t=60", "stop c2 t=60", "start c1", "stop c2 t=60")
+	if rec.State != RunFailed || !strings.Contains(rec.Cause, "did not start again") || !strings.Contains(rec.Cause, "c2") {
+		t.Errorf("record %+v, want failed, naming c2 as not started again", rec)
+	}
+	if err := Finish(ctx, r.deps, "a"); err == nil || !strings.Contains(err.Error(), "c2") {
+		t.Errorf("finish: %v, want an error naming c2", err)
+	}
+	kept("finish", "stop c2 t=60")
+
+	// The agent's start and the answers of run.list wait for each look.
+	shorten(t, &stopLimit, 10*time.Second)
+	shorten(t, &agentStopWait, 100*time.Millisecond)
+	d.answer = func(_ http.ResponseWriter, req *http.Request, _ string) bool { <-req.Context().Done(); return true }
+	began := time.Now()
+	if err := Reconcile(ctx, r.deps, &stateUnits{}); err == nil || !strings.Contains(err.Error(), "c2") {
+		t.Errorf("the agent: %v, want an error naming c2", err)
+	}
+	if took := time.Since(began); took >= stopLimit {
+		t.Errorf("the agent waited %s for a stop that does not end", took)
+	}
+	kept("the agent", "stop c2 t=60")
+
+	d.goDown("c2")
+	if err := Reconcile(ctx, r.deps, &stateUnits{}); err != nil {
+		t.Error(err)
+	}
+	if got := d.take(); !slices.Equal(got, []string{"start c2"}) || !d.runs("c2") {
+		t.Errorf("once c2 is down: events %q, want it started", got)
+	}
+	if _, left := r.stopFile("a.stopped"); left || len(r.lockRows()) != 0 {
+		t.Errorf("the stop-state file is there: %v, lock rows %q; want neither", left, r.lockRows())
+	}
+}
+
+// TestPutBackStopsNothingThatRuns: a container that was started again since
+// a run began to stop it, by an operator or by Docker at boot, is up.
+func TestPutBackStopsNothingThatRuns(t *testing.T) {
+	ctx := context.Background()
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	r.apply("create", stopPlan("a"))
+	var killed string // the file of a run killed while c1 stops
+	d.onStop = func(id string) {
+		if id == "c1" {
+			b, err := os.ReadFile(filepath.Join(r.stateDir, "a.stopped")) //nolint:gosec // G304: the test's temporary tree
+			if err != nil {
+				t.Error(err)
+			}
+			killed = string(b)
+		}
+	}
+	r.mustRun("a")
+	d.onStop = nil
+
+	for name, since := range map[string]func(){
+		"an operator, after finish could not": func() {
+			d.failStart["c1"] = true
+			if err := Finish(ctx, r.deps, "a"); err == nil || !strings.Contains(err.Error(), "c1") {
+				t.Errorf("finish with c1 failing: %v, want an error naming c1", err)
+			}
+			delete(d.failStart, "c1")
+		},
+		"Docker, at boot": func() {},
+	} {
+		d.again()
+		r.putStopFile("a.stopped", killed)
+		r.holdLock("compose:shop", "backup-run:a")
+		if _, err := r.deps.Docker.StopContainer(ctx, "c1", stopTimeout); err != nil {
+			t.Fatal(err)
+		}
+		since()
+		if _, err := r.deps.Docker.StartContainer(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		d.take()
+		if err := Reconcile(ctx, r.deps, &stateUnits{}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := d.take(); slices.ContainsFunc(got, func(e string) bool { return strings.HasPrefix(e, "stop ") }) {
+			t.Errorf("started by %s: events %q, want nothing stopped", name, got)
+		}
+		if _, left := r.stopFile("a.stopped"); left || len(r.lockRows()) != 0 {
+			t.Errorf("started by %s: the stop-state file is there: %v, lock rows %q; want neither", name, left, r.lockRows())
+		}
+	}
+}
+
 func TestLockHeldRetries(t *testing.T) {
 	r := newRunRig(t)
 	d := r.useStopDocker()
@@ -671,6 +902,74 @@ func TestFinishStartsListed(t *testing.T) {
 	}
 	if got := r.lockRows(); !slices.Equal(got, []string{"compose:shop backup-run:a", "compose:web backup-run:b"}) {
 		t.Errorf("lock rows %q, want plan a's kept", got)
+	}
+}
+
+// TestFinishAfterAKilledStop: Docker finishes the stop that a killed run was
+// waiting for, and until then a start does nothing, so what puts the
+// containers back waits for that end first.
+func TestFinishAfterAKilledStop(t *testing.T) {
+	ctx := context.Background()
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	r.apply("create", stopPlan("a"))
+	files := map[string]string{} // what a run killed while c1 or c2 stops leaves
+	d.onStop = func(id string) {
+		b, err := os.ReadFile(filepath.Join(r.stateDir, "a.stopped")) //nolint:gosec // G304: the test's temporary tree
+		if err != nil {
+			t.Error(err)
+		}
+		files[id] = string(b)
+	}
+	r.mustRun("a")
+
+	for _, c := range []struct {
+		name, id string
+		// putBack calls end to let Docker finish the stop.
+		putBack func(end func()) error
+		want    []string
+	}{
+		{"finish during the first stop", "c1", func(end func()) error {
+			time.AfterFunc(300*time.Millisecond, end)
+			return Finish(ctx, r.deps, "a")
+		}, []string{"stop c1 t=60", "start c1", "start c2"}},
+		{"the agent during the last stop", "c2", func(end func()) error {
+			// The read that first comes upon it does not wait for its end.
+			shorten(t, &agentStopWait, 100*time.Millisecond)
+			err := Reconcile(ctx, r.deps, &stateUnits{})
+			if st, _ := r.stopFile("a.stopped"); err == nil || !slices.Equal(st.Containers, []string{"c2"}) || st.Stopping != "c2" {
+				t.Errorf("a read during the stop: %v and stop-state file %+v, want an error and c2 left as stopping", err, st)
+			}
+			end()
+			if down := d.down(); !slices.Equal(down, []string{"c2"}) {
+				t.Errorf("containers %q are down after the stop, want c2", down)
+			}
+			return Reconcile(ctx, r.deps, &stateUnits{})
+		}, []string{"stop c2 t=60", "start c1", "stop c2 t=60", "start c2"}},
+	} {
+		d.again()
+		r.putStopFile("a.stopped", files[c.id])
+		r.holdLock("compose:shop", "backup-run:a")
+		ended := make(chan struct{})
+		end := sync.OnceFunc(func() { close(ended) })
+		t.Cleanup(end)
+		killed, kill := context.WithCancel(ctx)
+		d.onStop = func(string) { kill(); <-ended }
+		if _, err := r.deps.Docker.StopContainer(killed, c.id, stopTimeout); !errors.Is(err, context.Canceled) {
+			t.Fatalf("%s: the stop of a caller that left ended with %v", c.name, err)
+		}
+		if err := c.putBack(end); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if down := d.down(); len(down) != 0 {
+			t.Errorf("%s: containers %q are down afterwards, want none", c.name, down)
+		}
+		if got := slices.Compact(d.take()); !slices.Equal(got, c.want) {
+			t.Errorf("%s: events %q, want %q", c.name, got, c.want)
+		}
+		if _, left := r.stopFile("a.stopped"); left || len(r.lockRows()) != 0 {
+			t.Errorf("%s: the stop-state file is there: %v, lock rows %q; want neither", c.name, left, r.lockRows())
+		}
 	}
 }
 

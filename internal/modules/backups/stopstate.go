@@ -35,6 +35,9 @@ var (
 	// on one that outlasts the kill after some 15 s more; the rest is for a
 	// daemon that is slow to answer.
 	stopLimit = 5 * time.Minute
+	// agentStopWait is what the agent waits of that each time it looks, since
+	// its own start and the answers of backups.run.list wait with it.
+	agentStopWait = 5 * time.Second
 	// putBackTimeout bounds starting containers again, which happens even
 	// after the run's own context ended.
 	putBackTimeout = 5 * time.Minute
@@ -47,10 +50,15 @@ const composeProjectLabel = "com.docker.compose.project"
 
 // stopState is a stop-state file: the unit whose process wrote it and the
 // containers it stopped, which must be started again once that unit is
-// gone.
+// gone. Stopping is the one of them that Docker is taking down, "" for none,
+// and Started when Docker says that one was started: with another time there
+// it has been started since. No clock is read for it, since that of a host
+// that lost its power may be behind.
 type stopState struct {
 	Unit       string   `json:"unit"`
 	Containers []string `json:"containers"`
+	Stopping   string   `json:"stopping,omitempty"`
+	Started    string   `json:"started,omitempty"`
 }
 
 // The stop-state files a run and a restore write.
@@ -130,7 +138,7 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	for _, id := range running {
 		err := ctx.Err()
 		if err == nil {
-			err = stopWhole(ctx, r.d.Docker, id)
+			err = stopListed(ctx, r.d.Docker, tree, file, &st, id)
 		}
 		if err != nil {
 			snap = failed(fmt.Errorf("stop container %s: %w", id, err))
@@ -309,14 +317,50 @@ func readStopState(tree core.TreeFiles, name string) (st stopState, ok bool, err
 	return st, true, nil
 }
 
-// stopWhole stops container id and waits until it is down, also when ctx
-// ends meanwhile: Docker finishes a stop whose caller has left, and a start
-// it is given before that does nothing, so the container would end up down.
-func stopWhole(ctx context.Context, docker *dockerapi.Client, id string) error {
+// stopListed stops container id of those the stop-state file name lists in
+// st and waits until it is down, also when ctx ends meanwhile: Docker
+// finishes a stop whose caller has left, and a start it is given before that
+// does nothing, so the container would end up down. The file and st name it
+// as stopping until it is down, so that putBack waits for a stop that failed
+// or whose caller was killed.
+func stopListed(ctx context.Context, docker *dockerapi.Client, tree core.TreeFiles, name string, st *stopState, id string) error {
+	c, err := docker.InspectContainer(ctx, id)
+	if err != nil {
+		return err
+	}
+	begun := *st
+	begun.Stopping, begun.Started = id, c.State.StartedAt
+	if err := writeStopState(tree, name, begun); err != nil {
+		return err
+	}
+	*st = begun
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopLimit)
 	defer cancel()
-	_, err := docker.StopContainer(ctx, id, stopTimeout)
-	return err
+	if _, err := docker.StopContainer(ctx, id, stopTimeout); err != nil {
+		return err
+	}
+	st.Stopping, st.Started = "", ""
+	return writeStopState(tree, name, *st)
+}
+
+// awaitStop returns once the container st names as stopping is down or has
+// been started since, and takes it off st. Docker is asked for the stop
+// again: it answers that at the end of the first one, and the first may
+// never have reached it.
+func awaitStop(ctx context.Context, docker *dockerapi.Client, st *stopState, wait time.Duration) error {
+	c, err := docker.InspectContainer(ctx, st.Stopping)
+	if err != nil {
+		return err
+	}
+	if c.State.Running && c.State.StartedAt == st.Started {
+		ctx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		if _, err := docker.StopContainer(ctx, st.Stopping, stopTimeout); err != nil {
+			return err
+		}
+	}
+	st.Stopping, st.Started = "", ""
+	return nil
 }
 
 // putBackNow is putBack at the end of what the containers were stopped for.
@@ -328,20 +372,37 @@ func putBackNow(ctx context.Context, d RunDeps, tree core.TreeFiles, name string
 	return putBack(ctx, d, tree, name, st)
 }
 
-// putBack starts every container st lists and removes the file name. A
-// container that no longer exists needs no start. When one will not start,
-// the file is rewritten to list those left and an error names them.
+// putBack starts every container st lists, one that was being stopped once it
+// is down, and removes the file name. A container that no longer exists needs
+// no start. When one will not go down or start, the file is rewritten to list
+// those left and an error names them.
 func putBack(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState) error {
+	return putBackWithin(ctx, d, tree, name, st, stopLimit)
+}
+
+// putBackWithin is putBack with wait for the stop that may be under way.
+func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState, wait time.Duration) error {
 	var left []string
 	var errs []error
+	start := func(id string) error {
+		if id == st.Stopping {
+			if err := awaitStop(ctx, d.Docker, &st, wait); err != nil {
+				return fmt.Errorf("wait until container %s is down: %w", id, err)
+			}
+		}
+		if _, err := d.Docker.StartContainer(ctx, id); err != nil {
+			return fmt.Errorf("start container %s: %w", id, err)
+		}
+		return nil
+	}
 	for _, id := range st.Containers {
 		if d.Docker == nil {
 			left = append(left, id)
 			continue
 		}
-		if _, err := d.Docker.StartContainer(ctx, id); err != nil && !dockerapi.IsNotFound(err) {
+		if err := start(id); err != nil && !dockerapi.IsNotFound(err) {
 			left = append(left, id)
-			errs = append(errs, fmt.Errorf("start container %s: %w", id, err))
+			errs = append(errs, err)
 		}
 	}
 	if d.Docker == nil && len(left) > 0 {
@@ -360,8 +421,8 @@ func putBack(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, s
 // Finish is the run unit's ExecStopPost: it starts the containers a run of
 // plan slug listed in its stop-state file, removes the file, and releases
 // every lock row the run holds, such as one held during a database dump,
-// which leaves no file. A container that will not start keeps the file and
-// the rows, for the agent's reconcile.
+// which leaves no file. A container that will not go down or start keeps the
+// file and the rows, for the agent's reconcile.
 func Finish(ctx context.Context, d RunDeps, slug string) error {
 	if !slugPattern.MatchString(slug) {
 		return errcode.New(errcode.InvalidInput, fmt.Sprintf("plan %q: use lower case letters, digits and hyphens, at most 40", slug))
@@ -389,8 +450,9 @@ func Finish(ctx context.Context, d RunDeps, slug string) error {
 // backup-run:<slug> owner whose unit darkpanel-backup-<slug>.service is
 // inactive and whose plan has no stop-state file left. A unit that is
 // still running is left alone, so a live snapshot never sees its
-// containers started. The agent runs it at start and on each
-// backups.run.list read. Every problem is returned; none stops the rest.
+// containers started, and a container Docker is still stopping is left to a
+// later call. The agent runs it at start and on each backups.run.list read.
+// Every problem is returned; none stops the rest.
 func Reconcile(ctx context.Context, d RunDeps, units core.Units) error {
 	if units == nil {
 		return errors.New("backups: reconcile needs the module's units")
@@ -466,7 +528,7 @@ func reconcileFile(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 	if err != nil || !off {
 		return false, err
 	}
-	if err := putBack(ctx, d, tree, name, st); err != nil {
+	if err := putBackWithin(ctx, d, tree, name, st, agentStopWait); err != nil {
 		return false, fmt.Errorf("backups: put back %s: %w", name, err)
 	}
 	return true, nil
