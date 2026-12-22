@@ -514,8 +514,9 @@ func TestRepoInitLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := controller.Kit{Location: location, Password: pw, ResticVersion: version,
-		RestoreCommand: "RESTIC_PASSWORD=<password> restic -r " + location + " restore latest --target /restore",
-		AlsoNeeded:     "the access key AKIA1 and its secret key for https://minio:9000"}
+		RestoreCommand: "RESTIC_PASSWORD=<password> restic -r " + location + " restore latest --tag kind:files --target /restore",
+		AlsoNeeded: "the access key AKIA1 and its secret key for https://minio:9000; volumes and database dumps have " +
+			"snapshots of their own: list them with restic snapshots"}
 	if kit != want {
 		t.Errorf("kit %+v\nwant %+v", kit, want)
 	}

@@ -3,6 +3,7 @@ package controller
 import (
 	"net/netip"
 	"path"
+	"strconv"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
@@ -78,11 +79,19 @@ type Kit struct {
 // KitOf is the recovery kit of the repository at location of the
 // destination t, opened with password, made with restic version. Its
 // restore command names the password as the literal text <password>, so
-// Password is the kit's only secret.
+// Password is the kit's only secret. The command asks for the latest files:
+// a run stores its dumps last, so the latest snapshot is normally one dump.
 func KitOf(t Target, location, password, version string) Kit {
+	restic, needed := "RESTIC_PASSWORD=<password> restic -r "+location, t.alsoNeeded()
+	if t.Kind == KindSFTP && t.Port != defaultSFTPPort {
+		// A location cannot name the port.
+		port := strconv.Itoa(t.Port)
+		restic += " -o sftp.args='-p " + port + "'"
+		needed += " on port " + port
+	}
 	return Kit{Location: location, Password: password, ResticVersion: version,
-		RestoreCommand: "RESTIC_PASSWORD=<password> restic -r " + location + " restore latest --target /restore",
-		AlsoNeeded:     t.alsoNeeded()}
+		RestoreCommand: restic + " restore latest --tag kind:files --target /restore",
+		AlsoNeeded:     needed + "; volumes and database dumps have snapshots of their own: list them with restic snapshots"}
 }
 
 // alsoNeeded says what else restoring needs besides the kit.
