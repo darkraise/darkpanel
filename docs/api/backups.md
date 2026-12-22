@@ -56,6 +56,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
+| `newerCredentials` | array of string | no | Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
@@ -96,6 +97,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
+| `newerCredentials` | array of string | no | Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |
@@ -133,6 +135,7 @@ Returned in the `output` field of the response.
 | `destinations[].kind` | string | yes |  |
 | `destinations[].location` | string | yes |  |
 | `destinations[].name` | string | yes |  |
+| `destinations[].newerCredentials` | array of string | no | Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp. |
 | `destinations[].outOfDate` | array of string | yes |  |
 | `destinations[].s3` | object or null | no |  |
 | `destinations[].sftp` | object or null | no |  |
@@ -250,6 +253,7 @@ Returned in the `output` field of the change that apply returns.
 | `kind` | string | yes |  |
 | `location` | string | yes |  |
 | `name` | string | yes |  |
+| `newerCredentials` | array of string | no | Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
 | `sftp` | object or null | no |  |

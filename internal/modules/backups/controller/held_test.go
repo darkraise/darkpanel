@@ -914,12 +914,14 @@ func (r *repoRig) backUp() {
 	r.sql(`CREATE TABLE backup AS SELECT * FROM backups_destinations`)
 }
 
-// restoreDestinations puts the destinations back to the last backUp, as a
-// restore of the controller does, and leaves the repositories as they are.
+// restoreDestinations puts the destinations back to the last backUp and marks
+// the database, as a restore of the controller does. What the backup said of
+// the repositories is for the caller to put back before.
 func (r *repoRig) restoreDestinations() {
 	r.t.Helper()
 	r.sql(`UPDATE backups_destinations SET fields_json = b.fields_json, secret_ct = b.secret_ct, secrets_tag = b.secrets_tag,
 		credentials_version = b.credentials_version, public_key = b.public_key FROM backup b WHERE b.id = backups_destinations.id`)
+	r.mark()
 }
 
 // mark is what a restore of the controller does to the restored database.
@@ -1170,6 +1172,197 @@ func TestRepositoriesTheControllerHasNoUseFor(t *testing.T) {
 		t.Errorf("undo of the creation once nothing uses the destination: %s, error %+v", v.State, v.Error)
 	}
 	count(0)
+}
+
+// A controller restored from a backup knows a destination's credentials of
+// then under a number the hosts have passed, and a host takes none that are
+// older than its own. The next change has to reach them, and it must not
+// replace what they hold with the secret of the backup.
+func TestCredentialsAfterAControllerRestore(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		t.Run(fmt.Sprintf("password held %v", held), func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			r.backUp()
+			var last string
+			for i := range 3 {
+				_, cv := r.env.run("update", updateOf(r.destination, rotated("AKIA2", fmt.Sprintf("S3CRET-%d", i))))
+				last = cv.ID
+				r.watch(&hostReads{})
+			}
+			r.sql(`UPDATE backups_repo_passwords SET pushed_version = 1, host_version = 1`)
+			if !held {
+				r.sql(`DELETE FROM backups_repo_passwords`)
+			}
+			r.restoreDestinations()
+			r.watch(&hostReads{})
+			d := r.listed()
+			if d.CredentialsVersion != 1 || !slices.Equal(d.NewerCredentials, []string{"web-1"}) || len(d.OutOfDate) != 0 {
+				t.Errorf("after the restore version %d, newer on %v, out of date on %v; want the controller behind web-1", d.CredentialsVersion, d.NewerCredentials, d.OutOfDate)
+			}
+
+			if !held {
+				r.run.set(map[string]core.CmdResult{"cat config": opened})
+				if _, cv, err := r.adopt(repoHost, r.kit(repoHost).Password); err != nil || cv.State != core.StateCompleted {
+					t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+				}
+			}
+			renamed := rotated("AKIA1", "")
+			renamed.Name = "renamed"
+			_, err := r.env.plan("update", updateOf(r.destination, renamed))
+			wantField(t, "an update that keeps the secret of the backup", err, "/s3/secretKey")
+			if fs := errcode.From(err).Fields; len(fs) != 1 || !strings.Contains(fs[0].Message, "web-1") {
+				t.Errorf("an update that keeps the secret of the backup: %+v; want web-1 named", fs)
+			}
+			_, err = r.env.engine.Undo(context.Background(), admin, last, nil)
+			wantCode(t, "an undo to an older secret", err, errcode.BackupsDestinationInUse)
+			if err == nil || !strings.Contains(err.Error(), "web-1") {
+				t.Errorf("an undo to an older secret: %v; want web-1 named", err)
+			}
+			r.disp.plans = nil
+			r.watch(&hostReads{})
+			if got := r.hostSecret(repoHost); got != "S3CRET-2" || len(r.disp.plans) != 0 {
+				t.Errorf("after the restore the host holds %q and was asked for %v; want its newer credentials left alone", got, r.disp.plans)
+			}
+
+			r.env.run("update", updateOf(r.destination, rotated("AKIA3", "S3CRET-now")))
+			if err := r.push(repoHost); err != nil {
+				t.Errorf("a push of the change after the restore: %v", err)
+			}
+			r.watch(&hostReads{})
+			d = r.listed()
+			if got := r.hostSecret(repoHost); got != "S3CRET-now" || len(d.OutOfDate) != 0 || len(d.NewerCredentials) != 0 {
+				t.Errorf("after the change the host holds %q, out of date %v, newer %v; want the credentials of now", got, d.OutOfDate, d.NewerCredentials)
+			}
+			renamed.S3.AccessKeyID = "AKIA3"
+			if d, _ := r.env.run("update", updateOf(r.destination, renamed)); d.Name != "renamed" {
+				t.Errorf("the destination is named %s, want it renamed without its secret again", d.Name)
+			}
+		})
+	}
+}
+
+// A restored controller gives its numbers a second time, so its next one may be
+// the one a host has already, with a newer secret than that of the backup. The
+// host can have been offline when the number was given.
+func TestBackupSecretUnderANumberTheHostHas(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		t.Run(fmt.Sprintf("password held %v", held), func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			r.backUp()
+			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+			r.watch(&hostReads{})
+			r.sql(`UPDATE backups_repo_passwords SET pushed_version = 1, host_version = 1`)
+			if !held {
+				r.sql(`DELETE FROM backups_repo_passwords`)
+			}
+			r.restoreDestinations()
+			renamed := rotated("AKIA1", "")
+			renamed.Name = "renamed"
+			if d, _ := r.env.run("update", updateOf(r.destination, renamed)); d.CredentialsVersion != 2 {
+				t.Fatalf("credentials version %d, want the number the host has already", d.CredentialsVersion)
+			}
+			// The change wakes the pusher, which may come before the first list.
+			if err := r.push(repoHost); err != nil {
+				t.Error(err)
+			}
+			r.watch(&hostReads{})
+			if !held {
+				r.run.set(map[string]core.CmdResult{"cat config": opened})
+				if _, cv, err := r.adopt(repoHost, r.kit(repoHost).Password); err != nil || cv.State != core.StateCompleted {
+					t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+				}
+			}
+			r.watch(&hostReads{})
+			if d := r.listed(); r.hostSecret(repoHost) != "S3CRET-new" || !slices.Equal(d.NewerCredentials, []string{"web-1"}) || len(d.OutOfDate) != 0 {
+				t.Errorf("the host holds %q, newer on %v, out of date on %v; want its newer secret kept and shown", r.hostSecret(repoHost), d.NewerCredentials, d.OutOfDate)
+			}
+			_, err := r.env.plan("update", updateOf(r.destination, renamed))
+			wantField(t, "another update without the secret", err, "/s3/secretKey")
+			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+			r.watch(&hostReads{})
+			if d := r.listed(); r.pushedVersion(repoHost) != 3 || len(d.NewerCredentials) != 0 || len(d.OutOfDate) != 0 {
+				t.Errorf("once the secret was entered the host was sent version %d, newer on %v, out of date on %v; want 3 and none", r.pushedVersion(repoHost), d.NewerCredentials, d.OutOfDate)
+			}
+		})
+	}
+}
+
+// A host that was offline while the admin entered the current secret can be
+// ahead of that change too. It takes nothing until the next one passes it.
+func TestNewerCredentialsSeenAfterTheUpdate(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.backUp()
+	now := updateOf(r.destination, rotated("AKIA2", "S3CRET-now"))
+	for range 3 {
+		r.env.run("update", now)
+		r.watch(&hostReads{})
+	}
+	r.sql(`UPDATE backups_repo_passwords SET pushed_version = 1, host_version = 1`)
+	r.restoreDestinations()
+	r.disp.setOffline(repoHost, true)
+	r.env.run("update", now)
+	r.disp.setOffline(repoHost, false)
+	r.disp.plans = nil
+	r.watch(&hostReads{})
+	if d := r.listed(); d.CredentialsVersion != 2 || !slices.Equal(d.NewerCredentials, []string{"web-1"}) || len(d.OutOfDate) != 0 || len(r.disp.plans) != 0 {
+		t.Errorf("version %d, newer on %v, out of date on %v, asked for %v; want web-1 ahead of version 2 and left alone", d.CredentialsVersion, d.NewerCredentials, d.OutOfDate, r.disp.plans)
+	}
+	r.env.run("update", now)
+	r.watch(&hostReads{})
+	if d := r.listed(); d.CredentialsVersion != 5 || r.pushedVersion(repoHost) != 5 || len(d.NewerCredentials) != 0 || len(d.OutOfDate) != 0 {
+		t.Errorf("version %d, sent %d, newer on %v, out of date on %v; want 5 and none", d.CredentialsVersion, r.pushedVersion(repoHost), d.NewerCredentials, d.OutOfDate)
+	}
+}
+
+// Nothing is asked of an admin when the credentials did not change after the
+// backup, and the changes since reach the hosts.
+func TestUpdateAfterARestoreThatLostNothing(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	r.mark()
+	in := rotated("AKIA1", "")
+	for version := 2; version < 4; version++ {
+		in.Name = fmt.Sprintf("renamed-%d", version)
+		r.env.run("update", updateOf(r.destination, in))
+		r.watch(&hostReads{})
+		if d := r.listed(); d.CredentialsVersion != version || r.pushedVersion(repoHost) != version || len(d.NewerCredentials) != 0 || len(d.OutOfDate) != 0 {
+			t.Errorf("version %d, sent %d, newer on %v, out of date on %v; want %d and none", d.CredentialsVersion, r.pushedVersion(repoHost), d.NewerCredentials, d.OutOfDate, version)
+		}
+	}
+}
+
+// Darkpanel makes the key of an sftp server itself, so there is none to enter
+// after a restore: a new pair takes the place of the one only the hosts have.
+func TestKeyPairAfterAControllerRestore(t *testing.T) {
+	r := newRepoRig(t)
+	in := sftpInput(t, "box")
+	box, _ := r.env.run("create", in)
+	r.destination = box.ID
+	r.watch(lists(t, backups.RepoListEntry{Destination: box.ID, Location: "sftp:backup@backup.example.com:/srv/restic/web-1", Attachment: "A1", CredentialsVersion: 3}))
+	same := updateOf(box.ID, in)
+	_, err := r.env.plan("update", same)
+	wantField(t, "an update that keeps the key pair of the backup", err, "/newKeyPair")
+	same.NewKeyPair = true
+	if d, _ := r.env.run("update", same); d.CredentialsVersion != 4 || d.SFTP.PublicKey == box.SFTP.PublicKey || len(d.NewerCredentials) != 0 {
+		t.Errorf("credentials version %d, newer on %v, public key %s; want version 4 with a new pair", d.CredentialsVersion, d.NewerCredentials, d.SFTP.PublicKey)
+	}
+}
+
+// The version is the host's word, which must not run up the number every other
+// host has to follow.
+func TestCredentialsVersionAHostMadeUp(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{answer: func() (json.RawMessage, error) {
+		return json.RawMessage(`{"repos":[{"destination":"` + r.destination + `","attachment":"A1","credentialsVersion":9000000000000000000}]}`), nil
+	}})
+	if d, _ := r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-rotated"))); d.CredentialsVersion != 2 {
+		t.Errorf("credentials version %d after the first change, want 2", d.CredentialsVersion)
+	}
 }
 
 // An image holds the credentials of its time, whatever was sent to the host

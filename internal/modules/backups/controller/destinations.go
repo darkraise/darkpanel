@@ -59,7 +59,10 @@ const (
 	maxSecretBytes  = 512
 	maxPrefix       = 256
 	maxBasePath     = 1024
-	keyComment      = "darkpanel-backup"
+	// maxVersionsBehind is how many credentials versions a restored controller
+	// may be behind its hosts; what a host claims beyond that does not count.
+	maxVersionsBehind = 1000
+	keyComment        = "darkpanel-backup"
 )
 
 // Built on first use: every agent links this controller-only package, and
@@ -110,6 +113,7 @@ type row struct {
 	SecretCT       []byte
 	SecretsTag     string
 	Version        int
+	Restored       int // Version at a restore of the controller, until an update brings a secret; 0 otherwise
 	PublicKey      string
 	CreatedAt      time.Time
 }
@@ -423,7 +427,7 @@ func Secrets(ctx context.Context, q querier, sealer core.Sealer, id string) (map
 	return open(sealer, r)
 }
 
-const rowColumns = `id, name, kind, fields_json, secret_ct, secrets_tag, credentials_version, public_key, created_at`
+const rowColumns = `id, name, kind, fields_json, secret_ct, secrets_tag, credentials_version, restored_version, public_key, created_at`
 
 func loadRows(ctx context.Context, q querier, id string) ([]row, error) {
 	query := `SELECT ` + rowColumns + ` FROM backups_destinations`
@@ -441,7 +445,7 @@ func loadRows(ctx context.Context, q querier, id string) ([]row, error) {
 	for rows.Next() {
 		var r row
 		var f, created string
-		if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &f, &r.SecretCT, &r.SecretsTag, &r.Version, &r.PublicKey, &created); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &f, &r.SecretCT, &r.SecretsTag, &r.Version, &r.Restored, &r.PublicKey, &created); err != nil {
 			return nil, fmt.Errorf("backups: read destinations: %w", err)
 		}
 		if err := json.Unmarshal([]byte(f), &r.Fields); err != nil {
@@ -481,15 +485,22 @@ type user struct {
 // canForget reports whether u can be asked to forget its repository.
 func (u user) canForget() bool { return u.Attached && u.Enrolled }
 
-// behind reports whether u holds older credentials than r. Nothing is
-// delivered without a held password, so then only u's own word tells. A host
+// newer reports whether u holds newer credentials than destination r, as after
+// the controller was restored from a backup: a version that r has not reached,
+// or one from after the backup that this controller did not send. A host
 // without its repository holds none.
+func (u user) newer(r row) bool {
+	return u.Attached && (u.Version > r.Version || r.Restored > 0 && u.Version > max(r.Restored, u.Pushed))
+}
+
+// behind reports whether u holds older credentials than r. Nothing is
+// delivered without a held password, so then only u's own word tells.
 func (u user) behind(r row) bool {
 	holds := u.Pushed
 	if !u.Password {
 		holds = u.Version
 	}
-	return u.Attached && holds < r.Version
+	return u.Attached && holds < r.Version && !u.newer(r)
 }
 
 // users reads who uses destination id. That a host forgot its repository no
@@ -528,6 +539,24 @@ func userNames(users []user) []string {
 	return names
 }
 
+// newerOn are the users that hold newer credentials than r.
+func newerOn(users []user, r row) []string {
+	return userNames(slices.DeleteFunc(slices.Clone(users), func(u user) bool { return !u.newer(r) }))
+}
+
+// nextVersion is the credentials version of r's next change. It passes the
+// versions the hosts hold: they take none older than their own, and a
+// controller restored from a backup is behind them.
+func nextVersion(ctx context.Context, q querier, r row) (int, error) {
+	var held int
+	err := q.QueryRowContext(ctx, `SELECT coalesce(max(host_version), 0) FROM backups_repo_passwords
+		WHERE destination_id = ? AND host_version <= ?`, r.ID, r.Version+maxVersionsBehind).Scan(&held)
+	if err != nil {
+		return 0, fmt.Errorf("backups: read the credentials versions of destination %s: %w", r.ID, err)
+	}
+	return max(held, r.Version) + 1, nil
+}
+
 // listed is r as the reads and changes answer it.
 func listed(ctx context.Context, q querier, r row) (Destination, error) {
 	hosts, err := users(ctx, q, r.ID)
@@ -537,7 +566,10 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 	d := view(r)
 	d.Hosts = userNames(hosts)
 	for _, u := range hosts {
-		if u.behind(r) {
+		switch {
+		case u.newer(r):
+			d.NewerCredentials = append(d.NewerCredentials, u.Name)
+		case u.behind(r):
 			d.OutOfDate = append(d.OutOfDate, u.Name)
 		}
 		if !u.Password {
@@ -655,11 +687,11 @@ func writeRow(ctx context.Context, tx *sql.Tx, r row) error {
 	if err != nil {
 		return fmt.Errorf("backups: encode the destination settings: %w", err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO backups_destinations (`+rowColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err = tx.ExecContext(ctx, `INSERT INTO backups_destinations (`+rowColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, kind = excluded.kind, fields_json = excluded.fields_json,
-		secret_ct = excluded.secret_ct, secrets_tag = excluded.secrets_tag,
-		credentials_version = excluded.credentials_version, public_key = excluded.public_key`,
-		r.ID, r.Name, r.Kind, string(f), r.SecretCT, r.SecretsTag, r.Version, r.PublicKey, r.CreatedAt.UTC().Format(timeFormat))
+		secret_ct = excluded.secret_ct, secrets_tag = excluded.secrets_tag, credentials_version = excluded.credentials_version,
+		restored_version = excluded.restored_version, public_key = excluded.public_key`,
+		r.ID, r.Name, r.Kind, string(f), r.SecretCT, r.SecretsTag, r.Version, r.Restored, r.PublicKey, r.CreatedAt.UTC().Format(timeFormat))
 	if err != nil {
 		return fmt.Errorf("backups: store the destination: %w", err)
 	}
@@ -870,6 +902,21 @@ func (in DestinationUpdateInput) definition() definition {
 	return definition{Name: in.Name, Kind: in.Kind, S3: in.S3, B2: in.B2, SFTP: in.SFTP}
 }
 
+// keepsSecret says where in could bring a new secret and how, when it keeps
+// the stored one of the same kind; at is "" when it does not. Darkpanel makes
+// the key of an sftp destination, so there is none to enter for it.
+func (in DestinationUpdateInput) keepsSecret() (at, how string) {
+	switch {
+	case in.S3 != nil && in.S3.SecretKey == "":
+		return "/s3/secretKey", "enter the current secret access key"
+	case in.B2 != nil && in.B2.ApplicationKey == "":
+		return "/b2/applicationKey", "enter the current application key"
+	case in.SFTP != nil && !in.NewKeyPair:
+		return "/newKeyPair", "make a new key pair and add its public key to the server"
+	}
+	return "", ""
+}
+
 // change is an update's move of destination r to want; prev are r's
 // secrets.
 type change struct {
@@ -907,7 +954,17 @@ func (destinationUpdate) plan(ctx context.Context, env core.Env, in DestinationU
 		return change{}, err
 	}
 	want := r
-	want.Name, want.Kind, want.Fields, want.Version = in.Name, in.Kind, f, r.Version+1
+	want.Name, want.Kind, want.Fields = in.Name, in.Kind, f
+	if at, how := in.keepsSecret(); at == "" || in.Kind != r.Kind {
+		want.Restored = 0
+	} else if newer := newerOn(hosts, r); len(newer) > 0 {
+		// The secret of the backup would take the place of the current one.
+		return change{}, invalid(at, "newer credentials than the controller's are on "+strings.Join(newer, ", ")+
+			", as after it was restored from a backup: "+how)
+	}
+	if want.Version, err = nextVersion(ctx, q, r); err != nil {
+		return change{}, err
+	}
 	if in.Kind != KindSFTP {
 		want.PublicKey = ""
 	}
@@ -932,7 +989,7 @@ func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in Destinatio
 	}
 	diff = append(diff, core.DiffLine{Op: " ",
 		Text: "undone by restoring the previous settings and secrets as a new credentials version"})
-	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: rowHash(c.r)}, nil
+	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: fmt.Sprintf("%s;%d", rowHash(c.r), c.want.Version)}, nil
 }
 
 func (h destinationUpdate) Apply(ctx context.Context, env core.Env, in DestinationUpdateInput) (Destination, error) {
@@ -1012,7 +1069,8 @@ func before(e core.Effect) (*stateDoc, error) {
 // undoRefusal refuses to put destination r back to was, or to delete it when
 // was is nil, while the controller holds a repository password for its
 // location, or a host has a repository there: only backups.destination.delete
-// takes passwords, after a plan that names their hosts.
+// takes passwords, after a plan that names their hosts. Nor does an undo
+// replace credentials that a restored controller does not have.
 func undoRefusal(ctx context.Context, q querier, r row, was *stateDoc) error {
 	if was == nil {
 		held, err := holders(ctx, q, r.ID)
@@ -1025,7 +1083,18 @@ func undoRefusal(ctx context.Context, q querier, r row, was *stateDoc) error {
 		}
 		return notInSetup(ctx, q, r)
 	}
-	return pinned(ctx, q, r, was.Kind, was.Fields)
+	if err := pinned(ctx, q, r, was.Kind, was.Fields); err != nil {
+		return err
+	}
+	hosts, err := users(ctx, q, r.ID)
+	if err != nil {
+		return err
+	}
+	if newer := newerOn(hosts, r); len(newer) > 0 {
+		return errcode.New(errcode.BackupsDestinationInUse, fmt.Sprintf("newer credentials of destination %s than the controller's are on %s, "+
+			"as after it was restored from a backup; change the destination and enter the current ones instead", r.Name, strings.Join(newer, ", ")))
+	}
+	return nil
 }
 
 // undoCheck refuses, before the engine claims it, an undo that inverse would
@@ -1099,8 +1168,11 @@ func inverse(ctx context.Context, env core.Env, e core.Effect) error {
 		if err != nil {
 			return err
 		}
+		if r.Version, err = nextVersion(ctx, tx, r); err != nil {
+			return err
+		}
 		r.Name, r.Kind, r.Fields, r.PublicKey = was.Name, was.Kind, was.Fields, was.PublicKey
-		r.SecretCT, r.SecretsTag, r.Version = ct, was.SecretsTag, r.Version+1
+		r.SecretCT, r.SecretsTag = ct, was.SecretsTag
 		return writeRow(ctx, tx, r)
 	})
 }
@@ -1388,6 +1460,7 @@ type Destination struct {
 	CredentialsVersion int       `json:"credentialsVersion"`
 	Hosts              []string  `json:"hosts"`
 	OutOfDate          []string  `json:"outOfDate"`
+	NewerCredentials   []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp."`
 	WithoutPassword    []string  `json:"withoutPassword,omitempty" jsonschema_description:"Those of hosts whose repository password the controller does not hold. They are sent no credentials, and once such a host is lost only its recovery kit opens its backups."`
 	CannotForget       []string  `json:"cannotForget,omitempty" jsonschema_description:"Those of hosts that cannot forget their repository, because they are not enrolled or do not have it now. backups.destination.delete takes them in giveUp."`
 	CreatedAt          time.Time `json:"createdAt"`

@@ -91,6 +91,13 @@
             },
             "type": "array"
           },
+          "newerCredentials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp."
+          },
           "withoutPassword": {
             "items": {
               "type": "string"

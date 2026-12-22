@@ -25,8 +25,9 @@ const markStampLayout = "2006-01-02T15:04:05.000000000Z"
 // Mark quarantines db in one transaction (spec 10 Marking): it writes the
 // marker, moves every unfinished change and rollout to quarantined, closes
 // open listeners, sets every live panel exposure to needs_repair, makes every
-// held repository password count as needed until its host says otherwise and
-// drops every lock a quarantined change does not own.
+// held repository password count as needed until its host says otherwise, marks
+// the backup destinations' secrets as those of the backup and drops every lock
+// a quarantined change does not own.
 // The locks of quarantined records stay so that a new change on one of
 // their keys fails with lock.held naming the record, until the operator
 // resolves it.

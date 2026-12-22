@@ -273,6 +273,9 @@ darkpanel backups destination list
      They go on backing up, but the controller does not hold their passwords.
      While such a host still runs, reveal its recovery kit on its **Backups**
      tab and keep it outside Darkpanel.
+   - `newerCredentials` names the hosts that hold newer credentials of the
+     destination than the backup did. Update the destination with its current
+     ones, or an SFTP destination with a new key pair.
    - A destination that was moved since is back at its old place. When a host
      under `withoutPassword` shows another location on its **Backups** tab, move
      the destination there.

@@ -990,6 +990,13 @@
           "name": {
             "type": "string"
           },
+          "newerCredentials": {
+            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "outOfDate": {
             "items": {
               "type": "string"
@@ -1196,6 +1203,13 @@
           "name": {
             "type": "string"
           },
+          "newerCredentials": {
+            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "outOfDate": {
             "items": {
               "type": "string"
@@ -1385,6 +1399,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "newerCredentials": {
+            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "outOfDate": {
             "items": {
@@ -1840,6 +1861,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "newerCredentials": {
+            "description": "Those of hosts that hold newer credentials than the controller, as after it was restored from a backup. The next update has to bring the current secret, or a new key pair for sftp.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "outOfDate": {
             "items": {

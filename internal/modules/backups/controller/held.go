@@ -370,8 +370,10 @@ func (k knownRepo) record(ctx context.Context, tx *sql.Tx, hostID string, next k
 // AfterRestore makes every held password of a restored controller database
 // count as needed: the host may have attached a repository again that it had
 // forgotten when the backup was taken. Its next list says whether the forget
-// still stands. A database without the module's schema, because its
-// migrations failed, has nothing to change.
+// still stands. The hosts may also hold newer credentials than those of the
+// backup, so it records the version of these and forgets the hosts'. A
+// database without the module's schema, because its migrations failed, has
+// nothing to change.
 func AfterRestore(ctx context.Context, tx *sql.Tx) error {
 	var states int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('backups_repo_passwords') WHERE name = 'state'`).Scan(&states); err != nil {
@@ -383,6 +385,14 @@ func AfterRestore(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, revision = revision + 1 WHERE state = ?`,
 		repoMissing, repoForgotten); err != nil {
 		return fmt.Errorf("backups: record the held passwords as needed: %w", err)
+	}
+	for _, q := range []string{
+		`UPDATE backups_destinations SET restored_version = credentials_version WHERE restored_version = 0`,
+		`UPDATE backups_repo_passwords SET host_version = 0`,
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("backups: record the credentials versions of the backup: %w", err)
+		}
 	}
 	return nil
 }

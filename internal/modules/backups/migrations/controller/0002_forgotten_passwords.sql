@@ -14,9 +14,11 @@
 --   forgotten: the host said that it gave that attachment up. Deleting the
 --              destination takes such a password along.
 -- host_version is the destination credentials version the host last said it
--- holds. revision rises with every change of the password, the attachment or
--- the state, so a repository list asked for before one is not applied after
--- it. host_name is the host's name, for when its record is gone.
+-- holds, 0 while that is not known. It is above the destination's after the
+-- controller was restored from a backup. revision rises with every change of
+-- the password, the attachment or the state, so a repository list asked for
+-- before one is not applied after it. host_name is the host's name, for when
+-- its record is gone.
 CREATE TABLE backups_repo_passwords_new (
     host_id        TEXT NOT NULL,
     destination_id TEXT NOT NULL REFERENCES backups_destinations (id),
@@ -37,3 +39,9 @@ INSERT INTO backups_repo_passwords_new (host_id, destination_id, password_ct, pu
 DROP TABLE backups_repo_passwords;
 ALTER TABLE backups_repo_passwords_new RENAME TO backups_repo_passwords;
 CREATE INDEX backups_repo_passwords_destination ON backups_repo_passwords (destination_id);
+-- restored_version is the credentials version a destination had when the
+-- controller was restored from a backup, until an update brings a secret, and 0
+-- otherwise. The numbers after it are given a second time, so a host that lists
+-- one this controller did not send it holds a newer secret, even when the
+-- destination has the same number by now.
+ALTER TABLE backups_destinations ADD COLUMN restored_version INTEGER NOT NULL DEFAULT 0;

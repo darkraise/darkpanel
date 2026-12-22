@@ -143,9 +143,12 @@ func (p pusher) run(ctx context.Context) error {
 
 // pushDue is the SQL condition that the host of p is sent the credentials of
 // destination d: it has its repository there, an admin gave the controller the
-// password of it, and its credentials are older. A host's own word that it has
-// a repository brings it nothing, since all hosts at d share the secret.
-const pushDue = `p.password_ct IS NOT NULL AND p.state = 'attached' AND p.pushed_version < d.credentials_version`
+// password of it, and its credentials are older. user.newer says when they are
+// not, which after a restore only the host's list tells. A host's own word that
+// it has a repository brings it nothing, since all hosts at d share the secret.
+const pushDue = `p.password_ct IS NOT NULL AND p.state = 'attached'
+	AND p.pushed_version < d.credentials_version AND p.host_version <= d.credentials_version
+	AND (d.restored_version = 0 OR p.host_version BETWEEN 1 AND max(d.restored_version, p.pushed_version))`
 
 // hostsBehind are the hosts to send newer credentials of a destination.
 func hostsBehind(ctx context.Context, db *store.DB) ([]string, error) {

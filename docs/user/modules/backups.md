@@ -78,7 +78,32 @@ an online host does not take them, the controller tries again: each
 minute while another change holds the host's backup lock key, and after an
 hour when it failed otherwise. A recovery kit names the access key or the SFTP
 user the host had when it was shown: after you change one, reveal each host's
-kit again and save it. `backups.repo.list` on a host reports the version the host holds, and
+kit again and save it.
+
+After the controller was restored from a backup older than a destination's
+last change, the hosts hold newer credentials than it does. They keep these, and
+`backups.destination.list` names them under `newerCredentials`. The next update
+of the destination has to bring the current credentials, or it would send the
+hosts the old ones: it is refused without the secret key or the application key,
+and so is an undo. The key of an SFTP destination cannot be entered, since
+Darkpanel makes it. Make a new pair instead, and add its public key, which the
+answer shows, to the server at once: the hosts' backups fail until then.
+
+```sh
+darkpanel backups destination update --id <id> --new-key-pair --input box.json
+```
+
+`box.json` holds the destination's settings:
+
+```json
+{"name": "box", "kind": "sftp", "sftp": {"host": "box.example.com", "user": "backup",
+  "basePath": "/srv/backups", "knownHosts": "box.example.com ssh-ed25519 AAAA..."}}
+```
+
+Do the same again if a host that was offline until then appears under
+`newerCredentials`.
+
+`backups.repo.list` on a host reports the version the host holds, and
 what the whole repository holds at the destination: the number of its
 snapshots, of every plan, counted after each run and after an existing
 repository is attached, and the space they take, worked out at most once a
@@ -576,7 +601,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.destination.create` | Compensable | `admin` on every host | Adds a destination. The undo deletes it, unless a host's repository is there. |
 | `backups.destination.update` | Compensable | `admin` on every host | Changes a destination. The undo restores the previous settings and secrets as a new credentials version. |
 | `backups.destination.delete` | Irreversible | `admin` on every host | Deletes a destination no host repository uses, with the repository passwords the controller still holds for it. `giveUp` names hosts that cannot forget their repository and will not need its password. The confirmation phrase is its name. |
-| `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. It marks the hosts with older credentials, those that cannot forget their repository, and those whose repository password the controller does not hold. |
+| `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. It marks the hosts with older credentials, those with newer ones than a restored controller, those that cannot forget their repository, and those whose repository password the controller does not hold. |
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
 | `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
 | `backups.repo.init` | Composite | `admin` on the host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` (the controller's sealed copy). The undo removes Darkpanel's record and secrets; the data stays. |
@@ -625,7 +650,7 @@ the undo of an earlier one.
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
 | `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
-| `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot. A new location is refused as long as a host has a repository there or the controller holds the password of one: add another destination instead. See [Destinations](#destinations). |
+| `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot. A new location is refused as long as a host has a repository there or the controller holds the password of one: add another destination instead. An undo is refused while a host holds newer credentials than the controller. See [Destinations](#destinations). |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
 | `databases.engine_refused` | PostgreSQL or MySQL refused the dump, or a statement of the restore. An admin of the host reads the engine's own words in the run's cause or the change's error. |
