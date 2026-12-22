@@ -27,6 +27,10 @@ type Dialogue =
   | { kind: "test"; destination: BackupDestination }
   | { kind: "delete"; destination: BackupDestination }
 
+// How often the list is read while hosts still hold old credentials: they are
+// sent after the change that made them has ended.
+const STALE_POLL_MS = 10_000
+
 type ProbeResult = { result: "reachable" | "unauthorised" | "host_key_mismatch" | "unreachable"; detail?: string }
 
 // The four answers of backups.destination.test, in words (spec UX-2).
@@ -198,7 +202,11 @@ function DestinationsTable({ destinations, hosts, onPick }: { destinations: Back
 
 export function BackupDestinationsPage() {
   usePageTitle("Backup destinations")
-  const destinations = useQuery({ queryKey: DESTINATIONS_QUERY_KEY, queryFn: listDestinations })
+  const destinations = useQuery({
+    queryKey: DESTINATIONS_QUERY_KEY,
+    queryFn: listDestinations,
+    refetchInterval: ({ state }) => (state.data?.destinations.some((d) => d.outOfDate.length > 0) ? STALE_POLL_MS : false),
+  })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const [dialogue, setDialogue] = useState<Exclude<Dialogue, { kind: "delete" }> | null>(null)
   const close = () => setDialogue(null)

@@ -1,11 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { expect, test } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 import type { Host, Session } from "@/api/types"
 import { App } from "@/app"
 import { adminSession, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import type { BackupDestination } from "@/lib/backup-destinations"
 import { BackupDestinationsPage } from "./backup-destinations"
+
+afterEach(() => void vi.useRealTimers())
 
 const route = (action: string, op: string) => `POST /api/v1/actions/${action}/v1/${op}`
 
@@ -160,6 +162,17 @@ test("hosts with old credentials are named", async () => {
   expect(await screen.findByText("Credentials out of date on db-2")).toBeTruthy()
   expect(screen.getByText("Credentials out of date on 2 hosts")).toBeTruthy()
   expect(screen.getByText("Out of date: web-1, db-2")).toBeTruthy()
+})
+
+test("the mark goes once the hosts have the new credentials", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let outOfDate = ["h2"]
+  stub([], { [route("backups.destination.list", "read")]: () => ({ body: { output: { destinations: [{ ...s3, outOfDate }] } } }) })
+  renderWithProviders(<BackupDestinationsPage />)
+  expect(await screen.findByText("Credentials out of date on db-2")).toBeTruthy()
+  outOfDate = []
+  await vi.advanceTimersByTimeAsync(10_000)
+  await waitFor(() => expect(screen.queryByText("Credentials out of date on db-2")).toBeNull())
 })
 
 function renderApp(session: Session, path: string) {
