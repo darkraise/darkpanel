@@ -463,6 +463,32 @@ describe("the secrets of a stack", () => {
     expect(planned).toEqual([])
   })
 
+  test("a pasted value of several lines is refused at its field, since its line breaks would be lost", async () => {
+    const { user, planned } = setup()
+    const dialog = await form(user)
+    const field = (label: string) => within(dialog).getByLabelText<HTMLInputElement>(label)
+    const saidOf = (label: string) => document.getElementById(field(label).getAttribute("aria-describedby") ?? "")?.textContent
+    const SEVERAL = "The pasted text has several lines and was left out: a value is one line"
+    const pem = "-----BEGIN KEY-----\nabc\n-----END KEY-----\n"
+    for (const label of ["New value of DATABASE_URL", "Variable 1 value"]) {
+      await user.click(field(label))
+      await user.paste(pem)
+      expect([field(label).value, saidOf(label)]).toEqual(["", SEVERAL])
+    }
+    // The other changes do not go without the value the user believes is there.
+    await user.click(within(dialog).getByRole("button", { name: "Remove SMTP_PASSWORD" }))
+    await user.click(within(dialog).getByRole("button", { name: "Remove variable 1" }))
+    await press(user, "Review change")
+    await waitFor(() => expect(document.activeElement).toBe(field("New value of DATABASE_URL")))
+    expect(planned).toEqual([])
+
+    await user.paste("one line\n")
+    expect(saidOf("New value of DATABASE_URL")).toBeUndefined()
+    await press(user, "Review change")
+    expect(await screen.findByRole("dialog", { name: "Save the secrets of shop" })).toBeTruthy()
+    expect(planned.map((p) => p.input)).toEqual([{ name: "shop", env: { DATABASE_URL: "one line" }, removeEnv: ["SMTP_PASSWORD"] }])
+  })
+
   test("a stored user and token stay, are replaced together or go", async () => {
     const { user, planned } = setup({ routes: one({ auth: "token", hostKey: undefined, credentials: true } as Partial<M12Stack>) })
     const dialog = await form(user)

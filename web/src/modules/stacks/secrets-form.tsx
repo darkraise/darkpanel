@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode, type SyntheticEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Undo2, X } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
@@ -21,7 +21,11 @@ interface Pair {
   id: number
   name: string
   value: string
+  // Whether the last paste into the value had several lines.
+  several?: boolean
 }
+
+const SEVERAL = "The pasted text has several lines and was left out: a value is one line"
 
 const ROW = "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] items-center gap-2"
 
@@ -34,9 +38,18 @@ interface PairInputProps {
   placeholder?: string
   autoFocus?: boolean
   onChange: (value: string) => void
+  // A text of several lines was pasted and left out.
+  onSeveral?: () => void
 }
 
-function PairInput({ id, label, value, error, secret = false, placeholder, autoFocus, onChange }: PairInputProps) {
+function PairInput({ id, label, value, error, secret = false, placeholder, autoFocus, onChange, onSeveral }: PairInputProps) {
+  // An input drops line breaks without a word, and a value is never shown
+  // again, so a pasted key would be stored broken. A last one is no loss.
+  function insert(e: SyntheticEvent, data: DataTransfer) {
+    if (onSeveral === undefined || !/[\r\n]/.test(data.getData("text").replace(/\r?\n$/, ""))) return
+    e.preventDefault()
+    onSeveral()
+  }
   return (
     <Input
       id={id}
@@ -51,6 +64,8 @@ function PairInput({ id, label, value, error, secret = false, placeholder, autoF
       aria-invalid={error !== undefined}
       aria-describedby={error !== undefined ? `${id}-note` : undefined}
       onChange={(e) => onChange(e.target.value)}
+      onPaste={(e) => insert(e, e.clipboardData)}
+      onDrop={(e) => insert(e, e.dataTransfer)}
     />
   )
 }
@@ -116,11 +131,13 @@ interface Draft {
   // New values of saved names, and the saved names to remove.
   typed: Map<string, string>
   removed: string[]
+  // The saved names whose last pasted value had several lines.
+  several: string[]
   added: Pair[]
 }
 
 function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, onCancel, onReview }: SecretsFormProps & { saved: Saved; title: string }) {
-  const [draft, setDraft] = useState<Draft>({ user: "", token: "", forget: false, typed: new Map(), removed: [], added: [{ id: 0, name: "", value: "" }] })
+  const [draft, setDraft] = useState<Draft>({ user: "", token: "", forget: false, typed: new Map(), removed: [], several: [], added: [{ id: 0, name: "", value: "" }] })
   const [submitted, setSubmitted] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
   const plan = useFormPlan({
@@ -130,15 +147,21 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
     // The plan holds the values, so the review is not given them.
     onPlanned: (made) => onReview({ action: SECRETS, title: `Save the secrets of ${name}`, input: { name }, done: `Secrets of ${name} saved`, plan: made, next: onNext }),
   })
-  const { user, token, typed, removed, added } = draft
+  const { user, token, typed, removed, several, added } = draft
 
   const removeEnv = saved.envNames.filter((n) => removed.includes(n))
   const replaced = saved.envNames.filter((n) => !removed.includes(n) && (typed.get(n) ?? "") !== "")
-  const pairs = added.filter((p) => p.name !== "" || p.value !== "")
+  const pairs = added.filter((p) => p.name !== "" || p.value !== "" || p.several)
+  const valueProblem = (p: Pair) => {
+    if (p.several) return SEVERAL
+    return p.value === "" ? "Enter a value" : envValueProblem(p.value)
+  }
   const problemsOf = (p: Pair) =>
-    pairs.includes(p)
-      ? { name: envNameProblem(p.name, [...saved.envNames, ...pairs.filter((o) => o !== p).map((o) => o.name)]), value: p.value === "" ? "Enter a value" : envValueProblem(p.value) }
-      : {}
+    pairs.includes(p) ? { name: envNameProblem(p.name, [...saved.envNames, ...pairs.filter((o) => o !== p).map((o) => o.name)]), value: valueProblem(p) } : {}
+  const savedProblem = (n: string) => {
+    if (removed.includes(n)) return undefined
+    return several.includes(n) ? SEVERAL : envValueProblem(typed.get(n) ?? "")
+  }
 
   const clearHttps = saved.credentials && draft.forget
   const signsIn = auth === "token" && !clearHttps
@@ -148,7 +171,7 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
   const tokenProblem = signsIn && token === "" && (needed || user !== "") ? "Enter the token" : undefined
   const credentials = signsIn && user !== "" && token !== ""
 
-  const problems = [userProblem, tokenProblem, ...replaced.map((n) => envValueProblem(typed.get(n) ?? "")), ...pairs.flatMap((p) => Object.values(problemsOf(p)))]
+  const problems = [userProblem, tokenProblem, ...saved.envNames.map(savedProblem), ...pairs.flatMap((p) => Object.values(problemsOf(p)))]
   const sound = problems.every((p) => p === undefined)
   const nothing = sound && pairs.length + replaced.length + removeEnv.length === 0 && !credentials && !clearHttps
 
@@ -223,7 +246,7 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
             const id = `stack-env-${n}`
             const gone = removed.includes(n)
             const value = typed.get(n) ?? ""
-            const error = gone ? undefined : envValueProblem(value)
+            const error = savedProblem(n)
             return (
               <li key={n} className={ROW}>
                 {/* Whole, since names often differ at their end only. */}
@@ -231,9 +254,18 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
                 {gone ? (
                   <span className="text-xs text-muted-foreground">Removed when you save</span>
                 ) : (
-                  <PairInput id={id} label={`New value of ${n}`} secret placeholder="••••••••" value={value} error={error} onChange={(v) => set({ typed: new Map(typed).set(n, v) })} />
+                  <PairInput
+                    id={id}
+                    label={`New value of ${n}`}
+                    secret
+                    placeholder="••••••••"
+                    value={value}
+                    error={error}
+                    onChange={(v) => set({ typed: new Map(typed).set(n, v), several: several.filter((o) => o !== n) })}
+                    onSeveral={() => set({ several: [...several, n] })}
+                  />
                 )}
-                <IconButton label={`${gone ? "Keep" : "Remove"} ${n}`} onClick={() => set({ removed: gone ? removed.filter((r) => r !== n) : [...removed, n] })}>
+                <IconButton label={`${gone ? "Keep" : "Remove"} ${n}`} onClick={() => set({ removed: gone ? removed.filter((r) => r !== n) : [...removed, n], several: several.filter((o) => o !== n) })}>
                   {gone ? <Undo2 aria-hidden /> : <X aria-hidden />}
                 </IconButton>
                 <PairError id={id} error={error} />
@@ -244,11 +276,19 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
             const id = `stack-env-new-${p.id}`
             const wrong = problemsOf(p)
             const nameError = submitted || p.name !== "" ? wrong.name : undefined
-            const valueError = submitted || p.value !== "" ? wrong.value : undefined
+            const valueError = submitted || p.value !== "" || p.several ? wrong.value : undefined
             return (
               <li key={p.id} className={ROW}>
                 <PairInput id={`${id}-name`} label={`Variable ${i + 1} name`} autoFocus={p.id > 0} value={p.name} error={nameError} onChange={(v) => setPair(p.id, { name: v })} />
-                <PairInput id={`${id}-value`} label={`Variable ${i + 1} value`} secret value={p.value} error={valueError} onChange={(v) => setPair(p.id, { value: v })} />
+                <PairInput
+                  id={`${id}-value`}
+                  label={`Variable ${i + 1} value`}
+                  secret
+                  value={p.value}
+                  error={valueError}
+                  onChange={(v) => setPair(p.id, { value: v, several: false })}
+                  onSeveral={() => setPair(p.id, { several: true })}
+                />
                 <IconButton
                   label={`Remove variable ${i + 1}`}
                   onClick={() => {
