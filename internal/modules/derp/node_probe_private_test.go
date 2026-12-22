@@ -212,6 +212,7 @@ func TestV1r16ProbeErrorsUseTheFixedVocabulary(t *testing.T) {
 		{"a TLS alert", tls.AlertError(40), "tls_handshake_failed"},
 		{"a server that does not speak TLS", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, "tls_handshake_failed"},
 		{"a plain HTTP answer to the handshake", http.ErrSchemeMismatch, "tls_handshake_failed"},
+		{"a dial this host itself refuses", &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.EACCES)}, "failed"},
 		{"anything else", errors.New("boom " + internal), "failed"},
 	} {
 		t.Run("tls "+tc.name, func(t *testing.T) {

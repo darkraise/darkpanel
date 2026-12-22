@@ -8,18 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/derp/server"
+	"github.com/darkraise/darkpanel/internal/netguard"
 )
 
 const (
@@ -30,24 +28,6 @@ const (
 	nodeProbeMinRegion    = 900
 	nodeProbeMaxRegion    = 999
 )
-
-// nodeProbeRefused holds the ranges that reach internal networks and that netip.Addr's own predicates do not cover:
-// shared CGNAT space (RFC 6598), the IPv4 special-purpose forms, the IPv6 forms that carry an IPv4 address or tunnel
-// to one, and deprecated site-local space.
-var nodeProbeRefused = []netip.Prefix{
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("::/96"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2001::/32"),
-	netip.MustParsePrefix("2002::/16"),
-	netip.MustParsePrefix("::ffff:0:0:0/96"),
-	netip.MustParsePrefix("fec0::/10"),
-}
 
 // The TLS probe marks these failures so that nodeProbeFailure can name them.
 var (
@@ -101,8 +81,8 @@ func (h nodeProbeHandler) Read(ctx context.Context, env core.Env, in NodeProbeIn
 }
 
 // nodeProbeCheck refuses an input this host must not probe. The input makes this host send a request to the named
-// address, so every class nodeProbeAllowedAddr lists is refused: the controller's own servers are never on them, and
-// a probe must not reach into the networks behind the agent's host. nodeProbeResolve refuses the same classes among
+// address, so every address nodeProbeAllowedAddr refuses is refused here: the controller's own servers never have one,
+// and a probe must not reach into the networks behind the agent's host. nodeProbeResolve refuses the same ones among
 // the addresses a name resolves to.
 func nodeProbeCheck(in NodeProbeInput) error {
 	if in.HostName == "" {
@@ -139,19 +119,9 @@ func nodeProbeRefuse(path, message string) error {
 		Fields: []errcode.FieldError{{Path: path, Message: message}}})
 }
 
-// nodeProbeAllowedAddr reports whether a is an IP literal without a zone outside the refused classes: loopback,
-// unspecified, multicast, link-local, private (RFC 1918 or ULA fc00::/7), shared (CGNAT 100.64.0.0/10), this-network
-// 0.0.0.0/8, IETF protocol assignments 192.0.0.0/24, benchmarking 198.18.0.0/15, reserved 240.0.0.0/4, IPv4-compatible
-// ::/96, NAT64 64:ff9b::/96 and 64:ff9b:1::/48, Teredo 2001::/32, 6to4 2002::/16, IPv4-translated ::ffff:0:0:0/96 and
-// deprecated site-local fec0::/10, in their IPv4-mapped forms too.
-func nodeProbeAllowedAddr(a netip.Addr) bool {
-	if a.Zone() != "" {
-		return false
-	}
-	a = a.Unmap()
-	return !a.IsLoopback() && !a.IsUnspecified() && !a.IsMulticast() && !a.IsLinkLocalUnicast() && !a.IsPrivate() &&
-		!slices.ContainsFunc(nodeProbeRefused, func(p netip.Prefix) bool { return p.Contains(a) })
-}
+// nodeProbeAllowedAddr reports whether a is a public address without a zone, by the rule of netguard.Public, which
+// refuses an address in its IPv4-mapped form too.
+func nodeProbeAllowedAddr(a netip.Addr) bool { return netguard.Public.Allows(a) }
 
 // nodeProbeDNSName reports whether s is a lower-case DNS name of at most 253 bytes with at least two labels.
 func nodeProbeDNSName(s string) bool {
@@ -349,7 +319,6 @@ func nodeProbeFailure(err error, stun bool) string {
 		invalid   x509.CertificateInvalidError
 		alert     tls.AlertError
 		record    tls.RecordHeaderError
-		netErr    net.Error
 	)
 	switch {
 	case errors.Is(err, errProbePinMismatch):
@@ -361,18 +330,14 @@ func nodeProbeFailure(err error, stun bool) string {
 		return "certificate_not_trusted"
 	case errors.As(err, &alert), errors.As(err, &record), errors.Is(err, http.ErrSchemeMismatch):
 		return "tls_handshake_failed"
-	case errors.Is(err, syscall.ECONNREFUSED):
-		return "connection_refused"
-	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
-		return "unreachable"
-	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
-		if stun {
-			return "no_stun_answer"
-		}
-		return "timeout"
-	default:
-		return "failed"
 	}
+	switch class := netguard.Failure(err); {
+	case class == "timeout" && stun:
+		return "no_stun_answer"
+	case class == "connection_refused", class == "unreachable", class == "timeout":
+		return class
+	}
+	return "failed"
 }
 
 // readNodeProbe asks host hostID's agent to probe the server in describes, through its derp.node.probe/v1.
