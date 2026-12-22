@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, test, vi } from "vitest"
 import type { Change, Scope } from "@/api/types"
-import { destinationsDefault, instancesDefault, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, instancesDefault, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
-import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
 
 const BASE = "POST /api/v1/hosts/h1/actions"
@@ -22,6 +22,12 @@ async function menu(of: string, item: string) {
 }
 
 const NO_REPOSITORY = { [read("repo.list")]: ok({ repos: [] }) }
+
+// RESTORED is web-1 on a controller that knows its repository only from it.
+const RESTORED: Record<string, StubHandler> = {
+  "POST /api/v1/actions/core.host.list/v1/read": ok({ hosts: [makeHost()] }),
+  "POST /api/v1/actions/backups.destination.list/v1/read": ok({ destinations: destinationsRestored.map((d) => ({ ...d, elsewhere: ["web-1"] })) }),
+}
 
 // setUpRoutes answers one setup of a repository after another; codes are the
 // errors their host steps fail with, none for one that completes.
@@ -194,6 +200,27 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
       await screen.findByLabelText("Repository password")
       await press("Use the existing repository")
       await screen.findByText("Paste the password from the recovery kit")
+    },
+  ],
+  ["repository to set up again", RESTORED, "admin", () => screen.findByRole("button", { name: "Set up again: Offsite S3" })],
+  [
+    "repository set up again without a password",
+    RESTORED,
+    "admin",
+    async () => {
+      await press("Set up again: Offsite S3")
+      await press("Set up again")
+      await screen.findByText("Paste the password from the recovery kit")
+    },
+  ],
+  [
+    "forget without a held password",
+    { ...RESTORED, [read("plan.list")]: ok({ plans: [] }), [`${BASE}/backups.repo.forget/v1/plan`]: { body: makePlan("backups.repo.forget", { hostId: "h1", confirmation: "web-1" }) } },
+    "admin",
+    async () => {
+      await screen.findByText("Password not held by Darkpanel")
+      await menu("Offsite S3", "Forget")
+      await screen.findByText(/^Save the recovery kit first/)
     },
   ],
   [

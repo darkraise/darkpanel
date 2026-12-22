@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, test } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
-import { makeHost, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import * as m12 from "@/modules/m12-fixtures"
 import type { BackupDestination } from "@/lib/backup-destinations"
 import { BackupDestinationsPage } from "./backup-destinations"
@@ -10,6 +10,8 @@ import { BackupDestinationsPage } from "./backup-destinations"
 const LIST = "POST /api/v1/actions/backups.destination.list/v1/read"
 const HOSTS = "POST /api/v1/actions/core.host.list/v1/read"
 const TEST = "POST /api/v1/actions/backups.destination.test/v1/read"
+const UPDATE = "POST /api/v1/actions/backups.destination.update/v1/plan"
+const DELETE = "POST /api/v1/actions/backups.destination.delete/v1/plan"
 const THEMES = ["light", "dark"] as const
 
 // worst is 40 destinations with 48-character names (the longest a name may
@@ -23,6 +25,7 @@ const worst: BackupDestination[] = Array.from({ length: 40 }, (_, i) => ({
 }))
 
 const DEFAULT: StubHandler = { body: { output: { destinations: m12.destinationsDefault } } }
+const RESTORED: StubHandler = { body: { output: { destinations: m12.destinationsRestored } } }
 
 async function menu(name: string, item?: string) {
   const user = userEvent.setup()
@@ -51,6 +54,21 @@ const STATES: [string, StubHandler, () => Promise<unknown>][] = [
   ["empty", { body: { output: { destinations: [] } } }, () => screen.findByRole("button", { name: "Add destination" })],
   ["default", DEFAULT, () => screen.findByText("Storage box")],
   ["worst case", { body: { output: { destinations: worst } } }, () => screen.findByText(worst[39]!.name)],
+  ["hosts to act on", RESTORED, () => screen.findAllByRole("link", { name: "Set up again on web-1" })],
+  ["a delete that gives hosts up", RESTORED, async () => {
+    await menu("Backblaze archive", "Delete")
+    await screen.findByText(/^Darkpanel holds no password for web-1/)
+  }],
+  ["an S3 form without the key it needs", RESTORED, async () => {
+    await menu("Offsite S3", "Edit")
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Review change" }))
+    await screen.findByText("Darkpanel holds an older key than db-1. Enter the current one.", { selector: ".text-destructive-text" })
+  }],
+  ["an SFTP form whose edit was refused without a new key pair", RESTORED, async () => {
+    await menu("Storage box", "Edit")
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Review change" }))
+    await screen.findByText(m12.newKeyPairRefusal)
+  }],
   ["the menu of one in use", DEFAULT, async () => {
     await menu("Offsite S3")
     await screen.findByText(/^Used by /)
@@ -82,6 +100,8 @@ test.each(THEMES.flatMap((theme) => STATES.map(([name, list, ready]) => [name, t
     document.documentElement.classList.toggle("dark", theme === "dark")
     stubFetch({
       [LIST]: list,
+      [UPDATE]: { status: 422, body: { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path: "/newKeyPair", message: m12.newKeyPairRefusal }] } },
+      [DELETE]: { body: makePlan("backups.destination.delete", { confirmation: "Backblaze archive" }) },
       [HOSTS]: { body: { output: { hosts: [makeHost()] } } },
       [TEST]: { body: { output: { result: "unreachable", detail: "dial tcp 203.0.113.7:443: connection refused" } } },
     })
