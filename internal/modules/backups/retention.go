@@ -54,11 +54,10 @@ func keepArgs(k Retention) []string {
 // retain applies the plan's retention to its repository once the run's
 // snapshots are taken, under the same host lock (spec 2.4 step 6): first it
 // forgets what dumps that were cut short left, since that would take the
-// place of a good dump in the keep rules; then come the keep rules, with a
-// prune when the repository's last one is a week old; the pre-restore
-// snapshots older than 30 days; and a check when the repository's last one
-// is a week old. It stops at the first step that fails, and the next run
-// starts over.
+// place of a good dump in the keep rules; then come the keep rules; the
+// pre-restore snapshots older than 30 days; and a prune and a check, each
+// when the repository's last one is a week old. It stops at the first step
+// that fails, and the next run starts over.
 func (r *runner) retain(ctx context.Context) error {
 	var lastPrune, lastCheck string
 	if err := r.d.DB.Read().QueryRowContext(ctx, `SELECT last_prune, last_check FROM backups_repos WHERE destination_id = ?`, r.plan.Repo).
@@ -70,21 +69,22 @@ func (r *runner) retain(ctx context.Context) error {
 	}
 	now := r.d.Clock.Now()
 	args := append([]string{"forget", "--tag", "plan:" + r.plan.Slug, "--group-by", "tags"}, keepArgs(r.plan.Retention)...)
-	args = append(args, "--retry-lock", "30m")
-	prune := due(lastPrune, now, pruneEvery)
-	if prune {
-		args = append(args, "--prune")
-	}
-	if _, err := resticRun(ctx, r.rc, args...); err != nil {
+	if _, err := resticRun(ctx, r.rc, append(args, "--retry-lock", "30m")...); err != nil {
 		return err
-	}
-	if prune {
-		if err := r.mark(ctx, now, `UPDATE backups_repos SET last_prune = ? WHERE destination_id = ?`); err != nil {
-			return err
-		}
 	}
 	if err := r.forgetPreRestore(ctx, now); err != nil {
 		return err
+	}
+	// Not by forget's --prune, which restic passes over when that very call
+	// removed no snapshot: a plan with none to remove would then take the
+	// week's prune from those that forgot some.
+	if due(lastPrune, now, pruneEvery) {
+		if _, err := resticRun(ctx, r.rc, "prune", "--retry-lock", "30m"); err != nil {
+			return err
+		}
+		if err := r.mark(ctx, now, `UPDATE backups_repos SET last_prune = ? WHERE destination_id = ?`); err != nil {
+			return err
+		}
 	}
 	if !due(lastCheck, now, checkEvery) {
 		return nil

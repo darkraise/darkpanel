@@ -584,6 +584,7 @@ var resticCommands = map[string]struct {
 		},
 		check: func(ops []string, _ map[string][]string) error { return resticAll(ops, resticSnapshotID.MatchString) },
 	},
+	"prune": {flags: map[string]resticFlag{"--retry-lock": resticRetryLock}, check: resticNoOperands},
 	"check": {flags: map[string]resticFlag{"--retry-lock": resticRetryLock}, check: resticNoOperands},
 	"restore": {
 		flags: map[string]resticFlag{"--target": {value: execCleanAbs}, "--include": resticIncludes, "--delete": {}},

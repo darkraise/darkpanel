@@ -1157,7 +1157,7 @@ func TestRunSFTPKey(t *testing.T) {
 		t.Fatalf("record %+v, want the files, the volume, shop and the globals stored", rec)
 	}
 	calls := restic()
-	for _, sub := range []string{"list", "backup", "forget", "snapshots", "check", "stats"} {
+	for _, sub := range []string{"list", "backup", "forget", "prune", "snapshots", "check", "stats"} {
 		if len(r.pipe.ran(sub)) == 0 {
 			t.Errorf("the run made no restic %s, so this test checks none", sub)
 		}
@@ -1218,7 +1218,7 @@ func hides(t *testing.T, what, text string) {
 // module, the journal of a plan's unit. None tells where the repository is,
 // whichever of a run's restic calls fails.
 func TestRunTellsNoLocation(t *testing.T) {
-	for _, sub := range []string{"backup", "snapshots", "list", "forget", "check", "stats"} {
+	for _, sub := range []string{"backup", "snapshots", "list", "forget", "prune", "check", "stats"} {
 		t.Run(sub, func(t *testing.T) {
 			var log bytes.Buffer
 			old := slog.Default()

@@ -154,44 +154,46 @@ func TestForgetKeepRules(t *testing.T) {
 		}
 		return core.CmdResult{}, nil
 	}
-	kept := func(slug string) []string {
+	// kept runs plan slug and answers its keep rules' forget and whether it
+	// pruned after it.
+	kept := func(slug string) (forget []string, pruned bool) {
 		t.Helper()
-		before := len(r.pipe.ran("forget"))
+		forgets, prunes := len(r.pipe.ran("forget")), len(r.pipe.ran("prune"))
 		if rec := r.mustRun(slug); rec.State != RunSucceeded || rec.ErrorCode != "" {
 			t.Fatalf("run of %s: %+v, want succeeded", slug, rec)
 		}
-		calls := r.pipe.ran("forget")[before:]
+		calls := r.pipe.ran("forget")[forgets:]
 		if len(calls) != 1 || calls[0].Env["RESTIC_PASSWORD"] != repoPassword {
 			t.Fatalf("restic forget calls %+v, want one with the repository password", calls)
 		}
-		return bare(calls[0])
+		return bare(calls[0]), len(r.pipe.ran("prune")) > prunes
 	}
 	rules := []string{"forget", "--tag", "plan:a", "--group-by", "tags", "--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "6", "--retry-lock", "30m"}
-	if got, want := kept("a"), append(slices.Clone(rules), "--prune"); !slices.Equal(got, want) {
-		t.Errorf("day 0: restic %q, want %q", got, want)
+	want := func(when, slug string, rules []string, prune bool) {
+		t.Helper()
+		if got, pruned := kept(slug); !slices.Equal(got, rules) || pruned != prune {
+			t.Errorf("%s: restic %q and pruned %v, want %q and %v", when, got, pruned, rules, prune)
+		}
 	}
-	if got, want := kept("b"), []string{"forget", "--tag", "plan:b", "--group-by", "tags", "--keep-last", "3", "--keep-hourly", "24", "--keep-yearly", "2",
-		"--retry-lock", "30m"}; !slices.Equal(got, want) {
-		t.Errorf("plan b, whose repository plan a has just pruned: restic %q, want %q", got, want)
-	}
+	want("day 0", "a", rules, true)
+	want("plan b, whose repository plan a has just pruned", "b", []string{"forget", "--tag", "plan:b", "--group-by", "tags", "--keep-last", "3",
+		"--keep-hourly", "24", "--keep-yearly", "2", "--retry-lock", "30m"}, false)
 	if prune, _ := r.marks("D1"); prune != start.Format(timeFormat) {
 		t.Errorf("last prune %q, want day 0", prune)
 	}
 	r.clock.Advance(3 * day)
-	if got := kept("a"); !slices.Equal(got, rules) {
-		t.Errorf("day 3: restic %q, want %q without a prune", got, rules)
-	}
+	want("day 3", "a", rules, false)
 	r.clock.Advance(4*day - time.Second)
-	if got := kept("a"); !slices.Equal(got, rules) {
-		t.Errorf("a second short of day 7: restic %q, want no prune", got)
-	}
+	want("a second short of day 7", "a", rules, false)
 	r.clock.Advance(day + time.Second)
-	if got, want := kept("a"), append(slices.Clone(rules), "--prune"); !slices.Equal(got, want) {
-		t.Errorf("day 8: restic %q, want %q", got, want)
-	}
+	want("day 8", "a", rules, true)
 	if prune, _ := r.marks("D1"); prune != start.Add(8*day).Format(timeFormat) {
 		t.Errorf("last prune %q, want day 8", prune)
 	}
+	if got, want := bare(r.pipe.ran("prune")[0]), []string{"prune", "--retry-lock", "30m"}; !slices.Equal(got, want) {
+		t.Errorf("restic %q, want %q", got, want)
+	}
+	allowedByRules(t, r.pipe.ran("prune"))
 	allowedByRules(t, r.pipe.ran("forget"))
 
 	// A forget that fails makes the run partial with its code, and nothing
@@ -205,22 +207,31 @@ func TestForgetKeepRules(t *testing.T) {
 		}
 		return n
 	}
-	checks, lists := len(r.pipe.ran("check")), listed()
+	checks, prunes, lists := len(r.pipe.ran("check")), len(r.pipe.ran("prune")), listed()
 	r.pipe.run = resticFails("forget", "Fatal: unable to create lock in backend: "+repoSecret)
 	rec := r.mustRun("a")
 	if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || !strings.Contains(rec.Cause, "unable to create lock") ||
 		strings.Contains(rec.Cause, repoSecret) || rec.Snapshots[0].State != RunSucceeded {
 		t.Errorf("record %+v, want partial with restic's message redacted and its snapshot succeeded", rec)
 	}
-	if prune, _ := r.marks("D1"); prune != start.Add(8*day).Format(timeFormat) {
-		t.Errorf("last prune %q after a failed prune, want day 8 still", prune)
-	}
-	if len(r.pipe.ran("check")) != checks || listed() != lists {
+	if len(r.pipe.ran("check")) != checks || len(r.pipe.ran("prune")) != prunes || listed() != lists {
 		t.Errorf("restic ran on after the failed forget: %+v", r.pipe.calls)
 	}
 	if l := r.runList(RunListInput{State: RunPartial}); len(l.Runs) != 1 || l.Runs[0].ErrorCode != rec.ErrorCode {
 		t.Errorf("run.list of partial runs: %+v", l.Runs)
 	}
+
+	// So does a prune that fails, and the next run prunes.
+	r.pipe.run = resticFails("prune", "Fatal: index is not complete")
+	if rec := r.mustRun("a"); rec.State != RunPartial || !strings.Contains(rec.Cause, "index is not complete") || len(r.pipe.ran("check")) != checks {
+		t.Errorf("record %+v after %d checks, want partial with the prune's message and no check", rec, len(r.pipe.ran("check"))-checks)
+	}
+	if prune, _ := r.marks("D1"); prune != start.Add(8*day).Format(timeFormat) {
+		t.Errorf("last prune %q after a failed prune, want day 8 still", prune)
+	}
+	r.pipe.run = nil
+	want("after a failed prune", "b", []string{"forget", "--tag", "plan:b", "--group-by", "tags", "--keep-last", "3",
+		"--keep-hourly", "24", "--keep-yearly", "2", "--retry-lock", "30m"}, true)
 }
 
 func TestForgetCutDbSnapshots(t *testing.T) {
@@ -349,6 +360,11 @@ func TestPreRestoreForget(t *testing.T) {
 		snap(54, 45*day, "restore-of:gone"),
 	)})
 	r.mustRun("a")
+	// Their data goes with the prune that follows.
+	if i := slices.IndexFunc(r.pipe.calls, func(c core.Cmd) bool { return c.Args[0] == "prune" }); i < 0 ||
+		slices.ContainsFunc(r.pipe.calls[i:], func(c core.Cmd) bool { return c.Args[0] == "forget" }) {
+		t.Errorf("restic calls %+v, want a prune after every forget", r.pipe.calls)
+	}
 	forgets, lists := r.pipe.ran("forget"), r.pipe.ran("snapshots")
 	if want := []string{"forget", "--retry-lock", "30m", snapshotN(52), snapshotN(53), snapshotN(54)}; len(forgets) != 2 || !slices.Equal(bare(forgets[1]), want) {
 		t.Fatalf("restic forget calls %+v, want the keep rules and then %q", forgets, want)
@@ -416,10 +432,10 @@ func TestCheckWeekly(t *testing.T) {
 	// back, do not put the next ones off.
 	ahead := start.Add(400 * day).Format(timeFormat)
 	r.exec(`UPDATE backups_repos SET last_check = ?, last_prune = ?`, ahead, ahead)
+	prunes := len(r.pipe.ran("prune"))
 	r.mustRun("a")
-	forgets := r.pipe.ran("forget")
-	if prune, check := r.marks("D1"); checks() != 4 || !slices.Contains(forgets[len(forgets)-1].Args, "--prune") || check != start.Add(7*day).Format(timeFormat) || prune != check {
-		t.Errorf("%d checks, last forget %q, last prune %q and check %q; want a check and a prune now", checks(), forgets[len(forgets)-1].Args, prune, check)
+	if prune, check := r.marks("D1"); checks() != 4 || len(r.pipe.ran("prune")) != prunes+1 || check != start.Add(7*day).Format(timeFormat) || prune != check {
+		t.Errorf("%d checks and %d prunes, last prune %q and check %q; want a check and a prune now", checks(), len(r.pipe.ran("prune")), prune, check)
 	}
 }
 
@@ -466,7 +482,7 @@ func TestPruneAndCheckOncePerRepository(t *testing.T) {
 			if c.Path == platform.ResticPath() && !slices.Equal(values(c.Args, "--repo"), []string{location}) {
 				t.Errorf("run of %s: restic %q, want it in repository %s", slug, c.Args, dest)
 			}
-			pruned = pruned || slices.Contains(c.Args, "--prune")
+			pruned = pruned || c.Args[0] == "prune"
 			checked = checked || c.Args[0] == "check"
 		}
 		return pruned, checked
