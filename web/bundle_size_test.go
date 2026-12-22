@@ -7,19 +7,26 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
-	"strings"
 	"testing"
 )
 
-// mainGrowthLimit is how far the main chunk may grow past the recorded
-// baseline, gzipped: 30 KiB for M11 (spec, Global Constraints).
-const mainGrowthLimit = 30 * 1024
+// startGrowthLimit is how far the scripts loaded at start may grow past the
+// recorded baseline, gzipped.
+const startGrowthLimit = 30 * 1024
 
-// mainScript finds the entry chunk index.html loads.
-var mainScript = regexp.MustCompile(`<script[^>]+src="/(assets/index-[^"]+\.js)"`)
+var (
+	// mainScript finds the entry chunk index.html loads.
+	mainScript = regexp.MustCompile(`<script[^>]+src="/(assets/index-[^"]+\.js)"`)
+	// preloadScript finds the chunks index.html names for the entry's imports.
+	preloadScript = regexp.MustCompile(`<link rel="modulepreload"[^>]+href="/(assets/[^"]+\.js)"`)
+	// staticImport finds the chunks a chunk imports. A lazy chunk is import("./x.js"), which it leaves out.
+	staticImport = regexp.MustCompile(`\b(?:import|from)\s*"\./([^"]+\.js)"`)
+)
 
-// TestMainBundleSize keeps the main chunk within the baseline plus the
-// growth limit, and keeps xterm in the console's lazy chunk.
+// TestMainBundleSize keeps the scripts a browser loads at start, the main
+// chunk and everything it imports, within the baseline plus the growth limit,
+// and keeps xterm in the console's lazy chunk. It counts them together because
+// the bundler moves shared code between the main chunk and its imports.
 func TestMainBundleSize(t *testing.T) {
 	index, err := fs.ReadFile(Dist, "dist/index.html")
 	if err != nil {
@@ -32,33 +39,59 @@ func TestMainBundleSize(t *testing.T) {
 	if m == nil {
 		t.Fatal("index.html loads no assets/index-*.js chunk")
 	}
-	chunk, err := fs.ReadFile(Dist, "dist/"+string(m[1]))
-	if err != nil {
-		t.Fatal(err)
-	}
 	raw, err := os.ReadFile("bundle-baseline.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var baseline struct {
-		MainGzipBytes int `json:"mainGzipBytes"`
+		StartGzipBytes int `json:"startGzipBytes"`
 	}
-	if err := json.Unmarshal(raw, &baseline); err != nil || baseline.MainGzipBytes <= 0 {
-		t.Fatalf("bundle-baseline.json holds no mainGzipBytes: %v", err)
+	if err := json.Unmarshal(raw, &baseline); err != nil || baseline.StartGzipBytes <= 0 {
+		t.Fatalf("bundle-baseline.json holds no startGzipBytes: %v", err)
 	}
+
+	files := []string{string(m[1])}
+	for _, p := range preloadScript.FindAllSubmatch(index, -1) {
+		files = append(files, string(p[1]))
+	}
+	seen := map[string]bool{}
+	total := 0
+	for len(files) > 0 {
+		name := files[0]
+		files = files[1:]
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		chunk, err := fs.ReadFile(Dist, "dist/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size := gzipSize(t, chunk)
+		total += size
+		t.Logf("%s: %d bytes gzipped", name, size)
+		for _, marker := range []string{"@xterm", "xterm-helper-textarea"} {
+			if bytes.Contains(chunk, []byte(marker)) {
+				t.Errorf("%s, loaded at start, holds xterm (%q); xterm belongs in the console's lazy chunk", name, marker)
+			}
+		}
+		for _, i := range staticImport.FindAllSubmatch(chunk, -1) {
+			files = append(files, "assets/"+string(i[1]))
+		}
+	}
+	t.Logf("%d scripts at start: %d bytes gzipped", len(seen), total)
+	if limit := baseline.StartGzipBytes + startGrowthLimit; total > limit {
+		t.Errorf("the %d scripts loaded at start are %d bytes gzipped, over the limit %d (baseline %d + %d)", len(seen), total, limit, baseline.StartGzipBytes, startGrowthLimit)
+	}
+}
+
+func gzipSize(t *testing.T, b []byte) int {
+	t.Helper()
 	var gz bytes.Buffer
 	w, _ := gzip.NewWriterLevel(&gz, gzip.BestCompression)
-	_, _ = w.Write(chunk)
+	_, _ = w.Write(b)
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if limit := baseline.MainGzipBytes + mainGrowthLimit; gz.Len() > limit {
-		t.Errorf("main chunk %s is %d bytes gzipped, over the limit %d (baseline %d + %d)", m[1], gz.Len(), limit, baseline.MainGzipBytes, mainGrowthLimit)
-	}
-	text := string(chunk)
-	for _, marker := range []string{"@xterm", "xterm-helper-textarea"} {
-		if strings.Contains(text, marker) {
-			t.Errorf("main chunk %s holds xterm (%q); xterm belongs in the console's lazy chunk", m[1], marker)
-		}
-	}
+	return gz.Len()
 }
