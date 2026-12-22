@@ -115,7 +115,9 @@ export function TextField({ id, label, value, error, note, numeric = false, secr
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className="wrap-anywhere">
+        {label}
+      </Label>
       {rows === undefined ? (
         <Input
           {...shared}
@@ -134,7 +136,7 @@ export function TextField({ id, label, value, error, note, numeric = false, secr
       )}
       {/* The key makes the alert a new element: a note that turns into one is not reliably read out. */}
       {said !== undefined && (
-        <p key={String(leftOut)} id={`${id}-note`} role={leftOut ? "alert" : undefined} className={wrong !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs text-muted-foreground"}>
+        <p key={String(leftOut)} id={`${id}-note`} role={leftOut ? "alert" : undefined} className={wrong !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs wrap-anywhere text-muted-foreground"}>
           {said}
         </p>
       )}
@@ -145,7 +147,9 @@ export function TextField({ id, label, value, error, note, numeric = false, secr
 export function Picker({ id, label, value, options, error, onChange }: { id: string; label: string; value: string; options: [value: string, label: string][]; error?: string; onChange: (value: string) => void }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className="wrap-anywhere">
+        {label}
+      </Label>
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger id={id} className="w-full min-w-0" aria-invalid={error !== undefined} aria-describedby={error !== undefined ? `${id}-note` : undefined}>
           <SelectValue />
@@ -224,8 +228,10 @@ export function CheckField({ id, label, note, checked, disabled, onChange }: { i
     <div className="flex items-start gap-2">
       <Checkbox id={id} className="mt-0.5" checked={checked} disabled={disabled} onCheckedChange={(c) => onChange(c === true)} aria-describedby={`${id}-note`} />
       <div className="flex min-w-0 flex-col">
-        <Label htmlFor={id}>{label}</Label>
-        <span id={`${id}-note`} className="text-xs text-muted-foreground">
+        <Label htmlFor={id} className="wrap-anywhere">
+          {label}
+        </Label>
+        <span id={`${id}-note`} className="text-xs wrap-anywhere text-muted-foreground">
           {note}
         </span>
       </div>

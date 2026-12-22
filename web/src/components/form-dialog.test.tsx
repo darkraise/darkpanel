@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { renderWithProviders } from "@/test/utils"
-import { FormDialog, TextField } from "./form-dialog"
+import { CheckField, FormDialog, Picker, TextField } from "./form-dialog"
 
 // said is what stands under a field and is read out with it.
 const said = (field: HTMLElement) => {
@@ -96,4 +96,21 @@ describe("TextField", () => {
     await user.paste("one\ntwo")
     expect([field().value, said(field())]).toEqual(["onetwo", "Never shown again after you save."])
   })
+})
+
+test("a name too long for a phone wraps, in a label as in a note and an error", () => {
+  const name = `${"shopfront".repeat(7)}.example.com`
+  const field = { label: name, value: "", onChange: () => {} }
+  const check = { label: name, checked: false, onChange: () => {} }
+  renderWithProviders(
+    <>
+      <TextField id="t1" {...field} note={name} />
+      <TextField id="t2" {...field} error={name} />
+      <Picker id="p1" {...field} options={[]} error={name} />
+      <CheckField id="c1" {...check} note={name} />
+    </>,
+  )
+  const texts = screen.getAllByText(name)
+  expect(texts).toHaveLength(8)
+  expect(texts.filter((e) => !e.classList.contains("wrap-anywhere")).map((e) => e.id || e.getAttribute("for"))).toEqual([])
 })

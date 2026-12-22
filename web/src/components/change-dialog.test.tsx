@@ -751,6 +751,20 @@ test("the header reserves room for the close button at its end", async () => {
   expect(header?.classList.contains("pe-7")).toBe(true)
 })
 
+test("a word too long for a phone, such as an image's digest, wraps", async () => {
+  const image = `ghcr.io/acme/app@sha256:${"4bcdef01".repeat(8)}`
+  const error = { code: "core.child_failed", message: image }
+  const wraps = (text: string = image) => screen.getAllByText(text).map((e) => e.classList.contains("wrap-anywhere"))
+  const planned = cdxRender({ [PLAN]: { body: cdxPlan({ guards: [cdxGuard({ message: image })], confirmation: image }) } })
+  await screen.findByText(image)
+  expect([...wraps(), ...wraps(`Type ${image} to confirm`)]).toEqual([true, true])
+  planned.unmount()
+  await cdxFailedComposite({ error }, [{ ...cdxPorts, childChangeId: "", error }])
+  await screen.findByRole("alert")
+  // The failure and its step.
+  expect(wraps()).toEqual([true, true])
+})
+
 test("A13: plan, confirm and apply as a stepper; diff lines carry add, change or remove icons", async () => {
   cdxRender({ [PLAN]: { body: cdxPlan({ diff: [{ op: "+", text: "jq 1.7" }, { op: "~", text: "curl 1 → 2" }, { op: "-", text: "mawk" }, { op: " ", text: "context" }] }) } })
   const steps = within(await screen.findByRole("list", { name: "Progress" }))

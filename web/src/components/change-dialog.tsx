@@ -148,7 +148,7 @@ function GuardList({ guards, overrides, canOverride, onToggle }: {
             </Badge>
             <span className="font-mono text-sm">{g.id}</span>
           </div>
-          <p className="text-sm text-muted-foreground">{g.message}</p>
+          <p className="text-sm wrap-anywhere text-muted-foreground">{g.message}</p>
           {canOverride && g.overridable && (!g.ok || g.overridden) && (
             <div className="flex items-center gap-2">
               <Checkbox
@@ -171,7 +171,7 @@ function FailureAlert({ failure, refusal }: { failure: Failure } & Pick<ChangeDi
   if (typeof told !== "string") return told
   return (
     <Alert variant="destructive" role="alert">
-      <AlertDescription>{told}</AlertDescription>
+      <AlertDescription className="wrap-anywhere">{told}</AlertDescription>
     </Alert>
   )
 }
@@ -192,7 +192,7 @@ function Steps({ changeId }: { changeId: string }) {
         <li key={s.id} className="flex flex-wrap items-center gap-2">
           <span className="font-mono">{`${s.id} (${s.action})`}</span>
           <Badge variant="outline" size="sm">{s.state}</Badge>
-          {s.error !== null && <span className="text-destructive-text">{s.error.message}</span>}
+          {s.error !== null && <span className="wrap-anywhere text-destructive-text">{s.error.message}</span>}
         </li>
       ))}
     </ol>
@@ -493,7 +493,7 @@ function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplie
           <GuardList guards={plan.guards} overrides={overrides} canOverride={given === undefined || input !== undefined} onToggle={toggleOverride} />
           {plan.confirmation !== null && (
             <div className="flex flex-col gap-2">
-              <Label htmlFor="change-confirmation">{`Type ${plan.confirmation} to confirm`}</Label>
+              <Label htmlFor="change-confirmation" className="wrap-anywhere">{`Type ${plan.confirmation} to confirm`}</Label>
               <Input id="change-confirmation" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
             </div>
           )}
