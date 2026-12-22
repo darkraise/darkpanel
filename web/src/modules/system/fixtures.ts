@@ -23,8 +23,8 @@ export const updatesFixture: Updates = {
   upgradable,
   removals: [longName("linux-modules-extra-", 1)],
   heldBack: [
-    { name: "systemd", version: "255.4-1ubuntu8.5", reason: "phased" },
-    { name: longName("pinned-", 2), version: "1.0.0-1", reason: "held" },
+    { name: "systemd", version: "255.4-1ubuntu8.5", reason: "phased", security: false },
+    { name: longName("pinned-", 2), version: "1.0.0-1", reason: "held", security: false },
   ],
   refreshedAt: "2026-11-19T11:40:00Z",
   failedSources: [],

@@ -27,6 +27,31 @@ func TestParseSimFixtures(t *testing.T) {
 	}
 }
 
+// TestParseSimKeptBack: apt lists what it leaves alone in a paragraph of its
+// own, wrapped, or with APT::Get::Show-Versions one name on each line.
+func TestParseSimKeptBack(t *testing.T) {
+	const others = "The following packages will be upgraded:\n  plain\n1 upgraded, 0 newly installed, 0 to remove and 4 not upgraded.\nInst plain [1.0] (2.0 Debian:1/bookworm-updates [amd64])\n"
+	for name, c := range map[string]struct {
+		in   string
+		want []string
+	}{
+		"wrapped": {"The following packages have been kept back:\n  a-rather-long-package-name-000 a-rather-long-package-name-001\n  both:i386 blocked\n" + others,
+			[]string{"a-rather-long-package-name-000", "a-rather-long-package-name-001", "both:i386", "blocked"}},
+		"with versions": {"The following packages have been kept back:\n   blocked (1.0 => 1.2)\n   both:i386 (1.0 => 2.0)\n" + others, []string{"blocked", "both:i386"}},
+		"none":          {others, nil},
+	} {
+		if sim, err := ParseSim([]byte(c.in)); err != nil || !slices.Equal(sim.Kept, c.want) {
+			t.Errorf("%s: kept back %q, %v; want %q", name, sim.Kept, err, c.want)
+		}
+	}
+	for _, rel := range fixtureReleases {
+		sim, err := ParseSim([]byte(fixtureBlock(t, rel, "kept-back", 0)))
+		if err != nil || !slices.Equal(sim.Kept, []string{"tar", "tzdata"}) || sim.NotUpgraded != len(sim.Kept) || len(sim.Upgrades()) != 3 {
+			t.Errorf("%s: %+v, %v", rel, sim, err)
+		}
+	}
+}
+
 func TestParseSimRefusals(t *testing.T) {
 	cases := map[string]error{
 		"Inst jq (1.7.1-3 Ubuntu:24.04/noble [amd64])\nFrob x\n1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n": ErrSimUnknownLine,

@@ -69,7 +69,7 @@ type Upgradable struct {
 type Held struct {
 	Name     string `json:"name"`
 	Version  string `json:"version"`
-	Reason   string `json:"reason"` // "held" or "phased"
+	Reason   string `json:"reason" jsonschema_description:"held: on hold; phased: the update does not reach this host yet; blocked: another package stands in the way, for example one on hold that needs the installed version."`
 	Security bool   `json:"security" jsonschema_description:"As for an upgradable package."`
 }
 
@@ -154,8 +154,8 @@ func (m module) readUpdates(ctx context.Context, env core.Env) (Updates, error) 
 	if err != nil {
 		return Updates{}, err
 	}
-	holds := parseShowhold(b)
-	policy, err := waitingPolicy(ctx, env, slices.Concat(plain.Ops, phased.Ops), holds)
+	kept := slices.Concat(plain.Kept, phased.Kept)
+	policy, err := waitingPolicy(ctx, env, slices.Concat(plain.Ops, phased.Ops), kept)
 	if err != nil {
 		return Updates{}, err
 	}
@@ -164,31 +164,47 @@ func (m module) readUpdates(ctx context.Context, env core.Env) (Updates, error) 
 		u.Security = u.Security || policy[op.Name].security
 		return u
 	}
-	inPlain := map[string]bool{}
+	back := map[string]Held{}
+	for _, n := range kept {
+		p, ok := policy[n]
+		if !ok { // both architectures of a library wait for the same version
+			p = policy[nativeName(n)]
+		}
+		back[n] = Held{Name: n, Version: p.candidate, Reason: "blocked", Security: p.security}
+	}
+	for _, op := range phased.Ops {
+		if op.Kind == "Inst" {
+			back[op.Name] = Held{Name: op.Name, Version: op.To, Reason: "phased", Security: update(op).Security}
+		}
+	}
+	for _, n := range parseShowhold(b) {
+		if h, ok := back[n]; ok {
+			h.Reason = "held"
+			back[n] = h
+		}
+	}
 	for _, op := range plain.Ops {
 		switch op.Kind {
 		case "Inst":
-			inPlain[op.Name] = true
+			delete(back, op.Name)
 			out.Upgradable = append(out.Upgradable, update(op))
 		case "Remv", "Purg":
 			out.Removals = append(out.Removals, op.Name)
 		}
 	}
-	for _, n := range holds {
-		if p := policy[n]; p.candidate != "" && p.candidate != p.installed {
-			out.HeldBack = append(out.HeldBack, Held{Name: n, Version: p.candidate, Reason: "held", Security: p.security})
-		}
-	}
-	for _, op := range phased.Ops {
-		if op.Kind == "Inst" && !inPlain[op.Name] && !slices.ContainsFunc(out.HeldBack, func(h Held) bool { return h.Name == op.Name }) {
-			out.HeldBack = append(out.HeldBack, Held{Name: op.Name, Version: op.To, Reason: "phased", Security: update(op).Security})
-		}
+	for _, n := range slices.Sorted(maps.Keys(back)) {
+		out.HeldBack = append(out.HeldBack, back[n])
 	}
 	slices.SortFunc(out.Upgradable, func(a, b Upgradable) int { return strings.Compare(a.Name, b.Name) })
 	slices.Sort(out.Removals)
 	out.Removals = slices.Compact(out.Removals)
-	slices.SortFunc(out.HeldBack, func(a, b Held) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// nativeName is name without the architecture that apt adds to a foreign one.
+func nativeName(name string) string {
+	name, _, _ = strings.Cut(name, ":")
+	return name
 }
 
 // upgradable is op as an update; its origin is the security archive when apt
@@ -208,28 +224,29 @@ func upgradable(op SimOp) Upgradable {
 }
 
 // waitingPolicy is apt's policy of the packages that ops would install and of
-// those on hold. apt names in a simulation only the archives of the version it
-// would install, so a security fix that a later update replaces shows in the
+// those kept back. apt names in a simulation only the archives of the version
+// it would install, so a security fix that a later update replaces shows in the
 // policy alone. A name with an architecture is not one apt-cache is asked for.
-func waitingPolicy(ctx context.Context, env core.Env, ops []SimOp, holds []string) (map[string]policyEntry, error) {
+func waitingPolicy(ctx context.Context, env core.Env, ops []SimOp, kept []string) (map[string]policyEntry, error) {
 	names := map[string]bool{}
-	for _, n := range holds {
-		names[n] = true
+	for _, n := range kept {
+		names[nativeName(n)] = true
 	}
 	for _, op := range ops {
-		if op.Kind == "Inst" && namePattern.MatchString(op.Name) {
+		if op.Kind == "Inst" {
 			names[op.Name] = true
 		}
 	}
+	maps.DeleteFunc(names, func(n string, _ bool) bool { return !namePattern.MatchString(n) })
 	return aptPolicy(ctx, env, slices.Sorted(maps.Keys(names)))
 }
 
-// parseShowhold reads the package names of apt-mark showhold, skipping a line
-// that is not a valid package name.
+// parseShowhold reads the package names of apt-mark showhold, foreign ones
+// with their architecture, skipping a line that is not a valid package name.
 func parseShowhold(out []byte) []string {
 	var names []string
 	for line := range strings.Lines(string(out)) {
-		if n := strings.TrimSpace(line); n != "" && namePattern.MatchString(n) {
+		if n := strings.TrimSpace(line); namePattern.MatchString(nativeName(n)) {
 			names = append(names, n)
 		}
 	}

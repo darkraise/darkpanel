@@ -28,11 +28,17 @@ type SimOp struct {
 	Origins              []string
 }
 
-// Sim is a parsed apt simulation: its action lines and its summary counts.
+// Sim is a parsed apt simulation: its action lines, its summary counts, and
+// the packages with a newer version that it says it leaves alone.
 type Sim struct {
 	Ops                                       []SimOp
 	Upgraded, Installed, Removed, NotUpgraded int
+	Kept                                      []string
 }
+
+// simKept opens the paragraph of the packages apt leaves alone: those on hold
+// and those that cannot be upgraded because of another package.
+const simKept = "The following packages have been kept back:"
 
 var (
 	simSummary = lazyregexp.New(`^(\d+) upgraded, (\d+) newly installed, (\d+) to remove and (\d+) not upgraded\.$`)
@@ -46,9 +52,15 @@ var (
 // must equal the parsed sets, or ErrSimCountMismatch.
 func ParseSim(out []byte) (Sim, error) {
 	var sim Sim
-	summaries := 0
+	summaries, kept := 0, false
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimRight(line, " \r\n")
+		if kept && strings.HasPrefix(line, " ") {
+			names, _, _ := strings.Cut(line, "(") // "tar (1.34 => 1.35)" with APT::Get::Show-Versions
+			sim.Kept = append(sim.Kept, strings.Fields(names)...)
+			continue
+		}
+		kept = line == simKept
 		if m := simSummary.FindStringSubmatch(line); m != nil {
 			summaries++
 			sim.Upgraded, _ = strconv.Atoi(m[1])

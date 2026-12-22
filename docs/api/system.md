@@ -456,7 +456,7 @@ Returned in the `output` field of the response.
 | `failedSources` | array of string | yes |  |
 | `heldBack` | array of object | yes |  |
 | `heldBack[].name` | string | yes |  |
-| `heldBack[].reason` | string | yes |  |
+| `heldBack[].reason` | string | yes | held: on hold; phased: the update does not reach this host yet; blocked: another package stands in the way, for example one on hold that needs the installed version. |
 | `heldBack[].security` | boolean | yes | As for an upgradable package. |
 | `heldBack[].version` | string | yes |  |
 | `refreshedAt` | string or null | yes |  |

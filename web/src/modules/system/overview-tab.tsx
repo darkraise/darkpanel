@@ -181,8 +181,10 @@ function UpdatesTile({
   const offline = !host.online
   const data = updates.data
   // An interrupted dpkg leaves the lists unread, which is not "up to date".
-  const upToDate = data !== undefined && !data.dpkgInterrupted && data.upgradable.length === 0 && data.removals.length === 0
+  const nothingToUpgrade = data !== undefined && !data.dpkgInterrupted && data.upgradable.length === 0 && data.removals.length === 0
   const security = data?.upgradable.filter((u) => u.security).length ?? 0
+  const securityHeldBack = data?.heldBack.filter((h) => h.security).length ?? 0
+  const upToDate = nothingToUpgrade && securityHeldBack === 0
   // Nor are its counts read: the tile offers the repair alone.
   const interrupted = data?.dpkgInterrupted === true
 
@@ -191,6 +193,7 @@ function UpdatesTile({
   else if (data?.dpkgInterrupted) status = { status: "error", label: "Interrupted" }
   else if (busy !== undefined) status = { status: "warn", label: "Busy" }
   else if (upToDate) status = { status: "ok", label: "Up to date" }
+  else if (nothingToUpgrade) status = { status: "warn", label: `${securityHeldBack} held back` }
   else if (data !== undefined) status = { status: "warn", label: `${data.upgradable.length} upgradable` }
 
   const upgradeAll = (
@@ -210,7 +213,7 @@ function UpdatesTile({
         <RefreshCw aria-hidden />
         Refresh
       </Button>
-      {!upToDate && !interrupted && upgradeAll}
+      {!nothingToUpgrade && !interrupted && upgradeAll}
     </>
   )
 
@@ -227,6 +230,7 @@ function UpdatesTile({
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <Figure value={data.upgradable.length} caption="pending" />
               <Figure value={security} caption="security" />
+              {securityHeldBack > 0 && <Figure value={securityHeldBack} caption="security held back" />}
             </div>
           )}
           <span className="text-muted-foreground text-xs">{data.refreshedAt === null ? "Never refreshed" : `Refreshed ${formatTime(data.refreshedAt)}`}</span>

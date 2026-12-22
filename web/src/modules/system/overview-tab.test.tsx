@@ -30,6 +30,24 @@ test("UX-7: no updates shows Up to date", async () => {
   screen.getByRole("button", { name: "Install unattended-upgrades" })
 })
 
+test("a host that lacks a security fix which apt keeps back is not up to date", async () => {
+  const tileWith = async (heldBack: unknown[]) => {
+    stubFetch({ [R("updates")]: { body: { ...updatesFixture, upgradable: [], removals: [], heldBack } }, [R("reboot")]: { body: rebootFixture }, [R("autoupdates")]: { body: { installed: true, enabled: false } }, [R("docker")]: { body: { state: "absent" } } })
+    const { unmount } = renderWithProviders(<OverviewTab host={ON} />)
+    return { tile: within(await screen.findByRole("region", { name: "Updates" })), unmount }
+  }
+  const phased = { name: "systemd", version: "2", reason: "phased", security: false }
+  const { tile, unmount } = await tileWith([phased, { name: "perl-base", version: "2", reason: "blocked", security: true }])
+  await tile.findByText("1 held back")
+  tile.getByText("security held back")
+  expect(tile.queryByText("Up to date")).toBeNull()
+  expect(tile.queryByRole("img", { name: "Up to date" })).toBeNull()
+  // An upgrade would leave it, too.
+  expect(tile.queryByRole("button", { name: "Upgrade all" })).toBeNull()
+  unmount()
+  await (await tileWith([phased])).tile.findByText("Up to date")
+})
+
 const ON = makeHost({ id: "h1", modules: [{ id: "system", version: 1, enabled: true, available: true, reason: null, checkedAt: null }] })
 const failedChange = (action: string, code: string, message: string) => ({
   id: "c9", hostId: "h1", action, version: 1, class: "irreversible", state: "failed", actor: "admin", createdAt: "2026-11-19T11:00:00Z", updatedAt: "2026-11-19T11:01:00Z",

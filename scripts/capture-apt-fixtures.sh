@@ -123,6 +123,18 @@ done
 fresh set-back
 block set-back "${readsim[@]}" dist-upgrade
 block set-back apt-cache policy -- $back
+# A held package that needs another one as it is keeps that one back, too.
+mkdir -p /root/pin/DEBIAN
+printf 'Package: dp-pin\nVersion: 1.0\nArchitecture: all\nMaintainer: none <none@example.invalid>\nDepends: tzdata (= %s)\nDescription: needs an old package\n' \
+  "$(dpkg-query -W -f '${Version}' tzdata)" >/root/pin/DEBIAN/control
+quiet dpkg-deb --build /root/pin /root/dp-pin.deb
+quiet dpkg -i /root/dp-pin.deb
+quiet apt-mark hold dp-pin tar
+fresh kept-back
+block kept-back "${readsim[@]}" dist-upgrade
+block kept-back apt-cache policy -- $back
+quiet apt-mark unhold dp-pin tar
+quiet dpkg --purge dp-pin
 cp -p /root/status /var/lib/dpkg/status
 
 # A container shares the host's kernel, so uname and /proc/version describe

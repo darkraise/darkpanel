@@ -1,0 +1,62 @@
+$ apt-get -s -q -o Debug::NoLocking=true dist-upgrade
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following packages have been kept back:
+  tar tzdata
+The following packages will be upgraded:
+  base-files openssh-sftp-server udev
+3 upgraded, 0 newly installed, 0 to remove and 2 not upgraded.
+Inst base-files [13.8+deb13u8~] (13.8+deb13u8 Debian:13.8/stable [amd64])
+Conf base-files (13.8+deb13u8 Debian:13.8/stable [amd64])
+Inst udev [257.13-1~deb13u1~] (257.13-1~deb13u1 Debian:13.8/stable [amd64])
+Inst openssh-sftp-server [1:10.0p1-7+deb13u2~] (1:10.0p1-7+deb13u4 Debian:13.8/stable [amd64])
+Conf udev (257.13-1~deb13u1 Debian:13.8/stable [amd64])
+Conf openssh-sftp-server (1:10.0p1-7+deb13u4 Debian:13.8/stable [amd64])
+exit=0
+$ apt-cache policy -- base-files openssh-sftp-server tar tzdata udev
+base-files:
+  Installed: 13.8+deb13u8~
+  Candidate: 13.8+deb13u8
+  Version table:
+     13.8+deb13u8 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+ *** 13.8+deb13u8~ 100
+        100 /var/lib/dpkg/status
+openssh-sftp-server:
+  Installed: 1:10.0p1-7+deb13u2~
+  Candidate: 1:10.0p1-7+deb13u4
+  Version table:
+     1:10.0p1-7+deb13u4 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+     1:10.0p1-7+deb13u2 500
+        500 http://deb.debian.org/debian-security trixie-security/main amd64 Packages
+ *** 1:10.0p1-7+deb13u2~ 100
+        100 /var/lib/dpkg/status
+tar:
+  Installed: 1.35+dfsg-3.1~
+  Candidate: 1.35+dfsg-3.1
+  Version table:
+     1.35+dfsg-3.1 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+ *** 1.35+dfsg-3.1~ 100
+        100 /var/lib/dpkg/status
+tzdata:
+  Installed: 2026f-0+deb13u1~
+  Candidate: 2026f-0+deb13u1
+  Version table:
+     2026f-0+deb13u1 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+        500 http://deb.debian.org/debian trixie-updates/main amd64 Packages
+ *** 2026f-0+deb13u1~ 100
+        100 /var/lib/dpkg/status
+udev:
+  Installed: 257.13-1~deb13u1~
+  Candidate: 257.13-1~deb13u1
+  Version table:
+     257.13-1~deb13u1 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+ *** 257.13-1~deb13u1~ 100
+        100 /var/lib/dpkg/status
+exit=0

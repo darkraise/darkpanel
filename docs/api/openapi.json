@@ -28106,6 +28106,7 @@
             "type": "string"
           },
           "reason": {
+            "description": "held: on hold; phased: the update does not reach this host yet; blocked: another package stands in the way, for example one on hold that needs the installed version.",
             "type": "string"
           },
           "security": {

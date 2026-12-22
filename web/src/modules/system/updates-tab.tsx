@@ -209,10 +209,10 @@ export function UpdatesTab({ host }: { host: Host }) {
         </Group>
       )}
       {data.heldBack.length > 0 && (
-        <Group label="Held back" tip="Held packages stay until unheld. Phased updates reach this host later.">
+        <Group label="Held back" tip="Held packages stay until unheld. Phased updates reach this host later. Blocked ones wait for another package.">
           <span className="flex flex-wrap gap-2">
             {data.heldBack.map((h) => (
-              <StatusPill key={h.name} status="off" label={`${h.name} · ${h.reason}`} />
+              <StatusPill key={h.name} status={h.security ? "warn" : "off"} label={`${h.name} · ${h.reason}${h.security ? " · security" : ""}`} />
             ))}
           </span>
         </Group>

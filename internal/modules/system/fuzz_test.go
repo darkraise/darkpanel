@@ -35,6 +35,7 @@ func fixtureSeeds(f *testing.F) {
 func FuzzParseSim(f *testing.F) {
 	fixtureSeeds(f)
 	f.Add([]byte("Inst a [1] (2 Ubuntu:22.04/jammy-security [amd64])\n1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n"))
+	f.Add([]byte("The following packages have been kept back:\n   a (1 => 2)\n   b:i386 c\n0 upgraded, 0 newly installed, 0 to remove and 3 not upgraded.\n"))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		sim, err := ParseSim(in)
 		if err != nil {
@@ -43,6 +44,11 @@ func FuzzParseSim(f *testing.F) {
 		for _, op := range sim.Ops {
 			if !slices.Contains([]string{"Inst", "Conf", "Remv", "Purg"}, op.Kind) || op.Name == "" || strings.Contains(op.Name, " ") {
 				t.Errorf("ParseSim(%q) accepted op %+v", in, op)
+			}
+		}
+		for _, n := range sim.Kept {
+			if n == "" || strings.ContainsAny(n, " (\n") {
+				t.Errorf("ParseSim(%q) keeps back %q", in, n)
 			}
 		}
 		if len(sim.Upgrades()) != sim.Upgraded || len(sim.Installs()) != sim.Installed || len(sim.Removals()) != sim.Removed {
@@ -192,7 +198,7 @@ func FuzzCommandLists(f *testing.F) {
 	f.Add([]byte("The following packages are only half configured:\n bash\n"))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, n := range parseShowhold(in) {
-			if !namePattern.MatchString(n) {
+			if !namePattern.MatchString(nativeName(n)) || strings.ContainsAny(n, "\n") {
 				t.Errorf("parseShowhold(%q) accepted %q", in, n)
 			}
 		}

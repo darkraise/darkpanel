@@ -48,6 +48,18 @@ test("UX-2: search lists results with install buttons", async () => {
   expect(calls.some((c) => (c.body as { input?: { term?: string } })?.input?.term === "jq")).toBe(true)
 })
 
+test("an update that another package blocks is named, and the host is not up to date", async () => {
+  stubFetch({
+    [R("updates")]: { body: { upgradable: [], removals: [], heldBack: [{ name: "perl-base", version: "2", reason: "blocked", security: true }, { name: "tar", version: "2", reason: "held", security: false }], refreshedAt: null, failedSources: [], dpkgInterrupted: false } },
+  })
+  renderWithProviders(<UpdatesTab host={host} />)
+  await screen.findByText("perl-base · blocked · security")
+  screen.getByText("tar · held")
+  expect(screen.queryByText("Up to date")).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "About held back" }))
+  expect(await screen.findAllByText(/Blocked ones wait for another package\./)).not.toHaveLength(0)
+})
+
 test("FR: a package a full upgrade installs cannot be selected and is not preselected", async () => {
   const calls = stubFetch({
     [R("updates")]: { body: { upgradable: [{ name: "openssl", from: "1", to: "2", origin: "x-security", security: true }, { name: "linux-image-6.8.0-48-generic", from: "", to: "6.8.0-48.48", origin: "x-security", security: true }], removals: [], heldBack: [], refreshedAt: null, failedSources: [], dpkgInterrupted: false } },

@@ -35,8 +35,8 @@ func TestUpdatesResource(t *testing.T) {
 	h := newSysHost(t)
 	read := "/usr/bin/apt-get " + strings.Join(platform.SystemAptRead("dist-upgrade", nil, nil), " ")
 	phased := "/usr/bin/apt-get " + strings.Join(platform.SystemAptRead("dist-upgrade", []string{"-o", "APT::Get::Always-Include-Phased-Updates=true"}, nil), " ")
-	h.run(read, "Inst openssl [3.0.2-0ubuntu1.15] (3.0.2-0ubuntu1.18 Ubuntu:22.04/jammy-security [amd64])\nInst curl [7.81.0-1] (7.81.0-1ubuntu1.20 Ubuntu:22.04/jammy-updates [amd64])\nRemv oldlib [1.0]\n2 upgraded, 0 newly installed, 1 to remove and 2 not upgraded.\n", 0)
-	h.run(phased, "Inst openssl [3.0.2-0ubuntu1.15] (3.0.2-0ubuntu1.18 Ubuntu:22.04/jammy-security [amd64])\nInst curl [7.81.0-1] (7.81.0-1ubuntu1.20 Ubuntu:22.04/jammy-updates [amd64])\nInst systemd [249.11-0ubuntu3.12] (249.11-0ubuntu3.16 Ubuntu:22.04/jammy-updates [amd64])\nRemv oldlib [1.0]\n3 upgraded, 0 newly installed, 1 to remove and 1 not upgraded.\n", 0)
+	h.run(read, "The following packages have been kept back:\n  nginx systemd\nInst openssl [3.0.2-0ubuntu1.15] (3.0.2-0ubuntu1.18 Ubuntu:22.04/jammy-security [amd64])\nInst curl [7.81.0-1] (7.81.0-1ubuntu1.20 Ubuntu:22.04/jammy-updates [amd64])\nRemv oldlib [1.0]\n2 upgraded, 0 newly installed, 1 to remove and 2 not upgraded.\n", 0)
+	h.run(phased, "The following packages have been kept back:\n  nginx\nInst openssl [3.0.2-0ubuntu1.15] (3.0.2-0ubuntu1.18 Ubuntu:22.04/jammy-security [amd64])\nInst curl [7.81.0-1] (7.81.0-1ubuntu1.20 Ubuntu:22.04/jammy-updates [amd64])\nInst systemd [249.11-0ubuntu3.12] (249.11-0ubuntu3.16 Ubuntu:22.04/jammy-updates [amd64])\nRemv oldlib [1.0]\n3 upgraded, 0 newly installed, 1 to remove and 1 not upgraded.\n", 0)
 	h.run("/usr/bin/apt-mark showhold", "nginx\n", 0)
 	h.run("/usr/bin/apt-cache policy -- curl nginx openssl systemd", `nginx:
   Installed: 1.18.0-6ubuntu14.4
@@ -116,7 +116,7 @@ func TestSecurityFromTheVersionTable(t *testing.T) {
 				t.Errorf("security fixes %q, of them without the archive's name %q; want %q and %q", got, unnamed, c.fixes, c.unnamed)
 			}
 
-			h.waiting("0 upgraded, 0 newly installed, 0 to remove and 5 not upgraded.\n", names...)
+			h.waiting("The following packages have been kept back:\n  base-files openssh-sftp-server tar tzdata udev\n0 upgraded, 0 newly installed, 0 to remove and 5 not upgraded.\n", names...)
 			got = nil
 			for _, held := range h.readUpdates(t).HeldBack {
 				if held.Security {
@@ -126,7 +126,63 @@ func TestSecurityFromTheVersionTable(t *testing.T) {
 			if !slices.Equal(got, c.fixes) {
 				t.Errorf("held security fixes %q, want %q", got, c.fixes)
 			}
+
+			// One of them on hold, and another that a held package needs as it is.
+			h.run(shJoin(aptCache, platform.SystemAptCachePolicy(names)), fixtureBlock(t, c.release, "kept-back", 1), 0)
+			h.waiting(fixtureBlock(t, c.release, "kept-back", 0), "dp-pin", "tar")
+			back := h.readUpdates(t).HeldBack
+			if len(back) != 2 || back[0].Name != "tar" || back[0].Reason != "held" || back[1].Name != "tzdata" || back[1].Reason != "blocked" || back[1].Version == "" {
+				t.Fatalf("held back %+v, want tar on hold and tzdata blocked", back)
+			}
+			for _, held := range back {
+				if held.Security != slices.Contains(c.fixes, held.Name) {
+					t.Errorf("%s is a security fix: %v", held.Name, held.Security)
+				}
+			}
 		})
+	}
+}
+
+// TestWhyAptKeepsAPackageBack: each package that a full upgrade leaves alone
+// is listed once with its reason, whatever keeps it.
+func TestWhyAptKeepsAPackageBack(t *testing.T) {
+	table := func(section, installed string, security bool) string {
+		archive := "noble-updates"
+		if security {
+			archive = "noble-security"
+		}
+		return section + ":\n  Installed: " + installed + "\n  Candidate: 2\n  Version table:\n     2 500\n        500 http://archive.ubuntu.com/ubuntu " + archive + "/main amd64 Packages\n"
+	}
+	names := []string{"behind", "blocked", "foreign", "late", "moved", "native", "phased", "pinned", "replaced"}
+	h := newSysHost(t)
+	h.run(shJoin(aptCache, platform.SystemAptCachePolicy(names)), table("behind", "1", false)+table("blocked", "1", true)+table("foreign:i386", "1", true)+
+		table("late", "1", true)+table("moved", "1", false)+table("native", "1", true)+table("phased", "1", false)+table("pinned", "1", true)+table("replaced", "1", false), 0)
+	// "never" is on hold, but not installed, and "fresh" waits for nothing.
+	h.waiting("", "fresh", "native:i386", "never", "pinned")
+	h.run(shJoin(aptGet, platform.SystemAptRead("dist-upgrade", nil, nil)), `The following packages have been kept back:
+  blocked foreign:i386 late native native:i386 phased pinned replaced
+The following packages will be upgraded:
+  moved
+Inst moved [1] (2 Ubuntu:24.04/noble-updates [amd64])
+1 upgraded, 0 newly installed, 0 to remove and 8 not upgraded.
+`, 0)
+	h.run(shJoin(aptGet, platform.SystemAptRead("dist-upgrade", phasedOpts, nil)), `The following packages have been kept back:
+  behind blocked foreign:i386 moved native native:i386 pinned
+Inst late [1] (2 Ubuntu:24.04/noble-security [amd64])
+Inst phased [1] (2 Ubuntu:24.04/noble-updates [amd64])
+Remv replaced [1]
+2 upgraded, 0 newly installed, 1 to remove and 7 not upgraded.
+`, 0)
+	want := []Held{
+		{"behind", "2", "blocked", false}, {"blocked", "2", "blocked", true}, {"foreign:i386", "2", "blocked", true}, {"late", "2", "phased", true},
+		{"native", "2", "blocked", true}, {"native:i386", "2", "held", true}, {"phased", "2", "phased", false}, {"pinned", "2", "held", true}, {"replaced", "2", "blocked", false},
+	}
+	got := h.readUpdates(t)
+	if !slices.Equal(got.HeldBack, want) {
+		t.Errorf("held back\n%+v\nwant\n%+v", got.HeldBack, want)
+	}
+	if len(got.Upgradable) != 1 || got.Upgradable[0].Name != "moved" {
+		t.Errorf("upgradable %+v", got.Upgradable)
 	}
 }
 

@@ -19,7 +19,8 @@ export interface Upgradable {
 export interface Held {
   name: string
   version: string
-  reason: "held" | "phased"
+  reason: "held" | "phased" | "blocked"
+  security: boolean
 }
 
 export interface Updates {

@@ -10,7 +10,7 @@ import (
 
 var fixtureReleases = []string{"ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04", "debian-12", "debian-13"}
 
-var fixtureNames = []string{"install", "remove", "purge", "upgrade", "dist-upgrade", "dist-upgrade-phased", "fix-install", "summary-only", "lock-held", "dpkg-interrupted", "update-bad-source", "proc-version", "sudo-provider", "docker-io-policy", "set-back"}
+var fixtureNames = []string{"install", "remove", "purge", "upgrade", "dist-upgrade", "dist-upgrade-phased", "fix-install", "summary-only", "lock-held", "dpkg-interrupted", "update-bad-source", "proc-version", "sudo-provider", "docker-io-policy", "set-back", "kept-back"}
 
 // The riskiest assumption: every release prints one action line per package
 // and a summary line. A release that breaks the format stops the plan here.

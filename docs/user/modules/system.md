@@ -57,10 +57,11 @@ remove) is refused before apt runs.
 
 The Overview tab shows four tiles:
 
-- **Updates** counts the pending and security updates, says when the index was
-  last refreshed and lists the sources that failed. Refresh reloads the index;
-  Upgrade all upgrades every package. When dpkg was interrupted, the tile says
-  so and offers Repair instead.
+- **Updates** counts the pending and security updates and the security updates
+  that apt holds back, says when the index was last refreshed and lists the
+  sources that failed. Refresh reloads the index; Upgrade all upgrades every
+  package. When dpkg was interrupted, the tile says so and offers Repair
+  instead.
 - **Reboot** says whether the host needs a reboot and why: the packages that
   asked for one, a newer kernel than the running one, and the services that
   still run outdated libraries. Reboot asks for the host's name and reboots it
@@ -82,9 +83,14 @@ Security when the distribution's security archive offers a version newer than
 the installed one, also when apt would install a still newer one from another
 archive. Select packages and upgrade them, or upgrade all. Two more groups
 explain what an upgrade leaves: Will be removed lists the packages a full
-upgrade removes, and Held back lists the packages apt keeps back, either
-because they are held (`apt-mark hold`) or because Ubuntu is still phasing the
-update in.
+upgrade removes, and Held back lists those with a newer version that apt leaves
+alone. Security fixes among them are marked, and each has its reason:
+
+- `held`: the package is on hold (`apt-mark hold`).
+- `phased`: Ubuntu does not offer the update to this host yet.
+- `blocked`: another package stands in the way, for example one on hold that
+  needs the installed version. `sudo apt-get -s install <package>` names it and
+  changes nothing.
 
 ## Packages tab
 
