@@ -132,8 +132,8 @@ export const recoveryKit = {
   location: "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1",
   password: "tide-ochre-lantern-48-frost-velvet-quarry-91",
   resticVersion: "0.20.0",
-  restoreCommand: "RESTIC_PASSWORD=<password> restic -r s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1 restore latest --target /restore",
-  alsoNeeded: "the access key AKIAIOSFODNN7EXAMPLE and its secret key for https://s3.eu-central-1.amazonaws.com",
+  restoreCommand: "RESTIC_PASSWORD=<password> restic -r s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1 restore latest --tag kind:files --target /restore",
+  alsoNeeded: "the access key AKIAIOSFODNN7EXAMPLE and its secret key for https://s3.eu-central-1.amazonaws.com; volumes and database dumps have snapshots of their own: list them with restic snapshots",
 }
 
 // recoveryKitUnchanged is the kit of a repository set up again with the password
