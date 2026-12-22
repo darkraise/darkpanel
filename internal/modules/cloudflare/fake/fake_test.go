@@ -26,6 +26,7 @@ func fkReq(t *testing.T, s *Server, method, path, token, body string) fkResult {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	req.Header.Set("api-version", APIVersion)
 	res, err := s.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -44,12 +45,18 @@ type fkEnvelope struct {
 	Errors  []struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
+		Chain   []struct {
+			Code int `json:"code"`
+		} `json:"error_chain"`
 	} `json:"errors"`
 	Messages   []any           `json:"messages"`
 	Result     json.RawMessage `json:"result"`
 	ResultInfo *struct {
+		Page       int `json:"page"`
+		PerPage    int `json:"per_page"`
 		Count      int `json:"count"`
 		TotalCount int `json:"total_count"`
+		TotalPages int `json:"total_pages"`
 	} `json:"result_info"`
 }
 
@@ -86,6 +93,22 @@ func fkList(t *testing.T, e fkEnvelope) []map[string]any {
 	return l
 }
 
+// fkCode is the error code of a refused request, that of the chain when
+// there is one; 0 when it was not refused.
+func fkCode(t *testing.T, r fkResult) int {
+	t.Helper()
+	e := fkDecode(t, r)
+	switch {
+	case e.Success:
+		return 0
+	case len(e.Errors) != 1:
+		t.Fatalf("%d %s holds %d errors, want one", r.Status, r.Body, len(e.Errors))
+	case len(e.Errors[0].Chain) > 0:
+		return e.Errors[0].Chain[0].Code
+	}
+	return e.Errors[0].Code
+}
+
 func fkAccount(suffix string) string { return "/accounts/" + AccountID + suffix }
 
 func TestFkAuthAndPermissions(t *testing.T) {
@@ -96,8 +119,24 @@ func TestFkAuthAndPermissions(t *testing.T) {
 	if r := fkReq(t, s, http.MethodGet, tunnels, "", ""); r.Status != http.StatusUnauthorized || fkDecode(t, r).Success {
 		t.Errorf("no token: %d %s, want 401 with success false", r.Status, r.Body)
 	}
-	if r := fkReq(t, s, http.MethodGet, tunnels, "wrong", ""); r.Status != http.StatusUnauthorized {
-		t.Errorf("wrong token: status %d, want 401", r.Status)
+	for _, tc := range []struct {
+		path         string
+		status, code int
+		message      string
+	}{
+		{"/user/tokens/verify", 401, 1000, "Invalid API Token"},
+		{fkAccount("/tokens/verify"), 401, 1000, "Invalid API Token"},
+		{zones, 403, 9109, "Invalid access token"},
+		{zones + "/" + zone, 403, 9109, "Invalid access token"},
+		{records, 401, 10000, "Authentication error"},
+		{records + "/usage", 401, 10000, "Authentication error"},
+		{zones + "/" + zone + "/dnssec", 401, 10000, "Authentication error"},
+		{tunnels, 401, 10000, "Authentication error"},
+	} {
+		r := fkReq(t, s, http.MethodGet, tc.path, "wrong", "")
+		if e := fkDecode(t, r); r.Status != tc.status || fkCode(t, r) != tc.code || e.Errors[0].Message != tc.message {
+			t.Errorf("a wrong token at %s: %d %s, want %d with %d %q", tc.path, r.Status, r.Body, tc.status, tc.code, tc.message)
+		}
 	}
 	if r := fkReq(t, s, http.MethodGet, "/accounts/ffffffffffffffffffffffffffffffff/cfd_tunnel", Token, ""); r.Status != http.StatusForbidden {
 		t.Errorf("another account: status %d, want 403", r.Status)
@@ -111,6 +150,7 @@ func TestFkAuthAndPermissions(t *testing.T) {
 		{[]string{PermTunnelWrite}, true, false, false, true},
 		{[]string{PermZoneRead}, false, true, false, true},
 		{[]string{PermDNSWrite}, false, false, true, true},
+		{[]string{PermDNSRead}, false, false, true, true},
 		{nil, false, false, false, true},
 	} {
 		s.SetPermissions(tc.perms...)

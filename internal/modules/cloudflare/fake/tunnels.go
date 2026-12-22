@@ -113,14 +113,14 @@ func (s *Server) tunnel(id string) *tunnelState {
 
 func (s *Server) registerTunnels() {
 	const base = "/accounts/{a}/cfd_tunnel"
-	s.route(http.MethodGet, base, PermTunnelWrite, s.listTunnels)
-	s.route(http.MethodPost, base, PermTunnelWrite, s.createTunnel)
-	s.route(http.MethodGet, base+"/{id}", PermTunnelWrite, s.getTunnel)
-	s.route(http.MethodDelete, base+"/{id}", PermTunnelWrite, s.deleteTunnel)
-	s.route(http.MethodGet, base+"/{id}/token", PermTunnelWrite, s.tunnelToken)
-	s.route(http.MethodGet, base+"/{id}/connections", PermTunnelWrite, s.tunnelConnections)
-	s.route(http.MethodGet, base+"/{id}/configurations", PermTunnelWrite, s.getConfiguration)
-	s.route(http.MethodPut, base+"/{id}/configurations", PermTunnelWrite, s.putConfiguration)
+	s.route(http.MethodGet, base, s.listTunnels, PermTunnelWrite)
+	s.route(http.MethodPost, base, s.createTunnel, PermTunnelWrite)
+	s.route(http.MethodGet, base+"/{id}", s.getTunnel, PermTunnelWrite)
+	s.route(http.MethodDelete, base+"/{id}", s.deleteTunnel, PermTunnelWrite)
+	s.route(http.MethodGet, base+"/{id}/token", s.tunnelToken, PermTunnelWrite)
+	s.route(http.MethodGet, base+"/{id}/connections", s.tunnelConnections, PermTunnelWrite)
+	s.route(http.MethodGet, base+"/{id}/configurations", s.getConfiguration, PermTunnelWrite)
+	s.route(http.MethodPut, base+"/{id}/configurations", s.putConfiguration, PermTunnelWrite)
 }
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }

@@ -1,16 +1,19 @@
 // Package fake is an in-process stand-in for the Cloudflare API: the token verification, tunnel, tunnel
 // configuration, zone and DNS record endpoints the cloudflare module calls, with Cloudflare's answer envelope.
+// What it does with DNS records is held to recorded answers of the real API; it has its own reading of them and
+// shares none with the module.
 package fake
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/cloud/cloudfake"
 )
@@ -18,52 +21,68 @@ import (
 const (
 	// Token is the API token the fake accepts.
 	Token = "fake-token"
-	// AccountID is the only account the fake serves.
+	// AccountID is the only account whose tunnels the fake serves, and the one a zone belongs to until EditZone
+	// gives it another.
 	AccountID = "0123456789abcdef0123456789abcdef"
+	// APIVersion is the release every request to a zone has to name; a test in which one does not fails.
+	APIVersion = "2026-12-01.epoch"
 )
 
 const (
 	// PermTunnelWrite is the permission every tunnel endpoint needs.
 	PermTunnelWrite = "Cloudflare Tunnel Write"
-	// PermZoneRead is the permission the zone list needs.
+	// PermZoneRead is the permission to read zones.
 	PermZoneRead = "Zone Read"
-	// PermDNSWrite is the permission every DNS record endpoint needs.
+	// PermDNSRead is the permission to read what a zone's DNS holds.
+	PermDNSRead = "DNS Read"
+	// PermDNSWrite is the permission to read and write DNS records.
 	PermDNSWrite = "DNS Write"
 )
 
 const (
-	apiPrefix     = "/client/v4"
-	perPageMin    = 100
+	apiPrefix  = "/client/v4"
+	perPageMin = 100
+	// oldestVersion serves a request that names no release, or none there is.
+	oldestVersion = "2026-10-01.epoch"
+
+	codeThrottled = 971
 	codeInvalid   = 1000
 	codeBadInput  = 1001
+	codeNoAccess  = 9109
 	codeForbidden = 10000
 )
 
 // Server is the fake Cloudflare API. It is safe for concurrent use.
 type Server struct {
+	tb    testing.TB
 	cloud *cloudfake.Server
 
-	mu      sync.Mutex
-	perms   []string
-	seq     int
-	zones   []zone
-	tunnels []*tunnelState
-	records map[string][]*recordState // by zone id
+	mu          sync.Mutex
+	perms       []string
+	zonePerms   map[string][]string // by zone id: what the token may there instead
+	throttled   bool
+	bareDeletes bool
+	seq         int
+	changedAt   time.Time
+	zones       []*Zone
+	tunnels     []*tunnelState
+	records     map[string][]*recordState // by zone id
 }
 
-type zone struct{ id, name string }
-
-// New starts a fake that holds all three permissions, no zones, tunnels or records, and is closed by tb.Cleanup.
+// New starts a fake whose token may read zones and write tunnels and DNS records. It holds no zones, tunnels or
+// records, and is closed by tb.Cleanup.
 func New(tb testing.TB) *Server {
 	tb.Helper()
 	s := &Server{
-		cloud:   cloudfake.New(tb),
-		perms:   []string{PermTunnelWrite, PermZoneRead, PermDNSWrite},
-		records: map[string][]*recordState{},
+		tb:        tb,
+		cloud:     cloudfake.New(tb),
+		perms:     []string{PermTunnelWrite, PermZoneRead, PermDNSWrite},
+		zonePerms: map[string][]string{},
+		records:   map[string][]*recordState{},
 	}
-	s.route(http.MethodGet, "/accounts/{a}/tokens/verify", "", s.verifyToken)
-	s.route(http.MethodGet, "/user/tokens/verify", "", s.verifyToken)
-	s.route(http.MethodGet, "/zones", PermZoneRead, s.listZones)
+	s.route(http.MethodGet, "/accounts/{a}/tokens/verify", s.verifyToken)
+	s.route(http.MethodGet, "/user/tokens/verify", s.verifyToken)
+	s.registerZones()
 	s.registerTunnels()
 	s.registerRecords()
 	return s
@@ -86,20 +105,35 @@ func (s *Server) SetPermissions(perms ...string) {
 	s.perms = slices.Clone(perms)
 }
 
-// AddZone stores a zone and answers its id.
-func (s *Server) AddZone(name string) string {
+// SetZonePermissions sets what the token may do in one zone, as a token that is limited to single zones.
+func (s *Server) SetZonePermissions(zoneID string, perms ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.seq++
-	z := zone{id: fmt.Sprintf("%032x", s.seq), name: name}
-	s.zones = append(s.zones, z)
-	return z.id
+	s.zonePerms[zoneID] = slices.Clone(perms)
 }
 
-// route registers h behind the guard at path and at the same path under the API prefix.
-func (s *Server) route(method, path, perm string, h http.HandlerFunc) {
+// Throttle makes the fake refuse every request, or stop to, as Cloudflare does above its limit: with status 200.
+func (s *Server) Throttle(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.throttled = on
+}
+
+// allowed reports whether the token holds one of perms, or none is asked for, in the zone with the id when it is
+// not ""; the caller holds s.mu.
+func (s *Server) allowed(zoneID string, perms ...string) bool {
+	held := s.perms
+	if own, ok := s.zonePerms[zoneID]; ok {
+		held = own
+	}
+	return len(perms) == 0 || slices.ContainsFunc(perms, func(p string) bool { return slices.Contains(held, p) })
+}
+
+// route registers h behind the guard at path and at the same path under the API prefix; any of perms is enough.
+func (s *Server) route(method, path string, h http.HandlerFunc, perms ...string) {
 	guarded := func(w http.ResponseWriter, r *http.Request) {
-		if status, code, message := s.guard(r, perm); status != 0 {
+		s.answerVersion(w, r)
+		if status, code, message := s.guard(r, path, perms); status != 0 {
 			writeError(w, status, code, message)
 			return
 		}
@@ -109,17 +143,38 @@ func (s *Server) route(method, path, perm string, h http.HandlerFunc) {
 	s.cloud.Handle(method, apiPrefix+path, guarded)
 }
 
-// guard answers the refusal for r, or a zero status when r may proceed.
-func (s *Server) guard(r *http.Request, perm string) (status, code int, message string) {
-	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); !ok || token != Token {
-		return http.StatusUnauthorized, codeInvalid, "Invalid API Token"
+// answerVersion names the release that serves r, as every answer does.
+func (s *Server) answerVersion(w http.ResponseWriter, r *http.Request) {
+	served, asked := oldestVersion, r.Header.Get("api-version")
+	if asked == APIVersion {
+		served = APIVersion
+	} else if strings.HasPrefix(strings.TrimPrefix(r.URL.Path, apiPrefix), "/zones") {
+		s.tb.Errorf("%s %s asks for the API version %q, want %q", r.Method, r.URL.Path, asked, APIVersion)
+	}
+	w.Header().Set("api-version", served)
+}
+
+// guard answers the refusal for r at the route path, or a zero status when r may proceed. How Cloudflare refuses a
+// token it does not know depends on the route.
+func (s *Server) guard(r *http.Request, path string, perms []string) (status, code int, message string) {
+	if r.Header.Get("Authorization") != "Bearer "+Token {
+		switch {
+		case strings.HasSuffix(path, "/tokens/verify"):
+			return http.StatusUnauthorized, codeInvalid, "Invalid API Token"
+		case path == "/zones" || path == "/zones/{z}":
+			return http.StatusForbidden, codeNoAccess, "Invalid access token"
+		}
+		return http.StatusUnauthorized, codeForbidden, "Authentication error"
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.throttled {
+		return http.StatusOK, codeThrottled, "Please wait and consider throttling your request speed"
+	}
 	if a := r.PathValue("a"); a != "" && a != AccountID {
 		return http.StatusForbidden, codeForbidden, "Authentication error"
 	}
-	if perm != "" && !slices.Contains(s.perms, perm) {
+	if !s.allowed(r.PathValue("z"), perms...) {
 		return http.StatusForbidden, codeForbidden, "Authentication error"
 	}
 	return 0, 0, ""
@@ -129,26 +184,10 @@ func (s *Server) verifyToken(w http.ResponseWriter, _ *http.Request) {
 	writeResult(w, map[string]any{"id": "fake-token-id", "status": "active"})
 }
 
-func (s *Server) listZones(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("name")
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := []any{}
-	for _, z := range s.zones {
-		if name != "" && z.name != name {
-			continue
-		}
-		out = append(out, map[string]any{
-			"id": z.id, "name": z.name, "status": "active",
-			"account": map[string]any{"id": AccountID, "name": "Fake Account"},
-		})
-	}
-	writeList(w, out)
-}
-
 type apiError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
+	Code    int        `json:"code"`
+	Message string     `json:"message"`
+	Chain   []apiError `json:"error_chain,omitempty"`
 }
 
 type resultInfo struct {
@@ -179,8 +218,37 @@ func writeResult(w http.ResponseWriter, result any) {
 
 // writeList answers items, which must be non-nil so the result renders as an array.
 func writeList(w http.ResponseWriter, items []any) {
-	info := &resultInfo{Page: 1, PerPage: max(len(items), perPageMin), Count: len(items), TotalCount: len(items), TotalPages: 1}
-	writeEnvelope(w, http.StatusOK, envelope{Success: true, Errors: []apiError{}, Messages: []string{}, Result: items, ResultInfo: info})
+	writePage(w, items, 1, max(len(items), perPageMin))
+}
+
+// writePage answers one page of items, with the totals of all of them.
+func writePage(w http.ResponseWriter, items []any, page, perPage int) {
+	from := min((page-1)*perPage, len(items))
+	part := items[from:min(from+perPage, len(items))]
+	writeEnvelope(w, http.StatusOK, envelope{Success: true, Errors: []apiError{}, Messages: []string{}, Result: part, ResultInfo: &resultInfo{
+		Page: page, PerPage: perPage, Count: len(part), TotalCount: len(items), TotalPages: (len(items) + perPage - 1) / perPage,
+	}})
+}
+
+// paging reads the page r asks for. It writes the refusal and answers false when a number is not one Cloudflare
+// takes.
+func paging(w http.ResponseWriter, r *http.Request, standard, least, most int) (page, perPage int, ok bool) {
+	number := func(name string, standard, least, most int) int {
+		v := r.URL.Query().Get(name)
+		if v == "" {
+			return standard
+		}
+		if n, err := strconv.Atoi(v); err == nil && n >= least && n <= most {
+			return n
+		}
+		return 0
+	}
+	page, perPage = number("page", 1, 1, 1<<30), number("per_page", standard, least, most)
+	if page == 0 || perPage == 0 {
+		writeError(w, http.StatusBadRequest, codeBadInput, "Invalid page or per_page")
+		return 0, 0, false
+	}
+	return page, perPage, true
 }
 
 func writeError(w http.ResponseWriter, status, code int, message string) {
