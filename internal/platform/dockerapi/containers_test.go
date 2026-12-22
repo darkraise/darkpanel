@@ -22,7 +22,7 @@ const ctInspectJSON = `{
   "Config": {"Hostname": "4fa6e0f0c678", "Env": ["A=1", "SECRET=x"], "Cmd": ["nginx", "-g", "daemon off;"],
     "Image": "nginx:1.27", "Labels": {"com.docker.compose.project": "site"}, "ExposedPorts": {"80/tcp": {}}, "Tty": false},
   "HostConfig": {"NetworkMode": "site_default", "PortBindings": {"80/tcp": [{"HostIp": "", "HostPort": "8080"}]},
-    "RestartPolicy": {"Name": "unless-stopped", "MaximumRetryCount": 0}},
+    "RestartPolicy": {"Name": "unless-stopped", "MaximumRetryCount": 0}, "PidMode": "host"},
   "NetworkSettings": {
     "Ports": {"80/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8080"}, {"HostIp": "::", "HostPort": "8080"}]},
     "Networks": {"site_default": {"IPAMConfig": null, "Aliases": ["web"], "NetworkID": "net1", "EndpointID": "ep1",
@@ -49,7 +49,7 @@ func TestInspectContainer(t *testing.T) {
 	}
 	ep := got.NetworkSettings.Networks["site_default"]
 	if got.ID != "4fa6e0f0c678" || got.Created != "2026-10-23T09:15:02.123456789Z" || !got.State.Running ||
-		got.State.StartedAt != "2026-10-23T09:15:03.5Z" || got.HostConfig.RestartPolicy.Name != "unless-stopped" ||
+		got.State.StartedAt != "2026-10-23T09:15:03.5Z" || got.HostConfig.RestartPolicy.Name != "unless-stopped" || got.HostConfig.PidMode != "host" ||
 		got.Config.Labels["com.docker.compose.project"] != "site" || got.Mounts[0].Name != "site_data" {
 		t.Fatalf("inspect = %+v", got)
 	}

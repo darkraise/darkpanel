@@ -454,6 +454,9 @@ type SystemInfo struct {
 	// 28.0, or a negotiated version below 1.49): such a daemon uses its
 	// iptables backend.
 	FirewallBackend *FirewallBackend
+	// Warnings are what the daemon finds wrong with its own settings, such as
+	// an API that answers over TCP without client certificates.
+	Warnings []string
 }
 
 // FirewallBackend is /info's FirewallBackend; its Info list is not stable

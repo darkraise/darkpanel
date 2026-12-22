@@ -2,6 +2,7 @@ package dockerapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -180,6 +182,19 @@ func TestInfoFirewallBackend(t *testing.T) {
 	info, err = newFakeDaemon(t, "1.47", mux).Info(t.Context())
 	if err != nil || info.FirewallBackend != nil {
 		t.Fatalf("info without the field = %+v, %v", info, err)
+	}
+}
+
+func TestInfoWarnings(t *testing.T) {
+	const warning = "[DEPRECATION NOTICE]: API is accessible on http://192.0.2.10:2375 without encryption.\n         Access to the remote API is equivalent to root access on the host."
+	for _, want := range [][]string{{warning}, nil} {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /v1.49/info", func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ServerVersion": "29.5.3", "Warnings": want})
+		})
+		if info, err := newFakeDaemon(t, "1.49", mux).Info(t.Context()); err != nil || !slices.Equal(info.Warnings, want) {
+			t.Errorf("warnings %q, %v; want %q", info.Warnings, err, want)
+		}
 	}
 }
 

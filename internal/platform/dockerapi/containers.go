@@ -96,6 +96,7 @@ type ContainerConfig struct {
 type HostConfig struct {
 	Binds          []string                 `json:",omitempty"`
 	NetworkMode    string                   `json:",omitempty"`
+	PidMode        string                   `json:",omitempty"` // "host" shares the host's processes
 	PortBindings   map[string][]PortBinding `json:",omitempty"`
 	RestartPolicy  RestartPolicy            `json:",omitzero"`
 	Mounts         []Mount                  `json:",omitempty"`
