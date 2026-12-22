@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"path"
 	"strconv"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
@@ -39,13 +40,19 @@ func (t Target) Base() string {
 	case KindB2:
 		return join("s3:https://s3." + t.Region + ".backblazeb2.com/" + t.Bucket)
 	case KindSFTP:
-		host := t.Host
-		if a, err := netip.ParseAddr(host); err == nil && a.Is6() {
-			host = "[" + host + "]"
+		if isIPv6(t.Host) {
+			// restic cuts user@host:path at its first colon, so this address
+			// needs a URL, whose path is absolute only after a second slash.
+			return "sftp://" + t.User + "@[" + t.Host + "]/" + t.BasePath
 		}
-		return "sftp:" + t.User + "@" + host + ":" + t.BasePath
+		return "sftp:" + t.User + "@" + t.Host + ":" + t.BasePath
 	}
 	return ""
+}
+
+func isIPv6(host string) bool {
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Is6()
 }
 
 // Location is the restic location of the repository of the host named
@@ -82,9 +89,14 @@ type Kit struct {
 // Password is the kit's only secret. The command asks for the latest files:
 // a run stores its dumps last, so the latest snapshot is normally one dump.
 func KitOf(t Target, location, password, version string) Kit {
-	restic, needed := "RESTIC_PASSWORD=<password> restic -r "+location, t.alsoNeeded()
+	repo := location
+	if strings.Contains(repo, "[") {
+		// A shell reads the brackets of an IPv6 address as a file pattern.
+		repo = "'" + repo + "'"
+	}
+	restic, needed := "RESTIC_PASSWORD=<password> restic -r "+repo, t.alsoNeeded()
 	if t.Kind == KindSFTP && t.Port != defaultSFTPPort {
-		// A location cannot name the port.
+		// No location names the port: only restic's URL form could.
 		port := strconv.Itoa(t.Port)
 		restic += " -o sftp.args='-p " + port + "'"
 		needed += " on port " + port
@@ -102,7 +114,11 @@ func (t Target) alsoNeeded() string {
 	case KindB2:
 		return "the Backblaze B2 application key " + t.KeyID + " and the application key itself"
 	case KindSFTP:
-		return "any SSH access to " + t.User + "@" + t.Host + ":" + t.BasePath
+		host := t.Host
+		if isIPv6(host) {
+			host = "[" + host + "]"
+		}
+		return "any SSH access to " + t.User + "@" + host + ":" + t.BasePath
 	}
 	return ""
 }
@@ -142,7 +158,7 @@ func (t Target) Check() error {
 			return bad("key id")
 		}
 	case KindSFTP:
-		if !hostOrIP(t.Host) {
+		if !hostOrIP(t.Host) || sshHost(t.Host) != t.Host {
 			return bad("host")
 		}
 		if !sftpUserPattern().MatchString(t.User) {

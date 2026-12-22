@@ -223,11 +223,14 @@ func TestResticShapes(t *testing.T) {
 	sftpCmd := "sftp.command=ssh -F /dev/null backup@nas.example.com -p 22 -i /run/darkpanel-backup-a/key " +
 		"-o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/darkpanel-backup-a/known_hosts -s sftp"
 	sftp := []string{"-o", sftpCmd, "--repo", "sftp:backup@nas.example.com:/srv/backups/host-a", "--cache-dir", ResticCacheDir}
+	ipv6 := []string{"-o", strings.ReplaceAll(sftpCmd, "nas.example.com", "2001:db8::1"),
+		"--repo", "sftp://backup@[2001:db8::1]//srv/backups/host-a", "--cache-dir", ResticCacheDir}
 	with := func(globals []string, rest ...string) []string { return append(slices.Clone(globals), rest...) }
 	id := "0123abcd"
 	allowed := [][]string{
 		with(s3, "init"),
 		with(sftp, "init"),
+		with(ipv6, "init"),
 		with(s3, "cat", "config", "--no-lock"),
 		with(s3, "cat", "lock", id, "--no-lock"),
 		with(s3, "list", "locks"),

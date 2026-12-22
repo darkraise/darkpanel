@@ -235,6 +235,41 @@ func TestRepoAttachRunsInit(t *testing.T) {
 	}
 }
 
+// An IPv6 address on its way from the init's step to restic and ssh: in
+// restic's URL form in the location, and bare for ssh.
+func TestRepoAttachOverIPv6(t *testing.T) {
+	const hostKey = " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO8MzM9e23qqwM54E+K0sz39amGfD79ZXZ0SBU3nf2wt"
+	withRuntimeBase(t)
+	withSSH(t, true)
+	r := newAgentRig(t)
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": noRepo})
+	in := attachInput(false)
+	in.Target = controller.Target{Kind: controller.KindSFTP, Host: "2001:db8::1", Port: 2222, User: "bk", BasePath: "/srv/backups",
+		KnownHosts: "[2001:db8::1]:2222" + hostKey}
+	in.Location = in.Target.Location("web-1")
+	if _, err := r.apply("attach", in); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.subcommands(); !slices.Equal(got, []string{"cat config", "init"}) {
+		t.Errorf("restic ran %v, want cat config then init", got)
+	}
+	for _, c := range r.run.calls {
+		if repo, _ := optionValue(c.Args, "--repo"); repo != "sftp://bk@[2001:db8::1]//srv/backups/web-1" {
+			t.Errorf("--repo %q, want sftp://bk@[2001:db8::1]//srv/backups/web-1", repo)
+		}
+		if o, _ := optionValue(c.Args, "-o"); !strings.HasPrefix(o, "sftp.command=ssh -F /dev/null bk@2001:db8::1 -p 2222 ") {
+			t.Errorf("-o %q, want ssh to bk@2001:db8::1 on port 2222", o)
+		}
+	}
+
+	// ssh would look for the short form and not find this line.
+	in.Destination, in.Target.Host, in.Target.KnownHosts = "D2", "2001:DB8:0:0::1", "[2001:DB8:0:0::1]:2222"+hostKey
+	in.Location = in.Target.Location("web-1")
+	if _, err := r.apply("attach", in); errcode.From(err).Code != errcode.InvalidInput {
+		t.Errorf("a long form of the address: %v, want %s", err, errcode.InvalidInput)
+	}
+}
+
 func TestRepoExists(t *testing.T) {
 	for name, cat := range map[string]core.CmdResult{"opened": {Stdout: []byte("{}")}, "another password": wrongPwd} {
 		r := newAgentRig(t)

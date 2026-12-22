@@ -48,6 +48,13 @@ server's `authorized_keys`; an update with `newKeyPair` makes a new pair.
 The `known_hosts` line must name the destination's host, as `[host]:port`
 off port 22.
 
+The IPv6 address of an `sftp` destination goes in without brackets or a zone.
+Darkpanel keeps it in its short form, such as `2001:db8::1`, which the
+`known_hosts` line must name too: `ssh` looks for that form only. The location
+is then a URL, such as `sftp://backup@[2001:db8::1]//srv/backups`, whose second
+slash begins the base path. In a shell, put it in quotes, as the recovery kit's
+command does.
+
 Secrets are write-only: no read or answer holds them, and an update that
 leaves a secret out keeps the stored one. Every update raises the
 destination's credentials version.

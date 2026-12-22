@@ -203,6 +203,7 @@ var (
 	hiddenS3   = controller.Target{Kind: controller.KindS3, Endpoint: "https://nas.example.com:9000", Bucket: "shop-backups", Prefix: "fleet/a", AccessKeyID: "AKIA1"}
 	hiddenSFTP = controller.Target{Kind: controller.KindSFTP, Host: "nas.example.com", Port: 22, User: "keeper", BasePath: "/srv/vault", KnownHosts: "nas.example.com ssh-ed25519 AAAA"}
 	minorSFTP  = controller.Target{Kind: controller.KindSFTP, Host: "n", Port: 22, User: "u", BasePath: "/", KnownHosts: "n ssh-ed25519 AAAA"}
+	ipv6SFTP   = controller.Target{Kind: controller.KindSFTP, Host: "2001:db8::7", Port: 2222, User: "keeper", BasePath: "/srv/vault", KnownHosts: "[2001:db8::7]:2222 ssh-ed25519 AAAA"}
 )
 
 // gone is what restic 0.20.0 prints for a repository that is not there, as
@@ -243,6 +244,10 @@ func TestCauseHidesTheRepository(t *testing.T) {
 			"Fatal: unable to open repository at [redacted]: " + eof},
 		{"ssh's own words", hiddenSFTP, "ssh: connect to host nas.example.com port 22: Connection refused\nConnection closed by 203.0.113.7 port 22", "Connection closed by [redacted] port 22"},
 		{"a host key", hiddenSFTP, "Host key for nas.example.com has changed and you have requested strict checking.", "Host key for [redacted] has changed and you have requested strict checking."},
+		{"an SFTP server at an IPv6 address", ipv6SFTP, "subprocess ssh: keeper@2001:db8::7: Permission denied (publickey).\nFatal: unable to open repository at " + ipv6SFTP.Location("web-1") + ": " + eof,
+			"Fatal: unable to open repository at [redacted]: " + eof},
+		{"the host key of an IPv6 address", ipv6SFTP, "No ED25519 host key is known for [2001:db8::7]:2222 and you have requested strict checking.",
+			"No ED25519 host key is known for [redacted]:2222 and you have requested strict checking."},
 		// A setting is a whole word: b, p, n, u and / stand in most words and paths.
 		{"a bucket and a prefix of one letter", s3Target(), "Fatal: unable to save snapshot: bucket b is full below p/web-1 and p", "Fatal: unable to save snapshot: bucket [redacted] is full below [redacted] and [redacted]"},
 		{"a base path of / on a host of one letter", minorSFTP, "Fatal: unable to save snapshot: open /web-1/tmp/0a on n as u@n: / is mounted read-only",

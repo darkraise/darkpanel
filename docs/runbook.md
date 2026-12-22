@@ -485,7 +485,9 @@ export AWS_ACCESS_KEY_ID='<key-id>' AWS_SECRET_ACCESS_KEY='<secret-key>'
 ```
 
    SFTP needs SSH access instead. When the kit's command has the option
-   `-o sftp.args='-p <port>'`, add it to each `restic` command below.
+   `-o sftp.args='-p <port>'`, add it to each `restic` command below. When it
+   has the location in quotes, keep them there too: a shell reads the brackets
+   of an IPv6 address as a file pattern.
 3. List the snapshots:
 
 ```sh

@@ -184,6 +184,15 @@ func hostOrIP(h string) bool {
 	return sftpHostPattern().MatchString(h)
 }
 
+// sshHost is host as ssh looks for it in known_hosts: an address in its
+// short form, however it was written.
+func sshHost(host string) string {
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.String()
+	}
+	return host
+}
+
 // knownHostsLine checks line as one known_hosts entry for host on port and
 // returns it trimmed.
 func knownHostsLine(line, host string, port int) (string, string) {
@@ -290,12 +299,13 @@ func build(d definition, prev map[string]string) (fields, map[string]string, []e
 		f = fields{Bucket: in.Bucket, Prefix: in.Prefix, Region: in.Region, KeyID: in.KeyID}
 	case KindSFTP:
 		in := d.SFTP
-		port := in.Port
+		host, port := sshHost(in.Host), in.Port
 		if port == 0 {
 			port = defaultSFTPPort
 		}
-		if !hostOrIP(in.Host) {
-			add("/sftp/host", "is a host name of letters, digits, dots or hyphens, or an IP address")
+		okHost := hostOrIP(host)
+		if !okHost {
+			add("/sftp/host", "is a host name of letters, digits, dots or hyphens, or an IP address without brackets or a zone")
 		}
 		if port < 1 || port > 65535 {
 			add("/sftp/port", "is 1 to 65535")
@@ -306,14 +316,14 @@ func build(d definition, prev map[string]string) (fields, map[string]string, []e
 		if len(in.BasePath) > maxBasePath || !basePathPattern().MatchString(in.BasePath) || path.Clean(in.BasePath) != in.BasePath {
 			add("/sftp/basePath", "is an absolute, clean path of letters, digits, dots, underscores, hyphens or slashes")
 		}
-		line, msg := knownHostsLine(in.KnownHosts, in.Host, port)
-		if msg != "" {
+		line, msg := knownHostsLine(in.KnownHosts, host, port)
+		if msg != "" && okHost {
 			add("/sftp/knownHosts", msg)
 		}
 		if k := prev[SecretSSHKey]; k != "" {
 			s[SecretSSHKey] = k
 		}
-		f = fields{Host: in.Host, Port: port, User: in.User, BasePath: in.BasePath, KnownHosts: line}
+		f = fields{Host: host, Port: port, User: in.User, BasePath: in.BasePath, KnownHosts: line}
 	}
 	return f, s, fs
 }

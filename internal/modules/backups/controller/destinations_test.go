@@ -318,6 +318,23 @@ func TestDestinationValidation(t *testing.T) {
 		{"sftp other port", sftp(func(s *controller.SFTPInput) {
 			s.Port, s.KnownHosts = 2222, knownHosts(t, "[backup.example.com]:2222")
 		}), ""},
+		{"sftp IPv6 address", sftp(func(s *controller.SFTPInput) {
+			s.Host, s.KnownHosts = "2001:db8::1", knownHosts(t, "2001:db8::1")
+		}), ""},
+		{"sftp IPv6 address on another port", sftp(func(s *controller.SFTPInput) {
+			s.Host, s.Port, s.KnownHosts = "2001:db8::1", 2222, knownHosts(t, "[2001:db8::1]:2222")
+		}), ""},
+		// ssh shortens an address before it looks for it in known_hosts.
+		{"known_hosts of a long address's short form", sftp(func(s *controller.SFTPInput) {
+			s.Host, s.KnownHosts = "2001:DB8:0:0::1", knownHosts(t, "2001:db8::1")
+		}), ""},
+		{"known_hosts of a long address", sftp(func(s *controller.SFTPInput) {
+			s.Host, s.KnownHosts = "2001:DB8:0:0::1", knownHosts(t, "2001:DB8:0:0::1")
+		}), "/sftp/knownHosts"},
+		{"known_hosts of a bracketed address", sftp(func(s *controller.SFTPInput) {
+			s.Host, s.KnownHosts = "2001:db8::1", knownHosts(t, "[2001:db8::1]")
+		}), "/sftp/knownHosts"},
+		{"sftp address with a zone", sftp(func(s *controller.SFTPInput) { s.Host = "fe80::1%eth0" }), "/sftp/host"},
 		{"sftp upper case user", sftp(func(s *controller.SFTPInput) { s.User = "Root" }), "/sftp/user"},
 		{"sftp relative base", sftp(func(s *controller.SFTPInput) { s.BasePath = "relative" }), "/sftp/basePath"},
 		{"sftp unclean base", sftp(func(s *controller.SFTPInput) { s.BasePath = "/a/../b" }), "/sftp/basePath"},
@@ -341,6 +358,34 @@ func TestDestinationValidation(t *testing.T) {
 			continue
 		}
 		wantField(t, tt.name, err, tt.path)
+	}
+}
+
+// An IPv6 address has many spellings. The destination keeps the one ssh
+// looks for in known_hosts, so another spelling of it is no new location.
+func TestDestinationKeepsTheShortAddress(t *testing.T) {
+	e := newEnv(t)
+	in := sftpInput(t, "box")
+	in.SFTP.Host, in.SFTP.KnownHosts = "2001:DB8:0:0::1", knownHosts(t, "2001:db8::1")
+	d, _ := e.run("create", in)
+	if d.SFTP.Host != "2001:db8::1" || d.Location != "sftp://backup@[2001:db8::1]//srv/restic" {
+		t.Errorf("host %s, location %s; want 2001:db8::1, sftp://backup@[2001:db8::1]//srv/restic", d.SFTP.Host, d.Location)
+	}
+	e.useOn("h1", d.ID)
+	in.SFTP.Host = "2001:0db8::0001"
+	if _, err := e.plan("update", updateOf(d.ID, in)); err != nil {
+		t.Errorf("an update that spells the address of a used destination otherwise: %v", err)
+	}
+}
+
+// Told that the known_hosts line names the host as [2001:db8::1], an admin
+// would change a line that is right.
+func TestDestinationHostInBrackets(t *testing.T) {
+	in := sftpInput(t, "box")
+	in.SFTP.Host, in.SFTP.KnownHosts = "[2001:db8::1]", knownHosts(t, "2001:db8::1")
+	_, err := newEnv(t).plan("create", in)
+	if fs := errcode.From(err).Fields; len(fs) != 1 || fs[0].Path != "/sftp/host" {
+		t.Errorf("a host in brackets is refused with %+v, want the host alone", fs)
 	}
 }
 
