@@ -109,6 +109,9 @@ func (r *m12Run) setup(t *testing.T) {
 	for _, id := range []string{r.s3, r.sftp} {
 		r.reachable(t, id)
 	}
+	if got := r.root(t, "stat -c '%F %a %U:%G' "+platform.ResticPath()); got != "regular file 755 root:root" {
+		t.Errorf("the agent's restic is a %s, want a regular file 755 root:root", got)
+	}
 	r.s3Kit, r.sftpKit = r.repository(t, r.s3), r.repository(t, r.sftp)
 }
 

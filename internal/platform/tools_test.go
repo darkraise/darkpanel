@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -64,29 +66,42 @@ func versionAtLeast(v string, major, minor, patch int) bool {
 	return slices.Compare(n[:], []int{major, minor, patch}) >= 0
 }
 
-// toolFixture serves testdata/tools/<asset> and pins it as tool "t" 1.0.0.
+// toolFixture serves testdata/tools/<asset> and pins it as the amd64 build of
+// tool "t" 1.0.0; the arm64 build is tool-arm64.bz2.
 type toolFixture struct {
 	tools    *Tools
 	requests atomic.Int32
-	body     []byte
+	body     []byte // of the amd64 build
 }
 
 func newToolFixture(t *testing.T, asset string) *toolFixture {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join("testdata", "tools", asset)) //nolint:gosec // G304: the test's own fixture
-	if err != nil {
-		t.Fatal(err)
+	read := func(name string) []byte {
+		body, err := os.ReadFile(filepath.Join("testdata", "tools", name)) //nolint:gosec // G304: the test's own fixture
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
 	}
-	f := &toolFixture{body: body}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	const arm = "tool-arm64.bz2"
+	f, armBody := &toolFixture{body: read(asset)}, read(arm)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
-		_, _ = w.Write(f.body)
+		switch r.URL.Path {
+		case "/" + asset:
+			_, _ = w.Write(f.body)
+		case "/" + arm:
+			_, _ = w.Write(armBody)
+		default:
+			http.NotFound(w, r)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	f.tools = &Tools{
 		Dir: filepath.Join(t.TempDir(), "tools"), Client: srv.Client(), Arch: "amd64",
 		Pins: map[string]ToolPin{"t": {Version: "1.0.0", BaseURL: srv.URL + "/", Assets: map[string]ToolAsset{
-			"amd64": {Name: asset, SHA256: sum(body), BinarySHA256: sum(decompressed(t, body))},
+			"amd64": {Name: asset, SHA256: sum(f.body), BinarySHA256: sum(decompressed(t, f.body))},
+			"arm64": {Name: arm, SHA256: sum(armBody), BinarySHA256: sum(decompressed(t, armBody))},
 		}}},
 	}
 	return f
@@ -122,30 +137,47 @@ func toolDirNames(t *testing.T, dir string) []string {
 	return names
 }
 
+// The agent installs the pinned tools for the machine it runs on, at the path
+// the runner may start restic from.
+func TestNewTools(t *testing.T) {
+	tools := NewTools()
+	if tools.Dir != ToolsDir || tools.Arch != runtime.GOARCH || !reflect.DeepEqual(tools.Pins, ToolPins) {
+		t.Errorf("NewTools installs %d pins for %s into %s, want ToolPins for %s into %s", len(tools.Pins), tools.Arch, tools.Dir, runtime.GOARCH, ToolsDir)
+	}
+	if path, err := tools.Path("restic"); err != nil || path != ResticPath() {
+		t.Errorf("restic is installed at %q (%v), and the runner starts %q", path, err, ResticPath())
+	}
+}
+
 func TestEnsureInstalls(t *testing.T) {
-	f := newToolFixture(t, "tool.bz2")
-	path, err := f.tools.Ensure(context.Background(), "t")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Join(f.tools.Dir, "t-1.0.0"); path != want {
-		t.Errorf("path %q, want %q", path, want)
-	}
-	st, err := os.Stat(path)
-	if err != nil || st.Mode().Perm() != 0o755 {
-		t.Fatalf("stat %s: %v, mode %v; want 0755", path, err, st.Mode())
-	}
-	if got, _ := os.ReadFile(path); string(got) != "#!/bin/sh\necho tool\n" { //nolint:gosec // G304: the test's temporary file
-		t.Errorf("installed %q", got)
-	}
-	if _, err := f.tools.Ensure(context.Background(), "t"); err != nil {
-		t.Fatal(err)
-	}
-	if n := f.requests.Load(); n != 1 {
-		t.Errorf("%d requests, want 1", n)
-	}
-	if names := toolDirNames(t, f.tools.Dir); !slices.Equal(names, []string{"t-1.0.0"}) {
-		t.Errorf("directory holds %q, want only t-1.0.0 and the lock", names)
+	for arch, program := range map[string]string{"amd64": "#!/bin/sh\necho tool\n", "arm64": "#!/bin/sh\necho arm64 tool\n"} {
+		t.Run(arch, func(t *testing.T) {
+			f := newToolFixture(t, "tool.bz2")
+			f.tools.Arch = arch
+			path, err := f.tools.Ensure(context.Background(), "t")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := filepath.Join(f.tools.Dir, "t-1.0.0"); path != want {
+				t.Errorf("path %q, want %q", path, want)
+			}
+			st, err := os.Stat(path)
+			if err != nil || st.Mode().Perm() != 0o755 {
+				t.Fatalf("stat %s: %v, mode %v; want 0755", path, err, st.Mode())
+			}
+			if got, _ := os.ReadFile(path); string(got) != program { //nolint:gosec // G304: the test's temporary file
+				t.Errorf("installed %q, want %q", got, program)
+			}
+			if _, err := f.tools.Ensure(context.Background(), "t"); err != nil {
+				t.Fatal(err)
+			}
+			if n := f.requests.Load(); n != 1 {
+				t.Errorf("%d requests, want 1", n)
+			}
+			if names := toolDirNames(t, f.tools.Dir); !slices.Equal(names, []string{"t-1.0.0"}) {
+				t.Errorf("directory holds %q, want only t-1.0.0 and the lock", names)
+			}
+		})
 	}
 }
 
