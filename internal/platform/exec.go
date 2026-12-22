@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -205,6 +207,28 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
+const (
+	// prlimitPath, of the essential package util-linux, sets the limit of a
+	// call with MaxMemory on itself and then becomes the program, so whatever
+	// the program starts has the limit too.
+	prlimitPath = "/usr/bin/prlimit"
+	// threadMemory is added to a limit for each CPU. The kernel counts the 8
+	// MiB that a C thread reserves for its stack, and docker starts threads by
+	// the number of CPUs: with 256 of them it needs more than 512 MiB for a
+	// project of one service.
+	threadMemory = 16 << 20
+)
+
+// command is the program of cmd, under its memory limit.
+func command(ctx context.Context, cmd core.Cmd) *exec.Cmd {
+	path, args := cmd.Path, cmd.Args
+	if cmd.MaxMemory > 0 {
+		limit := int64(cmd.MaxMemory) + int64(runtime.NumCPU())*threadMemory
+		path, args = prlimitPath, append([]string{"--data=" + strconv.FormatInt(limit, 10), "--", path}, args...)
+	}
+	return exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: an allowlisted absolute path and an argument vector, never a shell
+}
+
 // Run runs cmd. A non-zero exit is reported in the result's ExitCode, not as
 // an error; a refused path, a timeout or a failure to start is an error, and
 // more than the rule's cap (4 MiB by default) on either stream fails with
@@ -227,7 +251,7 @@ func (r *Runner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	c := exec.CommandContext(ctx, cmd.Path, cmd.Args...) //nolint:gosec // G204: an allowlisted absolute path and an argument vector, never a shell
+	c := command(ctx, cmd)
 	c.Env = env
 	c.Dir = "/"
 	if len(cmd.Stdin) > 0 {
@@ -396,7 +420,7 @@ func (r *Runner) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	c := exec.CommandContext(ctx, cmd.Path, cmd.Args...) //nolint:gosec // G204: an allowlisted absolute path and an argument vector, never a shell
+	c := command(ctx, cmd)
 	c.Env = env
 	c.Dir = "/"
 	var stdinW io.WriteCloser

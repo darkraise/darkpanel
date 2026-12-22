@@ -949,7 +949,18 @@ type Cmd struct {
 	// any other name is refused with exec.env_refused. Values of the rule's
 	// secret names are redacted from every stderr text the runner returns.
 	Env map[string]string
+	// MaxMemory, when set, bounds the bytes of memory that each process of
+	// the program may take, beside what its threads need. One that asks for
+	// more fails by itself. A program that reads what somebody outside wrote
+	// gets a limit, or a small file could take the memory of the host. Stream
+	// has none.
+	MaxMemory Memory
 }
+
+// Memory is an amount of memory in bytes.
+type Memory int64
+
+func (m Memory) String() string { return strconv.FormatInt(int64(m>>20), 10) + " MiB" }
 
 // CmdResult is a finished program's output.
 type CmdResult struct {

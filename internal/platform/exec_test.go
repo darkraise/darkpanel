@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -297,6 +298,35 @@ func TestRunCapsOutput(t *testing.T) {
 		if !errors.As(err, &coded) || coded.Code != errcode.ExecOutputTooLarge {
 			t.Errorf("%s: err = %v, want %s", name, err, errcode.ExecOutputTooLarge)
 		}
+	}
+}
+
+// timeout starts dd as a child of its own, as docker starts its plugins. dd
+// asks for the memory of a block before it reads, and then touches none of it.
+func TestMaxMemory(t *testing.T) {
+	const limit = 64 << 20
+	beyond := limit + int64(runtime.NumCPU())*threadMemory + 1<<20
+	r := NewRunner(execAny("/usr/bin/timeout"))
+	for name, c := range map[string]struct {
+		block int64
+		limit core.Memory
+		fails bool
+	}{
+		"within the limit": {limit, limit, false},
+		"beyond the limit": {beyond, limit, true},
+		"without a limit":  {beyond, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := core.Cmd{Path: "/usr/bin/timeout", MaxMemory: c.limit,
+				Args: []string{"20", "/usr/bin/dd", "if=/dev/null", "bs=" + strconv.FormatInt(c.block, 10)}}
+			res, err := r.Run(context.Background(), cmd)
+			if err != nil || (res.ExitCode != 0) != c.fails {
+				t.Errorf("Run: exit %d, %v: %s; want it to fail: %t", res.ExitCode, err, res.Stderr, c.fails)
+			}
+			if err := r.Pipe(context.Background(), cmd, nil, io.Discard); (err != nil) != c.fails {
+				t.Errorf("Pipe: %v; want it to fail: %t", err, c.fails)
+			}
+		})
 	}
 }
 
