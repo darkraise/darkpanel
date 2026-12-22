@@ -126,8 +126,10 @@ none, the dialog asks for the password from the recovery kit:
 `backups.repo.adopt` takes it under a step-up and checks it with
 `restic cat config` before storing it, and a second change then uses the
 repository. The history keeps the attempts that failed before.
-Plans then resume and the old snapshots are restorable again.
-`backups.repo.reveal` shows the recovery kit again, under a step-up.
+The old snapshots are then restorable again. The repository holds no plans:
+create the backup plans again, after you have restored what you need.
+`backups.repo.reveal` shows the recovery kit again, under a step-up, while
+the host is online.
 
 `backups.repo.forget` removes Darkpanel's record and secrets of a repository
 on the host; its confirmation phrase is the host's name. The data at the
@@ -494,5 +496,7 @@ the undo of an earlier one.
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
 | `tools.checksum_mismatch`, `tools.download_failed` | The pinned restic did not download or did not match its sums; nothing was installed. Check the host's outbound HTTPS and try again. |
 
-To restore a host from scratch with the recovery kit, see the
-[runbook](../../runbook.md#restoring-a-host-from-its-backups).
+When a host is gone, do not delete its record in Darkpanel: the
+[runbook](../../runbook.md#restoring-a-host-from-its-backups) attaches its
+repositories to a new machine under that record, and restores them with the
+recovery kit where that is not possible.

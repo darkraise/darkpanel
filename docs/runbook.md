@@ -402,22 +402,138 @@ the new token.
 
 ## Restoring a host from its backups
 
-A host is gone, or its disk is, and its backups are at a destination. Use the
-recovery kit that `backups.repo.init` showed, or that `backups.repo.reveal`
-shows on the controller while it still holds the password.
+A host is gone, or its disk is, and its backups are at a destination. Two
+things open them: the recovery kit, and the copy of the repository's password
+that the controller holds under the host's record. Do not delete the host in
+Darkpanel before its repositories are attached again. A new record cannot use
+that copy, and Darkpanel shows a repository's password only while its host
+answers. If the controller is gone too, [restore it](#restore-from-backup)
+first: its backup holds the record and the passwords.
 
-1. Install Darkpanel's agent on the new host and enroll it, or keep a bare
-   host when you restore without Darkpanel.
-2. With Darkpanel: on the host's **Backups** tab, run `backups.repo.init` at
-   the same destination and choose "Use the existing repository". When the
-   controller still holds the password nothing is pasted; otherwise paste the
-   kit's password under a step-up (`backups.repo.adopt`). Then restore
-   snapshots as a copy or in place.
-3. Without Darkpanel: install restic from its upstream release, at least the
-   version the kit names, set `RESTIC_PASSWORD` to the kit's password and the
-   destination's credentials in the environment (`AWS_ACCESS_KEY_ID` and
-   `AWS_SECRET_ACCESS_KEY` for S3 and B2, or SSH access to the SFTP path), and
-   run the kit's restore command,
-   `RESTIC_PASSWORD=<password> restic -r <location> restore latest --target /restore`.
-4. Database dumps restore into a managed instance of the same engine with
-   `backups.restore.inplace`, or by hand with `pg_restore` or `mysql`.
+### With the host's record
+
+This needs no recovery kit: a new token for the old record keeps the host's
+id, name and settings and the repository passwords the controller holds.
+
+1. Keep the old machine off. Its backup timers run without the controller and
+   would go on writing to the same repository.
+2. Find the host's id, revoke the old machine's access and issue the host a
+   new token. The token works once, for one hour:
+
+```sh
+darkpanel host list
+darkpanel host revoke --host-id <id>
+darkpanel host token --host-id <id>
+```
+
+3. On the new machine, as root, install the agent with that token, as
+   [Install Darkpanel](user/install.md#add-a-host) describes:
+
+```sh
+sudo sh install.sh --role agent --token-file <token-file>
+```
+
+4. As a fleet admin, attach the repository. On the host's **Backups** tab,
+   press **Set up a repository** and pick the destination. Darkpanel changes
+   nothing and answers that a repository exists there: press **Use the
+   existing repository**. The controller sends the password it holds, so
+   nothing is pasted. Do this at each destination that the **Backup
+   destinations** page shows this host at.
+5. Restore the snapshots you need, as a copy or in place. [Restoring a
+   snapshot](user/modules/backups.md#restoring-a-snapshot) explains both. A
+   database first needs its managed instance, with the users that own its
+   tables.
+6. Create the backup plans again: they were on the old machine only. Do this
+   after the restore, because a plan's retention counts the old snapshots of a
+   plan of its name, and runs without the host's data would take their place.
+
+### Without the host's record
+
+Once the record is deleted, the recovery kit is the only way to the backups.
+
+1. Create the host under its old name. The location in the kit ends in that
+   name; under another name Darkpanel looks for the repository somewhere else:
+
+```sh
+darkpanel host create --name <old-name>
+```
+
+2. Install the agent on the new machine with the token it shows, as in step 3
+   above.
+3. If the destination was deleted too, add it again with the settings it had:
+   its location is the one in the kit without the host's name. An SFTP
+   destination gets a new key pair, whose public key the server needs.
+4. Attach the repository as in step 4 above. Darkpanel asks for its password:
+   paste the one from the kit. This asks for your authenticator code first.
+5. Go on with steps 5 and 6 above.
+
+### Without Darkpanel
+
+The recovery kit, upstream restic and what the kit names under "Also needed"
+are enough. The kit's own command restores the newest snapshot of files alone;
+this restores the rest too. Run it as root, so that files keep their owners.
+
+1. Install restic from its
+   [releases](https://github.com/restic/restic/releases), at least the version
+   the kit names.
+2. Set the password from the kit and, for S3 or B2, the destination's
+   credentials:
+
+```sh
+export RESTIC_PASSWORD='<password>'
+export AWS_ACCESS_KEY_ID='<key-id>' AWS_SECRET_ACCESS_KEY='<secret-key>'
+```
+
+   SFTP needs SSH access instead. When the kit's command has the option
+   `-o sftp.args='-p <port>'`, add it to each `restic` command below.
+3. List the snapshots:
+
+```sh
+restic -r <location> snapshots
+```
+
+   Each run of a backup plan leaves several, and their tags say what each
+   holds:
+   - `kind:files`: the paths of the plan in `plan:<plan>`, and the volumes it
+     read without stopping their containers.
+   - `kind:volume`: the volume in `volume:<name>`.
+   - `kind:db`: the database in `db:<database>` of the instance in
+     `instance:<instance>`, or the instance's users and grants when it has no
+     `db:` tag.
+   - `pre-restore`: what a restore was about to overwrite. Skip these.
+4. Restore the newest snapshot of each plan's files, of each volume, and of
+   each instance's databases, users and grants, one after the other, by the id
+   the list shows:
+
+```sh
+restic -r <location> restore <snapshot-id> --target /restore
+```
+
+   Files and volumes keep their full path below `/restore`. A dump is
+   `/restore/<instance>/<database>.pgdump` for PostgreSQL and
+   `/restore/<instance>/<database>.sql` for MySQL, and the users and grants
+   are `/restore/<instance>/globals.sql`.
+
+   restic also lists a dump that was cut short, which Darkpanel leaves out. A
+   complete MySQL dump ends with a line that begins with `-- Dump completed`,
+   and a cut PostgreSQL dump fails to load. Take the snapshot before it then.
+5. Load a PostgreSQL dump, which is in `pg_dump`'s custom format, with a
+   `pg_restore` of the same or a newer major version. The roles come first,
+   since they own the tables. An error that the role `postgres` exists is
+   harmless, but `globals.sql` gives that role the password it had on the lost
+   host, so set your own afterwards.
+
+```sh
+psql -U postgres -f /restore/<instance>/globals.sql
+createdb -U postgres <database>
+pg_restore -U postgres -d <database> /restore/<instance>/<database>.pgdump
+```
+
+6. Load a MySQL dump, which is SQL that names no database, into a database you
+   create for it, and the users and grants last:
+
+```sh
+mysql -u root -p -e 'CREATE DATABASE `<database>`'
+mysql -u root -p <database> < /restore/<instance>/<database>.sql
+mysql -u root -p < /restore/<instance>/globals.sql
+```

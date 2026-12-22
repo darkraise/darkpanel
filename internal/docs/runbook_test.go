@@ -36,6 +36,9 @@ var w10rbOutline = []string{
 	"### Unsettled restore journal",
 	"### Re-enroll agents",
 	"## Restoring a host from its backups",
+	"### With the host's record",
+	"### Without the host's record",
+	"### Without Darkpanel",
 }
 
 // w10rbMainCommands are the hand-written commands of cmd/darkpanel. That
@@ -93,6 +96,18 @@ var w10rbWant = map[string][]string{
 		"sudo systemctl restart darkpanel-agent.service",
 		"sudo darkpanel host enroll-local",
 		"darkpanel host list",
+	},
+	"With the host's record": {
+		"darkpanel host revoke --host-id <id>",
+		"darkpanel host token --host-id <id>",
+		"sudo sh install.sh --role agent --token-file <token-file>",
+	},
+	"Without the host's record": {
+		"darkpanel host create --name <old-name>",
+	},
+	"Without Darkpanel": {
+		"restic -r <location> snapshots",
+		"restic -r <location> restore <snapshot-id> --target /restore",
 	},
 }
 
@@ -367,6 +382,70 @@ func TestW10RbReEnrollUsesAgentEnrollAndARestart(t *testing.T) {
 	}
 	if strings.Contains(text, "system install --role agent") {
 		t.Error("the re-enroll section names system install --role agent, which keeps credentials the lost controller still accepts and ignores the new token")
+	}
+}
+
+// hostRestore is the runbook from "Restoring a host from its backups" on, as
+// one line.
+func hostRestore(t *testing.T) string {
+	t.Helper()
+	_, section, ok := strings.Cut(dcRead(t, w10rbPage), "\n## Restoring a host from its backups\n")
+	if !ok {
+		t.Fatalf("%s has no section on restoring a host", w10rbPage)
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	return strings.Join(strings.Fields(section), " ")
+}
+
+// wantInOrder fails unless text holds each of parts, one after the other.
+func wantInOrder(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	rest := text
+	for i, p := range parts {
+		_, after, ok := strings.Cut(rest, p)
+		if !ok {
+			t.Errorf("%q is missing or not after %q", p, parts[:i])
+			return
+		}
+		rest = after
+	}
+}
+
+// The controller holds a lost host's repository passwords under its record,
+// so whoever follows the section must not delete that before the backups
+// are attached again, and must not count on a read of the host itself.
+func TestHostRestoreKeepsTheHostsRecord(t *testing.T) {
+	text := hostRestore(t)
+	wantInOrder(t, text, "Do not delete the host", "darkpanel host revoke --host-id <id>", "darkpanel host token --host-id <id>",
+		"**Use the existing repository**", "### Without the host's record", "the recovery kit is the only way", "old name",
+		"darkpanel host create --name <old-name>", "paste")
+	if strings.Contains(text, "backups.repo.reveal") {
+		t.Error("the section offers backups.repo.reveal, which reads the lost host's own database")
+	}
+}
+
+// A run stores its files, volumes and dumps as snapshots of their own, so
+// the latest one is not the host.
+func TestHostRestoreTakesEverySnapshot(t *testing.T) {
+	text := hostRestore(t)
+	wantInOrder(t, text, "### Without Darkpanel", "restic -r <location> snapshots", "`kind:files`", "`kind:volume`", "`kind:db`",
+		"`pre-restore`", "restic -r <location> restore <snapshot-id>", "pg_restore", "mysql")
+	if strings.Contains(text, "restore latest") {
+		t.Error("the section restores the latest snapshot, which is normally one dump")
+	}
+}
+
+// Backup plans are kept on the host alone: attaching a repository brings
+// none back.
+func TestAttachingBringsNoPlanBack(t *testing.T) {
+	for _, page := range []string{w10rbPage, "docs/user/modules/backups.md"} {
+		text := strings.Join(strings.Fields(dcRead(t, page)), " ")
+		if strings.Contains(text, "lans then resume") {
+			t.Errorf("%s says that backup plans resume once a repository is attached", page)
+		}
+		if !strings.Contains(text, "reate the backup plans again") {
+			t.Errorf("%s does not say to create the backup plans again", page)
+		}
 	}
 }
 
