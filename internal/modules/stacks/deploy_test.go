@@ -78,8 +78,10 @@ type world struct {
 	failListAt, listsSinceUp int
 	archiveErr               error
 	// onConfig and onArchive, when set, answer a config and a git archive.
+	// onCompose sees each Compose call before it runs.
 	onConfig  func(ctx context.Context) (core.CmdResult, error)
 	onArchive func(ctx context.Context) error
+	onCompose func(c composeCall)
 }
 
 // envHanded is an env file as a Compose call finds it.
@@ -245,6 +247,9 @@ func readCompose(args []string) composeCall {
 
 func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 	c := readCompose(cmd.Args)
+	if w.onCompose != nil {
+		w.onCompose(c)
+	}
 	for _, f := range c.envFiles {
 		info, err := os.Stat(f)
 		if err != nil {

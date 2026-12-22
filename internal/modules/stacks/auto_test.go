@@ -923,3 +923,119 @@ func TestAutoDeployPlansPastAHangingFetch(t *testing.T) {
 		t.Errorf("the plan does not say that the fetch timed out: %+v", out.Diff)
 	}
 }
+
+// An up and a down run the program that a service names as its provider, on the
+// host and as root. Whatever brings one about on an untrusted stack, the whole
+// check comes right before it: of the raw files, which it writes back, and of
+// what Compose makes of them. Nothing changes a file of the checkout between.
+func TestEveryUpAndDownFollowsTheWholeCheck(t *testing.T) {
+	r := newFreshRig(t)
+	type check struct {
+		files    string
+		resolved int
+	}
+	var (
+		mu   sync.Mutex
+		runs []string
+		// passed is what the last config in a project directory read, and how
+		// many configurations were checked by then. A unit starts without any.
+		passed = map[string]check{}
+	)
+	forget := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		runs = nil
+		clear(passed)
+	}
+	unit := r.units.run
+	r.units.run = func(changeID, op string, attempt int) {
+		forget()
+		unit(changeID, op, attempt)
+	}
+	r.w.onCompose = func(c composeCall) {
+		mu.Lock()
+		defer mu.Unlock()
+		r.w.mu.Lock()
+		now := check{strings.Join(snapshot(t, c.dir), "\n"), len(r.w.resolvedSeen)}
+		r.w.mu.Unlock()
+		verb, _, _ := strings.Cut(c.verb, " ")
+		if verb == "config" {
+			passed[c.dir] = now
+			return
+		}
+		if was, ok := passed[c.dir]; !ok || was.files != now.files || now.resolved != was.resolved+1 {
+			t.Errorf("a %s without the check of its files right before: checked %t, unchanged %t, %d configurations checked since", verb, ok,
+				was.files == now.files, now.resolved-was.resolved)
+		}
+		for _, f := range c.files {
+			if b, err := os.ReadFile(f); err != nil || !strings.HasPrefix(string(b), checkedHeader) { //nolint:gosec // G304: a test's own file
+				t.Errorf("a %s on %s, which holds what was committed (%v)", verb, f, err)
+			}
+		}
+		if verb != "pull" {
+			runs = append(runs, verb)
+			delete(passed, c.dir)
+		}
+	}
+
+	// bad makes the next pull bring an image whose container is never healthy.
+	bad := func(on bool) {
+		r.w.mu.Lock()
+		defer r.w.mu.Unlock()
+		r.w.next, r.w.unhealthy = map[string]string{}, map[string]bool{}
+		if on {
+			r.w.next["nginx:1"], r.w.unhealthy["sha256:bad"] = "sha256:bad", true
+		}
+	}
+	update := func(p core.Principal) core.ChangeView {
+		in, _ := json.Marshal(UpdateInput{Name: "shop", AutoDigest: "sha256:next"})
+		pv, err := r.engine.Plan(context.Background(), p, refUpdate, in, core.PlanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := r.engine.Apply(context.Background(), p, pv.PlanID, core.ApplyOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ended()
+		return v
+	}
+	undo := func(v core.ChangeView) {
+		if _, err := r.engine.Undo(context.Background(), rigAdmin, v.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		r.ended()
+	}
+	var last core.ChangeView
+	for _, step := range []struct {
+		name string
+		run  func()
+		want string
+	}{
+		{"a first deploy that fails", func() { bad(true); r.push(c1); r.person(c1); bad(false) }, "up down"},
+		{"a first deploy", func() { last = r.person(c1) }, "up"},
+		{"its undo", func() { undo(last) }, "down"},
+		{"another first deploy", func() { r.person(c1) }, "up"},
+		{"a deploy", func() { r.push(c2); last = r.person(c2) }, "up"},
+		{"its undo", func() { undo(last) }, "up"},
+		{"a deploy that fails", func() { bad(true); r.person(c2); bad(false) }, "up up"},
+		{"an update", func() { last = update(rigAdmin) }, "up"},
+		{"its undo", func() { undo(last) }, "up"},
+		{"an update that fails", func() { bad(true); update(rigAdmin); bad(false) }, "up up"},
+		{"an automatic update", func() {
+			update(core.Principal{Actor: core.ActorAutoUpdate, Scope: core.ScopeOperate, Source: "service"})
+		}, "up"},
+		{"an automatic deploy", func() { r.follow(); r.push(c3); r.pass(6 * time.Minute); r.stop() }, "up"},
+		{"a delete", func() { forget(); _, _, _ = r.remove(DeleteInput{Name: "shop"}, "shop") }, "down"},
+	} {
+		step.run()
+		mu.Lock()
+		if got := strings.Join(runs, " "); got != step.want {
+			t.Errorf("%s ran %q, want %q", step.name, got, step.want)
+		}
+		mu.Unlock()
+	}
+	if r.row("shop") != nil {
+		t.Error("the stack is still there after its delete")
+	}
+}
