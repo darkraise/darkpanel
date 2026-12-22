@@ -18,14 +18,10 @@ import (
 // Why a Compose file is refused as a whole: each is the Key of a Violation, as
 // is "YAML tag " and the tag.
 var (
-	errNotYAML  = errors.New("not valid YAML")
-	errKeyType  = errors.New("a key that is no string")
-	errTooLarge = errors.New("larger than 4 MiB with its aliases written out")
+	errUnreadable = errors.New("unreadable")
+	errNotYAML    = errors.New("not valid YAML")
+	errKeyType    = errors.New("a key that is no string")
 )
-
-// maxChecked bounds what encodeYAML writes: a small file whose aliases name
-// other aliases can stand for a huge one.
-const maxChecked = 4 << 20
 
 // checkedHeader is the first line of every file encodeYAML writes.
 const checkedHeader = "# Written by Darkpanel from the commit's file, as the policy for untrusted stacks checked it.\n"
@@ -33,30 +29,65 @@ const checkedHeader = "# Written by Darkpanel from the commit's file, as the pol
 // plainTags are the tags YAML gives a node that carries none.
 var plainTags = keySet("!!map", "!!seq", "!!str", "!!int", "!!float", "!!bool", "!!null", "!!timestamp", "!!merge")
 
-// decodeYAML reads every document of a file: each one is checked.
-func decodeYAML(data []byte) ([]any, error) {
+// readYAML reads every document of a file, of which each one is checked, and
+// answers how many values they hold with their aliases written out. It refuses
+// a file of more than room before it writes one out: a small file whose aliases
+// name other aliases can stand for a huge one.
+func readYAML(data []byte, room int) (docs []any, values int, err error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	var docs []any
 	for {
 		var node yaml.Node
 		err := dec.Decode(&node)
 		if errors.Is(err, io.EOF) {
-			return docs, nil
+			return docs, values, nil
 		}
 		if err != nil {
-			return nil, errNotYAML
+			return nil, values, errNotYAML
+		}
+		size := extentOf(&node, map[*yaml.Node]*extent{})
+		if values += size.values; values > room {
+			return nil, values, errTooManyValues
+		}
+		if size.levels > maxLevels {
+			return nil, values, errTooDeep
 		}
 		if err := checkNode(&node); err != nil {
-			return nil, err
+			return nil, values, err
 		}
 		var doc any
 		if err := node.Decode(&doc); err != nil {
-			return nil, errNotYAML
+			return nil, values, errNotYAML
 		}
 		if doc != nil {
 			docs = append(docs, doc)
 		}
 	}
+}
+
+// extent is how many values a node holds with its aliases written out, up to
+// one more than maxValues, and how deep they nest.
+type extent struct{ values, levels int }
+
+// extentOf measures n. known holds the anchors measured before.
+func extentOf(n *yaml.Node, known map[*yaml.Node]*extent) extent {
+	if n.Kind == yaml.AliasNode {
+		e := known[n.Alias]
+		if e == nil {
+			// An anchor that stands inside its own value ends here; decoding
+			// refuses it.
+			e = &extent{}
+			known[n.Alias] = e
+			*e = extentOf(n.Alias, known)
+		}
+		return *e
+	}
+	size := extent{values: 1}
+	for _, c := range n.Content {
+		e := extentOf(c, known)
+		size.values = min(size.values+e.values, maxValues+1)
+		size.levels = max(size.levels, e.levels+1)
+	}
+	return size
 }
 
 // checkNode refuses what the decoded value would hide. A tag that is not
@@ -77,7 +108,7 @@ func checkNode(n *yaml.Node) error {
 	return nil
 }
 
-// encodeYAML writes docs, as decodeYAML answers them, so that every YAML
+// encodeYAML writes docs, as readYAML answers them, so that every YAML
 // reader takes the same from it: ASCII alone, each string in double quotes and
 // no anchor, alias, merge or tag.
 func encodeYAML(docs []any) ([]byte, error) {

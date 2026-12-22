@@ -166,6 +166,213 @@ func TestDeployEndsAGreedyConfig(t *testing.T) {
 	}
 }
 
+// checkTree is CheckRaw on a checkout of files, with compose.yaml as its one
+// Compose file unless others are named.
+func checkTree(t *testing.T, files map[string]string, composeFiles ...string) []Violation {
+	t.Helper()
+	repo, data := policyRepo(t, "accept")
+	for rel, text := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, rel)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, rel), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(composeFiles) == 0 {
+		composeFiles = []string{"compose.yaml"}
+	}
+	_, vs := CheckRaw(repo, repo, composeFiles, data)
+	return vs
+}
+
+// Compose 5.1.4 looks for a cycle in the first file of an include entry alone,
+// and follows any other for ever.
+func TestPolicyRefusesIncludeCycles(t *testing.T) {
+	const web, other = "services:\n  web:\n    image: nginx:1\n", "services:\n  other:\n    image: nginx:1\n"
+	back := func(file, at string) []Violation {
+		return []Violation{{File: file, Key: at + " leads back to this file"}}
+	}
+	for name, c := range map[string]struct {
+		files map[string]string
+		first []string
+		want  []Violation
+	}{
+		"a file that includes itself": {map[string]string{"compose.yaml": "include: [compose.yaml]\n" + web}, nil, back("compose.yaml", "include[0].path")},
+		"as the second path of an entry": {map[string]string{"compose.yaml": "include:\n  - other.yaml\n  - path: [b.yaml, compose.yaml]\n" + web, "b.yaml": "services: {}\n", "other.yaml": other},
+			nil, back("compose.yaml", "include[1].path")},
+		"through another file": {map[string]string{"compose.yaml": "include:\n  - path: [b.yaml, s/c.yaml]\n" + web, "b.yaml": "services: {}\n", "s/c.yaml": "include:\n  - path: [b.yaml, compose.yaml]\n" + other},
+			nil, back("s/c.yaml", "include[0].path")},
+		"below the first file": {map[string]string{"compose.yaml": "include: [b.yaml]\n" + web, "b.yaml": "include:\n  - path: [c.yaml, b.yaml]\n" + other, "c.yaml": "services: {}\n"},
+			nil, back("b.yaml", "include[0].path")},
+
+		// Compose gets done with these.
+		"a file that two others include":                {map[string]string{"compose.yaml": "include: [b.yaml, c.yaml]\n" + web, "b.yaml": "include: [d.yaml]\nservices: {}\n", "c.yaml": "include: [d.yaml]\nservices: {}\n", "d.yaml": other}, nil, nil},
+		"a file named twice":                            {map[string]string{"compose.yaml": "include:\n  - path: [b.yaml, b.yaml]\n  - b.yaml\n" + web, "b.yaml": other}, nil, nil},
+		"an included file that extends the first":       {map[string]string{"compose.yaml": "include: [apps/b.yaml]\n" + web, "apps/b.yaml": "services:\n  b:\n    extends: {file: ../compose.yaml, service: web}\n"}, nil, nil},
+		"an extended file that includes the first":      {map[string]string{"compose.yaml": "services:\n  web:\n    extends: {file: b.yaml, service: other}\n", "b.yaml": "include: [compose.yaml]\n" + other}, nil, nil},
+		"a second Compose file that includes the first": {map[string]string{"compose.yaml": web, "b.yaml": "include: [compose.yaml]\n" + other}, []string{"compose.yaml", "b.yaml"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := checkTree(t, c.files, c.first...); !slices.Equal(got, c.want) {
+				t.Errorf("violations %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// Compose reads a file again each time one includes it, and takes some 10 ms
+// for each.
+func TestPolicyBoundsTheFilesToRead(t *testing.T) {
+	service := func(i int) string { return fmt.Sprintf("services:\n  s%d:\n    image: nginx:1\n", i) }
+	// flat includes n files, chain has n files that each include the next, and
+	// doubling has levels of two files that each include both of the next.
+	flat := func(n int) map[string]string {
+		files := map[string]string{"compose.yaml": service(0)}
+		for i := 1; i <= n; i++ {
+			files[fmt.Sprintf("f%d.yaml", i)] = service(i)
+			files["compose.yaml"] += map[bool]string{true: "include:\n"}[i == 1] + fmt.Sprintf("  - f%d.yaml\n", i)
+		}
+		return files
+	}
+	chain := func(n int) map[string]string {
+		files := map[string]string{"compose.yaml": service(0) + "include: [f1.yaml]\n"}
+		for i := 1; i <= n; i++ {
+			files[fmt.Sprintf("f%d.yaml", i)] = service(i) + map[bool]string{true: fmt.Sprintf("include: [f%d.yaml]\n", i+1)}[i < n]
+		}
+		return files
+	}
+	doubling := func(n int) map[string]string {
+		files := map[string]string{"compose.yaml": service(0) + "include: [a1.yaml, b1.yaml]\n"}
+		for i := 1; i <= n; i++ {
+			for j, side := range []string{"a", "b"} {
+				files[fmt.Sprintf("%s%d.yaml", side, i)] = service(2*i+j) + map[bool]string{true: fmt.Sprintf("include: [a%d.yaml, b%d.yaml]\n", i+1, i+1)}[i < n]
+			}
+		}
+		return files
+	}
+	extended := map[string]string{"compose.yaml": "services:\n"}
+	for i := range maxFiles {
+		extended["compose.yaml"] += fmt.Sprintf("  s%d:\n    extends: {file: f%d.yaml, service: s%d}\n", i, i, i)
+		extended[fmt.Sprintf("f%d.yaml", i)] = service(i)
+	}
+	tooMany := []Violation{{File: "compose.yaml", Key: errTooManyFiles.Error()}}
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  []Violation
+	}{
+		"as many as allowed":                {flat(maxFiles - 1), nil},
+		"one more":                          {flat(maxFiles), tooMany},
+		"few files, read 511 times":         {doubling(8), tooMany},
+		"few files, read 2 to the 61 times": {doubling(60), tooMany},
+		"few files, read 255 times":         {doubling(7), nil},
+		"nested as deep as allowed":         {chain(maxNested), nil},
+		"nested deeper":                     {chain(maxNested + 1), []Violation{{File: "compose.yaml", Key: errTooNested.Error()}}},
+		"many documents":                    {map[string]string{"compose.yaml": strings.Repeat("---\nservices: {}\n", maxFiles+1)}, tooMany},
+		"many extended files":               {extended, tooMany},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := checkTree(t, c.files); !slices.Equal(got, c.want) {
+				t.Errorf("violations %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// What the check itself reads is bounded: the agent holds it in memory.
+func TestPolicyBoundsAFile(t *testing.T) {
+	web := "services:\n  web:\n    image: nginx:1\n"
+	refused := func(file string, err error) []Violation { return []Violation{{File: file, Key: err.Error()}} }
+	aliases := func(kind string, levels int) string {
+		text := web + "x-a0: &a0 " + map[string]string{"list": "[a]", "merge": "{a: 1}"}[kind] + "\n"
+		for i := 1; i <= levels; i++ {
+			uses := strings.TrimSuffix(strings.Repeat(fmt.Sprintf("*a%d, ", i-1), 9), ", ")
+			text += fmt.Sprintf("x-a%d: &a%d "+map[string]string{"list": "[%s]", "merge": "{<<: [%s]}"}[kind]+"\n", i, i, uses)
+		}
+		return text
+	}
+	nested := web + "x-a0: &a0 [a]\n"
+	for i := 1; i <= maxLevels; i++ {
+		nested += fmt.Sprintf("x-a%d: &a%d [*a%d]\n", i, i, i-1)
+	}
+	keys := strings.Builder{}
+	for i := range maxValues {
+		fmt.Fprintf(&keys, "k%d: ,", i)
+	}
+	many := web + "x-a: [" + strings.Repeat("a,", maxValues/4-100) + "]\n"
+	const six = "include: [b.yaml, c.yaml, d.yaml, e.yaml, f.yaml]\n"
+	notes := web + strings.Repeat("# a comment\n", maxFileSize*3/4/12)
+	chain := map[string]string{"compose.yaml": "include: [c1.yaml]\n" + notes}
+	for i := 1; i < 10; i++ {
+		chain[fmt.Sprintf("c%d.yaml", i)] = map[bool]string{true: fmt.Sprintf("include: [c%d.yaml]\n", i+1)}[i < 9] + notes
+	}
+	grown := web + "x-a: &a " + strings.Repeat("a", maxFileSize/64) + "\nx-b: [" + strings.TrimSuffix(strings.Repeat("*a, ", 47), ", ") + "]\n"
+	big := web + "x-a: " + strings.Repeat("a", maxFileSize*3/4) + "\n"
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  []Violation
+	}{
+		"a file of many megabytes":           {map[string]string{"compose.yaml": web + strings.Repeat("# a comment\n", 1<<20)}, refused("compose.yaml", errFileSize)},
+		"a large file":                       {map[string]string{"compose.yaml": big}, nil},
+		"large files together":               {map[string]string{"compose.yaml": six + big, "b.yaml": big, "c.yaml": big, "d.yaml": big, "e.yaml": big, "f.yaml": big}, refused("f.yaml", errTogether)},
+		"comments, each file below the last": {chain, refused("c5.yaml", errTogether)},
+		"small files that grow together":     {map[string]string{"compose.yaml": six + grown, "b.yaml": grown, "c.yaml": grown, "d.yaml": grown, "e.yaml": grown, "f.yaml": grown}, refused("compose.yaml", errTogether)},
+		"a deep nesting":                     {map[string]string{"compose.yaml": web + "x-a: " + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + "\n"}, refused("compose.yaml", errTooDeep)},
+		"a nesting no honest file has":       {map[string]string{"compose.yaml": web + "x-a: " + strings.Repeat("[", maxLevels) + strings.Repeat("]", maxLevels) + "\n"}, refused("compose.yaml", errTooDeep)},
+		"a nesting of 50 levels":             {map[string]string{"compose.yaml": web + "x-a: " + strings.Repeat("[", 50) + strings.Repeat("]", 50) + "\n"}, nil},
+		"a deep nesting made of aliases":     {map[string]string{"compose.yaml": nested}, refused("compose.yaml", errTooDeep)},
+		"many values":                        {map[string]string{"compose.yaml": web + "x-a: [" + strings.Repeat("a,", maxValues) + "]\n"}, refused("compose.yaml", errTooManyValues)},
+		"many keys":                          {map[string]string{"compose.yaml": web + "x-a: {" + keys.String() + "}\n"}, refused("compose.yaml", errTooManyValues)},
+		"aliases that grow ninefold a line":  {map[string]string{"compose.yaml": aliases("list", 60)}, refused("compose.yaml", errTooManyValues)},
+		"merges that grow and leave no key":  {map[string]string{"compose.yaml": aliases("merge", 60)}, refused("compose.yaml", errTooManyValues)},
+		"an anchor inside itself":            {map[string]string{"compose.yaml": web + "x-a: &a [*a]\n"}, refused("compose.yaml", errNotYAML)},
+		"values of four files":               {map[string]string{"compose.yaml": "include: [b.yaml, c.yaml, d.yaml]\n" + many, "b.yaml": many, "c.yaml": many, "d.yaml": many}, nil},
+		"values of one file more":            {map[string]string{"compose.yaml": "include: [b.yaml, c.yaml, d.yaml, e.yaml]\n" + many, "b.yaml": many, "c.yaml": many, "d.yaml": many, "e.yaml": many}, refused("e.yaml", errTooManyValues)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			at := time.Now()
+			if got := checkTree(t, c.files); !slices.Equal(got, c.want) {
+				t.Errorf("violations %v, want %v", got, c.want)
+			}
+			if d := time.Since(at); d > 5*time.Second {
+				t.Errorf("the check took %s", d)
+			}
+		})
+	}
+}
+
+// Each directory of a path is looked up by itself, which takes 50 ms for a path
+// through 900 of them, and a file can name thousands of paths.
+func TestPolicyBoundsAPath(t *testing.T) {
+	for levels, want := range map[int][]Violation{maxLevels: nil, maxLevels + 1: {{File: "compose.yaml", Service: "web", Key: "env_file"}}} {
+		name := strings.Repeat("a/", levels-1) + "x.env"
+		if got := checkTree(t, map[string]string{name: "A=1\n", "compose.yaml": "services:\n  web:\n    image: nginx:1\n    env_file: ./" + name + "\n"}); !slices.Equal(got, want) {
+			t.Errorf("a path of %d levels: violations %v, want %v", levels, got, want)
+		}
+	}
+}
+
+// The agent's answer has a limit of 4 MiB, above which the operator reads of a
+// too large answer and not of the refusal.
+func TestARefusalStaysShort(t *testing.T) {
+	long := strings.Repeat("a", 100000)
+	text := "services:\n  web:\n    image: nginx:1\n    ? " + long + "\n    : 1\n"
+	for i := range 5000 {
+		text += fmt.Sprintf("    key%05d: 1\n", i)
+	}
+	vs := checkTree(t, map[string]string{"compose.yaml": text})
+	if len(vs) != 5001 {
+		t.Fatalf("%d violations, want 5001", len(vs))
+	}
+	err := errcode.From(restricted(vs))
+	if want := fmt.Sprintf("; and %d more; an admin can", 5001-maxNamed); !strings.Contains(err.Detail, want) || len(err.Detail) > 10000 {
+		t.Errorf("the refusal has %d bytes: %.300s …; want at most 10000 with %q", len(err.Detail), err.Detail, want)
+	}
+	if last := (errcode.FieldError{Path: fmt.Sprintf("/and %d more", 5001-maxNamed), Message: "all files"}); len(err.Fields) != maxNamed+1 || err.Fields[maxNamed] != last {
+		t.Errorf("%d fields, the last %+v; want %d and %+v", len(err.Fields), err.Fields[len(err.Fields)-1], maxNamed+1, last)
+	}
+}
+
 // machineCompose runs the machine's Compose as the agent does, without a
 // daemon and in a home of its own.
 func machineCompose(t *testing.T) core.Runner {

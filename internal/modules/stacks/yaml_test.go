@@ -12,6 +12,11 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 )
 
+func decodeYAML(data []byte) ([]any, error) {
+	docs, _, err := readYAML(data, maxValues)
+	return docs, err
+}
+
 // What is written leaves a reader nothing to choose: no anchor, alias or
 // merge, no word without quotes and no character outside ASCII.
 func TestEncodeYAML(t *testing.T) {

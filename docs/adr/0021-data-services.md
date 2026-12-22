@@ -86,6 +86,11 @@ each addition.
   whoever can write to a trusted stack's repository holds root on the host,
   and the web UI says so ("Trusted with root"). Untrusting restores the
   policy; its undo needs step-up too.
+- **Memory limits of programs.** A call of an allowlisted program may bound the
+  memory of each of its processes (`core.Cmd.MaxMemory`); the runner starts it
+  through util-linux's `prlimit`. git and `docker compose config` run under one
+  on a stack's repository, trusted or not, because a few hundred bytes there
+  can ask for all the memory of the host within seconds.
 - **Repository passwords and the recovery kit.** The controller generates
   each host repository's password, holds it sealed, and pushes it with the
   destination's credentials to the host, which holds its own sealed copy. The

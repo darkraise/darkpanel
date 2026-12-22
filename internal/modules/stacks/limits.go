@@ -34,6 +34,87 @@ const (
 	maxFetchMemory core.Memory = 2 << 30
 )
 
+// What the Compose files of an untrusted stack may hold, far above what any
+// needs: the check reads them in the agent's own memory, and writes them for
+// Compose with nothing left out of sight.
+const (
+	maxFiles    = 500
+	maxNested   = 20
+	maxFileSize = 1 << 20
+	// maxChecked bounds the files together, as committed and as encodeYAML
+	// writes them.
+	maxChecked = 4 << 20
+	// maxValues bounds the values of the files together, with every alias
+	// written out. Compose 5.1.4 reads no file that has more.
+	maxValues = 100000
+	maxLevels = 100
+	// maxNamed is how many violations a refusal names, and maxName how many
+	// bytes of a name.
+	maxNamed = 50
+	maxName  = 200
+)
+
+// limitError is why files that ask for more than that are refused. It is the Key
+// of a Violation, and no file is read after it.
+type limitError string
+
+func (e limitError) Error() string { return string(e) }
+
+const (
+	errFileSize      limitError = "larger than 1 MiB"
+	errTooLarge      limitError = "larger than 4 MiB with its aliases written out"
+	errTogether      limitError = "the Compose files are larger than 4 MiB together"
+	errTooManyValues limitError = "the Compose files hold more than 100000 values, with their aliases written out"
+	errTooDeep       limitError = "nested more than 100 levels deep"
+	errTooManyFiles  limitError = "more than 500 files and YAML documents to read, each counted as often as it is included"
+	errTooNested     limitError = "includes nested more than 20 deep"
+)
+
+// visit is a Compose file as it is read. Which files it names depends on the
+// directory its paths start from, and one file may be read from several.
+type visit struct{ file, dir string }
+
+// inclusion is a path of an include entry: where it stands and what it names.
+type inclusion struct {
+	at string
+	to visit
+}
+
+// source is what a visit found. files and nested are what Compose reads for
+// it, once its includes are followed.
+type source struct {
+	documents     int
+	includes      []inclusion
+	following     bool
+	files, nested int
+}
+
+// follow walks the includes of v as Compose does, which reads a file again each
+// time one includes it, and answers how many files that takes and how deep they
+// nest. What a file includes that another only extends is not followed: Compose
+// leaves it out.
+func (r *reader) follow(v visit) (files, nested int) {
+	s := r.read[v]
+	if s.files > 0 {
+		return s.files, s.nested
+	}
+	s.following, files = true, max(s.documents, 1)
+	for _, inc := range s.includes {
+		to := r.read[inc.to]
+		switch {
+		case to == nil: // A limit was met before it was read.
+			continue
+		case to.following:
+			r.refuse(v.file, errors.New(inc.at+" leads back to this file"))
+			continue
+		}
+		n, deep := r.follow(inc.to)
+		files, nested = min(files+n, maxFiles+1), max(nested, deep+1)
+	}
+	s.following, s.files, s.nested = false, files, nested
+	return files, nested
+}
+
 // errCutShort is in the chain of the error of a plan that ran out of time, or
 // whose program was killed or failed for no known reason. The repository can
 // bring that about, and so can a host that is busy for a moment: one such end
@@ -66,7 +147,7 @@ func greedy(st stackCtx, limit time.Duration, timedOut bool, res core.CmdResult,
 	why := ""
 	switch {
 	case timedOut:
-		cause, why = errCutShort, "was stopped after "+limit.String()+"; services that depend on one another in very many ways can take it that long"
+		cause, why = errCutShort, "was stopped after "+limit.String()+"; a file that includes itself, or services that depend on one another in very many ways, can take it that long"
 	case err != nil && errcode.From(err).Code == errcode.ExecOutputTooLarge:
 		why = "resolves to more than 4 MiB; a wide range of ports is one entry for each port"
 	case err == nil && (res.ExitCode < 0 || res.ExitCode > 128):

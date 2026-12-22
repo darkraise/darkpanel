@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -62,9 +63,15 @@ var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
 // policy refuses: it names each file or service and key, never a value, in
 // its sentence and as one field error each.
 func restricted(vs []Violation) error {
+	more := len(vs) - maxNamed
+	vs = vs[:min(len(vs), maxNamed)]
 	names, fields := make([]string, len(vs)), make([]errcode.FieldError, len(vs))
 	for i, v := range vs {
 		names[i], fields[i] = v.String(), v.field()
+	}
+	if more > 0 {
+		rest := "and " + strconv.Itoa(more) + " more"
+		names, fields = append(names, rest), append(fields, errcode.FieldError{Path: "/" + rest, Message: "all files"})
 	}
 	return core.Definite(&errcode.Error{Code: errcode.StacksRestricted, Fields: fields,
 		Detail: "the untrusted stack policy refuses " + strings.Join(names, "; ") + "; an admin can trust the stack to lift it"})
@@ -117,13 +124,115 @@ type policy struct {
 	resolved bool
 	project  string
 	out      *[]Violation
-	// load checks the Compose file target, relative to repoDir, that a raw
-	// document names and whose paths start from dir; nil when resolved.
-	load func(target, dir string)
+	// load checks a Compose file that a raw document names; nil when
+	// resolved.
+	load func(visit)
+	// includes are the files a raw document includes.
+	includes []inclusion
 }
 
 func (p *policy) refuse(service, key string) {
-	*p.out = append(*p.out, Violation{File: p.file, Service: service, Key: key})
+	*p.out = append(*p.out, Violation{File: p.file, Service: cut(service), Key: cut(key)})
+}
+
+// cut is a name of the repository's making, cut to maxName bytes.
+func cut(name string) string {
+	if len(name) <= maxName {
+		return name
+	}
+	return strings.ToValidUTF8(name[:maxName], "") + "…"
+}
+
+// reader reads the Compose files of one stack for CheckRaw.
+type reader struct {
+	repoDir, dataDir string
+	checked          map[string][]byte
+	out              []Violation
+	read             map[visit]*source
+	// first is the Compose file whose includes are read. size and values are
+	// what the files so far take of maxChecked and maxValues, and full says
+	// that a limit is met.
+	first        string
+	size, values int
+	full         bool
+}
+
+// refuse refuses file as a whole. Of the limits only the first met is named.
+func (r *reader) refuse(file string, why error) {
+	var limit limitError
+	if errors.As(why, &limit) {
+		if r.full {
+			return
+		}
+		r.full = true
+	}
+	r.out = append(r.out, Violation{File: file, Key: why.Error()})
+}
+
+// load checks the file of v and every file it names.
+func (r *reader) load(v visit) {
+	if r.full || r.read[v] != nil {
+		return
+	}
+	if len(r.read) == maxFiles {
+		r.refuse(r.first, errTooManyFiles)
+		return
+	}
+	s := &source{}
+	r.read[v] = s
+	text, err := r.check(v, s)
+	if err != nil {
+		r.refuse(v.file, err)
+		return
+	}
+	if other, ok := r.checked[v.file]; ok && !bytes.Equal(other, text) {
+		r.refuse(v.file, errors.New("relative paths that start from two directories"))
+	}
+	r.checked[v.file] = text
+}
+
+// check reads the file of v into s, checks it, and answers what to give Compose
+// in its place. An error is why the file is refused as a whole.
+func (r *reader) check(v visit, s *source) ([]byte, error) {
+	data, err := readSource(filepath.Join(r.repoDir, v.file))
+	if err != nil {
+		return nil, err
+	}
+	if r.size += len(data); r.size > maxChecked {
+		return nil, errTogether
+	}
+	docs, values, err := readYAML(data, maxValues-r.values)
+	r.values += values
+	if err != nil {
+		return nil, err
+	}
+	p := &policy{repoDir: r.repoDir, dataDir: r.dataDir, file: v.file, dir: v.dir, out: &r.out, load: r.load}
+	for _, doc := range docs {
+		p.document(doc)
+	}
+	s.documents, s.includes = len(docs), p.includes
+	text, err := encodeYAML(docs)
+	if r.size += max(len(text)-len(data), 0); err == nil && r.size > maxChecked {
+		err = errTogether
+	}
+	return text, err
+}
+
+// readSource reads a Compose file of maxFileSize at most.
+func readSource(name string) ([]byte, error) {
+	f, err := os.Open(name) //nolint:gosec // G304: a file inside the checkout, symlinks resolved first
+	if err != nil {
+		return nil, errUnreadable
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
+	switch {
+	case err != nil:
+		return nil, errUnreadable
+	case len(data) > maxFileSize:
+		return nil, errFileSize
+	}
+	return data, nil
 }
 
 // CheckRaw checks the Compose files of a stack's checkout, given relative to
@@ -136,52 +245,31 @@ func (p *policy) refuse(service, key string) {
 // which key is a merge. checked leaves nothing to take otherwise, and names
 // every file by the absolute path that was checked.
 func CheckRaw(repoDir, projectDir string, files []string, dataDir string) (checked map[string][]byte, vs []Violation) {
-	checked = map[string][]byte{}
-	var out []Violation
-	// Which files a file names depends on the directory its paths start from,
-	// and one file may be read from several.
-	type visit struct{ file, dir string }
-	seen := map[visit]bool{}
-	var check func(rel, dir string)
-	check = func(rel, dir string) {
-		if seen[visit{rel, dir}] {
-			return
-		}
-		seen[visit{rel, dir}] = true
-		p := &policy{repoDir: repoDir, dataDir: dataDir, file: rel, dir: dir, out: &out, load: check}
-		data, err := os.ReadFile(filepath.Join(repoDir, rel)) //nolint:gosec // G304: a file inside the checkout, symlinks resolved first
-		if err != nil {
-			p.refuse("", "unreadable")
-			return
-		}
-		docs, err := decodeYAML(data)
-		if err != nil {
-			p.refuse("", err.Error())
-			return
-		}
-		for _, doc := range docs {
-			p.document(doc)
-		}
-		text, err := encodeYAML(docs)
-		if err != nil {
-			p.refuse("", err.Error())
-			return
-		}
-		if other, ok := checked[rel]; ok && !bytes.Equal(other, text) {
-			p.refuse("", "relative paths that start from two directories")
-		}
-		checked[rel] = text
-	}
-	// Compose reads the paths of every -f file from the project directory,
-	// wherever the file is.
+	r := &reader{repoDir: repoDir, dataDir: dataDir, checked: map[string][]byte{}, read: map[visit]*source{}}
+	count := 0
 	for _, f := range files {
-		if target, ok := insideRepo(repoDir, repoDir, f); ok {
-			check(target, projectDir)
-		} else {
-			out = append(out, Violation{File: f, Key: "path"})
+		target, ok := insideRepo(repoDir, repoDir, f)
+		if !ok {
+			r.refuse(f, errors.New("path"))
+			continue
+		}
+		r.first = target
+		// Compose reads the paths of every -f file from the project
+		// directory, wherever the file is.
+		v := visit{target, projectDir}
+		r.load(v)
+		if r.read[v] == nil {
+			continue
+		}
+		n, nested := r.follow(v)
+		if count += n; count > maxFiles {
+			r.refuse(target, errTooManyFiles)
+		}
+		if nested > maxNested {
+			r.refuse(target, errTooNested)
 		}
 	}
-	return checked, sorted(out)
+	return r.checked, sorted(r.out)
 }
 
 // CheckResolved checks the output of config --format json, its paths
@@ -224,7 +312,8 @@ func empty(v any) bool {
 // answers its path relative to repoDir when it stays inside it. A ref
 // holding $ is refused: no interpolated path escapes this check. So is one
 // that a link outside the repository leads into it: a container can write
-// below the data directory, and change such a link once it is checked.
+// below the data directory, and change such a link once it is checked. So is
+// one of more than maxLevels: each is looked up by itself.
 func insideRepo(repoDir, dir, ref string) (string, bool) {
 	if ref == "" || strings.Contains(ref, "$") {
 		return "", false
@@ -232,7 +321,7 @@ func insideRepo(repoDir, dir, ref string) (string, bool) {
 	if !filepath.IsAbs(ref) {
 		ref = filepath.Join(dir, ref)
 	}
-	if !within(repoDir, ref) {
+	if !within(repoDir, ref) || strings.Count(ref[len(repoDir):], "/") > maxLevels {
 		return "", false
 	}
 	root, err := filepath.EvalSymlinks(repoDir)
@@ -375,7 +464,9 @@ func (p *policy) include(v any) {
 			var target string
 			if target, paths[j] = p.ref("", at+".path", paths[j]); target != "" {
 				dir = cmp.Or(dir, p.dirOf(target))
-				p.load(target, dir)
+				v := visit{target, dir}
+				p.load(v)
+				p.includes = append(p.includes, inclusion{at + ".path", v})
 			}
 		}
 		list[i] = map[string]any{"path": paths}
@@ -461,7 +552,7 @@ func (p *policy) service(name string, v any) {
 			if e := p.keys(name, k, val, keySet("service", "file")); e != nil && e["file"] != nil {
 				var target string
 				if target, e["file"] = p.ref(name, "extends.file", e["file"]); target != "" {
-					p.load(target, p.dirOf(target))
+					p.load(visit{target, p.dirOf(target)})
 				}
 			}
 		case "ports":

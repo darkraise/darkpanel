@@ -332,9 +332,19 @@ limit is refused with a message that says which, nothing that runs changes, and
 an automatic deploy stops at that commit. A limit of time stops it only when
 [two plans in a row](#automatic-deploys) meet it, and an automatic update whose
 plan meets one is planned again after an hour, while its window is open. Known
-to get there are many services that depend on one another in very many ways, wide
-ranges of ports, values of an env file that repeat one another, and a repository
-of very many files.
+to get there are a file that includes itself, services that depend on one
+another in very many ways, wide ranges of ports, values of an env file that
+repeat one another, and a repository of very many files.
+
+The Compose files of an untrusted stack are refused with `stacks.restricted`
+before Compose reads them when
+
+- a file includes itself, directly or through the files it includes;
+- there are more than 500 of them to read, where a file counts each time it is
+  included, or includes nest more than 20 deep;
+- one is larger than 1 MiB or nests values more than 100 levels deep, or
+  together they are larger than 4 MiB or hold more than 100,000 values. YAML
+  aliases count as what they stand for.
 
 ### Reading stacks
 
