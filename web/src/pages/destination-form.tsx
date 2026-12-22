@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { Copy } from "lucide-react"
+import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Clipboard, ClipboardTrigger } from "darkraise-ui/components/clipboard"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
@@ -7,7 +8,7 @@ import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise
 import { Textarea } from "darkraise-ui/components/textarea"
 import { FormDialog } from "@/components/form-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
-import type { BackupDestination, DestinationKind } from "@/lib/backup-destinations"
+import { hostStates, type BackupDestination, type DestinationKind } from "@/lib/backup-destinations"
 import { useFormPlan } from "@/lib/form-plan"
 import type { Review } from "@/lib/reviews"
 
@@ -21,6 +22,7 @@ type Errors = Record<string, string>
 const LABELS: Record<string, string> = {
   name: "Name", endpoint: "Endpoint", bucket: "Bucket", prefix: "Prefix", region: "Region", accessKeyId: "Access key ID", secretKey: "Secret access key",
   keyId: "Key ID", applicationKey: "Application key", host: "Host", port: "Port", user: "User", basePath: "Base path", knownHosts: "Host key line",
+  newKeyPair: "New key pair",
 }
 
 // The controller says of most settings what they are, without naming them.
@@ -61,6 +63,30 @@ function PublicKey({ value }: { value: string }) {
   )
 }
 
+// NewKeyPair is what an edit of an SFTP destination does in place of a new
+// secret, since Darkpanel makes the key.
+function NewKeyPair({ checked, needed, errors, onChange }: { checked: boolean; needed?: string; errors: Errors; onChange: (on: boolean) => void }) {
+  const id = "dst-newKeyPair"
+  return (
+    <div className="flex items-start gap-2">
+      <Checkbox {...note(id, errors, "newKeyPair", true)} className="mt-0.5" checked={checked} onCheckedChange={(on) => onChange(on === true)} />
+      <div className="flex min-w-0 flex-col">
+        <Label htmlFor={id}>Make a new key pair</Label>
+        {errors.newKeyPair !== undefined ? (
+          <p id={`${id}-note`} className="text-sm wrap-anywhere text-destructive-text">
+            {errors.newKeyPair}
+          </p>
+        ) : (
+          <p id={`${id}-note`} className="text-xs wrap-anywhere text-muted-foreground">
+            {needed !== undefined && `Needed: ${needed}. `}
+            Once saved, Edit shows the public key: add it to the server at once, or backups fail.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // DestinationForm collects a destination for backups.destination.create, or
 // for backups.destination.update when destination is set. The fields follow
 // the kind; secrets are write-only and a blank one keeps the stored value.
@@ -87,6 +113,7 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
     secretKey: "",
     applicationKey: "",
   }))
+  const [newKeyPair, setNewKeyPair] = useState(false)
   const [found, setFound] = useState<Errors>({})
   const plan = useFormPlan({
     action,
@@ -108,7 +135,11 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
   }
   const v = (key: string) => (f[key] ?? "").trim()
   const publicKey = kind === "sftp" ? (sftp?.publicKey ?? "") : ""
-  const stored = (on: boolean | undefined) => editing && kind === destination.kind && on === true
+  // The hosts that would be sent back to the older key stored here.
+  const newer = editing && kind === destination.kind ? hostStates(destination).newer : []
+  const older = newer.length === 0 ? undefined : `Darkpanel holds an older key than ${newer.length > 3 ? `${newer.length} hosts` : newer.join(", ")}`
+  const stored = (on: boolean | undefined) => editing && kind === destination.kind && on === true && older === undefined
+  const current = older !== undefined ? `${older}. Enter the current one.` : undefined
 
   function settings(found: Errors): Record<string, unknown> {
     const need = (key: string, text: string) => {
@@ -125,14 +156,14 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
         need("bucket", "Enter the bucket.")
         need("accessKeyId", "Enter the access key ID.")
         Object.assign(out, { endpoint: v("endpoint"), bucket: v("bucket"), prefix: v("prefix"), region: v("region"), accessKeyId: v("accessKeyId") })
-        secret("secretKey", out, stored(s3?.secretKeyStored), "Enter the secret access key.")
+        secret("secretKey", out, stored(s3?.secretKeyStored), current ?? "Enter the secret access key.")
         break
       case "b2":
         need("bucket", "Enter the bucket.")
         if (!B2_REGION.test(v("region"))) found.region = "Enter the bucket's region, such as us-west-004."
         need("keyId", "Enter the key ID.")
         Object.assign(out, { bucket: v("bucket"), prefix: v("prefix"), region: v("region"), keyId: v("keyId") })
-        secret("applicationKey", out, stored(b2?.applicationKeyStored), "Enter the application key.")
+        secret("applicationKey", out, stored(b2?.applicationKeyStored), current ?? "Enter the application key.")
         break
       case "sftp": {
         need("host", "Enter the server's host name or address.")
@@ -151,7 +182,7 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
   function submit(form: HTMLFormElement) {
     const wrong: Errors = {}
     if (!NAME.test(name.trim())) wrong.name = "A name is 1 to 48 letters, digits, spaces, dots, underscores or hyphens."
-    const input = { ...(editing && { id: destination.id }), name: name.trim(), kind, [kind]: settings(wrong) }
+    const input = { ...(editing && { id: destination.id }), name: name.trim(), kind, [kind]: settings(wrong), ...(publicKey !== "" && newKeyPair && { newKeyPair }) }
     setFound(wrong)
     plan.submit(form, Object.keys(wrong).length > 0 ? null : input)
   }
@@ -177,7 +208,7 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
           {isStored && <StatusPill status="ok" label="Stored" />}
         </span>
       }
-      hint="Write-only: Darkpanel never shows it again."
+      hint={current ?? "Write-only: Darkpanel never shows it again."}
       error={errors[key]}
     >
       <Input {...note(`dst-${key}`, errors, key, true)} type="password" autoComplete="new-password" placeholder={isStored ? "Type to replace" : undefined} value={f[key] ?? ""} onChange={set(key)} />
@@ -258,7 +289,18 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
                 <Textarea {...note("dst-knownHosts", errors, "knownHosts", true)} rows={2} className="font-mono text-xs" value={f.knownHosts ?? ""} onChange={set("knownHosts")} />
               </Field>
               {publicKey !== "" ? (
-                <PublicKey value={publicKey} />
+                <>
+                  <PublicKey value={publicKey} />
+                  <NewKeyPair
+                    checked={newKeyPair}
+                    needed={older}
+                    errors={errors}
+                    onChange={(on) => {
+                      setNewKeyPair(on)
+                      edited()
+                    }}
+                  />
+                </>
               ) : (
                 <p className="text-xs text-muted-foreground">Darkpanel makes a key pair; once saved, Edit shows its public key.</p>
               )}

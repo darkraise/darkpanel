@@ -116,6 +116,113 @@ test("a stored SFTP destination shows its public key with Copy", async () => {
   expect(within(edit).getByRole("button", { name: "Copy public key" })).toBeTruthy()
 })
 
+describe("an edit while a host holds newer credentials", () => {
+  const plan = route("backups.destination.update", "plan")
+  const planned = (calls: ReturnType<typeof stub>) => calls.filter((c) => c.path.includes("update/v1/plan")).map((c) => (c.body as { input: unknown }).input)
+  const b2: BackupDestination = {
+    ...s3, id: "d3", name: "Archive", kind: "b2", s3: undefined,
+    b2: { bucket: "acme-archive", prefix: "", region: "us-west-004", keyId: "0045f0", applicationKeyStored: true },
+  }
+
+  test.each([
+    ["S3", s3, "Secret access key", "secretKey"],
+    ["B2", b2, "Application key", "applicationKey"],
+  ])("asks for the current secret and says why: %s", async (_kind, of, label, key) => {
+    const calls = stub([{ ...of, newerCredentials: ["web-1"] }], { [plan]: { body: makePlan("backups.destination.update") } })
+    renderWithProviders(<BackupDestinationsPage />)
+    const user = userEvent.setup()
+    const form = await openForm(user, of.name)
+    const why = "Darkpanel holds an older key than web-1. Enter the current one."
+    const field = within(form).getByLabelText(label)
+    expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent).toBe(why)
+    expect(within(form).queryByText("Stored")).toBeNull()
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
+    await waitFor(() => expect(document.activeElement).toBe(field))
+    expect(field.getAttribute("aria-invalid")).toBe("true")
+    expect(within(form).getByText(why)).toBeTruthy()
+    expect(planned(calls)).toEqual([])
+    await user.type(field, "current")
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
+    await waitFor(() => expect(planned(calls)).toHaveLength(1))
+    expect(planned(calls)[0]).toMatchObject({ [of.kind]: { [key]: "current" } })
+  })
+
+  test("needs a new key pair for SFTP, and the refusal stands at its box", async () => {
+    const detail = "newer credentials than the controller's are on web-1, as after it was restored from a backup: make a new key pair and add its public key to the server"
+    const calls = stub([{ ...sftp, hosts: ["web-1"], newerCredentials: ["web-1"] }], {
+      [plan]: (c) =>
+        (c.body as { input: { newKeyPair?: boolean } }).input.newKeyPair === true
+          ? { body: makePlan("backups.destination.update") }
+          : { status: 422, body: { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path: "/newKeyPair", message: detail }] } },
+    })
+    renderWithProviders(<BackupDestinationsPage />)
+    const user = userEvent.setup()
+    const form = await openForm(user, "Storage box")
+    const box = within(form).getByRole("checkbox", { name: "Make a new key pair" })
+    const said = () => document.getElementById(box.getAttribute("aria-describedby")!)?.textContent
+    expect(said()).toBe("Needed: Darkpanel holds an older key than web-1. Once saved, Edit shows the public key: add it to the server at once, or backups fail.")
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
+    await waitFor(() => expect(said()).toBe(detail))
+    await waitFor(() => expect(document.activeElement).toBe(box))
+    expect(box.getAttribute("aria-invalid")).toBe("true")
+    expect(within(form).queryByRole("alert")).toBeNull()
+    await user.click(box)
+    expect(box.getAttribute("aria-invalid")).toBe("false")
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
+    await screen.findByRole("dialog", { name: "Edit Storage box" })
+    expect(planned(calls).map((i) => (i as { newKeyPair?: boolean }).newKeyPair)).toEqual([undefined, true])
+  })
+
+  test("counts the hosts when there are many", async () => {
+    const hosts = ["a", "b", "c", "d"]
+    stub([{ ...s3, hosts, newerCredentials: hosts }])
+    renderWithProviders(<BackupDestinationsPage />)
+    const form = await openForm(userEvent.setup(), "Offsite S3")
+    expect(within(form).getByText("Darkpanel holds an older key than 4 hosts. Enter the current one.")).toBeTruthy()
+  })
+
+  test("keeps what is stored when only hosts that are sent nothing hold them", async () => {
+    stub([{ ...s3, newerCredentials: ["web-1"], credentialsWithheld: ["web-1"] }])
+    renderWithProviders(<BackupDestinationsPage />)
+    const form = await openForm(userEvent.setup(), "Offsite S3")
+    expect(within(form).getByText("Stored")).toBeTruthy()
+  })
+})
+
+test("a new key pair can be made at any time, but not for a destination that has none yet", async () => {
+  const calls = stub([sftp], { [route("backups.destination.update", "plan")]: { body: makePlan("backups.destination.update") } })
+  renderWithProviders(<BackupDestinationsPage />)
+  const user = userEvent.setup()
+  const add = await openForm(user, null)
+  await user.click(within(add).getByText("SFTP"))
+  expect(within(add).queryByRole("checkbox")).toBeNull()
+  await user.click(within(add).getByRole("button", { name: "Cancel" }))
+  const form = await openForm(user, "Storage box")
+  const box = within(form).getByRole("checkbox", { name: "Make a new key pair" })
+  expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe("Once saved, Edit shows the public key: add it to the server at once, or backups fail.")
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  await screen.findByRole("dialog", { name: "Edit Storage box" })
+  const { host: server, port, user: account, basePath, knownHosts } = sftp.sftp!
+  expect(calls.find((c) => c.path.includes("update/v1/plan"))?.body).toEqual({ input: { id: "d2", name: "Storage box", kind: "sftp", sftp: { host: server, port, user: account, basePath, knownHosts } } })
+})
+
+test("a new key pair asked for is not sent along with another kind", async () => {
+  const calls = stub([sftp], { [route("backups.destination.update", "plan")]: { body: makePlan("backups.destination.update") } })
+  renderWithProviders(<BackupDestinationsPage />)
+  const user = userEvent.setup()
+  const form = await openForm(user, "Storage box")
+  await user.click(within(form).getByRole("checkbox", { name: "Make a new key pair" }))
+  await user.click(within(form).getByText("S3"))
+  expect(within(form).queryByRole("checkbox")).toBeNull()
+  for (const [label, value] of [["Endpoint", "https://s3.example.com"], ["Bucket", "acme"], ["Access key ID", "AKIAEXAMPLE"], ["Secret access key", "s3cret"]] as const) {
+    await user.type(within(form).getByLabelText(label), value)
+  }
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  await screen.findByRole("dialog", { name: "Edit Storage box" })
+  const sent = calls.find((c) => c.path.includes("update/v1/plan"))?.body as { input: object }
+  expect(Object.keys(sent.input)).toEqual(["id", "name", "kind", "s3"])
+})
+
 test.each([
   ["reachable", "Reachable"],
   ["unauthorised", "Unauthorised"],
