@@ -568,7 +568,7 @@ export function ChangeDialog({ open, onOpenChange, title, note, ...body }: Chang
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{`${body.target.name}/v${body.target.version} ${where}`}</DialogDescription>
         </DialogHeader>
-        {note !== undefined && (
+        {!isBlank(note) && (
           <Alert variant="warning">
             <AlertDescription>{note}</AlertDescription>
           </Alert>
