@@ -680,6 +680,7 @@ func (r *m12Run) databases(t *testing.T) {
 	r.pg = pg
 	m12Steps(t, []m12Step{
 		{"network", false, func(t *testing.T) { r.dbNetwork(t, pg) }},
+		{"drops", false, r.dbDrops},
 		{"dumps", true, r.dbDumps},
 		{"kit-after-dump", false, r.kitAfterDump},
 		{"restore-postgres", false, func(t *testing.T) { r.dbRestore(t, m12PG, pg) }},
@@ -830,6 +831,41 @@ func (r *m12Run) dbNetwork(t *testing.T, u *m12Users) {
 	_, err := m4Plan(r.ctx, r.f.api, r.f.agentID, "docker.network.remove", docker.NetworkInput{Network: network})
 	if err := m11xRefused(err, string(errcode.DockerOwned)); err != nil {
 		t.Errorf("removing %s: %v", network, err)
+	}
+}
+
+// dbDrops: a dropped database and a dropped user are gone from each engine
+// with the grants that tied them, and the user signs in no more.
+func (r *m12Run) dbDrops(t *testing.T) {
+	const db, user = "old_db", "old_reader"
+	for _, d := range []m12DB{m12PG, m12My84, m12My97} {
+		t.Run(d.name, func(t *testing.T) {
+			r.apply(t, "databases.database.create", databases.DatabaseInput{Name: d.name, Database: db}, nil)
+			old := r.user(t, d, user, db, databases.AccessReadOnly)
+			r.must(t, d, old, "SELECT 1;")
+			dropUser := func() { r.apply(t, "databases.user.drop", databases.UserInput{Name: d.name, User: user}, nil) }
+			dropDB := func() {
+				r.apply(t, "databases.database.drop", databases.DatabaseInput{Name: d.name, Database: db}, nil)
+			}
+			// The one that goes first takes the grants back: PostgreSQL
+			// refuses to drop a user that has any, and MySQL keeps those on a
+			// dropped database for the next one of its name.
+			if d.engine == databases.EngineMySQL {
+				dropDB()
+				r.denied(t, d, old, "SELECT 1;", m12NoDatabase)
+				dropUser()
+			} else {
+				dropUser()
+				dropDB()
+			}
+			r.denied(t, d, old, "SELECT 1;", m12BadPassword)
+			var left databases.InstanceDetail
+			r.read(t, "databases.instance.get", databases.NameInput{Name: d.name}, &left)
+			if slices.ContainsFunc(left.Databases, func(v databases.DatabaseView) bool { return v.Name == db }) ||
+				slices.ContainsFunc(left.Users, func(v databases.UserView) bool { return v.Name == user }) || len(left.Users) < 3 {
+				t.Errorf("after the drops %s holds %s, want neither %s nor %s and the others", d.name, m3JSON(left), db, user)
+			}
+		})
 	}
 }
 
