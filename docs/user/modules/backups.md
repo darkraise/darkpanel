@@ -290,10 +290,12 @@ the snapshots that restores took of their targets once they are 30 days old,
 and checks the repository's structure, without reading the data back, at most
 once in 7 days for each repository as well. When one of these steps fails,
 the run ends `partial` with that error, after that of a source that failed as
-well, and the rest waits for the next run. Each run record also holds when the plan is next due: the first time on
-its schedule after the plan's last success, or after the plan was last turned
-on when that is later, plus the random delay. A run whose next due time cannot
-be worked out also ends `partial`, and the plan keeps the due time it had.
+well, and the rest waits for the next run. Each run record also holds when the plan is next due: the first time on its
+schedule after the plan's last success, or after the plan was last turned on
+or its schedule last changed when that is later, plus the random delay. A run
+whose next due time cannot be worked out also ends `partial`. The plan keeps
+the due time it had by this schedule; when it had none yet, the agent works it
+out once it can.
 
 The controller reads each online host's new runs once a minute and sends a
 `backup.failed` notification (critical) for each run that ended `failed` or
@@ -302,14 +304,15 @@ has had no success by its next due time plus a grace of 6 hours, or of the
 plan's timeout plus 1 hour when that is longer; a plan that never succeeded
 counts from its creation, and the runs of a deleted plan that had its name
 do not count. A plan turned on again after a pause counts from then, also
-when the module was turned off and on, and one created or turned on while the
-host's clock was ahead counts from its first run after the clock was set
-right. A host that went offline keeps being
-checked from its last answer. The next notification for that plan comes only
-after a new gap, which a success opens or the plan being turned on again. A
-disabled plan, or a plan on a host with the module off, is never overdue. When
-a host comes back online, the controller also sends it destination credentials
-that changed while it was away.
+when the module was turned off and on, and so does one whose schedule or
+random delay was changed. One created, turned on or changed while the host's
+clock was ahead counts from its first run after the clock was set right. A
+host that went offline keeps being checked from its last answer. The next
+notification for that plan comes only after a new gap, which a success opens
+or the plan being turned on again. A disabled plan, or a plan on a host with
+the module off, is never overdue. When a host comes back online, the
+controller also sends it destination credentials that changed while it was
+away.
 
 ### Snapshots
 

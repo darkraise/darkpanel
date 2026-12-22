@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -807,11 +808,15 @@ func TestNextDueNeverRun(t *testing.T) {
 	if due := read(); due["a"] != want || due["runs"] != "r" || asksA() {
 		t.Errorf("after a run: plans due %v after asking %+v; want the record's time and no question about a", due, asked)
 	}
-	// A record without a due time (a schedule that never elapses again)
-	// stays without one.
+	// A record without a due time is of a run that could not work it out or
+	// of a schedule that never elapses again, so the read asks.
 	r.exec(`UPDATE backups_runs SET next_due = '' WHERE plan = 'a'`)
-	if due := read(); due["a"] != "" || asksA() {
-		t.Errorf("a record without a due time: a due %q after asking %+v, want none and no question", due["a"], asked)
+	if due := read(); due["a"] != want {
+		t.Errorf("a record without a due time: a due %q, want %s", due["a"], want)
+	}
+	failing["Mon,Thu 03:00"] = core.CmdResult{Stdout: []byte("    Next elapse: never\n")}
+	if due := read(); due["a"] != "" || strings.Contains(log.String(), "plan=a") {
+		t.Errorf("a schedule that never elapses again: a due %q with log %q, want none and nothing logged", due["a"], log.String())
 	}
 }
 
@@ -865,6 +870,9 @@ func TestNextDueOfARecreatedPlan(t *testing.T) {
 	r.pipe.elapse = func(core.Cmd) (core.CmdResult, error) { return core.CmdResult{ExitCode: 1}, nil }
 	if rec := r.mustRun("a"); rec.NextDue != "" {
 		t.Errorf("a first run whose due time cannot be worked out is due %q, the deleted plan's", rec.NextDue)
+	}
+	if p := r.runList(RunListInput{}).Plans[0]; p.NextDue != want {
+		t.Errorf("after a run that could not work it out the new plan is due %q, want %s", p.NextDue, want)
 	}
 	r.pipe.elapse = nil
 	if rec := r.mustRun("a"); rec.State != RunFailed || rec.NextDue != want {
@@ -937,6 +945,9 @@ func TestNextDueAfterBeingTurnedOn(t *testing.T) {
 			if rec := r.mustRun("a"); rec.NextDue != "" {
 				t.Errorf("a first run whose due time cannot be worked out is due %q, from before the pause", rec.NextDue)
 			}
+			if p := r.runList(RunListInput{}).Plans[0]; p.NextDue != want {
+				t.Errorf("after a run that could not work it out the plan is due %q, want %s", p.NextDue, want)
+			}
 			r.pipe.elapse = nil
 			r.clock.Advance(3 * day)
 			rec := r.mustRun("a")
@@ -948,6 +959,116 @@ func TestNextDueAfterBeingTurnedOn(t *testing.T) {
 				t.Errorf("a success: %s, due %q; want succeeded and due the day after it", rec.State, rec.NextDue)
 			}
 		})
+	}
+}
+
+// elapses is systemd-analyze for the schedules daily, which elapses at
+// midnight, and monthly, which does on the 1st.
+func elapses(cmd core.Cmd) (core.CmdResult, error) {
+	if len(cmd.Args) != 5 {
+		return calendarAnswer(cmd)
+	}
+	secs, err := strconv.ParseInt(strings.TrimPrefix(cmd.Args[2], "--base-time=@"), 10, 64)
+	if err != nil {
+		return core.CmdResult{}, err
+	}
+	base := time.Unix(secs, 0).UTC()
+	next := time.Date(base.Year(), base.Month(), base.Day()+1, 0, 0, 0, 0, time.UTC)
+	if cmd.Args[4] == "monthly" {
+		next = time.Date(base.Year(), base.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return core.CmdResult{Stdout: []byte("    Next elapse: " + next.Format("Mon 2006-01-02 15:04:05 UTC") + "\n")}, nil
+}
+
+// TestNextDueAfterAScheduleChange: a plan whose schedule or random delay is
+// changed is due by the new one, counted from the change.
+func TestNextDueAfterAScheduleChange(t *testing.T) {
+	r := newRunRig(t)
+	r.run.answer, r.pipe.elapse = elapses, elapses
+	at := func(schedule string, delay int) PlanInput {
+		in := validPlan("a")
+		in.Schedule, in.RandomDelaySeconds = schedule, &delay
+		return in
+	}
+	due := func(what, want string) {
+		t.Helper()
+		if p := r.runList(RunListInput{}).Plans[0]; p.NextDue != want {
+			t.Errorf("%s: the plan is due %q, want %s", what, p.NextDue, want)
+		}
+	}
+	fail := func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: "Fatal: boom"} }
+	r.apply("create", at("daily", 0))
+	r.clock.Advance(time.Hour)
+	success := r.mustRun("a")
+	due("a daily plan after its run", "2026-12-07T00:00:00Z")
+
+	r.apply("update", at("monthly", 0))
+	due("made monthly", "2027-01-01T00:00:00Z")
+	if p := r.runList(RunListInput{}).Plans[0]; p.LastSuccess != success.Start || p.EnabledAt != p.Created {
+		t.Errorf("made monthly: %+v, want its last success and the time it was turned on as before", p)
+	}
+	// Other changes move nothing.
+	edited := at("monthly", 0)
+	edited.TimeoutSeconds = 7200
+	r.clock.Advance(20 * day)
+	r.apply("update", edited)
+	due("with another timeout", "2027-01-01T00:00:00Z")
+
+	// Made daily again on 26 December, after its last success on the 6th.
+	r.apply("update", at("daily", 0))
+	due("made daily again", "2026-12-27T00:00:00Z")
+	r.pipe.backup = fail
+	r.clock.Advance(time.Hour)
+	if rec := r.mustRun("a"); rec.State != RunFailed || rec.NextDue != "2026-12-27T00:00:00Z" {
+		t.Errorf("a failed run after the change: %s, due %q; want failed and due by the new schedule from the change on", rec.State, rec.NextDue)
+	}
+	due("after a failed run", "2026-12-27T00:00:00Z")
+	r.clock.Advance(2 * day)
+	r.apply("update", at("daily", 1800))
+	due("with another random delay", "2026-12-29T00:30:00Z")
+
+	// The undo of a change is one too: 1 January is the first of a month.
+	r.clock.Advance(4 * day)
+	back := r.apply("update", at("monthly", 1800))
+	due("made monthly in January", "2027-02-01T00:30:00Z")
+	r.undo(back.ID)
+	due("after the undo", "2027-01-02T00:30:00Z")
+
+	// A due time that cannot be worked out is not taken from the old schedule.
+	r.apply("update", at("monthly", 0))
+	r.pipe.elapse = func(core.Cmd) (core.CmdResult, error) { return core.CmdResult{ExitCode: 1}, nil }
+	r.clock.Advance(time.Hour)
+	if rec := r.mustRun("a"); rec.NextDue != "" {
+		t.Errorf("a first run after the change whose due time cannot be worked out is due %q, by the old schedule", rec.NextDue)
+	}
+	due("after a run that could not work it out", "2027-02-01T00:00:00Z")
+	r.pipe.elapse, r.pipe.backup = elapses, summaryOK
+	if rec := r.mustRun("a"); rec.State != RunSucceeded || rec.NextDue != "2027-02-01T00:00:00Z" {
+		t.Errorf("a success: %s, due %q; want succeeded and due the first of the next month", rec.State, rec.NextDue)
+	}
+	due("after a success", "2027-02-01T00:00:00Z")
+}
+
+// TestScheduleChangedDuringARun: the run that is under way when a plan's
+// schedule changes records a due time by the old one, which does not count.
+func TestScheduleChangedDuringARun(t *testing.T) {
+	r := newRunRig(t)
+	r.run.answer, r.pipe.elapse = elapses, elapses
+	zero := 0
+	in := validPlan("a")
+	in.Schedule, in.RandomDelaySeconds = "daily", &zero
+	r.apply("create", in)
+	r.clock.Advance(time.Hour)
+	in.Schedule = "monthly"
+	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+		r.clock.Advance(time.Minute)
+		r.apply("update", in)
+		r.clock.Advance(time.Minute)
+		return summaryOK(cmd, stdout)
+	}
+	rec := r.mustRun("a")
+	if p := r.runList(RunListInput{}).Plans[0]; p.LastSuccess != rec.Start || p.NextDue != "2027-01-01T00:00:00Z" {
+		t.Errorf("after the run: %+v, want its success and due by the new schedule", p)
 	}
 }
 
@@ -966,6 +1087,14 @@ func TestClockThatWasAhead(t *testing.T) {
 			r.apply("disable", SlugInput{Slug: "a"})
 			r.clock.Advance(ahead)
 			r.apply("enable", SlugInput{Slug: "a"})
+			r.clock.StepBack(ahead)
+		},
+		"a plan whose schedule changed then": func(r *runRig) {
+			r.apply("create", validPlan("a"))
+			r.clock.Advance(ahead)
+			in := validPlan("a")
+			in.Schedule = "*-*-* 03:00:00"
+			r.apply("update", in)
 			r.clock.StepBack(ahead)
 		},
 		"a plan created then that ran then": func(r *runRig) {

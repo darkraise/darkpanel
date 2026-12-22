@@ -199,9 +199,9 @@ func nextDue(ctx context.Context, exec core.Runner, p *planRecord, base time.Tim
 
 // nextDueAfter is the next due time a run record of plan p holds: counted
 // from the plan's last success since its creation, which is this run when
-// succeeded, or from when its timer was last turned on when that is later
-// or it never succeeded. A success later than now, stamped while the clock
-// was ahead, does not count.
+// succeeded, or from when its timer was last turned on or its schedule last
+// changed when that is later or it never succeeded. A success later than
+// now, stamped while the clock was ahead, does not count.
 func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Time, succeeded bool) (string, error) {
 	base, err := func() (time.Time, error) {
 		var last string
@@ -210,7 +210,7 @@ func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Tim
 			d.Clock.Now().UTC().Format(timeFormat)).Scan(&last); err != nil {
 			return time.Time{}, err
 		}
-		base, err := time.Parse(timeFormat, max(last, p.onSince()))
+		base, err := time.Parse(timeFormat, max(last, p.countsFrom()))
 		if err == nil && succeeded && start.After(base) {
 			base = start
 		}
@@ -224,11 +224,12 @@ func (d RunDeps) nextDueAfter(ctx context.Context, p *planRecord, start time.Tim
 }
 
 // lastNextDue is the next due time of plan p's newest run record since its
-// timer was last turned on, "" when it has none.
+// timer was last turned on and its schedule last changed, "" when it has
+// none.
 func (d RunDeps) lastNextDue(ctx context.Context, p *planRecord) string {
 	var due string
 	err := d.DB.Read().QueryRowContext(ctx, `SELECT next_due FROM backups_runs WHERE plan = ? AND started_at >= ? AND started_at <= ?
-		ORDER BY id DESC LIMIT 1`, p.Slug, p.onSince(), d.Clock.Now().UTC().Format(timeFormat)).Scan(&due)
+		ORDER BY id DESC LIMIT 1`, p.Slug, p.countsFrom(), d.Clock.Now().UTC().Format(timeFormat)).Scan(&due)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		slog.Warn("backups: read the plan's last next due time", "plan", p.Slug, "error", err)
 	}

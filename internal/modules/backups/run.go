@@ -38,9 +38,9 @@ var HostLockPath = "/run/darkpanel-backup.lock"
 // recorded skipped.
 const HostLockWait = time.Hour
 
-// neverRanTimeout bounds what backups.run.list spends on the due times of
-// plans that never ran.
-const neverRanTimeout = 5 * time.Second
+// noDueTimeout bounds what backups.run.list spends on the due times of plans
+// that have none on record.
+const noDueTimeout = 5 * time.Second
 
 // keepRuns is how many run records each plan keeps.
 const keepRuns = 200
@@ -578,12 +578,13 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	// A creation or turn-on time later than the end was stamped while the
-	// clock was ahead. It would pass for newer than every success until that
-	// time came, so the plan counts from this run on.
+	// A time of the plan's creation, turning on or new schedule later than
+	// the end was stamped while the clock was ahead. It would pass for newer
+	// than every success until that time came, so the plan counts from this
+	// run on.
 	began, until := start.UTC().Format(timeFormat), end.UTC().Format(timeFormat)
 	plan := *p
-	for _, at := range []*string{&plan.CreatedAt, &plan.EnabledAt} {
+	for _, at := range []*string{&plan.CreatedAt, &plan.EnabledAt, &plan.ScheduledAt} {
 		if *at > until {
 			*at = began
 		}
@@ -620,9 +621,11 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 			rec.ErrorCode, rec.Cause, rec.NextDue); err != nil {
 			return err
 		}
-		// The plan may have been turned on again since the run read it.
+		// The plan may have changed since the run read it.
 		if _, err := tx.ExecContext(ctx, `UPDATE backups_plans SET created_at = CASE WHEN created_at > ? THEN ? ELSE created_at END,
-			enabled_at = CASE WHEN enabled_at > ? THEN ? ELSE enabled_at END WHERE slug = ?`, until, began, until, began, p.Slug); err != nil {
+			enabled_at = CASE WHEN enabled_at > ? THEN ? ELSE enabled_at END,
+			scheduled_at = CASE WHEN scheduled_at > ? THEN ? ELSE scheduled_at END WHERE slug = ?`,
+			until, began, until, began, until, began, p.Slug); err != nil {
 			return err
 		}
 		if err := confirmDumps(ctx, tx, p.Repo, rec.Snapshots); err != nil {
@@ -937,25 +940,24 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 		return RunList{}, fmt.Errorf("backups: read the runs: %w", err)
 	}
 	// Runs from before the plan's creation are of a deleted plan of its name,
-	// one from before its timer was last turned on holds an old due time, and
-	// one from later than now was stamped while the clock was ahead.
+	// one from before its timer was last turned on or its schedule changed
+	// holds an old due time, and one from later than now was stamped while
+	// the clock was ahead.
 	prows, err := q.QueryContext(ctx, `WITH runs AS (SELECT id, plan, started_at, state, next_due FROM backups_runs WHERE started_at <= ?)
 		SELECT p.slug, p.created_at, p.enabled_at, p.enabled, p.timeout_s,
 		COALESCE((SELECT MAX(r.started_at) FROM runs r WHERE r.plan = p.slug AND r.started_at >= p.created_at AND r.state = 'succeeded'), ''),
-		COALESCE((SELECT r.next_due FROM runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at)
-			ORDER BY r.id DESC LIMIT 1), ''),
-		EXISTS (SELECT 1 FROM runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at))
+		COALESCE((SELECT r.next_due FROM runs r WHERE r.plan = p.slug AND r.started_at >= MAX(p.created_at, p.enabled_at, p.scheduled_at)
+			ORDER BY r.id DESC LIMIT 1), '')
 		FROM backups_plans p ORDER BY p.slug`, env.Clock.Now().UTC().Format(timeFormat))
 	if err != nil {
 		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 	}
 	defer func() { _ = prows.Close() }()
-	var neverRan []int
+	var noDue []int
 	for prows.Next() {
 		var p RunPlanInfo
 		var created, enabledAt, success string
-		var ran bool
-		if err := prows.Scan(&p.Slug, &created, &enabledAt, &p.Enabled, &p.TimeoutSeconds, &success, &p.NextDue, &ran); err != nil {
+		if err := prows.Scan(&p.Slug, &created, &enabledAt, &p.Enabled, &p.TimeoutSeconds, &success, &p.NextDue); err != nil {
 			return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 		}
 		if p.Created, err = parseStamp(created); err == nil {
@@ -967,8 +969,8 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 		if err != nil {
 			return RunList{}, fmt.Errorf("backups: read plan %s: %w", p.Slug, err)
 		}
-		if on && p.Enabled && !ran {
-			neverRan = append(neverRan, len(out.Plans))
+		if on && p.Enabled && p.NextDue == "" {
+			noDue = append(noDue, len(out.Plans))
 		}
 		out.Plans = append(out.Plans, p)
 	}
@@ -976,25 +978,26 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 		return RunList{}, fmt.Errorf("backups: read the plans: %w", err)
 	}
 	_ = prows.Close()
-	if len(neverRan) == 0 {
+	if len(noDue) == 0 {
 		return out, nil
 	}
-	// A plan with no run record since its timer was turned on has no due time
-	// on record, and one whose timer never fires would never be overdue: it
-	// counts from then, as its next record will. A time that cannot be worked
-	// out stays empty, since failing the read would hold back every run of
-	// the host.
-	dctx, cancel := context.WithTimeout(ctx, neverRanTimeout)
+	// A plan has no due time on record when it has not run since its timer was
+	// turned on or its schedule changed, or when that run could not work one
+	// out, and one whose timer never fires would never be overdue: it counts
+	// from then, as its next record will. A time that cannot be worked out
+	// stays empty, since failing the read would hold back every run of the
+	// host.
+	dctx, cancel := context.WithTimeout(ctx, noDueTimeout)
 	defer cancel()
 	d := RunDeps{DB: env.DB, Exec: env.Exec, Clock: env.Clock}
-	for _, i := range neverRan {
+	for _, i := range noDue {
 		slug := out.Plans[i].Slug
 		p, err := loadPlan(dctx, q, slug)
 		if err == nil && p != nil {
 			out.Plans[i].NextDue, err = d.nextDueAfter(dctx, p, time.Time{}, false)
 		}
 		if err != nil {
-			env.Log.Warn("backups: work out when a plan that never ran is due", "plan", slug, "error", err)
+			env.Log.Warn("backups: work out when a plan without a due time on record is due", "plan", slug, "error", err)
 		}
 	}
 	return out, nil
