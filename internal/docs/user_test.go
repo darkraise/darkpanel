@@ -11,6 +11,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/cli"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules"
+	"github.com/darkraise/darkpanel/internal/registry"
 )
 
 // duPages are the pages of docs/user this file's tests read; the README
@@ -61,6 +62,45 @@ func duDashed(flags []string) []string {
 		out[i] = "--" + f
 	}
 	return out
+}
+
+// TestBackupsScopesSayWhere: the page tells an admin of one host what to ask a
+// fleet admin for. An action the controller runs needs its scope on every host,
+// also when it is about one.
+func TestBackupsScopesSayWhere(t *testing.T) {
+	const page = "docs/user/modules/backups.md"
+	reg, err := registry.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	specs := map[string]core.ActionSpec{}
+	for _, a := range reg.Actions() {
+		specs[a.Spec.Name] = a.Spec
+	}
+	names := regexp.MustCompile("`(backups\\.[a-z.-]+)`")
+	said := 0
+	for _, row := range regexp.MustCompile("(?m)^\\| ([^|]+) \\| [^|]+ \\| `([a-z]+)` on (the|every|any) host").FindAllStringSubmatch(dcRead(t, page), -1) {
+		for _, m := range names.FindAllStringSubmatch(row[1], -1) {
+			spec, ok := specs[m[1]]
+			if !ok {
+				t.Errorf("%s has a row for %s, which is no action", page, m[1])
+				continue
+			}
+			said++
+			where := "the"
+			if spec.Side == core.SideController {
+				if where = "every"; spec.AnyHostScope {
+					where = "any"
+				}
+			}
+			if scope := string(core.RequiredScope(spec)); row[2] != scope || row[3] != where {
+				t.Errorf("%s says that %s needs %s on %s host; it needs %s on %s host", page, m[1], row[2], row[3], scope, where)
+			}
+		}
+	}
+	if said < 20 {
+		t.Errorf("%s says it of %d actions, want them all", page, said)
+	}
 }
 
 func TestDuIndexLinksEveryPage(t *testing.T) {
