@@ -105,7 +105,7 @@ var (
 	envFileKeys     = keySet("path", "required", "format")
 	mountKeys       = keySet("type", "source", "target", "read_only", "bind", "volume", "tmpfs")
 	mountSubKeys    = map[string]map[string]bool{"bind": keySet("create_host_path"), "volume": keySet("nocopy"), "tmpfs": keySet("size", "mode")}
-	networkKeys     = keySet("driver", "internal", "enable_ipv4", "enable_ipv6", "labels")
+	networkKeys     = keySet("driver", "internal", "enable_ipv4", "enable_ipv6")
 )
 
 // sharedNetwork is the one external network a stack may join.
@@ -515,6 +515,7 @@ func (p *policy) service(name string, v any) {
 		}
 		return
 	}
+	m["labels"] = p.labels(name, "labels", m["labels"])
 	for k, val := range m {
 		switch k {
 		case "container_name", "hostname":
@@ -581,6 +582,35 @@ func (p *policy) service(name string, v any) {
 			}
 		}
 	}
+}
+
+// labels answers what to put in place of an object's labels: the same with
+// core.LabelModule empty, by which Darkpanel knows the objects of its modules
+// and lets nobody else change them. A service gets one in any case, because
+// Docker gives a container each label of its image that it lacks.
+func (p *policy) labels(service, key string, v any) any {
+	if p.resolved {
+		m, _ := asMap(v)
+		if owner := m[core.LabelModule]; owner != nil && owner != "" {
+			p.refuse(service, key+"."+core.LabelModule)
+		}
+		return v
+	}
+	switch l := v.(type) {
+	case nil:
+		return map[string]any{core.LabelModule: ""}
+	case map[string]any:
+		l[core.LabelModule] = ""
+	case []any:
+		// An entry may hold a variable in its name, and Compose takes the last
+		// of two with one name.
+		return append(slices.DeleteFunc(l, func(e any) bool {
+			s, _ := e.(string)
+			name, _, _ := strings.Cut(s, "=")
+			return name == core.LabelModule
+		}), core.LabelModule+"=")
+	}
+	return v
 }
 
 // list calls fn for each entry of v that is a mapping; a string entry is
@@ -743,6 +773,9 @@ func (p *policy) volume(key string, v any) {
 	if n, ok := m["name"]; ok && !p.generated(key, n) {
 		p.refuse("", "volumes."+key+".name")
 	}
+	if l, ok := m["labels"]; ok {
+		m["labels"] = p.labels("", "volumes."+key+".labels", l)
+	}
 }
 
 func (p *policy) network(key string, v any) {
@@ -767,6 +800,8 @@ func (p *policy) network(key string, v any) {
 		switch {
 		case k == "driver" && val != "bridge":
 			p.refuse("", prefix+".driver")
+		case k == "labels":
+			m[k] = p.labels("", prefix+".labels", val)
 		case networkKeys[k]:
 		case k == "ipam" && empty(val):
 		case k == "name" && p.generated(key, val):

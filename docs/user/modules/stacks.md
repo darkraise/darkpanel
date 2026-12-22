@@ -308,7 +308,10 @@ files its Compose files name, such as an `env_file` or an `include`, have to
 lie in the repository. The obsolete top-level `version`, and keys that start
 with `x-` at the top level or in a service, are allowed: Compose runs nothing
 for them. YAML tags, such as `!reset` and `!override`, are refused: keep a key
-out of the first Compose file instead of taking it back in the second.
+out of the first Compose file instead of taking it back in the second. The label
+`darkpanel.module` marks the containers, networks and volumes of Darkpanel's own
+modules, which the **Docker** tab does not change. An untrusted stack cannot set
+it: its containers get it empty, whatever its files or images say.
 `stacks.stack.trust` turns the policy off for one stack, shown as "Trusted
 with root": its deploys, updates, rollbacks and undos then run its Compose
 files as they are, so its containers can hold root on the host. Trust needs

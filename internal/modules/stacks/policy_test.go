@@ -1,9 +1,12 @@
 package stacks
 
 import (
+	"context"
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 )
 
 // policyRepo is a checkout holding testdata/policy/<name>.yaml as
@@ -297,6 +301,131 @@ func TestPolicyPorts(t *testing.T) {
 			t.Errorf("ports: [%s]: violations %v, want %v", ports, got, want)
 		}
 	}
+}
+
+// Darkpanel leaves an object alone that carries core.LabelModule: it is that
+// module's. A stack gives no object of its own that label, however its files
+// write it. Docker takes a container's from its image unless the container has
+// one, so each service gets an empty one.
+func TestPolicyTakesTheModuleLabel(t *testing.T) {
+	const label = core.LabelModule
+	const built = `["a=b", "${K:-darkpanel.module}=databases"]`
+	for name, c := range map[string]struct {
+		key  string // the labels of each object, as its last key
+		want any
+	}{
+		"a mapping":                   {"    labels: {a: b, darkpanel.module: databases}\n", map[string]any{"a": "b", label: ""}},
+		"a mapping without it":        {"    labels: {a: b}\n", map[string]any{"a": "b", label: ""}},
+		"an empty key":                {"    labels:\n", map[string]any{label: ""}},
+		"no key":                      {"", map[string]any{label: ""}},
+		"a list":                      {"    labels: [darkpanel.module=databases, a=b, darkpanel.module]\n", []any{"a=b", label + "="}},
+		"a list that builds the name": {"    labels: " + built + "\n", []any{"a=b", "${K:-darkpanel.module}=databases", label + "="}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, data := policyRepo(t, "accept")
+			text := []byte("services:\n  web:\n    image: nginx:1\n" + c.key + "volumes:\n  v:\n    driver: local\n" + c.key +
+				"networks:\n  n:\n    driver: bridge\n" + c.key)
+			// The second round reads what the first wrote, as the next plan does.
+			for range 2 {
+				if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), text, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				checked, vs := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+				if len(vs) > 0 {
+					t.Fatalf("violations %v, want none", vs)
+				}
+				text = checked["compose.yaml"]
+				docs, err := decodeYAML(text)
+				if err != nil {
+					t.Fatal(err)
+				}
+				doc, _ := asMap(docs[0])
+				for section, object := range map[string]string{"services": "web", "volumes": "v", "networks": "n"} {
+					all, _ := asMap(doc[section])
+					o, _ := asMap(all[object])
+					want := c.want
+					if section != "services" && c.key == "" {
+						want = nil // No image gives a volume or a network a label.
+					}
+					if !reflect.DeepEqual(o["labels"], want) {
+						t.Errorf("%s of %s: labels %#v, want %#v", object, section, o["labels"], want)
+					}
+				}
+			}
+		})
+	}
+
+	t.Run("as Compose resolves it", func(t *testing.T) {
+		run := machineCompose(t)
+		repo, data := policyRepo(t, "accept")
+		for rel, body := range map[string]string{
+			"compose.yaml": "include: [inc.yaml]\nx-a: &a\n  labels: {darkpanel.module: npm}\nservices:\n  plain:\n    image: nginx:1\n    volumes: [\"vol:/v\"]\n" +
+				"  merged:\n    <<: *a\n    image: nginx:1\n  built:\n    image: nginx:1\n    labels: " + built + "\n" +
+				"  child:\n    extends: {service: built}\n    labels: {c: d}\n  other:\n    extends: {file: base.yaml, service: base}\n" +
+				"volumes:\n  vol: {labels: {darkpanel.module: npm}}\nnetworks:\n  default: {labels: " + built + "}\n",
+			"second.yaml": "services:\n  plain:\n    labels: " + built + "\n",
+			"inc.yaml":    "services:\n  inc:\n    image: nginx:1\n    labels: [darkpanel.module=npm]\n  silent:\n    image: nginx:1\n",
+			"base.yaml":   "services:\n  base:\n    image: nginx:1\n    labels: " + built + "\n",
+		} {
+			if err := os.WriteFile(filepath.Join(repo, rel), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		checked, vs := CheckRaw(repo, repo, []string{"compose.yaml", "second.yaml"}, data)
+		if len(vs) > 0 {
+			t.Fatalf("violations %v, want none", vs)
+		}
+		for rel, text := range checked {
+			if err := os.WriteFile(filepath.Join(repo, rel), text, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p := update.Project{Name: "shop", Dir: repo, Files: []string{filepath.Join(repo, "compose.yaml"), filepath.Join(repo, "second.yaml")}}
+		res, err := run.Run(context.Background(), core.Cmd{Path: update.DockerPath, Args: p.Args("config", "--format", "json")})
+		if err != nil || res.ExitCode != 0 {
+			t.Fatalf("config: %v, status %d: %s", err, res.ExitCode, res.Stderr)
+		}
+		if vs := CheckResolved(res.Stdout, repo, data); len(vs) > 0 {
+			t.Errorf("violations %v in the resolved configuration, want none", vs)
+		}
+		type object struct {
+			Labels map[string]string `json:"labels"`
+		}
+		var cfg struct {
+			Services map[string]object `json:"services"`
+			Volumes  map[string]object `json:"volumes"`
+			Networks map[string]object `json:"networks"`
+		}
+		if err := json.Unmarshal(res.Stdout, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Services) != 7 || len(cfg.Volumes) != 1 || len(cfg.Networks) != 1 {
+			t.Fatalf("config has %+v, want seven services, a volume and a network", cfg)
+		}
+		for _, all := range []map[string]object{cfg.Services, cfg.Volumes, cfg.Networks} {
+			for name, o := range all {
+				if got, ok := o.Labels[label]; !ok || got != "" {
+					t.Errorf("%s has the labels %q, want an empty %s", name, o.Labels, label)
+				}
+			}
+		}
+	})
+
+	t.Run("in the resolved configuration", func(t *testing.T) {
+		repo, data := policyRepo(t, "accept")
+		for value, refused := range map[string]bool{`"npm"`: true, `""`: false, `null`: false} {
+			labels := `"labels":{"a":"b","` + label + `":` + value + `}`
+			got := CheckResolved([]byte(`{"name":"shop","services":{"web":{"image":"x",`+labels+`}},"volumes":{"v":{"name":"shop_v",`+labels+
+				`}},"networks":{"n":{"name":"shop_n",`+labels+`}}}`), repo, data)
+			want := []Violation{}
+			if refused {
+				want = []Violation{{Key: "networks.n.labels." + label}, {Service: "web", Key: "labels." + label}, {Key: "volumes.v.labels." + label}}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: violations %v, want %v", value, got, want)
+			}
+		}
+	})
 }
 
 func TestRefusalNamesNoValue(t *testing.T) {
