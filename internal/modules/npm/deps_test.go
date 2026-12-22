@@ -5,10 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"reflect"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +21,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/npm/fake"
+	"github.com/darkraise/darkpanel/internal/modules/npm/npmapi"
 	"github.com/darkraise/darkpanel/internal/modules/npm/proxy"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
@@ -324,4 +330,31 @@ func TestSdReservedVia(t *testing.T) {
 			t.Errorf("error %v, want %s", err, errcode.DockerEngineUnavailable)
 		}
 	})
+}
+
+// TestAPILoginAfterNginxClosedTheConnection: NPM's nginx closes an idle connection after a reload just as the next
+// login is sent on it.
+func TestAPILoginAfterNginxClosedTheConnection(t *testing.T) {
+	type served struct{}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Value(served{}).(*atomic.Int32).Add(1) > 1 {
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = io.WriteString(w, `{"token":"placeholder-token"}`)
+	}))
+	srv.Config.ConnContext = func(ctx context.Context, _ net.Conn) context.Context {
+		return context.WithValue(ctx, served{}, new(atomic.Int32))
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	h := newTHHost(t)
+	h.deployed()
+	hc := apiHTTPClient()
+	n := h.nm()
+	n.d.api = apiVia(func() *npmapi.Client { return npmapi.New(srv.URL, hc) })
+	for i := range 2 {
+		if _, err := n.d.api(context.Background(), h.env("")); err != nil {
+			t.Fatalf("login %d: %v", i+1, err)
+		}
+	}
 }

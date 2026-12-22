@@ -176,12 +176,7 @@ func productionNM() nm {
 		socket, base, resolve = absentSocket, absentURL, absentResolve
 	}
 	docker := dockerClient{dockerapi.New(socket)}
-	// A certificate request waits for NPM's ACME order, hence the long timeout. NPM's admin port answers a bare /api
-	// with a redirect, which the client must see as an answer rather than follow.
-	hc := &http.Client{
-		Timeout:       15 * time.Minute,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	hc := apiHTTPClient()
 	newClient := func() *npmapi.Client { return npmapi.New(base, hc) }
 	return nm{d: deps{
 		docker:   docker,
@@ -209,6 +204,19 @@ func resolveVia(r *net.Resolver) func(ctx context.Context, host string) ([]netip
 // absentResolve is the resolver of a test binary: it answers no name and never touches the network.
 func absentResolve(context.Context, string) ([]netip.Addr, error) {
 	return nil, errors.New("npm: no resolver is available in a test binary")
+}
+
+// apiHTTPClient is the HTTP client of the NPM API. A certificate request waits for NPM's ACME order, hence the long
+// timeout. NPM's admin port answers a bare /api with a redirect, which the client must see as an answer rather than
+// follow. No connection is kept: NPM's nginx also serves the API, and about 100 ms after a reload shows its new worker
+// it closes the idle connections of the old ones. A login sent on one at that moment gets no answer, and net/http does
+// not send a POST again.
+func apiHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout:       15 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport:     &http.Transport{DisableKeepAlives: true},
+	}
 }
 
 // randomBytes returns n bytes from crypto/rand.
