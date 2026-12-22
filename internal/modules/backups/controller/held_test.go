@@ -17,6 +17,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/backup"
+	"github.com/darkraise/darkpanel/internal/controller/quarantine"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -893,6 +895,19 @@ func TestCredentialsForAHostTheControllerDidNotKnow(t *testing.T) {
 	}
 }
 
+// restored puts the controller's record of the rig's repository back to what
+// it was when f was called, as a restore from a backup taken then does.
+func (r *repoRig) restored(since func()) {
+	r.t.Helper()
+	var state, attachment string
+	if err := r.env.db.Read().QueryRow(`SELECT state, attachment FROM backups_repo_passwords WHERE host_id = ?`, repoHost).Scan(&state, &attachment); err != nil {
+		r.t.Fatal(err)
+	}
+	since()
+	r.sql(`UPDATE backups_repo_passwords SET state = ?, attachment = ? WHERE host_id = ?`, state, attachment, repoHost)
+	r.mark()
+}
+
 // backUp keeps the destinations as they are for restoreDestinations.
 func (r *repoRig) backUp() {
 	r.t.Helper()
@@ -905,6 +920,52 @@ func (r *repoRig) restoreDestinations() {
 	r.t.Helper()
 	r.sql(`UPDATE backups_destinations SET fields_json = b.fields_json, secret_ct = b.secret_ct, secrets_tag = b.secrets_tag,
 		credentials_version = b.credentials_version, public_key = b.public_key FROM backup b WHERE b.id = backups_destinations.id`)
+}
+
+// mark is what a restore of the controller does to the restored database.
+func (r *repoRig) mark() {
+	r.t.Helper()
+	if err := backup.Mark(context.Background(), r.env.db, quarantine.Marker{Tx: "01JTXMARKER000000000000000"}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// A backup of the controller says what a host had forgotten when it was taken.
+// After a restore only the host can say what still holds.
+func TestForgottenBeforeAControllerRestore(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		since func(r *repoRig)
+		used  bool // once the host has answered
+	}{
+		{"attached again since", func(r *repoRig) { r.setUp(repoHost, true) }, true},
+		{"attached and forgotten again since", func(r *repoRig) { r.setUp(repoHost, true); r.forget(repoHost) }, false},
+		{"nothing since", func(*repoRig) {}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			r.forget(repoHost)
+			r.watch(&hostReads{})
+			if got := r.usedBy(); len(got) != 0 {
+				t.Fatalf("before the backup the destination is used by %v", got)
+			}
+			r.restored(func() { c.since(r) })
+			r.disp.setOffline(repoHost, true)
+			r.watch(&hostReads{})
+			r.wantUsed("restored, with the host offline", "web-1")
+			r.disp.setOffline(repoHost, false)
+			r.watch(&hostReads{})
+			if c.used {
+				r.wantUsed("restored, once the host answered", "web-1")
+				r.forget(repoHost)
+				r.watch(&hostReads{})
+			}
+			if got := r.usedBy(); len(got) != 0 {
+				t.Errorf("restored, once the host said it forgot: the destination is used by %v", got)
+			}
+		})
+	}
 }
 
 // A host that says it has a repository at a destination uses it, wherever that

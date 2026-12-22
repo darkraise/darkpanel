@@ -10,6 +10,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/controller/quarantine"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	backupsctl "github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/modules/panel"
 )
 
@@ -23,8 +24,9 @@ const markStampLayout = "2006-01-02T15:04:05.000000000Z"
 
 // Mark quarantines db in one transaction (spec 10 Marking): it writes the
 // marker, moves every unfinished change and rollout to quarantined, closes
-// open listeners, sets every live panel exposure to needs_repair and drops
-// every lock a quarantined change does not own.
+// open listeners, sets every live panel exposure to needs_repair, makes every
+// held repository password count as needed until its host says otherwise and
+// drops every lock a quarantined change does not own.
 // The locks of quarantined records stay so that a new change on one of
 // their keys fails with lock.held naming the record, until the operator
 // resolves it.
@@ -86,6 +88,10 @@ func Mark(ctx context.Context, db *store.DB, m quarantine.Marker) error {
 				panel.StateNeedsRepair, at, panel.StateOpen, panel.StateRevoked); err != nil {
 				return fmt.Errorf("backup: mark panel_exposures: %w", err)
 			}
+		}
+
+		if err := backupsctl.AfterRestore(ctx, tx); err != nil {
+			return fmt.Errorf("backup: mark: %w", err)
 		}
 
 		if _, err := tx.ExecContext(ctx,

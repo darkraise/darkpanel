@@ -134,8 +134,11 @@ holds to attach the repository again: a host that was rebuilt, one whose disk
 was put back to an older image, or one that has yet to attach a repository
 whose password you pasted. So does a host that forgot its repository when a
 later setup there failed half way or was abandoned, and a revoked host, which
-can be enrolled again under its record. `backups.destination.list` names these
-hosts under `cannotForget`. Free the destination in one of two ways:
+can be enrolled again under its record. After the controller was restored from a
+backup, a host that had forgotten its repository counts again until it has said
+so once more.
+`backups.destination.list` names all these hosts under `cannotForget`. Free the
+destination in one of two ways:
 
 - Attach the repository on the host again, then forget it there.
 - When the host will never need the password again, give it up: name the host

@@ -289,6 +289,38 @@ func TestMkDisposesOfLocksByOwner(t *testing.T) {
 	}
 }
 
+// What a backup says a host forgot, the host may have attached again since.
+func TestMkRepositoryPasswordsAreNeededAgain(t *testing.T) {
+	db := fxDB(t, "")
+	mkExec(t, db, `INSERT INTO backups_destinations (id, name, kind, fields_json, secret_ct, secrets_tag, credentials_version, created_at)
+		VALUES ('D1', 'offsite', 's3', '{}', x'00', 'tag', 1, '')`)
+	mkExec(t, db, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, attachment, state) VALUES
+		('h-attached', 'D1', x'01', 'A1', 'attached'), ('h-forgotten', 'D1', x'02', 'A2', 'forgotten'),
+		('h-missing', 'D1', x'03', 'A3', 'missing'), ('h-no-password', 'D1', NULL, 'A4', 'attached')`)
+	mkMark(t, db)
+	want := []string{"h-attached|01|A1|attached|1", "h-forgotten|02|A2|missing|2", "h-missing|03|A3|missing|1", "h-no-password||A4|attached|1"}
+	if got := mkDump(t, db, `SELECT host_id, coalesce(hex(password_ct), ''), attachment, state, revision FROM backups_repo_passwords ORDER BY host_id`); !slices.Equal(got, want) {
+		t.Errorf("repositories after marking:\n got %v\nwant %v", got, want)
+	}
+}
+
+// A restore migrates the backup first, and a module whose migrations fail
+// then stays off: its tables may be missing or older, which is no reason to
+// refuse the restore.
+func TestMkWithoutTheBackupsSchema(t *testing.T) {
+	for name, table := range map[string]string{
+		"no table":             `SELECT 1`,
+		"the table's old form": `CREATE TABLE backups_repo_passwords (host_id TEXT NOT NULL, destination_id TEXT NOT NULL, password_ct BLOB NOT NULL)`,
+	} {
+		db := fxDB(t, "")
+		mkExec(t, db, `DROP TABLE backups_repo_passwords`)
+		mkExec(t, db, table)
+		if err := Mark(context.Background(), db, mkMarker()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 const mkTaskRunsDDL = `CREATE TABLE core_task_runs (
     change_id     TEXT NOT NULL REFERENCES core_changes (id),
     op            TEXT NOT NULL CHECK (op IN ('apply', 'undo', 'recover')),
