@@ -223,9 +223,10 @@ func (r *runner) beginDump(ctx context.Context, instance, db string) (id int64, 
 	return id, nil
 }
 
-// endDumps takes the dumps ids off the record, also when the run's own
-// context has ended.
-func (r *runner) endDumps(ctx context.Context, ids ...int64) error {
+// endDumps takes the dumps ids off the record and confirms the finished ones
+// among snaps in the same transaction, also when the run's own context has
+// ended.
+func (r *runner) endDumps(ctx context.Context, snaps []SnapshotRun, ids ...int64) error {
 	list, err := json.Marshal(ids)
 	if err != nil {
 		return err
@@ -233,6 +234,9 @@ func (r *runner) endDumps(ctx context.Context, ids ...int64) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if err := r.d.DB.Write(ctx, func(tx *sql.Tx) error {
+		if err := confirmDumps(ctx, tx, r.plan.Repo, snaps); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM backups_dumps_begun WHERE id IN (SELECT value FROM json_each(?))`, string(list))
 		return err
 	}); err != nil {
@@ -241,9 +245,24 @@ func (r *runner) endDumps(ctx context.Context, ids ...int64) error {
 	return nil
 }
 
+// confirmDumps records the finished dumps among snaps, which a run stored in
+// the repository at destination repo, as complete.
+func confirmDumps(ctx context.Context, tx *sql.Tx, repo string, snaps []SnapshotRun) error {
+	for _, s := range snaps {
+		if s.Kind != "db" || s.State != RunSucceeded {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO backups_dumps (snapshot, repo) VALUES (?, ?)`, s.ID, repo); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // stdinSnapshot stores what feed writes as the file of one of the plan's
 // kind:db snapshots: of database db of instance, or of its users and grants
-// when db is "". The dump is on record until nothing of a cut one is left. A
+// when db is "". The dump is on record until it is confirmed or nothing of a
+// cut one is left, so a run killed later costs a finished dump nothing. A
 // dump that cannot go on record fails, since one that was cut could not be
 // told from a good one afterwards.
 func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, secret string, feed func(ctx context.Context, w io.Writer) error) SnapshotRun {
@@ -261,7 +280,7 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, 
 	if !left {
 		// A row that stays all the same does no harm to a good dump: the
 		// run's record names it.
-		if err := r.endDumps(ctx, id); err != nil {
+		if err := r.endDumps(ctx, []SnapshotRun{snap}, id); err != nil {
 			slog.Warn("backups: take an ended dump off the record", "plan", r.plan.Slug, "source", source, "error", err)
 		}
 	}

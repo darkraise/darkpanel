@@ -134,7 +134,8 @@ func (r *runner) forgetCut(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The record that names this run's own dumps is not written yet.
+	// A dump that this run finished is not a cut one, though its end could
+	// not be recorded.
 	for _, own := range r.snaps {
 		recs.complete[own.ID] = true
 	}
@@ -145,7 +146,7 @@ func (r *runner) forgetCut(ctx context.Context) error {
 	for i, d := range recs.begun {
 		ids[i] = d.id
 	}
-	return r.endDumps(ctx, ids...)
+	return r.endDumps(ctx, r.snaps, ids...)
 }
 
 // forgetPreRestore forgets the pre-restore snapshots taken more than 30

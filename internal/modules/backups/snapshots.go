@@ -219,7 +219,8 @@ type snapshotRecords struct {
 	// runs are the snapshots the run records name, by id.
 	runs map[string]SnapshotRun
 	// complete are the database snapshots whose dump finished: those of the
-	// runs, whose records may be gone, and the restores' pre-restore dumps.
+	// runs, whose records may be gone or were never written, and the
+	// restores' pre-restore dumps.
 	complete map[string]bool
 	// begun are the dumps of runs that are not known to have ended.
 	begun []begunDump
@@ -241,6 +242,12 @@ func (d begunDump) wrote(s resticSnapshot) bool {
 // recorded reads the records of every repository.
 func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 	recs := snapshotRecords{runs: map[string]SnapshotRun{}, complete: map[string]bool{}}
+	// The begun dumps are read first: one that a run ends between two of
+	// these reads is then found in both places, and never in neither.
+	var err error
+	if recs.begun, err = begunDumps(ctx, q); err != nil {
+		return snapshotRecords{}, fmt.Errorf("backups: read the dumps that have not ended: %w", err)
+	}
 	lines := func(query string, take func(string) error) error {
 		rows, err := q.QueryContext(ctx, query)
 		if err != nil {
@@ -278,10 +285,6 @@ func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 		return nil
 	}); err != nil {
 		return snapshotRecords{}, fmt.Errorf("backups: read the finished dumps: %w", err)
-	}
-	var err error
-	if recs.begun, err = begunDumps(ctx, q); err != nil {
-		return snapshotRecords{}, fmt.Errorf("backups: read the dumps that have not ended: %w", err)
 	}
 	return recs, nil
 }
@@ -342,9 +345,8 @@ func (r snapshotRecords) cut(repo string, all []resticSnapshot) map[string]bool 
 // offered reports whether lists and restores offer snapshot rs, and whether
 // it is known to be complete; cut are the snapshots that dumps cut short
 // left. A database snapshot that no record names can be good all the same:
-// the host may have been rebuilt or put back to an older image since, or the
-// run that took it was killed before its record. Nothing tells whether such
-// a dump finished, so it is offered unconfirmed.
+// the host may have been rebuilt or put back to an older image since. Nothing
+// tells whether such a dump finished, so it is offered unconfirmed.
 func (r snapshotRecords) offered(rs resticSnapshot, cut map[string]bool) (ok, confirmed bool) {
 	if tagValue(rs.Tags, "kind:") != "db" || r.complete[rs.ID] {
 		return true, true

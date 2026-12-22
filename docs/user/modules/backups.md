@@ -287,17 +287,17 @@ The snapshot list of a repository shows what restic holds for this host,
 newest first: when each snapshot was taken, the plan that took it, whether
 it holds files, a volume or a database, its source and its size. A snapshot
 a restore took of its target before overwriting it is marked with the plan
-it belongs to. What a dump that was cut short left is never listed. A
-database snapshot whose dump this host recorded as finished stays listed as
-long as the repository holds it, also when its run is no longer among the
-plan's last 200 recorded runs. Any other is listed as unconfirmed ("Not
-confirmed complete"), since nothing on the host tells whether its dump
-finished: one from before the host was rebuilt or put back to an older
-image, one that a run finished before it was killed, and, until that run
-ends, one of a run that is still going. An image taken in the middle of a
-dump holds that dump as running: when the host is put back to it, the
-plan's next run takes the dump for one that was cut and forgets it, and no
-other.
+it belongs to. What a dump that was cut short left is never listed. A run
+records each dump as finished when that dump ends, not when the run does:
+the finished dumps of a run that is still going, or that was killed, can be
+restored like any other. A dump recorded as finished stays listed as long as
+the repository holds it, also when its run is no longer among the plan's
+last 200 recorded runs. Any other database snapshot, such as one from before
+the host was rebuilt or put back to an older image, is listed as unconfirmed
+("Not confirmed complete"), since nothing on the host tells whether its dump
+finished. An image taken in the middle of a dump holds that dump as running:
+when the host is put back to it, the plan's next run takes the dump for one
+that was cut and forgets it, and no other.
 
 Browsing a snapshot lists one directory at a time. Both reads ask restic
 without locking the repository, so they work while a backup runs, and give up

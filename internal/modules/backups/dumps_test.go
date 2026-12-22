@@ -2,6 +2,7 @@ package backups
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,8 +96,19 @@ func (p *resticRepo) beyondLast(args []string) []string {
 	return out
 }
 
-// errKilled is what a run that killed ends panics with.
+// errKilled is what a run that is killed panics with.
 const errKilled = "killed"
+
+// dies runs plan slug, which something the run calls ends with errKilled.
+func (r *runRig) dies(slug string) {
+	r.t.Helper()
+	defer func() {
+		if e := recover(); e != errKilled {
+			r.t.Fatalf("the run was not killed: %v", e)
+		}
+	}()
+	_, _ = Run(context.Background(), r.deps, slug)
+}
 
 // killed runs plan slug until restic is given the dump file, where a kill
 // ends the run. With stored, restic took the end of the dead run's stream
@@ -113,13 +125,8 @@ func (p *resticRepo) killed(slug, file string, stored bool) {
 		}
 		panic(errKilled)
 	}
-	defer func() {
-		p.r.pipe.backup = store
-		if e := recover(); e != errKilled {
-			p.r.t.Fatalf("the run was not killed at %s: %v", file, e)
-		}
-	}()
-	_, _ = Run(context.Background(), p.r.deps, slug)
+	defer func() { p.r.pipe.backup = store }()
+	p.r.dies(slug)
 }
 
 func (p *resticRepo) holds(id string) bool {
@@ -253,8 +260,8 @@ func TestCutDumpTakesNoKeepSlot(t *testing.T) {
 	}
 }
 
-// The dumps a run finished before it was killed are good, though no record
-// names them.
+// The dumps a run finished before it was killed are good, though the run
+// left no record.
 func TestKilledRunKeepsItsFinishedDumps(t *testing.T) {
 	r := newRunRig(t)
 	d := r.useDumps("pg1", databases.EnginePostgres)
@@ -271,15 +278,166 @@ func TestKilledRunKeepsItsFinishedDumps(t *testing.T) {
 	if s, ok := offers[cut]; ok || !repo.holds(cut) {
 		t.Errorf("the cut dump is offered as %+v, held %v; want it held and not offered", s, repo.holds(cut))
 	}
-	if s := offers[finished]; s.Source != "pg1/logs" || !s.Unconfirmed {
-		t.Errorf("the finished dump is %+v, want pg1/logs offered unconfirmed", s)
+	if s := offers[finished]; s.Source != "pg1/logs" || s.Unconfirmed {
+		t.Errorf("the finished dump is %+v, want pg1/logs offered and confirmed", s)
+	}
+	if runs := r.runs("a"); len(runs) != 0 {
+		t.Fatalf("the killed run left the records %q, so this test checks nothing", runs)
 	}
 	r.clock.Advance(time.Hour)
 	r.mustRun("a")
-	if repo.holds(cut) || !repo.holds(finished) || !r.offers()[finished].Unconfirmed {
-		t.Errorf("after the next run: the cut dump held %v, the finished one held %v and offered as %+v; want only the finished one, unconfirmed",
-			repo.holds(cut), repo.holds(finished), r.offers()[finished])
+	if s, ok := r.offers()[finished]; repo.holds(cut) || !repo.holds(finished) || !ok || s.Unconfirmed {
+		t.Errorf("after the next run: the cut dump held %v, the finished one held %v and offered as %+v; want only the finished one, confirmed",
+			repo.holds(cut), repo.holds(finished), s)
 	}
+}
+
+// A dump counts as finished from its own end on, so those of a run that is
+// still going are as good as any other. One that failed never does.
+func TestRunningRunConfirmsItsFinishedDumps(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"logs", "mail", "shop"}
+	d.fail["mail"] = 1
+	r.useRepository()
+	r.apply("create", lastPlan("a", 5, "pg1"))
+	var during []string
+	seen := func() string {
+		var out []string
+		for _, s := range r.offers() {
+			out = append(out, fmt.Sprintf("%s unconfirmed=%v", s.Source, s.Unconfirmed))
+		}
+		slices.Sort(out)
+		return strings.Join(out, ", ")
+	}
+	store := r.pipe.backup
+	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+		during = append(during, seen())
+		return store(cmd, stdout)
+	}
+	r.clock.Advance(time.Hour)
+	if rec := r.mustRun("a"); rec.State != RunPartial {
+		t.Fatalf("record %+v, want partial for the dump that failed", rec)
+	}
+	const logs, shop = "pg1/logs unconfirmed=false", "pg1/shop unconfirmed=false"
+	if want := []string{"", logs, logs, logs + ", " + shop}; !slices.Equal(during, want) {
+		t.Errorf("offered as each dump was stored %q, want %q", during, want)
+	}
+	if got, want := seen(), "pg1 globals unconfirmed=false, "+logs+", "+shop; got != want {
+		t.Errorf("offered after the run %q, want %q", got, want)
+	}
+}
+
+// interleaved runs then before the n-th query of the reads behind it.
+type interleaved struct {
+	querier
+	n    int
+	then func()
+}
+
+func (q *interleaved) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if q.n--; q.n == 0 {
+		q.then()
+	}
+	return q.querier.QueryContext(ctx, query, args...)
+}
+
+// The agent reads the records while a run, a process of its own, writes them.
+// A dump that ends in between is not offered yet or confirmed, whichever of
+// the reads it ends before.
+func TestDumpEndsWhileTheRecordsAreRead(t *testing.T) {
+	ctx := context.Background()
+	r := newRunRig(t)
+	at := r.clock.Now()
+	seen := map[string]int{}
+	for n := 1; ; n++ {
+		run := runner{d: r.deps, plan: &planRecord{Slug: "a", Repo: "D1"}}
+		id, err := run.beginDump(ctx, "pg1", "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap := resticSnapshot{ID: snapshotN(n), Time: at, Tags: []string{"darkpanel", "plan:a", "kind:db", "instance:pg1", "db:shop"}}
+		q := &interleaved{querier: r.db.Read(), n: n, then: func() {
+			if err := run.endDumps(ctx, []SnapshotRun{{ID: snap.ID, Kind: "db", State: RunSucceeded}}, id); err != nil {
+				t.Fatal(err)
+			}
+		}}
+		recs, err := recorded(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		offered, confirmed := recs.offered(snap, recs.cut("D1", []resticSnapshot{snap}))
+		switch {
+		case !offered:
+			seen["not offered"]++
+		case confirmed:
+			seen["confirmed"]++
+		default:
+			t.Errorf("a dump that ended before read %d is offered unconfirmed", n)
+		}
+		if q.n > 0 {
+			break
+		}
+	}
+	if seen["not offered"] == 0 || seen["confirmed"] == 0 {
+		t.Errorf("the dump was %v, want it both before and after its end", seen)
+	}
+}
+
+// What a killed run had finished goes back over its database like any other
+// dump.
+func TestRestoreInPlaceAfterAKilledRun(t *testing.T) {
+	r := newDBRig(t)
+	repo := r.useRepository()
+	r.apply("create", lastPlan("nightly", 5, "pg1"))
+	repo.killed("nightly", "pg1/shop.pgdump", true)
+	restore := func(n int) RestoreInplaceInput {
+		s := repo.snaps[n-1]
+		r.fake.snap = map[string]any{"id": s.ID, "time": s.Time, "paths": s.Paths, "tags": s.Tags}
+		return RestoreInplaceInput{Repo: "D1", Snapshot: s.ID, Kind: "database"}
+	}
+	if _, err := r.planRestore("inplace", restore(2)); errcode.From(err).Code != errcode.NotFound {
+		t.Errorf("a restore of the cut dump of shop: %v, want %s", err, errcode.NotFound)
+	}
+	if _, out := r.restored(restore(1)); !slices.Equal(out.Targets, []string{"pg1/other"}) || out.PreRestoreSnapshot != preRestoreID {
+		t.Errorf("output %+v, want pg1/other overwritten after a dump of it", out)
+	}
+}
+
+// restic can store a dump and not say under which id. Nothing can confirm
+// that one, and it was not cut either.
+func TestDumpOfUnknownIDStaysUnconfirmed(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop"}
+	repo := r.useRepository()
+	r.apply("create", lastPlan("a", 5, "pg1"))
+	store := r.pipe.backup
+	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+		if values(cmd.Args, "--stdin-filename")[0] == "pg1/shop.pgdump" {
+			stdout = io.Discard
+		}
+		return store(cmd, stdout)
+	}
+	unnamed, globals := snapshotN(1), snapshotN(2)
+	check := func(when string) {
+		t.Helper()
+		if s, ok := r.offers()[unnamed]; !repo.holds(unnamed) || !ok || !s.Unconfirmed {
+			t.Errorf("%s: the dump is held %v and offered as %+v (%v), want it held and unconfirmed", when, repo.holds(unnamed), s, ok)
+		}
+	}
+	r.clock.Advance(time.Hour)
+	if rec := r.mustRun("a"); rec.State != RunPartial || rec.Snapshots[0].State != RunFailed || rec.Snapshots[0].ID != "" {
+		t.Fatalf("record %+v, want partial with a failed dump of shop without an id", rec)
+	}
+	if rows := r.dumpRows(); !slices.Equal(rows, []string{globals}) || len(r.begunRows()) != 0 {
+		t.Errorf("recorded dumps %q with %q on record as begun, want the globals only and none", rows, r.begunRows())
+	}
+	check("after the run")
+	r.pipe.backup = store
+	r.clock.Advance(time.Hour)
+	r.mustRun("a")
+	check("after the next run")
 }
 
 // An image taken while a dump ran holds the dump as begun: put back later,
@@ -326,8 +484,8 @@ func TestNextDumpEndsTheWindow(t *testing.T) {
 	if rows, want := r.begunRows(), []string{"D1 a pg1/shop", "D1 a pg1/"}; !slices.Equal(rows, want) {
 		t.Fatalf("dumps on record as begun %q, want %q", rows, want)
 	}
-	if offers := r.offers(); !offers[good].Unconfirmed || offers[cut].ID != "" {
-		t.Errorf("offered %+v, want the second run's dump of shop, unconfirmed, and not its cut globals", offers)
+	if offers := r.offers(); offers[good].ID != good || offers[good].Unconfirmed || offers[cut].ID != "" {
+		t.Errorf("offered %+v, want the second run's dump of shop, confirmed, and not its cut globals", offers)
 	}
 	r.clock.Advance(5 * time.Second)
 	r.mustRun("a")
@@ -429,6 +587,37 @@ func TestStuckRowSparesAGoodDump(t *testing.T) {
 	check("after the next run")
 }
 
+// A dump whose end could not be recorded at first is confirmed as soon as it
+// can be, which is before the run's record.
+func TestLateEndConfirmsAGoodDump(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop"}
+	repo := r.useRepository()
+	r.apply("create", lastPlan("a", 5, "pg1"))
+	r.exec(`CREATE TRIGGER stuck BEFORE DELETE ON backups_dumps_begun BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`)
+	list := r.pipe.list
+	r.pipe.list = func(cmd core.Cmd) (string, error) {
+		r.exec(`DROP TRIGGER IF EXISTS stuck`)
+		return list(cmd)
+	}
+	r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
+		if cmd.Args[0] == "forget" {
+			panic(errKilled)
+		}
+		return core.CmdResult{}, nil
+	}
+	r.dies("a")
+	if rows := r.begunRows(); len(rows) != 0 {
+		t.Fatalf("dumps still on record as begun %q, so this test checks nothing", rows)
+	}
+	for _, id := range []string{snapshotN(1), snapshotN(2)} {
+		if s, ok := r.offers()[id]; !repo.holds(id) || !ok || s.Unconfirmed {
+			t.Errorf("the good dump %s is held %v and offered as %+v (%v), want it held and confirmed", id[60:], repo.holds(id), s, ok)
+		}
+	}
+}
+
 // A dump that could be cut without anybody knowing is not made.
 func TestDumpThatCannotGoOnRecordFails(t *testing.T) {
 	r := newRunRig(t)
@@ -523,15 +712,24 @@ func TestDumpRowsFollowTheRepository(t *testing.T) {
 	r.pipe.list = list
 	run(7, 8, 800)
 
+	// A dump whose run was killed later has a row too, which goes with its
+	// snapshot.
+	r.clock.Advance(time.Hour)
+	repo.killed("a", "pg1/globals.sql", false)
+	if got, want := r.dumpRows(), []string{snapshotN(7), snapshotN(8), snapshotN(9), snapshotN(800)}; !slices.Equal(got, want) {
+		t.Errorf("recorded dumps after the killed run %q, want %q", got, want)
+	}
+	run(10, 11, 800)
+
 	// Forgetting the repository and attaching it again loses no dump.
 	r.exec(`DELETE FROM backups_runs`)
 	r.clock.Advance(time.Hour)
 	r.attachedAt(r.clock.Now())
-	if s := r.offers()[snapshotN(7)]; s.ID == "" || s.Unconfirmed {
-		t.Errorf("after attaching again dump 7 is %+v, want it confirmed", s)
+	if s := r.offers()[snapshotN(10)]; s.ID == "" || s.Unconfirmed {
+		t.Errorf("after attaching again dump 10 is %+v, want it confirmed", s)
 	}
-	if !repo.holds(snapshotN(7)) {
-		t.Error("the repository lost dump 7")
+	if !repo.holds(snapshotN(10)) {
+		t.Error("the repository lost dump 10")
 	}
 }
 

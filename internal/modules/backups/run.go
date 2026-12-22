@@ -510,11 +510,11 @@ func (r *runner) secrets() []string {
 	return out
 }
 
-// record writes rec, ended now, with plan p's next due time, its finished
-// dumps and the dump time of each instance in dumped, and trims the plan's
-// records to the last 200, in one transaction: an instance counts as dumped
-// only once the record that confirms its snapshots is written. A cancelled
-// run is still recorded.
+// record writes rec, ended now, with plan p's next due time and the dump
+// time of each instance in dumped, confirms its finished dumps, also those
+// whose own end could not be recorded, and trims the plan's records to the
+// last 200, in one transaction: an instance counts as dumped only once all
+// its snapshots are confirmed. A cancelled run is still recorded.
 func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start time.Time, dumped map[string]time.Time) (RunRecord, error) {
 	end := d.Clock.Now()
 	if start.After(end) {
@@ -583,13 +583,8 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 			enabled_at = CASE WHEN enabled_at > ? THEN ? ELSE enabled_at END WHERE slug = ?`, until, began, until, began, p.Slug); err != nil {
 			return err
 		}
-		for _, s := range rec.Snapshots {
-			if s.Kind != "db" || s.State != RunSucceeded {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO backups_dumps (snapshot, repo) VALUES (?, ?)`, s.ID, p.Repo); err != nil {
-				return err
-			}
+		if err := confirmDumps(ctx, tx, p.Repo, rec.Snapshots); err != nil {
+			return err
 		}
 		for _, name := range slices.Sorted(maps.Keys(dumped)) {
 			if err := databases.RecordDump(ctx, tx, name, dumped[name]); err != nil {
