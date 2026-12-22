@@ -41,7 +41,7 @@ func (m module) updateAction() core.ActionDef {
 		Summary: "Pull the images of a stack's deployed commit and recreate the containers whose image changed; when they do not " +
 			"run healthy, the images they ran are put back.",
 		LockKeysFor: stackLockKeys, LockKeyPrefixes: []string{composeKeyPrefix, stackKeyPrefix},
-		MinScope: core.ScopeOperate, ApplyTimeout: deployTimeout,
+		MinScope: core.ScopeOperate, ApplyTimeout: deployTimeout, AnswerTimeout: planTimeout,
 	}, stackUpdate{m: m})
 }
 
@@ -75,9 +75,10 @@ func deployedHead(ctx context.Context, env core.Env, st stackCtx) (string, error
 
 // Plan previews the policy on the checkout of an untrusted stack and names
 // the services whose images are pulled. An automatic update's refusal is
-// recorded as its attempt, except a busy one, which the service tries again.
+// recorded as its attempt, except a busy one and one that was cut short,
+// which the service tries again.
 func (h stackUpdate) Plan(ctx context.Context, env core.Env, in UpdateInput) (core.PlanOutcome, error) {
-	out, err := h.plan(ctx, env, in)
+	out, err := h.m.inTime(ctx, in.Name, func(ctx context.Context) (core.PlanOutcome, error) { return h.plan(ctx, env, in) })
 	refusedAttempt(ctx, env, in, err)
 	return out, err
 }
@@ -85,7 +86,7 @@ func (h stackUpdate) Plan(ctx context.Context, env core.Env, in UpdateInput) (co
 // refusedAttempt records an automatic update's plan when err is its
 // refusal.
 func refusedAttempt(ctx context.Context, env core.Env, in UpdateInput, err error) {
-	if env.Principal.Actor == core.ActorAutoUpdate && refusal(ctx, err) {
+	if env.Principal.Actor == core.ActorAutoUpdate && refusal(ctx, err) && !errors.Is(err, errCutShort) {
 		recordAttempt(ctx, env, in, autoupdate.Refused, errcode.From(err).Code, "")
 	}
 }
@@ -403,7 +404,7 @@ func (h stackUpdate) undoCheck(ctx context.Context, env core.Env, e core.Effect)
 	st.tree = asChecked{st.tree}
 	cfg, err := checkFiles(ctx, st)
 	switch {
-	case errors.Is(err, errNotAsChecked):
+	case errors.Is(err, errNotAsChecked), errors.Is(err, errCutShort):
 		return nil
 	case err != nil:
 		return err

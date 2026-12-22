@@ -203,7 +203,7 @@ Returned in the `output` field of the response.
 | `auth` | string | yes |  |
 | `auto` | object or null | yes |  |
 | `autoDeploy` | boolean | yes |  |
-| `autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. |
+| `autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on. |
 | `behind` | integer or null | yes |  |
 | `branch` | string | yes |  |
 | `commits` | array of object | yes | The commits behind counts, newest first, from the last fetch; at most 50, and empty when behind is null or 0. |
@@ -266,7 +266,7 @@ Returned in the `output` field of the response.
 | `stacks[].auth` | string | yes |  |
 | `stacks[].auto` | object or null | yes |  |
 | `stacks[].autoDeploy` | boolean | yes |  |
-| `stacks[].autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. |
+| `stacks[].autoDue` | boolean | yes | The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on. |
 | `stacks[].behind` | integer or null | yes |  |
 | `stacks[].branch` | string | yes |  |
 | `stacks[].composeFiles` | array of string | yes |  |

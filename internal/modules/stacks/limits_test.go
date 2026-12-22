@@ -1,0 +1,260 @@
+package stacks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
+	"github.com/darkraise/darkpanel/internal/platform"
+)
+
+// Whatever reads a repository's content gets a memory limit: git unpacks what
+// the server sends and the tree of a commit, Compose the files in it.
+func TestRunsOnARepositoryHaveAMemoryLimit(t *testing.T) {
+	r, _ := deployed(t)
+	for range 2 { // The first clones, the second fetches.
+		if _, err := r.planDeploy("shop", c1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]core.Memory{"clone": maxFetchMemory, "fetch": maxFetchMemory, "archive": maxRunMemory, "checkout": maxRunMemory, "config": maxRunMemory}
+	seen := map[string]bool{}
+	for _, c := range r.run.calls {
+		for verb, limit := range want {
+			if slices.Contains(c.Args, verb) {
+				seen[verb] = true
+				if c.MaxMemory != limit {
+					t.Errorf("%s ran with a limit of %s, want %s", verb, c.MaxMemory, limit)
+				}
+			}
+		}
+	}
+	if len(seen) != len(want) {
+		t.Errorf("only %v ran, want each of %v", seen, want)
+	}
+}
+
+// ends answers as the runner does when the caller's time is up.
+func ends(ctx context.Context) error {
+	<-ctx.Done()
+	return fmt.Errorf("platform: a program: %w", context.Cause(ctx))
+}
+
+// A repository that asks for too much time or memory is refused, which frees
+// the stack's mutex. The refusal is an answer: an automatic deploy that had
+// none would be tried again at every tick. A busy host cuts a plan short as
+// well, so that is an answer only when the plan after the next fetch ends so
+// too.
+func TestPlansEndOnGreedyRepositories(t *testing.T) {
+	for name, c := range map[string]struct {
+		greedy   func(r *deployRig)
+		code     errcode.Code
+		says     string
+		cutShort bool
+	}{
+		"a config without end": {func(r *deployRig) {
+			r.m.d.config = 50 * time.Millisecond
+			r.w.onConfig = func(ctx context.Context) (core.CmdResult, error) { return core.CmdResult{}, ends(ctx) }
+		}, errcode.DockerComposeUnavailable, "was stopped after 50ms", true},
+		"a config that takes all memory": {func(r *deployRig) {
+			r.w.onConfig = func(context.Context) (core.CmdResult, error) {
+				return core.CmdResult{ExitCode: 2, Stderr: []byte("TOKEN=hunter2\nSIGSEGV: segmentation violation\n\ngoroutine 0 gp=0x1:\n")}, nil
+			}
+		}, errcode.DockerComposeUnavailable, "crashed, as it does at its limit of 512 MiB of memory", false},
+		"a config whose Compose is killed": {func(r *deployRig) {
+			r.w.onConfig = func(context.Context) (core.CmdResult, error) { return core.CmdResult{ExitCode: 255}, nil }
+		}, errcode.DockerComposeUnavailable, "was killed", true},
+		"a config whose docker is killed": {func(r *deployRig) {
+			r.w.onConfig = func(context.Context) (core.CmdResult, error) { return core.CmdResult{ExitCode: -1}, nil }
+		}, errcode.DockerComposeUnavailable, "was killed", true},
+		"a config that prints too much": {func(r *deployRig) {
+			r.w.onConfig = func(context.Context) (core.CmdResult, error) {
+				return core.CmdResult{}, errcode.New(errcode.ExecOutputTooLarge, "/usr/bin/docker wrote more than 4 MiB")
+			}
+		}, errcode.DockerComposeUnavailable, "resolves to more than 4 MiB", false},
+		"an archive without end": {func(r *deployRig) {
+			r.m.d.plan = 300 * time.Millisecond
+			r.w.onArchive = ends
+		}, errcode.Unavailable, "did not end within 300ms", true},
+		"a tree that takes all memory": {func(r *deployRig) {
+			r.w.onArchive = func(context.Context) error {
+				return &platform.StreamExit{Path: platform.GitPath, Code: 128, Stderr: "fatal: Out of memory, malloc failed (tried to allocate 1048576 bytes)\n"}
+			}
+		}, errcode.InvalidInput, "holds too many files", false},
+		"an archive git is killed over": {func(r *deployRig) {
+			r.w.onArchive = func(context.Context) error { return &platform.StreamExit{Path: platform.GitPath, Code: -1} }
+		}, errcode.Unavailable, "git archive of commit c2c2c2c", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := deployed(t)
+			r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
+			r.exec("UPDATE stacks_stacks SET auto_deploy = 1")
+			c.greedy(r)
+			env := r.planEnv()
+			env.Principal = autoDeployer
+			plan := func() {
+				t.Helper()
+				_, err := r.handler().Plan(context.Background(), env, DeployInput{Name: "shop", Commit: c2})
+				wantCode(t, err, c.code)
+				if !strings.Contains(err.Error(), c.says) || strings.Contains(err.Error(), "hunter2") {
+					t.Errorf("error %q, want it to say %q and nothing Compose printed", err, c.says)
+				}
+			}
+			plan()
+			if c.cutShort {
+				if s := r.list()[0]; s.Head != c2 || s.Auto != nil || s.AutoDue {
+					t.Errorf("one plan that was cut short left auto %+v and c2 due: %t; want neither", s.Auto, s.AutoDue)
+				}
+				clock := r.env.Clock.(*coretest.FakeClock)
+				clock.Advance(2 * time.Second)
+				// The controller read the list before the plan ended. The fetch of
+				// this plan is its own, and not the next one.
+				if _, err := r.handler().Plan(context.Background(), env, DeployInput{Name: "shop", Commit: c2}); errcode.From(err).Code != errcode.ChangeBusy {
+					t.Errorf("a plan right after one that was cut short: %v, want it refused as busy", err)
+				}
+				clock.Advance(5 * time.Minute)
+				if _, err := (fetch{m: r.m}).Read(context.Background(), env, FetchInput{Name: "shop"}); err != nil {
+					t.Fatal(err)
+				}
+				if s := r.list()[0]; s.Auto != nil || !s.AutoDue {
+					t.Errorf("after the next fetch auto is %+v and c2 due: %t; want it due once more", s.Auto, s.AutoDue)
+				}
+				plan()
+			}
+			if s := r.list()[0]; s.AutoDue || s.Auto == nil || s.Auto.Commit != c2 || s.Auto.Result != autoRefused || s.Auto.Code != string(c.code) {
+				t.Errorf("the plan left auto %+v and c2 due: %t; want c2 refused with %s", s.Auto, s.AutoDue, c.code)
+			}
+			dir := filepath.Join(r.treeDir, "shop")
+			if unlock, ok, err := tryLockStack(dir); err != nil || !ok {
+				t.Errorf("the stack is still held (%v)", err)
+			} else {
+				unlock()
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, planDirPrefix+"*")); len(left) > 0 {
+				t.Errorf("the plan left %v", left)
+			}
+		})
+	}
+}
+
+// A deploy checks out what its plan may not have seen, so its own config has
+// the limit too, and the previous commit comes back.
+func TestDeployEndsAGreedyConfig(t *testing.T) {
+	r, first := deployed(t)
+	r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
+	r.m.d.config = 50 * time.Millisecond
+	r.w.onConfig = func(ctx context.Context) (core.CmdResult, error) { return core.CmdResult{}, ends(ctx) }
+	at := r.w.mark()
+	_, _, err := r.deploy("shop", c2)
+	wantCode(t, err, errcode.DockerComposeUnavailable)
+	if got := r.w.since(at); !slices.Equal(got, []string{"checkout c2", "checkout c1"}) || r.w.running("shop")["web"] != first {
+		t.Errorf("events = %q, web runs %s; want c1 checked out again and nothing started", got, r.w.running("shop")["web"])
+	}
+}
+
+// machineCompose runs the machine's Compose as the agent does, without a
+// daemon and in a home of its own.
+func machineCompose(t *testing.T) core.Runner {
+	t.Helper()
+	if err := exec.Command(update.DockerPath, "compose", "version").Run(); err != nil { //nolint:gosec // G204: a constant path
+		t.Skip("this machine has no Docker Compose")
+	}
+	home := t.TempDir()
+	return platform.NewRunner([]platform.ExecRule{{Path: update.DockerPath, Match: func([]string) error { return nil },
+		FixedEnv: []string{"HOME=" + home, "DOCKER_CONFIG=" + home, "DOCKER_HOST=unix://" + home + "/none.sock"}}})
+}
+
+// killCompose kills the Compose that works in dir, as the kernel does on a host
+// without memory, once there is one.
+func killCompose(ctx context.Context, dir string) error {
+	for ; ctx.Err() == nil; time.Sleep(10 * time.Millisecond) {
+		procs, _ := filepath.Glob("/proc/[0-9]*/cmdline")
+		for _, p := range procs {
+			line, _ := os.ReadFile(p) //nolint:gosec // G304: a process of this machine
+			if program, args, _ := strings.Cut(string(line), "\x00"); filepath.Base(program) != "docker-compose" || !strings.Contains(args, dir) {
+				continue
+			}
+			pid, err := strconv.Atoi(filepath.Base(filepath.Dir(p)))
+			if err != nil {
+				return err
+			}
+			return syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+	return ctx.Err()
+}
+
+// The limits, tried with the machine's Compose on files that Compose 5.1.4
+// does not get done with.
+func TestLimitsEndComposeItself(t *testing.T) {
+	run := machineCompose(t)
+	var graph, env strings.Builder
+	graph.WriteString("services:\n")
+	for i := range 60 {
+		fmt.Fprintf(&graph, "  s%d:\n    image: nginx:1\n    depends_on: [", i)
+		for j := range i {
+			fmt.Fprintf(&graph, "s%d, ", j)
+		}
+		graph.WriteString("]\n")
+	}
+	env.WriteString("A0=aaaaaaaaaa\n")
+	for i := range 12 {
+		fmt.Fprintf(&env, "A%d=%s\n", i+1, strings.Repeat(fmt.Sprintf("${A%d}", i), 10))
+	}
+	for name, c := range map[string]struct {
+		files  map[string]string
+		limit  time.Duration
+		killed bool
+		says   string
+	}{
+		"services that depend on all before": {map[string]string{"compose.yaml": graph.String()}, 2 * time.Second, false, "was stopped after 2s"},
+		"the same, killed by the system":     {map[string]string{"compose.yaml": graph.String()}, 30 * time.Second, true, "was killed"},
+		"env values that grow tenfold a line": {map[string]string{"compose.yaml": "services:\n  web:\n    image: nginx:1\n    env_file: app.env\n", "app.env": env.String()},
+			30 * time.Second, false, "crashed, as it does at its limit of 512 MiB of memory"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, data := policyRepo(t, "accept")
+			for rel, text := range c.files {
+				if err := os.WriteFile(filepath.Join(repo, rel), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, vs := CheckRaw(repo, repo, []string{"compose.yaml"}, data); len(vs) > 0 {
+				t.Fatalf("violations %v; want none, or this test shows nothing", vs)
+			}
+			st := stackCtx{exec: run, name: "shop", dir: repo, trusted: true, configTimeout: c.limit, lstat: enginetest.Lstat, readFile: enginetest.ReadFile,
+				project: update.Project{Name: "shop", Dir: repo, Files: []string{filepath.Join(repo, "compose.yaml")}}}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if c.killed {
+				go func() { _ = killCompose(ctx, repo) }()
+			}
+			at := time.Now()
+			_, err := composeConfig(ctx, st)
+			if err == nil || strings.Contains(err.Error(), "failed with exit status 1;") {
+				t.Skipf("this machine's Compose gets done with the file in %s: %v", time.Since(at), err)
+			}
+			if !strings.Contains(err.Error(), c.says) {
+				t.Errorf("config ended with %v after %s, want it to say %q", err, time.Since(at), c.says)
+			}
+			var coded *errcode.Error
+			if !errors.As(err, &coded) || coded.Code != errcode.DockerComposeUnavailable {
+				t.Errorf("error %v, want %s", err, errcode.DockerComposeUnavailable)
+			}
+		})
+	}
+}

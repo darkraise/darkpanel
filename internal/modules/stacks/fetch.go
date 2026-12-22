@@ -129,7 +129,7 @@ func (m module) checkoutCtx(env core.Env, r row) (stackCtx, error) {
 	st := stackCtx{
 		exec: env.Exec, lstat: m.d.lstat, dir: m.d.treeDir + "/" + r.Name + "/" + repoDir,
 		name: r.Name, trusted: r.Trusted, project: m.project(r), dataDir: m.d.treeDir + "/" + r.Name + "/" + dataDir,
-		tree: tree, readFile: m.d.readFile, resolved: m.d.resolved,
+		tree: tree, readFile: m.d.readFile, resolved: m.d.resolved, configTimeout: m.d.config,
 	}
 	for _, f := range r.ComposeFiles {
 		st.files = append(st.files, path.Join(r.Subdirectory, f))

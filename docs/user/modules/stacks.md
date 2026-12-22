@@ -267,6 +267,9 @@ newest commit the last fetch found, whoever ran that fetch.
   `stack.deploy_failed` is sent once. Only a deploy that could not start, because
   another change or a fetch of the stack was running or the host went offline,
   is tried again.
+- **A plan that was cut short:** a plan that ran out of time, or whose git or
+  Compose was killed, may only have met a busy host. It is made once more after
+  the next fetch, and counts as refused when that one is cut short as well.
 - **After a deploy by a person:** a deploy you start clears that state, and the
   stack stays at what you deployed, whichever commit it is and also when your
   deploy fails, until the branch moves. A newer commit that no fetch had found
@@ -314,6 +317,25 @@ on again for the next deploy or update; the containers that run keep their
 configuration until then. A new repository, branch, subdirectory or list of
 Compose files clears the trust.
 
+### Limits
+
+A repository can ask git and Compose for more than a host has, on purpose or by
+mistake, so they have limits. For every stack, trusted or not:
+
+- a plan has 2 minutes;
+- resolving the Compose files with `docker compose config`, which plans and
+  deploys do, has 1 minute, 512 MiB of memory and 4 MiB of output;
+- git has 512 MiB of memory to unpack a commit, and 2 GiB for a fetch.
+
+Each memory limit is 16 MiB higher for every CPU of the host. What meets a
+limit is refused with a message that says which, nothing that runs changes, and
+an automatic deploy stops at that commit. A limit of time stops it only when
+[two plans in a row](#automatic-deploys) meet it, and an automatic update whose
+plan meets one is planned again after an hour, while its window is open. Known
+to get there are many services that depend on one another in very many ways, wide
+ranges of ports, values of an env file that repeat one another, and a repository
+of very many files.
+
 ### Reading stacks
 
 `stacks.stack.list` needs `read` on the host and shows, per stack: the
@@ -326,7 +348,8 @@ many run, when the last fetch ran and how it ended, and the last automatic
 deploy with its commit, result and code. The result is `started` while the
 deploy runs, then `succeeded` or `failed`, or `refused` when its plan was. The
 web shows "Auto-deploy stopped at `<short hash>`" from that when it failed or was
-refused. There is no last automatic deploy after a deploy by a person.
+refused. There is no last automatic deploy after a deploy by a person, nor while
+a plan that was cut short waits to be made once more.
 
 `stacks.stack.get` shows one stack: the same, the commits it is behind as the
 last fetch found them, at most 50, its last 20 deploys, the public half of its
@@ -442,4 +465,5 @@ stack to lift it. Each refusal changes nothing.
 | `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. Or the stack runs another commit than the update that is undone; deploy the commit you want instead. |
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
 | `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. Or a file or a link stands where one of its data directories goes; move it away. |
+| `docker.compose_unavailable` | `docker compose config`, `pull` or `up` failed, or `config` met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why. |
 | `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |

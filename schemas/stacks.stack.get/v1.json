@@ -164,7 +164,7 @@
           },
           "autoDue": {
             "type": "boolean",
-            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person."
+            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on."
           },
           "trusted": {
             "type": "boolean",
@@ -241,7 +241,7 @@
             "oneOf": [
               {
                 "$ref": "#/$defs/AutoAttempt",
-                "description": "The last automatic deploy, null when there was none since a person deployed."
+                "description": "The last automatic deploy, null when there was none since a person deployed and while a plan that was cut short waits to be made once more."
               },
               {
                 "type": "null"

@@ -103,9 +103,9 @@ func call[T any](r *autoRig, ref core.ActionRef, f func() (T, error)) (T, error)
 	return f()
 }
 
-func newAutoRig(t *testing.T) *autoRig {
+func newAutoRig(t *testing.T, change ...func(*deps)) *autoRig {
 	t.Helper()
-	r := newFreshRig(t)
+	r := newFreshRig(t, change...)
 	r.push(c1)
 	r.person(c1)
 	r.follow()
@@ -113,11 +113,14 @@ func newAutoRig(t *testing.T) *autoRig {
 }
 
 // newFreshRig is an autoRig whose stack nobody has deployed, with auto-deploy
-// off and the service not started.
-func newFreshRig(t *testing.T) *autoRig {
+// off and the service not started. change alters the deps of its module.
+func newFreshRig(t *testing.T, change ...func(*deps)) *autoRig {
 	t.Helper()
 	ctx := context.Background()
 	r := &autoRig{deployRig: newDeployRig(t), units: &procUnits{active: map[string]bool{}}}
+	for _, f := range change {
+		f(&r.m.d)
+	}
 	r.clock = r.env.Clock.(*coretest.FakeClock)
 	r.env.Exec = deployRunner{w: r.w, f: r.run}
 	r.engine.Close()
@@ -703,6 +706,57 @@ func TestAutoDeployRefusedOnce(t *testing.T) {
 	r.push(c3)
 	r.pass(6 * time.Minute)
 	r.is("after the next push", c3, "c3")
+}
+
+// A busy host cuts a plan short as a greedy repository does, and only the next
+// one tells which it was.
+func TestAutoDeployAfterAPlanCutShort(t *testing.T) {
+	const poll = 5 * time.Minute
+	// slow is a rig whose branch moved to c2 and whose plan of that ran out of
+	// time. plans counts the plans that did.
+	slow := func(t *testing.T) (r *autoRig, plans *int) {
+		t.Helper()
+		r, plans = newAutoRig(t, func(d *deps) { d.config = 50 * time.Millisecond }), new(int)
+		r.w.onConfig = func(ctx context.Context) (core.CmdResult, error) {
+			*plans++
+			return core.CmdResult{}, ends(ctx)
+		}
+		r.push(c2)
+		for range 2 * poll / pollerTick {
+			if r.pass(pollerTick); *plans > 0 {
+				break
+			}
+		}
+		// Every tick until the next poll finds nothing to do.
+		r.pass(poll - 2*pollerTick)
+		if s := r.is("after a plan that ran out of time", c1); *plans != 1 || s.Head != c2 || s.Auto != nil || len(r.notices()) != 0 {
+			t.Fatalf("%d plans, head %.2s, auto %+v, notified %q; want one plan of c2 and nothing stopped", *plans, s.Head, s.Auto, r.notices())
+		}
+		return r, plans
+	}
+
+	t.Run("by the host", func(t *testing.T) {
+		r, _ := slow(t)
+		r.w.onConfig = nil
+		r.pass(4 * pollerTick)
+		if r.is("after the next poll", c2, "c2"); len(r.notices()) != 0 {
+			t.Errorf("notified %q of a deploy that worked", r.notices())
+		}
+	})
+
+	t.Run("by the repository", func(t *testing.T) {
+		r, plans := slow(t)
+		r.pass(3 * poll)
+		want := []string{"stack.deploy_failed:h1:shop:" + c2}
+		s := r.is("after three more polls", c1)
+		if *plans != 2 || s.Auto == nil || s.Auto.Commit != c2 || s.Auto.Result != autoRefused || !slices.Equal(r.notices(), want) {
+			t.Errorf("%d plans, auto %+v, notified %q; want two plans, c2 refused and %q", *plans, s.Auto, r.notices(), want)
+		}
+		r.w.onConfig = nil
+		r.push(c3)
+		r.pass(poll + 4*pollerTick)
+		r.is("after the next push", c3, "c3")
+	})
 }
 
 // An automatic deploy runs only while its commit is still due: the setting,

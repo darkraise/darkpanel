@@ -41,9 +41,6 @@ const (
 	planFetchTimeout = time.Minute
 	// planLockWait is how long a plan waits for the stack's mutex.
 	planLockWait = 10 * time.Second
-	// planAnswerTimeout is how long a deploy's plan may take: that wait, that
-	// fetch, and git and Compose, which then read the commit.
-	planAnswerTimeout = 2 * time.Minute
 	// lockPoll is how often a plan, a deploy or an undo tries the stack's
 	// mutex while a fetch holds it.
 	lockPoll = 500 * time.Millisecond
@@ -68,6 +65,9 @@ const (
 	// autoSeen is no attempt: it marks the head a person knew when they
 	// deployed, so no automatic deploy tries it.
 	autoSeen = "seen"
+	// autoCutShort is none either: the plan of one was cut short, and is made
+	// once more after the next fetch.
+	autoCutShort = "cut_short"
 
 	// unseenHead is the stacks_fetch.head_at of a head nobody was shown
 	// before the last plan by a person. It is later than any plan.
@@ -93,7 +93,7 @@ func (m module) deployAction() core.ActionDef {
 		Summary: "Deploy a commit of a stack's branch: check it out, pull its images and recreate its containers; when they do " +
 			"not run healthy, the previous commit and images are put back.",
 		LockKeysFor: stackLockKeys, LockKeyPrefixes: []string{composeKeyPrefix, stackKeyPrefix},
-		MinScope: core.ScopeOperate, ApplyTimeout: deployTimeout, AnswerTimeout: planAnswerTimeout,
+		MinScope: core.ScopeOperate, ApplyTimeout: deployTimeout, AnswerTimeout: planTimeout,
 	}, deploy{m: m})
 }
 
@@ -193,20 +193,32 @@ func short(commit string) string {
 // stack runs. The extract is removed when the plan ends: what deploys is
 // the checkout, which the task checks again. An automatic deploy's refusal
 // is recorded as its attempt, except a busy one, which the service tries
-// again.
+// again. A plan that was cut short counts as refused only when the one before
+// it was cut short as well.
 func (h deploy) Plan(ctx context.Context, env core.Env, in DeployInput) (core.PlanOutcome, error) {
-	out, err := h.plan(ctx, env, in)
+	out, err := h.m.inTime(ctx, in.Name, func(ctx context.Context) (core.PlanOutcome, error) { return h.plan(ctx, env, in) })
 	if env.Principal.Actor == core.ActorAutoDeploy && refusal(ctx, err) {
-		if aerr := recordAuto(ctx, env, in.Name, in.Commit, autoRefused, errcode.From(err).Code, ""); aerr != nil {
+		result := autoRefused
+		if errors.Is(err, errCutShort) && !wasCutShort(ctx, env, in) {
+			result = autoCutShort
+		}
+		if aerr := recordAuto(ctx, env, in.Name, in.Commit, result, errcode.From(err).Code, ""); aerr != nil {
 			env.Log.Error("stacks: record a refused automatic deploy", "stack", in.Name, "error", aerr)
 		}
 	}
 	return out, err
 }
 
+// wasCutShort reports whether the automatic plan before that of in was one of
+// the same commit and was cut short.
+func wasCutShort(ctx context.Context, env core.Env, in DeployInput) bool {
+	last, err := lastAuto(ctx, env.DB.Read(), in.Name)
+	return err == nil && last != nil && last.Commit == in.Commit && last.Result == autoCutShort
+}
+
 // refusal reports whether err, how an automatic plan ended, is its answer: a
 // busy one is tried again, and a plan whose caller went away, as when the
-// connection to the controller is lost, was cut short and refused nothing.
+// connection to the controller is lost, refused nothing.
 func refusal(ctx context.Context, err error) bool {
 	return err != nil && ctx.Err() == nil && errcode.From(err).Code != errcode.ChangeBusy
 }
@@ -250,7 +262,7 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 		return core.PlanOutcome{}, core.Definite(err)
 	}
 	if auto {
-		if err := stillDue(ctx, env.DB.Read(), r, from, in.Commit); err != nil {
+		if err := stillDue(ctx, env.DB.Read(), r, shown.FetchedAt, from, in.Commit); err != nil {
 			return core.PlanOutcome{}, err
 		}
 	} else if err := dateHead(ctx, env, r.Name, shown.Head); err != nil {
@@ -296,18 +308,21 @@ func locksFree(ctx context.Context, q querier, name string) error {
 // stillDue refuses an automatic deploy of a commit that is no longer due.
 // The controller asked for it from an earlier read, since when auto-deploy
 // may have been turned off, a person may have deployed, or the branch may
-// have moved, as the plan's own fetch can find. The refusal is a busy one,
-// so it is no attempt and the next read decides.
-func stillDue(ctx context.Context, q querier, r row, deployed, commit string) error {
+// have moved, as the plan's own fetch can find. That fetch is not the one a
+// commit waits for whose plan was cut short, so fetchedAt is the time of the
+// one before. The refusal is a busy one, so it is no attempt and the next read
+// decides.
+func stillDue(ctx context.Context, q querier, r row, fetchedAt, deployed, commit string) error {
 	f, err := cachedFetch(ctx, q, r.Name)
 	if err != nil {
 		return core.Definite(err)
 	}
+	f.FetchedAt = fetchedAt
 	last, err := lastAuto(ctx, q, r.Name)
 	if err != nil {
 		return core.Definite(err)
 	}
-	if commit != f.Head || !autoDue(r, f.Head, deployed, last) {
+	if commit != f.Head || !autoDue(r, f, deployed, last) {
 		return refuse(errcode.ChangeBusy, "commit %s is no longer due for an automatic deploy of stack %s", short(commit), r.Name)
 	}
 	return nil
@@ -483,7 +498,12 @@ func planID() (string, error) {
 }
 
 // errNotExtracted is the cause of extract's refusal of a commit that is there.
-var errNotExtracted = errors.New("stacks: the commit could not be extracted")
+var errNotExtracted = errors.New("not extracted")
+
+// notExtracted is refuse for a commit that extract cannot take.
+func notExtracted(format string, args ...any) error {
+	return core.Definite(errcode.Wrap(errcode.InvalidInput, errNotExtracted, fmt.Sprintf(format, args...)))
+}
 
 // unsynced is the module's tree for an extract, which is read once and removed.
 // The tree itself syncs each file and its directory to the disk, which takes
@@ -516,7 +536,8 @@ func extract(ctx context.Context, st stackCtx, rel, commit string) error {
 		}
 		done <- err
 	}()
-	cmd := core.Cmd{Path: platform.GitPath, Args: []string{"-C", st.dir, "archive", "--format=tar", commit}, Env: gitEnv(st)}
+	args := []string{"-C", st.dir, "archive", "--format=tar", commit}
+	cmd := core.Cmd{Path: platform.GitPath, Args: args, Env: gitEnv(st), MaxMemory: gitMemory(args)}
 	perr := st.exec.Pipe(ctx, cmd, nil, pw)
 	if perr != nil {
 		_ = pw.CloseWithError(perr)
@@ -529,15 +550,17 @@ func extract(ctx context.Context, st stackCtx, rel, commit string) error {
 		if ctx.Err() != nil {
 			return perr
 		}
+		if outOfMemory(perr) {
+			return notExtracted("commit %s of stack %s holds too many files: git needs more than %s of memory for it",
+				short(commit), st.name, maxRunMemory)
+		}
 		if !strings.Contains(perr.Error(), "not a valid object name") && !strings.Contains(perr.Error(), "not a tree object") {
-			return core.Definite(errcode.Wrap(errcode.Unavailable, errNotExtracted, fmt.Sprintf(
-				"git archive of commit %s of stack %s failed: %s", short(commit), st.name, lastLines(perr.Error(), 2))))
+			return cutShort(errcode.Unavailable, "git archive of commit %s of stack %s failed: %s", short(commit), st.name, lastLines(perr.Error(), 2))
 		}
 		return refuse(errcode.NotFound, "commit %s is not in what stack %s fetched from branch %s; fetch the stack, or name a commit of its branch",
 			short(commit), st.name, st.branch)
 	case xerr != nil:
-		return core.Definite(errcode.Wrap(errcode.InvalidInput, errNotExtracted, fmt.Sprintf(
-			"commit %s cannot be previewed: %s", short(commit), strings.TrimPrefix(xerr.Error(), "stacks: "))))
+		return notExtracted("commit %s cannot be previewed: %s", short(commit), strings.TrimPrefix(xerr.Error(), "stacks: "))
 	}
 	return nil
 }
@@ -582,7 +605,13 @@ func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
 		}
 		project.EnvFiles = []string{file}
 	}
-	res, err := st.exec.Run(ctx, core.Cmd{Path: update.DockerPath, Args: project.Args(verb...)})
+	limit := cmp.Or(st.configTimeout, configTimeout)
+	cctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	res, err := st.exec.Run(cctx, core.Cmd{Path: update.DockerPath, Args: project.Args(verb...), MaxMemory: maxRunMemory})
+	if gerr := greedy(st, limit, err != nil && cctx.Err() != nil && ctx.Err() == nil, res, err); gerr != nil {
+		return nil, gerr
+	}
 	if err != nil {
 		return nil, fmt.Errorf("stacks: docker compose config for %s: %w", st.name, err)
 	}
@@ -1160,8 +1189,9 @@ func (h deploy) undoCheck(ctx context.Context, env core.Env, e core.Effect) erro
 	}
 	cfg, _, err := h.resolve(ctx, st, r, back.Commit)
 	switch {
-	case errors.Is(err, errNotExtracted):
-		// Inverse checks the commit out and extracts nothing.
+	case errors.Is(err, errNotExtracted), errors.Is(err, errCutShort):
+		// Inverse checks the commit out and extracts nothing, and a busy host
+		// cuts a run short too.
 		return nil
 	case err != nil:
 		return err

@@ -13,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 const rootCompose = "services:\n  web:\n    image: nginx:1\n    privileged: true\n"
@@ -187,7 +188,8 @@ func TestDeployUndoRefusedUpFront(t *testing.T) {
 }
 
 // What the check cannot tell is left to the undo, which writes the .env file
-// itself, waits for the stack and reads the checkout and no archive.
+// itself, waits for the stack and reads the checkout and no archive. A program
+// that was killed says nothing about what it read.
 func TestStackUndoStartsWhenTheCheckCannotTell(t *testing.T) {
 	envFile := func(r *autoRig) string { return filepath.Join(r.treeDir, "shop", envFileName) }
 	for name, spoil := range map[string]func(*autoRig) error{
@@ -195,6 +197,17 @@ func TestStackUndoStartsWhenTheCheckCannotTell(t *testing.T) {
 		"the .env file is edited": func(r *autoRig) error { return os.WriteFile(envFile(r), []byte("A='1'\n"), 0o600) },
 		"git cannot read the commit": func(r *autoRig) error {
 			r.w.archiveErr = errors.New("platform: /usr/bin/git exited with status 128: fatal: unable to read tree: Input/output error")
+			return nil
+		},
+		"git runs out of memory": func(r *autoRig) error {
+			r.w.archiveErr = &platform.StreamExit{Path: platform.GitPath, Code: 128, Stderr: "fatal: Out of memory, malloc failed\n"}
+			return nil
+		},
+		"Compose is killed": func(r *autoRig) error {
+			r.w.onConfig = func(context.Context) (core.CmdResult, error) {
+				r.w.onConfig = nil
+				return core.CmdResult{ExitCode: 255}, nil
+			}
 			return nil
 		},
 		"the archive cannot be written": func(r *autoRig) error {

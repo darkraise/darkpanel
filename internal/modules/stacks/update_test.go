@@ -63,6 +63,9 @@ func TestUpdateSpec(t *testing.T) {
 		s.Side != core.SideAgent || s.StepUp || s.UndoStepUp || s.TypedConfirmation {
 		t.Errorf("spec = %+v, want a compensable operate task action of 30 minutes", s)
 	}
+	if s.AnswerLimit() < planTimeout {
+		t.Errorf("the plan may take %s, and its answer is waited for %s", planTimeout, s.AnswerLimit())
+	}
 	keys, err := s.LockKeysFor(json.RawMessage(`{"name":"shop"}`))
 	if err != nil || !slices.Equal(keys, []string{"compose:shop", "stacks:shop"}) {
 		t.Errorf("locks %q (%v), want compose:shop and stacks:shop", keys, err)
@@ -321,6 +324,21 @@ func TestUpdateAutoAttemptRecorded(t *testing.T) {
 		}
 		if a, ok := attempt(t, r, "shop"); ok {
 			t.Errorf("a plan whose caller is gone recorded %+v", a)
+		}
+	})
+
+	// The commit was resolved in time when it was deployed. The docker service
+	// asks again in an hour, as after any plan without an attempt.
+	t.Run("plan cut short", func(t *testing.T) {
+		r, _ := deployed(t)
+		r.m.d.config = 50 * time.Millisecond
+		r.w.onConfig = func(ctx context.Context) (core.CmdResult, error) { return core.CmdResult{}, ends(ctx) }
+		env := r.planEnv()
+		env.Principal = auto
+		_, err := r.updater().Plan(ctx, env, in)
+		wantCode(t, err, errcode.DockerComposeUnavailable)
+		if a, ok := attempt(t, r, "shop"); ok {
+			t.Errorf("a plan that ran out of time recorded %+v", a)
 		}
 	})
 

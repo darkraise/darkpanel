@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -101,6 +102,8 @@ type stackCtx struct {
 	// Compose: an apply or an undo writes this one from the stored values first,
 	// whatever is on the host.
 	env []byte
+	// configTimeout, when set, replaces the constant.
+	configTimeout time.Duration
 }
 
 func (st stackCtx) checkResolved(cfg []byte, repoDir, dataDir string) []Violation {
@@ -272,7 +275,7 @@ func (st stackCtx) callDir(kind string) (string, error) {
 // an SSH repository it writes the deploy key and known_hosts files, 0600 in
 // a new 0700 directory, for this call only.
 func gitRun(ctx context.Context, st stackCtx, args ...string) ([]byte, error) {
-	cmd := core.Cmd{Path: platform.GitPath, Args: args, Env: gitEnv(st)}
+	cmd := core.Cmd{Path: platform.GitPath, Args: args, Env: gitEnv(st), MaxMemory: gitMemory(args)}
 	if !st.repo.SSH {
 		return st.run(ctx, cmd)
 	}
@@ -306,15 +309,20 @@ func gitRun(ctx context.Context, st stackCtx, args ...string) ([]byte, error) {
 	return out, err
 }
 
+// gitVerb is the git command of args.
+func gitVerb(args []string) string {
+	if args[0] == "-C" && len(args) > 2 {
+		return args[2]
+	}
+	return args[0]
+}
+
 func (st stackCtx) run(ctx context.Context, cmd core.Cmd) ([]byte, error) {
 	res, err := st.exec.Run(ctx, cmd)
 	if err == nil && res.ExitCode == 0 {
 		return res.Stdout, nil
 	}
-	verb := cmd.Args[0]
-	if verb == "-C" && len(cmd.Args) > 2 {
-		verb = cmd.Args[2]
-	}
+	verb := gitVerb(cmd.Args)
 	if err != nil {
 		return nil, fmt.Errorf("stacks: git %s: %w", verb, err)
 	}

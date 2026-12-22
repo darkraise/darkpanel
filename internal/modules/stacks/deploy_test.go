@@ -77,6 +77,9 @@ type world struct {
 	// first being 1; archiveErr, when set, is how git archive fails.
 	failListAt, listsSinceUp int
 	archiveErr               error
+	// onConfig and onArchive, when set, answer a config and a git archive.
+	onConfig  func(ctx context.Context) (core.CmdResult, error)
+	onArchive func(ctx context.Context) error
 }
 
 // envHanded is an env file as a Compose call finds it.
@@ -546,12 +549,15 @@ func (d deployRunner) record(cmd core.Cmd) {
 	d.f.calls = append(d.f.calls, cmd)
 }
 
-func (d deployRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+func (d deployRunner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	d.record(cmd)
 	switch cmd.Path {
 	case platform.GitPath:
 		return d.w.git(cmd)
 	case update.DockerPath:
+		if d.w.onConfig != nil && slices.Contains(cmd.Args, "config") {
+			return d.w.onConfig(ctx)
+		}
 		return d.w.compose(cmd)
 	}
 	return core.CmdResult{}, nil
@@ -561,8 +567,11 @@ func (d deployRunner) Stream(context.Context, string, []string, func([]byte) err
 	return errors.New("deployRunner: Stream")
 }
 
-func (d deployRunner) Pipe(_ context.Context, cmd core.Cmd, _ io.Reader, out io.Writer) error {
+func (d deployRunner) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, out io.Writer) error {
 	d.record(cmd)
+	if d.w.onArchive != nil {
+		return d.w.onArchive(ctx)
+	}
 	return d.w.archive(cmd, out)
 }
 

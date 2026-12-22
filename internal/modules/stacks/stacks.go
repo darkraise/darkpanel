@@ -61,7 +61,7 @@ type dockerAPI interface {
 type deps struct {
 	docker  dockerAPI
 	treeDir string
-	// runtime holds the 0700 directory of each git call's SSH files;
+	// runtime holds the 0700 directory of the files of each call;
 	// runtimeBase() when empty.
 	runtime string
 	// lstat looks for the Docker Compose plugin and the ssh client; with
@@ -81,6 +81,8 @@ type deps struct {
 	planFetch time.Duration
 	// planLock, when set, replaces planLockWait.
 	planLock time.Duration
+	// plan and config, when set, replace planTimeout and configTimeout.
+	plan, config time.Duration
 	// resolved checks a resolved configuration; CheckResolved when nil.
 	resolved func(cfg []byte, repoDir, dataDir string) []Violation
 }
