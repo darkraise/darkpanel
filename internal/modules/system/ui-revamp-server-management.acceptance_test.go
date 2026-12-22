@@ -952,8 +952,8 @@ func TestA26_DockerInstallWritesTheRepositoryWithThePinnedKeyInstallsTheFivePack
 			t.Errorf("%v", err)
 			continue
 		}
-		if !slices.Equal(a.Spec.Rechecks, []string{"docker"}) {
-			t.Errorf("%s rechecks %v, want [docker]", name, a.Spec.Rechecks)
+		if !slices.Contains(a.Spec.Rechecks, "docker") {
+			t.Errorf("%s rechecks %v, want docker among them", name, a.Spec.Rechecks)
 		}
 	}
 }

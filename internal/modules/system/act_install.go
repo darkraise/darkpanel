@@ -29,7 +29,7 @@ func (m module) installAction() core.ActionDef {
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
 		ApplyTimeout: 30 * time.Minute,
-		Rechecks:     []string{"docker"},
+		Rechecks:     []string{"docker", "firewall"},
 	}, installHandler{m: m})
 }
 

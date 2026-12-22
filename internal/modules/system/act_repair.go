@@ -26,7 +26,7 @@ func (m module) repairAction() core.ActionDef {
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
 		ApplyTimeout: 30 * time.Minute,
-		Rechecks:     []string{"docker"},
+		Rechecks:     []string{"docker", "firewall"},
 	}, repairHandler{m: m})
 }
 
