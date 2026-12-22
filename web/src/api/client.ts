@@ -71,7 +71,7 @@ let csrfToken: string | null = null
 let generation = 0
 let unauthorizedHandler: (() => void) | null = null
 let csrfRejectedHandler: (() => void) | null = null
-let stepUpHandler: (() => Promise<boolean>) | null = null
+let stepUpHandler: StepUpHandler | null = null
 
 // Every login and logout sets the CSRF token and so starts a new session
 // generation. An auth.required answer to a request begun in an earlier
@@ -93,27 +93,32 @@ export function setCsrfRejectedHandler(handler: (() => void) | null): void {
   csrfRejectedHandler = handler
 }
 
+// A StepUpHandler asks for the step-up that a request to path needs. It answers
+// true once the session is elevated, false when the user cancelled.
+export type StepUpHandler = (path: string) => Promise<boolean>
+
 // setStepUpHandler sets what a request refused auth.step_up_required asks
-// for a step-up: it answers true once the session is elevated, false when the
-// user cancelled.
-export function setStepUpHandler(handler: (() => Promise<boolean>) | null): void {
+// for a step-up.
+export function setStepUpHandler(handler: StepUpHandler | null): void {
   stepUpHandler = handler
 }
 
 // withStepUp runs attempt and, when it is refused auth.step_up_required,
-// asks for a step-up and runs it once more after a successful one.
-export async function withStepUp<T>(attempt: () => Promise<T>): Promise<T> {
+// asks for a step-up and runs it once more after a successful one. It asks the
+// handler of the time it was sent, as the page may have been left since.
+export async function withStepUp<T>(path: string, attempt: () => Promise<T>): Promise<T> {
+  const ask = stepUpHandler
   try {
     return await attempt()
   } catch (err) {
-    if (!(err instanceof ApiError) || err.code !== "auth.step_up_required" || stepUpHandler === null) throw err
-    if (!(await stepUpHandler())) throw err
+    if (!(err instanceof ApiError) || err.code !== "auth.step_up_required" || ask === null) throw err
+    if (!(await ask(path))) throw err
     return attempt()
   }
 }
 
 export function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  return withStepUp(() => send<T>(method, path, body, signal))
+  return withStepUp(path, () => send<T>(method, path, body, signal))
 }
 
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -146,10 +151,11 @@ async function refusal(res: Response, startedIn: number): Promise<ApiError> {
 
 // rawRequest sends a request whose body or answer is not JSON (the file
 // manager's text, downloads and uploads), refused like request and asking a
-// step-up once on auth.step_up_required. A body goes as
-// application/octet-stream; fetch sets its Content-Length.
-export function rawRequest(method: string, path: string, init: { body?: Blob; signal?: AbortSignal } = {}): Promise<Response> {
-  return withStepUp(async () => {
+// step-up once on auth.step_up_required, for codeFor when it only comes before
+// another request. A body goes as application/octet-stream; fetch sets its
+// Content-Length.
+export function rawRequest(method: string, path: string, init: { body?: Blob; signal?: AbortSignal; codeFor?: string } = {}): Promise<Response> {
+  return withStepUp(init.codeFor ?? path, async () => {
     const startedIn = generation
     const headers: Record<string, string> = {}
     if (init.body !== undefined) headers["Content-Type"] = "application/octet-stream"
@@ -170,6 +176,7 @@ export function rawRequest(method: string, path: string, init: { body?: Blob; si
 // an abort of signal rejects with an AbortError.
 export function upload<T>(path: string, body: Blob, onProgress: (sent: number) => void, signal: AbortSignal): Promise<T> {
   return withStepUp(
+    path,
     () =>
       new Promise<T>((resolve, reject) => {
         const startedIn = generation

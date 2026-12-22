@@ -136,9 +136,10 @@ export function TerminalView({ hostId, hostName, online, reported, openSurface =
       if (!reported) return setPhase({ kind: "closed", closed: AGENT_TOO_OLD })
       setPhase({ kind: "asking" })
       let ticket = ""
-      const ok = await stepUp(STEP_UP_REASON, async (code) => {
+      const buy = async (code: string) => {
         ticket = (await request<{ ticket: string }>("POST", `/api/v1/hosts/${encodeURIComponent(hostId)}/channels/console/terminal/ticket`, { code })).ticket
-      })
+      }
+      const ok = await stepUp(STEP_UP_REASON, buy, `console.terminal.open on ${hostName}`)
       if (!live()) return
       if (!ok || ticket === "") return setPhase({ kind: "closed", closed: NOT_OPENED })
       setPhase({ kind: "connecting" })
@@ -178,7 +179,7 @@ export function TerminalView({ hostId, hostName, online, reported, openSurface =
       socket.current?.close(1000, "closed by the user")
     }
     closeSocket.current = close
-  }, [attempt, hostId, online, reported, stepUp])
+  }, [attempt, hostId, hostName, online, reported, stepUp])
 
   // reconnect drops the open terminal, if any, and opens a new one.
   function reconnect() {

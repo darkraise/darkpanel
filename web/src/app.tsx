@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react"
 import { Route, Routes } from "react-router"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
+import { StepUpScope } from "@/components/step-up-dialog"
 import { globalPages, moduleRegistry } from "@/modules/registry"
 import type { GlobalPage } from "@/modules/types"
 import { AlertsPage } from "@/pages/alerts"
@@ -46,6 +47,7 @@ function GlobalPageView({ page }: { page: GlobalPage }) {
 export function App() {
   return (
     <SessionProvider>
+      <StepUpScope />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/enroll" element={<EnrollPage />} />

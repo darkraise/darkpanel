@@ -70,9 +70,9 @@ export function changeFile(hostId: string, op: "mkdir" | "rename" | "delete" | "
 // askCodeFirst reads dir, which the file step-up window gates, so a code is
 // asked in the page before a transfer the page cannot show a refusal of.
 // The read's own answer does not matter.
-async function askCodeFirst(hostId: string, dir: string, signal?: AbortSignal): Promise<void> {
+async function askCodeFirst(hostId: string, transfer: "download" | "upload", dir: string, signal?: AbortSignal): Promise<void> {
   try {
-    await rawRequest("GET", filesUrl(hostId, "read", { path: dir }), { signal })
+    await rawRequest("GET", filesUrl(hostId, "read", { path: dir }), { signal, codeFor: filesUrl(hostId, transfer) })
   } catch (err) {
     if (err instanceof ApiError && err.code === "auth.step_up_required") throw err
     if (signal?.aborted === true) throw err
@@ -83,7 +83,7 @@ async function askCodeFirst(hostId: string, dir: string, signal?: AbortSignal): 
 // file of any size never sits in the tab's memory (UX-9). The code is asked
 // first; a refusal after that shows as a failed download in the browser.
 export async function downloadFile(hostId: string, path: string): Promise<void> {
-  await askCodeFirst(hostId, parentPath(path))
+  await askCodeFirst(hostId, "download", parentPath(path))
   const a = document.createElement("a")
   a.href = filesUrl(hostId, "download", { path })
   a.download = baseName(path)
@@ -97,7 +97,7 @@ export async function downloadFile(hostId: string, path: string): Promise<void> 
 // that body may see the refusal as a dropped connection; so the code is
 // asked first.
 export async function uploadFile(hostId: string, dir: string, file: File, onProgress: (sent: number) => void, signal: AbortSignal): Promise<FileWritten> {
-  await askCodeFirst(hostId, dir, signal)
+  await askCodeFirst(hostId, "upload", dir, signal)
   return upload<FileWritten>(filesUrl(hostId, "upload", { path: childPath(dir, file.name) }), file, onProgress, signal)
 }
 

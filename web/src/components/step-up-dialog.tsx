@@ -1,10 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useLocation } from "react-router"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { ApiError, errorMessage, setStepUpHandler, stepUp } from "@/api/client"
+import { askedAction } from "@/lib/asked-action"
 
 export const STEP_UP_UNAVAILABLE = "Set up an authenticator to use the console and jobs"
 const DEFAULT_REASON = "This action needs your authenticator code"
@@ -27,6 +30,8 @@ function stepUpError(err: unknown): string {
 export interface StepUpDialogProps {
   // The reason line, such as "Opening a terminal needs your authenticator code".
   reason: string
+  // The action the code is for and its host, such as "console.terminal.open on web-1".
+  what?: string
   // Sends the code in place of the step-up endpoint, so a caller that spends
   // the code on its own request (the terminal ticket) never spends it twice.
   // Its errors are mapped as the endpoint's are.
@@ -37,7 +42,7 @@ export interface StepUpDialogProps {
 
 // StepUpDialog asks for a fresh authenticator code (UI-6, UX-7). It is open
 // while mounted, and closing it cancels.
-export function StepUpDialog({ reason, submit = stepUp, onVerified, onCancel }: StepUpDialogProps) {
+export function StepUpDialog({ reason, what, submit = stepUp, onVerified, onCancel }: StepUpDialogProps) {
   const field = useRef<HTMLInputElement>(null)
   const [code, setCode] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -71,7 +76,10 @@ export function StepUpDialog({ reason, submit = stepUp, onVerified, onCancel }: 
       <DialogContent className="bg-popover">
         <DialogHeader>
           <DialogTitle>Enter your authenticator code</DialogTitle>
-          <DialogDescription>{reason}</DialogDescription>
+          <DialogDescription>
+            {`${reason} `}
+            {what !== undefined && <span className="mt-1 block font-mono text-xs wrap-anywhere">{what}</span>}
+          </DialogDescription>
         </DialogHeader>
         {unavailable ? (
           <>
@@ -126,13 +134,17 @@ export function StepUpDialog({ reason, submit = stepUp, onVerified, onCancel }: 
 
 export interface StepUp {
   // Opens the dialog and answers true once the code was accepted, false when
-  // the user cancelled.
-  stepUp: (reason?: string, submit?: (code: string) => Promise<void>) => Promise<boolean>
+  // the user cancelled or left the page.
+  stepUp: (reason?: string, submit?: (code: string) => Promise<void>, what?: string) => Promise<boolean>
+  // Answers false to all that was asked so far, and to every request sent so far
+  // that is refused later.
+  leave: () => void
 }
 
 interface Ask {
   id: number
   reason: string
+  what?: string
   submit?: (code: string) => Promise<void>
   settle: (ok: boolean) => void
   done: Promise<boolean>
@@ -147,48 +159,66 @@ const StepUpContext = createContext<StepUp | null>(null)
 // client's step-up handler. Asks queue; requests refused at the same time
 // share one plain step-up.
 export function StepUpProvider({ children }: { children: ReactNode }) {
+  const client = useQueryClient()
   const [asks, setAsks] = useState<Ask[]>([])
   const queue = useRef<Ask[]>([])
   const nextId = useRef(0)
 
-  const ask = useCallback((reason = DEFAULT_REASON, submit?: (code: string) => Promise<void>): Promise<boolean> => {
+  const ask = useCallback((reason = DEFAULT_REASON, submit?: (code: string) => Promise<void>, what?: string): Promise<boolean> => {
     const shared = submit === undefined ? queue.current.find((a) => a.submit === undefined) : undefined
     if (shared !== undefined) return shared.done
     let settle: (ok: boolean) => void = () => {}
     const done = new Promise<boolean>((resolve) => {
       settle = resolve
     })
-    const next: Ask = { id: nextId.current++, reason, submit, settle, done, returnTo: document.activeElement }
+    const next: Ask = { id: nextId.current++, reason, what, submit, settle, done, returnTo: document.activeElement }
     queue.current = [...queue.current, next]
     setAsks(queue.current)
     return done
   }, [])
 
+  const answer = useCallback((answered: Ask[], ok: boolean) => {
+    queue.current = queue.current.filter((a) => !answered.includes(a))
+    setAsks(queue.current)
+    for (const a of answered) a.settle(ok)
+    const back = answered[0]?.returnTo
+    setTimeout(() => {
+      // Another code may be asked for by now, and its field has the focus.
+      if (queue.current.length === 0 && back instanceof HTMLElement && back.isConnected) back.focus()
+    }, 0)
+  }, [])
+
+  // The page that shows. A request keeps the one it was sent from.
+  const page = useRef({ left: false })
+  const listen = useCallback(() => {
+    const from = { left: false }
+    page.current = from
+    setStepUpHandler((path) => (from.left ? Promise.resolve(false) : ask(undefined, undefined, askedAction(client, path))))
+  }, [ask, client])
   useEffect(() => {
-    setStepUpHandler(() => ask())
+    listen()
     return () => setStepUpHandler(null)
-  }, [ask])
+  }, [listen])
+  const leave = useCallback(() => {
+    page.current.left = true
+    listen()
+    if (queue.current.length > 0) answer(queue.current, false)
+  }, [listen, answer])
 
   function finish(current: Ask, ok: boolean) {
-    queue.current = queue.current.filter((a) => a !== current)
-    setAsks(queue.current)
-    current.settle(ok)
-    const back = current.returnTo
-    if (queue.current.length === 0 && back instanceof HTMLElement) {
-      setTimeout(() => {
-        if (back.isConnected) back.focus()
-      }, 0)
-    }
+    // The code was still being checked when its page was left.
+    if (queue.current.includes(current)) answer([current], ok)
   }
 
   const current = asks[0]
   return (
-    <StepUpContext value={{ stepUp: ask }}>
+    <StepUpContext value={{ stepUp: ask, leave }}>
       {children}
       {current !== undefined && (
         <StepUpDialog
           key={current.id}
           reason={current.reason}
+          what={current.what}
           submit={current.submit}
           onVerified={() => finish(current, true)}
           onCancel={() => finish(current, false)}
@@ -204,4 +234,15 @@ export function useStepUp(): StepUp {
   const value = useContext(StepUpContext)
   if (value === null) throw new Error("useStepUp needs a StepUpProvider")
   return value
+}
+
+// StepUpScope ties each question for a code to the address it was asked at. The
+// dialog stands above the pages, so without this a code typed after the
+// browser's Back would carry out what the page before had asked, on its host.
+export function StepUpScope() {
+  const { leave } = useStepUp()
+  const { pathname } = useLocation()
+  // The next page asks for its own code in effects that run after this one.
+  useLayoutEffect(() => leave, [leave, pathname])
+  return null
 }

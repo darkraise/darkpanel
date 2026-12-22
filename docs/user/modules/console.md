@@ -52,10 +52,12 @@ The **Console** tab has two parts, **Terminal** and **Files**.
 ### Terminal
 
 **Terminal** asks for your code ("Opening a terminal needs your authenticator
-code"), then opens root's login shell on the host. The status reads
-**Waiting for your code**, **Connecting…**, **Connected** or **Closed**. On a
-narrow screen, a **Terminal keys** row adds the keys a touch keyboard lacks. When the
-terminal closes, it says why, and **Reconnect** opens a new one:
+code"), then opens root's login shell on the host. Every question for a code
+names the action and the host, and ends when you leave its page: a code you type
+on the next page does nothing for it. The status reads **Waiting for your code**,
+**Connecting…**, **Connected** or **Closed**. On a narrow screen, a **Terminal
+keys** row adds the keys a touch keyboard lacks. When the terminal closes, it says
+why, and **Reconnect** opens a new one:
 
 - "Closed after 30 minutes without input".
 - "Your sign-in session ended; sign in again to open a terminal".

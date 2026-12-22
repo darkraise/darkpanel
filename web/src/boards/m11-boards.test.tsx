@@ -56,6 +56,7 @@ describe("M11 boards", () => {
     expect(within(worst).getByText("Showing 6 of 400 units")).toBeTruthy()
     const stepUp = screen.getByRole("region", { name: "UI-6 Console: step-up dialog" })
     expect(within(stepUp).getByText("Opening a terminal needs your authenticator code")).toBeTruthy()
+    expect(within(stepUp).getByText("console.terminal.open on web-1")).toBeTruthy()
     expect(within(stepUp).getByRole("button", { name: "Verify" })).toBeTruthy()
   }, 15_000)
 })

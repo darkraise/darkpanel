@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { HOST_ID, mockApi, mockTerminal } from "./fixtures"
+import { filesDefault } from "../src/modules/m11-fixtures"
 
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 
@@ -38,8 +39,9 @@ test("echo through the bridge", async ({ page }) => {
   expect(fixtures.unhandled).toEqual([])
 })
 
+const console = { id: "console", version: 1, enabled: true, available: true, reason: null, checkedAt: null }
+
 test("the console of another host ends this host's shell", async ({ page }) => {
-  const console = { id: "console", version: 1, enabled: true, available: true, reason: null, checkedAt: null }
   await mockApi(page, { signedIn: true, editHost: (h) => ({ ...h, online: true, modules: [console] }) })
   const shells: { first: boolean; typed: string; closed: boolean }[] = []
   await page.routeWebSocket(/\/channels\/console\/terminal\?/, (ws) => {
@@ -72,4 +74,50 @@ test("the console of another host ends this host's shell", async ({ page }) => {
     { first: true, typed: "uptime", closed: true },
     { first: false, typed: "reboot", closed: false },
   ])
+})
+
+test("the browser's Back takes a question for a code away, and the next code is for the host that shows", async ({ page }) => {
+  await mockApi(page, { signedIn: true, editHost: (h) => ({ ...h, online: true, modules: [console] }) })
+  const posts: string[] = []
+  page.on("request", (r) => {
+    const { pathname } = new URL(r.url())
+    if (/(files\/delete|terminal\/ticket|auth\/step-up)$/.test(pathname)) posts.push(pathname.replace(HOST_ID, "web-1").replace(/hosts\/[0-9A-Z]{26}/, "hosts/db-1"))
+  })
+  await page.route(/\/files\/list\?/, (route) => route.fulfill({ json: { ...filesDefault, path: "/" } }))
+  await page.route(/\/files\/delete$/, (route) => route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "", status: 403, detail: "enter an authenticator code", code: "auth.step_up_required" }) }))
+  const shells: string[] = []
+  await page.routeWebSocket(/\/channels\/console\/terminal\?/, (ws) => {
+    shells.push(ws.url().includes(HOST_ID) ? "web-1" : "db-1")
+  })
+  const code = page.getByRole("dialog", { name: "Enter your authenticator code" })
+  const asked = async (what: string) => {
+    await expect(code.getByText(what, { exact: true })).toBeVisible()
+    await expect(code.getByLabel("Authenticator code")).toBeFocused()
+  }
+  const toConsole = async (host: string) => {
+    await page.getByRole("button", { name: host, exact: true }).click()
+    await page.getByRole("region", { name: host, exact: true }).getByRole("link", { name: "Console" }).click()
+    await asked(`console.terminal.open on ${host}`)
+    await page.keyboard.press("Escape")
+    await expect(code).toHaveCount(0)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(url("/"))
+  await toConsole("db-1")
+  await toConsole("web-1")
+  await page.getByRole("tab", { name: "Files" }).click()
+  await page.getByRole("button", { name: "Actions for hosts", exact: true }).click()
+  await page.getByRole("menuitem", { name: "Delete" }).click()
+  await page.getByRole("dialog", { name: "Delete hosts" }).getByRole("button", { name: "Delete" }).click()
+  await asked("console.file.delete on web-1")
+
+  await page.goBack()
+  await expect(page.getByRole("heading", { level: 1, name: "db-1" })).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(1)
+  await asked("console.terminal.open on db-1")
+  await page.keyboard.type("123456")
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("region", { name: "Terminal on db-1" }).getByText("Connected")).toBeVisible()
+  expect(shells).toEqual(["db-1"])
+  expect(posts).toEqual(["/api/v1/hosts/web-1/files/delete", "/api/v1/hosts/db-1/channels/console/terminal/ticket"])
 })

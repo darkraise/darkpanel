@@ -1,10 +1,15 @@
 import { globSync, readFileSync } from "node:fs"
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, test } from "vitest"
+import { useNavigate } from "react-router"
+import { describe, expect, test, vi } from "vitest"
 import type { Host, Session } from "@/api/types"
 import { renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { App } from "./app"
+
+vi.mock("@/modules/console/xterm-surface", () => ({
+  openXterm: () => ({ cols: 80, rows: 24, write: () => undefined, onData: () => () => undefined, onResize: () => () => undefined, fit: () => undefined, focus: () => undefined, dispose: () => undefined }),
+}))
 
 const session: Session = {
   user: { id: "u1", username: "admin", role: "admin", allHosts: "admin", state: "active", createdAt: "2026-10-19T08:00:00Z" },
@@ -99,6 +104,50 @@ describe("app routes", () => {
     expect((await screen.findByText("Page not found")).textContent).toBe("Page not found")
     expect(screen.getAllByRole("link", { name: "Hosts" }).length).toBeGreaterThan(0)
   })
+})
+
+function Back() {
+  const navigate = useNavigate()
+  return <button onClick={() => void navigate(-1)}>Browser back</button>
+}
+
+// The dialog that asks for a code keeps the pointer from the page behind it, but
+// not the browser's Back button.
+test("a code asked for on one host's page is not asked, or used, on the next one's", async () => {
+  const modules = ["console"].map((id) => ({ id, version: 1, enabled: true, available: true, reason: null, checkedAt: null }))
+  const refused: StubResponse = { status: 403, body: { type: "about:blank", title: "", status: 403, detail: "enter an authenticator code", code: "auth.step_up_required" } }
+  const sockets: string[] = []
+  vi.stubGlobal("WebSocket", class { constructor(url: string) { sockets.push(new URL(url).pathname) } close() {} })
+  const calls = stubFetch({
+    "GET /api/v1/auth/session": { body: session },
+    "GET /api/v1/controller/listeners": { body: { tailscaleBound: true, message: "" } },
+    "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [{ ...host, modules }, { ...host, id: "h2", name: "db-2", modules }] } } },
+    "GET /api/v1/hosts/h1/files/list": { body: { path: "/", entries: [{ name: "data.txt", type: "file", size: 1, mode: "0644", uid: 0, gid: 0, owner: "root", group: "root", modified: "2026-12-01T00:00:00Z" }] } },
+    "POST /api/v1/hosts/h1/files/delete": refused,
+    ...Object.fromEntries(["h1", "h2"].map((id) => [`POST /api/v1/hosts/${id}/channels/console/terminal/ticket`, { body: { ticket: `T-${id}` } }])),
+  })
+  renderWithProviders(<><Back /><App /></>, { path: "/hosts/h2/console" })
+  const user = userEvent.setup()
+  const asked = async (what: string) => within(await screen.findByRole("dialog", { name: "Enter your authenticator code" })).findByText(what)
+  await asked("console.terminal.open on db-2")
+  await user.keyboard("{Escape}")
+  await user.click(screen.getByRole("button", { name: "web-1" }))
+  await user.click(within(screen.getByRole("region", { name: "web-1" })).getByRole("link", { name: "Console" }))
+  await asked("console.terminal.open on web-1")
+  await user.keyboard("{Escape}")
+  await user.click(await screen.findByRole("tab", { name: "Files" }))
+  await user.click(await screen.findByRole("button", { name: "Actions for data.txt" }))
+  await user.click(await screen.findByRole("menuitem", { name: "Delete" }))
+  await user.click(within(await screen.findByRole("dialog", { name: "Delete data.txt" })).getByRole("button", { name: "Delete" }))
+  await asked("console.file.delete on web-1")
+  act(() => screen.getByText("Browser back").click())
+  await heading("db-2")
+  await asked("console.terminal.open on db-2")
+  await user.type(screen.getByLabelText("Authenticator code"), "123456")
+  await user.click(screen.getByRole("button", { name: "Verify" }))
+  await waitFor(() => expect(sockets).toEqual(["/api/v1/hosts/h2/channels/console/terminal"]))
+  const sent = calls.map((c) => c.path).filter((p) => /ticket$|step-up$|delete$/.test(p))
+  expect(sent).toEqual(["/api/v1/hosts/h1/files/delete", "/api/v1/hosts/h2/channels/console/terminal/ticket"])
 })
 
 test("A1: no 7.0 removed key or token remains", () => {

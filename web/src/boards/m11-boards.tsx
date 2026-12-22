@@ -58,7 +58,7 @@ function Frame({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // DialogFrame draws an open dialog in place.
-function DialogFrame({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+function DialogFrame({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
     <div role="group" aria-label={title} className="flex max-w-lg flex-col gap-4 rounded-lg border border-border bg-card p-5 shadow-md">
       <div className="flex flex-col gap-1">
@@ -777,7 +777,14 @@ function ConsoleBoard() {
         <p className="text-xs text-muted-foreground">Also: session expired, session limit, host offline, agent restarted, agent too old</p>
       </State>
       <State id="m11-console-stepup" heading="UI-6 Console: step-up dialog">
-        <DialogFrame title="Enter your authenticator code" description="Opening a terminal needs your authenticator code">
+        <DialogFrame
+          title="Enter your authenticator code"
+          description={
+            <>
+              Opening a terminal needs your authenticator code <span className="mt-1 block font-mono text-xs">console.terminal.open on web-1</span>
+            </>
+          }
+        >
           <div className="flex flex-col gap-2">
             <Label htmlFor="board-step-up">Authenticator code</Label>
             <Input id="board-step-up" readOnly value="12345" inputMode="numeric" aria-invalid aria-describedby="board-step-up-error" />
