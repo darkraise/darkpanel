@@ -15,6 +15,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `netstat.parseAddrPort` | an address and port field of `/proc/net/{tcp,udp}{,6}` | `./internal/platform/netstat` | `FuzzParseSocketLine` | - |
 | `netstat.parseNetlink` | rtnetlink messages | `./internal/platform/netstat` | `FuzzParseNetlink` | - |
 | `netstat.parseRoute` | an rtnetlink route message | `./internal/platform/netstat` | `FuzzParseNetlink` | - |
+| `netstat.parseAddress` | an rtnetlink address message | `./internal/platform/netstat` | `FuzzParseNetlink` | - |
 | `platform.scanMarkers` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.replaceBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.removeBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |

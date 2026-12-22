@@ -181,13 +181,9 @@ func routesFrom(family Family, request netlinkDump) ([]Route, error) {
 	if err != nil {
 		return nil, fmt.Errorf("netstat: route dump: %w", err)
 	}
-	ifs, err := net.Interfaces()
+	names, err := ifaceNames()
 	if err != nil {
-		return nil, fmt.Errorf("netstat: interfaces: %w", err)
-	}
-	names := make(map[int]string, len(ifs))
-	for _, ifc := range ifs {
-		names[ifc.Index] = ifc.Name
+		return nil, err
 	}
 	out := make([]Route, 0, len(msgs))
 	for _, m := range msgs {
@@ -251,6 +247,19 @@ func Interfaces() ([]Interface, error) {
 		out = append(out, i)
 	}
 	return out, nil
+}
+
+// ifaceNames returns the names of the host's interfaces by their index.
+func ifaceNames() (map[int]string, error) {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil, fmt.Errorf("netstat: interfaces: %w", err)
+	}
+	names := make(map[int]string, len(ifs))
+	for _, ifc := range ifs {
+		names[ifc.Index] = ifc.Name
+	}
+	return names, nil
 }
 
 func ifaceName(index int, names map[int]string) string {

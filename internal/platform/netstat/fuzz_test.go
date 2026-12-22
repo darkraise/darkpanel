@@ -78,10 +78,28 @@ func fz5CheckRoute(t *testing.T, m []byte) {
 	}
 }
 
+// fz5CheckAddress fails when parseAddress accepts m with an address of
+// another family or prefix length than the header's, or with a mark on an
+// address that is not IPv6.
+func fz5CheckAddress(t *testing.T, m []byte) {
+	t.Helper()
+	a, _, err := parseAddress(m)
+	if err != nil || a == (Address{}) {
+		return
+	}
+	if a.Prefix.Bits() != int(m[1]) || a.Prefix.Addr().Is4() != (m[0] == unix.AF_INET) {
+		t.Fatalf("address of %q is %s, header says family %d and length %d", fz5Head(string(m)), a.Prefix, m[0], m[1])
+	}
+	if m[0] == unix.AF_INET && (a.Temporary || a.Deprecated || a.Tentative) {
+		t.Fatalf("IPv4 address of %q is marked: %+v", fz5Head(string(m)), a)
+	}
+}
+
 // FuzzParseNetlink feeds one datagram to parseNetlink, and its messages and
-// the datagram itself to parseRoute: none may panic, every returned message
-// is no longer than the input and an error returns no messages, and an
-// accepted route's prefix length is the header's rtm_dst_len (R74).
+// the datagram itself to parseRoute and parseAddress: none may panic, every
+// returned message is no longer than the input and an error returns no
+// messages, and an accepted route or address is the one the header describes
+// (R74).
 func FuzzParseNetlink(f *testing.F) {
 	route4 := rtRoute(unix.AF_INET, 24, unix.RT_TABLE_MAIN, RouteProtoKernel, unix.RTN_UNICAST,
 		nlAttr(unix.RTA_DST, netip.MustParseAddr("192.0.2.0").AsSlice()), nlAttr(unix.RTA_OIF, nlUint32(2)))
@@ -94,6 +112,9 @@ func FuzzParseNetlink(f *testing.F) {
 	f.Add(rtMessage(unix.RTM_NEWROUTE, 7, rtRoute(unix.AF_INET, 33, 254, 0, 1)))
 	f.Add([]byte{1, 2, 3})
 	f.Add(route4)
+	address4 := ifAddr(unix.AF_INET, 24, unix.IFA_F_SECONDARY, nlAttr(unix.IFA_ADDRESS, []byte{198, 51, 100, 1}), nlAttr(unix.IFA_LOCAL, []byte{198, 51, 100, 2}))
+	f.Add(append(rtMessage(unix.RTM_NEWADDR, 7, address4), rtMessage(unix.NLMSG_DONE, 7, nlUint32(0))...))
+	f.Add(ifAddr(unix.AF_INET6, 64, unix.IFA_F_TEMPORARY, nlAttr(unix.IFA_ADDRESS, netip.MustParseAddr("2001:db8::1").AsSlice())))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		var seq uint32
 		if len(b) >= unix.SizeofNlMsghdr {
@@ -108,7 +129,9 @@ func FuzzParseNetlink(f *testing.F) {
 				t.Fatalf("message of %d bytes in a datagram of %d: %q", len(m), len(b), fz5Head(string(b)))
 			}
 			fz5CheckRoute(t, m)
+			fz5CheckAddress(t, m)
 		}
 		fz5CheckRoute(t, b)
+		fz5CheckAddress(t, b)
 	})
 }
