@@ -508,7 +508,7 @@ type CredentialsInput struct {
 
 // sameLocation reports whether a and b name one place: the settings that
 // stay fixed while a repository uses a destination. An sftp user is not
-// one of them, though the recorded location names it.
+// one of them, though the location names it.
 func sameLocation(a, b controller.Target) bool {
 	return a.Kind == b.Kind && a.Endpoint == b.Endpoint && a.Bucket == b.Bucket && a.Prefix == b.Prefix &&
 		a.Region == b.Region && a.Host == b.Host && a.Port == b.Port && a.BasePath == b.BasePath
@@ -595,11 +595,13 @@ func (repoCredentials) Apply(ctx context.Context, env core.Env, in CredentialsIn
 		if _, err := credentialsFor(env, r, in); err != nil {
 			return core.Definite(err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE backups_repos SET target_json = ?, credentials_version = ?, secret_ct = ?
-			WHERE destination_id = ?`, string(target), in.CredentialsVersion, ct, in.Destination); err != nil {
+		// The place stays, but the location of an sftp repository names the
+		// user, whom the recovery kit tells to sign in as.
+		r.Target, r.Location, r.CredentialsVersion = in.Target, in.Target.Location(r.hostName()), in.CredentialsVersion
+		if _, err := tx.ExecContext(ctx, `UPDATE backups_repos SET target_json = ?, location = ?, credentials_version = ?, secret_ct = ?
+			WHERE destination_id = ?`, string(target), r.Location, r.CredentialsVersion, ct, in.Destination); err != nil {
 			return fmt.Errorf("backups: store the credentials of repository %s: %w", in.Destination, err)
 		}
-		r.Target, r.CredentialsVersion = in.Target, in.CredentialsVersion
 		out = r.view()
 		return nil
 	})

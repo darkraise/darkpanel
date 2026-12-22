@@ -550,6 +550,54 @@ func TestRepoListScopes(t *testing.T) {
 	}
 }
 
+// An SFTP destination's user is part of the location, and the old account may
+// be gone from the server by the time somebody needs the recovery kit.
+func TestCredentialsMoveTheUser(t *testing.T) {
+	withRuntimeBase(t)
+	withSSH(t, true)
+	r := newAgentRig(t)
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": noRepo})
+	in := attachInput(false)
+	in.Target = controller.Target{Kind: controller.KindSFTP, Host: "box.example", Port: 23, User: "old", BasePath: "/srv/backups",
+		KnownHosts: "[box.example]:23 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO8MzM9e23qqwM54E+K0sz39amGfD79ZXZ0SBU3nf2wt"}
+	in.Location = in.Target.Location("web-1")
+	if _, err := r.apply("attach", in); err != nil {
+		t.Fatal(err)
+	}
+	target := in.Target
+	target.User = "new"
+	if _, err := r.apply("credentials", CredentialsInput{Destination: "D1", Target: target, CredentialsVersion: 2, Secret: "k2"}); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, _ := json.Marshal(RepoInput{Destination: "D1"})
+	out, err := r.engine.Reveal(context.Background(), agentAdmin, core.ActionRef{Name: ID + ".repo.reveal", Version: 1}, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kit controller.Kit
+	if err := json.Unmarshal(out, &kit); err != nil {
+		t.Fatal(err)
+	}
+	const location = "sftp:new@box.example:/srv/backups/web-1"
+	if kit != controller.KitOf(target, location, repoPassword, resticVersion()) {
+		t.Errorf("the kit after the user changed is %+v, want one of %s", kit, location)
+	}
+	if out, err = r.engine.Read(context.Background(), agentAdmin, core.ActionRef{Name: ID + ".repo.list", Version: 1}, json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	var list RepoList
+	if err := json.Unmarshal(out, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Repos) != 1 || list.Repos[0].Location != location {
+		t.Errorf("backups.repo.list %s, want the location %s", out, location)
+	}
+	if pv, err := r.plan("forget", RepoInput{Destination: "D1"}); err != nil || pv.Confirmation != "web-1" {
+		t.Errorf("forget asks for %q (%v), want the host name web-1 still", pv.Confirmation, err)
+	}
+}
+
 func TestCredentialsKeepLocation(t *testing.T) {
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

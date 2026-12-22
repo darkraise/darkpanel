@@ -75,7 +75,9 @@ was offline keeps the older version, and `backups.destination.list` names it
 under `outOfDate` ("Credentials out of date"), until the controller reaches
 it. When an online host does not take them, the controller tries again: each
 minute while another change holds the host's backup lock key, and after an
-hour when it failed otherwise. `backups.repo.list` on a host reports the version the host holds, and
+hour when it failed otherwise. A recovery kit names the access key or the SFTP
+user the host had when it was shown: after you change one, reveal each host's
+kit again and save it. `backups.repo.list` on a host reports the version the host holds, and
 what the whole repository holds at the destination: the number of its
 snapshots, of every plan, counted after each run and after an existing
 repository is attached, and the space they take, worked out at most once a
