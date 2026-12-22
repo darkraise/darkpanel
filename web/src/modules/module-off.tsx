@@ -30,7 +30,7 @@ export function ModuleOff({ host, entry }: { host: Host; entry: ModuleEntry & { 
         <ChangeDialog
           open
           onOpenChange={(next) => (next ? undefined : setEnabling(false))}
-          title={`Enable ${entry.label.toLowerCase()} on ${host.name}`}
+          title={`Enable ${entry.label} on ${host.name}`}
           target={{ name: "core.module.enable", version: 1 }}
           input={{ hostId: host.id, moduleId: entry.id }}
           onApplied={(change) => {

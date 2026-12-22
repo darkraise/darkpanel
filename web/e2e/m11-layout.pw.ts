@@ -896,7 +896,7 @@ for (const theme of THEMES) {
       await expect(page.getByText("Turning it on lets admins open a root terminal and manage files on this host.")).toBeVisible()
       await snap(page, here, "console", "off")
       await page.getByRole("button", { name: "Enable", exact: true }).click()
-      const enable = dialogOf(page, "Enable console on web-1")
+      const enable = dialogOf(page, "Enable Console on web-1")
       await expect(enable.getByRole("button", { name: "Apply", exact: true })).toBeEnabled()
       await snap(page, here, "console", "enable-dialog")
       await page.keyboard.press("Escape")
