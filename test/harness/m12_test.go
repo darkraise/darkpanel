@@ -621,15 +621,7 @@ func (r *m12Run) databases(t *testing.T) {
 		{"dumps", true, r.dbDumps},
 		{"restore-postgres", false, func(t *testing.T) { r.dbRestore(t, m12PG, pg) }},
 		{"restore-mysql", false, func(t *testing.T) { r.dbRestore(t, m12My84, my) }},
-		{"globals-postgres", false, func(t *testing.T) {
-			r.restoreDB(t, m12PG, "globals", m12PG.name+" globals", "")
-			if got := r.super(t, m12PG, "postgres", "SELECT current_user;"); got != "postgres" {
-				t.Errorf("the superuser signs in as %q after the globals restore", got)
-			}
-			if got := r.must(t, m12PG, pg.owner, "SELECT 1;"); got != "1" {
-				t.Errorf("the owner reads %q after the globals restore", got)
-			}
-		}},
+		{"new-instance-postgres", false, func(t *testing.T) { r.dbNewPostgres(t, pg) }},
 		{"new-instance-mysql", false, func(t *testing.T) { r.dbNewInstance(t, my) }},
 		{"update", false, func(t *testing.T) { r.dbUpdate(t, pg) }},
 	})
@@ -886,9 +878,33 @@ func (r *m12Run) dbNewInstance(t *testing.T, u *m12Users) {
 	if got := r.super(t, d, "mysql", "SELECT CURRENT_USER();"); got != "root@localhost" {
 		t.Errorf("the superuser signs in as %q after the globals restore", got)
 	}
-	if out, err := r.sql(r.ctx, d, m12Login{"root", "wrong", "mysql"}, "SELECT 1;"); err == nil {
-		t.Errorf("root signs in over the network: %q", out)
+	if got := r.super(t, d, "mysql", "SELECT host FROM user WHERE user = 'root';"); got != "localhost" {
+		t.Errorf("the superuser has accounts for the hosts %q, want localhost alone", got)
 	}
+	r.denied(t, d, r.superuser(t, d, "mysql"), "SELECT 1;", m12BadPassword)
+}
+
+// dbNewPostgres: a PostgreSQL instance made anew has another superuser
+// password than the dumps of the removed one. It keeps that password through
+// a restore of their roles, and the owner signs in with the one it had. A
+// database of the instance opens only to the users it was granted there.
+func (r *m12Run) dbNewPostgres(t *testing.T, u *m12Users) {
+	d := m12PG
+	was := r.superuser(t, d, "postgres").password
+	r.apply(t, "databases.instance.remove", databases.RemoveInput{Name: d.name, DeleteVolume: true}, nil)
+	r.apply(t, "databases.instance.create", databases.CreateInput{Name: d.name, Engine: d.engine, Major: d.major,
+		Database: m12AppDB, Owner: m12Owner, LoopbackPort: d.port}, nil)
+	if r.superuser(t, d, "postgres").password == was {
+		t.Fatal("the new instance has the superuser password of the removed one, so a restore of its roles shows nothing")
+	}
+	r.denied(t, d, u.owner, "SELECT 1;", m12BadPassword)
+	r.restoreDB(t, d, "globals", d.name+" globals", "")
+	if got := r.super(t, d, "postgres", "SELECT current_user;"); got != "postgres" {
+		t.Errorf("the superuser signs in as %q after the globals restore", got)
+	}
+	r.restoreDB(t, d, "database", d.name+"/"+m12AppDB, "")
+	m12Same(t, "what the owner reads in the new instance", r.must(t, d, u.owner, m12Items), u.items)
+	r.denied(t, d, u.reader, "SELECT 1;", m12NoDatabase)
 }
 
 // dbUpdate: the agent restarts while an update pulls the instance's image;

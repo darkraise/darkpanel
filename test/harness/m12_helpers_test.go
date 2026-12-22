@@ -553,17 +553,23 @@ func (r *m12Run) client(ctx context.Context, docker, script string, l m12Login, 
 	return strings.TrimSpace(out), err
 }
 
-// super runs statements as the instance's superuser with the password
-// databases.superuser.reveal gives: over 127.0.0.1 for PostgreSQL, and on the
-// container's socket for MySQL, the only place its root may sign in.
-func (r *m12Run) super(t *testing.T, d m12DB, db, statements string) string {
+// superuser is the sign-in databases.superuser.reveal gives, to database db.
+func (r *m12Run) superuser(t *testing.T, d m12DB, db string) m12Login {
 	t.Helper()
 	r.stepUp(t)
 	var s databases.SuperuserSecret
 	if err := m4Reveal(r.ctx, r.f.api, r.f.agentID, "databases.superuser.reveal", databases.NameInput{Name: d.name}, &s); err != nil {
 		t.Fatal(err)
 	}
-	l := m12Login{user: s.User, password: s.Password, db: db}
+	return m12Login{user: s.User, password: s.Password, db: db}
+}
+
+// super runs statements as the instance's superuser with the password
+// databases.superuser.reveal gives: over 127.0.0.1 for PostgreSQL, and on the
+// container's socket for MySQL, the only place its root may sign in.
+func (r *m12Run) super(t *testing.T, d m12DB, db, statements string) string {
+	t.Helper()
+	l := r.superuser(t, d, db)
 	var out string
 	var err error
 	if d.engine == databases.EngineMySQL {
