@@ -30547,7 +30547,7 @@
             "token": []
           }
         ],
-        "summary": "Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository."
+        "summary": "Hold a recovery kit's password for a host's existing repository once the host opened it, in place of a held one that fails; the host is given the destination's credentials, and one that does not have the repository then needs an init with the existing one."
       }
     },
     "/api/v1/actions/backups.repo.adopt/v1/plan": {
@@ -30595,7 +30595,7 @@
             "token": []
           }
         ],
-        "summary": "Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository."
+        "summary": "Hold a recovery kit's password for a host's existing repository once the host opened it, in place of a held one that fails; the host is given the destination's credentials, and one that does not have the repository then needs an init with the existing one."
       }
     },
     "/api/v1/actions/backups.repo.init/v1/apply": {

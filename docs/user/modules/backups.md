@@ -183,10 +183,13 @@ repository's menu shows it. Each host has one repository per destination; a repo
 When a repository is already there, the dialog offers "Use the existing
 repository". The controller re-sends the password it still holds, and the kit
 then says that the password is unchanged instead of showing it. When it holds
-none, the dialog asks for the password from the recovery kit:
-`backups.repo.adopt` takes it under a step-up and checks it with
-`restic cat config` before storing it, and a second change then uses the
-repository. The history keeps the attempts that failed before.
+none, or one that no longer opens the repository, the dialog asks for the
+password from the recovery kit: `backups.repo.adopt` takes it under a step-up
+and checks it on the host with `restic cat config` before storing it, in place
+of the one held before, and a second change then uses the repository. The
+history keeps the attempts that failed before. A repository stays under the name
+its host had when it was made: once the controller holds its password, it is
+found there, also when the machine was added again under another name.
 The old snapshots are then restorable again. The repository holds no plans:
 create the backup plans again, after you have restored what you need.
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
@@ -577,7 +580,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
 | `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
 | `backups.repo.init` | Composite | `admin` on the host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` (the controller's sealed copy). The undo removes Darkpanel's record and secrets; the data stays. |
-| `backups.repo.adopt` | Compensable, never undone | `admin` on the host, with a step-up | Attaches an existing repository with the recovery kit's pasted password, after `restic cat config` accepts it. |
+| `backups.repo.adopt` | Compensable, never undone | `admin` on the host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host. The host is sent the destination's credentials from then on. It replaces a password the controller held, unless the host has the repository. |
 | `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the host's name. |
 | `backups.repo.reveal` | Read | `admin` on the host, with a step-up | Shows a repository's recovery kit again. |
 | `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. It also says which repositories the host forgot, for the controller. |

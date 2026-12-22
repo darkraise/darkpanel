@@ -212,8 +212,19 @@ func (d *hostDispatch) ReadInternal(ctx context.Context, p core.Principal, host 
 	return e.ReadInternal(ctx, p, a, in)
 }
 
-func (d *hostDispatch) Read(context.Context, core.Principal, string, core.ActionRef, json.RawMessage) (json.RawMessage, error) {
-	return nil, errors.New("hostDispatch: Read")
+func (d *hostDispatch) Read(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage) (json.RawMessage, error) {
+	if a != repoRef("list") {
+		return nil, errors.New("hostDispatch: read " + a.Name)
+	}
+	// The engine plans an adopt again while every other change waits.
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, errors.New("hostDispatch: a read without a deadline")
+	}
+	e, err := d.agent(host)
+	if err != nil {
+		return nil, err
+	}
+	return e.Read(ctx, p, a, in)
 }
 
 func (d *hostDispatch) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, o core.PlanOptions) (core.PlanView, error) {
@@ -753,6 +764,172 @@ func TestRepoAdoptWrongPasswordStoresNothing(t *testing.T) {
 	}
 	if got, ok := r.held(); !ok || got != pw {
 		t.Error("the right paste was not held")
+	}
+}
+
+// The held password no longer opens the repository, which was made anew at its
+// place or had its password changed with restic. The setup then asks for a
+// paste, and a paste that opens the repository takes the held one's place, as
+// long as the host does not have the repository.
+func TestRepoAdoptReplacesAPasswordThatFails(t *testing.T) {
+	const right = "right-0123456789abcdefghijklmnopqrstuvwxyzABC"
+	for _, c := range []struct {
+		name string
+		lose func(r *repoRig)
+	}{
+		{"forgotten", func(r *repoRig) { r.forget(repoHost); r.watch(&hostReads{}) }},
+		{"forgotten just now", func(r *repoRig) { r.forget(repoHost) }},
+		{"rebuilt", func(r *repoRig) { r.addAgent(repoHost, &coretest.MemJournal{}); r.watch(&hostReads{}) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			held, _ := r.held()
+			c.lose(r)
+			r.run.repos = map[string]string{"s3:https://minio:9000/b/p/web-1": right}
+			if _, cv := r.init(true); cv.State == core.StateCompleted || cv.Error == nil || !strings.Contains(cv.Error.Message, string(errcode.BackupsWrongPassword)) {
+				t.Fatalf("init with the held password: %s, error %+v; want %s", cv.State, cv.Error, errcode.BackupsWrongPassword)
+			}
+			adopt := func(password string) (core.PlanView, core.ChangeView, error) {
+				return r.apply(admin, "adopt", controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: password})
+			}
+			if _, cv, err := adopt("another-wrong-one"); err != nil || cv.State == core.StateCompleted {
+				t.Errorf("adopt of a wrong password: %v, state %s", err, cv.State)
+			}
+			if got, ok := r.held(); !ok || got != held {
+				t.Error("a wrong paste changed the held password")
+			}
+			pv, cv, err := adopt(right)
+			if err != nil || cv.State != core.StateCompleted {
+				t.Fatalf("adopt of the right password: %v, state %s, error %+v", err, cv.State, cv.Error)
+			}
+			if text := diffText(pv); !strings.Contains(text, "- the password the controller holds for it now") {
+				t.Errorf("the plan does not say that the held password goes:\n%s", text)
+			}
+			if got, ok := r.held(); !ok || got != right {
+				t.Errorf("held %q, %v; want the pasted password", got, ok)
+			}
+			// The forget was of the attachment before, not of the one to come.
+			for range 2 {
+				r.watch(&hostReads{})
+				r.wantUsed("adopted, yet to be attached", "web-1")
+			}
+			if _, cv := r.init(true); cv.State != core.StateCompleted || r.agentRows() != 1 {
+				t.Errorf("init after the paste: %s, error %+v, %d host rows", cv.State, cv.Error, r.agentRows())
+			}
+			_, _, err = adopt("another-one")
+			wantField(t, "adopt while the host has the repository", err, "/password")
+			r.leaks(held, right, secret)
+		})
+	}
+}
+
+// A host the controller did not set up has its repository under the name it
+// had then. Its password is checked there and leaves the repository attached.
+func TestRepoAdoptOfAnAttachedRepository(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	pw, _ := r.held()
+	image := r.image(repoHost)
+	r.hostAction("revoke", repoHost)
+	r.hostAction("delete", repoHost)
+	r.addHost("h9", "web-9")
+	r.putBack("h9", image)
+	r.watch(&hostReads{})
+	if got := r.listed().WithoutPassword; !slices.Equal(got, []string{"web-9"}) {
+		t.Fatalf("without a password: %v, want web-9", got)
+	}
+
+	const location = "s3:https://minio:9000/b/p/web-1"
+	r.run.set(nil)
+	r.run.repos = map[string]string{location: pw}
+	in := controller.AdoptInput{HostID: "h9", Destination: r.destination, Password: "wrong"}
+	move := func(from, to string) {
+		t.Helper()
+		if _, err := r.agentDBs["h9"].Writer().Exec(`UPDATE backups_repos SET location = replace(location, ?, ?)`, from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move("/b/", "/elsewhere/")
+	_, err := r.plan(admin, "adopt", in)
+	wantCode(t, "adopt of a repository in another bucket", err, errcode.PlanStateChanged)
+	move("/elsewhere/", "/b/")
+	if _, cv, err := r.apply(admin, "adopt", in); err != nil || cv.State == core.StateCompleted || len(r.listed().WithoutPassword) != 1 {
+		t.Errorf("adopt of a wrong password: %v, state %s", err, cv.State)
+	}
+	in.Password = pw
+	pv, cv, err := r.apply(admin, "adopt", in)
+	if err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	if text := diffText(pv); !strings.Contains(text, location) || strings.Contains(text, "web-9 with restic cat config at s3:https://minio:9000/b/p/web-9") {
+		t.Errorf("the plan checks another place than %s:\n%s", location, text)
+	}
+	for _, args := range r.run.args {
+		if at := slices.Index(args, "--repo") + 1; at == 0 || args[at] != location {
+			t.Errorf("restic ran with %q, want the repository at %s", args, location)
+		}
+	}
+	r.watch(&hostReads{})
+	r.wantUsed("adopted", "web-9")
+	if d := r.listed(); len(d.WithoutPassword) != 0 || len(d.CannotForget) != 0 {
+		t.Errorf("after the adoption without a password %v, cannot forget %v; want none", d.WithoutPassword, d.CannotForget)
+	}
+	r.forget("h9")
+	r.watch(&hostReads{})
+	if got := r.usedBy(); len(got) != 0 {
+		t.Errorf("after the forget the destination is used by %v", got)
+	}
+}
+
+// A repository stays under the name its host had when it was made, and the
+// password of one belongs to that place. A new machine under the host's record
+// finds it there, and a password for another place does not replace it.
+func TestRepositoryUnderAnOlderHostName(t *testing.T) {
+	const older, present = "s3:https://minio:9000/b/p/web-1", "s3:https://minio:9000/b/p/web-9"
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{}
+	r.setUp(repoHost, false)
+	pw, _ := r.held()
+	image := r.image(repoHost)
+	r.hostAction("revoke", repoHost)
+	r.hostAction("delete", repoHost)
+	r.addHost("h9", "web-9")
+	r.putBack("h9", image)
+	if _, cv, err := r.adopt("h9", pw); err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+
+	r.addAgent("h9", &coretest.MemJournal{})
+	r.watch(&hostReads{})
+	r.wantUsed("on a new machine", "web-9")
+	r.run.repos[present] = "of-another-machine"
+	if _, cv, err := r.adopt("h9", "of-another-machine"); err != nil || cv.State == core.StateCompleted {
+		t.Errorf("the password of another repository was adopted: %v, state %s", err, cv.State)
+	}
+	delete(r.run.repos, present)
+
+	setUp := func(existing bool) core.ChangeView {
+		t.Helper()
+		_, cv, err := r.apply(admin, "init", controller.InitInput{HostID: "h9", Destination: r.destination, Existing: existing})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cv
+	}
+	if cv := setUp(false); cv.State == core.StateCompleted || cv.Error == nil || !strings.Contains(cv.Error.Message, string(errcode.BackupsRepoExists)) || len(r.run.repos) != 1 {
+		t.Errorf("a setup on the new machine: %s, error %+v, repositories %v; want the one from before found", cv.State, cv.Error, r.run.repos)
+	}
+	if cv := setUp(true); cv.State != core.StateCompleted {
+		t.Fatalf("a setup with the repository from before: %s, error %+v", cv.State, cv.Error)
+	}
+	if k := r.kit("h9"); k.Location != older || k.Password != pw {
+		t.Errorf("the host's kit is of %s with the password %q; want %s and the adopted password", k.Location, k.Password, older)
+	}
+	r.forget("h9")
+	r.watch(&hostReads{})
+	if cv := setUp(true); cv.State != core.StateCompleted || r.kit("h9").Location != older {
+		t.Errorf("attached again after a forget: %s, error %+v, at %s; want it at %s", cv.State, cv.Error, r.kit("h9").Location, older)
 	}
 }
 

@@ -1096,17 +1096,23 @@ func TestDestinationMovedSinceTheBackup(t *testing.T) {
 	if text := log.String(); strings.Count(text, "not where its destination is") != 1 || strings.Contains(text, "minio") {
 		t.Errorf("the log says\n%s\nwant the host's repository named once, without its location", text)
 	}
+	pw := r.kit(repoHost).Password
+	_, _, err := r.adopt(repoHost, pw)
+	wantCode(t, "adopt of a repository at the new place", err, errcode.PlanStateChanged)
+	if err == nil || !strings.Contains(err.Error(), "moved") {
+		t.Errorf("adopt of a repository at the new place: %v; want the way out", err)
+	}
 
 	r.env.run("update", updateOf(r.destination, moved))
 	r.run.set(map[string]core.CmdResult{"cat config": opened})
-	if _, cv, err := r.adopt(repoHost, r.kit(repoHost).Password); err != nil || cv.State != core.StateCompleted {
+	if _, cv, err := r.adopt(repoHost, pw); err != nil || cv.State != core.StateCompleted {
 		t.Fatalf("adopt once the destination is at the new place again: %v, state %s, error %+v", err, cv.State, cv.Error)
 	}
 	r.watch(&hostReads{})
 	if d := r.listed(); r.hostSecret(repoHost) != "S3CRET-moved" || len(d.WithoutPassword) != 0 || len(d.OutOfDate) != 0 {
 		t.Errorf("the host holds %q, without a password %v, out of date %v; want the credentials of now", r.hostSecret(repoHost), d.WithoutPassword, d.OutOfDate)
 	}
-	_, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-moved")))
+	_, err = r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-moved")))
 	wantCode(t, "a move back", err, errcode.BackupsDestinationInUse)
 }
 

@@ -505,7 +505,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## backups.repo.adopt v1
 
-Hold a recovery kit's password for a host's existing repository once the host opened it; then init with the existing repository.
+Hold a recovery kit's password for a host's existing repository once the host opened it, in place of a held one that fails; the host is given the destination's credentials, and one that does not have the repository then needs an init with the existing one.
 
 | Operation | Request |
 |---|---|
