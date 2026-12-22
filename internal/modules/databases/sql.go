@@ -444,7 +444,7 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 	}
 	var loadErr error
 	if len(sql) > 0 {
-		code, tail, err := api.ExecAttach(ctx, inst.Container, ec, input, io.Discard)
+		code, tail, err := attach(ctx, api, inst, ec, input, io.Discard)
 		switch {
 		case err != nil:
 			loadErr = errcode.New(errcode.Unavailable, fmt.Sprintf("the users and grants did not load in %s: %v", inst.Container, err))

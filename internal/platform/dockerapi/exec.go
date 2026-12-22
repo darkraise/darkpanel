@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -106,13 +107,20 @@ func (c *Client) ContainerTop(ctx context.Context, container, psArgs string) (To
 // maxExecStderr is how much of an attached command's stderr ExecAttach keeps.
 const maxExecStderr = 64 << 10
 
+// ErrInputLeft is the error of an attached command that ended before it took
+// its whole input; the exit code beside it is the command's.
+var ErrInputLeft = errors.New("the command ended before its input did")
+
 // ExecAttach runs a command in a running container attached: stdin, when
 // ec.AttachStdin, is copied to the command and the write side then closed,
 // so the command reads its end; stdout is copied to stdout as it arrives;
 // the last 64 KiB of stderr are returned with the exit code ExecInspect
 // reports. The input's end reaches the command whether stdin ended or
-// failed: a caller loading data must check the returned error. ctx ending
-// closes the connection; the command itself may run on in the container.
+// failed: a caller loading data must check the returned error. The exit
+// code is the command's beside an error that wraps stdin's own or
+// ErrInputLeft, and 0 beside any other. After ErrInputLeft one more read of
+// stdin may still be under way. ctx ending closes the connection; the
+// command itself may run on in the container.
 func (c *Client) ExecAttach(ctx context.Context, container string, ec ExecCreate, stdin io.Reader, stdout io.Writer) (exitCode int, stderrTail []byte, err error) {
 	id, err := c.execCreate(ctx, container, ec, true)
 	if err != nil {
@@ -157,11 +165,17 @@ func (c *Client) ExecAttach(ctx context.Context, container string, ec ExecCreate
 	fed := make(chan error, 1)
 	if ec.AttachStdin && stdin != nil {
 		go func() {
-			_, err := io.Copy(conn, stdin)
+			in := &inputReader{r: stdin}
+			_, err := io.Copy(conn, in)
+			if err != nil && in.err == nil {
+				err = ErrInputLeft
+			}
+			// Told before the command can see the input's end, so that one
+			// that read to it never counts as one that left some.
+			fed <- err
 			if cw, ok := conn.(interface{ CloseWrite() error }); ok {
 				_ = cw.CloseWrite()
 			}
-			fed <- err
 		}()
 	} else {
 		fed <- nil
@@ -170,11 +184,35 @@ func (c *Client) ExecAttach(ctx context.Context, container string, ec ExecCreate
 	if err := demux(br, stdout, tail); err != nil {
 		return 0, tail.bytes(), c.attachErr(ctx, path, err)
 	}
-	if err := <-fed; err != nil {
-		return 0, tail.bytes(), fmt.Errorf("dockerapi: exec attach: stdin: %w", err)
+	var fedErr error
+	select {
+	case fedErr = <-fed:
+	default:
+		// The daemon keeps the connection of a command that ended early for
+		// a minute or more and reads nothing from it.
+		_ = conn.Close()
+		fedErr = ErrInputLeft
 	}
 	code, err := c.execExitCode(ctx, id)
+	if err == nil && fedErr != nil {
+		err = fmt.Errorf("dockerapi: exec attach: stdin: %w", fedErr)
+	}
 	return code, tail.bytes(), err
+}
+
+// inputReader keeps what reading a command's input failed with, which tells
+// that failure from one of the connection.
+type inputReader struct {
+	r   io.Reader
+	err error
+}
+
+func (i *inputReader) Read(p []byte) (int, error) {
+	n, err := i.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		i.err = err
+	}
+	return n, err
 }
 
 func (c *Client) attachErr(ctx context.Context, path string, err error) error {
@@ -211,8 +249,10 @@ func (c *Client) execExitCode(ctx context.Context, id string) (int, error) {
 func demux(r io.Reader, stdout, stderr io.Writer) error {
 	var h [8]byte
 	for {
-		if _, err := io.ReadFull(r, h[:]); err != nil {
-			if errors.Is(err, io.EOF) {
+		if n, err := io.ReadFull(r, h[:]); err != nil {
+			// A daemon that closes the connection with some of the command's
+			// input unread resets it, which shows only behind all it sent.
+			if errors.Is(err, io.EOF) || n == 0 && errors.Is(err, syscall.ECONNRESET) {
 				return nil
 			}
 			return err

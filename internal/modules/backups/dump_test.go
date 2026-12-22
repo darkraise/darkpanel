@@ -55,6 +55,9 @@ type dumpFake struct {
 	tails     map[string]string
 	// loadTail is what a load command prints on stderr, when set.
 	loadTail string
+	// enough makes a load command exit with fail["load"] once it read the
+	// first bytes of its input.
+	enough bool
 }
 
 // loads reports whether cmd is a command that loads a dump.
@@ -66,11 +69,15 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 	var in []byte
 	var inErr error
 	f.mu.Lock()
-	early := f.earlyExit && loads(ec.Cmd)
+	early, enough := f.earlyExit && loads(ec.Cmd), f.enough && loads(ec.Cmd)
 	f.mu.Unlock()
 	if early {
 		return 0, []byte("mysql: [Warning] noise\nERROR 1064 (42000) at line 3 of " + dumpSuperPassword + ": syntax error near 'row hunter2' at line 1\n"),
 			errors.New("dockerapi: exec attach: stdin: write: broken pipe")
+	}
+	if enough {
+		_, _ = io.ReadFull(stdin, make([]byte, 4))
+		return f.fail["load"], []byte(f.loadTail), fmt.Errorf("dockerapi: exec attach: stdin: %w", dockerapi.ErrInputLeft)
 	}
 	if stdin != nil {
 		in, inErr = io.ReadAll(stdin)

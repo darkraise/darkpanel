@@ -236,6 +236,24 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		}
 	})
 
+	// pg_restore reads no further than the last entry it loads, and its exit
+	// status tells a whole load; mysql reads to the end of its input.
+	t.Run("a pg_restore that needs no more of the dump has loaded it", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) { r.inst.enough = true })
+		cv, _ := r.restored(in)
+		if got := r.row(cv.ID); !strings.HasSuffix(got, " succeeded") {
+			t.Errorf("record %q, want it succeeded", got)
+		}
+	})
+	t.Run("a mysql that leaves some of the dump has not", func(t *testing.T) {
+		r := newDBRig(t)
+		r.dumpSnapshot("my1", "shop", "/my1/shop.sql", true)
+		r.inst.enough = true
+		if _, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database"}); !strings.Contains(err.Error(), "ended before its input did") {
+			t.Errorf("error %v, want one that says that mysql left input", err)
+		}
+	})
+
 	t.Run("a load's error shows no row of the dump", func(t *testing.T) {
 		r, in := start(t, func(r *dbRig) {
 			r.inst.fail["load"] = 1

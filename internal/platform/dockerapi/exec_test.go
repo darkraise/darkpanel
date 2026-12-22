@@ -3,13 +3,20 @@ package dockerapi
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"reflect"
+	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
+	"time"
 )
 
 func TestExecCreateStartInspect(t *testing.T) {
@@ -113,8 +120,8 @@ func frame(stream byte, data []byte) []byte {
 }
 
 // attachDaemon fakes the exec routes: start hijacks the connection, hands it
-// to serve, and inspect answers exitCode.
-func attachDaemon(t *testing.T, exitCode int, created *map[string]any, serve func(rw *bufio.ReadWriter)) *Client {
+// to serve and closes it, and inspect answers exitCode.
+func attachDaemon(t *testing.T, exitCode int, created *map[string]any, serve func(conn net.Conn, rw *bufio.ReadWriter)) *Client {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1.49/containers/{id}/exec", func(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +144,7 @@ func attachDaemon(t *testing.T, exitCode int, created *map[string]any, serve fun
 		defer func() { _ = conn.Close() }()
 		_, _ = rw.WriteString("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
 		_ = rw.Flush()
-		serve(rw)
+		serve(conn, rw)
 		_ = rw.Flush()
 	})
 	mux.HandleFunc("GET /v1.49/exec/{id}/json", func(w http.ResponseWriter, _ *http.Request) {
@@ -148,7 +155,7 @@ func attachDaemon(t *testing.T, exitCode int, created *map[string]any, serve fun
 
 func TestExecAttachDemux(t *testing.T) {
 	var created map[string]any
-	c := attachDaemon(t, 2, &created, func(rw *bufio.ReadWriter) {
+	c := attachDaemon(t, 2, &created, func(_ net.Conn, rw *bufio.ReadWriter) {
 		_, _ = rw.Write(frame(1, []byte("out-a")))
 		_, _ = rw.Write(frame(2, []byte("err")))
 		_, _ = rw.Write(frame(1, []byte("out-b")))
@@ -168,7 +175,7 @@ func TestExecAttachStdin(t *testing.T) {
 	var created map[string]any
 	var got int64
 	var sawEOF bool
-	c := attachDaemon(t, 0, &created, func(rw *bufio.ReadWriter) {
+	c := attachDaemon(t, 0, &created, func(_ net.Conn, rw *bufio.ReadWriter) {
 		n, err := io.Copy(io.Discard, rw)
 		got, sawEOF = n, err == nil
 		_, _ = rw.Write(frame(1, []byte("loaded")))
@@ -189,12 +196,128 @@ func TestExecAttachStdin(t *testing.T) {
 
 func TestExecAttachStderrCap(t *testing.T) {
 	var created map[string]any
-	c := attachDaemon(t, 1, &created, func(rw *bufio.ReadWriter) {
+	c := attachDaemon(t, 1, &created, func(_ net.Conn, rw *bufio.ReadWriter) {
 		_, _ = rw.Write(frame(2, bytes.Repeat([]byte("a"), 136<<10)))
 		_, _ = rw.Write(frame(2, bytes.Repeat([]byte("b"), 64<<10)))
 	})
 	_, tail, err := c.ExecAttach(t.Context(), "db", ExecCreate{Cmd: []string{"x"}}, nil, io.Discard)
 	if err != nil || len(tail) != 64<<10 || bytes.Contains(tail, []byte("a")) {
 		t.Fatalf("tail %d bytes (holds 'a': %v), %v; want the last 64 KiB", len(tail), bytes.Contains(tail, []byte("a")), err)
+	}
+}
+
+// Docker closes the output of a command that ended and keeps the connection,
+// from which it reads no more; a daemon may also close it at once.
+func TestExecAttachEndsEarly(t *testing.T) {
+	never, writer := io.Pipe()
+	t.Cleanup(func() { _ = writer.Close() })
+	tooMuch := func() io.Reader { return bytes.NewReader(make([]byte, 32<<20)) }
+	for _, tt := range []struct {
+		name string
+		in   io.Reader
+		held bool
+	}{
+		{"its input does not fit into the connection", tooMuch(), true},
+		{"its input is still to come", never, true},
+		{"the connection is closed", tooMuch(), false},
+		{"the connection is closed with input in it", io.MultiReader(strings.NewReader("left"), never), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			held := make(chan struct{})
+			var created map[string]any
+			c := attachDaemon(t, 3, &created, func(conn net.Conn, rw *bufio.ReadWriter) {
+				_, _ = rw.Write(frame(1, []byte("out")))
+				_, _ = rw.Write(frame(2, []byte("no such database")))
+				_ = rw.Flush()
+				if tt.held {
+					_ = conn.(*net.UnixConn).CloseWrite()
+					<-held
+					return
+				}
+				// Closing with input unread resets the connection.
+				raw, _ := conn.(*net.UnixConn).SyscallConn()
+				_ = raw.Read(func(fd uintptr) bool {
+					n, _, err := syscall.Recvfrom(int(fd), make([]byte, 1), syscall.MSG_PEEK)
+					return n > 0 || !errors.Is(err, syscall.EAGAIN)
+				})
+			})
+			t.Cleanup(func() { close(held) })
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			var out bytes.Buffer
+			start := time.Now()
+			code, tail, err := c.ExecAttach(ctx, "db", ExecCreate{Cmd: []string{"pg_restore"}, AttachStdin: true}, tt.in, &out)
+			if code != 3 || !errors.Is(err, ErrInputLeft) || out.String() != "out" || string(tail) != "no such database" {
+				t.Errorf("ExecAttach = %d, %q, %v; stdout %q; want the command's own 3, its output and ErrInputLeft", code, tail, err, out.String())
+			}
+			if took := time.Since(start); took > time.Second {
+				t.Errorf("the call ended %s after its command", took)
+			}
+		})
+	}
+}
+
+// A reset is the output's end behind a whole frame only.
+func TestExecAttachStreamIsReset(t *testing.T) {
+	whole := frame(1, []byte("out"))
+	for name, tt := range map[string]struct {
+		sent []byte
+		ends bool
+	}{
+		"behind a frame": {whole, true},
+		"in a header":    {append(bytes.Clone(whole), 1, 0), false},
+		"in a payload":   {whole[:len(whole)-1], false},
+	} {
+		err := demux(io.MultiReader(bytes.NewReader(tt.sent), iotest.ErrReader(syscall.ECONNRESET)), io.Discard, io.Discard)
+		if (err == nil) != tt.ends {
+			t.Errorf("a reset %s answers %v, want the end %t", name, err, tt.ends)
+		}
+	}
+}
+
+// lateClose comes back from closing its write side after the daemon saw it.
+type lateClose struct{ *net.UnixConn }
+
+func (c lateClose) CloseWrite() error {
+	err := c.UnixConn.CloseWrite()
+	time.Sleep(time.Millisecond)
+	return err
+}
+
+// A command that reads its input to the end sees that end only after the
+// client has counted the input as taken.
+func TestExecAttachReadToTheEnd(t *testing.T) {
+	var created map[string]any
+	c := attachDaemon(t, 0, &created, func(_ net.Conn, rw *bufio.ReadWriter) { _, _ = io.Copy(io.Discard, rw) })
+	dial := c.dial
+	c.dial = func(ctx context.Context) (net.Conn, error) {
+		conn, err := dial(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return lateClose{conn.(*net.UnixConn)}, nil
+	}
+	for i := range 200 {
+		code, _, err := c.ExecAttach(t.Context(), "db", ExecCreate{Cmd: []string{"psql"}, AttachStdin: true}, bytes.NewReader(make([]byte, 100_000)), io.Discard)
+		if err != nil || code != 0 {
+			t.Fatalf("call %d: ExecAttach = %d, %v; want 0 and no error", i, code, err)
+		}
+	}
+}
+
+// What the caller's own reader failed with is told beside the exit status:
+// the command saw a shorter input that ended well.
+func TestExecAttachInputFails(t *testing.T) {
+	var created map[string]any
+	c := attachDaemon(t, 4, &created, func(_ net.Conn, rw *bufio.ReadWriter) { _, _ = io.Copy(io.Discard, rw) })
+	cut := errors.New("the repository is gone")
+	pr, pw := io.Pipe()
+	go func() {
+		_, _ = pw.Write([]byte("half"))
+		_ = pw.CloseWithError(cut)
+	}()
+	code, _, err := c.ExecAttach(t.Context(), "db", ExecCreate{Cmd: []string{"psql"}, AttachStdin: true}, pr, io.Discard)
+	if code != 4 || !errors.Is(err, cut) || errors.Is(err, ErrInputLeft) {
+		t.Errorf("ExecAttach = %d, %v; want the command's 4 and %q", code, err, cut)
 	}
 }

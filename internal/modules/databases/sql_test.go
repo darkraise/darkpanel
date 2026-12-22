@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -435,6 +436,38 @@ func TestLoadCommands(t *testing.T) {
 		err := CheckDatabaseName(engine, "/newName", name)
 		if e := errcode.From(err); err == nil || e.Code != errcode.InvalidInput || len(e.Fields) != 1 || e.Fields[0].Path != "/newName" {
 			t.Errorf("CheckDatabaseName(%s, %q) = %v, want invalid_input at /newName", engine, name, err)
+		}
+	}
+}
+
+// endsEarly is an instance whose commands end before their input does.
+type endsEarly struct {
+	exit   int
+	stderr string
+}
+
+func (e endsEarly) ExecAttach(_ context.Context, _ string, _ dockerapi.ExecCreate, _ io.Reader, stdout io.Writer) (int, []byte, error) {
+	_, _ = io.WriteString(stdout, "answer\n")
+	return e.exit, []byte(e.stderr), fmt.Errorf("dockerapi: exec attach: stdin: %w", dockerapi.ErrInputLeft)
+}
+
+// A client that cannot sign in ends before it read its statements: what it
+// said and its exit status count, not the input it left.
+func TestCommandThatEndsEarlyIsJudgedByItsExit(t *testing.T) {
+	ctx := context.Background()
+	pg := dumpPG
+	pg.SuperPassword = "s3cretPW"
+	refused := endsEarly{2, "psql: error: FATAL:  the database system is starting up"}
+	for name, run := range map[string]func(api Execer) error{
+		"a statement":       func(api Execer) error { _, err := execSQL(ctx, api, pg, "", "SELECT 1;\n", nil); return err },
+		"the globals":       func(api Execer) error { return RestoreGlobals(ctx, api, pg, []byte("CREATE ROLE a;\n")) },
+		"the MySQL globals": func(api Execer) error { return RestoreGlobals(ctx, api, dumpMy, []byte("CREATE USER a;\n")) },
+	} {
+		if err := run(refused); errcode.From(err).Code != errcode.DatabasesEngineRefused || !strings.Contains(err.Error(), "starting up") {
+			t.Errorf("%s answered %v, want %s with what the client said", name, err, errcode.DatabasesEngineRefused)
+		}
+		if err := run(endsEarly{}); err != nil {
+			t.Errorf("%s that ended with exit status 0 answered %v", name, err)
 		}
 	}
 }

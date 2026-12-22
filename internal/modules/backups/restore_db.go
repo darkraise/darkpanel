@@ -256,6 +256,11 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 	}()
 	cmd := databases.LoadCmd(t.inst, t.db)
 	code, tail, loadErr := api.ExecAttach(ctx, t.inst.Container, cmd, pr, io.Discard)
+	if t.inst.Engine == databases.EnginePostgres && errors.Is(loadErr, dockerapi.ErrInputLeft) {
+		// pg_restore reads no further than the last entry it loads, and its
+		// exit code tells a cut dump from a whole one.
+		loadErr = nil
+	}
 	// restic still writing after the command ended has nowhere to write to.
 	_ = pr.CloseWithError(errLoadEnded)
 	dumpErr := <-dumped

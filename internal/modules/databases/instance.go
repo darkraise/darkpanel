@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"math/big"
@@ -309,7 +310,7 @@ func execScript(ctx context.Context, api Execer, inst Instance, db, stmt string,
 		return nil, fmt.Errorf("databases: instance %s has the unknown engine %q", inst.Name, inst.Engine)
 	}
 	out := limitedBuffer{max: maxSQLOutput}
-	code, tail, err := api.ExecAttach(ctx, inst.Container, ec, strings.NewReader(stmt), &out)
+	code, tail, err := attach(ctx, api, inst, ec, strings.NewReader(stmt), &out)
 	if err != nil {
 		return nil, fmt.Errorf("databases: run a statement in %s: %w", inst.Container, err)
 	}
@@ -318,6 +319,16 @@ func execScript(ctx context.Context, api Execer, inst Instance, db, stmt string,
 			fmt.Sprintf("a statement in %s failed with exit status %d: %s", inst.Container, code, redact(tail, secrets)))
 	}
 	return out.buf.Bytes(), nil
+}
+
+// attach runs ec in inst's container. A command that ended before its input
+// did, as one that cannot sign in does, is told by its exit code alone.
+func attach(ctx context.Context, api Execer, inst Instance, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (exitCode int, stderrTail []byte, err error) {
+	code, tail, err := api.ExecAttach(ctx, inst.Container, ec, stdin, stdout)
+	if errors.Is(err, dockerapi.ErrInputLeft) {
+		err = nil
+	}
+	return code, tail, err
 }
 
 func redact(text []byte, secrets []string) string {
