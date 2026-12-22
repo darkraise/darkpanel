@@ -496,15 +496,17 @@ func (r *m12Run) backupKilled(t *testing.T) {
 }
 
 // backupKit: upstream restic, without Darkpanel, lists and restores the
-// snapshots of both repositories with the recovery kit and the destination's
-// credentials, or a key of one's own for the SFTP account.
+// snapshots of both repositories, one of a stop-marked volume too, with the
+// recovery kit and the destination's credentials, or a key of one's own for
+// the SFTP account.
 func (r *m12Run) backupKit(t *testing.T) {
 	r.plan(t, "m12-sftp", r.sftp, m12Never, backups.Sources{Paths: []string{m12Files}})
-	taken := map[string]string{
-		r.s3:   m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files"),
-		r.sftp: m12Snapshot(t, r.runNow(t, "m12-sftp", 10*time.Minute), "files"),
+	rec := r.runNow(t, "m12-files", 10*time.Minute)
+	// The snapshots taken at each destination, by the directory they hold.
+	taken := map[string]map[string]string{
+		r.s3:   {m12Files: m12Snapshot(t, rec, "files"), m12VolumeDir("m12-stop"): m12Snapshot(t, rec, "volume")},
+		r.sftp: {m12Files: m12Snapshot(t, r.runNow(t, "m12-sftp", 10*time.Minute), "files")},
 	}
-	want := r.manifest(t, m12Files)
 	pin := platform.ToolPins["restic"]
 	asset := pin.Assets["amd64"]
 	r.retry(t, "curl -fsSL --retry 3 -o /root/restic.bz2 "+pin.BaseURL+asset.Name)
@@ -530,17 +532,18 @@ func (r *m12Run) backupKit(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &listed); err != nil {
 			t.Fatal(err)
 		}
-		id := taken[c.dest]
-		if !slices.ContainsFunc(listed, func(s struct {
-			ID string `json:"id"`
-		}) bool {
-			return s.ID == id
-		}) {
-			t.Errorf("upstream restic lists %d snapshots of %s and not %s", len(listed), c.kit.Location, id)
+		for dir, id := range taken[c.dest] {
+			if !slices.ContainsFunc(listed, func(s struct {
+				ID string `json:"id"`
+			}) bool {
+				return s.ID == id
+			}) {
+				t.Errorf("upstream restic lists %d snapshots of %s and not %s", len(listed), c.kit.Location, id)
+			}
+			target := "/root/m12-kit-" + id
+			r.rootInput(t, "upstream restic restore", env+restic+" restore "+id+" --target "+target+" >/dev/null\n")
+			m12Same(t, dir+" as upstream restic restored it from "+c.kit.Location, r.manifest(t, target+dir), r.manifest(t, dir))
 		}
-		dir := "/root/m12-kit-" + c.dest
-		r.rootInput(t, "upstream restic restore", env+restic+" restore "+id+" --target "+dir+" >/dev/null\n")
-		m12Same(t, "the files upstream restic restored from "+c.kit.Location, r.manifest(t, dir+m12Files), want)
 	}
 }
 
