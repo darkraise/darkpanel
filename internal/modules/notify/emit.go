@@ -11,6 +11,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
 )
 
@@ -121,44 +122,65 @@ func (n *notifier) signal() {
 	}
 }
 
-// routes is the ids of the enabled channels, other than skip, whose minimum
-// severity, kinds and host groups match e. A host-less event matches only
-// channels with no group restriction.
+// routes is the ids of the enabled channels, other than skip, that take e.
 func routes(ctx context.Context, tx *sql.Tx, e core.NotifyEvent, skip string) ([]string, error) {
-	groups := map[string]bool{}
-	if e.HostID != "" {
-		rows, err := tx.QueryContext(ctx, `SELECT group_id FROM core_host_group_members WHERE host_id = ?`, e.HostID)
-		if err != nil {
-			return nil, fmt.Errorf("notify: read the groups of host %s: %w", e.HostID, err)
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var g string
-			if err := rows.Scan(&g); err != nil {
-				return nil, fmt.Errorf("notify: read the groups of host %s: %w", e.HostID, err)
-			}
-			groups[g] = true
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("notify: read the groups of host %s: %w", e.HostID, err)
-		}
-	}
-	channels, err := loadChannels(ctx, tx, "")
+	channels, err := takers(ctx, tx, e.Kind, e.Severity, e.HostID)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, ch := range channels {
-		if !ch.Enabled || ch.ID == skip || severityRank[e.Severity] < severityRank[ch.MinSeverity] ||
-			len(ch.Kinds) > 0 && !slices.Contains(ch.Kinds, e.Kind) {
-			continue
+		if ch.ID != skip {
+			out = append(out, ch.ID)
 		}
-		if len(ch.GroupIDs) > 0 && !slices.ContainsFunc(ch.GroupIDs, func(g string) bool { return groups[g] }) {
-			continue
-		}
-		out = append(out, ch.ID)
 	}
 	return out, nil
+}
+
+// Receivers names the enabled channels that take an event of kind and severity about hostID, "" for no host.
+func Receivers(ctx context.Context, q coreactions.GroupQuerier, kind, severity, hostID string) ([]string, error) {
+	channels, err := takers(ctx, q, kind, severity, hostID)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(channels))
+	for i, ch := range channels {
+		names[i] = ch.Name
+	}
+	return names, nil
+}
+
+// takers is the enabled channels whose minimum severity, kinds and host
+// groups match an event of kind and severity about hostID, by name. A
+// host-less event matches only channels with no group restriction.
+func takers(ctx context.Context, q querier, kind, severity, hostID string) ([]channelRow, error) {
+	groups := map[string]bool{}
+	if hostID != "" {
+		rows, err := q.QueryContext(ctx, `SELECT group_id FROM core_host_group_members WHERE host_id = ?`, hostID)
+		if err != nil {
+			return nil, fmt.Errorf("notify: read the groups of host %s: %w", hostID, err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var g string
+			if err := rows.Scan(&g); err != nil {
+				return nil, fmt.Errorf("notify: read the groups of host %s: %w", hostID, err)
+			}
+			groups[g] = true
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("notify: read the groups of host %s: %w", hostID, err)
+		}
+	}
+	channels, err := loadChannels(ctx, q, "")
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(channels, func(ch channelRow) bool {
+		return !ch.Enabled || severityRank[severity] < severityRank[ch.MinSeverity] ||
+			len(ch.Kinds) > 0 && !slices.Contains(ch.Kinds, kind) ||
+			len(ch.GroupIDs) > 0 && !slices.ContainsFunc(ch.GroupIDs, func(g string) bool { return groups[g] })
+	}), nil
 }
 
 // alertSubject is the alert an alert event's key names: the key without its

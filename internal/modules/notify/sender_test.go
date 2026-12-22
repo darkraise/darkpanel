@@ -446,6 +446,7 @@ func TestRoutingAndDedupe(t *testing.T) {
 	off := x.webhook("off", nil)
 	x.disable(off, "off")
 
+	names := map[string]string{all: "all", crit: "crit", warn: "warn", kinds: "kinds", grp: "grp"}
 	sorted := func(ids ...string) []string { slices.Sort(ids); return ids }
 	for _, c := range []struct {
 		name string
@@ -462,6 +463,18 @@ func TestRoutingAndDedupe(t *testing.T) {
 		ev := x.emit(c.ev)
 		if got := x.recipients(ev); !slices.Equal(got, c.want) {
 			t.Errorf("%s reached %v, want %v", c.name, got, c.want)
+		}
+		// Who gets an event is known before there is one.
+		told, err := Receivers(context.Background(), x.db.Read(), c.ev.Kind, c.ev.Severity, c.ev.HostID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := make([]string, len(c.want))
+		for i, id := range c.want {
+			want[i] = names[id]
+		}
+		if slices.Sort(want); !slices.Equal(told, want) {
+			t.Errorf("%s: its receivers are %v, want %v", c.name, told, want)
 		}
 	}
 
