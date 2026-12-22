@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast, Toaster } from "darkraise-ui/components/sonner"
+import { Link, Route, Routes, useParams } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
@@ -8,6 +9,7 @@ import { destinationsDefault, plansDefault, plansRunning, plansWorst, recoveryKi
 import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 import { kitText } from "./kit"
+import BackupsRoutes from "./routes"
 
 const BASE = "POST /api/v1/hosts/h1/actions"
 const PLANS = `${BASE}/backups.plan.list/v1/read`
@@ -137,6 +139,70 @@ describe("repositories", () => {
     expect(await screen.findByLabelText("Type web-1 to confirm")).toBeTruthy()
     expect(screen.getByText("Darkpanel forgets the repository on this host. Its data at the destination stays.")).toBeTruthy()
     expect(plans).toEqual([{ input: { destination: "dst-03" } }])
+  })
+})
+
+// The host page keeps the module mounted when the host changes.
+function HostSwitch() {
+  const { hostId = "" } = useParams()
+  return (
+    <>
+      <Link to="/hosts/h2/backups">Go to h2</Link>
+      <BackupsRoutes hostId={hostId} />
+    </>
+  )
+}
+
+describe("switching to another host", () => {
+  function renderHosts(routes: Record<string, StubHandler>) {
+    const both: Record<string, StubHandler> = {}
+    for (const h of ["h1", "h2"]) {
+      const on = (route: string) => route.replace("/hosts/h1/", `/hosts/${h}/`)
+      both[on(REPOS)] = ok({ repos: reposDefault })
+      both[on(PLANS)] = ok({ plans: plansDefault })
+      both[on(SNAPSHOTS)] = ok({ snapshots: snapshotsDefault })
+      both[on("GET /api/v1/hosts/h1/modules/backups/availability")] = { body: { module: "backups", available: true, reason: null, actions: [] } }
+    }
+    const calls = stubFetch({ ...both, ...routes })
+    renderWithProviders(
+      <Routes>
+        <Route path="/hosts/:hostId/backups/*" element={<HostSwitch />} />
+      </Routes>,
+      { path: "/hosts/h1/backups" },
+    )
+    return calls
+  }
+
+  test("a kit still being revealed for the first host never shows on the second", async () => {
+    let answer: (r: StubResponse) => void = () => {}
+    const calls = renderHosts({ [REVEAL]: () => new Promise((resolve) => (answer = resolve)) })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
+    await user.click(screen.getByRole("menuitem", { name: "Reveal recovery kit" }))
+    await waitFor(() => expect(reads(calls, "backups.repo.reveal")).toHaveLength(1))
+    await user.click(screen.getByRole("link", { name: "Go to h2" }))
+    await waitFor(() => expect(calls.some((c) => c.path.includes("/hosts/h2/actions/backups.repo.list/"))).toBe(true))
+    answer({ body: { value: recoveryKit } })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.body.innerHTML).not.toContain(recoveryKit.password)
+  })
+
+  test("a change asked for on the first host is not planned on the second", async () => {
+    const planned: string[] = []
+    const plan: StubHandler = (c) => {
+      planned.push(c.path)
+      return { body: makePlan("backups.plan.run", { hostId: "h1" }) }
+    }
+    renderHosts({ [`${BASE}/backups.plan.run/v1/plan`]: plan, "POST /api/v1/hosts/h2/actions/backups.plan.run/v1/plan": plan })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Run now: nightly-files" }))
+    await screen.findByRole("button", { name: "Apply" })
+    // The browser's Back reaches another host while the dialog is open.
+    screen.getByText("Go to h2").click()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await plansTable()
+    expect(planned).toEqual(["/api/v1/hosts/h1/actions/backups.plan.run/v1/plan"])
   })
 })
 
