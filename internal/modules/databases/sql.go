@@ -337,7 +337,9 @@ func DumpCmd(ctx context.Context, api Execer, inst Instance, db string) (dockera
 			Env: append(pgSession(inst), "PGCLIENTENCODING="+strings.TrimSpace(string(encoding)))}, nil
 	}
 	return dockerapi.ExecCreate{
-		Cmd: []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", db},
+		// With the GTIDs that the server has executed, a dump would not load
+		// into the same server again.
+		Cmd: []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--set-gtid-purged=OFF", "--", db},
 		Env: []string{"MYSQL_PWD=" + inst.SuperPassword},
 	}, nil
 }
