@@ -680,6 +680,27 @@ func TestInplaceVolume(t *testing.T) {
 		}
 	})
 
+	// Starting them has its own time, of which a restore of hours uses none.
+	t.Run("containers start again after a long restore", func(t *testing.T) {
+		old := startAgainTimeout
+		startAgainTimeout = time.Second
+		t.Cleanup(func() { startAgainTimeout = old })
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		r.fake.restore = func(core.Cmd) error {
+			time.Sleep(startAgainTimeout + 100*time.Millisecond)
+			return nil
+		}
+		r.restored(in)
+		want := []string{"stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"}
+		if got := r.docker.take(); !slices.Equal(got, want) {
+			t.Errorf("events %q, want %q", got, want)
+		}
+		if left := r.stopFiles(); len(left) != 0 {
+			t.Errorf("stop-state files %q remain though every container started", left)
+		}
+	})
+
 	t.Run("a container that will not start stays listed", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
