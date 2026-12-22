@@ -527,6 +527,48 @@ func TestRepoInitLocation(t *testing.T) {
 	r.leaks(pw, secret)
 }
 
+// A B2 destination reaches the host through its own fields: the application
+// key as the secret and the location at Backblaze's S3 endpoint.
+func TestRepoInitAtB2(t *testing.T) {
+	r := newRepoRig(t)
+	d, _ := r.env.run("create", b2Input("b2"))
+	r.destination = d.ID
+	const location = "s3:https://s3.us-west-004.backblazeb2.com/panel-backups/fleet/web-1"
+	wantCalls := func(label string, repo func(string) bool, want ...string) {
+		t.Helper()
+		if got := r.run.ran(); !slices.Equal(got, want) {
+			t.Errorf("%s ran %v, want %v", label, got, want)
+		}
+		for i, args := range r.run.args {
+			at := slices.Index(args, "--repo") + 1
+			if at == 0 || !repo(args[at]) {
+				t.Errorf("%s ran restic with %q, want the B2 bucket's S3 location", label, args)
+			}
+			if env := r.run.envs[i]; env["AWS_ACCESS_KEY_ID"] != "0012ab" || env["AWS_SECRET_ACCESS_KEY"] != secret {
+				t.Errorf("%s gave restic the key %q and secret %q, want the application key's id and value", label,
+					env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"])
+			}
+			if strings.Contains(strings.Join(args, " "), secret) {
+				t.Errorf("%s has the application key on the arguments %q", label, args)
+			}
+		}
+	}
+
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	raw, err := r.destinationTest(admin, repoHost)
+	if err != nil || !strings.Contains(string(raw), controller.ProbeReachable) {
+		t.Errorf("a test of the B2 destination: %s, %v; want %s", raw, err, controller.ProbeReachable)
+	}
+	wantCalls("the test", func(repo string) bool { return strings.HasPrefix(repo, strings.TrimSuffix(location, "web-1")) }, "cat config")
+
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	if _, cv := r.init(false); cv.State != core.StateCompleted || r.agentRows() != 1 {
+		t.Fatalf("init: %s, error %+v, %d host rows", cv.State, cv.Error, r.agentRows())
+	}
+	wantCalls("init", func(repo string) bool { return repo == location }, "cat config", "init")
+	r.leaks(secret)
+}
+
 func TestRepoInitUndoKeepsThePassword(t *testing.T) {
 	r := newRepoRig(t)
 	r.run.set(map[string]core.CmdResult{"cat config": noRepo})

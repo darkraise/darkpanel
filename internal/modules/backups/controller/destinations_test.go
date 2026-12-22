@@ -230,51 +230,84 @@ func sftpInput(t *testing.T, name string) controller.DestinationInput {
 		KnownHosts: knownHosts(t, "backup.example.com")}}
 }
 
+func b2Input(name string) controller.DestinationInput {
+	return controller.DestinationInput{Name: name, Kind: controller.KindB2, B2: &controller.B2Input{
+		Bucket: "panel-backups", Prefix: "fleet", Region: "us-west-004", KeyID: "0012ab", ApplicationKey: secret}}
+}
+
 func TestDestinationSecretsWriteOnly(t *testing.T) {
-	e := newEnv(t)
-	d, cv := e.run("create", s3Input("offsite"))
-	if bytes.Contains(cv.Output, []byte(secret)) || !bytes.Contains(cv.Output, []byte(`"secretKeyStored":true`)) {
-		t.Errorf("create answers %s; want secretKeyStored true and no secret", cv.Output)
-	}
-	if d.CredentialsVersion != 1 {
-		t.Errorf("create: credentials version %d, want 1", d.CredentialsVersion)
-	}
-	if bytes.Contains(e.stored(d.ID), []byte(secret)) {
-		t.Error("the stored destination holds the secret key in the clear")
-	}
-	if got := e.secrets(d.ID)[controller.SecretS3Key]; got != secret {
-		t.Errorf("sealed secret key %q, want %q", got, secret)
-	}
-	list, raw := e.list()
-	if bytes.Contains(raw, []byte(secret)) || len(list.Destinations) != 1 || !list.Destinations[0].S3.SecretKeyStored {
-		t.Errorf("list answers %s; want the destination, secretKeyStored true and no secret", raw)
-	}
+	for _, c := range []struct {
+		kind, key, stored string
+		input             func(name string) controller.DestinationInput
+		set               func(in controller.DestinationInput, v string)
+	}{
+		{controller.KindS3, controller.SecretS3Key, `"secretKeyStored":true`, s3Input,
+			func(in controller.DestinationInput, v string) { in.S3.SecretKey = v }},
+		{controller.KindB2, controller.SecretB2Key, `"applicationKeyStored":true`, b2Input,
+			func(in controller.DestinationInput, v string) { in.B2.ApplicationKey = v }},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			e := newEnv(t)
+			shows := func(label string, answer any, stored bool) {
+				t.Helper()
+				b, err := json.Marshal(answer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bytes.Contains(b, []byte(secret)) || bytes.Contains(b, []byte("N3W-secret")) || stored && !bytes.Contains(b, []byte(c.stored)) {
+					t.Errorf("%s answers %s; want %s and no secret", label, b, c.stored)
+				}
+			}
+			pv, err := e.plan("create", c.input("offsite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			shows("the plan of create", pv, false)
+			d, cv := e.run("create", c.input("offsite"))
+			shows("create", cv.Output, true)
+			if d.CredentialsVersion != 1 {
+				t.Errorf("create: credentials version %d, want 1", d.CredentialsVersion)
+			}
+			if bytes.Contains(e.stored(d.ID), []byte(secret)) {
+				t.Error("the stored destination holds the secret in the clear")
+			}
+			if got := e.secrets(d.ID); len(got) != 1 || got[c.key] != secret {
+				t.Errorf("sealed secrets %q, want %q alone under %s", got, secret, c.key)
+			}
+			list, raw := e.list()
+			shows("list", raw, true)
+			if len(list.Destinations) != 1 {
+				t.Errorf("list answers %s; want the destination", raw)
+			}
 
-	keep := updateOf(d.ID, s3Input("offsite"))
-	keep.S3.SecretKey = ""
-	d, cv = e.run("update", keep)
-	if got := e.secrets(d.ID)[controller.SecretS3Key]; got != secret || d.CredentialsVersion != 2 {
-		t.Errorf("update without a secret: secret %q, version %d; want %q kept, version 2", got, d.CredentialsVersion, secret)
-	}
-	if bytes.Contains(cv.Output, []byte(secret)) {
-		t.Errorf("update answers %s, which holds the secret", cv.Output)
-	}
+			update := func(v string) controller.DestinationUpdateInput {
+				in := c.input("offsite")
+				c.set(in, v)
+				return updateOf(d.ID, in)
+			}
+			d, cv = e.run("update", update(""))
+			if got := e.secrets(d.ID)[c.key]; got != secret || d.CredentialsVersion != 2 {
+				t.Errorf("update without a secret: secret %q, version %d; want %q kept, version 2", got, d.CredentialsVersion, secret)
+			}
+			shows("update", cv.Output, true)
 
-	replace := updateOf(d.ID, s3Input("offsite"))
-	replace.S3.SecretKey = "N3W-secret"
-	d, _ = e.run("update", replace)
-	if got := e.secrets(d.ID)[controller.SecretS3Key]; got != "N3W-secret" || d.CredentialsVersion != 3 {
-		t.Errorf("update with a secret: secret %q, version %d; want N3W-secret, version 3", got, d.CredentialsVersion)
-	}
+			d, cv = e.run("update", update("N3W-secret"))
+			if got := e.secrets(d.ID)[c.key]; got != "N3W-secret" || d.CredentialsVersion != 3 {
+				t.Errorf("update with a secret: secret %q, version %d; want N3W-secret, version 3", got, d.CredentialsVersion)
+			}
+			shows("update with a secret", cv.Output, true)
 
-	entries, _, err := e.audit.List(context.Background(), core.AuditQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, en := range entries {
-		if b, _ := json.Marshal(en); bytes.Contains(b, []byte(secret)) || bytes.Contains(b, []byte("N3W-secret")) {
-			t.Errorf("journal entry %s holds a secret", b)
-		}
+			entries, _, err := e.audit.List(context.Background(), core.AuditQuery{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) == 0 {
+				t.Error("the journal is empty")
+			}
+			for _, en := range entries {
+				shows("the journal", en, false)
+			}
+		})
 	}
 }
 
