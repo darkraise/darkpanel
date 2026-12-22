@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -101,7 +101,7 @@ function setup({ scope = "admin", session = adminSession, ends = [], error = { c
     changes[n]!.end = end
     await client.invalidateQueries({ queryKey: changeQueryKey(changes[n]!.change.id) })
   }
-  return { calls, planned, finish, user: userEvent.setup() }
+  return { calls, planned, finish, client, user: userEvent.setup() }
 }
 
 type User = ReturnType<typeof userEvent.setup>
@@ -277,6 +277,76 @@ describe("the stack sheet", () => {
     fail = false
     await press(user, "Retry")
     expect(await within(sheet).findByRole("table", { name: "Deploy history" })).toBeTruthy()
+  })
+
+  test("a read that fails after it answered says so, has Retry, and keeps the list and the sheet", async () => {
+    let fail = false
+    const answer = (output: unknown) => () => (fail ? problem(503, "unavailable", "the host is offline") : ok(output))
+    const { user, client } = setup({ routes: { [LIST]: answer({ stacks: stacksBehind }), [GET]: answer(stackDetail) } })
+    const table = await screen.findByRole("table", { name: "Stacks" })
+    const sheet = await openSheet(user)
+    const history = within(sheet).getByRole("table", { name: "Deploy history" })
+    fail = true
+    await act(() => client.invalidateQueries({ queryKey: ["resource", "h1"] }))
+    const error = await within(sheet).findByText("Couldn't load the stack: the host is offline")
+    expect(await screen.findByText("Couldn't load the stacks: the host is offline")).toBeTruthy()
+    expect([table.isConnected, history.isConnected]).toEqual([true, true])
+    fail = false
+    await user.click(within(sheet).getByRole("button", { name: "Retry" }))
+    await waitFor(() => expect(error.isConnected).toBe(false))
+    expect(history.isConnected).toBe(true)
+    // Not the title of the warning that stands above the error.
+    await waitFor(() => expect(document.activeElement).toBe(within(sheet).getByRole("heading", { level: 2, name: "shop" })))
+  })
+
+  // A page whose stack is deleted here, or by someone else, while its sheet is
+  // open. The list asks Docker, so it answers later than the sheet's own read.
+  function deletable() {
+    const state = { deleted: false }
+    const listed: (() => void)[] = []
+    const setUp = setup({
+      ends: ["applying"],
+      routes: {
+        [LIST]: () => (state.deleted ? new Promise<StubResponse>((resolve) => listed.push(() => resolve(ok({ stacks: [] })))) : ok({ stacks: stacksBehind })),
+        [GET]: () => (state.deleted ? problem(404, "not_found", "stack shop does not exist") : ok(stackDetail)),
+      },
+    })
+    return { ...setUp, state, listed }
+  }
+
+  test("a stack deleted from its own sheet closes the sheet and is no failed read", async () => {
+    const { user, finish, state, listed, calls } = deletable()
+    const sheet = await openSheet(user)
+    await user.click(within(sheet).getByRole("button", { name: "Delete" }))
+    await press(user, "Review change")
+    const change = await screen.findByRole("dialog", { name: "Delete stack shop" })
+    await user.type(await within(change).findByLabelText("Type shop to confirm"), "shop")
+    await user.click(within(change).getByRole("button", { name: "Apply" }))
+    await within(change).findByText("applying")
+    const read = () => calls.filter((c) => c.path.includes("stacks.stack.get")).length
+    const before = read()
+    state.deleted = true
+    await act(() => finish(0, "completed"))
+    await within(change).findByTestId("change-done")
+    await waitFor(() => expect(read()).toBeGreaterThan(before))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(sheet.isConnected).toBe(true)
+    expect(screen.queryByText(/Couldn't load/)).toBeNull()
+    expect(listed).toHaveLength(1)
+    await act(async () => listed[0]!())
+    await waitFor(() => expect(sheet.isConnected).toBe(false))
+    expect(screen.queryByText(/Couldn't load/)).toBeNull()
+  })
+
+  test("a sheet whose stack someone else deleted has the list read again, and closes with it", async () => {
+    const { user, client, state, listed } = deletable()
+    const sheet = await openSheet(user)
+    state.deleted = true
+    await act(() => client.invalidateQueries({ queryKey: ["resource", "h1", "stacks", "stack.get"] }))
+    await waitFor(() => expect(listed).toHaveLength(1))
+    expect(within(sheet).queryByText(/does not exist/)).toBeNull()
+    await act(async () => listed[0]!())
+    await waitFor(() => expect(sheet.isConnected).toBe(false))
   })
 
   test("Escape closes a dialog above the sheet and leaves the sheet", async () => {

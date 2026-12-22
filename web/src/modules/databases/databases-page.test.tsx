@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -112,7 +112,7 @@ function setup({ scope = "admin", ends = [], output = { body: { value: instanceC
     changes[n]!.end = end
     await client.invalidateQueries({ queryKey: changeQueryKey(changes[n]!.change.id) })
   }
-  return { calls, planned, finish, user: userEvent.setup() }
+  return { calls, planned, finish, client, user: userEvent.setup() }
 }
 
 type User = ReturnType<typeof userEvent.setup>
@@ -478,6 +478,51 @@ describe("the instance sheet", () => {
     fail = false
     await user.click(within(sheet).getByRole("button", { name: "Retry" }))
     expect(await within(sheet).findByRole("table", { name: "Users" })).toBeTruthy()
+  })
+
+  test("a read that fails after it answered says so, has Retry, and keeps the list and the sheet", async () => {
+    let fail = false
+    const answer = (output: unknown) => () => (fail ? problem(503, "unavailable", "the host is offline") : ok(output))
+    const { user, client } = setup({ routes: { [LIST]: answer(instancesDefault), [GET]: answer(instanceDetail) } })
+    const table = await screen.findByRole("table", { name: "Database instances" })
+    const sheet = await openSheet(user, "shop-db")
+    const users = await within(sheet).findByRole("table", { name: "Users" })
+    fail = true
+    await act(() => client.invalidateQueries({ queryKey: ["resource", "h1"] }))
+    const error = await within(sheet).findByText("Couldn't load the databases and users: the host is offline")
+    expect(await screen.findByText("Couldn't load the database instances: the host is offline")).toBeTruthy()
+    expect([table.isConnected, users.isConnected]).toEqual([true, true])
+    fail = false
+    await user.click(within(sheet).getByRole("button", { name: "Retry" }))
+    await waitFor(() => expect(error.isConnected).toBe(false))
+    expect(users.isConnected).toBe(true)
+  })
+
+  test("one that was stopped since says nothing of a read that failed before", async () => {
+    let list: unknown = instancesDefault
+    const { user, client } = setup({ routes: { [LIST]: () => ok(list), [GET]: problem(503, "unavailable", "instance shop-db did not answer") } })
+    const sheet = await openSheet(user, "shop-db")
+    expect(await within(sheet).findByRole("alert")).toBeTruthy()
+    list = { ...instancesDefault, instances: [{ ...instancesDefault.instances[0]!, state: "exited", health: "" }] }
+    await act(() => client.invalidateQueries({ queryKey: ["resource", "h1"] }))
+    expect(await within(sheet).findByText("The instance is not running. Start it to see its databases and users.")).toBeTruthy()
+    expect(within(sheet).queryByRole("alert")).toBeNull()
+  })
+
+  test("an instance without a database or a user says so, and a database comes first", async () => {
+    const { user } = setup({ routes: { [GET]: ok({ ...instanceDetail, databases: [], users: [] }) } })
+    const sheet = await openSheet(user, "shop-db")
+    for (const text of ["No databases yet.", "No users yet.", "Add a database first; a user is given access to one."]) expect(await within(sheet).findByText(text)).toBeTruthy()
+    expect(within(sheet).queryByRole("table")).toBeNull()
+    expect(within(sheet).getByRole("button", { name: "Add database" })).toBeTruthy()
+    expect(within(sheet).queryByRole("button", { name: "Add user" })).toBeNull()
+  })
+
+  test("names of 60 characters keep their full text in a tooltip", async () => {
+    const long = (prefix: string) => prefix.padEnd(60, "_segment")
+    const { user } = setup({ routes: { [GET]: ok({ ...instanceDetail, databases: [{ name: long("db"), bytes: 1 }], users: [{ name: long("user"), grants: [] }] }) } })
+    const sheet = await openSheet(user, "shop-db")
+    for (const name of [long("db"), long("user")]) expect((await within(sheet).findByTitle(name)).textContent).toBe(name)
   })
 
   test("a name the module's actions do not take has none", async () => {

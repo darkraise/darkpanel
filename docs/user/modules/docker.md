@@ -6,7 +6,10 @@ on it. It talks to the Engine through its socket and never runs the `docker`
 program, except to read and run a Compose project. It runs in the agent on each
 host. Its page in the web interface is `/hosts/<id>/docker`, with tabs for
 containers, images, networks, volumes and projects, and a page for each
-container with its logs, statistics, details and firewall exposure.
+container with its logs, statistics, details and firewall exposure. A list that
+cannot be read says why and has **Retry**; what it showed before stays below.
+While a host has no container or project, an admin finds a link to its
+**Stacks** tab in their place, if its [stacks](stacks.md) module is on.
 
 ## Requirements
 

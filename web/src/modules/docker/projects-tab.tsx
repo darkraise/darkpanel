@@ -9,7 +9,8 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { CirclePlay, CircleStop, Download, RotateCw } from "lucide-react"
-import { errorMessage, readResource } from "@/api/client"
+import { readResource } from "@/api/client"
+import { ReadState } from "@/components/section"
 import { Fact } from "@/components/visual/fact"
 import type { Status } from "@/components/visual/status"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -17,6 +18,7 @@ import { formatTime } from "@/lib/format"
 import { Can } from "@/session/can"
 import { DockerChange } from "./docker-change"
 import { matches, OWNERS, projectOwner, projectStates, projectUpdate, updatable, type Filter, type ImageUpdates, type ProjectUpdate } from "./image-updates"
+import { NoneYet } from "./none-yet"
 import { DOCKER_MODULE, dockerKey, type DockerProject } from "./types"
 import { AutomaticUpdates, ProjectUpdates, UpdatesFrame } from "./updates"
 import type { ImageUpdatesView } from "./use-image-updates"
@@ -175,17 +177,9 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow }:
   })
 
   let content
-  if (query.isPending) {
-    content = <Spinner aria-label="Loading projects" />
-  } else if (query.isError) {
-    content = (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(query.error)}</AlertDescription>
-      </Alert>
-    )
-  } else if (query.data.projects.length === 0) {
-    content = <EmptyState title={NO_MATCH.all} />
-  } else {
+  if (query.data?.projects.length === 0) {
+    content = <NoneYet hostId={hostId} title={NO_MATCH.all} />
+  } else if (query.data !== undefined) {
     const { data } = updates
     const shown = data === undefined ? query.data.projects : query.data.projects.filter((p) => matches(filter, projectStates(data, p.name)))
     const updating = (name: string) => {
@@ -211,6 +205,7 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow }:
 
   return (
     <div className="flex flex-col gap-4">
+      <ReadState what="the projects" read={query} loading={<Spinner aria-label="Loading projects" />} />
       {content}
       <DockerChange
         hostId={hostId}

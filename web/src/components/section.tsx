@@ -1,8 +1,8 @@
-import { useRef, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { Button } from "darkraise-ui/components/button"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { errorMessage } from "@/api/client"
+import { useFailure, type Read } from "@/lib/use-failure"
 import { LeavingButton } from "./busy-button"
 
 export function SectionTitle({ id, title, action }: { id: string; title: string; action?: ReactNode }) {
@@ -36,17 +36,32 @@ export function Loading({ label }: { label: string }) {
   )
 }
 
-export function LoadError({ what, error, onRetry }: { what: string; error: unknown; onRetry: () => void }) {
+function LoadError({ what, failure, read }: { what: string; failure: Error; read: Read }) {
+  // An alert whose text stays the same is not read out again, so a Retry that
+  // failed puts it there anew. A poll that fails again says nothing.
+  const [retries, setRetries] = useState(0)
+  async function retry() {
+    const { isError } = await read.refetch()
+    if (isError) setRetries((n) => n + 1)
+  }
   return (
     <Alert variant="destructive" role="alert">
       <AlertDescription className="flex flex-col items-start gap-2">
-        <span>{`Couldn't load ${what}: ${errorMessage(error)}`}</span>
-        <Button size="sm" variant="outline" onClick={onRetry}>
+        <span key={retries}>{`Couldn't load ${what}: ${errorMessage(failure)}`}</span>
+        <LeavingButton size="sm" variant="outline" busy={read.isFetching} onClick={() => void retry()}>
           Retry
-        </Button>
+        </LeavingButton>
       </AlertDescription>
     </Alert>
   )
+}
+
+// ReadState says of a read, above what it showed before, why its last answer
+// failed, with Retry, or that its first one is still to come.
+export function ReadState({ what, read, loading = <Loading label={`Loading ${what}`} /> }: { what: string; read: Read; loading?: ReactNode }) {
+  const failure = useFailure(read)
+  if (failure !== null) return <LoadError what={what} failure={failure} read={read} />
+  return read.isPending ? loading : null
 }
 
 export function Truncated({ text, width }: { text: string; width: string }) {

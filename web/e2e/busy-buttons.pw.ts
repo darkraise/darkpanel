@@ -93,6 +93,20 @@ test("Show more of the last page, whose text takes the focus while the rows stay
   expect(Math.abs((await last.boundingBox())!.y - before), "the row above the new ones").toBeLessThan(120)
 })
 
+test("Retry, until the list is there and its heading takes the focus", async ({ page }) => {
+  await mockApi(page, { signedIn: true, m12: true })
+  const read = await held(page, /databases\.instance\.list\/v1\/read$/, (n) => (n < 2 ? refusal(409, "host.offline", "the host is offline") : { body: { output: m12.instancesDefault } }))
+  await page.goto(url(`/hosts/${HOST_ID}/databases`))
+  await expect.poll(read.asked).toBe(1)
+  read.release()
+  const button = await works(page, "Retry", read)
+  await expect(button).toHaveAttribute("aria-busy", "false")
+  await expect(button).toBeFocused()
+  await works(page, "Retry", read)
+  await expect(page.getByRole("table", { name: "Database instances" })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 2, name: "Databases" })).toBeFocused()
+})
+
 test("Reveal, when the code is not given", async ({ page }) => {
   await mockApi(page, { signedIn: true, m12: true })
   await page.route(/databases\.superuser\.reveal\/v1\/reveal$/, (route) => route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify(refusal(403, "auth.step_up_required", "enter an authenticator code to continue").body) }))

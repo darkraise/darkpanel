@@ -5,7 +5,7 @@ import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { CheckField, FormDialog, TextField } from "@/components/form-dialog"
-import { Loading, LoadError } from "@/components/section"
+import { ReadState } from "@/components/section"
 import { useFormPlan } from "@/lib/form-plan"
 import type { Review } from "@/lib/reviews"
 import { envNameProblem, envValueProblem, stackQuery, type Stack, type StackDetail } from "./stacks"
@@ -117,7 +117,7 @@ export function SecretsForm(props: SecretsFormProps) {
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{MASKED}</DialogDescription>
         </DialogHeader>
-        {detail.isPending ? <Loading label="Loading the secrets" /> : <LoadError what="the secrets" error={detail.error} onRetry={() => void detail.refetch()} />}
+        <ReadState what="the secrets" read={detail} />
       </DialogContent>
     </Dialog>
   )

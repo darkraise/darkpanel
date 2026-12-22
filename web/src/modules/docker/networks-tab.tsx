@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "darkraise-ui/components/dialog"
@@ -10,7 +9,8 @@ import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Trash2 } from "lucide-react"
-import { errorMessage, readResource } from "@/api/client"
+import { readResource } from "@/api/client"
+import { ReadState } from "@/components/section"
 import { DockerChange } from "./docker-change"
 import { DOCKER_MODULE, dockerKey, type DockerNetwork } from "./types"
 import { Can } from "@/session/can"
@@ -191,15 +191,7 @@ export function NetworksTab({ hostId }: { hostId: string }) {
   })
 
   let content
-  if (query.isPending) {
-    content = <Spinner aria-label="Loading networks" />
-  } else if (query.isError) {
-    content = (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(query.error)}</AlertDescription>
-      </Alert>
-    )
-  } else {
+  if (query.data !== undefined) {
     content = (
       <NetworkTable
         networks={query.data.networks}
@@ -215,6 +207,7 @@ export function NetworksTab({ hostId }: { hostId: string }) {
           onPlan={(input) => setPending({ action: "docker.network.create", title: `Create network ${String(input.name)}`, input })}
         /></Can>
       </div>
+      <ReadState what="the networks" read={query} loading={<Spinner aria-label="Loading networks" />} />
       {content}
       <DockerChange
         hostId={hostId}

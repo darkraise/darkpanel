@@ -117,7 +117,7 @@ test("a read that fails says so and keeps the alerts, the rules and the focus", 
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
 })
 
-test("alerts that were never read keep the rules and the focus through each poll", async () => {
+test("alerts that were never read keep the rules and the focus on Retry through each poll", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   const waiting: ((r: StubResponse) => void)[] = []
   const busy = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the controller is busy", code: "unavailable" } }
@@ -131,16 +131,19 @@ test("alerts that were never read keep the rules and the focus through each poll
   expect(screen.queryByRole("heading", { name: "Rules" })).toBeNull()
   await answer(busy)
   expect(await screen.findByText("Couldn't load alerts: the controller is busy")).toBeTruthy()
-  const held = await screen.findByRole("switch", { name: "Host offline enabled" })
-  held.focus()
-  for (const next of [busy, { body: { output: { alerts } } }]) {
+  const held = [await screen.findByRole("switch", { name: "Host offline enabled" }), screen.getByRole("button", { name: "Retry" })]
+  for (const element of held) {
+    element.focus()
     await act(() => vi.advanceTimersByTimeAsync(60_000))
     await waitFor(() => expect(waiting).toHaveLength(1))
-    expect([held.isConnected, document.activeElement === held]).toEqual([true, true])
-    await answer(next)
-    expect([held.isConnected, document.activeElement === held]).toEqual([true, true])
+    expect([held.map((h) => h.isConnected), document.activeElement === element]).toEqual([[true, true], true])
+    await answer(busy)
+    expect([held.map((h) => h.isConnected), document.activeElement === element]).toEqual([[true, true], true])
   }
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  await answer({ body: { output: { alerts } } })
   expect(await screen.findByRole("table", { name: "Firing alerts" })).toBeTruthy()
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Alerts" })))
 })
 
 test("UX-5 the rule's switch applies through the change dialog", async () => {

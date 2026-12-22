@@ -1,22 +1,22 @@
-import { useRef, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { RotateCw } from "lucide-react"
 import { Link } from "react-router"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "darkraise-ui/components/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { listUsers, USERS_QUERY_KEY } from "@/api/client"
+import { ApiError, listUsers, USERS_QUERY_KEY } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
 import { CopyField } from "@/components/secret-clipboard"
-import { Loading, LoadError, Section, ShowMore, Truncated } from "@/components/section"
+import { ReadState, Section, ShowMore, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo, formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
-import { actionsOf, actorText, autoDeploying, behindText, deployRange, deployResult, fetchWords, short, SIGN_IN, stackQuery, stoppedAt, type Commit, type Deploy, type Stack, type StackDetail, type StackPick } from "./stacks"
+import { actionsOf, actorText, autoDeploying, behindText, deployRange, deployResult, fetchWords, short, SIGN_IN, stackQuery, stacksKey, stoppedAt, type Commit, type Deploy, type Stack, type StackDetail, type StackPick } from "./stacks"
 
 const FIRST_COMMITS = 10
 
@@ -142,15 +142,20 @@ export function StackSheet({ hostId, stack: row, operator, admin, covered, deplo
     ...stackQuery(hostId, row.name),
     refetchInterval: (q) => refreshMs(deploying || (q.state.data !== undefined && autoDeploying(q.state.data))),
   })
+  const client = useQueryClient()
+  // A deleted stack leaves the list, which closes its sheet. The list may still
+  // be on its way, after a delete, or not be asked for yet, after another user's.
+  const gone = detail.error instanceof ApiError && detail.error.code === "not_found"
+  useEffect(() => {
+    if (gone) void client.invalidateQueries({ queryKey: stacksKey(hostId, "stack.list") }, { cancelRefetch: false })
+  }, [client, gone, hostId])
   const stack: Stack = detail.data ?? row
   const { name, repository, branch, deployed, head, trusted, fetchResult, fetchedAt } = stack
   const stopped = stoppedAt(stack)
   const fetched = fetchWords(fetchResult)
 
   let content
-  if (detail.isPending) content = <Loading label="Loading the stack" />
-  else if (detail.data === undefined) content = <LoadError what="the stack" error={detail.error} onRetry={() => void detail.refetch()} />
-  else {
+  if (detail.data !== undefined) {
     const { commits, deploys, envNames } = detail.data
     content = (
       <>
@@ -234,6 +239,7 @@ export function StackSheet({ hostId, stack: row, operator, admin, covered, deplo
               </AlertDescription>
             </Alert>
           )}
+          {!(gone && detail.data !== undefined) && <ReadState what="the stack" read={detail} />}
           {content}
         </SheetBody>
       </SheetContent>

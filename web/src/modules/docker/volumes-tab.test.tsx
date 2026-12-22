@@ -63,7 +63,7 @@ test("shows the reason when the volumes cannot be read", async () => {
   vtRender([], {
     [VT_LIST]: { status: 503, body: { type: "about:blank", title: "Docker unavailable", status: 503, detail: "the Docker daemon is not reachable", code: "docker.engine_unavailable" } },
   })
-  expect((await screen.findByRole("alert")).textContent).toBe("the Docker daemon is not reachable")
+  expect(await within(await screen.findByRole("alert")).findByText("Couldn't load the volumes: the Docker daemon is not reachable")).toBeTruthy()
 })
 
 test("removing a volume plans docker.volume.remove with its name, and an owned volume cannot be removed", async () => {

@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
@@ -10,7 +9,8 @@ import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Trash2 } from "lucide-react"
-import { errorMessage, readResource } from "@/api/client"
+import { readResource } from "@/api/client"
+import { ReadState } from "@/components/section"
 import { formatBytes } from "@/lib/format"
 import { DockerChange } from "./docker-change"
 import { DOCKER_MODULE, dockerKey, type DockerImage } from "./types"
@@ -93,17 +93,9 @@ export function ImagesTab({ hostId }: { hostId: string }) {
   }
 
   let content
-  if (query.isPending) {
-    content = <Spinner aria-label="Loading the images" />
-  } else if (query.isError) {
-    content = (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(query.error)}</AlertDescription>
-      </Alert>
-    )
-  } else if (images.length === 0) {
+  if (query.data?.images.length === 0) {
     content = <EmptyState title="No images" />
-  } else {
+  } else if (query.data !== undefined) {
     content = (
       <ImageTable
         images={images}
@@ -120,6 +112,7 @@ export function ImagesTab({ hostId }: { hostId: string }) {
           Prune images
         </Button></Can>
       </div>
+      <ReadState what="the images" read={query} loading={<Spinner aria-label="Loading the images" />} />
       {content}
       <Dialog open={pulling} onOpenChange={setPulling}>
         <DialogContent>

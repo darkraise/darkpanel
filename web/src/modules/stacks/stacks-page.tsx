@@ -8,7 +8,7 @@ import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ReviewDialog } from "@/components/review-dialog"
-import { Loading, LoadError, Truncated } from "@/components/section"
+import { ReadState, Truncated } from "@/components/section"
 import { UpdatesWait } from "@/components/updates-wait"
 import { StatusPill } from "@/components/visual/status-pill"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
@@ -203,10 +203,8 @@ export function StacksPage({ hostId }: { hostId: string }) {
   const stacks = list.data?.stacks
   const add = <Button onClick={() => setForm({ kind: "add" })}>Add stack</Button>
   let body
-  if (list.isPending) body = <Loading label="Loading the stacks" />
-  else if (stacks === undefined) body = <LoadError what="the stacks" error={list.error} onRetry={() => void list.refetch()} />
-  else if (stacks.length === 0) body = <EmptyState icon={<Layers aria-hidden />} title="No stacks yet" description="A stack deploys a Compose project from a Git repository." action={admin ? add : undefined} />
-  else {
+  if (stacks?.length === 0) body = <EmptyState icon={<Layers aria-hidden />} title="No stacks yet" description="A stack deploys a Compose project from a Git repository." action={admin ? add : undefined} />
+  else if (stacks !== undefined) {
     body = (
       <>
         {admin && <div className="flex justify-end">{add}</div>}
@@ -223,6 +221,7 @@ export function StacksPage({ hostId }: { hostId: string }) {
       <h2 className="sr-only" tabIndex={-1} {...(opened === undefined && { [FALLBACK_FOCUS]: "" })}>
         Stacks
       </h2>
+      <ReadState what="the stacks" read={list} />
       {body}
       {opened !== undefined && (
         <StackSheet

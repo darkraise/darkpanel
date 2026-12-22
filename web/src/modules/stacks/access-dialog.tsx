@@ -6,16 +6,16 @@ import { toast } from "darkraise-ui/components/sonner"
 import { errorMessage } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
 import { CopyField } from "@/components/secret-clipboard"
-import { Loading, LoadError } from "@/components/section"
+import { Loading, ReadState } from "@/components/section"
 import { gitHost, stackQuery, unfetched, type Stack } from "./stacks"
 import { useFirstFetch, type FirstFetch } from "./use-first-fetch"
 
 // DeployKey shows a stack's public key and how its Git host's key is trusted.
 function DeployKey({ hostId, name }: { hostId: string; name: string }) {
   const detail = useQuery(stackQuery(hostId, name))
-  if (detail.isError) return <LoadError what="the deploy key" error={detail.error} onRetry={() => void detail.refetch()} />
+  if (!detail.isSuccess) return <ReadState what="the deploy key" read={detail} />
   // What was read before may be the key that a rotation replaced.
-  if (detail.data === undefined || !detail.isFetchedAfterMount) return <Loading label="Loading the deploy key" />
+  if (!detail.isFetchedAfterMount) return <Loading label="Loading the deploy key" />
   const { publicKey = "", hostKey } = detail.data
   return (
     <>

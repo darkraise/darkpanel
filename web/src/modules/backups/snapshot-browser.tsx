@@ -5,7 +5,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router"
 import { Button } from "darkraise-ui/components/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
-import { Loading, LoadError, MorePages } from "@/components/section"
+import { MorePages, ReadState } from "@/components/section"
 import { formatBytes, formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -98,11 +98,8 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
           </span>
         ))}
       </nav>
-      {list.isPending ? (
-        <Loading label="Loading the folder" />
-      ) : list.data === undefined ? (
-        <LoadError what="the folder" error={list.error} onRetry={() => void list.refetch()} />
-      ) : entries.length === 0 ? (
+      <ReadState what="the folder" read={list} />
+      {list.data === undefined ? null : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">This folder is empty.</p>
       ) : (
         <div className={STACKED_FRAME}>

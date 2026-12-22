@@ -11,7 +11,7 @@ import { toast } from "darkraise-ui/components/sonner"
 import { changeError, changeInProgress, changeQueryKey, errorMessage, getChange, listSteps, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
-import { Loading, LoadError } from "@/components/section"
+import { Loading, ReadState } from "@/components/section"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
 import { takeChangeOutput, useChangeEnd } from "@/lib/change-output"
 import { backupsKey, type RecoveryKit } from "./backups"
@@ -53,8 +53,7 @@ function PickForm({ hostName, taken, picked, onPick, onCancel, onReview }: { hos
   const destination = free.find((d) => d.id === picked) ?? free[0]
 
   let body
-  if (list.isPending) body = <Loading label="Loading the destinations" />
-  else if (list.data === undefined) body = <LoadError what="the backup destinations" error={list.error} onRetry={() => void list.refetch()} />
+  if (list.data === undefined) body = <ReadState what="the backup destinations" read={list} loading={<Loading label="Loading the destinations" />} />
   else if (destination === undefined) {
     body = (
       <p className="text-sm">

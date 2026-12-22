@@ -14,7 +14,7 @@ import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ChangeDialog } from "@/components/change-dialog"
-import { Loading, LoadError, MorePages, SectionTitle, Truncated } from "@/components/section"
+import { Loading, MorePages, ReadState, SectionTitle, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type DestinationKind } from "@/lib/backup-destinations"
 import { useChangeEnd } from "@/lib/change-output"
@@ -321,11 +321,8 @@ function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]
           ) : undefined
         }
       />
-      {list.isPending ? (
-        <Loading label="Loading the snapshots" />
-      ) : list.data === undefined ? (
-        <LoadError what="the snapshots" error={list.error} onRetry={() => void list.refetch()} />
-      ) : snapshots.length === 0 ? (
+      <ReadState what="the snapshots" read={list} />
+      {list.data === undefined ? null : snapshots.length === 0 ? (
         <p className="text-sm text-muted-foreground">No snapshots yet. The first run of a plan makes them.</p>
       ) : (
         <SnapshotsTable hostId={hostId} repo={repo} snapshots={snapshots} onRestore={onRestore && ((snapshot) => onRestore({ repo, snapshot }))} />
@@ -345,11 +342,8 @@ function RestoredCopies({ hostId, onDelete }: { hostId: string; onDelete?: (r: R
   return (
     <section aria-labelledby="backup-copies" className="flex flex-col gap-3">
       <SectionTitle id="backup-copies" title="Restored copies" />
-      {list.isPending ? (
-        <Loading label="Loading the restored copies" />
-      ) : list.data === undefined ? (
-        <LoadError what="the restored copies" error={list.error} onRetry={() => void list.refetch()} />
-      ) : list.data.restores.length === 0 ? (
+      <ReadState what="the restored copies" read={list} />
+      {list.data === undefined ? null : list.data.restores.length === 0 ? (
         <p className="text-sm text-muted-foreground">No restored copies. Restore on a snapshot makes one.</p>
       ) : (
         <div className={STACKED_FRAME}>
@@ -502,9 +496,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   const addPlan = <Button onClick={() => setForm({})}>Add plan</Button>
 
   let body
-  if (repos.isPending) body = <Loading label="Loading the repositories" />
-  else if (repos.data === undefined) body = <LoadError what="the repositories" error={repos.error} onRetry={() => void repos.refetch()} />
-  else if (repos.data.repos.length === 0) {
+  if (repos.data?.repos.length === 0) {
     body = (
       <EmptyState
         icon={<DatabaseBackup aria-hidden />}
@@ -513,7 +505,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
         action={fleetAdmin ? setUp : undefined}
       />
     )
-  } else {
+  } else if (repos.data !== undefined) {
     body = (
       <>
         <div className={repos.data.repos.length > 1 ? "grid gap-4 xl:grid-cols-2" : "grid gap-4"}>
@@ -529,11 +521,8 @@ export function BackupsPage({ hostId }: { hostId: string }) {
         )}
         <section aria-labelledby="backup-plans" className="flex flex-col gap-3">
           <SectionTitle id="backup-plans" title="Plans" action={admin && plans.data !== undefined && plans.data.plans.length > 0 ? addPlan : undefined} />
-          {plans.isPending ? (
-            <Loading label="Loading the plans" />
-          ) : plans.data === undefined ? (
-            <LoadError what="the backup plans" error={plans.error} onRetry={() => void plans.refetch()} />
-          ) : plans.data.plans.length === 0 ? (
+          <ReadState what="the backup plans" read={plans} loading={<Loading label="Loading the plans" />} />
+          {plans.data === undefined ? null : plans.data.plans.length === 0 ? (
             <EmptyState title="No backup plans yet" description="A plan backs up paths, volumes and databases on a schedule." action={admin ? addPlan : undefined} />
           ) : (
             <PlansTable plans={plans.data.plans} operator={operator} admin={admin} onPick={setPending} onEdit={(plan) => setForm({ plan })} onRuns={openRuns} />
@@ -565,6 +554,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
       <h2 className="sr-only" tabIndex={-1} {...{ [FALLBACK_FOCUS]: "" }}>
         Backups
       </h2>
+      <ReadState what="the repositories" read={repos} />
       {body}
       {settingUp && (
         <RepoSetup

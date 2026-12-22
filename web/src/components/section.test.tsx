@@ -1,13 +1,15 @@
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useInfiniteQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { useState } from "react"
 import { describe, expect, test } from "vitest"
 import { ApiError } from "@/api/client"
 import { focusedName } from "@/test/a11y"
 import { renderWithProviders } from "@/test/utils"
-import { MorePages, ShowMore } from "./section"
+import { MorePages, ReadState, ShowMore } from "./section"
 
 const busy = new ApiError(503, "unavailable", "the host is busy")
+const FAILED = "Couldn't load the plans: the host is busy"
 
 // held answers each read only when the test says how it ends.
 function held<T>() {
@@ -23,6 +25,119 @@ function held<T>() {
       }),
   }
 }
+
+function Plans({ read, of = "a", labelled = false }: { read: (of: string) => Promise<string[]>; of?: string; labelled?: boolean }) {
+  const plans = useQuery({ queryKey: ["plans", of], queryFn: () => read(of) })
+  const body = (
+    <>
+      <ReadState what="the plans" read={plans} />
+      {plans.data !== undefined && <ul aria-label="Plans">{plans.data.map((p) => <li key={p}>{p}</li>)}</ul>}
+    </>
+  )
+  return (
+    <>
+      <h1>Backups</h1>
+      <section>
+        <h2>Repository</h2>
+      </section>
+      {labelled ? <section aria-label="Plans of web-1">{body}</section> : body}
+    </>
+  )
+}
+
+const retry = () => screen.getByRole<HTMLButtonElement>("button", { name: "Retry" })
+const plansKey = { queryKey: ["plans", "a"] }
+
+describe("ReadState", () => {
+  test.each([
+    ["the first read failed", false],
+    ["a later read failed", true],
+  ])("when %s, Retry shows that it works, asks once and keeps the focus until the read went through", async (_, answered) => {
+    const { waiting, read, end } = held<string[]>()
+    const { client } = renderWithProviders(<Plans read={read} />)
+    expect(screen.getByRole("status", { name: "Loading the plans" })).toBeTruthy()
+    if (answered) {
+      await end((w) => w.resolve(["daily"]))
+      act(() => void client.invalidateQueries(plansKey))
+    }
+    await end((w) => w.reject(busy))
+    const alert = screen.getByRole("alert")
+    expect(within(alert).getByText(FAILED)).toBeTruthy()
+
+    const user = userEvent.setup()
+    const button = retry()
+    button.focus()
+    await user.keyboard("{Enter}")
+    expect([button.getAttribute("aria-busy"), button.isConnected, alert.isConnected]).toEqual(["true", true, true])
+    expect(screen.queryByRole("status", { name: "Loading the plans" })).toBeNull()
+    await user.keyboard("{Enter}")
+    expect(waiting).toHaveLength(1)
+    await end((w) => w.reject(busy))
+    expect([button.getAttribute("aria-busy"), document.activeElement === button]).toEqual(["false", true])
+
+    await user.keyboard("{Enter}")
+    await end((w) => w.resolve(["daily", "weekly"]))
+    expect(await screen.findByText("weekly")).toBeTruthy()
+    expect(screen.queryByRole("alert")).toBeNull()
+    // The heading above it, not that of the section before.
+    await waitFor(() => expect(focusedName()).toBe("Backups"))
+  })
+
+  test("the labelled group around it takes the focus before a heading does", async () => {
+    const { read, end } = held<string[]>()
+    renderWithProviders(<Plans read={read} labelled />)
+    await end((w) => w.reject(busy))
+    retry().focus()
+    await userEvent.setup().keyboard("{Enter}")
+    await end((w) => w.resolve(["daily"]))
+    await waitFor(() => expect(focusedName()).toBe("Plans of web-1"))
+  })
+
+  test.each(["Elsewhere", ""])("a poll that goes through leaves the focus on %j alone", async (name) => {
+    const { read, end } = held<string[]>()
+    const { client } = renderWithProviders(<><button>Elsewhere</button><Plans read={read} /></>)
+    await end((w) => w.reject(busy))
+    if (name !== "") screen.getByRole("button", { name }).focus()
+    act(() => void client.invalidateQueries(plansKey))
+    await end((w) => w.resolve(["daily"]))
+    await screen.findByText("daily")
+    expect(focusedName()).toBe(name)
+  })
+
+  test("what Retry finds again is a new text, which is read out, and what a poll finds is not", async () => {
+    const { read, end } = held<string[]>()
+    const { client } = renderWithProviders(<Plans read={read} />)
+    await end((w) => w.reject(busy))
+    const [alert, text] = [screen.getByRole("alert"), screen.getByText(FAILED)]
+    act(() => void client.invalidateQueries(plansKey))
+    await end((w) => w.reject(busy))
+    expect(screen.getByText(FAILED)).toBe(text)
+    await userEvent.setup().click(retry())
+    await end((w) => w.reject(busy))
+    await waitFor(() => expect(text.isConnected).toBe(false))
+    expect([alert.isConnected, within(alert).queryByText(FAILED) !== null]).toEqual([true, true])
+  })
+
+  test("a failure is not taken for that of another read", async () => {
+    const { read, end } = held<string[]>()
+    function Two() {
+      const [of, setOf] = useState("a")
+      return (
+        <>
+          <button onClick={() => setOf(of === "a" ? "b" : "a")}>Other</button>
+          <Plans read={read} of={of} />
+        </>
+      )
+    }
+    renderWithProviders(<Two />)
+    const user = userEvent.setup()
+    await end((w) => w.reject(busy))
+    await screen.findByText(FAILED)
+    await user.click(screen.getByRole("button", { name: "Other" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("status", { name: "Loading the plans" })).toBeTruthy()
+  })
+})
 
 describe("the foot of a list read by pages", () => {
   function Pages({ read }: { read: () => Promise<{ names: string[]; next?: number }> }) {

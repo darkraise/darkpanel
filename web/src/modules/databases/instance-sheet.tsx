@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { ApiError, errorMessage, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
-import { Loading, LoadError, Section, Truncated } from "@/components/section"
+import { ReadState, Section, Truncated } from "@/components/section"
 import { UpdatesWait } from "@/components/updates-wait"
 import { formatBytes } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
@@ -171,9 +171,7 @@ export function InstanceSheet({ hostId, host, instance, operator, admin, covered
         </p>
       </Section>
     )
-  } else if (detail.isPending) content = <Loading label="Loading the databases and users" />
-  else if (detail.data === undefined) content = <LoadError what="the databases and users" error={detail.error} onRetry={() => void detail.refetch()} />
-  else {
+  } else if (detail.data !== undefined) {
     const read = detail.data
     const grantable = read.databases.some((d) => manageable(d.name))
     content = (
@@ -249,6 +247,7 @@ export function InstanceSheet({ hostId, host, instance, operator, admin, covered
               </Alert>
             )}
           </Section>
+          {up && <ReadState what="the databases and users" read={detail} />}
           {content}
           <Section title="Automatic updates">
             <p className="text-sm">{windowText(instance.update.autoUpdateStart, instance.update.autoUpdateEnd)}</p>

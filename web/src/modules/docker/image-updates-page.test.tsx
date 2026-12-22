@@ -9,6 +9,7 @@ import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler,
 import { dkContainer, dkProject } from "./fixtures"
 import type { ImageUpdates, ProjectUpdate } from "./image-updates"
 import DockerRoutes from "./routes"
+import { dockerKey } from "./types"
 
 const HOST = "/api/v1/hosts/h1"
 const READ = `POST ${HOST}/actions/docker.images.updates/v1/read`
@@ -134,12 +135,24 @@ describe("the Containers tab", () => {
 
   test("when the updates cannot be read the containers stay, and Retry reads again", async () => {
     let fails = true
-    const { user } = setup(imagesEvery, { routes: { [READ]: () => (fails ? (broken as StubResponse) : ok(imagesEvery)) } })
+    const { user, client } = setup(imagesEvery, { routes: { [READ]: () => (fails ? (broken as StubResponse) : ok(imagesEvery)) } })
     expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the image updates")
     expect(await names()).toHaveLength(9)
     fails = false
     await user.click(screen.getByRole("button", { name: "Retry" }))
-    expect(await within(await table()).findByText("Pinned")).toBeTruthy()
+    const pinned = await within(await table()).findByText("Pinned")
+    expect(screen.queryByRole("alert")).toBeNull()
+    fails = true
+    await act(() => client.invalidateQueries({ queryKey: dockerKey("h1", "updates") }))
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the image updates")
+    expect(pinned.isConnected).toBe(true)
+  })
+
+  test("names of 60 characters keep their full text in a tooltip", async () => {
+    const long = (prefix: string) => prefix.padEnd(60, "-segment")
+    setup({ ...imagesEvery, containers: [{ name: `${long("project")}-web-1`, ref: "nginx:1.27", project: long("project"), status: "current", update: false, updatable: true }] })
+    const containers = within(await table())
+    for (const text of [`${long("project")}-web-1`, `${long("project")} / web`]) expect(containers.getByTitle(text).textContent).toBe(text)
   })
 })
 

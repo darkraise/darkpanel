@@ -12,7 +12,7 @@ const ID = snapshotsDefault[0]!.id
 
 type Input = { repo: string; snapshot: string; path: string; cursor?: string }
 
-function render(ls: (input: Input) => StubResponse, path = `/hosts/h1/backups/snapshots/dst-01/${ID}`) {
+function render(ls: (input: Input) => StubResponse | Promise<StubResponse>, path = `/hosts/h1/backups/snapshots/dst-01/${ID}`) {
   const asked: Input[] = []
   const handler: StubHandler = (c) => {
     const { input } = c.body as { input: Input }
@@ -74,6 +74,12 @@ describe("snapshot browser", () => {
     expect(await screen.findByText("last.txt")).toBeTruthy()
     expect(asked[asked.length - 1]?.cursor).toBe("next")
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
+  })
+
+  test("a folder loads in its place", async () => {
+    render(() => new Promise<StubResponse>(() => {}))
+    expect((await screen.findByRole("status", { name: "Loading the folder" })).children.length).toBeGreaterThan(0)
+    expect(screen.getByRole("navigation", { name: "Path" })).toBeTruthy()
   })
 
   test("a folder that cannot be read says why and can be retried", async () => {

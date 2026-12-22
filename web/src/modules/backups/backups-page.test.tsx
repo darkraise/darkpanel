@@ -1,12 +1,12 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { Link, Route, Routes, useParams } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope, Session } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
-import { destinationsDefault, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, runsDefault, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
-import { adminSession, makeChange, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { destinationsDefault, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, restoresDefault, runsDefault, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { adminSession, makeChange, makePlan, memberSession, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 import { kitText } from "./kit"
 import BackupsRoutes from "./routes"
@@ -33,17 +33,17 @@ function render(scope: Scope = "admin", routes: Record<string, StubHandler> = {}
     "GET /api/v1/hosts/h1/modules/backups/availability": { body: { module: "backups", available: true, reason: null, actions: [] } },
     ...routes,
   })
-  renderWithProviders(
+  const { client } = renderWithProviders(
     <StepUpProvider>
       <BackupsPage hostId="h1" />
       <Toaster />
     </StepUpProvider>,
     { hostScope: scope, session },
   )
-  return calls
+  return Object.assign(calls, { client })
 }
 
-const reads = (calls: ReturnType<typeof render>, name: string) => calls.filter((c) => c.path.includes(`/${name}/`))
+const reads = (calls: FetchCall[], name: string) => calls.filter((c) => c.path.includes(`/${name}/`))
 const plansTable = () => screen.findByRole("table", { name: "Backup plans" })
 const row = async (slug: string) => within(await plansTable()).getByText(slug).closest("tr")!
 
@@ -508,6 +508,46 @@ describe("roles and states", () => {
     broken = false
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }))
     await waitFor(() => expect(screen.queryByText(text)).toBeNull())
+  })
+
+  test("a read that fails after it answered says so, has Retry, and keeps what it showed", async () => {
+    let fail = false
+    const answer = (good: StubResponse) => () => (fail ? problem(503, "unavailable", "the host did not answer in time") : good)
+    const { client } = render("admin", {
+      [REPOS]: answer(ok({ repos: reposDefault })),
+      [PLANS]: answer(ok({ plans: plansDefault })),
+      [RUNS]: answer(ok({ runs: runsDefault, cursor: "", module: "on", plans: [] })),
+      [SNAPSHOTS]: answer(ok({ snapshots: snapshotsDefault })),
+      [RESTORES]: answer(ok({ restores: restoresDefault })),
+    })
+    const user = userEvent.setup()
+    const opener = await screen.findByRole("button", { name: "View runs of databases" })
+    await user.click(opener)
+    const shown = [opener, screen.getByRole("button", { name: `Actions for ${reposDefault[0]!.destinationName}` })]
+    shown.push(await screen.findByRole("list", { name: "Runs of databases" }))
+    for (const name of ["Snapshots", "Restored copies"]) shown.push(await screen.findByRole("table", { name }))
+    fail = true
+    await act(() => client.invalidateQueries({ queryKey: ["resource", "h1"] }))
+    const errors = ["the repositories", "the backup plans", "the runs", "the snapshots", "the restored copies"].map((what) => `Couldn't load ${what}: the host did not answer in time`)
+    for (const text of errors) expect(await screen.findByText(text)).toBeTruthy()
+    expect(shown.map((el) => el.isConnected)).toEqual(shown.map(() => true))
+    fail = false
+    for (const text of errors) await user.click(within(screen.getByText(text).closest<HTMLElement>("[role=alert]")!).getByRole("button", { name: "Retry" }))
+    await waitFor(() => expect(screen.queryByText(/^Couldn't load/)).toBeNull())
+  })
+
+  test("the runs of a plan load in their place", async () => {
+    render("read", { [RUNS]: () => new Promise<StubResponse>(() => {}) })
+    await userEvent.setup().click(await screen.findByRole("button", { name: "View runs of databases" }))
+    const runs = screen.getByRole("region", { name: "Runs of databases" })
+    expect(within(runs).getByRole("status", { name: "Loading the runs" }).children.length).toBeGreaterThan(0)
+  })
+
+  test("a source of 60 characters keeps its full name in a tooltip", async () => {
+    render("read", { [SNAPSHOTS]: ok({ snapshots: snapshotsWorst.slice(0, 5) }) })
+    const long = snapshotsWorst.slice(0, 5).find((s) => s.kind === "files")!.source
+    expect(long).toHaveLength(60)
+    expect(within(await screen.findByRole("table", { name: "Snapshots" })).getByTitle(long).textContent).toBe(long)
   })
 
   test("200 plans keep their full names in a tooltip", async () => {

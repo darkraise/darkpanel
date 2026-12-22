@@ -115,7 +115,7 @@ test("a failed read shows the server's reason", async () => {
   ctRender([], {
     [CT_LIST]: { status: 409, body: { type: "about:blank", title: "Unavailable", status: 409, detail: "the docker module is unavailable on this host", code: "module.unavailable" } },
   })
-  expect((await screen.findByRole("alert")).textContent).toBe("the docker module is unavailable on this host")
+  expect(await within(await screen.findByRole("alert")).findByText("Couldn't load the containers: the docker module is unavailable on this host")).toBeTruthy()
 })
 
 test("the containers table has no accessibility violations", async () => {

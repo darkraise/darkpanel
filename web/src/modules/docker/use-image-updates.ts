@@ -24,8 +24,7 @@ export function useImageUpdates(hostId: string) {
   })
   return {
     data: query.data,
-    error: query.error,
-    retry: () => void query.refetch(),
+    read: query,
     checking: check.isPending,
     check: () => {
       if (check.isPending) return

@@ -26,6 +26,8 @@ commits waiting and the containers running. A stack's name opens a panel that
 shows the commits it is behind, its last fetch, its deploy history, its
 sign-in and host key, and the names of its env values. Everyone who may read
 the host sees that; the deploy key's public half is shown from `operate` on.
+When the list or the panel cannot be read again, it says why and has **Retry**,
+and what it showed before stays below.
 
 - **Deploy**, **Check now** and **Update** are in the row's menu and in the
   panel, and need `operate`.

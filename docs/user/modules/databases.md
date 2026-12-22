@@ -24,7 +24,8 @@ Each host's **Databases** tab lists its instances with their engine, state,
 size, loopback port and last dump. An instance's name opens a panel that shows
 how to reach it, its databases, its users with their access, and its automatic
 update window. Everyone who may read the host sees all of that, and nobody sees
-a password in it.
+a password in it. When the list or the panel cannot be read again, it says why
+and has **Retry**, and what it showed before stays below.
 
 - **Add database instance** asks for the values under [Instances](#instances)
   and checks the names and the port as you type.

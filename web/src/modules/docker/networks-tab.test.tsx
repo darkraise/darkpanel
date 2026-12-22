@@ -66,7 +66,7 @@ test("shows the reason when the networks cannot be read", async () => {
   ntRender([], {
     [NT_LIST]: { status: 503, body: { type: "about:blank", title: "Docker unavailable", status: 503, detail: "the Docker daemon is not reachable", code: "docker.engine_unavailable" } },
   })
-  expect((await screen.findByRole("alert")).textContent).toBe("the Docker daemon is not reachable")
+  expect(await within(await screen.findByRole("alert")).findByText("Couldn't load the networks: the Docker daemon is not reachable")).toBeTruthy()
 })
 
 test("removing a network plans docker.network.remove with its name", async () => {

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { EmptyState } from "darkraise-ui/components/empty-state"
@@ -9,14 +8,15 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Play, RotateCw, Square, Trash2, type LucideIcon } from "lucide-react"
-import { errorMessage, readResource } from "@/api/client"
-import { Truncated } from "@/components/section"
+import { readResource } from "@/api/client"
+import { ReadState, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes } from "@/lib/format"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
 import { DockerChange } from "./docker-change"
 import { containerState, matches, type Filter, type ImageState } from "./image-updates"
+import { NoneYet } from "./none-yet"
 import { DOCKER_MODULE, containerStatus, dockerKey, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
 import { ImageStateView, UpdatesFrame } from "./updates"
 import type { ImageUpdatesView } from "./use-image-updates"
@@ -173,21 +173,13 @@ export function ContainersTab({ hostId, updates }: { hostId: string; updates: Im
     target.focus()
   }, [query.dataUpdatedAt])
 
-  if (query.isPending) return <Spinner aria-label="Loading the containers" />
-  if (query.isError) {
-    return (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(query.error)}</AlertDescription>
-      </Alert>
-    )
-  }
-  const { containers } = query.data
+  const containers = query.data?.containers ?? []
   const { data } = updates
-  const imageOf = (name: string) => (data === undefined ? (updates.error === null ? undefined : null) : containerState(data, name))
+  const imageOf = (name: string) => (data === undefined ? (updates.read.isFetched ? null : undefined) : containerState(data, name))
   const shown = data === undefined ? containers : containers.filter((c) => matches(filter, [containerState(data, c.name)]))
   let list
-  if (containers.length === 0) list = <EmptyState title={NO_MATCH.all} />
-  else {
+  if (query.data?.containers.length === 0) list = <NoneYet hostId={hostId} title={NO_MATCH.all} />
+  else if (query.data !== undefined) {
     list = (
       <UpdatesFrame updates={updates} filter={filter} onFilter={setFilter} hint="Projects are updated in the Projects tab. Recreate any other container yourself.">
         {shown.length === 0 ? (
@@ -222,7 +214,8 @@ export function ContainersTab({ hostId, updates }: { hostId: string; updates: Im
     )
   }
   return (
-    <div ref={group} role="group" aria-label="Containers" tabIndex={-1}>
+    <div ref={group} role="group" aria-label="Containers" tabIndex={-1} className="flex flex-col gap-4">
+      <ReadState what="the containers" read={query} loading={<Spinner aria-label="Loading the containers" />} />
       {list}
       {pending ? (
         <DockerChange

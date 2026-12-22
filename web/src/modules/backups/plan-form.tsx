@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "d
 import { Switch } from "darkraise-ui/components/switch"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
-import { LoadError } from "@/components/section"
+import { ReadState } from "@/components/section"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { lines, useSettled, whole } from "@/lib/form"
 import { formatTime } from "@/lib/format"
@@ -269,13 +269,8 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
                 })}
               </ul>
             )}
-            {onHost.isPending ? (
-              <Note id="plan-volumes-note">Loading the volumes…</Note>
-            ) : onHost.data === undefined ? (
-              <LoadError what="the volumes" error={onHost.error} onRetry={() => void onHost.refetch()} />
-            ) : (
-              volumeNames.length === 0 && <Note id="plan-volumes-note">No Docker volume on this host.</Note>
-            )}
+            <ReadState what="the volumes" read={onHost} loading={<Note id="plan-volumes-note">Loading the volumes…</Note>} />
+            {onHost.data !== undefined && volumeNames.length === 0 && <Note id="plan-volumes-note">No Docker volume on this host.</Note>}
           </div>
           <div role="group" aria-labelledby="plan-instances" className="flex flex-col gap-2">
             <span id="plan-instances" className="text-sm font-medium">
@@ -292,13 +287,8 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
                 </div>
               )
             })}
-            {managed.isPending ? (
-              <Note id="plan-instances-note">Loading the database instances…</Note>
-            ) : managed.data === undefined ? (
-              <LoadError what="the database instances" error={managed.error} onRetry={() => void managed.refetch()} />
-            ) : (
-              instanceNames.length === 0 && <Note id="plan-instances-note">No managed database instance on this host.</Note>
-            )}
+            <ReadState what="the database instances" read={managed} loading={<Note id="plan-instances-note">Loading the database instances…</Note>} />
+            {managed.data !== undefined && instanceNames.length === 0 && <Note id="plan-instances-note">No managed database instance on this host.</Note>}
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="plan-excludes">Excludes</Label>

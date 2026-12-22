@@ -146,7 +146,7 @@ Both pages were read on 2026-11-05 for heading order and for link text that name
 | 1.4.10 Reflow | AA | automated | `web/e2e/m10-layout.pw.ts` (tables stack as cards at 375 px, no sideways scroll), `web/e2e/m12-destinations.pw.ts`, `web/e2e/m12-layout.pw.ts` |
 | 2.1.1 Keyboard | A | automated | `web/src/pages/m10.a11y.test.tsx`, `web/src/pages/host-metrics.test.tsx` (the range is a radio group moved by arrow keys), `web/e2e/m12-destinations.pw.ts` (a destination added, its key copied and tested by keyboard alone) |
 | 2.1.2 No keyboard trap | A | automated | `web/src/pages/m10.a11y.test.tsx` (Escape closes each dialog and returns focus to its trigger) |
-| 2.4.3 Focus order | A | automated | `web/src/pages/m10.a11y.test.tsx`, `web/e2e/busy-buttons.pw.ts` (Send test keeps the focus while it sends) |
+| 2.4.3 Focus order | A | automated | `web/src/pages/m10.a11y.test.tsx`, `web/e2e/busy-buttons.pw.ts` (Send test keeps the focus while it sends), `web/src/pages/alerts.test.tsx` (the rules and Retry keep it while alerts that were never read are asked for again) |
 | 4.1.2 Name, role, value | A | automated | `web/src/pages/m10.a11y.test.tsx`, `web/src/pages/backup-destinations.a11y.test.tsx` |
 
 ### Host administration
@@ -181,7 +181,7 @@ Both pages were read on 2026-11-05 for heading order and for link text that name
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/databases/databases-page.a11y.test.tsx` |
 | 1.4.10 Reflow | AA | automated | `web/e2e/m12-databases.pw.ts`, `web/e2e/m12-layout.pw.ts` (the instances, kept volumes, databases and users tables stack as cards at 375 px, no sideways scroll) |
 | 2.1.1 Keyboard | A | automated | `web/e2e/m12-databases.pw.ts` (an instance created, a user added, a password reset, a database dropped and an instance removed by keyboard alone) |
-| 2.4.3 Focus order | A | automated | `web/e2e/m12-databases.pw.ts` (the button that opened a dialog gets the focus back, or the page's heading when the button is gone), `web/src/modules/databases/databases-page.test.tsx` (the first field in error takes it; Escape closes the dialog above the sheet and not the sheet), `web/e2e/busy-buttons.pw.ts` (Reveal has it again when no code is given) |
+| 2.4.3 Focus order | A | automated | `web/e2e/m12-databases.pw.ts` (the button that opened a dialog gets the focus back, or the page's heading when the button is gone), `web/src/modules/databases/databases-page.test.tsx` (the first field in error takes it; Escape closes the dialog above the sheet and not the sheet), `web/e2e/busy-buttons.pw.ts` (Reveal has it again when no code is given; Retry keeps it while the list is read again, and the heading takes it once the list is there) |
 | 3.3.1 Error identification | A | automated | `web/src/modules/databases/databases-page.test.tsx` (name, port and memory errors, the host's refusals included, are tied to their fields) |
 | 4.1.2 Name, role, value | A | automated | `web/src/modules/databases/databases-page.a11y.test.tsx` |
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/stacks/stacks-page.a11y.test.tsx` |

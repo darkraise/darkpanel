@@ -6,7 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/component
 import { cn } from "darkraise-ui/lib"
 import { RotateCw } from "lucide-react"
 import { BusyButton } from "@/components/busy-button"
-import { LoadError } from "@/components/section"
+import { ReadState } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo, formatClock } from "@/lib/format"
@@ -32,7 +32,7 @@ const NO_PANEL = { role: undefined, "aria-labelledby": undefined, tabIndex: unde
 // now, and a filter by what it found. The list keeps its place in every state,
 // so what has the focus in it keeps it.
 export function UpdatesFrame({ updates, filter, onFilter, hint, children }: UpdatesFrameProps) {
-  const { data, error, retry, checking, check } = updates
+  const { data, read, checking, check } = updates
   const checked = data !== undefined && data.checkedAt !== ""
   let bar
   if (data !== undefined) {
@@ -62,17 +62,15 @@ export function UpdatesFrame({ updates, filter, onFilter, hint, children }: Upda
         </div>
       </div>
     )
-  } else if (error !== null) {
-    bar = <LoadError what="the image updates" error={error} onRetry={retry} />
-  } else {
-    bar = (
-      <div role="status" aria-label="Loading the image updates">
-        <Skeleton className="h-8 w-full" />
-      </div>
-    )
   }
+  const loading = (
+    <div role="status" aria-label="Loading the image updates">
+      <Skeleton className="h-8 w-full" />
+    </div>
+  )
   return (
     <Tabs value={filter} onValueChange={(v) => onFilter(v as Filter)} className="flex flex-col gap-4">
+      <ReadState what="the image updates" read={read} loading={loading} />
       {bar}
       <TabsContent value={filter} {...(!checked && NO_PANEL)}>
         {children}

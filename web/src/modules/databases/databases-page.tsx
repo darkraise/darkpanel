@@ -7,7 +7,7 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ReviewDialog } from "@/components/review-dialog"
-import { Loading, LoadError, SectionTitle } from "@/components/section"
+import { ReadState, SectionTitle } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import { takeChangeOutput } from "@/lib/change-output"
@@ -231,9 +231,7 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
     </Button>
   )
   let body
-  if (list.isPending) body = <Loading label="Loading the database instances" />
-  else if (list.data === undefined) body = <LoadError what="the database instances" error={list.error} onRetry={() => void list.refetch()} />
-  else {
+  if (list.data !== undefined) {
     const { instances, keptVolumes } = list.data
     body = (
       <>
@@ -256,6 +254,7 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
       <h2 className="sr-only" tabIndex={-1} {...(opened === undefined && { [FALLBACK_FOCUS]: "" })}>
         Databases
       </h2>
+      <ReadState what="the database instances" read={list} />
       {body}
       {opened !== undefined && (
         <InstanceSheet

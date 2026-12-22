@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { readAction } from "@/api/client"
-import { Loading, LoadError, SectionTitle, ShowMore } from "@/components/section"
+import { ReadState, SectionTitle, ShowMore } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes, formatTime } from "@/lib/format"
 import { backupsKey, KIND_TEXT, runStatus, sourceName, type Run, type SnapshotRun } from "./backups"
@@ -89,11 +89,8 @@ export function RunsPanel({ hostId, plan, ref, onClose }: { hostId: string; plan
           </Button>
         }
       />
-      {list.isPending ? (
-        <Loading label="Loading the runs" />
-      ) : list.isError ? (
-        <LoadError what="the runs" error={list.error} onRetry={() => void list.refetch()} />
-      ) : runs.length === 0 ? (
+      <ReadState what="the runs" read={list} />
+      {list.data === undefined ? null : runs.length === 0 ? (
         <p className="text-sm text-muted-foreground">No runs yet.</p>
       ) : (
         <>

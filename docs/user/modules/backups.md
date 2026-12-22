@@ -34,8 +34,10 @@ host's `ssh` client.
 
 Destinations live on the controller's backup destinations page. Each host's
 **Backups** tab holds its repositories, plans, runs, snapshots and restored
-copies. A secret, such as a destination's key or a repository's recovery
-kit, is shown once in its own dialog and never again in a list.
+copies. When one of these cannot be read again, it says why and has **Retry**,
+and what it showed before stays below. A secret, such as a destination's key or
+a repository's recovery kit, is shown once in its own dialog and never again in
+a list.
 
 ### Destinations
 

@@ -3,7 +3,6 @@ import { Link } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertTriangle, BellRing, MoreHorizontal, OctagonAlert } from "lucide-react"
 import { PageHeader } from "darkraise-ui/layout"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
@@ -11,9 +10,10 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, readAction } from "@/api/client"
+import { readAction } from "@/api/client"
 import type { AlertList, AlertRule, AlertRuleList, AlertSeverity, FiredAlert } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { ReadState } from "@/components/section"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { ALERTS_QUERY_KEY, ALERT_RULES_QUERY_KEY, SEVERITY_LABELS, alertTitle, conditionText, minutesText, targetText, valueText } from "@/lib/alerts"
 import { formatTime } from "@/lib/format"
@@ -58,19 +58,6 @@ function Loading({ label }: { label: string }) {
   )
 }
 
-function LoadError({ thing, error, onRetry }: { thing: string; error: unknown; onRetry: () => void }) {
-  return (
-    <Alert variant="destructive" role="alert">
-      <AlertDescription className="flex flex-col items-start gap-2">
-        <span>{`Couldn't load ${thing}: ${errorMessage(error)}`}</span>
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </AlertDescription>
-    </Alert>
-  )
-}
-
 function AlertsTable({ label, alerts, when }: { label: string; alerts: FiredAlert[]; when: string }) {
   return (
     <div className={STACKED_FRAME}>
@@ -108,14 +95,13 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: FiredAler
 
 function AlertsSection() {
   const alerts = useQuery({ queryKey: ALERTS_QUERY_KEY, queryFn: listAlerts, refetchInterval: ALERTS_REFRESH_MS })
-  if (alerts.isPending) return <Loading label="Loading the alerts" />
-  const failed = alerts.isError && <LoadError thing="alerts" error={alerts.error} onRetry={() => void alerts.refetch()} />
-  if (alerts.data === undefined) return failed
+  const state = <ReadState what="alerts" read={alerts} loading={<Loading label="Loading the alerts" />} />
+  if (alerts.data === undefined) return state
   const firing = alerts.data.alerts.filter((a) => a.state === "firing")
   const resolved = alerts.data.alerts.filter((a) => a.state === "resolved")
   return (
     <>
-      {failed}
+      {state}
       <section aria-labelledby="alerts-firing" className="flex flex-col gap-3">
         <h2 id="alerts-firing" className="text-base font-semibold">
           Firing
@@ -171,8 +157,7 @@ function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: b
   const rules = useQuery({ queryKey: ALERT_RULES_QUERY_KEY, queryFn: listRules })
   if (hold) return null
   let body
-  if (rules.isPending) body = <Loading label="Loading the alert rules" />
-  else if (rules.data?.rules.length === 0) body = <EmptyState icon={<BellRing aria-hidden />} title="No alert rules" description="Add one to hear about busy or full hosts." />
+  if (rules.data?.rules.length === 0) body = <EmptyState icon={<BellRing aria-hidden />} title="No alert rules" description="Add one to hear about busy or full hosts." />
   else if (rules.data !== undefined)
     body = (
       <div className={STACKED_FRAME}>
@@ -226,7 +211,7 @@ function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: b
       <h2 id="alerts-rules" className="text-base font-semibold">
         Rules
       </h2>
-      {rules.isError && <LoadError thing="alert rules" error={rules.error} onRetry={() => void rules.refetch()} />}
+      <ReadState what="alert rules" read={rules} loading={<Loading label="Loading the alert rules" />} />
       {body}
     </section>
   )

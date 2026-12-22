@@ -8,13 +8,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
-import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { ReviewDialog } from "@/components/review-dialog"
-import { LoadError } from "@/components/section"
+import { Loading, ReadState } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type BackupDestination } from "@/lib/backup-destinations"
@@ -225,15 +224,7 @@ export function BackupDestinationsPage() {
   const empty = destinations.data?.destinations.length === 0
 
   let body
-  if (destinations.isPending) {
-    body = (
-      <div className="flex flex-col gap-2" role="status" aria-label="Loading the destinations">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-      </div>
-    )
-  } else if (empty) {
+  if (empty) {
     // darkraise-ui's EmptyState title is an h3; the hidden h2 keeps the
     // heading levels from skipping one.
     body = (
@@ -265,7 +256,7 @@ export function BackupDestinationsPage() {
         }
       />
       <div className="flex flex-col gap-4">
-        {destinations.isError && <LoadError what="the backup destinations" error={destinations.error} onRetry={() => void destinations.refetch()} />}
+        <ReadState what="the backup destinations" read={destinations} loading={<Loading label="Loading the destinations" />} />
         {body}
       </div>
       {dialogue?.kind === "form" && (

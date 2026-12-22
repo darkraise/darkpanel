@@ -96,7 +96,7 @@ test("shows the reason when the projects cannot be read", async () => {
   ptRender([], {
     [PT_LIST]: { status: 503, body: { type: "about:blank", title: "Docker unavailable", status: 503, detail: "the Docker daemon is not reachable", code: "docker.engine_unavailable" } },
   })
-  expect((await screen.findByRole("alert")).textContent).toBe("the Docker daemon is not reachable")
+  expect(await within(await screen.findByRole("alert")).findByText("Couldn't load the projects: the Docker daemon is not reachable")).toBeTruthy()
 })
 
 test.each([
