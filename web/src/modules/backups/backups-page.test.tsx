@@ -144,7 +144,7 @@ describe("repositories", () => {
   })
 })
 
-// The host page keeps the module mounted when the host changes.
+// HostSwitch gives the mounted routes another host.
 function HostSwitch() {
   const { hostId = "" } = useParams()
   return (

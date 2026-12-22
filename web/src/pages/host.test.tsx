@@ -1,14 +1,35 @@
 import { lazy } from "react"
-import { screen, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { Server } from "lucide-react"
-import { Route, Routes } from "react-router"
-import { describe, expect, test } from "vitest"
+import { Link, Route, Routes, useNavigate } from "react-router"
+import { beforeEach, describe, expect, test, vi } from "vitest"
 import type { Host, ModuleState } from "@/api/types"
 import type { Summary } from "@/modules/hostinfo/summary-page"
+import { fail2banInstalled } from "@/modules/m11-fixtures"
 import { enabledModules, globalPages, hostCreateExtensions, moduleRegistry, moduleView } from "@/modules/registry"
+import { rebootFixture } from "@/modules/system/fixtures"
 import type { ModuleEntry } from "@/modules/types"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { HostPage } from "./host"
+
+// What xterm hands the console for each key, as the surface opened last.
+const terminal = vi.hoisted((): { type: (data: string) => void } => ({ type: () => undefined }))
+vi.mock("@/modules/console/xterm-surface", () => ({
+  openXterm: () => ({
+    cols: 80,
+    rows: 24,
+    write: () => undefined,
+    onData: (cb: (data: string) => void) => {
+      terminal.type = cb
+      return () => undefined
+    },
+    onResize: () => () => undefined,
+    fit: () => undefined,
+    focus: () => undefined,
+    dispose: () => undefined,
+  }),
+}))
 
 function state(id: string, enabled: boolean, available: boolean, reason: string | null = null): ModuleState {
   return { id, version: 1, enabled, available, reason, checkedAt: null }
@@ -162,5 +183,184 @@ describe("host page", () => {
   test("an unknown host is reported", async () => {
     renderHost("/hosts/nope/hostinfo", [state("hostinfo", true, true)])
     expect((await screen.findByText("Host not found")).textContent).toBe("Host not found")
+  })
+})
+
+// Socket stands in for WebSocket; the test opens it.
+class Socket {
+  static OPEN = 1
+  static all: Socket[] = []
+  url: string
+  readyState = 0
+  sent: string[] = []
+  onopen: (() => void) | null = null
+
+  constructor(url: string) {
+    this.url = url
+    Socket.all.push(this)
+  }
+
+  send(data: string | Uint8Array) {
+    this.sent.push(typeof data === "string" ? data : new TextDecoder().decode(data))
+  }
+
+  close() {
+    this.readyState = 3
+  }
+
+  open() {
+    this.readyState = 1
+    this.onopen?.()
+  }
+}
+
+function Links() {
+  const navigate = useNavigate()
+  return (
+    <>
+      {["", "/console", "/fail2ban", "/jobs", "/system"].flatMap((tab) => [
+        <Link key={`h1${tab}`} to={`/hosts/h1${tab}`}>{`web-1${tab}`}</Link>,
+        <Link key={`h2${tab}`} to={`/hosts/h2${tab}`}>{`db-2${tab}`}</Link>,
+      ])}
+      <button onClick={() => void navigate(-1)}>Browser back</button>
+    </>
+  )
+}
+
+describe("switching to another host", () => {
+  beforeEach(() => {
+    Socket.all = []
+    vi.stubGlobal("WebSocket", Socket)
+  })
+
+  const on = (...ids: string[]) => ids.map((id) => state(id, true, true))
+
+  function renderHosts(path: string, modules: ModuleState[], routes: (id: string) => Record<string, StubHandler>) {
+    const two = [host(modules), { ...host(modules), id: "h2", name: "db-2" }].map((h) => ({ ...h, isLocal: false }))
+    const calls = stubFetch({ [HOSTS]: { body: { output: { hosts: two } } }, ...routes("h1"), ...routes("h2") })
+    renderWithProviders(
+      <>
+        <Links />
+        <Routes>
+          <Route path="/hosts/:hostId" element={<HostPage />} />
+          <Route path="/hosts/:hostId/:moduleId/*" element={<HostPage />} />
+        </Routes>
+      </>,
+      { path },
+    )
+    const plans = () => calls.filter((c) => c.path.endsWith("/plan"))
+    return { user: userEvent.setup(), calls, plans }
+  }
+
+  // A dialog keeps the pointer from the page behind it, but not the browser's
+  // Back button.
+  const back = () => act(() => screen.getByText("Browser back").click())
+
+  test("a terminal ends with its host's page, and the next host asks for a code of its own", async () => {
+    const { user, calls } = renderHosts("/hosts/h1/console", on("console"), (id) => ({
+      [`POST /api/v1/hosts/${id}/channels/console/terminal/ticket`]: { body: { ticket: `T-${id}` } },
+    }))
+    async function connect(name: string) {
+      const before = Socket.all.length
+      await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+      await user.click(screen.getByRole("button", { name: "Verify" }))
+      await waitFor(() => expect(Socket.all).toHaveLength(before + 1))
+      act(() => Socket.all[before]!.open())
+      return within(await screen.findByRole("region", { name: `Terminal on ${name}` })).findByText("Connected")
+    }
+    await connect("web-1")
+    await user.click(screen.getByRole("link", { name: "db-2/console" }))
+    expect(await screen.findByRole("region", { name: "Terminal on db-2" })).toBeTruthy()
+    act(() => terminal.type("reboot\r"))
+    const [first] = Socket.all
+    expect([first!.readyState, first!.sent]).toEqual([3, []])
+    await connect("db-2")
+    act(() => terminal.type("uptime\r"))
+    expect(Socket.all.map((s) => [new URL(s.url).pathname, s.sent])).toEqual([
+      ["/api/v1/hosts/h1/channels/console/terminal", []],
+      ["/api/v1/hosts/h2/channels/console/terminal", ["uptime\r"]],
+    ])
+    expect(calls.filter((c) => c.path.endsWith("/ticket")).map((c) => c.path.split("/")[4])).toEqual(["h1", "h2"])
+  })
+
+  test("a change asked for on one host is not planned on the next", async () => {
+    const { user, plans } = renderHosts("/hosts/h2/system", on("system"), (id) => ({
+      [`GET /api/v1/hosts/${id}/resources/system/reboot`]: { body: rebootFixture },
+      [`GET /api/v1/hosts/${id}/modules/system/availability`]: { body: { module: "system", available: true, reason: null, actions: [] } },
+      [`POST /api/v1/hosts/${id}/actions/system.host.reboot/v1/plan`]: { body: makePlan("system.host.reboot", { hostId: id, confirmation: "web-1" }) },
+    }))
+    await user.click(await screen.findByRole("link", { name: "web-1/system" }))
+    await screen.findByRole("heading", { level: 1, name: "web-1" })
+    await user.click(await screen.findByRole("button", { name: "Reboot" }))
+    await user.type(await screen.findByLabelText("Type web-1 to confirm"), "web-1")
+    back()
+    await screen.findByRole("heading", { level: 1, name: "db-2" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(plans().map((c) => c.path)).toEqual(["/api/v1/hosts/h1/actions/system.host.reboot/v1/plan"])
+  })
+
+  test("a form shows the settings of its own host", async () => {
+    const minutes = { h1: 45, h2: 90 }
+    const { user } = renderHosts("/hosts/h1/fail2ban", on("fail2ban"), (id) => ({
+      [`POST /api/v1/hosts/${id}/actions/fail2ban.status.get/v1/read`]: { body: { output: { ...fail2banInstalled, settings: { ...fail2banInstalled.settings, bantimeMinutes: minutes[id as "h1" | "h2"] } } } },
+      [`POST /api/v1/hosts/${id}/actions/fail2ban.ban.list/v1/read`]: { body: { output: { bans: [] } } },
+    }))
+    const field = async () => (await screen.findByLabelText<HTMLInputElement>("Ban for (minutes)")).value
+    expect(await field()).toBe("45")
+    await user.click(screen.getByRole("link", { name: "db-2/fail2ban" }))
+    await waitFor(async () => expect(await field()).toBe("90"))
+    // Read before, so the form is there at once.
+    await user.click(screen.getByRole("link", { name: "web-1/fail2ban" }))
+    await user.type(await screen.findByLabelText("Ban for (minutes)"), "0")
+    expect(await field()).toBe("450")
+    await user.click(screen.getByRole("link", { name: "db-2/fail2ban" }))
+    expect(await field()).toBe("90")
+  })
+
+  test("the overview starts anew: no open revoke, and no charts of the other host", async () => {
+    const points = [0, 1].map((m) => ({ ts: `2026-11-24T09:0${m}:00Z`, cpu: 10, memUsed: 1, memTotal: 2, swapUsed: 0, swapTotal: 0, load1: 1, load5: 1, load15: 1, fs: [], net: [] }))
+    const { user, plans } = renderHosts("/hosts/h2", on("metrics"), () => ({
+      "POST /api/v1/actions/metrics.history.get/v1/read": ({ body }) =>
+        (body as { input: { hostId: string } }).input.hostId === "h1"
+          ? { body: { output: { hostId: "h1", range: "1h", resolution: "1m", points, status: null } } }
+          : new Promise(() => undefined),
+      "POST /api/v1/actions/core.host.revoke/v1/plan": { body: makePlan("core.host.revoke") },
+    }))
+    await user.click(await screen.findByRole("link", { name: "web-1" }))
+    await screen.findByRole("img", { name: /^CPU/ })
+    await user.click(screen.getByRole("button", { name: "Revoke host" }))
+    await screen.findByLabelText("Planned changes")
+    back()
+    await screen.findByRole("heading", { level: 1, name: "db-2" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(plans().map((c) => c.body)).toEqual([{ input: { hostId: "h1" } }])
+    expect(screen.queryByRole("img", { name: /^CPU/ })).toBeNull()
+    expect(screen.getByRole("status", { name: "Loading the metrics" })).toBeTruthy()
+  })
+
+  test("turning on one module is not planned for another that is off too", async () => {
+    const off = ["console", "jobs"].map((id) => state(id, false, true))
+    const { user, plans } = renderHosts("/hosts/h1/jobs", off, () => ({ "POST /api/v1/actions/core.module.enable/v1/plan": { body: makePlan("core.module.enable") } }))
+    await screen.findByRole("heading", { level: 2, name: "Jobs" })
+    await user.click(screen.getByRole("link", { name: "web-1/console" }))
+    await screen.findByRole("heading", { level: 2, name: "Console" })
+    await user.click(screen.getByRole("button", { name: "Enable" }))
+    await screen.findByLabelText("Planned changes")
+    back()
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/hosts/h1/jobs"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(plans().map((c) => c.body)).toEqual([{ input: { hostId: "h1", moduleId: "console" } }])
+  })
+
+  test("the heading and the focus stay where they are", async () => {
+    const { user } = renderHosts("/hosts/h1/console", on("console"), () => ({}))
+    const heading = await screen.findByRole("heading", { level: 1, name: "web-1" })
+    await user.click(await screen.findByRole("button", { name: "Cancel" }))
+    const link = screen.getByRole("link", { name: "db-2/fail2ban" })
+    await user.click(link)
+    await waitFor(() => expect(heading.textContent).toBe("db-2"))
+    expect(document.title).toBe("db-2 · Intrusion prevention · Darkpanel")
+    expect(heading.isConnected).toBe(true)
+    expect(document.activeElement).toBe(link)
   })
 })

@@ -11,8 +11,7 @@ export default function DockerRoutes({ hostId }: ModuleRouteProps) {
     <>
       <PendingDockerInstall hostId={hostId} />
       <Routes>
-      {/* The host page keeps this element mounted when the host changes; the key drops the previous host's dialogs and
-          pending changes. */}
+      {/* The key drops the previous host's dialogs and pending changes. */}
       <Route index element={<DockerPage key={hostId} hostId={hostId} />} />
       <Route path="containers/:containerId" element={<ContainerPage hostId={hostId} />} />
       <Route path="*" element={<EmptyState title="Page not found" description="The Docker module has no page at this address." />} />

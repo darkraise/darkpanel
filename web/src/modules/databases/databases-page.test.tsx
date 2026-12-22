@@ -47,7 +47,7 @@ interface Options {
   stepUp?: boolean
 }
 
-// Hosts keeps the tab mounted when the host changes, as the host page does.
+// Hosts keeps the tab mounted when the host changes.
 function Hosts() {
   const [host, setHost] = useState("h1")
   return (

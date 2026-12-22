@@ -7,8 +7,7 @@ import { StacksPage } from "./stacks-page"
 export default function StacksRoutes({ hostId }: ModuleRouteProps) {
   return (
     <Routes>
-      {/* The host page keeps this element mounted when the host changes; the key drops the previous host's dialogs and
-          pending changes. */}
+      {/* The key drops the previous host's dialogs and pending changes. */}
       <Route index element={<StacksPage key={hostId} hostId={hostId} />} />
       <Route path="*" element={<EmptyState title="Page not found" description="The stacks module has no page at this address." />} />
     </Routes>

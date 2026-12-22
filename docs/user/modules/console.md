@@ -66,6 +66,9 @@ terminal closes, it says why, and **Reconnect** opens a new one:
   or demoted, or the module was turned off.
 - "The shell exited", with its exit code.
 
+Changing to **Files** keeps the terminal. Leaving the **Console** tab ends it,
+also when you go to another host's: that one asks for a code of its own.
+
 The shell runs in its own systemd scope, `darkpanel-console-<id>.scope`, so a
 restart of the agent's own unit never kills what you started. An agent stop,
 update or crash still ends the terminal exactly as a dropped SSH connection

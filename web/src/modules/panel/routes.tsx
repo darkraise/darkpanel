@@ -7,8 +7,7 @@ import { PanelPage } from "./panel-page"
 export default function PanelRoutes({ hostId }: ModuleRouteProps) {
   return (
     <Routes>
-      {/* The host page keeps this element mounted when the host changes; the key drops the previous host's form and
-          pending change. */}
+      {/* The key drops the previous host's form and pending change. */}
       <Route index element={<PanelPage key={hostId} hostId={hostId} />} />
       <Route path="*" element={<EmptyState title="Page not found" description="The panel module has no page at this address." />} />
     </Routes>

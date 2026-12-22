@@ -1,4 +1,4 @@
-import { Suspense } from "react"
+import { Fragment, Suspense } from "react"
 import { useParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Server } from "lucide-react"
@@ -165,7 +165,8 @@ export function HostPage() {
   return (
     <HostScope value={scope}>
       {header}
-      {body}
+      {/* Kept over a switch, an open terminal, dialog or draft of one host would act on the next. */}
+      <Fragment key={`${host.id}/${moduleId ?? ""}`}>{body}</Fragment>
     </HostScope>
   )
 }
