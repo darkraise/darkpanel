@@ -73,18 +73,21 @@ export interface TextFieldProps {
   error?: string
   note?: string
   numeric?: boolean
+  // Masks what is typed.
+  secret?: boolean
   // Makes it a field of several lines.
   rows?: number
   onChange: (value: string) => void
 }
 
-export function TextField({ id, label, value, error, note, numeric = false, rows, onChange }: TextFieldProps) {
+export function TextField({ id, label, value, error, note, numeric = false, secret = false, rows, onChange }: TextFieldProps) {
   const said = error ?? note
   const shared = {
     id,
     value,
     className: "font-mono text-xs",
-    autoComplete: "off",
+    // Browsers fill a saved password into a masked field unless it is a new one.
+    autoComplete: secret ? "new-password" : "off",
     spellCheck: false,
     "aria-invalid": error !== undefined,
     "aria-describedby": said !== undefined ? `${id}-note` : undefined,
@@ -93,7 +96,7 @@ export function TextField({ id, label, value, error, note, numeric = false, rows
     <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
       {rows === undefined ? (
-        <Input {...shared} inputMode={numeric ? "numeric" : undefined} onChange={(e) => onChange(e.target.value)} />
+        <Input {...shared} type={secret ? "password" : undefined} inputMode={numeric ? "numeric" : undefined} onChange={(e) => onChange(e.target.value)} />
       ) : (
         <Textarea {...shared} rows={rows} onChange={(e) => onChange(e.target.value)} />
       )}

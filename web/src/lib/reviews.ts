@@ -15,6 +15,9 @@ export interface Review {
   doing?: string
   // The plan a form made already.
   plan?: Plan
+  // What follows once the change went through, such as the next step of a flow:
+  // called in place of the toast, unless the dialog was closed before.
+  next?: () => void
 }
 
 export interface ReviewsOptions<R> {
@@ -58,6 +61,11 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, l
       return
     }
     if (change.state !== "completed") return
+    if (of.next !== undefined && shown === change.id) {
+      close()
+      of.next()
+      return
+    }
     if (onCompleted?.(change.id, of) !== true) {
       toast(of.done)
       return
