@@ -440,6 +440,18 @@ test("a repository its host forgot frees the destination without a reload", asyn
   expect(free.getAttribute("aria-disabled") ?? free.getAttribute("data-disabled")).toBeNull()
 })
 
+test("a destination that goes hands the focus on its menu over to the page", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let destinations = [s3, sftp]
+  stub([], { [route("backups.destination.list", "read")]: () => ({ body: { output: { destinations } } }) })
+  renderWithProviders(<BackupDestinationsPage />)
+  ;(await screen.findByRole("button", { name: "Actions for Storage box" })).focus()
+  destinations = [s3]
+  await vi.advanceTimersByTimeAsync(60_000)
+  await waitFor(() => expect(screen.queryByText("Storage box")).toBeNull())
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })))
+})
+
 test("a refresh that fails keeps the list and says so", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   let down = false

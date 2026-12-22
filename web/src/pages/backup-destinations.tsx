@@ -17,7 +17,7 @@ import { Loading, ReadState } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { DESTINATIONS_QUERY_KEY, hostNames, hostStates, KIND_LABELS, listDestinations, mustForget, type BackupDestination } from "@/lib/backup-destinations"
-import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
+import { FALLBACK_FOCUS, useFocusFallback, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
 import { useReviews } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
@@ -126,6 +126,7 @@ function TestDialog({ destination, hosts, onClose }: { destination: BackupDestin
 
 function RowActions({ destination, hosts, onPick }: { destination: BackupDestination; hosts: Host[] | undefined; onPick: (d: Dialogue) => void }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onPick)
+  useHandOver(trigger)
   const holders = hostNames(mustForget(destination), hosts)
   return (
     <div className="flex w-full justify-end">
