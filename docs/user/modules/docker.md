@@ -300,7 +300,8 @@ Compose run has no stored credentials.
 Once a day the controller runs `docker.images.check` on each host. When the
 registry holds a newer image for a tag a container or project uses, it sends
 the notification `image.update_available`, of severity `info`, once per new
-digest. A project, stack or database instance with an automatic update window
+digest and at most 200 a day for one host; a later check announces the rest.
+A project, stack or database instance with an automatic update window
 is then updated inside that window as `system:auto-update`; a failed
 automatic update puts the previous images back and sends
 `image.auto_update_failed`. Projects take no window until an admin sets one.
@@ -391,10 +392,13 @@ by `system:auto-update`. A Git stack's project is updated with
 `databases.instance.update`. The window is read on the host's clock in the
 time zone the host has at that moment. Each project gets one automatic
 attempt per new image, whatever its result: a refused plan counts, and so
-does an update that was cut off, which shows as `started`. A failed
-automatic update is rolled back and sends one `image.auto_update_failed`
-notification; the next attempt waits for a newer image than those of the
-last one.
+does an update that was cut off, which shows as `started`. While another
+change or a backup run holds the project, the update waits; it runs once the
+project is free, if the window is still open. The projects of a host that are
+neither stacks nor databases are updated one after another: on a host with
+many of them, make their windows long enough for all. A failed automatic
+update is rolled back and sends one `image.auto_update_failed` notification;
+the next attempt waits for a newer image than those of the last one.
 
 ## Exposure in container views
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
@@ -73,7 +74,7 @@ type ProjectUpdate struct {
 	WindowEnd       string              `json:"windowEnd" jsonschema_description:"The end of that window, on the next day when before the start; empty when off."`
 	WindowOpen      bool                `json:"windowOpen" jsonschema_description:"The project's automatic update window is open now on the host's clock."`
 	Digest          string              `json:"digest" jsonschema_description:"The registry digests of the project's references with an update available, sorted and joined by commas; empty when none."`
-	UpdateDue       bool                `json:"updateDue" jsonschema_description:"An automatic update is due: the window is open and an update is available whose digest the last automatic attempt was not made for."`
+	UpdateDue       bool                `json:"updateDue" jsonschema_description:"An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project."`
 	LastAttempt     *autoupdate.Attempt `json:"lastAttempt" jsonschema:"nullable" jsonschema_description:"The project's last automatic update; null when none."`
 }
 
@@ -411,6 +412,10 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 	if err != nil {
 		return ImageUpdates{}, err
 	}
+	locks, err := heldLocks(ctx, env.DB)
+	if err != nil {
+		return ImageUpdates{}, err
+	}
 	for _, row := range rows {
 		owner, window := projectOwnerOf(row.Name, row.Directory), windows[row.Name]
 		pu := ProjectUpdate{
@@ -428,10 +433,44 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		if ok {
 			pu.LastAttempt = &a
 		}
-		pu.UpdateDue = pu.WindowOpen && pu.Digest != "" && projectUpdatable(row.Name, row.Directory) && !a.Covers(pu.Digest)
+		held := slices.ContainsFunc(updateLocks(owner, row.Name), func(key string) bool { return locks[key] })
+		pu.UpdateDue = pu.WindowOpen && pu.Digest != "" && projectUpdatable(row.Name, row.Directory) && !a.Covers(pu.Digest) && !held
 		out.Projects = append(out.Projects, pu)
 	}
 	return out, nil
+}
+
+// updateLocks is every lock key that can keep owner's update of project name
+// from starting.
+func updateLocks(owner, name string) []string {
+	keys := []string{lifecycle.ReserveAll, composeKeyPrefix + name}
+	switch owner {
+	case ownerDocker:
+		keys = append(keys, lockKey)
+	case ownerStacks:
+		keys = append(keys, "stacks:"+name)
+	}
+	return keys
+}
+
+// heldLocks is every lock key held on the host. A backup run or a change that
+// needs a repair holds one for hours, and the controller, which asks for each
+// update that is due at every tick, keeps a row for each plan it is given.
+func heldLocks(ctx context.Context, db *store.DB) (map[string]bool, error) {
+	rows, err := db.Read().QueryContext(ctx, `SELECT key FROM core_locks`)
+	if err != nil {
+		return nil, fmt.Errorf("docker: read the locks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	held := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, fmt.Errorf("docker: read the locks: %w", err)
+		}
+		held[key] = true
+	}
+	return held, rows.Err()
 }
 
 // taggedImage holds the image c's reference tags now against c. A tag that

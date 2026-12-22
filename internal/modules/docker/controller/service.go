@@ -13,13 +13,16 @@ import (
 	"hash/fnv"
 	"io/fs"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 )
 
 const (
@@ -40,6 +43,24 @@ const (
 	// busy, are not planned again.
 	holdFor    = time.Hour
 	timeFormat = "2006-01-02T15:04:05Z"
+
+	// maxProjects and maxReferences bound what of one host's answer is read,
+	// and maxNotices and maxUpdates what a host's answers can announce, start
+	// and store in each budgetWindow. A project gets one automatic update for
+	// each new set of digests, and a host has its images checked once a day.
+	// The window is shorter than that, so each daily check finds a new budget.
+	maxProjects   = 500
+	maxReferences = 1000
+	maxNotices    = 200
+	maxUpdates    = 1000
+	budgetWindow  = 23 * time.Hour
+)
+
+// The forms of what a host's answers name: a Compose project or what its
+// owner calls it, and a registry digest.
+var (
+	projectName = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,254}$`)
+	digestForm  = lazyregexp.New(`^[a-z0-9]{1,16}:[A-Za-z0-9]{32,128}$`)
 )
 
 var (
@@ -97,6 +118,14 @@ type flight struct {
 	until  time.Time
 }
 
+// hostBudget counts the notices and the automatic updates a host's answers
+// caused since start. warned holds what the log said about the host since.
+type hostBudget struct {
+	start            time.Time
+	notices, updates int
+	warned           map[string]bool
+}
+
 // Services returns the docker.imagecheck service.
 func Services(deps ext.Deps) []ext.Service {
 	c := newChecker(deps)
@@ -130,6 +159,7 @@ type checker struct {
 	checking map[string]bool
 	reading  map[string]bool // hosts whose update states are being read
 	flights  map[projectKey]flight
+	budgets  map[string]*hostBudget // by host
 	wg       sync.WaitGroup
 }
 
@@ -143,7 +173,8 @@ func newChecker(deps ext.Deps) *checker {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &checker{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, start: clock.Now(),
-		last: map[string]time.Time{}, checking: map[string]bool{}, reading: map[string]bool{}, flights: map[projectKey]flight{}}
+		last: map[string]time.Time{}, checking: map[string]bool{}, reading: map[string]bool{}, flights: map[projectKey]flight{},
+		budgets: map[string]*hostBudget{}}
 }
 
 func (c *checker) run(ctx context.Context) error {
@@ -217,7 +248,7 @@ func (c *checker) tick(ctx context.Context) error {
 				delete(c.reading, h)
 				c.mu.Unlock()
 			}()
-			c.updates(context.WithoutCancel(ctx), h)
+			c.updates(ctx, h)
 		})
 	}
 	for _, h := range hosts {
@@ -273,26 +304,87 @@ func (c *checker) check(ctx context.Context, host string) bool {
 		c.log.Warn("docker: a host's image check cannot be read", "host", host, "error", err)
 		return false
 	}
-	for _, r := range ans.References {
-		if r.Status == "update_available" && r.RegistryDigest != "" {
-			c.announce(ctx, host, r)
+	for _, r := range capped(c, host, "references", ans.References, maxReferences) {
+		if r.Status != "update_available" {
+			continue
 		}
+		if ref, ok := imagecheck.Normalize(r.Ref); !ok || ref != r.Ref || imagecheck.IsPinned(ref) || !digestForm.MatchString(r.RegistryDigest) {
+			c.malformed(host, "references")
+			continue
+		}
+		c.announce(ctx, host, r)
 	}
 	return true
 }
 
+// capped is at most the first n of what host's answer lists as what.
+func capped[T any](c *checker, host, what string, list []T, n int) []T {
+	if len(list) <= n {
+		return list
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.warn(host, "docker: a host lists too many "+what+"; the rest is left out", "count", len(list), "limit", n)
+	return list[:n]
+}
+
+// malformed logs that host's answer holds an item of what that no host has.
+func (c *checker) malformed(host, what string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.warn(host, "docker: a host lists malformed "+what+", which are left out")
+}
+
+// warn logs msg about host once in a budgetWindow. The caller holds c.mu.
+func (c *checker) warn(host, msg string, args ...any) {
+	b := c.budget(host)
+	if !b.warned[msg] {
+		b.warned[msg] = true
+		c.log.Warn(msg, append([]any{"host", host, "until", b.start.Add(budgetWindow)}, args...)...)
+	}
+}
+
+// budget is host's budget, a new one once the window of the last is over.
+// The caller holds c.mu.
+func (c *checker) budget(host string) *hostBudget {
+	now := c.clock.Now()
+	b := c.budgets[host]
+	if b == nil || now.Sub(b.start) >= budgetWindow {
+		b = &hostBudget{start: now, warned: map[string]bool{}}
+		c.budgets[host] = b
+	}
+	return b
+}
+
+// allowNotice takes one notice from host's budget and reports whether there
+// was one left.
+func (c *checker) allowNotice(host string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	b := c.budget(host)
+	if b.notices >= maxNotices {
+		c.warn(host, "docker: a host used up its image notices; a later check announces the rest", "limit", maxNotices)
+		return false
+	}
+	b.notices++
+	return true
+}
+
 // announce sends image.update_available for r unless it was sent for r's
-// digest already, recording the digest in the same transaction.
+// digest already, recording the digest in the same transaction. A digest
+// the host has no notice left for is not recorded, so a later check of the
+// host announces it. A host's checks never overlap.
 func (c *checker) announce(ctx context.Context, host string, r reference) {
-	err := c.deps.DB.Write(ctx, func(tx *sql.Tx) error {
-		var sent string
-		err := tx.QueryRowContext(ctx, `SELECT digest FROM docker_image_notices WHERE host_id = ? AND ref = ?`, host, r.Ref).Scan(&sent)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if sent == r.RegistryDigest {
-			return nil
-		}
+	var sent string
+	err := c.deps.DB.Read().QueryRowContext(ctx, `SELECT digest FROM docker_image_notices WHERE host_id = ? AND ref = ?`, host, r.Ref).Scan(&sent)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		c.log.Warn("docker: read the image notices", "host", host, "ref", r.Ref, "error", err)
+		return
+	}
+	if sent == r.RegistryDigest || !c.allowNotice(host) {
+		return
+	}
+	err = c.deps.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO docker_image_notices (host_id, ref, digest, sent_at) VALUES (?, ?, ?, ?)
 			ON CONFLICT (host_id, ref) DO UPDATE SET digest = excluded.digest, sent_at = excluded.sent_at`,
 			host, r.Ref, r.RegistryDigest, c.clock.Now().UTC().Format(timeFormat)); err != nil {
@@ -317,9 +409,12 @@ func subject(r reference) string {
 
 // updates reads host's project update states, creates the automatic updates
 // due, and starts a check when a rate-limited reference waited long enough:
-// the agent asks the registry only for the references that are due.
+// the agent asks the registry only for the references that are due. An
+// update that is being created is not cut off when ctx ends, but no other
+// follows it.
 func (c *checker) updates(ctx context.Context, host string) {
-	rctx, cancel := context.WithTimeout(ctx, readTimeout)
+	work := context.WithoutCancel(ctx)
+	rctx, cancel := context.WithTimeout(work, readTimeout)
 	raw, err := c.deps.Dispatch.Read(rctx, checkPrincipal, host, refUpdates, json.RawMessage(`{}`))
 	cancel()
 	if err != nil {
@@ -337,17 +432,57 @@ func (c *checker) updates(ctx context.Context, host string) {
 	if ans.RetryDue {
 		c.startCheck(ctx, host, func() {})
 	}
-	for _, p := range ans.Projects {
-		c.update(ctx, host, p)
+	c.forget(host)
+	for _, p := range capped(c, host, "projects", ans.Projects, maxProjects) {
+		if ctx.Err() != nil {
+			return
+		}
+		if p.UpdateDue && (!projectName.MatchString(p.Project) || !projectName.MatchString(p.Target) || !validDigests(p.Digest)) {
+			c.malformed(host, "projects")
+			continue
+		}
+		c.update(work, host, p)
 	}
 }
 
+// validDigests reports whether digests are registry digests joined by commas.
+func validDigests(digests string) bool {
+	for d := range strings.SplitSeq(digests, ",") {
+		if !digestForm.MatchString(d) {
+			return false
+		}
+	}
+	return true
+}
+
+// forget drops host's flights whose time is over.
+func (c *checker) forget(host string) {
+	now := c.clock.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, f := range c.flights {
+		if k.host == host && !now.Before(f.until) {
+			delete(c.flights, k)
+		}
+	}
+}
+
+// canUpdate reports whether host has an automatic update left. The caller
+// holds c.mu.
+func (c *checker) canUpdate(host string) bool {
+	if c.budget(host).updates < maxUpdates {
+		return true
+	}
+	c.warn(host, "docker: a host used up its automatic updates", "limit", maxUpdates)
+	return false
+}
+
 // update plans and applies the automatic update of p as
-// system:auto-update when the host reports it due and no change the
-// service applied for the same digests awaits its recorded attempt. A
-// plan the action refused is recorded by the host as the attempt, which
-// makes the update no longer due. A busy plan or apply is tried again at
-// the next tick; any other failure, such as a module turned off on the
+// system:auto-update when the host reports it due, has one left and no
+// change the service applied for the same digests awaits its recorded
+// attempt. A plan the action refused is recorded by the host as the attempt,
+// which makes the update no longer due. A busy plan or apply is tried again
+// at the next tick; any other failure, such as a module turned off on the
 // host, holds the digests for holdFor, so it is not asked again every
 // tick for the whole window.
 func (c *checker) update(ctx context.Context, host string, p project) {
@@ -360,7 +495,7 @@ func (c *checker) update(ctx context.Context, host string, p project) {
 		flying = false
 	}
 	ref, known := updateRefs[p.Owner]
-	due := p.UpdateDue && known && (!flying || !autoupdate.Attempt{Digest: f.digest}.Covers(p.Digest))
+	due := p.UpdateDue && known && (!flying || !autoupdate.Attempt{Digest: f.digest}.Covers(p.Digest)) && c.canUpdate(host)
 	if due {
 		c.flights[k] = flight{digest: p.Digest, until: now.Add(flightFor)}
 	}
@@ -376,24 +511,32 @@ func (c *checker) update(ctx context.Context, host string, p project) {
 	pctx, cancel := context.WithTimeout(ctx, planBudget)
 	defer cancel()
 	pv, err := c.deps.Dispatch.Plan(pctx, autoPrincipal, host, ref, in, core.PlanOptions{})
-	if err == nil {
+	planned := err == nil
+	if planned {
 		_, err = c.deps.Dispatch.Apply(pctx, autoPrincipal, host, ref, pv.PlanID, core.ApplyOptions{})
 	}
-	if err == nil {
-		return
-	}
 	code := errcode.From(err).Code
+	busy := code == errcode.ChangeBusy || code == errcode.LockHeld
 	c.mu.Lock()
-	if code == errcode.ChangeBusy || code == errcode.LockHeld {
+	// A plan refused as busy leaves nothing on the controller, and is asked
+	// for at every tick while a backup or another change holds the project.
+	if planned || !busy {
+		c.budget(host).updates++
+	}
+	switch {
+	case err == nil:
+	case busy:
 		delete(c.flights, k)
-	} else {
+	default:
 		c.flights[k] = flight{digest: p.Digest, until: now.Add(holdFor)}
 	}
 	c.mu.Unlock()
-	if code == errcode.ChangeBusy || code == errcode.LockHeld {
+	switch {
+	case err == nil:
+	case busy:
 		c.log.Debug("docker: an automatic update is busy; it is tried again at the next tick", "host", host, "project", p.Project, "error", err)
-		return
+	default:
+		c.log.Warn("docker: an automatic update was not started; it is tried again in an hour", "host", host, "project", p.Project,
+			"owner", p.Owner, "code", code, "error", err)
 	}
-	c.log.Warn("docker: an automatic update was not started; it is tried again in an hour", "host", host, "project", p.Project,
-		"owner", p.Owner, "code", code, "error", err)
 }

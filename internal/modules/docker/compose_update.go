@@ -164,6 +164,11 @@ func (h composeUpdateHandler) Plan(ctx context.Context, env core.Env, in Compose
 }
 
 func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in ComposeUpdateInput) (core.PlanOutcome, error) {
+	if env.Principal.Actor == core.ActorAutoUpdate {
+		if err := updateFree(ctx, env, in.Project); err != nil {
+			return core.PlanOutcome{}, err
+		}
+	}
 	r, cs, services, err := h.k.prepareUpdate(ctx, env, in.Project)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -187,6 +192,21 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 		core.DiffLine{Op: " ", Text: "the undo restores the images, not data the new version wrote"},
 	)
 	return core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r, cs)}, nil
+}
+
+// updateFree refuses an automatic update of project name as busy while a lock
+// it needs is held. The updates of a host's projects all take one lock, so of
+// those due at once each but the first would be planned and then refused at
+// its apply, and the controller counts a plan that passed.
+func updateFree(ctx context.Context, env core.Env, name string) error {
+	held, err := heldLocks(ctx, env.DB)
+	if err != nil {
+		return core.Definite(err)
+	}
+	if slices.ContainsFunc(updateLocks(ownerDocker, name), func(key string) bool { return held[key] }) {
+		return refuse(errcode.ChangeBusy, "another change or a backup holds project %s or Docker on this host; the automatic update waits", name)
+	}
+	return nil
 }
 
 // Task records the images, pulls, runs up and waits. A failure after the

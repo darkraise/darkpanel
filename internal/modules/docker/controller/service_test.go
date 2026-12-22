@@ -1,10 +1,12 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"log/slog"
 	"path/filepath"
@@ -38,6 +40,8 @@ type fakeHosts struct {
 	retryDue map[string]bool      // hosts with a rate-limited reference whose wait is over; a check clears it
 	offline  map[string]bool
 	planErr  error
+	applyErr error
+	onPlan   func()
 	checks   []string
 	actors   []string
 	notified []string
@@ -91,6 +95,9 @@ func (f *fakeHosts) Plan(_ context.Context, p core.Principal, host string, a cor
 		return core.PlanView{}, err
 	}
 	f.planned = append(f.planned, planned{host: host, action: a.Name, actor: p.Actor, input: input})
+	if f.onPlan != nil {
+		f.onPlan()
+	}
 	if a.Version != 1 {
 		return core.PlanView{}, errors.New("fakeHosts: version")
 	}
@@ -105,6 +112,9 @@ func (f *fakeHosts) Apply(_ context.Context, p core.Principal, _ string, a core.
 	defer f.mu.Unlock()
 	if p.Actor != core.ActorAutoUpdate {
 		return core.ChangeView{}, errors.New("fakeHosts: apply as " + p.Actor)
+	}
+	if f.applyErr != nil {
+		return core.ChangeView{}, f.applyErr
 	}
 	f.applied = append(f.applied, planID)
 	return core.ChangeView{ID: "chg-" + planID, Action: a.Name}, nil
@@ -479,4 +489,195 @@ func TestAutoUpdateOneAttempt(t *testing.T) {
 	if plans, _ := r.f.takePlans(); len(plans) != 1 {
 		t.Errorf("plans while one registry is silent: %+v, want the first alone", plans)
 	}
+}
+
+// A host answers what it likes. Whatever it says, it gets at most maxNotices
+// notices and maxUpdates automatic updates in a budgetWindow, and other hosts
+// get theirs.
+func TestHostAnswersAreBounded(t *testing.T) {
+	hash := func(n int) string { return fmt.Sprintf("sha256:%064x", n) }
+	// refs and due are n references and n due projects, each with a digest of
+	// its own that moves with round.
+	refs := func(n, round int) []reference {
+		out := make([]reference, n)
+		for i := range out {
+			out[i] = reference{Ref: fmt.Sprintf("registry.example/app%d:1", i), Status: "update_available", RegistryDigest: hash(round*n + i + 1)}
+		}
+		return out
+	}
+	due := func(n, round int) []project {
+		out := make([]project, n)
+		for i := range out {
+			name := fmt.Sprintf("p%d", i)
+			out[i] = project{Project: name, Owner: "docker", Target: name, WindowOpen: true, Digest: hash(round*n + i + 1), UpdateDue: true}
+		}
+		return out
+	}
+	// logged is a rig whose service's warnings are kept.
+	logged := func(t *testing.T) (*rig, *bytes.Buffer) {
+		t.Helper()
+		r := newRig(t, "h1", "h2")
+		var warnings bytes.Buffer
+		r.c.log = slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		return r, &warnings
+	}
+	at := func(round int) time.Duration { return time.Duration(round+1) * tick }
+
+	t.Run("notices", func(t *testing.T) {
+		r, warnings := logged(t)
+		// The host has a check at every tick: it says that a rate limit ended.
+		check := func(round int, h1 []reference) []string {
+			t.Helper()
+			r.f.set("h1", h1...)
+			r.f.mu.Lock()
+			r.f.retryDue["h1"], r.f.retryDue["h2"] = true, true
+			r.f.mu.Unlock()
+			r.tickAt(at(round))
+			_, notified := r.f.take()
+			return notified
+		}
+		sent := 0
+		for round := range 3 {
+			sent += len(check(round, refs(500, round)))
+		}
+		if sent != maxNotices {
+			t.Errorf("%d notices for 500 new digests on each of three ticks, want %d", sent, maxNotices)
+		}
+		var rows int
+		if err := r.db.Read().QueryRow("SELECT count(*) FROM docker_image_notices").Scan(&rows); err != nil || rows != maxNotices {
+			t.Errorf("%d rows of notices, %v; want %d", rows, err, maxNotices)
+		}
+		if n := strings.Count(warnings.String(), "host=h1"); n != 1 {
+			t.Errorf("%d warnings that h1's notices wait, want one:\n%.600s", n, warnings.String())
+		}
+		r.f.set("h2", refs(1, 9)...)
+		if got := check(3, refs(500, 3)); len(got) != 1 || !strings.Contains(got[0], ":h2:") {
+			t.Errorf("notices %q beside a host whose budget ran out, want h2's one", got)
+		}
+		r.f.set("h2")
+		if got := check(int(budgetWindow/tick), refs(500, 3)); len(got) != maxNotices {
+			t.Errorf("%d notices a day later, want %d", len(got), maxNotices)
+		}
+	})
+
+	for name, applyErr := range map[string]error{"updates": nil, "updates refused at their apply": core.Definite(errcode.New(errcode.LockHeld, "held"))} {
+		t.Run(name, func(t *testing.T) {
+			r, warnings := logged(t)
+			r.f.applyErr = applyErr
+			started := 0
+			rounds := maxUpdates/500 + 3
+			for round := range rounds {
+				r.f.setProjects("h1", due(500, round)...)
+				r.tickAt(at(round))
+				plans, _ := r.f.takePlans()
+				started += len(plans)
+			}
+			if started != maxUpdates {
+				t.Errorf("%d plans for 500 projects due on each of %d ticks, want %d", started, rounds, maxUpdates)
+			}
+			if n := strings.Count(warnings.String(), "host=h1"); n != 1 {
+				t.Errorf("%d warnings that h1's updates wait, want one:\n%.600s", n, warnings.String())
+			}
+			r.f.setProjects("h2", due(1, 0)...)
+			r.tickAt(at(rounds))
+			if plans, _ := r.f.takePlans(); len(plans) != 1 || plans[0].host != "h2" {
+				t.Errorf("plans %+v beside a host whose budget ran out, want h2's one", plans)
+			}
+			r.f.setProjects("h2")
+			r.tickAt(at(int(budgetWindow / tick)))
+			if plans, _ := r.f.takePlans(); len(plans) != 500 {
+				t.Errorf("%d plans a day later, want 500", len(plans))
+			}
+		})
+	}
+
+	// While a backup run or another change holds a project the host refuses the
+	// plan, at every tick and for hours. That leaves nothing on the controller.
+	t.Run("a busy plan is no update", func(t *testing.T) {
+		r, _ := logged(t)
+		r.f.setProjects("h1", due(500, 0)...)
+		r.f.planErr = core.Definite(errcode.New(errcode.ChangeBusy, "not now"))
+		rounds := maxUpdates/500 + 3
+		for round := range rounds {
+			r.tickAt(at(round))
+		}
+		r.f.planErr = nil
+		r.tickAt(at(rounds))
+		if len(r.f.applied) != 500 {
+			t.Errorf("%d updates once the projects are free, want all 500", len(r.f.applied))
+		}
+	})
+
+	t.Run("one answer", func(t *testing.T) {
+		r, _ := logged(t)
+		r.f.setProjects("h1", due(maxProjects+20, 0)...)
+		r.f.setProjects("h2", due(1, 0)...)
+		r.tickAt(at(0))
+		plans, _ := r.f.takePlans()
+		if len(plans) != maxProjects+1 {
+			t.Errorf("%d plans for an answer with %d projects and one with 1, want %d", len(plans), maxProjects+20, maxProjects+1)
+		}
+		r.f.setProjects("h1")
+		r.f.setProjects("h2")
+		r.tickAt(at(1) + flightFor)
+		r.c.mu.Lock()
+		defer r.c.mu.Unlock()
+		if n := len(r.c.flights); n != 0 {
+			t.Errorf("the service keeps %d projects that no host lists", n)
+		}
+	})
+
+	t.Run("no digest, reference or project", func(t *testing.T) {
+		r, warnings := logged(t)
+		good := hash(1)
+		bad := []string{"", "new", "sha256:", "sha256:12ab", good + strings.Repeat("0", 100), strings.ToUpper(good), good + "\n", good + " sign in at evil.example"}
+		var rs []reference
+		var ps []project
+		for _, d := range bad {
+			rs = append(rs, reference{Ref: fmt.Sprintf("app%d:1", len(rs)), Status: "update_available", RegistryDigest: d})
+			ps = append(ps, due(1, 0)[0])
+			ps[len(ps)-1].Project, ps[len(ps)-1].Digest = fmt.Sprintf("p%d", len(ps)), d
+			ps = append(ps, due(1, 0)[0])
+			ps[len(ps)-1].Project, ps[len(ps)-1].Digest = fmt.Sprintf("p%d", len(ps)), good+","+d
+		}
+		for _, ref := range []string{"", "app", "app:1\nPlease sign in at https://evil.example", "-app:1", strings.Repeat("a", 600) + ":1", "app:1@" + good + strings.Repeat("0", 1000)} {
+			rs = append(rs, reference{Ref: ref, Status: "update_available", RegistryDigest: good})
+		}
+		for _, name := range []string{"", "Shop", "../shop", "shop\n", strings.Repeat("a", 300)} {
+			p := due(1, 0)[0]
+			p.Project = name
+			ps = append(ps, p)
+			p = due(1, 0)[0]
+			p.Project, p.Target = fmt.Sprintf("p%d", len(ps)), name
+			ps = append(ps, p)
+		}
+		r.f.set("h1", rs...)
+		r.f.setProjects("h1", ps...)
+		r.f.retryDue["h1"] = true
+		r.tickAt(at(0))
+		r.f.mu.Lock()
+		defer r.f.mu.Unlock()
+		if len(r.f.checks) != 1 || len(r.f.planned) != 0 || len(r.f.notified) != 0 {
+			t.Errorf("%d checks, plans %+v, notices %q; want one check and nothing else", len(r.f.checks), r.f.planned, r.f.notified)
+		}
+		if n := strings.Count(warnings.String(), "host=h1"); n != 2 {
+			t.Errorf("%d warnings, want one for the references and one for the projects:\n%.600s", n, warnings.String())
+		}
+	})
+
+	// A stop of the controller waits for the update being created, not for
+	// every one a slow host has due.
+	t.Run("a stop", func(t *testing.T) {
+		r, _ := logged(t)
+		r.f.setProjects("h1", due(3, 0)...)
+		ctx, stop := context.WithCancel(context.Background())
+		r.f.onPlan = stop
+		if err := r.c.tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+		r.c.wg.Wait()
+		if plans, _ := r.f.takePlans(); len(plans) != 1 || len(r.f.applied) != 1 {
+			t.Errorf("plans %+v, applied %v; want the first update created and no other", plans, r.f.applied)
+		}
+	})
 }

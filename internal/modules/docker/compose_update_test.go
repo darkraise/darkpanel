@@ -9,6 +9,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -367,4 +368,43 @@ func TestComposeUpdate(t *testing.T) {
 			t.Error("a person's update recorded an automatic attempt")
 		}
 	})
+}
+
+// Every update of a host's projects takes its lock "docker", and the
+// controller counts each automatic one whose plan passed. While another change
+// holds a lock it needs, the plan is refused as busy, before it runs Compose,
+// and leaves the attempt to a later tick.
+func TestAutomaticPlanWaitsForTheLocks(t *testing.T) {
+	ctx := context.Background()
+	const in = `{"project":"shop","autoDigest":"sha256:d1"}`
+	w := newUpWorld(t)
+	plan := func(actor string) error {
+		_, err := w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", actor), json.RawMessage(in))
+		return err
+	}
+	for _, c := range []struct {
+		key  string
+		busy bool
+	}{{lockKey, true}, {"compose:shop", true}, {lifecycle.ReserveAll, true}, {"compose:blog", false}, {"stacks:shop", false}} {
+		if _, err := w.h.db.Writer().Exec("INSERT INTO core_locks (key, owner) VALUES (?, 'other')", c.key); err != nil {
+			t.Fatal(err)
+		}
+		ran := len(w.h.cmds)
+		err := plan(core.ActorAutoUpdate)
+		if got := err != nil && errcode.From(err).Code == errcode.ChangeBusy && core.IsDefinite(err) && len(w.h.cmds) == ran; got != c.busy || !c.busy && err != nil {
+			t.Errorf("while %s is held the automatic plan answered %v after %d commands, want it busy before the first: %t", c.key, err, len(w.h.cmds)-ran, c.busy)
+		}
+		if a, ok, err := autoupdate.LastAttempt(ctx, w.h.db, "shop"); err != nil || ok {
+			t.Errorf("while %s is held the plan recorded the attempt %+v, %v", c.key, a, err)
+		}
+		if err := plan(""); err != nil {
+			t.Errorf("while %s is held a person's plan answered %v, want the diff", c.key, err)
+		}
+		if _, err := w.h.db.Writer().Exec("DELETE FROM core_locks"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := plan(core.ActorAutoUpdate); err != nil {
+		t.Errorf("with every lock free the automatic plan answered %v", err)
+	}
 }

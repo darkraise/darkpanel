@@ -12576,7 +12576,7 @@
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open and an update is available whose digest the last automatic attempt was not made for.",
+            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -12906,7 +12906,7 @@
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open and an update is available whose digest the last automatic attempt was not made for.",
+            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project.",
             "type": "boolean"
           },
           "windowEnd": {

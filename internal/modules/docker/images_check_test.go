@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -434,6 +435,70 @@ func TestUpdatesAutoFields(t *testing.T) {
 	h.clock.Advance(31 * time.Minute)
 	if p := projects()["shop"]; p.WindowOpen || p.UpdateDue {
 		t.Errorf("shop at 12:31: %+v, want the window closed and nothing due", p)
+	}
+}
+
+// The controller asks for each update that is due at every tick, and keeps a
+// row for each plan it is given. No update is due while a change, a backup run
+// or an update of the agent holds a lock it would take, which can take hours.
+func TestNoUpdateIsDueWhileItsProjectIsHeld(t *testing.T) {
+	ctx := context.Background()
+	h, k := icHost(t) // the clock reads 12:00 UTC
+	dirs := map[string]string{"shop": "/srv/shop", "blog": "/var/lib/darkpanel-data/stacks/blog/repo", "darkpanel-db-pg1": "/var/lib/darkpanel-data/databases/pg1"}
+	for name, dir := range dirs {
+		icImage(h, name+":1", icDigest('1'), icDigest('2'))
+		icContainer(h, name+"-app-1", name+":1", map[string]string{projectLabelName: name, projectLabelDir: dir, projectLabelFiles: dir + "/compose.yaml"})
+		if err := autoupdate.SetWindow(ctx, h.db, name, autoupdate.Window{Start: "11:30", End: "12:30"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO databases_instances (name, engine, major, super_password_ct, auto_update_start, auto_update_end, created_at)
+			VALUES ('pg1', 'postgres', '17', x'00', '11:30', '12:30', '2026-10-01T00:00:00Z')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	icCheck(t, h, k, `{}`)
+	due := func() []string {
+		t.Helper()
+		var out []string
+		for _, p := range icUpdates(t, h, k).Projects {
+			if !p.WindowOpen || p.Digest != icDigest('2') {
+				t.Errorf("%+v, want its window open and an update available", p)
+			}
+			if p.UpdateDue {
+				out = append(out, p.Project)
+			}
+		}
+		return out
+	}
+	all := []string{"blog", "darkpanel-db-pg1", "shop"}
+	for _, c := range []struct {
+		key  string
+		want []string
+	}{
+		{"compose:shop", []string{"blog", "darkpanel-db-pg1"}},
+		{"compose:blog", []string{"darkpanel-db-pg1", "shop"}},
+		{"compose:darkpanel-db-pg1", []string{"blog", "shop"}},
+		{"stacks:blog", []string{"darkpanel-db-pg1", "shop"}},
+		{"stacks:shop", all},
+		{lockKey, []string{"blog", "darkpanel-db-pg1"}},
+		{lifecycle.ReserveAll, nil},
+		{"compose:other", all},
+	} {
+		if _, err := h.db.Writer().Exec("INSERT INTO core_locks (key, owner) VALUES (?, 'other')", c.key); err != nil {
+			t.Fatal(err)
+		}
+		if got := due(); !slices.Equal(got, c.want) {
+			t.Errorf("while %s is held the updates of %v are due, want %v", c.key, got, c.want)
+		}
+		if _, err := h.db.Writer().Exec("DELETE FROM core_locks"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := due(); !slices.Equal(got, all) {
+		t.Errorf("with every lock free the updates of %v are due, want %v", got, all)
 	}
 }
 
