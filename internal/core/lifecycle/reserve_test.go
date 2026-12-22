@@ -57,6 +57,12 @@ func TestReserveRefusals(t *testing.T) {
 				f.t.Fatal(err)
 			}
 		}, errcode.UpdateUnconfirmedChanges},
+		{"a backup run holds a lock", func(f *fixture) {
+			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly')")
+		}, errcode.LockHeld},
+		{"a backup run and a change hold locks", func(f *fixture) {
+			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly'), ('fix', '01CHANGE')")
+		}, errcode.UpdateUnconfirmedChanges},
 		{"a revertible change is pending", func(f *fixture) {
 			f.pending(`{"name":"a","value":"1"}`)
 		}, errcode.UpdateUnconfirmedChanges},
@@ -222,23 +228,32 @@ func TestReserveNamesTheFirstHeldLock(t *testing.T) {
 	cases := []struct {
 		name  string
 		setup func(f *fixture) string // returns the detail Reserve must give
+		code  errcode.Code
 	}{
 		{"a change holds it", func(f *fixture) string {
 			id := f.recoverSeed("", refAdd, core.ClassCompensable, core.StateNeedsRepair, "")
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('zz', ?), ('fix', ?)", id, id)
 			return "lock fix is held by change " + id + ", which is needs_repair; wait for it to finish"
-		}},
+		}, errcode.UpdateUnconfirmedChanges},
 		{"an owner that is not a change", func(f *fixture) string {
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('fix', '01CHANGE')")
 			return "lock fix is held by 01CHANGE; wait for it to finish"
-		}},
+		}, errcode.UpdateUnconfirmedChanges},
+		{"a backup run", func(f *fixture) string {
+			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly')")
+			return "lock compose:shop is held by backup-run:nightly; wait for it to finish"
+		}, errcode.LockHeld},
+		{"a change beside a backup run", func(f *fixture) string {
+			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly'), ('fix', '01CHANGE')")
+			return "lock fix is held by 01CHANGE; wait for it to finish"
+		}, errcode.UpdateUnconfirmedChanges},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
 			want := c.setup(f)
 			err := f.reserve(opA)
-			wantCode(t, err, errcode.UpdateUnconfirmedChanges)
+			wantCode(t, err, c.code)
 			// core.update.apply fails with this error, and the rollout
 			// scheduler shows the failed change's error message as the
 			// host's error.

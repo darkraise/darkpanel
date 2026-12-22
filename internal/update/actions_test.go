@@ -196,6 +196,28 @@ func TestApplyActionRefusals(t *testing.T) {
 	wantNoLocks(t, e.db)
 }
 
+func TestApplyActionWaitsForABackupRun(t *testing.T) {
+	ctx := context.Background()
+	ref := core.ActionRef{Name: ActionApply, Version: 1}
+	input := json.RawMessage(`{"version":"1.3.1","channel":"stable","force":false}`)
+	e := newUpdaterEnv(t, "1.2.0")
+	eng := newActionEngine(t, e, e.updater(t, "1.2.0"))
+	if ok, err := lifecycle.HoldLockKey(ctx, e.db, "compose:shop", "backup-run:nightly"); err != nil || !ok {
+		t.Fatalf("HoldLockKey = %v, %v", ok, err)
+	}
+	_, err := eng.Plan(ctx, actionPrincipal, ref, input, core.PlanOptions{})
+	wantCode(t, err, errcode.LockHeld)
+	if !strings.Contains(err.Error(), "backup-run:nightly") {
+		t.Errorf("refusal = %v, want the run named", err)
+	}
+	if err := lifecycle.ReleaseLockOwner(ctx, e.db, "backup-run:nightly"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Plan(ctx, actionPrincipal, ref, input, core.PlanOptions{}); err != nil {
+		t.Errorf("plan once the run released its lock: %v", err)
+	}
+}
+
 func TestApplyActionVerify(t *testing.T) {
 	ctx := context.Background()
 	e := newUpdaterEnv(t, "1.2.0")

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -23,6 +24,9 @@ const ReserveAll = "*"
 // starts with "op:", so a sweep of reservations never touches a change's lock.
 func ReservationOwner(operationID string) string { return "op:" + operationID }
 
+// runOwner begins the lock owner of a backup run (HoldLockKey).
+const runOwner = "backup-run:"
+
 // rowQuerier is a *sql.DB or a *sql.Tx.
 type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
@@ -31,11 +35,11 @@ type rowQuerier interface {
 // Reserve gives key to owner in a write transaction of its own, so it must
 // not run inside another Write. It succeeds without change when owner already
 // holds key and nothing else is locked. It fails with update.in_progress
-// while another owner holds ReserveAll, and with update.unconfirmed_changes,
-// naming the first held lock, its owner and that owner's state, while any
-// other lock is held or a revertible change is applying or pending. While
-// the uninstall barrier is set it fails with core.uninstalling before any
-// other check.
+// while another owner holds ReserveAll, with lock.held while only backup runs
+// hold locks, and with update.unconfirmed_changes, naming the first held
+// lock, its owner and that owner's state, while any other lock is held or a
+// revertible change is applying or pending. While the uninstall barrier is
+// set it fails with core.uninstalling before any other check.
 func Reserve(ctx context.Context, db *store.DB, key, owner string) error {
 	err := db.Write(ctx, func(tx *sql.Tx) error {
 		if err := uninstallingErr(ctx, tx); err != nil {
@@ -58,11 +62,7 @@ func Reserve(ctx context.Context, db *store.DB, key, owner string) error {
 		}
 		switch {
 		case others > 0:
-			detail, err := heldLock(ctx, tx, key, owner)
-			if err != nil {
-				return err
-			}
-			return errcode.New(errcode.UpdateUnconfirmedChanges, detail)
+			return heldErr(ctx, tx, key, owner)
 		case mine > 0:
 			return nil
 		}
@@ -89,23 +89,45 @@ func Reserve(ctx context.Context, db *store.DB, key, owner string) error {
 	return nil
 }
 
-// heldLock names the first lock, by key, that another owner than owner of
-// key holds, with its owning change and that change's state, for
-// Reserve's refusal (1.3, locks across restarts and updates).
-func heldLock(ctx context.Context, tx *sql.Tx, key, owner string) (string, error) {
+// HeldByRuns fails with lock.held, as Reserve does, while only backup runs
+// hold locks. An update's plan asks it, since every refused Reserve is a
+// failed change in the host's history and a run can take hours.
+func HeldByRuns(ctx context.Context, db *store.DB) error {
+	err := heldErr(ctx, db.Read(), "", "")
+	var coded *errcode.Error
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case !errors.As(err, &coded):
+		return fmt.Errorf("lifecycle: read the held locks: %w", err)
+	case coded.Code != errcode.LockHeld:
+		return nil
+	}
+	return err
+}
+
+// heldErr is Reserve's refusal while another owner than owner of key holds a
+// lock (1.3, locks across restarts and updates). It names the first lock, by
+// key, that no backup run holds, with its owning change and that change's
+// state. A run frees its locks by itself, so when only runs hold one the
+// refusal is lock.held, which a rollout waits out.
+func heldErr(ctx context.Context, q rowQuerier, key, owner string) error {
 	var held, holder, state string
-	err := tx.QueryRowContext(ctx,
+	err := q.QueryRowContext(ctx,
 		`SELECT l.key, l.owner, coalesce(c.state, '') FROM core_locks l
 		 LEFT JOIN core_changes c ON c.id = l.owner
-		 WHERE NOT (l.key = ? AND l.owner = ?) ORDER BY l.key, l.owner LIMIT 1`, key, owner).
-		Scan(&held, &holder, &state)
-	if err != nil {
-		return "", err
+		 WHERE NOT (l.key = ? AND l.owner = ?) ORDER BY l.owner LIKE ?, l.key, l.owner LIMIT 1`,
+		key, owner, runOwner+"%").Scan(&held, &holder, &state)
+	switch {
+	case err != nil:
+		return err
+	case strings.HasPrefix(holder, runOwner):
+		return errcode.New(errcode.LockHeld, fmt.Sprintf("lock %s is held by %s; wait for it to finish", held, holder))
+	case state == "":
+		return errcode.New(errcode.UpdateUnconfirmedChanges, fmt.Sprintf("lock %s is held by %s; wait for it to finish", held, holder))
 	}
-	if state == "" {
-		return fmt.Sprintf("lock %s is held by %s; wait for it to finish", held, holder), nil
-	}
-	return fmt.Sprintf("lock %s is held by change %s, which is %s; wait for it to finish", held, holder, state), nil
+	return errcode.New(errcode.UpdateUnconfirmedChanges,
+		fmt.Sprintf("lock %s is held by change %s, which is %s; wait for it to finish", held, holder, state))
 }
 
 // Release deletes every lock row of owner.

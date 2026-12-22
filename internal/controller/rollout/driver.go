@@ -211,11 +211,11 @@ func (d *Driver) write(ctx context.Context, r record, fn func(tx *sql.Tx, now ti
 }
 
 // notYet reports whether a dispatcher error only means the host cannot
-// answer now: it is offline, another apply of the same plan is running, or
-// the call failed in transport or in this process (an error that carries no
-// *errcode.Error). errcode.From reports an uncoded error as internal too, but
-// an agent that answers internal has answered, and would answer the same
-// forever, so a coded internal fails the host.
+// answer now: it is offline, another apply of the same plan or a backup run
+// holds a lock, or the call failed in transport or in this process (an
+// error that carries no *errcode.Error). errcode.From reports an uncoded
+// error as internal too, but an agent that answers internal has answered,
+// and would answer the same forever, so a coded internal fails the host.
 func notYet(err error) bool {
 	var coded *errcode.Error
 	if !errors.As(err, &coded) {
@@ -311,8 +311,8 @@ func (d *Driver) handOff(ctx context.Context, r record, h *hostRecord) (bool, er
 
 // resolveChange finds the update operation a change started through
 // core.update.status with its change id: none means the change failed
-// before any handoff, so the host fails; otherwise the operation is
-// followed.
+// before any handoff, so the host fails, or is planned again when only a
+// backup run's lock was in the way; otherwise the operation is followed.
 func (d *Driver) resolveChange(ctx context.Context, r record, h *hostRecord, v core.ChangeView) (bool, error) {
 	st, err := d.status(ctx, h.HostID, core.UpdateStatusInput{ChangeID: v.ID})
 	if err != nil {
@@ -324,6 +324,13 @@ func (d *Driver) resolveChange(ctx context.Context, r record, h *hostRecord, v c
 	e := &core.ErrorDetail{Code: string(errcode.Internal), Message: fmt.Sprintf("change %s is %s", v.ID, v.State)}
 	if v.Error != nil {
 		e = &core.ErrorDetail{Code: v.Error.Code, Message: v.Error.Message}
+	}
+	if e.Code == string(errcode.LockHeld) {
+		// A backup run took a lock after the plan. The next plan is refused
+		// until the run is done, which makes no further failed change.
+		return d.write(ctx, r, func(tx *sql.Tx, _ time.Time) error {
+			return d.setPlan(ctx, tx, r.ID, h.HostID, "")
+		})
 	}
 	return d.failHost(ctx, r, h, e)
 }

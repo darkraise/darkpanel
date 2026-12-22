@@ -1,6 +1,7 @@
 package rollout
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,9 +31,11 @@ type fakePlan struct {
 }
 
 // fakeFailure makes a host's next apply record a failed or interrupted
-// change; with record the change still started an update operation.
+// change with code, update.in_progress when empty; with record the change
+// still started an update operation.
 type fakeFailure struct {
 	state  string
+	code   errcode.Code
 	record bool
 }
 
@@ -150,7 +153,7 @@ func (f *fakeFleet) Apply(_ context.Context, p core.Principal, hostID string, a 
 	switch {
 	case failed:
 		v.State = failure.state
-		v.Error = &core.ChangeError{Code: string(errcode.UpdateInProgress), Message: "update operation OP0 is not finished"}
+		v.Error = &core.ChangeError{Code: string(cmp.Or(failure.code, errcode.UpdateInProgress)), Message: "update operation OP0 is not finished"}
 		if failure.record {
 			f.changeOps[v.ID], f.lastOp[hostID], f.records[op] = op, op, []core.UpdateTransaction{tr}
 		}
@@ -401,6 +404,50 @@ func TestDriverWaitsForAnOfflineHost(t *testing.T) {
 	e.fleet.setOp("OWN", updateRecord(core.UpdateCommitted, "1.3.0", "1.3.0"))
 	e.passes(1)
 	e.want(t, r.ID, core.RolloutSucceeded, "OWN=committed")
+}
+
+func TestDriverWaitsForABackupRun(t *testing.T) {
+	busy := errcode.New(errcode.LockHeld, "lock compose:shop is held by backup-run:nightly; wait for it to finish")
+	e := newDriverEnv(t)
+	r := mustCreate(t, e.db, "1.3.0", "1.2.0", "OWN")
+	// The run takes its lock between the plan and the apply, so the one
+	// change made of that plan fails.
+	e.fleet.failNext["OWN"] = fakeFailure{state: core.StateFailed, code: errcode.LockHeld}
+	e.fleet.onApply = func() { e.fleet.planErr["OWN"] = busy }
+	e.start(t)
+	e.passes(200)
+	e.want(t, r.ID, core.RolloutRunning, "OWN=updating")
+	if n := len(e.fleet.changes); n != 1 {
+		t.Errorf("changes on the host = %d while the run holds its lock, want 1", n)
+	}
+	e.fleet.onApply = nil
+	delete(e.fleet.planErr, "OWN")
+	e.passes(1)
+	if h := mustLoad(t, e.db, r.ID).Hosts[0]; h.OperationID == nil {
+		t.Fatalf("host = %+v, want its operation once the run released its lock", h)
+	}
+	e.fleet.setOp("OWN", updateRecord(core.UpdateCommitted, "1.3.0", "1.3.0"))
+	e.passes(1)
+	e.want(t, r.ID, core.RolloutSucceeded, "OWN=committed")
+}
+
+func TestDriverCancelledWhileABackupRunHoldsItsLock(t *testing.T) {
+	e := newDriverEnv(t)
+	r := mustCreate(t, e.db, "1.3.0", "1.2.0", "OWN")
+	eng := newEngine(t, e.db, e.clock, "1.2.0")
+	e.fleet.failNext["OWN"] = fakeFailure{state: core.StateFailed, code: errcode.LockHeld}
+	e.fleet.onApply = func() {
+		e.fleet.onApply = nil
+		if _, err := planApply(eng, ActionRolloutCancel, `{"rolloutId":"`+r.ID+`","force":false}`, r.ID); err != nil {
+			t.Error(err)
+		}
+	}
+	e.start(t)
+	e.passes(3)
+	e.want(t, r.ID, core.RolloutCancelled, "OWN=skipped")
+	if n := len(e.fleet.changes); n != 1 {
+		t.Errorf("changes on the host = %d, want none after the cancel", n)
+	}
 }
 
 func TestDriverResumesAfterARestart(t *testing.T) {

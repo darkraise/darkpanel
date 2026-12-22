@@ -10,6 +10,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 )
 
 // The core module's agent-side update actions (spec section 8). ADR 0003
@@ -106,6 +107,9 @@ func (h applyAction) Plan(ctx context.Context, _ core.Env, in core.UpdateApplyIn
 	}
 	steps, err := u.CheckApply(ctx, in)
 	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if err := lifecycle.HeldByRuns(ctx, u.cfg.DB); err != nil {
 		return core.PlanOutcome{}, err
 	}
 	versions := make([]string, len(steps))
