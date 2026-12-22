@@ -403,7 +403,8 @@ project is free, if the window is still open. The projects of a host that are
 neither stacks nor databases are updated one after another: on a host with
 many of them, make their windows long enough for all. A failed automatic
 update is rolled back and sends one `image.auto_update_failed` notification;
-the next attempt waits for a newer image than those of the last one.
+the next attempt waits for a newer image than those of the last one. When the
+rollback fails too, the change needs repair and `change.failed` is sent as well.
 
 ## Exposure in container views
 

@@ -101,7 +101,8 @@ each addition.
   Their changes go through plan and apply like any other, appear in the
   audit under those actors, and announce their own failures
   (`stack.deploy_failed`, `image.auto_update_failed`) rather than
-  `change.failed`.
+  `change.failed`. When such a change could not be rolled back either and
+  needs repair, `change.failed` is sent as well.
 
 ## Alternatives considered
 
