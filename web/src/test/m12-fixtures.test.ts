@@ -107,7 +107,7 @@ function choices(action: string, field: string): unknown[] {
 }
 
 // The exports that are no whole output: texts and errors the tests below hold.
-const PARTS = ["m12Now", "sftpPublicKey", "sftpKnownHosts", "destinationTests", "restoreNoSpace", "restrictedRefusal"]
+const PARTS = ["m12Now", "sftpPublicKey", "sftpKnownHosts", "newKeyPairRefusal", "destinationTests", "restoreNoSpace", "restrictedRefusal"]
 
 describe("M12 fixtures", () => {
   // Each fixture by its export's name, as the output it stands in.

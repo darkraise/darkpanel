@@ -5,6 +5,7 @@ import type { Host, Session } from "@/api/types"
 import { App } from "@/app"
 import { adminSession, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import type { BackupDestination } from "@/lib/backup-destinations"
+import { newKeyPairRefusal } from "@/modules/m12-fixtures"
 import { BackupDestinationsPage } from "./backup-destinations"
 
 afterEach(() => void vi.useRealTimers())
@@ -148,12 +149,11 @@ describe("an edit while a host holds newer credentials", () => {
   })
 
   test("needs a new key pair for SFTP, and the refusal stands at its box", async () => {
-    const detail = "newer credentials than the controller's are on web-1, as after it was restored from a backup: make a new key pair and add its public key to the server"
     const calls = stub([{ ...sftp, hosts: ["web-1"], newerCredentials: ["web-1"] }], {
       [plan]: (c) =>
         (c.body as { input: { newKeyPair?: boolean } }).input.newKeyPair === true
           ? { body: makePlan("backups.destination.update") }
-          : { status: 422, body: { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path: "/newKeyPair", message: detail }] } },
+          : { status: 422, body: { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path: "/newKeyPair", message: newKeyPairRefusal }] } },
     })
     renderWithProviders(<BackupDestinationsPage />)
     const user = userEvent.setup()
@@ -162,7 +162,7 @@ describe("an edit while a host holds newer credentials", () => {
     const said = () => document.getElementById(box.getAttribute("aria-describedby")!)?.textContent
     expect(said()).toBe("Needed: Darkpanel holds an older key than web-1. Once saved, Edit shows the public key: add it to the server at once, or backups fail.")
     await user.click(within(form).getByRole("button", { name: "Review change" }))
-    await waitFor(() => expect(said()).toBe(detail))
+    await waitFor(() => expect(said()).toBe(newKeyPairRefusal))
     await waitFor(() => expect(document.activeElement).toBe(box))
     expect(box.getAttribute("aria-invalid")).toBe("true")
     expect(within(form).queryByRole("alert")).toBeNull()

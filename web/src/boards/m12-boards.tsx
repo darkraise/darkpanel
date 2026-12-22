@@ -17,8 +17,10 @@ import { Textarea } from "darkraise-ui/components/textarea"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { formatBytes } from "@/lib/format"
+import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 import { sourceName } from "@/modules/backups/backups"
 import * as fx from "@/modules/m12-fixtures"
+import { DestinationHosts } from "@/pages/destination-hosts"
 
 // The M12 boards (spec UI-1 to UI-7): every page and state the wave adds,
 // drawn from kit components with the M12 fixtures, so each can be judged
@@ -246,45 +248,95 @@ function at(iso: string): string {
 
 const KIND_LABEL: Record<string, string> = { s3: "S3", b2: "B2", sftp: "SFTP" }
 
+const HOSTS = ["app-1", "app-2", "db-1", "mail-1", "web-1"].map((name) => ({ id: name, name }))
+
 function DestinationsTable({ destinations }: { destinations: fx.M12Destination[] }) {
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead>Kind</TableHead>
-          <TableHead>Location</TableHead>
-          <TableHead>Hosts using it</TableHead>
-          <TableHead>
-            <span className="sr-only">Actions</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {destinations.map((d) => (
-          <TableRow key={d.id}>
-            <TableCell className="font-medium">
-              <Truncated text={d.name} />
-            </TableCell>
-            <TableCell>{KIND_LABEL[d.kind]}</TableCell>
-            <TableCell className="font-mono text-xs">
-              <Truncated text={d.location} width="40ch" />
-            </TableCell>
-            <TableCell>
-              <div className="flex flex-col gap-1">
-                <span>{d.hosts.length === 0 ? "None" : d.hosts.join(", ")}</span>
-                {d.outOfDate.length > 0 && <StatusPill status="warn" label={`Credentials out of date on ${d.outOfDate.join(", ")}`} />}
-              </div>
-            </TableCell>
-            <TableCell>
-              <RowMenu name={d.name} />
-            </TableCell>
+    <div className={STACKED_FRAME}>
+      <Table className={STACKED_TABLE}>
+        <TableHeader className={STACKED_HEAD}>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Kind</TableHead>
+            <TableHead>Location</TableHead>
+            <TableHead>Hosts using it</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
           </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody className={STACKED_BODY}>
+          {destinations.map((d) => (
+            <TableRow key={d.id} className={STACKED_ROW}>
+              <TableCell data-label="Name" className={`font-medium ${STACKED_CELL}`}>
+                <Truncated text={d.name} />
+              </TableCell>
+              <TableCell data-label="Kind" className={STACKED_CELL}>
+                {KIND_LABEL[d.kind]}
+              </TableCell>
+              <TableCell data-label="Location" className={STACKED_WIDE_CELL}>
+                <span className="block max-w-[40ch] truncate font-mono text-xs @max-3xl:max-w-none @max-3xl:whitespace-normal" title={d.location}>
+                  {d.location}
+                </span>
+              </TableCell>
+              <TableCell data-label="Hosts using it" className={STACKED_WIDE_CELL}>
+                <DestinationHosts destination={d} hosts={HOSTS} onEdit={() => undefined} />
+              </TableCell>
+              <TableCell className={STACKED_CELL}>
+                <div className="flex w-full justify-end">
+                  <RowMenu name={d.name} />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   )
 }
+
+// Planned draws the plan a change dialog shows before Apply.
+function Planned({ lines }: { lines: [op: "+" | "-" | " ", text: string][] }) {
+  return (
+    <ul aria-label="Planned changes" className="flex flex-col gap-0.5 rounded-md bg-muted p-3 font-mono text-xs wrap-anywhere">
+      {lines.map(([op, text]) => (
+        <li key={text} className="flex gap-2">
+          <span className="w-2 shrink-0">{op}</span>
+          <span className="min-w-0">{text}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Warning({ children }: { children: ReactNode }) {
+  return (
+    <Alert variant="warning">
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
+  )
+}
+
+// SecretField is a secret an edit has to bring, since the stored one is older
+// than a host's.
+function SecretField({ id, invalid }: { id: string; invalid: boolean }) {
+  const why = "Darkpanel holds an older key than db-1. Enter the current one."
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>Secret access key</Label>
+      <Input id={id} type="password" readOnly value="" aria-invalid={invalid} aria-describedby={`${id}-note`} />
+      {invalid ? (
+        <FieldError id={`${id}-note`}>{why}</FieldError>
+      ) : (
+        <p id={`${id}-note`} className="text-xs text-muted-foreground">
+          {why}
+        </p>
+      )}
+    </div>
+  )
+}
+
+const NEW_PAIR = "Once saved, Edit shows the public key: add it to the server at once, or backups fail."
 
 function KindTabs({ value }: { value: string }) {
   return (
@@ -314,6 +366,34 @@ function DestinationsBoard() {
         <Frames>
           <Frame label="UX-2 row menu, destination in use">
             <MenuFrame items={[{ label: "Edit" }, { label: "Test" }, { label: "Delete", reason: "Used by web-1, db-1" }]} />
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-dst-hosts" heading="UI-1 Destinations: hosts to act on">
+        <DestinationsTable destinations={fx.destinationsRestored} />
+      </State>
+      <State id="m12-dst-giveup" heading="UI-1 Destinations: deleted with its hosts given up">
+        <Frames>
+          <Frame label="UX-2 only the hosts that have to forget their repository hold Delete up">
+            <MenuFrame items={[{ label: "Edit" }, { label: "Test" }, { label: "Delete", reason: "Used by app-1, db-1, mail-1" }]} />
+          </Frame>
+          <Frame label="UX-2 every host is revoked, or has its repository without a setup">
+            <DialogFrame title="Delete Backblaze archive" description="backups.destination.delete/v1 on the controller">
+              <Warning>Darkpanel holds no password for web-1. Afterwards only its recovery kit opens its backups.</Warning>
+              <Planned
+                lines={[
+                  ["-", `b2 destination Backblaze archive: ${fx.destinationsRestored[1]!.location}`],
+                  [" ", "repositories already at this location are not touched"],
+                  ["-", "the repository passwords the controller still holds for old-1"],
+                  [" ", "afterwards only the recovery kits of these hosts open their backups; a deleted password cannot be brought back"],
+                  [" ", "given up without having forgotten their repository, so they may need the password again: old-1, web-1"],
+                ]}
+              />
+              <Phrase id="d-giveup-phrase" phrase="Backblaze archive" value="" />
+              <Actions>
+                <Button disabled>Apply</Button>
+              </Actions>
+            </DialogFrame>
           </Frame>
         </Frames>
       </State>
@@ -357,11 +437,30 @@ function DestinationsBoard() {
             </p>
           </div>
           <CopyField id="d-sftp-pub" label="Public key" value={sftp.sftp!.publicKey} />
+          <CheckField id="d-sftp-pair" label="Make a new key pair" note={NEW_PAIR} checked={false} />
           <Actions>
             <Button variant="outline">Cancel</Button>
             <Button>Review change</Button>
           </Actions>
         </DialogFrame>
+      </State>
+      <State id="m12-dst-newer" heading="UI-1 Destinations: newer credentials on a host">
+        <Frames>
+          <Frame label="S3 and B2: the secret is required, before and after a submit without it">
+            <SecretField id="d-newer-secret" invalid={false} />
+            <SecretField id="d-newer-secret-error" invalid />
+          </Frame>
+          <Frame label="SFTP: the new key pair, before and after the controller refused an edit without it">
+            <CheckField id="d-newer-pair" label="Make a new key pair" note={`Needed: Darkpanel holds an older key than db-1, mail-1. ${NEW_PAIR}`} checked={false} />
+            <div className="flex items-start gap-2">
+              <Checkbox id="d-newer-pair-error" checked={false} aria-invalid aria-describedby="d-newer-pair-refused" />
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="d-newer-pair-error">Make a new key pair</Label>
+                <FieldError id="d-newer-pair-refused">{fx.newKeyPairRefusal}</FieldError>
+              </div>
+            </div>
+          </Frame>
+        </Frames>
       </State>
       <State id="m12-dst-test" heading="UI-1 Destinations: test results">
         <DialogFrame title="Test Offsite S3" description="Darkpanel gives the host you pick the destination's credentials and has it reach the destination with them.">
@@ -393,21 +492,35 @@ const RUN_STATUS: Record<string, [Status, string]> = {
   skipped: ["off", "Skipped"],
 }
 
-function RepoCard({ repo }: { repo: fx.M12Repo }) {
+// states are the warnings of a repository that can be set up again; expected is
+// its destination's location when the repository is not there.
+function RepoCard({ repo, states = [], expected }: { repo: fx.M12Repo; states?: string[]; expected?: string }) {
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-col items-start gap-1">
         <CardTitle>Repository</CardTitle>
         <CardDescription>{`${repo.destinationName} (${KIND_LABEL[repo.kind]})`}</CardDescription>
+        {states.map((label) => (
+          <StatusPill key={label} status="warn" label={label} />
+        ))}
+        {states.length > 0 && (
+          <Button size="sm" variant="outline" className="mt-1">
+            Set up again
+          </Button>
+        )}
       </CardHeader>
       <CardContent>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
-          <div className="col-span-2 md:col-span-4">
+          <div className="col-span-2 min-w-0 md:col-span-4">
             <dt className="text-muted-foreground">Location</dt>
-            <dd className="font-mono text-xs">
-              <Truncated text={repo.location ?? ""} width="72ch" />
-            </dd>
+            <dd className="font-mono text-xs wrap-anywhere">{repo.location}</dd>
           </div>
+          {expected !== undefined && (
+            <div className="col-span-2 min-w-0 md:col-span-4">
+              <dt className="text-muted-foreground">Location of the destination</dt>
+              <dd className="font-mono text-xs wrap-anywhere">{expected}</dd>
+            </div>
+          )}
           <div>
             <dt className="text-muted-foreground">Size</dt>
             <dd>{formatBytes(repo.size)}</dd>
@@ -665,10 +778,24 @@ function SetupState({ location }: { location: string }) {
           <DialogFrame title="Set up a repository on web-1">
             <Picker label="Destination" value="Offsite S3 (S3)" />
             <div className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">The repository is created at</span>
+              <span className="text-muted-foreground">A new repository is created at</span>
               <span className="break-all font-mono text-xs">{location}</span>
             </div>
             <p className="text-sm">Darkpanel makes its password and shows it once, in the recovery kit.</p>
+            <p className="text-xs text-muted-foreground">If Darkpanel holds the password of an earlier one, its place and password are used.</p>
+            <Actions>
+              <Button variant="outline">Cancel</Button>
+              <Button>Review change</Button>
+            </Actions>
+          </DialogFrame>
+        </Frame>
+        <Frame label="UX-3 the host lacks the repository whose password the controller holds">
+          <DialogFrame title="Set up a repository on web-1">
+            <Picker label="Destination" value="Offsite S3 (S3)" />
+            <div className="flex flex-col gap-1 text-sm">
+              <p>Darkpanel holds the password of the repository this host had here.</p>
+              <p>The setup uses its place and password.</p>
+            </div>
             <Actions>
               <Button variant="outline">Cancel</Button>
               <Button>Review change</Button>
@@ -680,7 +807,7 @@ function SetupState({ location }: { location: string }) {
             <Alert variant="warning">
               <AlertTitle>A repository already exists there</AlertTitle>
               <AlertDescription>
-                <span className="block break-all font-mono text-xs">{location}</span>
+                <span className="block">It is at Offsite S3, under this host's name or the one it had when the repository was made.</span>
                 <span className="block">Nothing was changed. Using it brings back its old snapshots.</span>
               </AlertDescription>
             </Alert>
@@ -690,8 +817,8 @@ function SetupState({ location }: { location: string }) {
             </Actions>
           </DialogFrame>
         </Frame>
-        <Frame label="UX-3 the controller holds no password, and the pasted one is wrong">
-          <DialogFrame title="Use the existing repository" description="Darkpanel does not hold its password. Paste it from the recovery kit.">
+        <Frame label="UX-3 the controller holds no password that opens it, and the pasted one is wrong">
+          <DialogFrame title="Use the existing repository" description="Darkpanel holds no password that opens it. Paste the one from the recovery kit.">
             <div className="flex flex-col gap-2">
               <Label htmlFor="adopt-pw">Repository password</Label>
               <Input id="adopt-pw" type="password" readOnly value="not-the-password" aria-invalid aria-describedby="adopt-pw-error" />
@@ -706,6 +833,59 @@ function SetupState({ location }: { location: string }) {
         </Frame>
         <Frame label="UX-1 an admin of this host who is no fleet admin">
           <EmptyState title="No repository on this host" description="Ask a fleet admin to set up a repository." />
+        </Frame>
+      </Frames>
+    </State>
+  )
+}
+
+// AgainState is a repository the controller knows only from its host.
+function AgainState({ repo }: { repo: fx.M12Repo }) {
+  const [s3] = fx.destinationsRestored
+  const gains: [frame: string, id: string, description: string][] = [
+    ["UX-3 the controller holds no password", "again-pw", "Darkpanel then holds its password and sends this host new credentials. The plans stay."],
+    ["UX-3 the controller holds the password", "again-pw-held", "Darkpanel then sends this host new credentials. The plans stay."],
+  ]
+  return (
+    <State id="m12-bk-again" heading="UI-2 Backups: repository to set up again">
+      <Frames>
+        <Frame label="UX-1 the card, for a fleet admin only">
+          <RepoCard repo={repo} states={["Password not held by Darkpanel", "No new credentials"]} />
+        </Frame>
+        <Frame label="UX-1 the card of a repository that lies elsewhere">
+          <RepoCard
+            repo={{ ...repo, location: "s3:https://s3.eu-central-1.amazonaws.com/acme-new/darkpanel/app-2" }}
+            states={["Not where Darkpanel expects it", "Password not held by Darkpanel", "No new credentials"]}
+            expected={s3!.location}
+          />
+        </Frame>
+        {gains.map(([frame, id, description]) => (
+          <Frame key={id} label={frame}>
+            <DialogFrame title="Set up the repository on web-1 again" description={description}>
+              <p className="text-sm">Do this only for a host you trust: with the credentials it can delete every backup at Offsite S3.</p>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={id}>Repository password</Label>
+                <Input id={id} type="password" readOnly value="" aria-describedby={`${id}-hint`} />
+                <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+                  It is in the recovery kit. Reveal recovery kit shows it while the host is online.
+                </p>
+              </div>
+              <StepUpNote what="Using a pasted password" />
+              <Actions>
+                <Button variant="outline">Cancel</Button>
+                <Button>Set up again</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        ))}
+        <Frame label="UX-3 Forget, the controller holds no password">
+          <DialogFrame title="Forget Offsite S3" description="backups.repo.forget/v1 on the host">
+            <Warning>Save the recovery kit first: Darkpanel does not hold the password, and forgetting deletes the host's copy. The data at the destination stays.</Warning>
+            <Phrase id="again-forget-phrase" phrase="web-1" value="" />
+            <Actions>
+              <Button disabled>Apply</Button>
+            </Actions>
+          </DialogFrame>
         </Frame>
       </Frames>
     </State>
@@ -793,6 +973,7 @@ function BackupsBoard() {
         <EmptyState title="No repository on this host" description="A repository holds this host's snapshots at a backup destination." action={<Button>Set up a repository</Button>} />
       </State>
       <SetupState location={repo.location!} />
+      <AgainState repo={repo} />
       <State id="m12-bk-kit" heading="UI-2 Backups: recovery kit">
         <Frames>
           <Frame label="UX-3 shown once after setup">

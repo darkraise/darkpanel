@@ -1,16 +1,15 @@
 import { Fragment, type ReactNode } from "react"
 import { Link } from "react-router"
 import { Button } from "darkraise-ui/components/button"
-import type { Host } from "@/api/types"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
-import { hostNames, hostOf, hostStates, type BackupDestination } from "@/lib/backup-destinations"
+import { hostNames, hostOf, hostStates, type BackupDestination, type NamedHost } from "@/lib/backup-destinations"
 import { useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 
 const WAY = "inline h-auto p-0 text-start text-xs whitespace-normal wrap-anywhere underline"
 
 // OnTheHosts says what to do on each host, with a link to its Backups tab.
-function OnTheHosts({ what, on, hosts }: { what: string; on: string[]; hosts: Host[] | undefined }) {
+function OnTheHosts({ what, on, hosts }: { what: string; on: string[]; hosts: NamedHost[] | undefined }) {
   const link = (ref: string, text: string) => {
     const host = hostOf(ref, hosts)
     if (host === undefined) return text
@@ -64,7 +63,7 @@ function State({ label, tip, children }: { label: string; tip: string; children?
 
 export interface DestinationHostsProps {
   destination: BackupDestination
-  hosts: Host[] | undefined
+  hosts: NamedHost[] | undefined
   onEdit: (d: BackupDestination) => void
 }
 

@@ -11,11 +11,15 @@ const signedOut = {
 const STATES = [
   "UI-1 Destinations: empty",
   "UI-1 Destinations: default",
+  "UI-1 Destinations: hosts to act on",
+  "UI-1 Destinations: deleted with its hosts given up",
   "UI-1 Destinations: S3 form",
   "UI-1 Destinations: SFTP form with key",
+  "UI-1 Destinations: newer credentials on a host",
   "UI-1 Destinations: test results",
   "UI-2 Backups: no repository",
   "UI-2 Backups: repository setup",
+  "UI-2 Backups: repository to set up again",
   "UI-2 Backups: recovery kit",
   "UI-2 Backups: no plans",
   "UI-2 Backups: default",
@@ -69,6 +73,14 @@ describe("M12 boards", () => {
     // The boards chunk loads lazily, which takes seconds on a slow CI runner.
     const regions = await screen.findAllByRole("region", {}, { timeout: 10_000 })
     expect(regions.map((r) => within(r).getByRole("heading", { level: 2 }).textContent)).toEqual(STATES)
+
+    const standing = screen.getByRole("region", { name: "UI-1 Destinations: hosts to act on" })
+    for (const line of ["Repository of app-2 is elsewhere", "Newer credentials on db-1", "Credentials out of date on mail-1", "Newer credentials on 2 hosts"]) {
+      expect(within(standing).getByText(line)).toBeTruthy()
+    }
+    expect(within(standing).getAllByRole("link", { name: "Set up again on web-1" })).toHaveLength(2)
+    const again = screen.getByRole("region", { name: "UI-2 Backups: repository to set up again" })
+    expect(within(again).getAllByRole("button", { name: "Set up again" }).length).toBeGreaterThan(1)
 
     const tests = screen.getByRole("region", { name: "UI-1 Destinations: test results" })
     for (const word of ["Reachable", "Unauthorised", "Host key mismatch", "Unreachable"]) {

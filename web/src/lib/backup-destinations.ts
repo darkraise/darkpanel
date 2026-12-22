@@ -40,11 +40,13 @@ export function listDestinations(): Promise<{ destinations: BackupDestination[] 
   return readAction("backups.destination.list", 1)
 }
 
-export function hostOf(ref: string, hosts: Host[] | undefined): Host | undefined {
+export type NamedHost = Pick<Host, "id" | "name">
+
+export function hostOf(ref: string, hosts: NamedHost[] | undefined): NamedHost | undefined {
   return hosts?.find((h) => h.id === ref || h.name === ref)
 }
 
-export function hostNames(refs: string[], hosts: Host[] | undefined): string[] {
+export function hostNames(refs: string[], hosts: NamedHost[] | undefined): string[] {
   return refs.map((ref) => hostOf(ref, hosts)?.name ?? ref)
 }
 
