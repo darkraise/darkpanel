@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
@@ -367,7 +369,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 			return core.PlanOutcome{}, err
 		}
 		for _, p := range t.paths {
-			diff = append(diff, core.DiffLine{Op: "~", Text: p + " is overwritten with its state in " + from})
+			diff = append(diff, core.DiffLine{Op: "~", Text: p + " is overwritten with its state in " + from + ", its owner and mode included"})
 		}
 		if dirs := above(t.paths); len(dirs) > 0 {
 			diff = append(diff, core.DiffLine{Op: "~", Text: "the directories above also get the owner, mode and times that the snapshot has for them: " +
@@ -379,7 +381,8 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 			return core.PlanOutcome{}, err
 		}
 		diff = append(diff, core.DiffLine{Op: "~", Text: fmt.Sprintf(
-			"volume %s (%s) becomes what %s holds; files that the snapshot does not hold are deleted", t.volume, t.mount, from)})
+			"volume %s (%s) becomes what %s holds, the owner and mode of its directory included; files that the snapshot does not hold are deleted",
+			t.volume, t.mount, from)})
 		if len(running) > 0 {
 			diff = append(diff, core.DiffLine{Op: "~", Text: "the running containers that use the volume are stopped meanwhile and started again: " +
 				strings.Join(running, ", ")})
@@ -505,7 +508,7 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 	if err := r.refusedInSnapshot(ctx); err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
-	size, err := r.checkRoom(ctx, r.t.paths, func(p string) string { return p })
+	size, _, err := r.checkRoom(ctx, r.t.paths, func(p string) string { return p })
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
@@ -531,17 +534,62 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 }
 
 // checkRoom answers the size of the files at or below paths of the snapshot,
-// each of which the restore puts where place says. It refuses a chosen path
-// that the snapshot does not hold and, with backups.no_space, a restore that
-// needs more room on a file system than that has. What a volume's snapshot
-// lacks restic deletes last, so it makes no room.
-func (r inplaceRun) checkRoom(ctx context.Context, paths []string, place func(string) string) (int64, error) {
+// each of which the restore puts where place says, and the first of paths
+// itself as the snapshot has it. It refuses a chosen path that the snapshot
+// does not hold and, with backups.no_space, a restore that needs more room on
+// a file system than that has. What a volume's snapshot lacks restic deletes
+// last, so it makes no room.
+func (r inplaceRun) checkRoom(ctx context.Context, paths []string, place func(string) string) (size int64, top resticNode, err error) {
 	need := newRoom()
-	size, err := listNodes(ctx, r.rc, r.secrets, r.snap.ID, paths, r.in.Paths, func(n resticNode) error { return need.add(place(n.Path), n) })
+	size, err = listNodes(ctx, r.rc, r.secrets, r.snap.ID, paths, r.in.Paths, func(n resticNode) error {
+		if n.Path == paths[0] {
+			top = n
+		}
+		return need.add(place(n.Path), n)
+	})
 	if err != nil {
-		return 0, err
+		return 0, top, err
 	}
-	return size, need.check(r.h.m.d.free)
+	return size, top, need.check(r.h.m.d.free)
+}
+
+// openDir opens the directory dir for giveDir, before the restore begins. The
+// path is a resolved one, so no part of it may be a link: whoever can write
+// above dir could have put it there to have a directory elsewhere given away.
+func openDir(dir string) (*os.File, error) {
+	fd, err := unix.Openat2(unix.AT_FDCWD, dir, &unix.OpenHow{
+		Flags: unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS,
+	})
+	if err != nil {
+		return nil, errcode.New(errcode.Unavailable, fmt.Sprintf(
+			"the volume's directory %s could not be opened, no part of whose path may be a link, so nothing was restored: %v", dir, err))
+	}
+	return os.NewFile(uintptr(fd), dir), nil
+}
+
+// giveDir gives dir the owner, mode and modification time of node n, by its
+// descriptor alone, when its path still leads to it. Else the restore went to
+// another directory.
+func giveDir(dir *os.File, n resticNode) error {
+	was, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+	switch is, err := os.Stat(dir.Name()); {
+	case err != nil:
+		return err
+	case !os.SameFile(was, is):
+		return fmt.Errorf("another directory took the place of %s during the restore", dir.Name())
+	}
+	if err := dir.Chown(n.UID, n.GID); err != nil {
+		return err
+	}
+	// After the owner, whose change can clear bits of the mode.
+	if err := dir.Chmod(n.Mode); err != nil {
+		return err
+	}
+	times := []unix.Timespec{{Nsec: unix.UTIME_OMIT}, unix.NsecToTimespec(n.ModTime.UnixNano())}
+	return unix.UtimesNanoAt(int(dir.Fd()), ".", times, 0)
 }
 
 // resticRestore is a restore that restic runs with args.
@@ -649,9 +697,16 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
-	size, err := r.checkRoom(ctx, []string{t.recorded}, func(p string) string { return t.mount + strings.TrimPrefix(p, t.recorded) })
+	size, top, err := r.checkRoom(ctx, []string{t.recorded}, func(p string) string { return t.mount + strings.TrimPrefix(p, t.recorded) })
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
+	}
+	var dir *os.File
+	if top.Mode.IsDir() {
+		if dir, err = openDir(t.mount); err != nil {
+			return RestoredInplace{}, core.Definite(err)
+		}
+		defer func() { _ = dir.Close() }()
 	}
 	// Listed last: the check before can take minutes, and a container that is
 	// stopped by hand meanwhile is not one to start again.
@@ -701,7 +756,18 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			}
 		}
 		out.PreRestoreSnapshot = pre
-		return r.restore(ctx, out, t.mount, size, r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"}))
+		overwrite := r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"})
+		return r.restore(ctx, out, t.mount, size, func(ctx context.Context) error {
+			if err := overwrite(ctx); err != nil || dir == nil {
+				return err
+			}
+			// restic leaves the target of <id>:<path> itself as it finds it,
+			// and a volume made anew is root's.
+			if err := giveDir(dir, top); err != nil {
+				return fmt.Errorf("backups: the volume's directory did not get the owner and mode it has in the snapshot: %w", err)
+			}
+			return nil
+		})
 	}()
 	if len(running) > 0 {
 		if backErr := putBackNow(ctx, d, tree, file, st); backErr != nil {

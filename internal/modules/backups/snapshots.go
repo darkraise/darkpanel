@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -447,14 +448,17 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 
 // resticNode is one line of restic ls --json that describes a node.
 type resticNode struct {
-	Name        string    `json:"name"`
-	Type        string    `json:"type"`
-	Path        string    `json:"path"`
-	Size        int64     `json:"size"`
-	ModTime     time.Time `json:"mtime"`
-	Inode       uint64    `json:"inode"`
-	StructType  string    `json:"struct_type"`
-	MessageType string    `json:"message_type"`
+	Name        string      `json:"name"`
+	Type        string      `json:"type"`
+	Path        string      `json:"path"`
+	UID         int         `json:"uid"`
+	GID         int         `json:"gid"`
+	Mode        fs.FileMode `json:"mode"`
+	Size        int64       `json:"size"`
+	ModTime     time.Time   `json:"mtime"`
+	Inode       uint64      `json:"inode"`
+	StructType  string      `json:"struct_type"`
+	MessageType string      `json:"message_type"`
 }
 
 type snapshotLs struct{}

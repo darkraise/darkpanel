@@ -1137,6 +1137,130 @@ func TestInplaceVolume(t *testing.T) {
 	})
 }
 
+// restic restores <id>:<path> into its target directory and leaves that
+// itself as it is. A volume made anew is root's, and a container that runs as
+// another user could not write to it.
+func TestInplaceVolumeDirectory(t *testing.T) {
+	in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
+	uid, gid := os.Getuid(), os.Getgid()
+	if uid == 0 {
+		uid, gid = 1001, 1002
+	}
+	const mode = fs.ModeDir | fs.ModeSetgid | 0o750
+	when := time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
+	// The volume pgdata is the directory dir, which is not as it was in the
+	// snapshot.
+	rig := func(t *testing.T) (r *inplaceRig, dir string) {
+		r = newInplaceRig(t)
+		base, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir = filepath.Join(base, "home/app/_data")
+		if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // G301: as Docker makes it
+			t.Fatal(err)
+		}
+		r.links[pgdataPath], r.on[dir] = dir, "dir"
+		r.volumeSnapshot("/old/_data")
+		r.fake.listing = fmt.Sprintf(`{"name":"_data","type":"dir","path":"/old/_data","uid":%d,"gid":%d,"mode":%d,"mtime":%q,"struct_type":"node"}`+"\n"+
+			`{"name":"base","type":"dir","path":"/old/_data/base","uid":7,"gid":7,"mode":2147484096,"mtime":"2020-01-01T00:00:00Z","struct_type":"node"}`+"\n",
+			uid, gid, uint32(mode), when.Format(time.RFC3339Nano))
+		r.fake.restore = func(core.Cmd) error { return os.Mkdir(filepath.Join(dir, "base"), 0o700) }
+		return r, dir
+	}
+	as := func(dir string) string {
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return err.Error()
+		}
+		st := fileStat(info)
+		return fmt.Sprintf("%d:%d %s %s", st.Uid, st.Gid, info.Mode(), info.ModTime().UTC().Format(time.RFC3339Nano))
+	}
+	want := fmt.Sprintf("%d:%d %s %s", uid, gid, mode, when.Format(time.RFC3339Nano))
+
+	t.Run("gets its owner, mode and time", func(t *testing.T) {
+		r, dir := rig(t)
+		var started []string
+		r.docker.onStart = func(string) { started = append(started, as(dir)) }
+		r.restored(in)
+		if got := as(dir); got != want || !slices.Equal(started, []string{want, want}) {
+			t.Errorf("the volume's directory is %s, and was %q as its containers started; want %s", got, started, want)
+		}
+	})
+
+	// Whoever may write above the directory, as in a user's home, can put
+	// something else in a part of its path while restic runs.
+	for name, swap := range map[string]func(home, dir, other string) error{
+		"is gone": func(_, dir, _ string) error { return os.Remove(dir) },
+		"has a link above it": func(home, _, other string) error {
+			return errors.Join(os.Rename(home, home+".old"), os.Symlink(filepath.Dir(filepath.Dir(other)), home))
+		},
+		"is a link": func(_, dir, other string) error { return errors.Join(os.Remove(dir), os.Symlink(other, dir)) },
+		"is another": func(home, _, other string) error {
+			return errors.Join(os.Rename(home, home+".old"), os.Rename(filepath.Dir(filepath.Dir(other)), home))
+		},
+	} {
+		t.Run(name+" after the restore", func(t *testing.T) {
+			r, dir := rig(t)
+			home := filepath.Dir(filepath.Dir(dir))
+			other := filepath.Join(filepath.Dir(home), "elsewhere/app/_data")
+			if err := os.MkdirAll(other, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Lstat(other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			was := as(other)
+			r.fake.restore = func(core.Cmd) error { return swap(home, dir, other) }
+			cv, err := r.act("inplace", in)
+			if cv.State != core.StateFailed || !strings.Contains(fmt.Sprint(err), "owner and mode") || !strings.Contains(fmt.Sprint(err), preRestoreID) {
+				t.Errorf("change %s, %v; want failed for the directory's owner and mode, naming the pre-restore snapshot", cv.State, err)
+			}
+			for _, p := range []string{other, dir} {
+				if at, err := os.Lstat(p); err == nil && os.SameFile(at, info) && as(p) != was {
+					t.Errorf("a directory that is not the volume's is %s now, was %s", as(p), was)
+				}
+			}
+			if down := r.docker.down(); len(down) != 0 {
+				t.Errorf("containers %q are down after the restore", down)
+			}
+		})
+	}
+
+	t.Run("has a link above it before the restore", func(t *testing.T) {
+		r, dir := rig(t)
+		home := filepath.Dir(filepath.Dir(dir))
+		if err := errors.Join(os.Rename(home, home+".old"), os.Symlink(home+".old", home)); err != nil {
+			t.Fatal(err)
+		}
+		cv, err := r.act("inplace", in)
+		if cv.State != core.StateFailed || !strings.Contains(fmt.Sprint(err), dir) || !strings.Contains(fmt.Sprint(err), "nothing was restored") {
+			t.Errorf("change %s, %v; want failed, naming %s", cv.State, err, dir)
+		}
+		if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 || r.row(cv.ID) != "" {
+			t.Errorf("restic ran %q, Docker saw %q and the restore is recorded as %q; want nothing touched", got, events, r.row(cv.ID))
+		}
+	})
+}
+
+// A plan tells whose the restored directories are afterwards.
+func TestInplacePlanNamesTheOwner(t *testing.T) {
+	for _, kind := range []string{"files", "volume"} {
+		r := newInplaceRig(t)
+		if kind == "volume" {
+			r.volumeSnapshot(pgdataPath)
+		}
+		pv, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l := pv.Diff[0]; l.Op != "~" || !strings.Contains(l.Text, "owner and mode") {
+			t.Errorf("%s: the plan begins with %+v, want it to say that the owner and mode are the snapshot's", kind, l)
+		}
+	}
+}
+
 // Docker may still be taking a container down when it answers that it did not
 // stop, and a start does nothing until it is, so the restore waits for that,
 // and leaves one that does not go down on record for the agent.

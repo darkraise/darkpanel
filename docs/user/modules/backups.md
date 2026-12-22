@@ -419,11 +419,11 @@ link's place. On a file system that compresses, files count with their
 uncompressed size.
 
 - **Files:** the paths you choose, or every path of the snapshot, are
-  written back where they were. Files and directories that the snapshot
-  does not hold stay as they are. The directories above a restored path,
-  which the plan names, also get the owner, mode and times they had when the
-  snapshot was taken: set their rights again if you have changed them since.
-  A path in or below `/proc`, `/sys`,
+  written back where they were, with the owner and mode they had. Files and
+  directories that the snapshot does not hold stay as they are. The
+  directories above a restored path, which the plan names, also get the
+  owner, mode and times they had when the snapshot was taken: set their
+  rights again if you have changed them since. A path in or below `/proc`, `/sys`,
   `/dev`, `/run`, `/etc/darkpanel` or `/var/lib/darkpanel`, or where one of
   them leads through a symbolic link, is refused with
   `backups.source_refused`, and so is a path below a symbolic link on the
@@ -433,7 +433,10 @@ uncompressed size.
   while they were where they are now.
 - **Volume:** the snapshot of a volume read with "Stop containers while
   reading" replaces the volume's contents: files that the snapshot does not
-  hold are deleted. The running containers that use the volume are stopped
+  hold are deleted. The volume's own directory gets the owner, mode and time
+  it had as well, so that a container which does not run as root can write to
+  a volume that was made anew; an access control list of that one directory
+  is not restored. The running containers that use the volume are stopped
   for the restore and started again afterwards, also when the restore
   fails. When one does not stop, nothing is restored. One that goes down late
   or will not start is started by the agent later, as after a run. The
