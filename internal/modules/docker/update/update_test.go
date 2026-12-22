@@ -717,6 +717,11 @@ func TestDown(t *testing.T) {
 	if errcode.From(err).Code != errcode.DockerComposeUnavailable || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("Down = %v, want %s without what Compose printed", err, errcode.DockerComposeUnavailable)
 	}
+	odd := Project{Name: "shop", Dir: "/srv/my app", Files: []string{"/srv/my app/$(id).yaml"}}
+	const want = "run this on the host: docker compose --project-directory '/srv/my app' -p shop -f '/srv/my app/$(id).yaml' down"
+	if err := Down(ctx, d, odd); !strings.HasSuffix(errcode.From(err).Detail, want) {
+		t.Errorf("Down = %v, want it to end in a command a shell takes: %s", err, want)
+	}
 }
 
 func TestSplitRef(t *testing.T) {

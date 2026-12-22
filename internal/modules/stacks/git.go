@@ -85,9 +85,13 @@ type stackCtx struct {
 	name, branch string
 	trusted      bool
 	files        []string
-	project      update.Project
-	dataDir      string
-	tree         core.TreeFiles
+	// commit, when set, is the one whose files are gone again once its check
+	// failed: a plan and the check before an undo remove their extract, and a
+	// deploy checks the previous commit out again.
+	commit  string
+	project update.Project
+	dataDir string
+	tree    core.TreeFiles
 	// readFile is, with lstat, what engine.CheckComposeRun reads the host
 	// with; resolved checks a resolved configuration, CheckResolved when
 	// nil.

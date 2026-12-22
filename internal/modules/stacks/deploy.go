@@ -381,7 +381,7 @@ func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) 
 	if r.Subdirectory != "" {
 		work += "/" + r.Subdirectory
 	}
-	ex.dir, ex.files = abs, nil
+	ex.dir, ex.files, ex.commit = abs, nil, commit
 	ex.project = update.Project{Name: r.Name, Dir: work, EnvFiles: st.project.EnvFiles, Profiles: r.Profiles}
 	for i, f := range st.files {
 		switch info, err := st.tree.Stat(rel + "/" + f); {
@@ -575,9 +575,12 @@ func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
 		return nil, fmt.Errorf("stacks: docker compose config for %s: %w", st.name, err)
 	}
 	if res.ExitCode != 0 {
+		look := "run this on the host: " + update.HostCommand(args)
+		if st.commit != "" {
+			look = "run docker compose config in a clone of the repository at commit " + short(st.commit)
+		}
 		return nil, errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf(
-			"docker compose config of stack %s failed with exit status %d; to see why, run this on the host: docker %s",
-			st.name, res.ExitCode, strings.Join(args, " ")))
+			"docker compose config of stack %s failed with exit status %d; to see why, %s", st.name, res.ExitCode, look))
 	}
 	return res.Stdout, nil
 }
@@ -981,7 +984,9 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	if err != nil {
 		return Deployed{}, err
 	}
-	if err := h.m.prepare(ctx, env, st, in.Commit); err != nil {
+	next := st
+	next.commit = in.Commit
+	if err := h.m.prepare(ctx, env, next, in.Commit); err != nil {
 		return Deployed{}, h.refused(ctx, env, st, r, seq, from, in.Commit, err)
 	}
 	if err := update.PullUp(ctx, d, st.project, h.m.healthWait(r)); err != nil {

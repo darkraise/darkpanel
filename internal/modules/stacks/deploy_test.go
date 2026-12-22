@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -940,6 +941,65 @@ secrets:
 			t.Errorf("plan = %+v, %v after %d resolved checks; want it previewed unchecked", pv.Diff, err, len(r.w.resolvedSeen))
 		}
 	})
+}
+
+// What a failed docker compose config tells the operator to run has to show them
+// the failure. The files of a commit whose deploy was refused are gone: the plan
+// removed them, or the previous commit is checked out again.
+func TestConfigFailureSaysWhereToLook(t *testing.T) {
+	const inClone, onHost = "to see why, run docker compose config in a clone of the repository at commit ", "to see why, run this on the host: "
+	start := func(t *testing.T) *deployRig {
+		t.Helper()
+		r := newDeployRig(t)
+		r.done(refEdit, EditInput{Name: "shop", Subdirectory: ptr("my app")})
+		r.w.commit(c1, map[string]string{"my app/compose.yaml": webCompose})
+		r.w.commit(c2, map[string]string{"my app/compose.yaml": webCompose + "    restart: always\n"})
+		return r
+	}
+	for name, c := range map[string]struct {
+		run    func(r *deployRig) error
+		commit string
+	}{
+		"the plan of a deploy":  {func(r *deployRig) error { _, err := r.planDeploy("shop", c2); return err }, c2},
+		"a deploy":              {func(r *deployRig) error { _, _, err := r.deploy("shop", c2); return err }, c2},
+		"the plan of an update": {func(r *deployRig) error { _, err := r.planUpdate("shop"); return err }, ""},
+		"an update":             {func(r *deployRig) error { _, _, err := r.update("shop"); return err }, ""},
+		"an undo to the commit of c1": {func(r *deployRig) error {
+			return r.undo(core.Effect{Resource: deployEffectPrefix + "shop", Before: deployState{Commit: c1}.doc()}, rigAdmin)
+		}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := start(t)
+			r.mustDeploy("shop", c1)
+			r.w.configExit = 15
+			err := c.run(r)
+			wantCode(t, err, errcode.DockerComposeUnavailable)
+			detail := errcode.From(err).Detail
+			if c.commit != "" {
+				if !strings.Contains(detail, inClone+c.commit[:7]) || strings.Contains(detail, r.treeDir) {
+					t.Errorf("error %q; want it to name commit %s and no path of the host", detail, c.commit[:7])
+				}
+				return
+			}
+			_, command, _ := strings.Cut(detail, onHost)
+			command, _, _ = strings.Cut(command, "; nothing was")
+			out, err := exec.Command("/bin/sh", "-c", "printf '%s\\n' "+command).Output() //nolint:gosec // G204: the shell reads it as the operator's would
+			words := strings.Split(strings.TrimSpace(string(out)), "\n")
+			if want := append([]string{"docker"}, r.m.project(*r.row("shop")).Args("config", "--format", "json")...); err != nil || !slices.Equal(words, want) {
+				t.Fatalf("error %q: a shell reads the command as %q (%v), want %q", detail, words, err, want)
+			}
+			for _, w := range words {
+				if strings.HasPrefix(w, "/") {
+					if _, err := os.Stat(w); err != nil {
+						t.Errorf("the command names %s, which is not there: %v", w, err)
+					}
+				}
+			}
+			if got := r.repoFile("shop", "my app/compose.yaml"); strings.Contains(got, "always") {
+				t.Errorf("the checkout holds\n%s\nwant commit c1, which failed", got)
+			}
+		})
+	}
 }
 
 // A deploy and an update wait as long as the stack says, 3 minutes unless it

@@ -105,6 +105,33 @@ func (p Project) up() []string {
 	return verb
 }
 
+// HostCommand is the docker command of args for the operator to run on the
+// host. It is quoted for a shell, because its paths may hold what one expands,
+// and comes last in a message with no surrounding ", so neither pasting it nor
+// pasting the whole message expands them.
+func HostCommand(args []string) string {
+	words := make([]string, len(args))
+	for i, a := range args {
+		words[i] = shellWord(a)
+	}
+	return "docker " + strings.Join(words, " ")
+}
+
+// shellWord is s as one POSIX shell word: unchanged when it is non-empty and
+// made only of A-Za-z0-9/._+-, else in single quotes.
+func shellWord(s string) string {
+	safe := s != ""
+	for i := 0; i < len(s) && safe; i++ {
+		c := s[i]
+		safe = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+			c == '/' || c == '.' || c == '_' || c == '+' || c == '-'
+	}
+	if safe {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // compose runs one Compose verb on p, once engine.CheckComposeRun passed. A
 // failure names the command and leaves out what Compose printed, which may
 // hold values of the project's environment.
@@ -122,8 +149,8 @@ func compose(ctx context.Context, d Deps, p Project, verb ...string) error {
 	}
 	if res.ExitCode != 0 {
 		return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf(
-			"the docker compose %s command of project %s failed with exit status %d; to see why, run this on the host: docker %s",
-			verb[0], p.Name, res.ExitCode, strings.Join(args, " ")))
+			"the docker compose %s command of project %s failed with exit status %d; to see why, run this on the host: %s",
+			verb[0], p.Name, res.ExitCode, HostCommand(args)))
 	}
 	return nil
 }
