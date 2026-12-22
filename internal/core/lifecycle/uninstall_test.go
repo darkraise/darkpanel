@@ -293,7 +293,7 @@ func TestUninstallingRefusesAnIntentAdmittedBeforeTheBarrier(t *testing.T) {
 	if err := BeginUninstall(ctx, f.db, false); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := f.eng.begin(ctx, alice, spare.PlanID, core.ApplyOptions{})
+	_, _, err := f.eng.begin(ctx, alice, spare.PlanID, core.ApplyOptions{}, nil)
 	wantCode(t, err, errcode.Uninstalling)
 	_, _, _, err = f.eng.claimUndo(ctx, alice, done.ID, nil)
 	wantCode(t, err, errcode.Uninstalling)

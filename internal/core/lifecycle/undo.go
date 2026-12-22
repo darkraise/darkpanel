@@ -215,6 +215,7 @@ func (e *Engine) undoCheck(ctx context.Context, p core.Principal, changeID strin
 func (e *Engine) claimUndo(ctx context.Context, p core.Principal, changeID string, call *core.CallContext) (core.ChangeView, core.ActionDef, bool, error) {
 	var v core.ChangeView
 	var def core.ActionDef
+	var keys []string
 	started := false
 	err := e.cfg.Base.DB.Write(ctx, func(tx *sql.Tx) error {
 		if err := uninstallingErr(ctx, tx); err != nil {
@@ -242,7 +243,8 @@ func (e *Engine) claimUndo(ctx context.Context, p core.Principal, changeID strin
 			if err != nil {
 				return err
 			}
-			if _, err := takeLocks(ctx, tx, changeID, lockSet(def.Spec.LockKeys, stored), false); err != nil {
+			keys = lockSet(def.Spec.LockKeys, stored)
+			if _, err := takeLocks(ctx, tx, changeID, keys, false); err != nil {
 				return err
 			}
 			now := e.cfg.Base.Clock.Now()
@@ -268,6 +270,9 @@ func (e *Engine) claimUndo(ctx context.Context, p core.Principal, changeID strin
 	var coded *errcode.Error
 	if err != nil && !errors.As(err, &coded) {
 		err = fmt.Errorf("lifecycle: undo %s: %w", changeID, err)
+	}
+	if started && err == nil {
+		e.took(keys)
 	}
 	return v, def, started && err == nil, err
 }

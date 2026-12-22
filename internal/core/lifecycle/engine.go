@@ -103,8 +103,11 @@ type Engine struct {
 
 	// applyMu is held from apply's checks until its intent is persisted, so no
 	// other apply takes a lock or the same plan in between and Purge deletes no
-	// plan.
+	// plan. An apply whose plan may take long makes it before (planAhead).
 	applyMu sync.Mutex
+	// taken counts how often applies and undos took each lock key, for
+	// planAhead; a composite's key is no other action's. applyMu guards it.
+	taken map[string]int64
 
 	// recovering is set while Recover has not yet started its pass; the
 	// mutating entry points answer core.recovering meanwhile (1.3,
@@ -172,7 +175,7 @@ func New(cfg Config) (*Engine, error) {
 	runCtx, stopRun := context.WithCancel(context.Background())
 	return &Engine{
 		cfg: cfg, runCtx: runCtx, stopRun: stopRun,
-		entropy: ulid.Monotonic(rand.Reader, 0), timers: map[string]*armedTimer{},
+		entropy: ulid.Monotonic(rand.Reader, 0), timers: map[string]*armedTimer{}, taken: map[string]int64{},
 	}, nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -59,6 +60,7 @@ func (e *Engine) Apply(ctx context.Context, p core.Principal, planID string, opt
 	if err := e.admit(ctx); err != nil {
 		return core.ChangeView{}, err
 	}
+	var ahead *replanned
 	if def, ok := e.planDef(ctx, planID); ok {
 		if def.Spec.Class == core.ClassComposite {
 			return e.applyComposite(ctx, p, planID, opts)
@@ -66,9 +68,15 @@ func (e *Engine) Apply(ctx context.Context, p core.Principal, planID string, opt
 		if err := e.compositeGate(def.Ref()); err != nil {
 			return core.ChangeView{}, err
 		}
+		if def.Spec.AnswerLimit() > 0 {
+			var err error
+			if ahead, err = e.planAhead(ctx, p, planID, opts); err != nil {
+				return core.ChangeView{}, err
+			}
+		}
 	}
 	e.applyMu.Lock()
-	it, existing, err := e.begin(ctx, p, planID, opts)
+	it, existing, err := e.begin(ctx, p, planID, opts, ahead)
 	e.applyMu.Unlock()
 	switch {
 	case err != nil:
@@ -116,9 +124,65 @@ func (e *Engine) Apply(ctx context.Context, p core.Principal, planID string, opt
 	return e.Change(ctx, it.id)
 }
 
-// begin runs apply's checks and persists the intent (ADR 0004 steps 1 and 2).
-// It runs under applyMu.
-func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opts core.ApplyOptions) (*intent, *core.ChangeView, error) {
+// checkedPlan is a stored plan that passed check, and what check read for it.
+type checkedPlan struct {
+	pl      planRecord
+	def     core.ActionDef
+	input   json.RawMessage
+	env     core.Env
+	now     time.Time
+	timeout time.Duration // the confirm timeout
+	keys    []string      // every lock key the change takes
+	repairs string        // the change it repairs
+}
+
+// replanned is a recheck that planAhead made: when, and how often changes had
+// taken the plan's lock keys by then.
+type replanned struct {
+	at    time.Time
+	taken map[string]int64
+}
+
+// planAhead is apply's recheck without applyMu, for an action whose Plan may
+// take so long (AnswerTimeout) that the callers of every other apply and undo
+// would wait too long for it. begin then repeats the checks, and refuses when
+// a change took one of the plan's lock keys meanwhile. It answers nil for a
+// plan that begin does not plan again, or whose lock keys the change that it
+// repairs holds.
+func (e *Engine) planAhead(ctx context.Context, p core.Principal, planID string, opts core.ApplyOptions) (*replanned, error) {
+	e.applyMu.Lock()
+	c, _, err := e.check(ctx, p, planID, opts, nil)
+	var ahead *replanned
+	if c != nil && c.repairs == "" {
+		ahead = &replanned{at: c.now, taken: e.timesTaken(c.keys)}
+	}
+	e.applyMu.Unlock()
+	if ahead == nil {
+		return nil, err
+	}
+	return ahead, e.recheck(ctx, c.env, c.def, c.pl, c.input)
+}
+
+// timesTaken is how often changes have taken each of keys. It runs under
+// applyMu, as took does.
+func (e *Engine) timesTaken(keys []string) map[string]int64 {
+	out := make(map[string]int64, len(keys))
+	for _, key := range keys {
+		out[key] = e.taken[key]
+	}
+	return out
+}
+
+// took counts that a change took keys, once their rows are committed.
+func (e *Engine) took(keys []string) {
+	for _, key := range keys {
+		e.taken[key]++
+	}
+}
+
+// check runs apply's checks up to the recheck. It runs under applyMu. A plan
+// that expired since ahead was made is still good.
+func (e *Engine) check(ctx context.Context, p core.Principal, planID string, opts core.ApplyOptions, ahead *replanned) (*checkedPlan, *core.ChangeView, error) {
 	db := e.cfg.Base.DB
 	pl, err := e.loadPlan(ctx, planID)
 	if err != nil {
@@ -139,7 +203,11 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 		return nil, nil, fmt.Errorf("lifecycle: read change of plan %s: %w", planID, err)
 	}
 	now := e.cfg.Base.Clock.Now()
-	if !now.Before(pl.expiresAt) {
+	asked := now
+	if ahead != nil {
+		asked = ahead.at
+	}
+	if !asked.Before(pl.expiresAt) {
 		return nil, nil, errcode.New(errcode.PlanExpired, "the plan expired; plan again")
 	}
 	def, err := e.action(core.ActionRef{Name: pl.action, Version: pl.version})
@@ -180,10 +248,6 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 		return nil, nil, err
 	}
 	keys := lockSet(def.Spec.LockKeys, pl.lockKeys)
-	storedKeys, err := lockKeysColumn(pl.lockKeys)
-	if err != nil {
-		return nil, nil, err
-	}
 	if repairs == "" {
 		if err := locksFree(ctx, db.Read(), "", keys); err != nil {
 			return nil, nil, err
@@ -196,12 +260,34 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 	env := e.env(p, def)
 	env.Call = pl.call
 	env.Call.GuardRefresh = call.GuardRefresh
-	if err := e.recheck(ctx, env, def, pl, input); err != nil {
+	return &checkedPlan{pl: pl, def: def, input: input, env: env, now: now, timeout: timeout, keys: keys, repairs: repairs}, nil, nil
+}
+
+// begin runs apply's checks and persists the intent (ADR 0004 steps 1 and 2).
+// It runs under applyMu. ahead is what planAhead answered for the plan, if it
+// planned again already.
+func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opts core.ApplyOptions, ahead *replanned) (*intent, *core.ChangeView, error) {
+	c, existing, err := e.check(ctx, p, planID, opts, ahead)
+	if err != nil || existing != nil {
+		return nil, existing, err
+	}
+	db, pl, def, input, env, now, keys, repairs := e.cfg.Base.DB, c.pl, c.def, c.input, c.env, c.now, c.keys, c.repairs
+	switch {
+	case ahead == nil:
+		err = e.recheck(ctx, env, def, pl, input)
+	case !maps.Equal(ahead.taken, e.timesTaken(keys)):
+		err = errcode.New(errcode.PlanStateChanged, "another change took a lock of this one while it was planned again; plan again")
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	storedKeys, err := lockKeysColumn(pl.lockKeys)
+	if err != nil {
 		return nil, nil, err
 	}
 
 	it := &intent{id: e.newID(e.cfg.Base.Clock.Now()), def: def, input: input, confirmNow: opts.ConfirmNow, call: pl.call,
-		guardRefresh: call.GuardRefresh}
+		guardRefresh: env.Call.GuardRefresh}
 	var parent any
 	if pl.call.ParentChangeID != "" {
 		parent = pl.call.ParentChangeID
@@ -221,7 +307,7 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 		if snapshot, err = e.cfg.Base.Sealer.Seal(snapshotAD(it.id), raw); err != nil {
 			return nil, nil, fmt.Errorf("lifecycle: seal snapshot: %w", err)
 		}
-		it.deadline = now.Add(timeout)
+		it.deadline = now.Add(c.timeout)
 		deadline = formatTime(it.deadline)
 	}
 	created := formatTime(now)
@@ -264,6 +350,7 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 	case err != nil:
 		return nil, nil, fmt.Errorf("lifecycle: persist intent: %w", err)
 	}
+	e.took(keys)
 	if def.Spec.Class == core.ClassRevertible {
 		// Armed now, not after Verify: a hung Apply or Verify must still be
 		// reverted on time (spec 1.2, the revert watchdog).

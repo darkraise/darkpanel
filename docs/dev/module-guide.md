@@ -72,7 +72,7 @@ An action is a typed, versioned operation. Its name is `<module>.<noun>.<verb>`:
 | `RepairedBy` | The repair action of a revertible action. |
 | `ApplyTimeout`, `LongRunning` | One time budget for apply and verify (0 means 30 seconds), and whether apply answers once the intent is stored. |
 | `Refreshes` | A read that may write its own module's tables, such as a cache it refreshes. Its `ApplyTimeout` is its time budget. |
-| `AnswerTimeout` | How long `Read` or `Plan` may take, by limits of its own, when that is more than the API's write timeout of 60 seconds, which otherwise ends the answer. |
+| `AnswerTimeout` | How long `Read` or `Plan` may take, by limits of its own, when that is more than the API's write timeout of 60 seconds, which otherwise ends the answer. An apply then plans again without holding up the other changes of the host, and fails with `plan.state_changed` when one of them takes a lock key of its own meanwhile. |
 | `Unwind` | A composite's failure direction, `core.UnwindReverse` or `core.UnwindForward`. |
 | `CompositeUndo` | Lets an operator undo a completed reverse composite: the engine undoes its steps newest first, as after a failed step, and the change ends `reverted`, or `needs_repair` when a step's undo is refused. |
 | `Guards` | The safety checks the plan may report. The input type then embeds `core.Guarded`. |
