@@ -71,6 +71,9 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `cloudflare.serviceHost` | the service URL of a tunnel ingress rule | `./internal/modules/cloudflare` | `FuzzServiceHost` | - |
 | `cloudflare.legacyIPv4` | the host of a tunnel service URL | `./internal/modules/cloudflare` | `FuzzServiceHost` | - |
 | `cloudflare.serviceProblem` | the service URL of a tunnel ingress rule | `./internal/modules/cloudflare` | `FuzzServiceHost` | - |
+| `records.ParseText` | the text typed for a TXT record, plain or as quoted strings | `./internal/modules/cloudflare/records` | `FuzzParseText` | - |
+| `records.readStrings` | the quoted strings of a TXT record in a Cloudflare answer | `./internal/modules/cloudflare/records` | `FuzzParseText` | - |
+| `records.ParseName` | the name typed for a DNS record | `./internal/modules/cloudflare/records` | `FuzzParseName` | - |
 | `proxy.CheckUpstream` | the forward host of an NPM proxy host | `./internal/modules/npm/proxy` | `FuzzCheckUpstream` | - |
 | `proxy.parseNginxIPv4` | the forward host of an NPM proxy host | `./internal/modules/npm/proxy` | `FuzzCheckUpstream` | - |
 | `proxy.parseInetAton` | the forward host of an NPM proxy host | `./internal/modules/npm/proxy` | `FuzzCheckUpstream` | - |
