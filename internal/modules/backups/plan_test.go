@@ -524,7 +524,17 @@ func TestPlanValidation(t *testing.T) {
 			detail string
 		}{"refused " + p, func(in *PlanInput) { in.Sources.Paths = []string{p} }, errcode.BackupsSourceRefused, ""})
 	}
-	for _, p := range []string{"/var/lib/darkpanel-data", "/", "/etc", "/srv"} {
+	// Every run leaves these out, so a source in one would store nothing.
+	const copied = "/var/lib/darkpanel-data/restores/01JRESTORE"
+	for _, p := range []string{"/var/lib/darkpanel-data/restores", copied, "/var/cache/darkpanel-restic", "/var/cache/darkpanel-restic/x"} {
+		cases = append(cases, struct {
+			name   string
+			mutate func(*PlanInput)
+			code   errcode.Code
+			detail string
+		}{"left out " + p, func(in *PlanInput) { in.Sources.Paths = []string{p} }, errcode.BackupsSourceRefused, "copy the files elsewhere"})
+	}
+	for _, p := range []string{"/var/lib/darkpanel-data", "/var/lib/darkpanel-data/restores-old", "/var/cache", "/", "/etc", "/srv"} {
 		cases = append(cases, struct {
 			name   string
 			mutate func(*PlanInput)
@@ -543,8 +553,13 @@ func TestPlanValidation(t *testing.T) {
 		case c.code != "" && e.Code != c.code:
 			t.Errorf("%s: %v, want %s", c.name, err, c.code)
 		case c.detail != "" && !strings.Contains(e.Detail, c.detail):
-			t.Errorf("%s: detail %q, want the calendar tool's %q", c.name, e.Detail, c.detail)
+			t.Errorf("%s: detail %q, want %q in it", c.name, e.Detail, c.detail)
 		}
+	}
+	in := validPlan("nightly")
+	in.Sources.Paths = []string{"/srv", copied}
+	if _, err := r.planAs(agentAdmin, "create", in); len(errcode.From(err).Fields) != 1 || errcode.From(err).Fields[0].Path != "/sources/paths/1" {
+		t.Errorf("a restored copy as the second source: %v, want it refused at its field", err)
 	}
 }
 

@@ -60,7 +60,7 @@ const (
 // sources: the refused roots, so a source of / or one reached through a
 // mount never copies Darkpanel's keys or databases, and the module's own
 // cache and restored copies.
-var fixedExcludes = append(append([]string{}, RefusedRoots...), CacheDir, RestoresDir)
+var fixedExcludes = slices.Concat(RefusedRoots, ownDirs)
 
 // literalPattern escapes what restic reads as a pattern, so a path given as
 // an exclude matches itself.
@@ -419,7 +419,7 @@ var evalSymlinks = filepath.EvalSymlinks
 
 // allowedTarget is the path restic reads for source p: p with every
 // symbolic link resolved, so the fixed excludes match what is walked. The
-// plan refused the refused roots by name; a link created since could lead
+// plan refused the fixed excludes by name; a link created since could lead
 // a source into one, and that source is refused.
 func allowedTarget(p string) (string, error) {
 	resolved, err := evalSymlinks(p)
@@ -435,6 +435,13 @@ func allowedTarget(p string) (string, error) {
 	}
 	if refused {
 		return "", errcode.New(errcode.BackupsSourceRefused, p+" leads to "+resolved+", which no backup may read")
+	}
+	own, err := within(resolved, ownDirs)
+	if err != nil {
+		return "", err
+	}
+	if own {
+		return "", errcode.New(errcode.BackupsSourceRefused, p+" leads to "+resolved+", which "+leftOut)
 	}
 	return resolved, nil
 }

@@ -168,10 +168,13 @@ settings:
   containers while reading", off by default) and managed database
   instances. A path equal to or below `/proc`, `/sys`, `/dev`, `/run`,
   `/etc/darkpanel` or `/var/lib/darkpanel` is refused with
-  `backups.source_refused`; the check is by path component, so
-  `/var/lib/darkpanel-data` is allowed. On a host where one of them lies
-  behind a symbolic link, such as a `/var` that links to a data disk, the
-  directory on that disk is refused as well.
+  `backups.source_refused`, and so is one equal to or below
+  `/var/cache/darkpanel-restic` or `/var/lib/darkpanel-data/restores`, which
+  every run leaves out: to back up a restored copy, copy its files elsewhere
+  first. The check is by path component, so `/var/lib/darkpanel-data` is
+  allowed. On a host where one of them lies behind a symbolic link, such as a
+  `/var` that links to a data disk, the directory on that disk is refused as
+  well.
 - **Excludes:** up to 50 restic exclude patterns. One that begins with `/`
   names something in a source, by the path the plan gives the source or by
   the one where it really is; a volume's path is its mount point. On a host

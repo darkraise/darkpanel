@@ -430,6 +430,34 @@ func TestRunRefusesLinkedSource(t *testing.T) {
 	}
 }
 
+// TestRunRefusesSourcesItLeavesOut: restic stores nothing of a source that
+// its own excludes cover and calls that a success.
+func TestRunRefusesSourcesItLeavesOut(t *testing.T) {
+	r := newRunRig(t)
+	r.useStopDocker()
+	rigVolumes["data"] = true
+	t.Cleanup(func() { delete(rigVolumes, "data") })
+	in := validPlan("a")
+	in.Sources = Sources{Paths: []string{"/opt/kept"}, Volumes: []VolumeSource{{Name: "data"}}}
+	r.apply("create", in)
+	evalSymlinks = func(p string) (string, error) {
+		switch p {
+		case "/opt/kept", "/data/lib":
+			return RestoresDir + "/01JRESTORE", nil
+		}
+		return p, nil
+	}
+	rec := r.mustRun("a")
+	if n := len(r.pipe.ran("backup")); n != 0 || rec.State != RunFailed || rec.ErrorCode != string(errcode.BackupsSourceRefused) || len(rec.Snapshots) != 2 {
+		t.Fatalf("record %+v after %d backups, want both sources refused and no backup", rec, n)
+	}
+	for i, want := range []string{"/opt/kept leads to " + RestoresDir + "/01JRESTORE", "volume data binds /data/lib"} {
+		if s := rec.Snapshots[i]; s.ErrorCode != string(errcode.BackupsSourceRefused) || !strings.Contains(s.Cause, want) {
+			t.Errorf("source %s: %s, %q; want %s and %q", s.Source, s.ErrorCode, s.Cause, errcode.BackupsSourceRefused, want)
+		}
+	}
+}
+
 // TestRunRefusesLinkedRoots: on a host whose /var is a link to another
 // disk, restic walks the disk, so the refused roots, the cache and the
 // restored copies are excluded and refused where they really are too.

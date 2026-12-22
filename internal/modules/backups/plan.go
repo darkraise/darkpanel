@@ -52,6 +52,13 @@ var (
 // databases.
 var RefusedRoots = []string{"/proc", "/sys", "/dev", "/run", "/etc/darkpanel", "/var/lib/darkpanel"}
 
+// ownDirs are the module's cache and restored copies, which every run leaves
+// out: a source in one would store nothing and pass for a success.
+var ownDirs = []string{CacheDir, RestoresDir}
+
+// leftOut follows the path of a source in one of ownDirs.
+const leftOut = "is left out of every backup, as restored copies and restic's cache are: copy the files elsewhere and back them up there"
+
 // Sources are what a plan backs up.
 type Sources struct {
 	Paths     []string       `json:"paths,omitempty" jsonschema:"maxItems=100" jsonschema_description:"Absolute, clean paths on the host."`
@@ -129,11 +136,14 @@ func invalid(path, msg string) error { return fieldRefusal(errcode.InvalidInput,
 func hasControl(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
 
 // refusedSource reports whether the clean path p equals or lies below a
-// refused root, as written or where it is on this host, compared by path
-// component.
-func refusedSource(p string) (bool, error) {
-	roots, err := hostForms(RefusedRoots)
-	return slices.ContainsFunc(roots, func(root string) bool { return p == root || strings.HasPrefix(p, root+"/") }), err
+// refused root.
+func refusedSource(p string) (bool, error) { return within(p, RefusedRoots) }
+
+// within reports whether the clean path p equals or lies below one of roots,
+// as written or where it is on this host, compared by path component.
+func within(p string, roots []string) (bool, error) {
+	forms, err := hostForms(roots)
+	return slices.ContainsFunc(forms, func(root string) bool { return p == root || strings.HasPrefix(p, root+"/") }), err
 }
 
 // hostForms are roots and, for each that a symbolic link on this host leads
@@ -221,6 +231,10 @@ func (m module) checkSources(ctx context.Context, env core.Env, s Sources) error
 	for i, p := range s.Paths {
 		at := fmt.Sprintf("/sources/paths/%d", i)
 		refused, err := refusedSource(p)
+		if err != nil {
+			return err
+		}
+		own, err := within(p, ownDirs)
 		switch {
 		case err != nil:
 			return err
@@ -228,6 +242,8 @@ func (m module) checkSources(ctx context.Context, env core.Env, s Sources) error
 			return invalid(at, "Use an absolute path with no . or .. part and no trailing /")
 		case refused:
 			return fieldRefusal(errcode.BackupsSourceRefused, at, p+" holds system or Darkpanel state and cannot be backed up")
+		case own:
+			return fieldRefusal(errcode.BackupsSourceRefused, at, p+" "+leftOut)
 		case slices.Index(s.Paths, p) != i:
 			return invalid(at, p+" is listed twice")
 		}
