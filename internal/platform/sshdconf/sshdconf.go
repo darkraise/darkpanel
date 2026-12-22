@@ -69,7 +69,9 @@ func run(ctx context.Context, x core.Runner, args []string) ([]byte, error) {
 		return nil, fmt.Errorf("run sshd %s: %w", args[0], err)
 	}
 	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("sshd %s exited %d: %s", args[0], res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		// sshd ends each line of its messages with \r\n.
+		words := strings.ReplaceAll(strings.TrimSpace(string(res.Stderr)), "\r\n", "; ")
+		return nil, fmt.Errorf("sshd %s exited %d: %s", args[0], res.ExitCode, words)
 	}
 	return res.Stdout, nil
 }

@@ -359,14 +359,10 @@ func (f sshdFiles) firstValue(keyword string) string {
 	return ""
 }
 
-// readSettings is what sshd takes from its files, outside Match blocks, and
-// the text it printed.
-func readSettings(ctx context.Context, env core.Env) (sshdconf.Settings, []byte, error) {
-	s, out, err := sshdconf.Read(ctx, env.Exec, nil)
-	if err != nil {
-		return nil, nil, fmt.Errorf("users: %w", err)
-	}
-	return s, out, nil
+// unreadable is the refusal of a request that needs sshd's settings when sshd
+// does not print them; its own words say what to repair.
+func unreadable(err error) error {
+	return core.Definite(errcode.New(errcode.ModuleUnavailable, "sshd cannot read its settings: "+err.Error()))
 }
 
 // effective reads the settings of sshdFields from what sshd prints.
@@ -420,9 +416,9 @@ func (g sshdGetter) Read(ctx context.Context, env core.Env, _ struct{}) (SshdSta
 		return SshdState{}, err
 	}
 	set := parseSettings(f.ours)
-	t, _, err := readSettings(ctx, env)
+	t, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		return SshdState{}, err
+		return SshdState{}, unreadable(err)
 	}
 	out := SshdState{Effective: effective(t), Set: set, ReadOnly: []string{}, ListsSetBy: f.listsSetBy(), MatchIn: f.matchIn()}
 	if out.ListsSetBy != "" {
@@ -624,9 +620,9 @@ func (h sshdHandler) plan(ctx context.Context, env core.Env, in SshdInput) (sshd
 	if bytes.Equal(next, f.ours) && (next != nil) == f.present {
 		return sshdFiles{}, nil, nil, nil, invalid("", dropInFile+" holds these settings already")
 	}
-	t, out, err := readSettings(ctx, env)
+	t, out, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		return sshdFiles{}, nil, nil, nil, err
+		return sshdFiles{}, nil, nil, nil, unreadable(err)
 	}
 	return f, next, t, out, nil
 }
@@ -708,12 +704,12 @@ func verifySettings(ctx context.Context, env core.Env, m module, want SshdSettin
 		}
 		return nil
 	}
-	t, _, err := readSettings(ctx, env)
+	t, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
 		if strings.Contains(err.Error(), noRunDirectory) {
 			return nil // SSH is stopped, and this sshd names its settings only while it runs
 		}
-		return err
+		return fmt.Errorf("users: %w", err)
 	}
 	got := SshdSettings(effective(t))
 	for _, f := range sshdFields {

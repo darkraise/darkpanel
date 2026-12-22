@@ -81,6 +81,7 @@ func TestReadFallsBack(t *testing.T) {
 	ctx := context.Background()
 	noDir := core.CmdResult{ExitCode: 255, Stderr: []byte("Missing privilege separation directory: /run/sshd\r\n")}
 	unknown := core.CmdResult{ExitCode: 1, Stderr: []byte("unknown option -- G\nusage: sshd [-46DdeiqTt]\n")}
+	badFile := core.CmdResult{ExitCode: 255, Stderr: []byte("x.conf: line 1: Bad configuration option: Foo\r\nx.conf: terminating, 1 bad configuration options\r\n")}
 	good := core.CmdResult{Stdout: []byte(printed)}
 	conn := &platform.SshdConn{User: "deploy", Client: Internet, Local: netip.MustParseAddr("10.0.0.5"), Port: 22}
 	const forConn = " -C user=deploy,host=203.0.113.1,addr=203.0.113.1,laddr=10.0.0.5,lport=22"
@@ -99,6 +100,8 @@ func TestReadFallsBack(t *testing.T) {
 			answers: map[string]core.CmdResult{"-T" + forConn: noDir, "-G -T" + forConn: good}, ran: []string{"-T" + forConn, "-G -T" + forConn}},
 		{name: "sshd -T does not run", answers: map[string]core.CmdResult{"-G": good}, errs: map[string]error{"-T": context.DeadlineExceeded},
 			ran: []string{"-T", "-G"}},
+		{name: "a fault in the files", answers: map[string]core.CmdResult{"-T": badFile, "-G": badFile}, ran: []string{"-T", "-G"},
+			err: "sshd -T exited 255: x.conf: line 1: Bad configuration option: Foo; x.conf: terminating, 1 bad configuration options"},
 		{name: "an sshd without -G", answers: map[string]core.CmdResult{"-T": noDir, "-G": unknown}, ran: []string{"-T", "-G"},
 			err: "sshd -T exited 255: Missing privilege separation directory: /run/sshd"},
 		{name: "no sshd", errs: map[string]error{"-T": errors.New("no such file"), "-G": errors.New("the second")}, ran: []string{"-T", "-G"},

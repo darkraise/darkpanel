@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/sshdconf"
 )
@@ -156,7 +157,7 @@ func checkSettings(s Settings) error {
 func sshPorts(ctx context.Context, env core.Env) ([]string, error) {
 	s, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		return nil, fmt.Errorf("fail2ban: %w", err)
+		return nil, errcode.New(errcode.ModuleUnavailable, "sshd cannot read its settings: "+err.Error())
 	}
 	var ports []string
 	for _, v := range s["port"] {

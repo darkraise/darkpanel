@@ -523,6 +523,27 @@ func TestBeforeTheFirstSignIn(t *testing.T) {
 	}
 }
 
+// TestSshdRefusesItsFiles: who reads or changes sshd's settings is told what
+// sshd finds wrong with its files.
+func TestSshdRefusesItsFiles(t *testing.T) {
+	const why = "/etc/ssh/sshd_config line 9: Bad configuration option: Foo"
+	r := newRig(t)
+	r.refuse(platform.SshdEffective(), 255, why)
+	r.refuse(platform.SshdParsed(), 255, why)
+	_, get := sshdGetter{m: r.module()}.Read(context.Background(), r.env(adminP), struct{}{})
+	_, change := sshdHandler{m: r.module()}.Plan(context.Background(), r.env(adminP), SshdInput{SshdSettings: SshdSettings{MaxAuthTries: ptr(3)}})
+	for what, err := range map[string]error{"users.sshd.get": get, "users.sshd.apply": change} {
+		wantCode(t, what, err, errcode.ModuleUnavailable)
+		if d := errcode.From(err).Detail; d != "sshd cannot read its settings: sshd -T exited 255: "+why {
+			t.Errorf("%s says %q", what, d)
+		}
+	}
+	// Nobody knows then which files sshd reads the keys from.
+	if err := keysAvailable(context.Background(), r.env(adminP)); err == nil || err.Error() != "cannot read sshd's settings: sshd -T exited 255: "+why {
+		t.Errorf("the key actions are available, or say something else: %v", err)
+	}
+}
+
 // TestRevertWhileSSHIsStopped: the deadline of a change passes after somebody
 // stopped SSH on a host whose sshd has no -G. The previous file is back and
 // good, so the change is over and holds no lock.

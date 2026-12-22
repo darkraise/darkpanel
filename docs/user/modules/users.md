@@ -194,5 +194,5 @@ authorized keys and their passwords stay: they are the host's data. See
 | `auth.step_up_required` | The action grants a way in and your session is not elevated. | Enter your authenticator code when the web UI asks. |
 | `auth.step_up_unavailable` | Your user has no confirmed authenticator, or the call came from an API token. | Use a signed-in browser session of a user with an authenticator. |
 | `plan.confirmation_required` | The delete needs the account name typed. | Give `--confirmation` with the name. |
-| `module.unavailable` | The SSH daemon or key half is unavailable: `sshd_config` does not include `sshd_config.d/*.conf` first, or sshd uses other key files. The message says which. | Fix `sshd_config`, or manage that part by hand. |
+| `module.unavailable` | The SSH daemon or key half is unavailable: `sshd_config` does not include `sshd_config.d/*.conf` first, sshd uses other key files, or sshd cannot read its own settings, as on Debian 12 while SSH is stopped. The message says which, in sshd's own words where it refuses. | Fix `sshd_config`, start SSH, or manage that part by hand. |
 | `request.invalid_input` | An input is invalid, for example a name that exists, a shell not in `/etc/shells`, a key type or size that is refused, or `sshd -t` rejected the file. | Read the message and correct the input. |
