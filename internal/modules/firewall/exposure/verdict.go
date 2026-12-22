@@ -60,6 +60,16 @@ type Verdict struct {
 	DecidedBy string    `json:"decidedBy,omitempty"`
 	Allowed   []Allowed `json:"allowed,omitempty"`
 	Note      string    `json:"note,omitempty"`
+	Stranger  string    `json:"stranger,omitempty" jsonschema_description:"For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in, but the host has private addresses only), refused, unreachable (the port is bound to an address the internet does not reach) or unknown (note says why)."`
+	Origin    string    `json:"origin,omitempty" jsonschema_description:"Where the rule that decides about a stranger comes from: policy, ufw, ufw-framework, darkpanel, docker, tailscale or other."`
+}
+
+// Default is what the rules of one family do with a stranger's packet that
+// none of them names.
+type Default struct {
+	Family  string `json:"family"`
+	In      string `json:"in" jsonschema_description:"To a port of the host, in the words of stranger."`
+	Forward string `json:"forward" jsonschema_description:"Through the host: open, refused or unknown."`
 }
 
 type evRun struct {

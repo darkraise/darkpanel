@@ -23,8 +23,12 @@ import (
 // one row per listening socket or published port, each with the verdict of
 // the loaded rules for every source class, and the notes that qualify them.
 type ExposureView struct {
-	Rows  []ExposureRow `json:"rows"`
-	Notes []string      `json:"notes,omitempty"` // out of sync, unsupported, Docker unavailable
+	Rows              []ExposureRow      `json:"rows"`
+	Notes             []string           `json:"notes,omitempty"` // out of sync, unsupported, Docker unavailable
+	Defaults          []exposure.Default `json:"defaults" jsonschema_description:"What happens to a stranger's packet that no rule names, for each family."`
+	UFW               string             `json:"ufw" jsonschema_description:"missing, off, not loaded (turned on, but its chains are not in the kernel) or on."`
+	Unsupported       []string           `json:"unsupported,omitempty" jsonschema_description:"Why the rules of this host cannot be judged; rows is empty then."`
+	DockerUnavailable string             `json:"dockerUnavailable,omitempty" jsonschema_description:"Why Docker did not answer; its published ports are missing from rows then."`
 }
 
 // ExposureRow is one port a source can try to reach: a listening socket, a
@@ -76,7 +80,7 @@ func (f fw) exposureView(ctx context.Context, env core.Env) (ExposureView, error
 	if err != nil {
 		return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)
 	}
-	view := ExposureView{Rows: []ExposureRow{}}
+	view := ExposureView{Rows: []ExposureRow{}, Defaults: []exposure.Default{}}
 	if reasons := hostUnsupported(cfg, cur); len(reasons) > 0 {
 		view.Notes = []string{"the host is an unsupported configuration, so no verdict is computed: " + strings.Join(reasons, "; ")}
 		return view, nil

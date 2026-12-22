@@ -16071,6 +16071,27 @@
         ],
         "type": "object"
       },
+      "firewall.exposure.output.Default": {
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "forward": {
+            "description": "Through the host: open, refused or unknown.",
+            "type": "string"
+          },
+          "in": {
+            "description": "To a port of the host, in the words of stranger.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "in",
+          "forward"
+        ],
+        "type": "object"
+      },
       "firewall.exposure.output.ExposureContainer": {
         "properties": {
           "binding": {
@@ -16139,6 +16160,17 @@
       },
       "firewall.exposure.output.ExposureView": {
         "properties": {
+          "defaults": {
+            "description": "What happens to a stranger's packet that no rule names, for each family.",
+            "items": {
+              "$ref": "#/components/schemas/firewall.exposure.output.Default"
+            },
+            "type": "array"
+          },
+          "dockerUnavailable": {
+            "description": "Why Docker did not answer; its published ports are missing from rows then.",
+            "type": "string"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -16150,10 +16182,23 @@
               "$ref": "#/components/schemas/firewall.exposure.output.ExposureRow"
             },
             "type": "array"
+          },
+          "ufw": {
+            "description": "missing, off, not loaded (turned on, but its chains are not in the kernel) or on.",
+            "type": "string"
+          },
+          "unsupported": {
+            "description": "Why the rules of this host cannot be judged; rows is empty then.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "rows"
+          "rows",
+          "defaults",
+          "ufw"
         ],
         "type": "object"
       },
@@ -16174,7 +16219,15 @@
           "note": {
             "type": "string"
           },
+          "origin": {
+            "description": "Where the rule that decides about a stranger comes from: policy, ufw, ufw-framework, darkpanel, docker, tailscale or other.",
+            "type": "string"
+          },
           "range": {
+            "type": "string"
+          },
+          "stranger": {
+            "description": "For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in, but the host has private addresses only), refused, unreachable (the port is bound to an address the internet does not reach) or unknown (note says why).",
             "type": "string"
           },
           "verdict": {

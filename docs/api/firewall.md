@@ -519,6 +519,11 @@ Returned in the `output` field of the response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `defaults` | array of object | yes | What happens to a stranger's packet that no rule names, for each family. |
+| `defaults[].family` | string | yes |  |
+| `defaults[].forward` | string | yes | Through the host: open, refused or unknown. |
+| `defaults[].in` | string | yes | To a port of the host, in the words of stranger. |
+| `dockerUnavailable` | string | no | Why Docker did not answer; its published ports are missing from rows then. |
 | `notes` | array of string | no |  |
 | `rows` | array of object | yes |  |
 | `rows[].addr` | string | yes |  |
@@ -531,13 +536,17 @@ Returned in the `output` field of the response.
 | `rows[].classes[].class` | string | yes |  |
 | `rows[].classes[].decidedBy` | string | no |  |
 | `rows[].classes[].note` | string | no |  |
+| `rows[].classes[].origin` | string | no | Where the rule that decides about a stranger comes from: policy, ufw, ufw-framework, darkpanel, docker, tailscale or other. |
 | `rows[].classes[].range` | string | no |  |
+| `rows[].classes[].stranger` | string | no | For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in, but the host has private addresses only), refused, unreachable (the port is bound to an address the internet does not reach) or unknown (note says why). |
 | `rows[].classes[].verdict` | string | yes |  |
 | `rows[].container` | object or null | no |  |
 | `rows[].family` | string | yes |  |
 | `rows[].port` | integer | yes |  |
 | `rows[].process` | string | no |  |
 | `rows[].proto` | string | yes |  |
+| `ufw` | string | yes | missing, off, not loaded (turned on, but its chains are not in the kernel) or on. |
+| `unsupported` | array of string | no | Why the rules of this host cannot be judged; rows is empty then. |
 
 ## firewall.logging.set v1
 

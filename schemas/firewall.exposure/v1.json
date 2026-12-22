@@ -57,6 +57,27 @@
           "proto"
         ]
       },
+      "Default": {
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "in": {
+            "type": "string",
+            "description": "To a port of the host, in the words of stranger."
+          },
+          "forward": {
+            "type": "string",
+            "description": "Through the host: open, refused or unknown."
+          }
+        },
+        "type": "object",
+        "required": [
+          "family",
+          "in",
+          "forward"
+        ]
+      },
       "ExposureContainer": {
         "properties": {
           "name": {
@@ -136,11 +157,35 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "defaults": {
+            "items": {
+              "$ref": "#/$defs/Default"
+            },
+            "type": "array",
+            "description": "What happens to a stranger's packet that no rule names, for each family."
+          },
+          "ufw": {
+            "type": "string",
+            "description": "missing, off, not loaded (turned on, but its chains are not in the kernel) or on."
+          },
+          "unsupported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Why the rules of this host cannot be judged; rows is empty then."
+          },
+          "dockerUnavailable": {
+            "type": "string",
+            "description": "Why Docker did not answer; its published ports are missing from rows then."
           }
         },
         "type": "object",
         "required": [
-          "rows"
+          "rows",
+          "defaults",
+          "ufw"
         ]
       },
       "Verdict": {
@@ -165,6 +210,14 @@
           },
           "note": {
             "type": "string"
+          },
+          "stranger": {
+            "type": "string",
+            "description": "For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in, but the host has private addresses only), refused, unreachable (the port is bound to an address the internet does not reach) or unknown (note says why)."
+          },
+          "origin": {
+            "type": "string",
+            "description": "Where the rule that decides about a stranger comes from: policy, ufw, ufw-framework, darkpanel, docker, tailscale or other."
           }
         },
         "type": "object",
