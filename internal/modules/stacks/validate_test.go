@@ -68,52 +68,57 @@ func hashedHost(host string) string {
 	return "|1|" + base64.StdEncoding.EncodeToString(salt) + "|" + base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// What OpenSSH 10.0 finds and does not find in a pasted line. One that it does
-// not find fails every fetch as a changed host key, which reads as an attack.
+const (
+	plainRepo = "git@git.example.com:a/b.git"
+	portRepo  = "ssh://git@git.example.com:2222/a/b.git"
+	ipv6Repo  = "ssh://git@[2001:DB8:0:0::1]/a/b.git"
+	ipv6Port  = "ssh://git@[2001:DB8:0:0::1]:2222/a/b.git"
+)
+
+// knownHostsLines are host fields of a pasted line, and whether OpenSSH finds
+// the server of url in one.
+var knownHostsLines = []struct {
+	url, hosts string
+	found      bool
+}{
+	{plainRepo, "git.example.com", true},
+	{plainRepo, "github.com", false},
+	{plainRepo, "Git.Example.COM", true},
+	{"git@Git.Example.COM:a/b.git", "git.example.com", true},
+	{plainRepo, "192.0.2.4,git.example.com", true},
+	{plainRepo, "*.example.com", true},
+	{plainRepo, "gi?.example.com", true},
+	{plainRepo, "*.example.org", false},
+	{plainRepo, "*.example.com,!git.example.com", false},
+	{plainRepo, "!github.com", false},
+	{plainRepo, "git.example.co", false},
+	{plainRepo, "gitXexample.com", false},
+	{plainRepo, "[git.example.com]:22", false},
+	{plainRepo, "[git.example.com]:2222", false},
+	{plainRepo, hashedHost("git.example.com"), true},
+	{plainRepo, hashedHost("github.com"), false},
+	{plainRepo, "|1|nonsense", false},
+	{plainRepo, "|2|" + strings.TrimPrefix(hashedHost("git.example.com"), "|1|"), false},
+	{portRepo, "[git.example.com]:2222", true},
+	{portRepo, "[*.example.com]:2222", true},
+	{portRepo, "[git.example.com]:23", false},
+	{portRepo, hashedHost("[git.example.com]:2222"), true},
+	// ssh looks for the host alone when it finds no line with the port.
+	{portRepo, "git.example.com", true},
+	{portRepo, hashedHost("git.example.com"), true},
+	{portRepo, "github.com", false},
+	{ipv6Repo, "2001:db8::1", true},
+	{ipv6Repo, "2001:DB8::1", true},
+	{ipv6Repo, "2001:DB8:0:0::1", false},
+	{ipv6Repo, "[2001:db8::1]", false},
+	{ipv6Port, "[2001:db8::1]:2222", true},
+}
+
+// A line that ssh does not find the server in fails every fetch as a changed
+// host key, which reads as an attack.
 func TestKnownHostsNamesTheServer(t *testing.T) {
-	const (
-		plain = "git@git.example.com:a/b.git"
-		other = "ssh://git@git.example.com:2222/a/b.git"
-		ipv6  = "ssh://git@[2001:DB8:0:0::1]/a/b.git"
-		ipv6p = "ssh://git@[2001:DB8:0:0::1]:2222/a/b.git"
-	)
 	_, key, _ := strings.Cut(testHostKey, " ")
-	for _, c := range []struct {
-		url, hosts string
-		found      bool
-	}{
-		{plain, "git.example.com", true},
-		{plain, "github.com", false},
-		{plain, "Git.Example.COM", true},
-		{"git@Git.Example.COM:a/b.git", "git.example.com", true},
-		{plain, "192.0.2.4,git.example.com", true},
-		{plain, "*.example.com", true},
-		{plain, "gi?.example.com", true},
-		{plain, "*.example.org", false},
-		{plain, "*.example.com,!git.example.com", false},
-		{plain, "!github.com", false},
-		{plain, "git.example.co", false},
-		{plain, "gitXexample.com", false},
-		{plain, "[git.example.com]:22", false},
-		{plain, "[git.example.com]:2222", false},
-		{plain, hashedHost("git.example.com"), true},
-		{plain, hashedHost("github.com"), false},
-		{plain, "|1|nonsense", false},
-		{plain, "|2|" + strings.TrimPrefix(hashedHost("git.example.com"), "|1|"), false},
-		{other, "[git.example.com]:2222", true},
-		{other, "[*.example.com]:2222", true},
-		{other, "[git.example.com]:23", false},
-		{other, hashedHost("[git.example.com]:2222"), true},
-		// ssh looks for the host alone when it finds no line with the port.
-		{other, "git.example.com", true},
-		{other, hashedHost("git.example.com"), true},
-		{other, "github.com", false},
-		{ipv6, "2001:db8::1", true},
-		{ipv6, "2001:DB8::1", true},
-		{ipv6, "2001:DB8:0:0::1", false},
-		{ipv6, "[2001:db8::1]", false},
-		{ipv6p, "[2001:db8::1]:2222", true},
-	} {
+	for _, c := range knownHostsLines {
 		u := mustRepo(t, c.url)
 		err := checkKnownHosts(c.hosts+" "+key, u)
 		switch {

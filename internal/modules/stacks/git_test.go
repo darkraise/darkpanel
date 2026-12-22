@@ -8,12 +8,15 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -273,6 +276,98 @@ func TestSSHHost(t *testing.T) {
 	} {
 		if got := mustRepo(t, url).sshHost(); got != want {
 			t.Errorf("%s: %q, want %q", url, got, want)
+		}
+	}
+}
+
+// sshServerKey names the variable with the host key file of the server that
+// TestSSHServerProcess is.
+const sshServerKey = "DARKPANEL_TEST_SSH_SERVER_KEY"
+
+// stdio is a connection over the process's stdin and stdout.
+type stdio struct{ net.Conn }
+
+func (stdio) Read(b []byte) (int, error)  { return os.Stdin.Read(b) }
+func (stdio) Write(b []byte) (int, error) { return os.Stdout.Write(b) }
+func (stdio) Close() error                { return nil }
+
+// TestSSHServerProcess is not a test: ssh starts the test binary as its
+// ProxyCommand, and gets an SSH server that lets nobody sign in.
+func TestSSHServerProcess(t *testing.T) {
+	file := os.Getenv(sshServerKey)
+	if file == "" {
+		return
+	}
+	private, err := os.ReadFile(file) //nolint:gosec // G304: the test's own file
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.ParsePrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+		return nil, errors.New("nobody signs in here")
+	}}
+	config.AddHostKey(signer)
+	_, _, _, _ = ssh.NewServerConn(stdio{}, config)
+	os.Exit(0)
+}
+
+// The machine's ssh, called as git calls it, says in which lines it finds a
+// server: it goes on to the sign-in then, and ends before it otherwise.
+func TestSSHFindsTheServerInTheLine(t *testing.T) {
+	if _, err := os.Stat(sshPath); err != nil {
+		t.Skip("this machine has no " + sshPath)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, public, err := keyPair("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "host_key")
+	if err := os.WriteFile(keyFile, []byte(private), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	ended := make([]string, len(knownHostsLines))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for i, c := range knownHostsLines {
+		u := mustRepo(t, c.url)
+		run := &fakeRunner{gitRun: func(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
+			command := cmd.Env["GIT_SSH_COMMAND"] + " -o ProxyCommand='" + self + " -test.run=^TestSSHServerProcess$'"
+			if u.Port != "" {
+				command += " -p " + u.Port
+			}
+			call := exec.CommandContext(ctx, "/bin/sh", "-c", command+" "+u.User+"@"+u.Host+" git-upload-pack") //nolint:gosec // G204: the test's own command
+			call.Env = append(os.Environ(), sshServerKey+"="+keyFile)
+			out, err := call.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) {
+				return core.CmdResult{}, errors.Join(errors.New("ssh signed in or did not run"), err)
+			}
+			return core.CmdResult{ExitCode: exit.ExitCode(), Stderr: out}, nil
+		}}
+		st := stackCtx{exec: run, runtime: dir, lstat: os.Lstat, repo: u, key: []byte(private), knownHosts: c.hosts + " " + public}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			_, err := gitRun(ctx, st, "fetch")
+			if ended[i], err = fetchCode(ctx, err); err != nil {
+				ended[i] = err.Error()
+			}
+		})
+	}
+	wg.Wait()
+	for i, c := range knownHostsLines {
+		if want := map[bool]string{true: fetchAuthFailed, false: fetchHostKeyMismatch}[c.found]; ended[i] != want {
+			t.Errorf("%s with a line for %s: ssh ended as %s, want %s", c.url, c.hosts, ended[i], want)
 		}
 	}
 }
