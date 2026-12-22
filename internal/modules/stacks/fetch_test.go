@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -197,6 +198,44 @@ func TestFetchCaches(t *testing.T) {
 			t.Errorf("fetch = %+v, want no commits behind", out)
 		}
 	})
+}
+
+// A stack's stored user and token reach the two git calls that name its
+// repository, in their environment alone.
+func TestFetchSendsTheStoredToken(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	git := &fakeGit{head: headSHA}
+	r.run.gitRun = git.run
+	r.done(refCreate, shopToken)
+	r.done(refSecrets, SecretsInput{Name: "shop", HTTPSUser: secretUser, HTTPSToken: secretToken})
+	basic := base64.StdEncoding.EncodeToString([]byte(secretUser + ":" + secretToken))
+	for _, verb := range []string{"clone", "fetch"} {
+		r.run.calls = nil
+		if out := r.fetch(ctx, "shop"); out.Result != fetchOK {
+			t.Fatalf("the %s ended %s", verb, out.Result)
+		}
+		named := 0
+		for _, c := range r.run.calls {
+			for _, a := range c.Args {
+				if strings.Contains(a, secretToken) || strings.Contains(a, basic) || strings.Contains(a, secretUser) {
+					t.Errorf("git %q carries the sign-in in an argument", c.Args)
+				}
+			}
+			if !slices.Contains(c.Args, shopToken.URL) {
+				continue
+			}
+			named++
+			if !slices.Contains(c.Args, verb) || c.Env["GIT_CONFIG_COUNT"] != "8" || c.Env["GIT_CONFIG_KEY_7"] != "http."+shopToken.URL+".extraHeader" ||
+				c.Env["GIT_CONFIG_VALUE_7"] != "Authorization: Basic "+basic {
+				t.Errorf("git %q runs with %s = %s, want a %s with the stored user and token as the repository's header", c.Args, c.Env["GIT_CONFIG_KEY_7"],
+					c.Env["GIT_CONFIG_VALUE_7"], verb)
+			}
+		}
+		if named != 1 {
+			t.Errorf("%d git calls name the repository, want the %s alone", named, verb)
+		}
+	}
 }
 
 func TestFetchHostKey(t *testing.T) {
