@@ -191,6 +191,13 @@ Both pages were read on 2026-11-05 for heading order and for link text that name
 | 3.3.1 Error identification | A | automated | `web/src/modules/stacks/stacks-page.test.tsx`, `web/src/modules/stacks/create-flow.test.tsx` (the errors of a new stack, an edit and the secrets, the host's refusals included, are tied to their fields) |
 | 4.1.2 Name, role, value | A | automated | `web/src/modules/stacks/stacks-page.a11y.test.tsx` |
 | 4.1.3 Status messages | AA | automated | `web/e2e/m12-stacks.pw.ts` (a running deploy is a status message in the sheet and in the row, in a region that is there before it), `web/src/modules/stacks/stacks-page.test.tsx` (so is a running check), `web/src/modules/stacks/create-flow.test.tsx` (so is a new stack's first fetch) |
+| 1.3.1 Info and relationships | A | automated | `web/src/modules/docker/image-updates.a11y.test.tsx` |
+| 1.4.10 Reflow | AA | automated | `web/e2e/m12-docker-updates.pw.ts`, `web/e2e/m12-layout.pw.ts` (the containers table stacks as cards at 375 px, no sideways scroll) |
+| 2.1.1 Keyboard | A | automated | `web/e2e/m12-docker-updates.pw.ts` (the images checked, a project updated and an update window set by keyboard alone) |
+| 2.4.3 Focus order | A | automated | `web/e2e/m12-docker-updates.pw.ts` (Check now keeps the focus while it runs, and takes it when an update removed its own button; the button that opened the window form gets it back), `web/src/modules/docker/image-updates-page.test.tsx` (the first field in error takes it) |
+| 3.3.1 Error identification | A | automated | `web/src/modules/docker/image-updates-page.test.tsx` (an update window under one hour is tied to its field) |
+| 4.1.2 Name, role, value | A | automated | `web/src/modules/docker/image-updates.a11y.test.tsx` |
+| 4.1.3 Status messages | AA | automated | `web/src/modules/docker/image-updates-page.test.tsx` (a running check and a running update are status messages) |
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/tuning/tuning-page.a11y.test.tsx` |
 | 3.3.1 Error identification | A | automated | `web/src/modules/tuning/tuning-page.a11y.test.tsx` (out-of-range values and swap sizes are tied to their fields) |
 | 4.1.2 Name, role, value | A | automated | `web/src/modules/tuning/tuning-page.a11y.test.tsx` |

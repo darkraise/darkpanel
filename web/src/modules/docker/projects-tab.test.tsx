@@ -4,9 +4,11 @@ import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { formatTime } from "@/lib/format"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { imagesNeverChecked } from "@/modules/m12-fixtures"
 import { dkProject } from "./fixtures"
 import { ProjectsTab } from "./projects-tab"
 import type { DockerProject } from "./types"
+import { useImageUpdates } from "./use-image-updates"
 
 const PT_LIST = "GET /api/v1/hosts/h1/resources/docker/projects"
 const PT_RAN = "2026-10-29T12:00:00Z"
@@ -29,9 +31,14 @@ function ptProjects(): DockerProject[] {
   ]
 }
 
+function PtTab() {
+  return <ProjectsTab hostId="h1" updates={useImageUpdates("h1")} isUpdating={() => false} onUpdate={() => {}} onWindow={() => {}} />
+}
+
 function ptRender(projects: DockerProject[] = ptProjects(), routes: Record<string, StubHandler> = {}) {
   const calls = stubFetch({
     [PT_LIST]: { body: { projects } },
+    "POST /api/v1/hosts/h1/actions/docker.images.updates/v1/read": { body: { output: imagesNeverChecked } },
     "GET /api/v1/hosts/h1/modules/docker/availability": { body: { module: "docker", available: true, reason: null, actions: [] } },
     "POST /api/v1/hosts/h1/actions/docker.compose.up/v1/plan": ptPlan,
     "POST /api/v1/hosts/h1/actions/docker.compose.down/v1/plan": ptPlan,
@@ -39,7 +46,7 @@ function ptRender(projects: DockerProject[] = ptProjects(), routes: Record<strin
     "POST /api/v1/hosts/h1/actions/docker.compose.restart/v1/plan": ptPlan,
     ...routes,
   })
-  renderWithProviders(<ProjectsTab hostId="h1" />)
+  renderWithProviders(<PtTab />)
   return calls
 }
 

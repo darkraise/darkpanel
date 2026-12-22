@@ -1,8 +1,9 @@
 import { useState } from "react"
+import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
@@ -13,9 +14,12 @@ import { Fact } from "@/components/visual/fact"
 import type { Status } from "@/components/visual/status"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatTime } from "@/lib/format"
-import { DockerChange } from "./docker-change"
-import { DOCKER_MODULE, dockerKey, type DockerProject } from "./types"
 import { Can } from "@/session/can"
+import { DockerChange } from "./docker-change"
+import { matches, OWNERS, projectStates, projectUpdate, updatable, type Filter, type ImageUpdates, type ProjectUpdate } from "./image-updates"
+import { DOCKER_MODULE, dockerKey, type DockerProject } from "./types"
+import { AutomaticUpdates, ProjectUpdates, UpdatesFrame } from "./updates"
+import type { ImageUpdatesView } from "./use-image-updates"
 
 interface Pending {
   action: string
@@ -47,7 +51,17 @@ function sameList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((entry, i) => entry === b[i])
 }
 
-function ProjectCard({ project, onChange }: { project: DockerProject; onChange: (pending: Pending) => void }) {
+interface ProjectCardProps {
+  hostId: string
+  project: DockerProject
+  updates: ImageUpdates | undefined
+  updating: boolean
+  onChange: (pending: Pending) => void
+  onUpdate: (update: ProjectUpdate) => void
+  onWindow: (update: ProjectUpdate) => void
+}
+
+function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, onWindow }: ProjectCardProps) {
   const [typed, setTyped] = useState(project.profiles.join(", "))
   const profiles = parseProfiles(typed)
   const edited = !sameList(profiles, project.profiles)
@@ -59,15 +73,37 @@ function ProjectCard({ project, onChange }: { project: DockerProject; onChange: 
     ["Last run", project.lastRun === undefined ? "never" : formatTime(project.lastRun)],
   ]
   const profilesId = `project-${project.name}-profiles`
+  const update = updates === undefined ? undefined : projectUpdate(updates, project.name)
+  // The module a project belongs to is the only one that changes it.
+  const owner = update === undefined || update.owner === "docker" ? undefined : OWNERS[update.owner]
+  // An update recreates containers; a project without any is started instead.
+  const offered = update !== undefined && update.updateAvailable && updatable(update) && (owner !== undefined || project.containers.length > 0)
 
   return (
     <section aria-label={`Project ${project.name}`}>
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            {project.name}
-            <StatusPill status={runningStatus(project)} label={`${project.running} of ${project.containers.length} running`} />
-          </CardTitle>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="wrap-anywhere">{project.name}</span>
+              <StatusPill status={runningStatus(project)} label={`${project.running} of ${project.containers.length} running`} />
+            </CardTitle>
+            {offered && (
+              <Can need="operate">
+                <Button size="sm" aria-label={`Update ${project.name}`} onClick={() => onUpdate(update)}>
+                  Update
+                </Button>
+              </Can>
+            )}
+          </div>
+          {update !== undefined && owner !== undefined && (
+            <CardDescription>
+              {`Compose project of ${owner.thing} `}
+              <Link to={`/hosts/${hostId}/${update.owner}`} className="underline underline-offset-4">
+                {update.target}
+              </Link>
+            </CardDescription>
+          )}
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {project.hashChanged && (
@@ -85,7 +121,9 @@ function ProjectCard({ project, onChange }: { project: DockerProject; onChange: 
               <Fact key={label} label={label} value={value} mono={label !== "Last run"} />
             ))}
           </div>
-          <Can need="admin">
+          {updates !== undefined && <ProjectUpdates updates={updates} name={project.name} updating={updating} />}
+          {update !== undefined && <AutomaticUpdates hostId={hostId} update={update} onChange={() => onWindow(update)} />}
+          {owner === undefined && <Can need="admin">
           <div className="flex flex-col gap-2">
             <Label htmlFor={profilesId}>Profiles</Label>
             <Input id={profilesId} value={typed} placeholder="none" autoComplete="off" onChange={(e) => setTyped(e.target.value)} />
@@ -108,17 +146,29 @@ function ProjectCard({ project, onChange }: { project: DockerProject; onChange: 
                 {v.verb}
               </Button>
             ))}
-          </div></Can>
+          </div></Can>}
         </CardContent>
       </Card>
     </section>
   )
 }
 
-// ProjectsTab lists the Compose projects found on the host and starts, takes
-// down, pulls or restarts one through the change dialog.
-export function ProjectsTab({ hostId }: { hostId: string }) {
+const NO_MATCH: Record<Filter, string> = { all: "No Compose projects", update_available: "No project has an update", unknown: "Every image could be checked" }
+
+interface ProjectsTabProps {
+  hostId: string
+  updates: ImageUpdatesView
+  isUpdating: (update: ProjectUpdate) => boolean
+  onUpdate: (update: ProjectUpdate) => void
+  onWindow: (update: ProjectUpdate) => void
+}
+
+// ProjectsTab lists the Compose projects found on the host with the state of
+// their images, and updates, starts, takes down, pulls or restarts one through
+// the change dialog.
+export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow }: ProjectsTabProps) {
   const [pending, setPending] = useState<Pending | null>(null)
+  const [filter, setFilter] = useState<Filter>("all")
   const query = useQuery({
     queryKey: dockerKey(hostId, "projects"),
     queryFn: () => readResource<{ projects: DockerProject[] }>(hostId, DOCKER_MODULE, "projects"),
@@ -134,16 +184,28 @@ export function ProjectsTab({ hostId }: { hostId: string }) {
       </Alert>
     )
   } else if (query.data.projects.length === 0) {
-    content = <EmptyState title="No Compose projects" />
+    content = <EmptyState title={NO_MATCH.all} />
   } else {
+    const { data } = updates
+    const shown = data === undefined ? query.data.projects : query.data.projects.filter((p) => matches(filter, projectStates(data, p.name)))
+    const updating = (name: string) => {
+      const update = data === undefined ? undefined : projectUpdate(data, name)
+      return update !== undefined && isUpdating(update)
+    }
     content = (
-      <ul aria-label="Compose projects" className="flex flex-col gap-4">
-        {query.data.projects.map((p) => (
-          <li key={p.name}>
-            <ProjectCard project={p} onChange={setPending} />
-          </li>
-        ))}
-      </ul>
+      <UpdatesFrame updates={updates} filter={filter} onFilter={setFilter}>
+        {shown.length === 0 ? (
+          <EmptyState title={NO_MATCH[filter]} />
+        ) : (
+          <ul aria-label="Compose projects" className="flex flex-col gap-4">
+            {shown.map((p) => (
+              <li key={p.name}>
+                <ProjectCard hostId={hostId} project={p} updates={data} updating={updating(p.name)} onChange={setPending} onUpdate={onUpdate} onWindow={onWindow} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </UpdatesFrame>
     )
   }
 

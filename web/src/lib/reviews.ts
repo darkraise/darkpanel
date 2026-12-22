@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQueryClient, type QueryKey } from "@tanstack/react-query"
 import { toast } from "darkraise-ui/components/sonner"
 import { changeError, changeInProgress, changeQueryKey } from "@/api/client"
@@ -10,7 +10,7 @@ export interface Review {
   title: string
   input: Record<string, unknown>
   done: string
-  note?: string
+  note?: ReactNode
   // What the dialog says while the change runs.
   doing?: string
   // The plan a form made already.

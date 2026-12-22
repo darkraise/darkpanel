@@ -3,7 +3,7 @@ import type { Status } from "@/components/visual/status"
 export const DOCKER_MODULE = "docker"
 export const DOCKER_ACTION_VERSION = 1
 
-export function dockerKey(hostId: string, resource: "engine" | "containers" | "images" | "networks" | "volumes" | "projects"): string[] {
+export function dockerKey(hostId: string, resource: "engine" | "containers" | "images" | "networks" | "volumes" | "projects" | "updates"): string[] {
   return ["resource", hostId, "docker." + resource]
 }
 

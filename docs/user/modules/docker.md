@@ -302,8 +302,35 @@ the notification `image.update_available`, of severity `info`, once per new
 digest. A project, stack or database instance with an automatic update window
 is then updated inside that window as `system:auto-update`; a failed
 automatic update puts the previous images back and sends
-`image.auto_update_failed`. Projects take no window until an admin sets one
-with `docker.project.autoupdate`.
+`image.auto_update_failed`. Projects take no window until an admin sets one.
+
+In the host's **Docker** tab, **Containers** and **Projects** say when the
+images were last checked and how each one stands. The filter above the list
+keeps those with an update, or those whose state is unknown.
+
+| The tab says | What it means |
+|---|---|
+| Current | The container runs the image the registry has for its tag. |
+| Update available | The registry has another image for the tag. |
+| Pinned | The image is named by its digest or ID, so there is no newer one to look for. |
+| Built locally | The host built the image itself, and no registry is asked for it. |
+| Unknown: needs registry sign-in | The registry answers only to a user, and Darkpanel stores no sign-in for a registry. |
+| Unknown: not found | The registry has no such image or tag. |
+| Unknown: rate limited | The registry takes no more requests for now. The tab says when it is asked again. |
+| Unknown: unreachable | The registry did not answer. |
+| Not checked | The last check did not see the image, for example because the container is newer. |
+
+- **Check now** needs `operate`. It asks every registry again and can take
+  5 minutes. A host that was never checked says "Not checked yet".
+- **Update** needs `operate` and is in **Projects**, on a project with an update.
+  Above the plan, the dialog names each container that gets a new image. A
+  container outside Compose has no **Update**: recreate it yourself.
+- **Automatic updates** shows a project's daily window, whether it is open now,
+  and how the last automatic update went, with its error code and a link to its
+  change. **Change** needs `admin` and sets a window of at least one hour, or
+  turns it off. A database's window is set in the **Databases** tab.
+- The project of a Git stack or a database names it with a link, and has none of
+  **Up**, **Down**, **Pull** and **Restart**: its own tab manages it.
 
 A container is current when it runs the image the registry has for its tag,
 whatever image the host's tag names. So a container that still runs an older

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs"
 import { expect, test, type Page, type Route } from "@playwright/test"
 import type { Host } from "../src/api/types"
 import * as m12 from "../src/modules/m12-fixtures"
-import { HOST_ID, mockApi } from "./fixtures"
+import { dockerOf, HOST_ID, mockApi } from "./fixtures"
 import { axeScan, clipped, escaping, overprinted, settle, squeezed } from "./page-checks"
 
 // The M12 screens in every state of the state matrix (UX-10), at every
@@ -104,6 +104,32 @@ const deployPlan = (commits: { hash: string; subject: string }[]) => [
   { op: " ", text: "service web is unchanged" },
   { op: " ", text: `when the containers do not run healthy within 2m0s, commit ${short(m12.stackDetail.deployed)} and the images the services ran are put back; an undo does the same` },
 ]
+
+// answerImages answers the image updates and the containers and projects they
+// tell of.
+async function answerImages(page: Page, updates: m12.M12ImageUpdates, read: unknown = updates) {
+  await answerRead(page, "docker.images.updates", read)
+  for (const [name, list] of Object.entries(dockerOf(updates))) {
+    const route = new RegExp(`/resources/docker/${name}$`)
+    await page.unroute(route)
+    await page.route(route, (r) => r.fulfill(json({ [name]: list })))
+  }
+}
+
+// 40 containers with 60-character names in 20 projects: every state, and an
+// automatic update that ended in every way.
+const imagesWorst: m12.M12ImageUpdates = {
+  ...m12.imagesEvery,
+  references: m12.imagesEvery.references.map((r) => ({ ...r, projects: Array.from({ length: 20 }, (_, i) => `project-${"x".repeat(50)}-${i}`).filter((_, i) => i % 9 === m12.imagesEvery.references.indexOf(r)) })),
+  containers: Array.from({ length: 40 }, (_, i) => ({ ...m12.imagesEvery.containers[i % 9]!, name: `container-${"x".repeat(47)}-${i}`, project: `project-${"x".repeat(50)}-${i % 20}` })),
+  projects: Array.from({ length: 20 }, (_, i) => ({
+    ...m12.imagesEvery.projects[3]!,
+    project: `project-${"x".repeat(50)}-${i}`,
+    owner: (["docker", "stacks"] as const)[i % 2]!,
+    target: `project-${"x".repeat(50)}-${i}`,
+    lastAttempt: { ...m12.imagesEvery.projects[3]!.lastAttempt!, result: ["started", "succeeded", "failed", "refused"][i % 4]!, code: i % 4 < 2 ? "" : "docker.compose_config_changed", changeId: i % 4 === 3 ? "" : "change-1" },
+  })),
+}
 
 for (const theme of THEMES) {
   for (const vp of VIEWPORTS) {
@@ -981,6 +1007,104 @@ for (const theme of THEMES) {
       await page.goto(url(`/hosts/${HOST_ID}/stacks`))
       await expect(page.getByRole("heading", { name: "Install Docker to use stacks" })).toBeVisible()
       await snap(page, here, "stacks", "docker-missing")
+    })
+
+    test(`docker-updates ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "docker-updates", state)
+      const tab = url(`/hosts/${HOST_ID}/docker`)
+      const table = page.getByRole("table", { name: "Docker containers" })
+      const open = async (updates: m12.M12ImageUpdates, read?: unknown) => {
+        await answerImages(page, updates, read)
+        await page.goto(tab)
+        await expect(table).toBeVisible()
+      }
+      await boot(page, here, true)
+
+      await open(m12.imagesCurrent, "hang")
+      await expect(page.getByLabel("Loading the image updates")).toBeVisible()
+      await shot("loading")
+      await open(m12.imagesCurrent, "error")
+      await expect(page.getByText("Couldn't load the image updates")).toBeVisible()
+      await shot("error")
+      await open(m12.imagesCurrent, m12.imagesNeverChecked)
+      await expect(page.getByText("Not checked yet")).toBeVisible()
+      await shot("never")
+      await page.route(/\/actions\/docker\.images\.check\/v1\/read$/, () => undefined)
+      await page.getByRole("button", { name: "Check now" }).click()
+      await expect(page.getByText("Checking, up to 5 min")).toBeVisible()
+      await shot("checking")
+      await open(m12.imagesCurrent)
+      await expect(table.getByText("Current")).toHaveCount(2)
+      await shot("current")
+      await page.getByRole("tab", { name: "Update available" }).click()
+      await expect(page.getByText("No container has an update")).toBeVisible()
+      await shot("none")
+      await open(m12.imagesEvery)
+      await shot("available")
+      await page.getByRole("tab", { name: "Unknown" }).click()
+      await expect(table.getByText(/^Unknown: /)).toHaveCount(4)
+      await shot("unknown")
+      await open(imagesWorst)
+      await shot("worst")
+    })
+
+    test(`docker-updates projects ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "docker-updates", state)
+      const project = (name: string) => page.getByRole("region", { name: `Project ${name}` })
+      const open = async (updates: m12.M12ImageUpdates) => {
+        await answerImages(page, updates)
+        await page.goto(url(`/hosts/${HOST_ID}/docker`))
+        await page.getByRole("tab", { name: "Projects" }).click()
+        await expect(page.getByRole("list", { name: "Compose projects" })).toBeVisible()
+      }
+      await boot(page, here, true)
+      await page.route(/\/actions\/stacks\.stack\.update\/v1\/plan$/, (r) => r.fulfill(json({ planId: "plan-update", hostId: HOST_ID, action: "stacks.stack.update", version: 1, inputHash: "sha256:fixture", diff: [{ op: "+", text: "service web: nginx:1.27 is pulled, and its container recreated when the image changed" }, { op: "+", text: "service redis: redis:7.4 is pulled, and its container recreated when the image changed" }, { op: " ", text: "the undo restores the images, not data the new version wrote" }], guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: null })))
+      const running = { id: "change-update", hostId: HOST_ID, action: "stacks.stack.update", version: 1, class: "compensable", state: "applying", actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null }
+      await page.route(/\/actions\/stacks\.stack\.update\/v1\/apply$/, (r) => r.fulfill(json(running, 202)))
+      await page.route(/\/api\/v1\/changes\/change-update$/, (r) => r.fulfill(json(running)))
+
+      await open(m12.imagesEvery)
+      await shot("projects")
+      await page.getByRole("tab", { name: "Unknown" }).click()
+      await expect(page.getByRole("region", { name: /^Project / })).toHaveCount(2)
+      await shot("projects-unknown")
+      await page.getByRole("tab", { name: "All" }).click()
+      await project("shop").getByRole("button", { name: "Change automatic updates of shop" }).click()
+      await expect(page.getByRole("button", { name: "Turn off" })).toBeVisible()
+      await shot("window")
+      await page.getByLabel("To", { exact: true }).fill("03:30")
+      await expect(page.getByText("The window is at least 1 hour long")).toBeVisible()
+      await shot("window-short")
+      await page.keyboard.press("Escape")
+      await project("shop").getByRole("button", { name: "Update shop" }).click()
+      await expect(page.getByLabel("Planned changes")).toBeVisible()
+      await shot("update")
+      await page.getByRole("button", { name: "Apply" }).click()
+      await expect(page.getByRole("dialog").getByRole("link", { name: "View change" })).toBeVisible()
+      await page.keyboard.press("Escape")
+      await expect(project("shop").getByText("Updating")).toBeVisible()
+      await shot("updating")
+      await open(imagesWorst)
+      await shot("projects-worst")
+    })
+
+    test(`docker-updates roles ${vp.width} ${theme}`, async ({ page }) => {
+      for (const [scope, who] of [["read", "viewer"], ["operate", "operator"]] as const) {
+        const some = (n: number) => (scope === "read" ? 0 : n)
+        await page.unrouteAll({ behavior: "ignoreErrors" })
+        await boot(page, here, scope)
+        await answerImages(page, m12.imagesEvery)
+        await page.goto(url(`/hosts/${HOST_ID}/docker`))
+        await expect(page.getByRole("table", { name: "Docker containers" }).getByText("Update available")).toHaveCount(2)
+        await expect(page.getByRole("button", { name: "Check now" })).toHaveCount(some(1))
+        await snap(page, here, "docker-updates", who)
+        await page.getByRole("tab", { name: "Projects" }).click()
+        await expect(page.getByRole("region", { name: "Project shop" })).toBeVisible()
+        await expect(page.getByRole("button", { name: /^Update / })).toHaveCount(some(2))
+        await expect(page.getByRole("button", { name: /^(Change|Up|Down|Pull|Restart) / })).toHaveCount(0)
+        await expect(page.getByText("Set in the Databases tab")).toHaveCount(0)
+        await snap(page, here, "docker-updates", `projects-${who}`)
+      }
     })
 
     // UX-1: what a viewer, an operator and an admin of this host only see of

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import type { Page, Route } from "@playwright/test"
 import type { AuditEntry, Change, Host, Plan, Rollout, RolloutHost, Session, Step, UpdateTransaction } from "../src/api/types"
-import type { ContainerDetail, DockerContainer, DockerNetwork } from "../src/modules/docker/types"
+import type { ContainerDetail, DockerContainer, DockerNetwork, DockerProject } from "../src/modules/docker/types"
 import type { DockerStatus, ExposureView, FirewallStatus } from "../src/modules/firewall/types"
 import type { InstanceStatus } from "../src/modules/npm/types"
 import type { Summary } from "../src/modules/hostinfo/types"
@@ -811,6 +811,34 @@ const RESOURCES: Record<string, unknown> = {
   },
 }
 
+// dockerOf is the containers and Compose projects whose images updates tells of.
+export function dockerOf(updates: m12.M12ImageUpdates): { containers: DockerContainer[]; projects: DockerProject[] } {
+  const directory = (p: m12.M12ProjectUpdate) => (p.owner === "docker" ? `/srv/${p.project}` : `/var/lib/darkpanel-data/${p.owner}/${p.target}`)
+  return {
+    containers: updates.containers.map((c, i) => {
+      const running = c.name !== "legacy-1"
+      return {
+        id: `c${i}`,
+        name: c.name,
+        image: c.ref,
+        imageId: "sha256:0123456789abcdef",
+        state: running ? "running" : "exited",
+        status: running ? "Up 3 hours" : "Exited (0) 2 days ago",
+        created: NOW,
+        ports: c.name.includes("web") ? [{ ip: "0.0.0.0", privatePort: 80, publicPort: 8080, proto: "tcp" }] : [],
+        project: c.project,
+        service: c.project === undefined ? undefined : c.name.replace(`${c.project}-`, "").replace(/-\d+$/, ""),
+        owner: c.project?.startsWith("darkpanel-db-") === true ? "databases" : undefined,
+        usage: running ? { cpuPercent: 0.4, memUsage: 31_457_280, memLimit: 2_147_483_648 } : undefined,
+      }
+    }),
+    projects: updates.projects.map((p) => {
+      const own = updates.containers.filter((c) => c.project === p.project).map((c) => c.name)
+      return { name: p.project, directory: directory(p), files: [`${directory(p)}/compose.yaml`], envFiles: [], profiles: [], configHash: "9f86d081", hashChanged: false, containers: own, running: own.length, firstSeen: NOW }
+    }),
+  }
+}
+
 // plans and applies answer null for an action the fixtures do not cover, so
 // mockApi records the request as unhandled.
 function hostNamed(fleet: Host[], id: unknown): Host {
@@ -1134,6 +1162,9 @@ function answer(method: string, path: string, route: Route, signedIn: boolean, s
   if (resource !== null && method === "GET") {
     if (resource[1] === "system") return systemResource(resource[2] ?? "", sys, worstCase)
     if (resource[1] === "firewall" && resource[2] === "docker" && sys.integrationOff) return { json: { ...firewallDocker, enabled: false } }
+    const docker = dockerOf(worstCase ? m12.imagesEvery : m12.imagesCurrent)
+    if (applied.m12 !== false && resource[1] === "docker" && resource[2] === "containers") return { json: { containers: docker.containers } }
+    if (applied.m12 !== false && resource[1] === "docker" && resource[2] === "projects") return { json: { projects: docker.projects } }
     const found = RESOURCES[`${resource[1]}.${resource[2]}`]
     return found === undefined ? null : { json: found }
   }

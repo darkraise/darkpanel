@@ -4,9 +4,11 @@ import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
+import { imagesNeverChecked } from "@/modules/m12-fixtures"
 import { ContainersTab } from "./containers-tab"
 import { dkContainer } from "./fixtures"
 import type { DockerContainer } from "./types"
+import { useImageUpdates } from "./use-image-updates"
 
 const CT_LIST = "GET /api/v1/hosts/h1/resources/docker/containers"
 const CT_ACTIONS = ["docker.container.start", "docker.container.stop", "docker.container.restart", "docker.container.remove"]
@@ -17,16 +19,21 @@ function ctPlan(call: FetchCall): StubResponse {
   return { body: { planId: "p1", hostId: "h1", action, version: 1, inputHash: "h", diff: [{ op: "+", text: action }], guards: [], expiresAt: "2026-10-30T09:00:00Z", confirmation } }
 }
 
+function CtTab() {
+  return <ContainersTab hostId="h1" updates={useImageUpdates("h1")} />
+}
+
 function ctRender(containers: DockerContainer[], routes: Record<string, StubHandler> = {}) {
   const calls = stubFetch({
     [CT_LIST]: { body: { containers } },
+    "POST /api/v1/hosts/h1/actions/docker.images.updates/v1/read": { body: { output: imagesNeverChecked } },
     "GET /api/v1/hosts/h1/modules/docker/availability": { body: { module: "docker", available: true, reason: null, actions: [] } },
     ...Object.fromEntries(CT_ACTIONS.map((a) => [`POST /api/v1/hosts/h1/actions/${a}/v1/plan`, ctPlan])),
     ...routes,
   })
   const result = renderWithProviders(
     <Routes>
-      <Route path="/hosts/:hostId/docker/*" element={<ContainersTab hostId="h1" />} />
+      <Route path="/hosts/:hostId/docker/*" element={<CtTab />} />
     </Routes>,
     { path: "/hosts/h1/docker" },
   )
@@ -56,20 +63,21 @@ const ctWeb = dkContainer({
 })
 const ctDb = dkContainer({ id: "c2", name: "db", image: "postgres:17", state: "exited", status: "Exited (0) 3 days ago", ports: [], project: undefined, service: undefined, owner: undefined, usage: undefined })
 
-test("the table shows each container's image, state, ports, project and usage and links to its page", async () => {
+test("the table shows each container's project, image, its updates, state, ports and usage and links to its page", async () => {
   ctRender([ctWeb, ctDb])
   const rows = within(await screen.findByRole("table", { name: "Docker containers" })).getAllByRole("row")
   expect(rows).toHaveLength(3)
+  await screen.findByText("Not checked yet")
   const cells = (row: HTMLElement | undefined) => within(row as HTMLElement).getAllByRole("cell").slice(0, 6).map((c) => c.textContent)
-  expect(cells(rows[1])).toEqual(["web", "nginx:1.27", "running", "8080→80/tcp, 443/tcp", "shop / web", "12.3% · 45.0 MiB / 1.0 GiB"])
-  expect(cells(rows[2])).toEqual(["db", "postgres:17", "exited", "—", "—", "—"])
+  expect(cells(rows[1])).toEqual(["webshop / web", "nginx:1.27", "Not checked", "running", "8080→80/tcp, 443/tcp", "12.3% · 45.0 MiB / 1.0 GiB"])
+  expect(cells(rows[2])).toEqual(["db", "postgres:17", "Not checked", "exited", "—", "—"])
   expect(within(rows[1] as HTMLElement).getByRole("link", { name: "web" }).getAttribute("href")).toBe("/hosts/h1/docker/containers/c1")
 })
 
 test("a running container offers Stop and Restart and a stopped one offers Start, and only a stopped one can be removed", async () => {
   ctRender([ctWeb, ctDb])
-  await screen.findByRole("table", { name: "Docker containers" })
-  const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
+  const table = await screen.findByRole("table", { name: "Docker containers" })
+  const names = within(table).getAllByRole("button").map((b) => b.getAttribute("aria-label"))
   expect(names).toEqual(["Stop web", "Restart web", "Remove web", "Start db", "Remove db"])
   expect(screen.getByRole("button", { name: "Remove web" }).hasAttribute("disabled")).toBe(true)
   expect(screen.getByRole("button", { name: "Remove db" }).hasAttribute("disabled")).toBe(false)

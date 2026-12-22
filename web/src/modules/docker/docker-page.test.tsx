@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { renderWithProviders, stubFetch } from "@/test/utils"
+import { imagesNeverChecked } from "@/modules/m12-fixtures"
 import { dkContainer, dkImage } from "./fixtures"
 import DockerRoutes from "./routes"
 
@@ -16,6 +17,7 @@ function dpRender(path: string) {
     [`GET ${DP_BASE}/networks`]: { body: { networks: [] } },
     [`GET ${DP_BASE}/volumes`]: { body: { volumes: [] } },
     [`GET ${DP_BASE}/projects`]: { body: { projects: [] } },
+    "POST /api/v1/hosts/h1/actions/docker.images.updates/v1/read": { body: { output: imagesNeverChecked } },
   })
   const result = renderWithProviders(
     <Routes>

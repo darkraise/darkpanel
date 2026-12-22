@@ -51,6 +51,7 @@ const stubs: Record<string, ScreenStubs> = {
       "GET /api/v1/hosts/h1/resources/docker/networks": { body: { networks: [] } },
       "GET /api/v1/hosts/h1/resources/docker/volumes": { body: { volumes: [] } },
       "GET /api/v1/hosts/h1/resources/docker/projects": { body: { projects: [] } },
+      "POST /api/v1/hosts/h1/actions/docker.images.updates/v1/read": { body: { output: { checkedAt: "", references: [], projects: [], containers: [] } } },
     },
   },
   TailscalePage: {

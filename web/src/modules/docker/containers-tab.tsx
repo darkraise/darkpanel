@@ -5,15 +5,21 @@ import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { EmptyState } from "darkraise-ui/components/empty-state"
+import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Play, RotateCw, Square, Trash2, type LucideIcon } from "lucide-react"
 import { errorMessage, readResource } from "@/api/client"
+import { Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes } from "@/lib/format"
+import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
+import { useCanOnHost } from "@/session/can"
 import { DockerChange } from "./docker-change"
+import { containerState, matches, type Filter, type ImageState } from "./image-updates"
 import { DOCKER_MODULE, containerStatus, dockerKey, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
-import { Can } from "@/session/can"
+import { ImageStateView, UpdatesFrame } from "./updates"
+import type { ImageUpdatesView } from "./use-image-updates"
 
 interface Pending {
   action: string
@@ -39,7 +45,7 @@ function ports(list: DockerPort[]): string {
 }
 
 function project(c: DockerContainer): string {
-  if (!c.project) return "—"
+  if (!c.project) return ""
   return c.service ? `${c.project} / ${c.service}` : c.project
 }
 
@@ -48,67 +54,100 @@ function usage(u: DockerUsage | undefined): string {
   return `${u.cpuPercent.toFixed(1)}% · ${formatBytes(u.memUsage)} / ${formatBytes(u.memLimit)}`
 }
 
-function ContainerRow({ container: c, onChange }: { container: DockerContainer; onChange: (p: Pending) => void }) {
+interface ContainerRowProps {
+  container: DockerContainer
+  // Undefined while the image updates load, null when they cannot be read.
+  image: ImageState | undefined | null
+  operator: boolean
+  onChange: (p: Pending) => void
+}
+
+function ContainerRow({ container: c, image, operator, onChange }: ContainerRowProps) {
   const running = c.state === "running"
   const owned = c.owner !== undefined && c.owner !== ""
   const act = (verb: string, action: string, Icon: LucideIcon) => {
     const label = `${verb} ${c.name}`
     return (
-      <Can need="operate"><Button
+      <Button
         size="sm"
         variant="outline"
         aria-label={label}
+        title={label}
         disabled={owned || (verb === "Remove" && running)}
         onClick={() => onChange({ action, title: label, container: c.id })}
       >
         <Icon aria-hidden />
-        {verb}
-      </Button></Can>
+        {/* The table has no room for the words; a card does. */}
+        <span className="hidden @max-3xl:inline">{verb}</span>
+      </Button>
     )
   }
   return (
-    <TableRow data-container={c.id}>
-      <TableCell>
-        <Link to={`containers/${encodeURIComponent(c.id)}`} className="underline-offset-4 hover:underline">
-          {c.name}
-        </Link>
-        {owned ? (
-          <Badge variant="secondary" size="sm" className="ml-2">
-            <Lock aria-hidden className="size-3" />
-            owned by {c.owner}
-          </Badge>
-        ) : null}
+    <TableRow data-container={c.id} className={STACKED_ROW}>
+      <TableCell data-label="Name" className={STACKED_CELL}>
+        <div className="flex flex-col items-start gap-0.5 @max-3xl:items-end">
+          <Link to={`containers/${encodeURIComponent(c.id)}`} className="underline-offset-4 hover:underline">
+            <Truncated text={c.name} width="22ch" />
+          </Link>
+          {project(c) !== "" && (
+            <span className="text-xs text-muted-foreground">
+              <Truncated text={project(c)} width="24ch" />
+            </span>
+          )}
+          {owned ? (
+            <Badge variant="secondary" size="sm">
+              <Lock aria-hidden className="size-3" />
+              owned by {c.owner}
+            </Badge>
+          ) : null}
+        </div>
       </TableCell>
-      <TableCell className="max-w-xs min-w-48 font-mono break-all whitespace-normal">{c.image}</TableCell>
-      <TableCell>
+      <TableCell data-label="Image" className={STACKED_CELL}>
+        <span className="font-mono text-xs">
+          <Truncated text={c.image} width="24ch" />
+        </span>
+      </TableCell>
+      <TableCell data-label="Updates" className={STACKED_CELL}>
+        {image === undefined ? <Skeleton className="h-5 w-24" /> : image === null ? "—" : <ImageStateView state={image} />}
+      </TableCell>
+      <TableCell data-label="State" className={STACKED_CELL}>
         <span title={c.status} className="inline-flex">
           <StatusPill status={containerStatus(c.state)} label={c.state} />
         </span>
       </TableCell>
-      <TableCell>{ports(c.ports)}</TableCell>
-      <TableCell>{project(c)}</TableCell>
-      <TableCell>{usage(c.usage)}</TableCell>
-      <TableCell>
-        <div className="flex gap-2">
-          {running ? (
-            <>
-              {act("Stop", "docker.container.stop", Square)}
-              {act("Restart", "docker.container.restart", RotateCw)}
-            </>
-          ) : (
-            act("Start", "docker.container.start", Play)
-          )}
-          {act("Remove", "docker.container.remove", Trash2)}
-        </div>
+      <TableCell data-label="Ports" className={STACKED_CELL}>
+        {ports(c.ports)}
       </TableCell>
+      <TableCell data-label="Usage" className={`min-w-36 whitespace-normal ${STACKED_CELL}`}>
+        {usage(c.usage)}
+      </TableCell>
+      {operator && (
+        <TableCell className={STACKED_CELL}>
+          <div className="flex gap-2 @max-3xl:flex-wrap">
+            {running ? (
+              <>
+                {act("Stop", "docker.container.stop", Square)}
+                {act("Restart", "docker.container.restart", RotateCw)}
+              </>
+            ) : (
+              act("Start", "docker.container.start", Play)
+            )}
+            {act("Remove", "docker.container.remove", Trash2)}
+          </div>
+        </TableCell>
+      )}
     </TableRow>
   )
 }
 
-// ContainersTab lists the host's Docker containers and starts, stops,
-// restarts or removes one through the change dialog.
-export function ContainersTab({ hostId }: { hostId: string }) {
+const NO_MATCH: Record<Filter, string> = { all: "No containers", update_available: "No container has an update", unknown: "Every image could be checked" }
+
+// ContainersTab lists the host's Docker containers with the state of their
+// images, and starts, stops, restarts or removes one through the change dialog.
+export function ContainersTab({ hostId, updates }: { hostId: string; updates: ImageUpdatesView }) {
+  const operator = useCanOnHost("operate")
   const [pending, setPending] = useState<Pending | null>(null)
+  const [filter, setFilter] = useState<Filter>("all")
   const group = useRef<HTMLDivElement>(null)
   const closed = useRef<Closed | null>(null)
   const query = useQuery({
@@ -142,32 +181,49 @@ export function ContainersTab({ hostId }: { hostId: string }) {
       </Alert>
     )
   }
+  const { containers } = query.data
+  const { data } = updates
+  const imageOf = (name: string) => (data === undefined ? (updates.error === null ? undefined : null) : containerState(data, name))
+  const shown = data === undefined ? containers : containers.filter((c) => matches(filter, [containerState(data, c.name)]))
+  let list
+  if (containers.length === 0) list = <EmptyState title={NO_MATCH.all} />
+  else {
+    list = (
+      <UpdatesFrame updates={updates} filter={filter} onFilter={setFilter} hint="Projects are updated in the Projects tab. Recreate any other container yourself.">
+        {shown.length === 0 ? (
+          <EmptyState title={NO_MATCH[filter]} />
+        ) : (
+          <div className={STACKED_FRAME}>
+            <Table aria-label="Docker containers" className={STACKED_TABLE}>
+              <TableHeader className={STACKED_HEAD}>
+                <TableRow>
+                  <TableHead>Name and project</TableHead>
+                  <TableHead>Image</TableHead>
+                  <TableHead>Updates</TableHead>
+                  <TableHead>State</TableHead>
+                  <TableHead>Ports</TableHead>
+                  <TableHead>Usage</TableHead>
+                  {operator && (
+                    <TableHead>
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody className={STACKED_BODY}>
+                {shown.map((c) => (
+                  <ContainerRow key={c.id} container={c} image={imageOf(c.name)} operator={operator} onChange={setPending} />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </UpdatesFrame>
+    )
+  }
   return (
     <div ref={group} role="group" aria-label="Containers" tabIndex={-1}>
-      {query.data.containers.length === 0 ? (
-        <EmptyState title="No containers" />
-      ) : (
-        <Table aria-label="Docker containers">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Image</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead>Ports</TableHead>
-              <TableHead>Project</TableHead>
-              <TableHead>Usage</TableHead>
-              <TableHead>
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {query.data.containers.map((c) => (
-              <ContainerRow key={c.id} container={c} onChange={setPending} />
-            ))}
-          </TableBody>
-        </Table>
-      )}
+      {list}
       {pending ? (
         <DockerChange
           hostId={hostId}

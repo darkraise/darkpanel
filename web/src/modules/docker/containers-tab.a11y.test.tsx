@@ -4,9 +4,11 @@ import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
 import { expectNoAxeViolations, focusedName, tabSequence } from "@/test/a11y"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
+import { imagesNeverChecked } from "@/modules/m12-fixtures"
 import { ContainersTab } from "./containers-tab"
 import { dkContainer } from "./fixtures"
 import type { DockerContainer } from "./types"
+import { useImageUpdates } from "./use-image-updates"
 
 const CA_LIST = "GET /api/v1/hosts/h1/resources/docker/containers"
 const CA_ACTIONS = ["docker.container.start", "docker.container.stop", "docker.container.restart", "docker.container.remove"]
@@ -22,11 +24,16 @@ function caPlan(call: FetchCall): StubResponse {
 const caWeb = dkContainer({ id: "c1", name: "web", state: "running", status: "Up 2 hours", owner: undefined })
 const caDb = dkContainer({ id: "c2", name: "db", image: "postgres:17", state: "exited", status: "Exited (0) 3 days ago", ports: [], owner: undefined, usage: undefined })
 
+function CaTab() {
+  return <ContainersTab hostId="h1" updates={useImageUpdates("h1")} />
+}
+
 // caRender serves whatever list read() returns at the time of each request, so a test changes the
 // host's containers between the apply and the refetch that follows the dialog's close.
 function caRender(read: () => DockerContainer[], routes: Record<string, StubHandler> = {}) {
   const calls = stubFetch({
     [CA_LIST]: () => ({ body: { containers: read() } }),
+    "POST /api/v1/hosts/h1/actions/docker.images.updates/v1/read": { body: { output: imagesNeverChecked } },
     "GET /api/v1/hosts/h1/modules/docker/availability": { body: { module: "docker", available: true, reason: null, actions: [] } },
     "GET /api/v1/changes/ch1": { body: CA_DONE },
     ...Object.fromEntries(CA_ACTIONS.map((a) => [`POST /api/v1/hosts/h1/actions/${a}/v1/plan`, caPlan])),
@@ -35,7 +42,7 @@ function caRender(read: () => DockerContainer[], routes: Record<string, StubHand
   })
   const result = renderWithProviders(
     <Routes>
-      <Route path="/hosts/:hostId/docker/*" element={<ContainersTab hostId="h1" />} />
+      <Route path="/hosts/:hostId/docker/*" element={<CaTab />} />
     </Routes>,
     { path: "/hosts/h1/docker" },
   )
@@ -89,7 +96,8 @@ test("the dialog of an applied change has no axe violations", async () => {
 test("Tab reaches every enabled row action, named for its container, in row order", async () => {
   caRender(() => [caWeb, caDb])
   await screen.findByRole("table", { name: "Docker containers" })
-  expect(await tabSequence(userEvent.setup(), 6)).toEqual(["web", "Stop web", "Restart web", "db", "Start db", "Remove db"])
+  await screen.findByRole("button", { name: "Check now" })
+  expect(await tabSequence(userEvent.setup(), 8)).toEqual(["About image updates", "Check now", "web", "Stop web", "Restart web", "db", "Start db", "Remove db"])
 })
 
 test.each(["Stop web", "Restart web", "Start db", "Remove db"])(

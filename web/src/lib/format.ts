@@ -3,6 +3,7 @@ const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]
 const TIME_PARTS = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const
 const timeFormat = new Intl.DateTimeFormat(undefined, TIME_PARTS)
 const yearTimeFormat = new Intl.DateTimeFormat(undefined, { ...TIME_PARTS, year: "numeric" })
+const clockFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "—"
@@ -40,6 +41,12 @@ export function formatTime(iso: string | null): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
   return (date.getFullYear() === new Date().getFullYear() ? timeFormat : yearTimeFormat).format(date)
+}
+
+// formatClock is the time of day alone, for a moment less than a day away.
+export function formatClock(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : clockFormat.format(date)
 }
 
 // formatAgo says how long before now a time was: "9 h ago".
