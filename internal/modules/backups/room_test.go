@@ -3,6 +3,9 @@ package backups
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -117,6 +120,61 @@ func TestRoomOfRealFiles(t *testing.T) {
 			}
 			if need != tt.want*block {
 				t.Errorf("the restore needs %d bytes, want %d blocks of %d", need, tt.want, block)
+			}
+		})
+	}
+}
+
+// The listing has U+FFFD for each byte of a name that is not UTF-8, so several
+// names of the host may be the one it means. Room is asked for none of them,
+// but restic hangs at a FIFO by any.
+func TestRoomLooksAtEveryNameThatReadsTheSame(t *testing.T) {
+	file := func(name string) resticNode { return resticNode{Type: "file", Path: name, Size: 1} }
+	dir := func(name string) resticNode { return resticNode{Type: "dir", Path: name} }
+	for name, tt := range map[string]struct {
+		files, fifos []string
+		held         []resticNode
+		blocked      string // "" for none
+	}{
+		"one name":                               {nil, []string{"caf\xe9"}, []resticNode{file("caf\ufffd")}, "caf\xe9"},
+		"two names":                              {[]string{"caf\xe8"}, []string{"caf\xe9"}, []resticNode{file("caf\ufffd")}, "caf\xe9"},
+		"two names in the snapshot too":          {[]string{"caf\xe8"}, []string{"caf\xe9"}, []resticNode{file("caf\ufffd"), file("caf\ufffd")}, "caf\xe9"},
+		"a directory and a file in the snapshot": {[]string{"caf\xe8"}, []string{"caf\xe9"}, []resticNode{dir("caf\ufffd"), file("caf\ufffd")}, "caf\xe9"},
+		"two names, itself":                      {[]string{"caf\xe8"}, []string{"caf\ufffd"}, []resticNode{file("caf\ufffd")}, "caf\ufffd"},
+		"two directories": {[]string{"M\xf6ller/a", "M\xfcller/b"}, []string{"M\xfcller/a"},
+			[]resticNode{dir("M\ufffdller"), file("M\ufffdller/a"), file("M\ufffdller/b")}, "M\xfcller/a"},
+		"for a directory": {[]string{"caf\xe8"}, []string{"caf\xe9"}, []resticNode{dir("caf\ufffd")}, ""},
+		"another name":    {[]string{"caf\xe8", "caf\xe9"}, []string{"cafe\xe9"}, []resticNode{file("caf\ufffd")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := t.TempDir()
+			for i, p := range append(tt.files, tt.fifos...) {
+				p = filepath.Join(host, p)
+				err := os.MkdirAll(filepath.Dir(p), 0o700)
+				if err == nil && i < len(tt.files) {
+					err = os.WriteFile(p, nil, 0o600)
+				} else if err == nil {
+					err = syscall.Mkfifo(p, 0o600)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := newRoom()
+			for _, n := range tt.held {
+				if err := r.add(filepath.Join(host, n.Path), n); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := r.check(func(string) (uint64, error) { return 1 << 30, nil })
+			if tt.blocked == "" {
+				if err != nil {
+					t.Errorf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil || strings.Count(err.Error(), strconv.Quote(filepath.Join(host, tt.blocked))) != 1 {
+				t.Errorf("%v, want a refusal that names %q once", err, tt.blocked)
 			}
 		})
 	}

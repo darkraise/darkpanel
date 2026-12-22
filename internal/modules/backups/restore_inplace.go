@@ -2,6 +2,7 @@ package backups
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -39,8 +40,11 @@ const composeKeyPrefix = "compose:"
 
 const restoreInplaceName = ID + ".restore.inplace"
 
-// lstatPath is a seam for tests.
-var lstatPath = os.Lstat
+// lstatPath and walkDir are seams for tests.
+var (
+	lstatPath = os.Lstat
+	walkDir   = filepath.WalkDir
+)
 
 // shown is code, or unavailable for internal: the engine logs an internal
 // error's detail and shows none, and a restore in place that failed must
@@ -536,9 +540,9 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 // checkRoom answers the size of the files at or below paths of the snapshot,
 // each of which the restore puts where place says, and the first of paths
 // itself as the snapshot has it. It refuses a chosen path that the snapshot
-// does not hold and, with backups.no_space, a restore that needs more room on
-// a file system than that has. What a volume's snapshot lacks restic deletes
-// last, so it makes no room.
+// does not hold, a path of the host at which restic would hang and, with
+// backups.no_space, a restore that needs more room on a file system than that
+// has. What a volume's snapshot lacks restic deletes last, so it makes no room.
 func (r inplaceRun) checkRoom(ctx context.Context, paths []string, place func(string) string) (size int64, top resticNode, err error) {
 	need := newRoom()
 	size, err = listNodes(ctx, r.rc, r.secrets, r.snap.ID, paths, r.in.Paths, func(n resticNode) error {
@@ -551,6 +555,49 @@ func (r inplaceRun) checkRoom(ctx context.Context, paths []string, place func(st
 		return 0, top, err
 	}
 	return size, top, need.check(r.h.m.d.free)
+}
+
+// maxAsked is how many paths lookAgain asks restic about one by one.
+const maxAsked = 100
+
+// lookAgain repeats checkRoom for a volume whose containers have stopped, since
+// one of them can have made a FIFO where the snapshot has a file after the
+// first look. It asks restic only about those that the volume has now, when
+// they are few: the whole listing can take minutes.
+func (r inplaceRun) lookAgain(ctx context.Context, place func(string) string) error {
+	var found []string
+	err := walkDir(r.t.mount, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case d.Type()&notOpened == 0:
+			return nil
+		}
+		// The runner takes no control character: what has one in its path is
+		// asked for with the directory above.
+		for hasControl(p) {
+			p = filepath.Dir(p)
+		}
+		found = append(found, r.t.recorded+strings.TrimPrefix(p, r.t.mount))
+		return nil
+	})
+	if err != nil {
+		return errcode.New(errcode.Unavailable, fmt.Sprintf("volume %s could not be looked through, so nothing was restored: %v", r.t.volume, err))
+	}
+	slices.Sort(found)
+	switch found = slices.Compact(found); {
+	case len(found) == 0:
+		return nil
+	case len(found) > maxAsked:
+		found = []string{r.t.recorded}
+	}
+	if _, _, err := r.checkRoom(ctx, found, place); err != nil {
+		e := errcode.From(err)
+		return errcode.New(shown(e.Code), cmp.Or(e.Detail, err.Error()))
+	}
+	return nil
 }
 
 // openDir opens the directory dir for giveDir, before the restore begins. The
@@ -697,7 +744,8 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
-	size, top, err := r.checkRoom(ctx, []string{t.recorded}, func(p string) string { return t.mount + strings.TrimPrefix(p, t.recorded) })
+	onHost := func(p string) string { return t.mount + strings.TrimPrefix(p, t.recorded) }
+	size, top, err := r.checkRoom(ctx, []string{t.recorded}, onHost)
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
@@ -756,6 +804,9 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			}
 		}
 		out.PreRestoreSnapshot = pre
+		if err := r.lookAgain(ctx, onHost); err != nil {
+			return err
+		}
 		overwrite := r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"})
 		return r.restore(ctx, out, t.mount, size, func(ctx context.Context) error {
 			if err := overwrite(ctx); err != nil || dir == nil {

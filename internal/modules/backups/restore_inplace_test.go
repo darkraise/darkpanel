@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -32,7 +33,7 @@ import (
 
 // inplaceRig is a restore rig whose host has the Docker daemon of
 // stopDocker, a runtime directory for each task unit, and only the paths in
-// on: "dir", "file" or "link" each.
+// on: "dir", "file", "link", "fifo", "socket" or "device" each.
 type inplaceRig struct {
 	*restoreRig
 	docker *stopDocker
@@ -83,15 +84,19 @@ func newInplaceRig(t *testing.T) *inplaceRig {
 	if err := os.Symlink(file, link); err != nil {
 		t.Fatal(err)
 	}
+	fifo, socket := filepath.Join(dir, "p"), filepath.Join(dir, "s")
+	if err := errors.Join(syscall.Mkfifo(fifo, 0o600), syscall.Mknod(socket, syscall.S_IFSOCK|0o600, 0)); err != nil {
+		t.Fatal(err)
+	}
 	infos := map[string]fs.FileInfo{}
-	for kind, p := range map[string]string{"dir": dir, "file": file, "link": link} {
+	for kind, p := range map[string]string{"dir": dir, "file": file, "link": link, "fifo": fifo, "socket": socket, "device": os.DevNull} {
 		info, err := os.Lstat(p)
 		if err != nil {
 			t.Fatal(err)
 		}
 		infos[kind] = info
 	}
-	oldDocker, oldLstat, oldEval := newDocker, lstatPath, evalSymlinks
+	oldDocker, oldLstat, oldWalk, oldEval := newDocker, lstatPath, walkDir, evalSymlinks
 	newDocker = func() *dockerapi.Client { return dockerapi.New(r.docker.sock) }
 	lstatPath = func(p string) (fs.FileInfo, error) {
 		if f, ok := r.files[p]; ok {
@@ -111,6 +116,17 @@ func newInplaceRig(t *testing.T) *inplaceRig {
 		}
 		return nil, &fs.PathError{Op: "lstat", Path: p, Err: fs.ErrNotExist}
 	}
+	walkDir = func(root string, fn fs.WalkDirFunc) error {
+		for _, p := range slices.Sorted(maps.Keys(r.on)) {
+			if p != root && !strings.HasPrefix(p, root+"/") {
+				continue
+			}
+			if err := fn(p, fs.FileInfoToDirEntry(infos[r.on[p]]), nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	evalSymlinks = func(p string) (string, error) {
 		for from, to := range r.links {
 			if p == from || strings.HasPrefix(p, from+"/") {
@@ -119,7 +135,7 @@ func newInplaceRig(t *testing.T) *inplaceRig {
 		}
 		return p, nil
 	}
-	t.Cleanup(func() { newDocker, lstatPath, evalSymlinks = oldDocker, oldLstat, oldEval })
+	t.Cleanup(func() { newDocker, lstatPath, walkDir, evalSymlinks = oldDocker, oldLstat, oldWalk, oldEval })
 	return r
 }
 
@@ -794,6 +810,157 @@ func TestInplaceRoom(t *testing.T) {
 			if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 || r.row(cv.ID) != "" {
 				t.Errorf("restic ran %q, Docker saw %q and the restore is recorded as %q; want nothing touched", got, events, r.row(cv.ID))
 			}
+		})
+	}
+}
+
+// restic opens what the host has in the place of a file before it looks what
+// that is. A FIFO holds it there for ever, also against SIGTERM, and with it
+// the host's backup lock; at a socket the restore ends half done.
+func TestInplaceRefusesWhatResticCannotOpen(t *testing.T) {
+	const data = pgdataPath
+	files := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "files", Paths: []string{"/srv/a"}}
+	file := files
+	file.Paths = []string{"/srv/a/one"}
+	volume := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
+	for name, tt := range map[string]struct {
+		in    RestoreInplaceInput
+		on    map[string]string
+		names []string // those the refusal has; the restore goes on when empty
+	}{
+		"a FIFO":               {files, map[string]string{"/srv/a/one": "fifo"}, []string{"/srv/a/one"}},
+		"a socket":             {files, map[string]string{"/srv/a/one": "socket"}, []string{"/srv/a/one"}},
+		"a device":             {files, map[string]string{"/srv/a/one": "device"}, []string{"/srv/a/one"}},
+		"for an empty file":    {files, map[string]string{"/srv/a/empty": "fifo"}, []string{"/srv/a/empty"}},
+		"at a target":          {file, map[string]string{"/srv/a/one": "fifo"}, []string{"/srv/a/one"}},
+		"in a volume":          {volume, map[string]string{data + "/sub/two": "fifo"}, []string{data + "/sub/two"}},
+		"two":                  {files, map[string]string{"/srv/a/one": "fifo", "/srv/a/sub/two": "socket"}, []string{"/srv/a/one", "/srv/a/sub/two"}},
+		"for a directory":      {files, map[string]string{"/srv/a/sub": "fifo"}, nil},
+		"for a link":           {files, map[string]string{"/srv/a/link": "socket"}, nil},
+		"not in the snapshot":  {files, map[string]string{"/srv/a/other": "fifo"}, nil},
+		"where a link leads":   {files, map[string]string{"/srv/a/sub": "link", "/srv/a/sub/two": "fifo"}, nil},
+		"a file, as it was":    {files, map[string]string{"/srv/a/one": "file"}, nil},
+		"nothing of a volume":  {volume, nil, nil},
+		"a volume's own files": {volume, map[string]string{data + "/run.sock": "socket"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newInplaceRig(t)
+			root := "/srv/a"
+			r.on["/srv/a"], r.on[data] = "dir", "dir"
+			if tt.in.Kind == "volume" {
+				root = "/old/_data"
+				r.volumeSnapshot(root)
+			}
+			maps.Copy(r.on, tt.on)
+			for _, n := range [][2]string{{"", "dir"}, {"/empty", "file"}, {"/link", "symlink"}, {"/one", "file"}, {"/sub", "dir"}, {"/sub/two", "file"}} {
+				size := 0
+				if n[1] == "file" && n[0] != "/empty" {
+					size = 10
+				}
+				r.fake.listing += fmt.Sprintf(`{"type":%q,"path":%q,"size":%d,"struct_type":"node"}`+"\n", n[1], root+n[0], size)
+			}
+			cv, err := r.act("inplace", tt.in)
+			if len(tt.names) == 0 {
+				if cv.State != core.StateCompleted {
+					t.Errorf("change %s, %v; want it completed", cv.State, err)
+				}
+				return
+			}
+			if cv.State != core.StateFailed || errcode.From(err).Code != errcode.Unavailable {
+				t.Errorf("change %s, %v; want failed with %s", cv.State, err, errcode.Unavailable)
+			}
+			for _, says := range append(tt.names, "nothing was restored") {
+				if !strings.Contains(fmt.Sprint(err), says) {
+					t.Errorf("the refusal %v does not say %q", err, says)
+				}
+			}
+			if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 || r.row(cv.ID) != "" {
+				t.Errorf("restic ran %q, Docker saw %q and the restore is recorded as %q; want nothing touched", got, events, r.row(cv.ID))
+			}
+		})
+	}
+}
+
+// A container runs until it is stopped, and what it writes to its volume after
+// the first look is looked at again before restic opens anything.
+func TestInplaceVolumeIsLookedAtAgain(t *testing.T) {
+	id := snapID(0)
+	in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "volume"}
+	var many []string
+	for i := range maxAsked + 1 {
+		many = append(many, fmt.Sprintf("run%d", i))
+	}
+	for name, tt := range map[string]struct {
+		makes   []string // the FIFOs the container makes as it stops
+		refused bool
+		asked   []string // the paths restic is asked about after that
+	}{
+		"nothing":                 {},
+		"one in a file's place":   {[]string{"base/1"}, true, []string{"/old/_data/base/1"}},
+		"one by a name not UTF-8": {[]string{"base/caf\xe9"}, true, []string{"/old/_data/base/caf\xe9"}},
+		"one of its own":          {[]string{"run"}, false, []string{"/old/_data/run"}},
+		// The runner takes no argument with a control character.
+		"one with a line break":             {[]string{"base/a\nb"}, true, []string{"/old/_data/base"}},
+		"one of its own with a line break":  {[]string{"run\n"}, false, []string{"/old/_data"}},
+		"one in a directory with a control": {[]string{"x\x01/y/run"}, false, []string{"/old/_data"}},
+		"many of its own":                   {many, false, []string{"/old/_data"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newInplaceRig(t)
+			lstatPath, walkDir = os.Lstat, filepath.WalkDir
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(base, "_data")
+			if err := errors.Join(os.MkdirAll(filepath.Join(dir, "base"), 0o700), os.MkdirAll(filepath.Join(dir, "x\x01/y"), 0o700)); err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []string{"base/1", "base/caf\xe9", "base/a\nb"} {
+				if err := os.WriteFile(filepath.Join(dir, f), []byte("new"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.links[pgdataPath] = dir
+			r.volumeSnapshot("/old/_data")
+			r.fake.listing = listed([]string{"/old/_data"}, map[string]int64{"/old/_data/base/1": 3, "/old/_data/base/caf\ufffd": 3, "/old/_data/base/a\nb": 3}, nil)
+			r.docker.onStop = func(id string) {
+				if id != "c2" {
+					return
+				}
+				for _, p := range tt.makes {
+					p = filepath.Join(dir, p)
+					_ = os.Remove(p)
+					if err := syscall.Mkfifo(p, 0o600); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			cv, err := r.act("inplace", in)
+			events := []string{"stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"}
+			if tt.refused {
+				events = slices.Delete(events, 3, 4)
+				if cv.State != core.StateFailed || !strings.Contains(fmt.Sprint(err), strconv.Quote(filepath.Join(dir, tt.makes[0]))) ||
+					!strings.Contains(fmt.Sprint(err), "nothing was restored") {
+					t.Errorf("change %s, %v; want failed, naming %s", cv.State, err, tt.makes)
+				}
+				if row := r.row(cv.ID); row != "" {
+					t.Errorf("a restore that overwrote nothing is recorded: %q", row)
+				}
+			} else if cv.State != core.StateCompleted {
+				t.Errorf("change %s, %v; want it completed", cv.State, err)
+			}
+			if got := r.docker.take(); !slices.Equal(got, events) {
+				t.Errorf("events %q, want %q", got, events)
+			}
+			var asked []string
+			for _, c := range r.fake.ran("ls")[1:] {
+				asked = append(asked, operands(c.Args)[1:]...)
+			}
+			if !slices.Equal(asked, tt.asked) {
+				t.Errorf("restic was asked about %q after the containers stopped, want %q", asked, tt.asked)
+			}
+			allowedByRules(t, r.fake.calls)
 		})
 	}
 }

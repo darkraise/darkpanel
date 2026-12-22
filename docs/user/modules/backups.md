@@ -418,6 +418,16 @@ on the host now, every file needs its full room: restic puts a directory in the
 link's place. On a file system that compresses, files count with their
 uncompressed size.
 
+A restore also fails, having changed nothing, when the host has a FIFO, a
+socket or a device where the snapshot has a file: restic would wait at a FIFO
+for ever, and end half done at a socket. The error names them. Remove them,
+then restore again. A volume is looked at once more when its containers have
+stopped. When a restore stands still all the same, as at a FIFO that somebody
+made while it ran, run `sudo systemctl stop 'darkpanel-task-<change id>-*'` on
+the host, which kills restic after at most 90 seconds and fails the change, and
+then open the runs of a plan, on which the agent starts the volume's containers
+again.
+
 - **Files:** the paths you choose, or every path of the snapshot, are
   written back where they were, with the owner and mode they had. Files and
   directories that the snapshot does not hold stay as they are. The

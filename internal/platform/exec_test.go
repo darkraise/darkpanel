@@ -479,6 +479,49 @@ func TestStreamCancelKills(t *testing.T) {
 	}
 }
 
+// restic ignores SIGTERM while it waits in the open of a FIFO, so the end of
+// a call's context has to kill it.
+func TestPipeEndsWhatIgnoresSIGTERM(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := &firstWriter{first: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		done <- NewRunner(execAny("/bin/sh")).Pipe(ctx, core.Cmd{Path: "/bin/sh", Args: []string{"-c", `trap "" TERM; echo; : <"$0"`, fifo}}, nil, out)
+	}()
+	select {
+	case <-out.first:
+	case err := <-done:
+		t.Fatalf("Pipe ended before the open: %v", err)
+	}
+	pid, ok := childPID("sh")
+	if !ok {
+		t.Fatal("no sh child found")
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("the program ended at SIGTERM: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) || !descendantGone(pid) {
+			t.Errorf("err = %v and sh %d gone: %v, want context.Canceled and it gone", err, pid, descendantGone(pid))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Pipe did not return within 10 s of the cancel")
+	}
+}
+
 func TestStreamAllowlist(t *testing.T) {
 	r := NewRunner(execAny("/usr/bin/printf"))
 	err := r.Stream(context.Background(), "/usr/bin/env", nil, func([]byte) error { return nil })
