@@ -89,8 +89,9 @@ const componentRef = "#/components/schemas/"
 // the hand-written routes, one reveal operation per reveal action, one read
 // operation per other read action and one plan and one apply operation per
 // mutating action, and one get operation per resource. Break-glass actions
-// are served only on the controller socket (spec section 10) and Internal
-// actions only to the controller itself (spec 1.7); both are left out.
+// are served only on the controller socket (spec section 10), Internal and
+// ServiceOnly actions only to the controller itself (spec 1.7); all are left
+// out.
 func OpenAPI(reg *core.Registry, routes []Route) ([]byte, error) {
 	d := &document{paths: map[string]map[string]any{}, schemas: map[string]any{}}
 	shared := []struct {
@@ -185,7 +186,7 @@ func (d *document) add(method, path string, op map[string]any) error {
 
 func (d *document) addAction(def core.ActionDef) error {
 	s := def.Spec
-	if s.BreakGlass || s.Internal {
+	if s.BreakGlass || s.Internal || s.ServiceOnly {
 		return nil
 	}
 	id := fmt.Sprintf("%s.v%d", s.Name, s.Version)

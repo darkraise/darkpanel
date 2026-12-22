@@ -55,8 +55,8 @@ type entry struct {
 // entries returns the generated commands of reg sorted by path, or an error
 // when two of them share a path, one's path is a group of another's, or one
 // not in adopted starts with a reserved top-level word. An action whose
-// highest version is Internal has no command: only the controller itself
-// dispatches it (spec 1.7).
+// highest version is Internal or ServiceOnly has no command: only the
+// controller itself dispatches it (spec 1.7).
 func entries(reg *core.Registry, reserved []string, adopted map[string]bool) ([]entry, error) {
 	latest := map[string]core.ActionDef{}
 	for _, a := range reg.Actions() {
@@ -64,7 +64,7 @@ func entries(reg *core.Registry, reserved []string, adopted map[string]bool) ([]
 	}
 	var es []entry
 	for name, a := range latest {
-		if a.Spec.Internal {
+		if a.Spec.Internal || a.Spec.ServiceOnly {
 			continue
 		}
 		es = append(es, entry{Name: name, Path: CommandPath(name), Action: &a})
@@ -164,8 +164,8 @@ func adopted(reg *core.Registry, adopt map[string][]string, modules []string) ma
 }
 
 // adoptedCommands maps the name of each generated command of module id (its
-// actions whose highest version is not internal, its resources and its
-// streams) to the command's path.
+// actions whose highest version is neither internal nor service-only, its
+// resources and its streams) to the command's path.
 func adoptedCommands(reg *core.Registry, id string) map[string][]string {
 	out := map[string][]string{}
 	latest := map[string]core.ActionDef{}
@@ -173,7 +173,7 @@ func adoptedCommands(reg *core.Registry, id string) map[string][]string {
 		latest[a.Spec.Name] = a
 	}
 	for name, a := range latest {
-		if !a.Spec.Internal && strings.HasPrefix(name, id+".") {
+		if !a.Spec.Internal && !a.Spec.ServiceOnly && strings.HasPrefix(name, id+".") {
 			out[name] = CommandPath(name)
 		}
 	}

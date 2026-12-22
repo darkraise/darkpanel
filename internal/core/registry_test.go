@@ -773,6 +773,40 @@ func TestRegistryRevealRules(t *testing.T) {
 	}
 }
 
+// TestServiceOnly shows that only an ordinary agent read can be left to a
+// controller service.
+func TestServiceOnly(t *testing.T) {
+	serviceOnly := func(def ActionDef) ActionDef {
+		def.Spec.ServiceOnly = true
+		return def
+	}
+	refreshing := readAction("demo.check.run")
+	refreshing.Spec.Refreshes, refreshing.Spec.MinScope, refreshing.Spec.ApplyTimeout = true, ScopeOperate, time.Minute
+	const refusal = "ServiceOnly is for an agent read that is neither a reveal, an internal nor a refreshing read"
+	for _, tt := range []struct {
+		name string
+		def  ActionDef
+		want string // "" when the registry is valid
+	}{
+		{"an agent read", readAction("demo.check.run"), ""},
+		{"a controller read", DefineRead[echoIn, echoOut](ActionSpec{Name: "demo.check.run", Version: 1, Side: SideController}, echo{}), refusal},
+		{"a change", regCompensable("demo.check.run", ActionSpec{ForwardOnly: true, Converges: true}, echo{}), refusal},
+		{"a reveal", DefineReveal(ActionSpec{Name: "demo.check.run", Version: 1, Side: SideAgent, MinScope: ScopeAdmin}, rvlReveal), refusal},
+		{"an internal read", DefineInternalRead(ActionSpec{Name: "demo.check.run", Version: 1, Side: SideAgent}, rvlReveal), refusal},
+		{"a refreshing read", refreshing, refusal},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{serviceOnly(tt.def)}})
+			switch {
+			case tt.want == "" && err != nil:
+				t.Fatalf("NewRegistry: %v", err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
+				t.Fatalf("NewRegistry error = %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
 // strmModule is a module id with streams and, for the CLI clash cases,
 // actions and resources.
 type strmModule struct {

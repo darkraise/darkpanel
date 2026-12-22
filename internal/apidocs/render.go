@@ -340,7 +340,7 @@ func (r *renderer) modulePage(m core.Manifest) (string, error) {
 	type keyed struct{ key, text string }
 	var secs []keyed
 	for _, def := range m.Actions {
-		if def.Spec.BreakGlass || def.Spec.Internal {
+		if def.Spec.BreakGlass || def.Spec.Internal || def.Spec.ServiceOnly {
 			continue
 		}
 		text, err := r.actionSection(def.Spec)

@@ -84,6 +84,7 @@ An action is a typed, versioned operation. Its name is `<module>.<noun>.<verb>`:
 | `AdminRecord` | Hides what the action records from callers below admin: a change's output, the states of its effects and the input of its audit entries. Whoever may read the host reads those otherwise, so declare it when they hold what the module's reads show to admins only, such as where a backup repository is. It does not hide a change's error: give an error that quotes another program's words, such as a database engine's, a code whose `AdminDetail` is true, and callers below admin read the code's title in its place. |
 | `AnyHostScope` | A controller read of no host data needs its `MinScope` on one host instead of on every host. |
 | `Internal`, `Reveal` | Set by `core.DefineInternalRead` and `core.DefineReveal`. |
+| `ServiceOnly` | An agent read that only a controller service dispatches, such as one it repeats every minute: it has no route, no command and no page. Unlike an internal read it is not journaled, so a read a person starts is never one. |
 
 Pick the constructor that matches what the action does. Each takes the spec and a handler:
 
@@ -179,9 +180,9 @@ The CLI is generated from the registry. `cli.CommandPath` turns the action name 
 - Flags are generated from the input schema, in kebab case: a field `expiresInDays` is the flag `--expires-in-days`. Scalars and arrays of scalars get a flag; a nested object comes from `--input`.
 - The CLI defines its own flags, and no input field may map to one of them: `url`, `socket`, `dev`, `help`, `json`, `host`, `local`, `input`, `yes`, `confirmation`, `confirm` and `override`. Generation fails when a field would. Two fields that map to the same flag also fail.
 - A secret field has no flag. The CLI prompts for it on a terminal, or reads one line per secret from standard input, and a secret field must be a string.
-- An action whose highest version is `Internal` has no command.
+- An action whose highest version is `Internal` or `ServiceOnly` has no command.
 
-`TestEveryActionHasACLICommand` in `internal/modules/registry_test.go` proves that every action that is not internal, and every resource, has a command in the CLI built from the real registry.
+`TestEveryActionHasACLICommand` in `internal/modules/registry_test.go` proves that every action that is neither internal nor service-only, and every resource, has a command in the CLI built from the real registry.
 
 Most modules need no more. A module that needs a command the generator cannot produce writes it by hand in `internal/cli/<module>.go` and adds an entry to the `moduleCommands` map in `internal/cli/modules.go`. A hand-written command may not take a name or alias that a generated command of the same group already has; that fails when the CLI is built.
 
@@ -290,6 +291,7 @@ Guards, scope and reveal:
 - `AdminRecord` is for an action that needs admin.
 - `AnyHostScope` is for a controller-side read with `HostData` none, neither a reveal nor an internal read, that declares `MinScope` operate or admin.
 - `Internal` and `Reveal` are for read actions, and an action is never both. Each has a reveal handler and no read handler, and a reveal action also declares `MinScope` admin. No other action has a reveal handler.
+- `ServiceOnly` is for an agent-side read that is neither a reveal, an internal nor a refreshing read.
 - `StepUp` makes a session hold a step-up window before it plans, applies or reveals the action, and an API token can never hold one. `UndoStepUp` asks for the window before an undo and is for compensable actions only. A reveal action may declare `StepUp` but never `UndoStepUp`, and a break-glass action declares neither.
 
 Owned paths, units and migrations:

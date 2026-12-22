@@ -191,7 +191,12 @@ func orvValue(context.Context, core.Env, orvIn) (core.Revealed[orvOut], error) {
 	return core.Revealed[orvOut]{}, nil
 }
 
-// orvModule has an agent reveal action and an Internal read on each side.
+type orvReader struct{}
+
+func (orvReader) Read(context.Context, core.Env, orvIn) (orvOut, error) { return orvOut{}, nil }
+
+// orvModule has an agent reveal action, an Internal read on each side and a
+// ServiceOnly read.
 type orvModule struct{}
 
 func (orvModule) Manifest() core.Manifest {
@@ -200,6 +205,7 @@ func (orvModule) Manifest() core.Manifest {
 			Summary: "Reveal the key"}, orvValue),
 		core.DefineInternalRead(core.ActionSpec{Name: "orv.cert.get", Version: 1, Side: core.SideAgent}, orvValue),
 		core.DefineInternalRead(core.ActionSpec{Name: "orv.ctl.get", Version: 1, Side: core.SideController}, orvValue),
+		core.DefineRead(core.ActionSpec{Name: "orv.check.run", Version: 1, Side: core.SideAgent, ServiceOnly: true}, orvReader{}),
 	}}
 }
 
@@ -228,9 +234,9 @@ func TestOpenAPIReveal(t *testing.T) {
 	if _, found := doc["paths"].(map[string]any)["/api/v1/hosts/{host}/actions/orv.key.reveal/v1/read"]; found {
 		t.Error("a reveal action has a read operation")
 	}
-	for _, name := range []string{"orv.cert.get", "orv.ctl.get"} {
+	for _, name := range []string{"orv.cert.get", "orv.ctl.get", "orv.check.run"} {
 		if bytes.Contains(raw, []byte(name)) {
-			t.Errorf("the internal action %s appears in the document", name)
+			t.Errorf("the action %s, which only the controller dispatches, appears in the document", name)
 		}
 	}
 }

@@ -116,6 +116,21 @@ func (adQuiet) Manifest() core.Manifest {
 	}
 }
 
+// adService has a read that only a controller service dispatches, and a
+// plain one beside it.
+type adService struct{}
+
+func (adService) Manifest() core.Manifest {
+	h := adHandler[adEmpty, adOutput]{}
+	return core.Manifest{
+		ID: "service", Version: 1,
+		Actions: []core.ActionDef{
+			core.DefineRead(core.ActionSpec{Name: "service.check.run", Version: 1, Side: core.SideAgent, ServiceOnly: true}, h),
+			core.DefineRead(core.ActionSpec{Name: "service.check.list", Version: 1, Side: core.SideAgent}, h),
+		},
+	}
+}
+
 // adMapped has a resource whose output is a map: an object without properties
 // that still holds members, which the field table cannot describe.
 type adMapped struct{}
@@ -350,6 +365,27 @@ func TestAdIndexPage(t *testing.T) {
 			t.Errorf("section %q is out of order in the index", h)
 		}
 		last = at
+	}
+}
+
+func TestServiceOnly(t *testing.T) {
+	reg, err := core.NewRegistry(adService{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := apidocs.Generate(reg, adRoutes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := false
+	for name, text := range files {
+		if bytes.Contains(text, []byte("service.check.run")) {
+			t.Errorf("%s names the service-only read", name)
+		}
+		listed = listed || bytes.Contains(text, []byte("## service.check.list v1"))
+	}
+	if !listed {
+		t.Error("no page describes the plain read")
 	}
 }
 

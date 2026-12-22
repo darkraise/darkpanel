@@ -18,9 +18,9 @@ var pathParam = regexp.MustCompile(`\{[A-Za-z]+\}`)
 // reg: every route of the network mux appears in the OpenAPI document (a
 // hand-written route as itself, a per-action route once for each
 // non-break-glass action or resource of reg it serves), and every operation
-// of the document is served by a network route and names no break-glass or
-// Internal action. Tests call it; plan 4's assembly test calls it with the
-// real registry.
+// of the document is served by a network route and names no break-glass,
+// Internal or ServiceOnly action. Tests call it; plan 4's assembly test calls
+// it with the real registry.
 func CheckOpenAPI(reg *core.Registry) error {
 	doc, err := schema.OpenAPI(reg, Routes())
 	if err != nil {
@@ -60,6 +60,9 @@ func checkOpenAPI(reg *core.Registry, routes []route, doc []byte) error {
 			}
 			if def.Spec.Internal {
 				errs = append(errs, fmt.Errorf("document path %s: internal action %s is listed", p, def.Spec.Name))
+			}
+			if def.Spec.ServiceOnly {
+				errs = append(errs, fmt.Errorf("document path %s: service-only action %s is listed", p, def.Spec.Name))
 			}
 		}
 		for m := range ops {

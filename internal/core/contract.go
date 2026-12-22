@@ -485,6 +485,10 @@ type ActionSpec struct {
 	AnyHostScope bool
 	Internal     bool // dispatched only by the controller itself; read actions only
 	Reveal       bool // returns one stored secret once; read actions only, with MinScope admin
+	// ServiceOnly marks an agent read that only a controller service
+	// dispatches: it has no route, no command and no page. Like every
+	// ordinary read it is not journaled.
+	ServiceOnly bool
 	// HostData classifies a controller-side read. A controller-side read
 	// without it is served only to fleet principals; internal reads are
 	// exempt.

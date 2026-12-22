@@ -740,6 +740,8 @@ func checkAction(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: a refreshing read declares its ApplyTimeout", ref)
 	case s.AnswerTimeout != 0 && (s.Refreshes || s.Reveal || s.Internal):
 		return fmt.Errorf("action %s: a refreshing read, a reveal or an internal read takes no AnswerTimeout", ref)
+	case s.ServiceOnly && (s.Class != ClassRead || s.Side != SideAgent || s.Reveal || s.Internal || s.Refreshes):
+		return fmt.Errorf("action %s: ServiceOnly is for an agent read that is neither a reveal, an internal nor a refreshing read", ref)
 	case s.AnyHostScope && (s.Class != ClassRead || s.Side != SideController || s.HostData != HostDataNone ||
 		s.Reveal || s.Internal || (s.MinScope != ScopeOperate && s.MinScope != ScopeAdmin)):
 		return fmt.Errorf("action %s: AnyHostScope is for a controller read of no host data with MinScope operate or admin", ref)

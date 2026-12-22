@@ -60,7 +60,7 @@ func dcMentions(t *testing.T, rel string, names ...string) {
 	}
 }
 
-// dcModuleNames returns the sorted names of every action and resource of module id in registry.Build() whose Spec is not Internal.
+// dcModuleNames returns the sorted names of every action and resource of module id in registry.Build() whose Spec is neither Internal nor ServiceOnly.
 func dcModuleNames(t *testing.T, id string) []string {
 	t.Helper()
 	reg, err := registry.Build()
@@ -73,7 +73,7 @@ func dcModuleNames(t *testing.T, id string) []string {
 	}
 	var names []string
 	for _, a := range m.Actions {
-		if !a.Spec.Internal {
+		if !a.Spec.Internal && !a.Spec.ServiceOnly {
 			names = append(names, a.Spec.Name)
 		}
 	}

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
 )
@@ -116,5 +118,45 @@ func TestNoInternalCommand(t *testing.T) {
 	}
 	if strings.Join(groups, " ") != "key vault" {
 		t.Errorf("crv has the commands %q, want key and vault only", groups)
+	}
+}
+
+// svcModule has a read that only a controller service dispatches, and a
+// plain one beside it.
+type svcModule struct{}
+
+type svcReader struct{}
+
+func (svcReader) Read(context.Context, core.Env, crvIn) (crvOut, error) { return crvOut{}, nil }
+
+func (svcModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "svc", Version: 1, DefaultEnabled: true, Actions: []core.ActionDef{
+		core.DefineRead(core.ActionSpec{Name: "svc.check.run", Version: 1, Side: core.SideAgent, ServiceOnly: true}, svcReader{}),
+		core.DefineRead(core.ActionSpec{Name: "svc.check.list", Version: 1, Side: core.SideAgent}, svcReader{}),
+	}}
+}
+
+func TestServiceOnly(t *testing.T) {
+	reg, err := core.NewRegistry(coreactions.Module(coreactions.Deps{}), svcModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, opts := range map[string]Options{
+		"generated": {Registry: reg},
+		"adopted":   {Registry: reg, Commands: []*cobra.Command{{Use: "svc"}}, AdoptModules: []string{"svc"}},
+	} {
+		root, err := NewRoot(opts)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, ok := FindCommand(root, "svc.check.run"); ok {
+			t.Errorf("%s: the service-only read has a command", name)
+		}
+		if _, ok := FindCommand(root, "svc.check.list"); !ok {
+			t.Errorf("%s: the plain read has no command", name)
+		}
+	}
+	if _, ok := adoptedCommands(reg, "svc")["svc.check.run"]; ok {
+		t.Error("a group that adopts the module claims a command for the service-only read")
 	}
 }

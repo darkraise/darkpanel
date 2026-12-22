@@ -110,7 +110,7 @@ func TestEveryActionHasACLICommand(t *testing.T) {
 		if def.Spec.Class != core.ClassRead {
 			mutating++
 		}
-		if def.Spec.Internal {
+		if def.Spec.Internal || def.Spec.ServiceOnly {
 			continue
 		}
 		if _, ok := cli.FindCommand(root, def.Spec.Name); !ok {

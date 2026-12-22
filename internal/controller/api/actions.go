@@ -191,11 +191,12 @@ func (s *Server) lookupAction(name, version string, side core.Side, op string) (
 
 // servesOp reports whether an action route's op serves the action of s: a
 // reveal action has only reveal, any other read action only read, a
-// mutating action only plan and apply, and an Internal action no route at
-// all, because only the controller itself dispatches it (spec 1.7).
+// mutating action only plan and apply, and an Internal or ServiceOnly action
+// no route at all, because only the controller itself dispatches it (spec
+// 1.7).
 func servesOp(s core.ActionSpec, op string) bool {
 	switch {
-	case s.Internal:
+	case s.Internal, s.ServiceOnly:
 		return false
 	case s.Reveal:
 		return op == opReveal

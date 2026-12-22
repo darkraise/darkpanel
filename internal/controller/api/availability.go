@@ -10,7 +10,8 @@ import (
 
 // handleAvailability answers which actions of a module are available on a
 // host, from the dispatcher's cached answer (spec 1.7), so the UI can grey
-// out the others. Internal actions are left out: no public route names them.
+// out the others. Internal and ServiceOnly actions are left out: no public
+// route names them.
 func (s *Server) handleAvailability(w http.ResponseWriter, r *http.Request) {
 	c, _ := callerFrom(r.Context())
 	err := authorizeHost(c.principal, r.PathValue("host"), core.ScopeRead)
@@ -27,7 +28,7 @@ func (s *Server) handleAvailability(w http.ResponseWriter, r *http.Request) {
 	}
 	actions := make([]core.ActionAvailability, 0, len(m.Actions))
 	for _, a := range m.Actions {
-		if !s.internal(a.Name) {
+		if !s.hidden(a.Name) {
 			actions = append(actions, a)
 		}
 	}
@@ -35,10 +36,11 @@ func (s *Server) handleAvailability(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.log, http.StatusOK, wire.FromModuleAvailability(m))
 }
 
-// internal reports whether any version of the action name is Internal.
-func (s *Server) internal(name string) bool {
+// hidden reports whether any version of the action name is Internal or
+// ServiceOnly.
+func (s *Server) hidden(name string) bool {
 	for _, def := range s.cfg.Registry.Actions() {
-		if def.Spec.Name == name && def.Spec.Internal {
+		if def.Spec.Name == name && (def.Spec.Internal || def.Spec.ServiceOnly) {
 			return true
 		}
 	}
