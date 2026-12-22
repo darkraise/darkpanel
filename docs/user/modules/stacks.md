@@ -218,9 +218,11 @@ keys that changed, never a value. For an untrusted stack it previews the
 untrusted stack policy on the commit and lists the data directories the
 deploy creates. The preview reads the commit as `git archive` writes it,
 which applies the repository's `.gitattributes`; a Compose file the archive
-leaves out is named in the plan. A plan made while a fetch or a deploy of the
-same stack is running waits up to 10 seconds for it to end, and is then refused
-with `core.change_busy`.
+leaves out is named in the plan. A commit that holds a symbolic link is
+refused, for a trusted stack too; a link the archive leaves out is checked out
+as a plain file that holds its target. A plan made while a fetch or a deploy
+of the same stack is running waits up to 10 seconds for it to end, and is then
+refused with `core.change_busy`.
 
 The deploy then records the image each service runs, checks the commit out,
 writes the `.env` file from the stored values, and, for an untrusted stack,

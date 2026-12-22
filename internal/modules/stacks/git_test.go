@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -142,6 +143,76 @@ func TestGitEnvironment(t *testing.T) {
 			t.Errorf("error %q hides the plain values", msg)
 		}
 	})
+}
+
+// committer is the environment of a person who commits.
+var committer = map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com",
+	"GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com"}
+
+// machineGit runs the machine's git in dir and answers what it printed.
+func machineGit(t *testing.T, dir string, env map[string]string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(platform.GitPath, append([]string{"-C", dir}, args...)...) //nolint:gosec // G204: a test's own arguments
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir}
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %q: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// The settings of a git call, tried with the machine's git: a checkout runs no
+// hook and writes a symlink as a plain file that holds its target.
+func TestCheckoutRunsNoHookAndMakesNoLink(t *testing.T) {
+	if _, err := os.Stat(platform.GitPath); err != nil {
+		t.Skip("this machine has no " + platform.GitPath)
+	}
+	dir, marker := t.TempDir(), filepath.Join(t.TempDir(), "hook-ran")
+	git := func(env map[string]string, args ...string) string {
+		t.Helper()
+		return machineGit(t, dir, env, args...)
+	}
+	git(committer, "init", "--quiet")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("/etc/passwd", link); err != nil {
+		t.Fatal(err)
+	}
+	git(committer, "add", "link")
+	git(committer, "commit", "--quiet", "-m", "a link")
+	commit := git(committer, "rev-parse", "HEAD")
+	hook := filepath.Join(dir, ".git", "hooks", "post-checkout")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho ran > "+marker+"\n"), 0o700); err != nil { //nolint:gosec // G306: a hook must run
+		t.Fatal(err)
+	}
+	checkedOutAs := func(env map[string]string) (mode fs.FileMode, hookRan bool) {
+		t.Helper()
+		_, _ = os.Remove(link), os.Remove(marker)
+		git(env, "checkout", "--force", "--detach", commit)
+		info, err := os.Lstat(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = os.Stat(marker)
+		return info.Mode(), err == nil
+	}
+
+	// Without the settings the same checkout does both.
+	if mode, ran := checkedOutAs(committer); mode&fs.ModeSymlink == 0 || !ran {
+		t.Fatalf("a plain checkout made mode %v and ran the hook: %t; want a link and the hook, or this test shows nothing", mode, ran)
+	}
+	mode, ran := checkedOutAs(gitEnv(stackCtx{}))
+	if ran {
+		t.Error("the checkout ran a hook of the repository")
+	}
+	if b, err := os.ReadFile(link); !mode.IsRegular() || err != nil || string(b) != "/etc/passwd" { //nolint:gosec // G304: the test's own file
+		t.Errorf("the committed link is %v holding %q (%v), want a plain file that holds its target", mode, b, err)
+	}
 }
 
 // hostLine is a known_hosts line of a new ed25519 key for host.
