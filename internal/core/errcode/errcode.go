@@ -126,6 +126,8 @@ const (
 	CloudflareReserved               Code = "cloudflare.reserved"
 	CloudflareUnsupportedTarget      Code = "cloudflare.unsupported_target"
 	CloudflareConnectorMissing       Code = "cloudflare.connector_missing"
+	CloudflareRecordLocked           Code = "cloudflare.record_locked"
+	CloudflareRecordQuota            Code = "cloudflare.record_quota"
 	DERPRegionTaken                  Code = "derp.region_taken"
 	DERPPortInUse                    Code = "derp.port_in_use"
 	DERPNotReady                     Code = "derp.not_ready"
@@ -332,6 +334,8 @@ var registry = map[Code]info{
 	CloudflareReserved:               {http.StatusConflict, "Reserved by an exposure"},
 	CloudflareUnsupportedTarget:      {http.StatusUnprocessableEntity, "Unsupported tunnel target"},
 	CloudflareConnectorMissing:       {http.StatusConflict, "No connector for the tunnel on this host"},
+	CloudflareRecordLocked:           {http.StatusConflict, "Record cannot be changed here"},
+	CloudflareRecordQuota:            {http.StatusConflict, "Record quota used up"},
 	DERPRegionTaken:                  {http.StatusConflict, "DERP region id taken"},
 	DERPPortInUse:                    {http.StatusConflict, "Port in use"},
 	DERPVerifyFailed:                 {http.StatusInternalServerError, "DERP verification failed"},

@@ -190,6 +190,8 @@ func TestSection11Codes(t *testing.T) {
 		{CloudflareReserved, "cloudflare.reserved", 409, "Reserved by an exposure"},
 		{CloudflareUnsupportedTarget, "cloudflare.unsupported_target", 422, "Unsupported tunnel target"},
 		{CloudflareConnectorMissing, "cloudflare.connector_missing", 409, "No connector for the tunnel on this host"},
+		{CloudflareRecordLocked, "cloudflare.record_locked", 409, "Record cannot be changed here"},
+		{CloudflareRecordQuota, "cloudflare.record_quota", 409, "Record quota used up"},
 		{DERPRegionTaken, "derp.region_taken", 409, "DERP region id taken"},
 		{DERPPortInUse, "derp.port_in_use", 409, "Port in use"},
 		{UserLastAdmin, "user.last_admin", 409, "Last active admin"},
