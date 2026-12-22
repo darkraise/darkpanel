@@ -335,7 +335,8 @@ keeps those with an update, or those whose state is unknown.
   change. **Change** needs `admin` and sets a window of at least one hour, or
   turns it off. A database's window is set in the **Databases** tab.
 - The project of a Git stack or a database names it with a link, and has none of
-  **Up**, **Down**, **Pull** and **Restart**: its own tab manages it.
+  **Up**, **Down**, **Pull** and **Restart**: its own tab manages it. Nor has any
+  other project whose name starts with `darkpanel`, which the agent refuses.
 
 A container is current when it runs the image the registry has for its tag,
 whatever image the host's tag names. So a container that still runs an older

@@ -16,7 +16,7 @@ import { StatusPill } from "@/components/visual/status-pill"
 import { formatTime } from "@/lib/format"
 import { Can } from "@/session/can"
 import { DockerChange } from "./docker-change"
-import { matches, OWNERS, projectStates, projectUpdate, updatable, type Filter, type ImageUpdates, type ProjectUpdate } from "./image-updates"
+import { matches, OWNERS, projectOwner, projectStates, projectUpdate, updatable, type Filter, type ImageUpdates, type ProjectUpdate } from "./image-updates"
 import { DOCKER_MODULE, dockerKey, type DockerProject } from "./types"
 import { AutomaticUpdates, ProjectUpdates, UpdatesFrame } from "./updates"
 import type { ImageUpdatesView } from "./use-image-updates"
@@ -75,9 +75,9 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
   const profilesId = `project-${project.name}-profiles`
   const update = updates === undefined ? undefined : projectUpdate(updates, project.name)
   // The module a project belongs to is the only one that changes it.
-  const owner = update === undefined || update.owner === "docker" ? undefined : OWNERS[update.owner]
+  const { owner, target } = update ?? projectOwner(project)
   // An update recreates containers; a project without any is started instead.
-  const offered = update !== undefined && update.updateAvailable && updatable(update) && (owner !== undefined || project.containers.length > 0)
+  const offered = update !== undefined && update.updateAvailable && updatable(update) && (owner !== "docker" || project.containers.length > 0)
 
   return (
     <section aria-label={`Project ${project.name}`}>
@@ -96,11 +96,11 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
               </Can>
             )}
           </div>
-          {update !== undefined && owner !== undefined && (
+          {owner !== "docker" && (
             <CardDescription>
-              {`Compose project of ${owner.thing} `}
-              <Link to={`/hosts/${hostId}/${update.owner}`} className="wrap-anywhere underline underline-offset-4">
-                {update.target}
+              {`Compose project of ${OWNERS[owner].thing} `}
+              <Link to={`/hosts/${hostId}/${owner}`} className="wrap-anywhere underline underline-offset-4">
+                {target}
               </Link>
             </CardDescription>
           )}
@@ -123,7 +123,7 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
           </div>
           {updates !== undefined && <ProjectUpdates updates={updates} name={project.name} updating={updating} />}
           {update !== undefined && <AutomaticUpdates hostId={hostId} update={update} onChange={() => onWindow(update)} />}
-          {owner === undefined && <Can need="admin">
+          {owner === "docker" && updatable({ owner, project: project.name }) && <Can need="admin">
           <div className="flex flex-col gap-2">
             <Label htmlFor={profilesId}>Profiles</Label>
             <Input id={profilesId} value={typed} placeholder="none" autoComplete="off" onChange={(e) => setTyped(e.target.value)} />

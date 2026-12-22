@@ -7,7 +7,7 @@ import type { Scope } from "@/api/types"
 import { imagesCurrent, imagesEvery, imagesNeverChecked } from "@/modules/m12-fixtures"
 import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { dkContainer, dkProject } from "./fixtures"
-import type { ImageUpdates } from "./image-updates"
+import type { ImageUpdates, ProjectUpdate } from "./image-updates"
 import DockerRoutes from "./routes"
 
 const HOST = "/api/v1/hosts/h1"
@@ -26,12 +26,14 @@ function changes(action: string): Record<string, StubHandler> {
   }
 }
 
-function setup(updates: ImageUpdates, { scope = "admin", routes = {}, projects }: { scope?: Scope; routes?: Record<string, StubHandler>; projects?: string[] } = {}) {
+const directory = ({ project, owner, target }: ProjectUpdate) => (owner === "docker" ? `/srv/${project}` : `/var/lib/darkpanel-data/${owner}/${target}`)
+
+function setup(updates: ImageUpdates, { scope = "admin", routes = {} }: { scope?: Scope; routes?: Record<string, StubHandler> } = {}) {
   const available = (module: string) => ({ [`GET ${HOST}/modules/${module}/availability`]: { body: { module, available: true, reason: null, actions: [] } } })
   const calls = stubFetch({
     [`GET ${HOST}/resources/docker/containers`]: { body: { containers: updates.containers.map((c) => dkContainer({ id: c.name, name: c.name, image: c.ref, project: c.project })) } },
     [`GET ${HOST}/resources/docker/projects`]: {
-      body: { projects: (projects ?? updates.projects.map((p) => p.project)).map((name) => dkProject({ name, containers: updates.containers.filter((c) => c.project === name).map((c) => c.name) })) },
+      body: { projects: updates.projects.map((p) => dkProject({ name: p.project, directory: directory(p), containers: updates.containers.filter((c) => c.project === p.project).map((c) => c.name) })) },
     },
     ...available("docker"),
     ...available("stacks"),
@@ -191,6 +193,21 @@ describe("the Projects tab", () => {
     expect(within(await project(user, "api")).getByRole("button", { name: "Up api" })).toBeTruthy()
   })
 
+  test.each<[string, StubHandler]>([
+    ["load", () => new Promise<StubResponse>(() => {})],
+    ["cannot be read", broken],
+  ])("while the updates %s, another module's project still has none of Compose's buttons", async (_, answer) => {
+    const { user } = setup(imagesEvery, { routes: { [READ]: answer } })
+    const verbs = (card: HTMLElement) => within(card).queryAllByRole("button").map((b) => b.textContent)
+    const db = await project(user, "darkpanel-db-shop-db")
+    expect(within(db).getByRole("link", { name: "shop-db" }).getAttribute("href")).toBe("/hosts/h1/databases")
+    expect(verbs(db)).toEqual([])
+    const stack = await project(user, "shop")
+    expect(within(stack).getByRole("link", { name: "shop" }).getAttribute("href")).toBe("/hosts/h1/stacks")
+    expect(verbs(stack)).toEqual([])
+    expect(verbs(await project(user, "api"))).toEqual(["Up", "Down", "Pull", "Restart"])
+  })
+
   test("offers no update where the host would refuse it", async () => {
     const api = { ...imagesEvery.projects[0]!, updateAvailable: true }
     const { user } = setup({ ...imagesEvery, containers: [{ name: "web", ref: "nginx:1.27", project: "darkpanel", status: "update_available", update: true, updatable: false }], projects: [api, { ...api, project: "darkpanel", target: "darkpanel" }] })
@@ -199,6 +216,7 @@ describe("the Projects tab", () => {
     const own = within(await project(user, "darkpanel"))
     expect(own.queryByRole("button", { name: "Update darkpanel" })).toBeNull()
     expect(own.queryByRole("group", { name: "Automatic updates of darkpanel" })).toBeNull()
+    expect(own.queryByRole("button")).toBeNull()
   })
 
   test("the window form refuses less than an hour, then saves", async () => {

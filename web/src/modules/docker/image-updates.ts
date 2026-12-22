@@ -1,5 +1,6 @@
 import type { Status } from "@/components/visual/status"
 import type { Review } from "@/lib/reviews"
+import type { DockerProject } from "./types"
 
 export type ImageStatus = "" | "current" | "update_available" | "pinned" | "local" | "unknown"
 
@@ -121,9 +122,20 @@ export const OWNERS = {
   databases: { thing: "database", tab: "Databases" },
 } as const
 
+const DATABASE_PROJECT = "darkpanel-db-"
+const STACKS_TREE = "/var/lib/darkpanel-data/stacks/"
+
+// projectOwner is whose a project is by the agent's own rule: a database's by
+// its name, a stack's by its folder. It stands in for the updates, which say the
+// same, while they load or cannot be read.
+export function projectOwner({ name, directory }: Pick<DockerProject, "name" | "directory">): Pick<ProjectUpdate, "owner" | "target"> {
+  if (name.startsWith(DATABASE_PROJECT)) return { owner: "databases", target: name.slice(DATABASE_PROJECT.length) }
+  return { owner: directory.startsWith(STACKS_TREE) ? "stacks" : "docker", target: name }
+}
+
 // updatable says whether an action updates the project: names that start with
 // darkpanel are the agent's own.
-export const updatable = ({ owner, project }: ProjectUpdate) => owner !== "docker" || !project.startsWith("darkpanel")
+export const updatable = ({ owner, project }: Pick<ProjectUpdate, "owner" | "project">) => owner !== "docker" || !project.startsWith("darkpanel")
 
 const UPDATE_ACTIONS = {
   docker: ["docker.compose.update", "project"],
