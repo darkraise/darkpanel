@@ -324,6 +324,14 @@ func (p *parent) write(data []byte, mode uint32, existing *unix.Stat_t) error {
 // permission bits and the owner uid:gid, refusing a symlink or anything but a
 // regular file at name. path names the file in messages.
 func writeFileAt(dirfd int, name, path string, data []byte, mode fs.FileMode, uid, gid int) error {
+	if err := checkFileAt(dirfd, name, path); err != nil {
+		return err
+	}
+	return replaceAt(dirfd, name, path, data, uint32(mode.Perm()), uid, gid)
+}
+
+// checkFileAt refuses name in dirfd when it is there and no regular file.
+func checkFileAt(dirfd int, name, path string) error {
 	var st unix.Stat_t
 	err := unix.Fstatat(dirfd, name, &st, unix.AT_SYMLINK_NOFOLLOW)
 	switch {
@@ -335,7 +343,7 @@ func writeFileAt(dirfd int, name, path string, data []byte, mode fs.FileMode, ui
 	case st.Mode&unix.S_IFMT != unix.S_IFREG:
 		return fmt.Errorf("platform: %s is not a regular file", path)
 	}
-	return replaceAt(dirfd, name, path, data, uint32(mode.Perm()), uid, gid)
+	return nil
 }
 
 // writeTemp writes a temporary file's content; tests replace it to fail
@@ -345,10 +353,22 @@ var writeTemp = func(f *os.File, data []byte) error {
 	return err
 }
 
+// fsyncFile and fsyncDir wait until the disk has a file and a directory; tests
+// count them.
+var (
+	fsyncFile = (*os.File).Sync
+	fsyncDir  = unix.Fsync
+)
+
 // replaceAt writes data to a temporary file in dirfd with mode and, unless
 // uid and gid are both -1, that owner, syncs it, renames it over name and
 // syncs the directory. The rename replaces a symlink at name, never follows it.
 func replaceAt(dirfd int, name, path string, data []byte, mode uint32, uid, gid int) error {
+	return putAt(dirfd, name, path, data, mode, uid, gid, true)
+}
+
+// putAt is replaceAt, which syncs nothing unless durable.
+func putAt(dirfd int, name, path string, data []byte, mode uint32, uid, gid int, durable bool) error {
 	var rnd [8]byte
 	if _, err := rand.Read(rnd[:]); err != nil {
 		return fmt.Errorf("platform: temporary name: %w", err)
@@ -369,10 +389,10 @@ func replaceAt(dirfd int, name, path string, data []byte, mode uint32, uid, gid 
 			}
 		}
 		// After Fchown, which clears set-user-ID and set-group-ID bits.
-		if err := unix.Fchmod(fd, mode); err != nil {
+		if err := unix.Fchmod(fd, mode); err != nil || !durable {
 			return err
 		}
-		return file.Sync()
+		return fsyncFile(file)
 	}()
 	err = errors.Join(err, file.Close())
 	if err == nil {
@@ -382,7 +402,10 @@ func replaceAt(dirfd int, name, path string, data []byte, mode uint32, uid, gid 
 		_ = unix.Unlinkat(dirfd, tmp, 0)
 		return fmt.Errorf("platform: write %s: %w", path, err)
 	}
-	if err := unix.Fsync(dirfd); err != nil {
+	if !durable {
+		return nil
+	}
+	if err := fsyncDir(dirfd); err != nil {
 		return fmt.Errorf("platform: sync directory of %s: %w", path, err)
 	}
 	return nil

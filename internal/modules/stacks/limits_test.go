@@ -152,6 +152,25 @@ func TestPlansEndOnGreedyRepositories(t *testing.T) {
 	}
 }
 
+// On a busy disk a sync of each file made the plan of a repository of 4800
+// files take 160 seconds.
+func TestAPlanSyncsNothingItRemoves(t *testing.T) {
+	r, _ := deployed(t)
+	r.w.commit(c2, map[string]string{"compose.yaml": webCompose, "conf/a": "a", "conf/b/c": "c"})
+	var kept []string
+	env := r.planEnv()
+	env.Files = countedFiles{FileWriter: env.Files, written: &kept}
+	if _, err := r.handler().Plan(context.Background(), env, DeployInput{Name: "shop", Commit: c2}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(kept, "shop/repo/compose.yaml") {
+		t.Fatalf("the plan wrote %q; want the checkout's Compose file among them, or this test shows nothing", kept)
+	}
+	if i := slices.IndexFunc(kept, func(p string) bool { return strings.HasPrefix(p, "shop/"+planDirPrefix) }); i >= 0 {
+		t.Errorf("the plan synced %q, which it removes", kept[i:])
+	}
+}
+
 // A deploy checks out what its plan may not have seen, so its own config has
 // the limit too, and the previous commit comes back.
 func TestDeployEndsAGreedyConfig(t *testing.T) {

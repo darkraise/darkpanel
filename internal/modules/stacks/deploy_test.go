@@ -782,7 +782,8 @@ func TestDeploySpec(t *testing.T) {
 	}
 }
 
-// countedFiles records the files written through its trees.
+// countedFiles records what is made and written through its trees, which sync
+// it to the disk. What goes through a tree's Scratch is not recorded.
 type countedFiles struct {
 	core.FileWriter
 	written *[]string
@@ -796,6 +797,11 @@ func (f countedFiles) Tree(root string) (core.TreeFiles, error) {
 type countedTree struct {
 	core.TreeFiles
 	written *[]string
+}
+
+func (c countedTree) MkdirAll(rel string, mode os.FileMode) error {
+	*c.written = append(*c.written, rel)
+	return c.TreeFiles.MkdirAll(rel, mode)
 }
 
 func (c countedTree) WriteFile(rel string, data []byte, mode os.FileMode) error {

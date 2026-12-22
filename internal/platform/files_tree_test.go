@@ -154,6 +154,52 @@ func TestTreeNestedWrites(t *testing.T) {
 	}
 }
 
+// Syncing a file takes a disk many milliseconds, which nobody needs for
+// thousands of files that are removed again.
+func TestScratchTreeSyncsNothing(t *testing.T) {
+	syncs := 0
+	file, dir := fsyncFile, fsyncDir
+	t.Cleanup(func() { fsyncFile, fsyncDir = file, dir })
+	fsyncFile = func(f *os.File) error { syncs++; return file(f) }
+	fsyncDir = func(fd int) error { syncs++; return dir(fd) }
+
+	f, root := treeFiles(t)
+	tree := openTree(t, f, root)
+	for _, c := range []struct {
+		name  string
+		tree  core.TreeFiles
+		syncs bool
+	}{{"kept", tree, true}, {"scratch", tree.Scratch(), false}} {
+		syncs = 0
+		if err := c.tree.MkdirAll(c.name+"/a/b", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{"first", "second"} {
+			if err := c.tree.WriteFile(c.name+"/a/b/file", []byte(text), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, c.name, "a", "b", "file")
+			b, err := os.ReadFile(path) //nolint:gosec // G304: the test's own tree
+			info, _ := os.Lstat(path)
+			if err != nil || string(b) != text || info.Mode().Perm() != 0o640 {
+				t.Errorf("%s: the file holds %q (%v), want %q of mode 640", c.name, b, err, text)
+			}
+		}
+		if (syncs > 0) != c.syncs {
+			t.Errorf("%s: %d syncs, want some: %t", c.name, syncs, c.syncs)
+		}
+		if left, _ := filepath.Glob(filepath.Join(root, c.name, "a", "b", ".*")); len(left) > 0 {
+			t.Errorf("%s: left %v", c.name, left)
+		}
+		if err := os.Symlink("/etc", filepath.Join(root, c.name, "link")); err != nil {
+			t.Fatal(err)
+		}
+		if c.tree.WriteFile(c.name+"/link/x", nil, 0o600) == nil || c.tree.WriteFile(c.name+"/link", nil, 0o600) == nil || c.tree.MkdirAll(c.name+"/link/x", 0o755) == nil {
+			t.Errorf("%s: a write through or over a symlink passed", c.name)
+		}
+	}
+}
+
 func TestTreeRefusesSymlinks(t *testing.T) {
 	f, root := treeFiles(t)
 	tr := openTree(t, f, root)

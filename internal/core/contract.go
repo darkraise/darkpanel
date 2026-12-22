@@ -1019,6 +1019,10 @@ type TreeFiles interface {
 	ReadDir(rel string) ([]fs.DirEntry, error)
 	Remove(rel string) error
 	RemoveAll(rel string) error
+	// Scratch is the tree for files that nobody needs after a crash, such as
+	// those of a directory that is removed again: MkdirAll and WriteFile do
+	// not wait until the disk has them.
+	Scratch() TreeFiles
 }
 
 // DirMaker is implemented by the agent's FileWriter. MakeDir creates a

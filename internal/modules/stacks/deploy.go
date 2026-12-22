@@ -381,14 +381,9 @@ func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) 
 	rel := r.Name + "/" + planDirPrefix + id
 	abs := h.m.d.treeDir + "/" + rel
 	defer func() { _ = st.tree.RemoveAll(rel) }()
-	root, err := os.OpenRoot(h.m.d.treeDir)
-	if err != nil {
-		return nil, nil, core.Definite(fmt.Errorf("stacks: open %s: %w", h.m.d.treeDir, err))
-	}
-	defer func() { _ = root.Close() }()
 	// The extract stands in for the checkout.
 	ex := st
-	ex.tree = unsynced{st.tree, root}
+	ex.tree = st.tree.Scratch()
 	if err := extract(ctx, ex, rel, commit); err != nil {
 		return nil, nil, err
 	}
@@ -505,20 +500,6 @@ var errNotExtracted = errors.New("not extracted")
 // notExtracted is refuse for a commit that extract cannot take.
 func notExtracted(format string, args ...any) error {
 	return core.Definite(errcode.Wrap(errcode.InvalidInput, errNotExtracted, fmt.Sprintf(format, args...)))
-}
-
-// unsynced is the module's tree for an extract, which is read once and removed.
-// The tree itself syncs each file and its directory to the disk, which takes
-// longer than a plan may once a repository has thousands of files.
-type unsynced struct {
-	core.TreeFiles
-	root *os.Root
-}
-
-func (u unsynced) MkdirAll(rel string, mode fs.FileMode) error { return u.root.MkdirAll(rel, mode) }
-
-func (u unsynced) WriteFile(rel string, data []byte, mode fs.FileMode) error {
-	return u.root.WriteFile(rel, data, mode)
 }
 
 // extract writes the archive git makes of commit into rel below st's tree.

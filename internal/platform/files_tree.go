@@ -30,11 +30,15 @@ const (
 
 // tree is the core.TreeFiles of one declared tree root.
 type tree struct {
-	root string
-	dir  *os.File // the root, opened once; its finalizer closes it once the tree is dropped
+	root    string
+	dir     *os.File // the root, opened once; its finalizer closes it once the tree is dropped
+	scratch bool     // writes are not synced
 }
 
 var _ core.TreeFiles = (*tree)(nil)
+
+// Scratch is t without the syncs of its writes.
+func (t *tree) Scratch() core.TreeFiles { return &tree{root: t.root, dir: t.dir, scratch: true} }
 
 // Tree opens root, which a module declares as kind tree, creating it with
 // mode 0700 when it is missing and any missing ancestor with mode 0755. The
@@ -119,6 +123,11 @@ func (f *Files) checkDirFD(fd int, dir string) error {
 // makeDirAt creates the directory name in dirfd with exactly mode, opens it
 // and syncs dirfd. A directory another caller created first is opened.
 func makeDirAt(dirfd int, name, path string, mode uint32) (int, error) {
+	return newDirAt(dirfd, name, path, mode, true)
+}
+
+// newDirAt is makeDirAt, which syncs dirfd only if durable.
+func newDirAt(dirfd int, name, path string, mode uint32, durable bool) (int, error) {
 	created := true
 	if err := unix.Mkdirat(dirfd, name, mode); errors.Is(err, unix.EEXIST) {
 		created = false
@@ -135,9 +144,11 @@ func makeDirAt(dirfd int, name, path string, mode uint32) (int, error) {
 			_ = unix.Close(fd)
 			return -1, fmt.Errorf("platform: chmod directory %s: %w", path, err)
 		}
-		if err := unix.Fsync(dirfd); err != nil {
-			_ = unix.Close(fd)
-			return -1, fmt.Errorf("platform: sync directory of %s: %w", path, err)
+		if durable {
+			if err := fsyncDir(dirfd); err != nil {
+				_ = unix.Close(fd)
+				return -1, fmt.Errorf("platform: sync directory of %s: %w", path, err)
+			}
 		}
 	}
 	return fd, nil
@@ -208,7 +219,7 @@ func (t *tree) MkdirAll(rel string, mode fs.FileMode) error {
 		next, err := openBeneath(fd, name, unix.O_RDONLY|unix.O_DIRECTORY, 0)
 		switch {
 		case errors.Is(err, unix.ENOENT):
-			next, err = makeDirAt(fd, name, t.full(done), uint32(mode.Perm()))
+			next, err = newDirAt(fd, name, t.full(done), uint32(mode.Perm()), !t.scratch)
 		case errors.Is(err, unix.ELOOP):
 			err = fmt.Errorf("platform: %s is a symbolic link: %w", t.full(done), err)
 		case err != nil:
@@ -237,7 +248,10 @@ func (t *tree) WriteFile(rel string, data []byte, mode fs.FileMode) error {
 		return err
 	}
 	defer func() { _ = unix.Close(dfd) }()
-	return writeFileAt(dfd, name, t.full(rel), data, mode, -1, -1)
+	if err := checkFileAt(dfd, name, t.full(rel)); err != nil {
+		return err
+	}
+	return putAt(dfd, name, t.full(rel), data, uint32(mode.Perm()), -1, -1, !t.scratch)
 }
 
 // ReadFile returns the content of the regular file rel, of at most 64 MiB.
