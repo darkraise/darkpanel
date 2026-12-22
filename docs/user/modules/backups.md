@@ -412,7 +412,10 @@ uncompressed size.
 
 - **Files:** the paths you choose, or every path of the snapshot, are
   written back where they were. Files and directories that the snapshot
-  does not hold stay as they are. A path in or below `/proc`, `/sys`,
+  does not hold stay as they are. The directories above a restored path,
+  which the plan names, also get the owner, mode and times they had when the
+  snapshot was taken: set their rights again if you have changed them since.
+  A path in or below `/proc`, `/sys`,
   `/dev`, `/run`, `/etc/darkpanel` or `/var/lib/darkpanel`, or where one of
   them leads through a symbolic link, is refused with
   `backups.source_refused`, and so is a path below a symbolic link on the

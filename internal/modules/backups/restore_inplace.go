@@ -219,6 +219,19 @@ func (h restoreInplace) target(ctx context.Context, env core.Env, docker *docker
 	return t, nil
 }
 
+// above are the directories above paths. restic 0.20.0 restores what a
+// snapshot has of them too, but it has nothing of / itself.
+func above(paths []string) []string {
+	var dirs []string
+	for _, p := range paths {
+		for dir := filepath.Dir(p); dir != "/"; dir = filepath.Dir(dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
+}
+
 // volumeUsers are the compose:<project> keys of every project whose
 // containers mount volume name, and its running containers.
 func volumeUsers(ctx context.Context, docker *dockerapi.Client, name string) (keys, running []string, err error) {
@@ -357,6 +370,10 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		}
 		for _, p := range t.paths {
 			diff = append(diff, core.DiffLine{Op: "~", Text: p + " is overwritten with its state in " + from})
+		}
+		if dirs := above(t.paths); len(dirs) > 0 {
+			diff = append(diff, core.DiffLine{Op: "~", Text: "the directories above also get the owner, mode and times that the snapshot has for them: " +
+				strings.Join(dirs, ", ")})
 		}
 		diff = append(diff, core.DiffLine{Op: " ", Text: "files and directories that the snapshot does not hold stay as they are"})
 	case restoreKindVolume:

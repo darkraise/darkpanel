@@ -557,6 +557,42 @@ func TestInplaceFiles(t *testing.T) {
 	})
 }
 
+// restic also gives the directories above what it restores what the snapshot
+// has of them, so rights that were tightened since are gone after a restore
+// of one file below.
+func TestInplacePlanNamesTheDirectoriesAbove(t *testing.T) {
+	for name, tt := range map[string]struct {
+		paths []string // chosen ones; the snapshot holds /srv/app/data and /etc
+		want  string
+	}{
+		"one file":               {[]string{"/srv/app/conf/x"}, "/srv, /srv/app, /srv/app/conf"},
+		"paths that share some":  {[]string{"/srv/app/conf/x", "/srv/app/data", "/etc"}, "/srv, /srv/app, /srv/app/conf"},
+		"a whole snapshot":       {nil, "/srv, /srv/app"},
+		"only the root above it": {[]string{"/etc"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newInplaceRig(t)
+			r.fake.snap["paths"] = []string{"/srv/app/data", "/etc"}
+			pv, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "files", Paths: tt.paths})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []core.DiffLine
+			for _, l := range pv.Diff {
+				if strings.Contains(l.Text, "owner, mode and times") {
+					got = append(got, l)
+				}
+			}
+			switch {
+			case tt.want == "" && len(got) != 0:
+				t.Errorf("the plan says %+v though nothing but / is above", got)
+			case tt.want != "" && (len(got) != 1 || got[0].Op != "~" || !strings.HasSuffix(got[0].Text, ": "+tt.want)):
+				t.Errorf("the plan says %+v, want one line of change for %s", got, tt.want)
+			}
+		})
+	}
+}
+
 // listed is restic's listing of roots, which hold the files in sizes, by path.
 // Those in one are the names of one file. They were all written at agentT0,
 // and their inodes use all 64 bits, as those of some file systems do. A
