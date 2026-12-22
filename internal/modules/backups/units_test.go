@@ -33,6 +33,11 @@ func TestUnitText(t *testing.T) {
 	if strings.Contains(u.Service+u.Timer, "/srv") || strings.Contains(u.Service+u.Timer, "D1") {
 		t.Errorf("the units name the plan's sources or repository:\n%s\n%s", u.Service, u.Timer)
 	}
+	// A tie to the agent's unit would end a run when the agent restarts, or
+	// keep the timer from starting one while it is stopped.
+	if strings.Contains(u.Service+u.Timer, "darkpanel-agent") {
+		t.Errorf("the units depend on the agent's:\n%s\n%s", u.Service, u.Timer)
+	}
 
 	u = renderUnits(bin, planRecord{Slug: "a", Schedule: "*-*-* 03:00:00", TimeoutSeconds: 600})
 	if !hasLine(u.Timer, "OnCalendar=*-*-* 03:00:00") || !hasLine(u.Timer, "RandomizedDelaySec=0") || !hasLine(u.Service, "TimeoutStartSec=4200") {

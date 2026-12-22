@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net"
@@ -18,10 +19,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/agent/runtime"
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -720,6 +726,88 @@ func TestReconcileOnlyInactiveUnits(t *testing.T) {
 	want := []string{"compose:blog 01JCHANGEAAAAAAAAAAAAAAAAA", "compose:darkpanel-db-pg2 backup-run:d", "compose:shop backup-run:a"}
 	if got := r.lockRows(); !slices.Equal(got, want) {
 		t.Errorf("lock rows %q, want %q", got, want)
+	}
+}
+
+// nextModule is the module as a later version has it, with one more
+// migration, which leaves the tables usable by this one (ADR 0005).
+type nextModule struct{ module }
+
+func (m nextModule) Manifest() core.Manifest {
+	man := m.module.Manifest()
+	files := fstest.MapFS{"0999_next.sql": {Data: []byte(`ALTER TABLE backups_runs ADD COLUMN next TEXT NOT NULL DEFAULT '';
+		ALTER TABLE backups_plans ADD COLUMN next TEXT NOT NULL DEFAULT '';
+		ALTER TABLE backups_repos ADD COLUMN next TEXT NOT NULL DEFAULT '';`)}}
+	now := man.Migrations[core.SideAgent]
+	names, _ := fs.Glob(now, "*.sql")
+	for _, name := range names {
+		data, _ := fs.ReadFile(now, name)
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	man.Migrations = map[core.Side]fs.FS{core.SideAgent: files}
+	return man
+}
+
+// TestRunGoesOnThroughAnUpdate: a run that holds no lock does not hold up an
+// update of the agent. The new agent migrates the database and starts beside
+// the run, leaves the container the run stopped alone until its snapshot
+// ends, and has the record the run then writes.
+func TestRunGoesOnThroughAnUpdate(t *testing.T) {
+	ctx := context.Background()
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	d.users = func() string { return `[{"Id":"c7","State":"running","Labels":{}}]` }
+	oldDocker := newDocker
+	newDocker = func() *dockerapi.Client { return dockerapi.New(d.sock) }
+	t.Cleanup(func() { newDocker = oldDocker })
+	r.apply("create", stopPlan("a"))
+	r.units.set(serviceName("a"), true)
+
+	next, err := store.Open(ctx, r.db.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = next.Close() })
+	reg, err := core.NewRegistry(nextModule{r.m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agent *runtime.Runtime
+	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+		if err := lifecycle.HeldForNow(ctx, r.db); err != nil {
+			t.Errorf("the run holds up an update: %v", err)
+		}
+		r.engine.Close()
+		agent, err = runtime.Open(ctx, runtime.Config{DB: next, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.DiscardHandler), Registry: reg,
+			HostID: runHost, BinaryVersion: "next", BackupDir: filepath.Join(t.TempDir(), "backups"), Exec: r.run, Units: r.units, FilesTestMode: true})
+		if err != nil {
+			t.Fatalf("the next version's agent does not start: %v", err)
+		}
+		t.Cleanup(agent.Close)
+		if _, listed := r.stopFile("a.stopped"); !listed || !slices.Equal(d.down(), []string{"c7"}) {
+			t.Errorf("once the new agent runs, containers %q are down and listed %v; want c7 still stopped for the snapshot", d.down(), listed)
+		}
+		d.add("restic")
+		return summaryOK(cmd, stdout)
+	}
+	rec := r.mustRun("a")
+	if got, want := d.take(), []string{"stop c7 t=60", "restic", "start c7"}; !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
+	}
+	if rec.State != RunSucceeded {
+		t.Errorf("record %+v, want succeeded", rec)
+	}
+	r.units.set(serviceName("a"), false)
+	out, err := agent.Read(ctx, operator, core.ActionRef{Name: ID + ".run.list", Version: 1}, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var l RunList
+	if err := json.Unmarshal(out, &l); err != nil || len(l.Runs) != 1 || l.Runs[0].ID != rec.ID || l.Runs[0].State != RunSucceeded {
+		t.Errorf("the new agent lists %s, %v; want the run's record", out, err)
+	}
+	if got := d.take(); len(got) != 0 {
+		t.Errorf("events %q after the run, want none", got)
 	}
 }
 
