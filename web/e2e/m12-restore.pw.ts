@@ -30,7 +30,7 @@ async function press(page: Page, target: Locator) {
 async function open(page: Page) {
   const seen = { planned: [] as unknown[], confirmations: [] as unknown[], elevated: false, over: {} as object }
   await mockApi(page, { signedIn: true, m12: true })
-  await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-backups.restore.copy" })}\n\n` }))
+  await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-backups.restore.copy", action: "backups.restore.copy", state: "completed" })}\n\n` }))
   await page.route(/\/actions\/backups\.restore\.(copy|inplace)\/v1\/plan$/, (route) => {
     const action = /actions\/([^/]+)/.exec(route.request().url())![1]!
     const inplace = action === "backups.restore.inplace"

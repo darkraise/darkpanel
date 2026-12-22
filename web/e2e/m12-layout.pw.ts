@@ -913,7 +913,7 @@ for (const theme of THEMES) {
       await boot(page, here, true)
       await answerRead(page, "stacks.stack.list", { stacks: list })
       await page.unroute(/\/api\/v1\/events$/)
-      await page.route(/\/api\/v1\/events$/, (r) => r.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-st" })}\n\n` }))
+      await page.route(/\/api\/v1\/events$/, (r) => r.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-st", action: "stacks.stack.deploy", state: "completed" })}\n\n` }))
       await page.route(/\/actions\/stacks\.[^/]+\/v1\/plan$/, (r) => {
         const action = /actions\/([^/]+)/.exec(r.request().url())![1]!
         if (action === "stacks.stack.trust" && !elevated) return r.fulfill(json({ type: "about:blank", title: "Step-up required", status: 403, detail: "Enter a fresh authenticator code", code: "auth.step_up_required" }, 403))

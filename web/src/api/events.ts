@@ -1,7 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query"
 import { ALERT_RULES_QUERY_KEY } from "@/lib/alerts"
 import { CHANNELS_QUERY_KEY } from "@/lib/notify"
-import { GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, SIGN_IN_SETTINGS_QUERY_KEY, USERS_QUERY_KEY } from "./client"
+import { changeInProgress, GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, SIGN_IN_SETTINGS_QUERY_KEY, USERS_QUERY_KEY } from "./client"
 
 export type EventSourceFactory = (url: string) => EventSource
 
@@ -24,6 +24,13 @@ function parse<K extends string>(event: MessageEvent, fields: readonly K[]): Rec
   if (typeof data !== "object" || data === null || Array.isArray(data)) return null
   const record = data as Record<string, unknown>
   return fields.every((field) => typeof record[field] === "string") ? (record as Record<K, string>) : null
+}
+
+// cloudflareKeys names what was read at Cloudflare when a change that may have
+// written there has ended. Any other event leaves it alone, because Cloudflare
+// counts the requests of a refetch.
+function cloudflareKeys({ action, state }: Record<"action" | "state", string>): QueryKey[] {
+  return /^(cloudflare|panel)\./.test(action) && !changeInProgress({ state }) ? [["cloudflare"]] : []
 }
 
 // connectEvents keeps the controller's event stream open and refetches the
@@ -61,7 +68,17 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
     }
     // A change applied elsewhere may be a user, group, sign-in, channel or
     // rule change, whose pages have no event of their own.
-    on("change", ["changeId"], (d) => [["changes"], ["change", d.changeId], ["audit"], USERS_QUERY_KEY, GROUPS_QUERY_KEY, SIGN_IN_SETTINGS_QUERY_KEY, CHANNELS_QUERY_KEY, ALERT_RULES_QUERY_KEY])
+    on("change", ["changeId", "action", "state"], (d) => [
+      ["changes"],
+      ["change", d.changeId],
+      ["audit"],
+      USERS_QUERY_KEY,
+      GROUPS_QUERY_KEY,
+      SIGN_IN_SETTINGS_QUERY_KEY,
+      CHANNELS_QUERY_KEY,
+      ALERT_RULES_QUERY_KEY,
+      ...cloudflareKeys(d),
+    ])
     on("composite.step", ["changeId"], (d) => [["change", d.changeId], ["steps", d.changeId]])
     on("host", [], () => [HOSTS_QUERY_KEY])
     on("module", ["hostId"], (d) => [HOSTS_QUERY_KEY, ["resource", d.hostId]])

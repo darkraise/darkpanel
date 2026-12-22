@@ -14,6 +14,7 @@ const cached: QueryKey[] = [
   ["resource", "h1", "hostinfo.summary"],
   ["resource", "h2", "hostinfo.summary"],
   ["tokens"],
+  ["cloudflare", "zones"],
   ["plan", "core.token.revoke", "t1"],
 ]
 
@@ -75,11 +76,30 @@ describe("connectEvents", () => {
     expect(evtInvalidated(client)).toEqual(cached.filter((key) => want.some((w) => JSON.stringify(w) === JSON.stringify(key))))
   })
 
+  test.each([
+    ["cloudflare.record.create", "completed", true],
+    ["cloudflare.record.create", "failed", true],
+    ["cloudflare.record.create", "reverted", true],
+    ["panel.exposure.add", "completed", true],
+    ["cloudflare.record.create", "applying", false],
+    ["cloudflare.record.create", "undoing", false],
+    ["panel.exposure.add", "awaiting_confirmation", false],
+    ["npm.expose.container", "completed", false],
+    ["cloudflared.item.add", "completed", false],
+  ])("a change of %s that is %s makes what was read at Cloudflare stale: %s", (action, state, stale) => {
+    const { client, source } = evtConnect()
+    source.emit("change", { hostId: "", changeId: "c1", action, state, updatedAt: "2026-12-22T12:00:00Z" })
+    expect(client.getQueryState(["cloudflare", "zones"])?.isInvalidated).toBe(stale)
+    expect(client.getQueryState(["change", "c1"])?.isInvalidated).toBe(true)
+    expect(client.getQueryState(["hosts"])?.isInvalidated).toBe(false)
+  })
+
   test.each<[string, string]>([
     ["change", "{not json"],
     ["change", "{}"],
     ["change", "5"],
     ["change", '["c1"]'],
+    ["change", '{"changeId":"c1"}'],
     ["composite.step", "null"],
     ["composite.step", '{"changeId":7}'],
     ["module", '{"hostId":1}'],

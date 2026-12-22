@@ -57,7 +57,7 @@ async function open(page: Page, scope: true | "operate" | "read" = true) {
     fetches: [] as string[],
   }
   await mockApi(page, { signedIn: true, m12: scope })
-  await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-stacks.stack.deploy" })}\n\n` }))
+  await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-stacks.stack.deploy", action: "stacks.stack.deploy", state: "completed" })}\n\n` }))
   await page.route(/\/actions\/stacks\.stack\.list\/v1\/read$/, (route) => json(route, { output: { stacks: seen.stack === null ? [] : [seen.stack] } }))
   await page.route(/\/actions\/stacks\.stack\.get\/v1\/read$/, (route) => {
     const { name } = (route.request().postDataJSON() as { input: { name: string } }).input

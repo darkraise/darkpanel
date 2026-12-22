@@ -386,7 +386,7 @@ export function errorMessage(err: unknown): string {
 }
 
 // changeInProgress reports whether a change has not ended yet.
-export function changeInProgress(change: Change): boolean {
+export function changeInProgress(change: Pick<Change, "state">): boolean {
   return IN_PROGRESS_STATES.has(change.state)
 }
 
