@@ -1646,6 +1646,42 @@ func TestNothingIsSentOnABackupsWord(t *testing.T) {
 	})
 }
 
+// lostAnswer applies on the host and loses the answer.
+type lostAnswer struct{ *hostDispatch }
+
+func (d lostAnswer) Apply(ctx context.Context, p core.Principal, host string, a core.ActionRef, planID string, o core.ApplyOptions) (core.ChangeView, error) {
+	if _, err := d.hostDispatch.Apply(ctx, p, host, a, planID, o); err != nil {
+		return core.ChangeView{}, err
+	}
+	return core.ChangeView{}, errors.New("the connection broke")
+}
+
+// After a restore a version this controller did not send is somebody else's
+// newer secret. One that it sent is its own, whether or not it heard so.
+func TestPushWithALostAnswerAfterARestore(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	r.mark()
+	r.watch(&hostReads{})
+	in := rotated("AKIA1", "")
+	in.Name = "renamed"
+	r.env.run("update", updateOf(r.destination, in))
+	if err := controller.PushCredentials(context.Background(), ext.Deps{DB: r.env.db, Sealer: coretest.Sealer{}, Dispatch: lostAnswer{r.disp}}, repoHost); err == nil {
+		t.Fatal("the push heard its answer")
+	}
+	r.watch(&hostReads{})
+	if d := r.listed(); len(d.NewerCredentials) != 0 || len(d.OutOfDate) != 0 {
+		t.Errorf("newer credentials on %v, out of date on %v; want none", d.NewerCredentials, d.OutOfDate)
+	}
+	in.Name = "renamed-again"
+	r.env.run("update", updateOf(r.destination, in))
+	r.watch(&hostReads{})
+	if got := r.pushedVersion(repoHost); got != 3 {
+		t.Errorf("the host was sent version %d of the next change, want 3", got)
+	}
+}
+
 // A revoked host is sent nothing, so what it said last of its credentials holds
 // nothing up. It is shown all the same: it can be enrolled again.
 func TestRevokedHostHoldsNothingUp(t *testing.T) {
@@ -1907,7 +1943,7 @@ func TestCredentialsAfterAControllerRestore(t *testing.T) {
 				last = cv.ID
 				r.watch(&hostReads{})
 			}
-			r.sql(`UPDATE backups_repo_passwords SET pushed_version = 1, host_version = 1`)
+			r.sql(`UPDATE backups_repo_passwords SET offered_version = 1, pushed_version = 1, host_version = 1`)
 			if !held {
 				r.sql(`DELETE FROM backups_repo_passwords`)
 			}
@@ -1970,7 +2006,7 @@ func TestBackupSecretUnderANumberTheHostHas(t *testing.T) {
 			r.backUp()
 			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
 			r.watch(&hostReads{})
-			r.sql(`UPDATE backups_repo_passwords SET pushed_version = 1, host_version = 1`)
+			r.sql(`UPDATE backups_repo_passwords SET offered_version = 1, pushed_version = 1, host_version = 1`)
 			if !held {
 				r.sql(`DELETE FROM backups_repo_passwords`)
 			}

@@ -477,7 +477,8 @@ type user struct {
 	FromBackup bool // the setup is known only from the backup the controller was restored from
 	Attached   bool // it has its repository there; what it said before its setup was undone does not count
 	Enrolled   bool
-	Pushed     int    // the credentials version the controller delivered to it
+	Offered    int    // the credentials version the controller last sent it
+	Pushed     int    // the credentials version that arrived there
 	Version    int    // the credentials version it last said it holds
 	Location   string // where an admin set its repository up
 	Claimed    string // where it last said that it has it
@@ -496,7 +497,7 @@ func (u user) mustForget() bool { return u.canForget() && u.SetUp }
 // or one from after the backup that this controller did not send. A host
 // without its repository holds none.
 func (u user) newer(r row) bool {
-	return u.Attached && (u.Version > r.Version || r.Restored > 0 && u.Version > max(r.Restored, u.Pushed))
+	return u.Attached && (u.Version > r.Version || r.Restored > 0 && u.Version > max(r.Restored, u.Offered))
 }
 
 // withheld reports whether u has a repository although no setup of it stands,
@@ -519,7 +520,7 @@ func (u user) behind(r row) bool {
 // the host can say.
 func users(ctx context.Context, q querier, id string) ([]user, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.id, h.name, p.password_ct IS NOT NULL, `+stands+`, p.from_backup,
-			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.pushed_version, p.host_version,
+			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.offered_version, p.pushed_version, p.host_version,
 			p.location, p.host_location
 		FROM backups_repo_passwords p JOIN core_hosts h ON h.id = p.host_id
 		WHERE p.destination_id = ? AND (p.state != ? OR EXISTS (
@@ -536,7 +537,7 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 	var out []user
 	for rows.Next() {
 		var u user
-		if err := rows.Scan(&u.ID, &u.Name, &u.Password, &u.SetUp, &u.FromBackup, &u.Attached, &u.Enrolled, &u.Pushed, &u.Version,
+		if err := rows.Scan(&u.ID, &u.Name, &u.Password, &u.SetUp, &u.FromBackup, &u.Attached, &u.Enrolled, &u.Offered, &u.Pushed, &u.Version,
 			&u.Location, &u.Claimed); err != nil {
 			return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 		}

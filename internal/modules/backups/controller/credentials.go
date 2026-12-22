@@ -148,7 +148,7 @@ func (p pusher) run(ctx context.Context) error {
 // says when they are not, which after a restore only the host's list tells.
 const pushDue = stands + ` AND p.from_backup = 0 AND p.state = 'attached'
 	AND p.pushed_version < d.credentials_version AND p.host_version <= d.credentials_version
-	AND (d.restored_version = 0 OR p.host_version BETWEEN 1 AND max(d.restored_version, p.pushed_version))`
+	AND (d.restored_version = 0 OR p.host_version BETWEEN 1 AND max(d.restored_version, p.offered_version))`
 
 // hostsBehind are the hosts to send newer credentials of a destination.
 func hostsBehind(ctx context.Context, db *store.DB) ([]string, error) {
@@ -243,6 +243,11 @@ func pushOne(ctx context.Context, deps ext.Deps, hostID, destID string) error {
 	case err != nil:
 		return err
 	default:
+		// Noted first: when the answer is lost, only this tells later that the
+		// version the host lists came from here.
+		if err := noteVersion(ctx, deps.DB, offered, hostID, r); err != nil {
+			return err
+		}
 		cv, err := deps.Dispatch.Apply(ctx, credentialsPrincipal, hostID, refCredentials, pv.PlanID, core.ApplyOptions{})
 		if err != nil {
 			return err
@@ -251,10 +256,19 @@ func pushOne(ctx context.Context, deps ext.Deps, hostID, destID string) error {
 			return fmt.Errorf("backups: the credentials push %s to %s ended %s", cv.ID, hostID, cv.State)
 		}
 	}
-	return deps.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET pushed_version = max(pushed_version, ?)
-			WHERE host_id = ? AND destination_id = ?`, r.Version, hostID, destID)
-		if err != nil {
+	return noteVersion(ctx, deps.DB, arrived, hostID, r)
+}
+
+// What the controller records of a version on its way to a host.
+const (
+	offered = `UPDATE backups_repo_passwords SET offered_version = max(offered_version, ?) WHERE host_id = ? AND destination_id = ?`
+	arrived = `UPDATE backups_repo_passwords SET pushed_version = max(pushed_version, ?) WHERE host_id = ? AND destination_id = ?`
+)
+
+// noteVersion records r's credentials version as offered to hostID, or arrived.
+func noteVersion(ctx context.Context, db *store.DB, what, hostID string, r row) error {
+	return db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, what, r.Version, hostID, r.ID); err != nil {
 			return fmt.Errorf("backups: record the credentials version of %s: %w", hostID, err)
 		}
 		return nil

@@ -220,12 +220,13 @@ func heldPassword(ctx context.Context, q querier, sealer core.Sealer, hostID, de
 	return string(pw), true, nil
 }
 
-// holdPassword stores password for the host and destination and says
-// whether the controller did not hold it before. The same password already
-// held changes nothing but a higher pushed version; a different one answers
-// plan.state_changed, unless replace is set.
-func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, destID, password string, pushed int, replace bool) (bool, error) {
+// holdPassword stores password for the host and destination, whose host has the
+// credentials version sent, and says whether the controller did not hold it
+// before. A different one already held answers plan.state_changed, unless
+// replace is set.
+func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, destID, password string, sent int, replace bool) (bool, error) {
 	held, ok, err := heldPassword(ctx, tx, sealer, hostID, destID)
+	versions := `offered_version = max(offered_version, ?1), pushed_version = max(pushed_version, ?1)`
 	switch {
 	case err != nil:
 		return false, err
@@ -233,18 +234,16 @@ func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, d
 		return false, core.Definite(errcode.New(errcode.PlanStateChanged,
 			"the controller came to hold another password for this repository meanwhile"))
 	case ok && held == password:
-		_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET pushed_version = max(pushed_version, ?)
-			WHERE host_id = ? AND destination_id = ?`, pushed, hostID, destID)
+		_, err := tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET `+versions+` WHERE host_id = ?2 AND destination_id = ?3`, sent, hostID, destID)
 		return false, err
 	}
 	ct, err := sealer.Seal(passwordAD(hostID, destID), []byte(password))
 	if err != nil {
 		return false, fmt.Errorf("backups: seal the repository password: %w", err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, pushed_version, host_name, state)
-		VALUES (?, ?, ?, ?, coalesce((SELECT name FROM core_hosts WHERE id = ?), ''), ?)
-		ON CONFLICT DO UPDATE SET password_ct = excluded.password_ct, pushed_version = max(pushed_version, excluded.pushed_version),
-			revision = revision + 1`, hostID, destID, ct, pushed, hostID, repoMissing)
+	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (offered_version, pushed_version, host_id, destination_id, password_ct, host_name, state)
+		VALUES (?1, ?1, ?2, ?3, ?4, coalesce((SELECT name FROM core_hosts WHERE id = ?2), ''), ?5)
+		ON CONFLICT DO UPDATE SET password_ct = excluded.password_ct, `+versions+`, revision = revision + 1`, sent, hostID, destID, ct, repoMissing)
 	if err != nil {
 		return false, fmt.Errorf("backups: store the repository password: %w", err)
 	}

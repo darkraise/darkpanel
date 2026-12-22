@@ -20,7 +20,8 @@
 --     restored from, which does not know whether the repository was given up
 --     after it was taken. Nothing is sent to the host then until an admin
 --     changes the destination or sets the repository up again.
---   pushed_version is the credentials version the controller delivered.
+--   offered_version is the newest credentials version the controller sent the
+--     host, pushed_version the newest it knows to have arrived.
 -- The host said these, '' and 0 while it did not:
 --   attachment is the host's change that attached the repository. The setup
 --     records it too, from the host's answer.
@@ -46,6 +47,7 @@ CREATE TABLE backups_repo_passwords_new (
     location       TEXT NOT NULL DEFAULT '',
     set_up_by      TEXT NOT NULL DEFAULT '',
     from_backup    INTEGER NOT NULL DEFAULT 0 CHECK (from_backup IN (0, 1)),
+    offered_version INTEGER NOT NULL DEFAULT 0,
     pushed_version INTEGER NOT NULL DEFAULT 0,
     attachment     TEXT NOT NULL DEFAULT '',
     host_location  TEXT NOT NULL DEFAULT '',
@@ -58,8 +60,8 @@ CREATE TABLE backups_repo_passwords_new (
 ) STRICT;
 -- core_plan_index does not say which repository a host was asked to forget, so
 -- a host that was asked to forget one counts as set up nowhere.
-INSERT INTO backups_repo_passwords_new (host_id, destination_id, password_ct, pushed_version, host_name, set_up_by)
-    SELECT p.host_id, p.destination_id, p.password_ct, p.pushed_version, coalesce(h.name, ''),
+INSERT INTO backups_repo_passwords_new (host_id, destination_id, password_ct, offered_version, pushed_version, host_name, set_up_by)
+    SELECT p.host_id, p.destination_id, p.password_ct, p.pushed_version, p.pushed_version, coalesce(h.name, ''),
         coalesce((SELECT max(c.id) FROM core_changes c
             WHERE c.action IN ('backups.repo.init', 'backups.repo.adopt') AND c.state = 'completed'
                 AND c.input_json ->> '$.hostId' = p.host_id AND c.input_json ->> '$.destination' = p.destination_id
