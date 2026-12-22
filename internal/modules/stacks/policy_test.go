@@ -276,6 +276,29 @@ func TestPolicyVersion(t *testing.T) {
 	}
 }
 
+// Which entries of ports Compose 5.1.4 takes: a text, a whole number, however it
+// is written, and a mapping.
+func TestPolicyPorts(t *testing.T) {
+	repo, data := policyRepo(t, "accept")
+	for ports, accepted := range map[string]bool{
+		`3000`: true, `80, 443`: true, `0x50`: true, `0o120`: true, `1_000`: true, `"3000"`: true, `80:80`: true, `'80', 443, {target: 80}`: true,
+		`3000.5`: false, `3000.0`: false, `08080`: false, `1e3`: false, `true`: false, `[80]`: false, `2026-12-22`: false, `12345678901234567890`: false,
+	} {
+		body := "services:\n  web:\n    image: nginx:1\n    ports: [" + ports + "]\n"
+		if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+		want := []Violation{}
+		if !accepted {
+			want = []Violation{{File: "compose.yaml", Service: "web", Key: "ports[0]"}}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("ports: [%s]: violations %v, want %v", ports, got, want)
+		}
+	}
+}
+
 func TestRefusalNamesNoValue(t *testing.T) {
 	repo, data := policyRepo(t, "privileged")
 	body := "services:\n  web:\n    image: nginx:1\n    env_file: ${S3CRET}/x.env\n    volumes:\n      - /srv/S3CRET:/x\n" +

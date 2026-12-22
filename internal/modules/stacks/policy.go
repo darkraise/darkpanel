@@ -465,7 +465,11 @@ func (p *policy) service(name string, v any) {
 				}
 			}
 		case "ports":
-			p.list(name, k, val, func(at string, e any) { p.keys(name, at, e, portKeys) })
+			p.list(name, k, val, func(at string, e any) {
+				if _, number := e.(int); !number {
+					p.keys(name, at, e, portKeys)
+				}
+			})
 		case "healthcheck":
 			p.keys(name, k, val, healthcheckKeys)
 		case "logging":
