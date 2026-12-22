@@ -16,6 +16,8 @@ const broken: StubHandler = { status: 500, body: { code: "internal", detail: "bo
 const LIST = `${BASE}/databases.instance.list/v1/read`
 const GET = `${BASE}/databases.instance.get/v1/read`
 const STOPPED = { [LIST]: ok({ ...instancesDefault, instances: instancesUnhealthy }) }
+const DOCKER_OFF = { "POST /api/v1/actions/core.host.list/v1/read": ok({ hosts: [makeHost({ modules: [{ id: "docker", version: 1, enabled: false, available: true, reason: null, checkedAt: null }] })] }) }
+const WAITS = "Automatic image updates wait: the Docker module is off"
 
 async function press(name: string) {
   const button = await screen.findByRole("button", { name })
@@ -100,6 +102,14 @@ const states: [string, Record<string, StubHandler>, Scope, () => Promise<unknown
   ["automatic updates", {}, "admin", async () => {
     await menu("shop-db", "Automatic updates")
     await screen.findByText("An update restarts the database")
+  }],
+  ["automatic updates that wait", DOCKER_OFF, "admin", async () => {
+    await menu("shop-db", "Automatic updates")
+    await screen.findByText(WAITS)
+  }],
+  ["sheet, its updates wait", DOCKER_OFF, "admin", async () => {
+    await sheet()
+    await screen.findByText(WAITS)
   }],
   ["remove with the data", {}, "admin", async () => {
     await menu("analytics", "Remove")

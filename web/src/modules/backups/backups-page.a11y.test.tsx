@@ -56,6 +56,14 @@ async function setUp() {
   for (const name of ["Set up a repository", "Review change", "Apply"]) await press(name)
 }
 
+async function runs() {
+  await userEvent.setup().click(await screen.findByRole("button", { name: "View runs of databases" }))
+}
+
+async function browse() {
+  await userEvent.setup().click(await screen.findByRole("link", { name: "Browse snapshot a81d33e0" }))
+}
+
 async function restore(id: string, mode?: string) {
   await press(`Restore snapshot ${id}`)
   await screen.findByRole("dialog", { name: "Restore a snapshot" })
@@ -102,10 +110,22 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
     {},
     "admin",
     async () => {
-      await userEvent.setup().click(await screen.findByRole("button", { name: "View runs of databases" }))
+      await runs()
       await screen.findByText("The run failed: backups.no_space")
     },
   ],
+  ["runs loading", { [read("run.list")]: hang }, "admin", async () => {
+    await runs()
+    await screen.findByRole("status", { name: "Loading the runs" })
+  }],
+  ["runs error", { [read("run.list")]: broken }, "admin", async () => {
+    await runs()
+    await screen.findByText(/Couldn't load the runs/)
+  }],
+  ["no runs", { [read("run.list")]: ok({ runs: [], cursor: "", module: "on", plans: [] }) }, "admin", async () => {
+    await runs()
+    await screen.findByText("No runs yet.")
+  }],
   [
     "run now dialog",
     {},
@@ -222,10 +242,22 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
     {},
     "read",
     async () => {
-      await userEvent.setup().click(await screen.findByRole("link", { name: "Browse snapshot a81d33e0" }))
+      await browse()
       await screen.findByRole("table", { name: "Folder entries" })
     },
   ],
+  ["snapshot browser loading", { [read("snapshot.ls")]: hang }, "admin", async () => {
+    await browse()
+    await screen.findByRole("status", { name: "Loading the folder" })
+  }],
+  ["snapshot browser error", { [read("snapshot.ls")]: broken }, "admin", async () => {
+    await browse()
+    await screen.findByText(/Couldn't load the folder/)
+  }],
+  ["empty folder", { [read("snapshot.ls")]: ok({ path: "/", entries: [] }) }, "admin", async () => {
+    await browse()
+    await screen.findByText("This folder is empty.")
+  }],
 ]
 
 afterEach(() => {

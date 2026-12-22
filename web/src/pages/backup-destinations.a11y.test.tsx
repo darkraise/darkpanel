@@ -1,13 +1,15 @@
-import { screen } from "@testing-library/react"
-import { afterEach, expect, test } from "vitest"
+import { screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, test } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
-import { renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { makeHost, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import * as m12 from "@/modules/m12-fixtures"
 import type { BackupDestination } from "@/lib/backup-destinations"
 import { BackupDestinationsPage } from "./backup-destinations"
 
 const LIST = "POST /api/v1/actions/backups.destination.list/v1/read"
 const HOSTS = "POST /api/v1/actions/core.host.list/v1/read"
+const TEST = "POST /api/v1/actions/backups.destination.test/v1/read"
 const THEMES = ["light", "dark"] as const
 
 // worst is 40 destinations with 48-character names (the longest a name may
@@ -20,6 +22,25 @@ const worst: BackupDestination[] = Array.from({ length: 40 }, (_, i) => ({
   hosts: Array.from({ length: 6 }, (_, h) => `web-${h}`),
 }))
 
+const DEFAULT: StubHandler = { body: { output: { destinations: m12.destinationsDefault } } }
+
+async function menu(name: string, item?: string) {
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }))
+  const opened = await screen.findByRole("menu")
+  if (item !== undefined) await user.click(within(opened).getByRole("menuitem", { name: item }))
+}
+
+// form opens a new destination of kind and, with an error to wait for, sends it empty.
+async function form(kind: string, error?: string) {
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Add destination" }))
+  await user.click(await screen.findByRole("radio", { name: kind }))
+  if (error === undefined) return
+  await user.click(screen.getByRole("button", { name: "Review change" }))
+  await screen.findByText(error)
+}
+
 const STATES: [string, StubHandler, () => Promise<unknown>][] = [
   ["loading", () => new Promise<StubResponse>(() => undefined), () => screen.findByLabelText("Loading the destinations")],
   [
@@ -28,8 +49,27 @@ const STATES: [string, StubHandler, () => Promise<unknown>][] = [
     () => screen.findByRole("button", { name: "Retry" }),
   ],
   ["empty", { body: { output: { destinations: [] } } }, () => screen.findByRole("button", { name: "Add destination" })],
-  ["default", { body: { output: { destinations: m12.destinationsDefault } } }, () => screen.findByText("Storage box")],
+  ["default", DEFAULT, () => screen.findByText("Storage box")],
   ["worst case", { body: { output: { destinations: worst } } }, () => screen.findByText(worst[39]!.name)],
+  ["the menu of one in use", DEFAULT, async () => {
+    await menu("Offsite S3")
+    await screen.findByText(/^Used by /)
+  }],
+  ["an S3 form", DEFAULT, () => form("S3")],
+  ["an S3 form with errors", DEFAULT, () => form("S3", "Enter the bucket.")],
+  ["a B2 form", DEFAULT, () => form("B2")],
+  ["a B2 form with errors", DEFAULT, () => form("B2", "Enter the bucket.")],
+  ["an SFTP form", DEFAULT, () => form("SFTP")],
+  ["an SFTP form with errors", DEFAULT, () => form("SFTP", "Paste the server's known_hosts line.")],
+  ["the form of a stored SFTP destination", DEFAULT, async () => {
+    await menu("Storage box", "Edit")
+    await screen.findByRole("button", { name: "Copy public key" })
+  }],
+  ["a test and its result", DEFAULT, async () => {
+    await menu("Offsite S3", "Test")
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Test" }))
+    await screen.findByText("dial tcp 203.0.113.7:443: connection refused")
+  }],
 ]
 
 afterEach(() => {
@@ -40,9 +80,15 @@ test.each(THEMES.flatMap((theme) => STATES.map(([name, list, ready]) => [name, t
   "no axe violations in any state: %s, %s",
   async (_name, theme, list, ready) => {
     document.documentElement.classList.toggle("dark", theme === "dark")
-    stubFetch({ [LIST]: list, [HOSTS]: { body: { output: { hosts: [] } } } })
+    stubFetch({
+      [LIST]: list,
+      [HOSTS]: { body: { output: { hosts: [makeHost()] } } },
+      [TEST]: { body: { output: { result: "unreachable", detail: "dial tcp 203.0.113.7:443: connection refused" } } },
+    })
     const { container } = renderWithProviders(<BackupDestinationsPage />)
-    expect(await ready()).toBeTruthy()
+    await ready()
     await expectNoAxeViolations(container)
+    for (const above of document.querySelectorAll("[role=dialog], [role=menu]")) await expectNoAxeViolations(above)
   },
+  20_000,
 )

@@ -18,6 +18,7 @@ const GET = `${BASE}/stacks.stack.get/v1/read`
 const DEPLOY = `${BASE}/stacks.stack.deploy/v1`
 const FETCH = `${BASE}/stacks.stack.fetch/v1/read`
 
+const DOCKER_OFF = { "POST /api/v1/actions/core.host.list/v1/read": ok({ hosts: [makeHost({ modules: [{ id: "docker", version: 1, enabled: false, available: true, reason: null, checkedAt: null }] })] }) }
 const running = makeChange("stacks.stack.deploy", null, { hostId: "h1", class: "compensable", state: "applying" })
 const DEPLOYS: Record<string, StubHandler> = {
   [`${DEPLOY}/plan`]: { body: makePlan("stacks.stack.deploy", { hostId: "h1" }) },
@@ -73,6 +74,7 @@ const states: [string, Record<string, StubHandler>, Scope, () => Promise<unknown
   ["error", { [LIST]: broken }, "admin", () => screen.findByText(/Couldn't load the stacks/)],
   ["empty", { [LIST]: ok({ stacks: [] }) }, "admin", () => screen.findByText("No stacks yet")],
   ["default", {}, "admin", () => screen.findByText("Trusted with root")],
+  ["automatic updates that wait", DOCKER_OFF, "admin", () => screen.findByText("Automatic image updates wait: the Docker module is off")],
   ["viewer", {}, "read", () => screen.findByRole("table", { name: "Stacks" })],
   ["operator", {}, "operate", () => screen.findByRole("table", { name: "Stacks" })],
   ["worst case", { [LIST]: ok({ stacks: stacksWorst }) }, "admin", () => screen.findAllByText("Fetch failed")],
