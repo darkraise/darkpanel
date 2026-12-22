@@ -122,6 +122,66 @@ func TestHelloNeverChangesEnabled(t *testing.T) {
 	}
 }
 
+// TestHelloRetiresTheModulesItDoesNotName: an agent put back to an older
+// version lacks the modules that came later. They are unavailable there, as
+// one that no agent has named, until a Hello names them again; what an
+// operator turned off stays off, and other hosts keep their rows.
+func TestHelloRetiresTheModulesItDoesNotName(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	hello := func(c core.AgentClient) map[string]stateRow {
+		t.Helper()
+		h.clients.Add(testHost, c)
+		if err := h.hosts.Hello(ctx, testHost); err != nil {
+			t.Fatal(err)
+		}
+		return h.states()
+	}
+	before := hello(h.rt)
+	h.addHost("h2")
+	for _, q := range []string{
+		"UPDATE core_module_state SET enabled = 0 WHERE module_id = 'ctl'",
+		"INSERT INTO core_module_state (host_id, module_id, enabled, available, checked_at) VALUES ('h2', 'ctl', 1, 1, '" + before["ctl"].CheckedAt + "')",
+	} {
+		if _, err := h.db.Writer().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h.clock.Advance(time.Minute)
+	at := "2026-10-17T12:01:00.000000000Z"
+	got := hello(&coretest.FakeAgent{HelloFunc: func(ctx context.Context) (core.AgentHello, error) {
+		older, err := h.rt.Hello(ctx)
+		older.Modules = []core.ModuleStatus{{ID: "kv", Version: 1, Available: true}}
+		return older, err
+	}})
+	want := map[string]stateRow{
+		"kv":    {true, true, "<null>", at},
+		"bad":   {true, false, coreactions.ReasonNotReported, at},
+		"off":   {false, false, coreactions.ReasonNotReported, at},
+		"flaky": {true, false, coreactions.ReasonNotReported, at},
+		"ctl":   {false, false, coreactions.ReasonNotReported, at},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after the older agent's Hello\n%+v\nwant\n%+v", got, want)
+	}
+	if n := h.count("SELECT count(*) FROM core_module_state WHERE host_id = 'h2' AND available = 1"); n != 1 {
+		t.Error("the Hello of h1 changed the row of h2")
+	}
+
+	h.clock.Advance(time.Minute)
+	got = hello(h.rt)
+	want = map[string]stateRow{}
+	for id, r := range before {
+		r.CheckedAt = "2026-10-17T12:02:00.000000000Z"
+		r.Enabled = r.Enabled && id != "ctl"
+		want[id] = r
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after the newer agent's Hello\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 func TestAgentSaysHelloOnceAndRetriesAFailure(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

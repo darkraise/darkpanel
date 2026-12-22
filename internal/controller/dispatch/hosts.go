@@ -186,9 +186,11 @@ func (h *Hosts) JournalEpoch(hostID string) string {
 // and last_seen_at to its core_hosts row, and available, reason and
 // checked_at of every module the registry has; a missing row takes enabled
 // from the module's DefaultEnabled, and an existing row keeps its enabled,
-// which only core.module.enable and core.module.disable change. On success
-// it records the Hello as gen's and pushes each reported module's enabled
-// flag to the agent; on any failure it forgets the host's last Hello.
+// which only core.module.enable and core.module.disable change. The row of
+// a module the Hello does not name turns unavailable: an agent put back to
+// an older version lacks the modules that came later. On success it records
+// the Hello as gen's and pushes each reported module's enabled flag to the
+// agent; on any failure it forgets the host's last Hello.
 func (h *Hosts) hello(ctx context.Context, hostID string, c core.AgentClient, gen uint64) (err error) {
 	defer func() {
 		if err != nil {
@@ -209,6 +211,11 @@ func (h *Hosts) hello(ctx context.Context, hostID string, c core.AgentClient, ge
 			`UPDATE core_hosts SET agent_version = ?, protocol_version = ?, os = ?, arch = ?, controller_address = ?, last_seen_at = ? WHERE id = ?`,
 			nullText(hello.BinaryVersion), hello.ProtocolVersion, nullText(hello.OS), nullText(hello.Arch),
 			nullText(hello.ControllerAddress), now, hostID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE core_module_state SET available = 0, reason = ?, checked_at = ? WHERE host_id = ?`,
+			coreactions.ReasonNotReported, now, hostID); err != nil {
 			return err
 		}
 		for _, st := range hello.Modules {

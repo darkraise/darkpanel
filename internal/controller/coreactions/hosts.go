@@ -11,8 +11,9 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
-// ReasonNotReported is the reason of a compiled-in module that has no
-// core_module_state row for a host yet.
+// ReasonNotReported is the reason of a compiled-in module that the host's
+// agent does not report: the host has not said Hello yet, or its agent is
+// older than the module.
 const ReasonNotReported = "not reported by the host yet"
 
 // ModuleListInput is the input of core.module.list/v1.
