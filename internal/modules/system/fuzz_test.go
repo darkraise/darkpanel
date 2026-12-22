@@ -158,6 +158,7 @@ func FuzzHostFiles(f *testing.F) {
 	fixtureSeeds(f)
 	f.Add([]byte("ID=debian\nVERSION_CODENAME=\"bookworm\"\n"))
 	f.Add([]byte("122610.97 1469212.45\n"))
+	f.Add([]byte("Origin: Ubuntu\nSuite: noble-security\nDate: Tue, 22 Dec 2026  9:06:38 UTC\n"))
 	f.Add([]byte("Linux version 6.1.0-18-amd64 (gcc-12 (Debian 12.2.0-14) 12.2.0) #1 SMP Debian 6.1.76-1 (2024-02-01)\n"))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		info, err := readOSRelease(func(string) ([]byte, error) { return in, nil })
@@ -175,6 +176,9 @@ func FuzzHostFiles(f *testing.F) {
 		}
 		if mentionsDockerRepo(in) && !strings.Contains(string(in), dockerRepoHost) {
 			t.Errorf("mentionsDockerRepo(%q) = true", in)
+		}
+		if at := securityRelease(in, "noble"); !at.IsZero() && !strings.Contains(string(in), "noble-security") {
+			t.Errorf("securityRelease(%q) = %v", in, at)
 		}
 	})
 }

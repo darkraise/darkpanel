@@ -129,8 +129,12 @@ func newSysHost(t *testing.T) *sysHost {
 func (h *sysHost) mod() module {
 	return module{d: deps{
 		readFile: h.readFile,
-		listDir:  h.listDir,
-		modTime:  h.modTime,
+		readHead: func(name string, n int64) ([]byte, error) {
+			b, err := h.readFile(name)
+			return b[:min(int64(len(b)), n)], err
+		},
+		listDir: h.listDir,
+		modTime: h.modTime,
 		stat: func(name string) (fs.FileMode, int, int, error) {
 			if _, err := h.readFile(name); err != nil {
 				return 0, 0, 0, err

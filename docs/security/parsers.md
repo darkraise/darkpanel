@@ -121,6 +121,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `system.parseUptime` | `/proc/uptime` | `./internal/modules/system` | `FuzzHostFiles` | - |
 | `system.parseRebootPkgs` | `/run/reboot-required.pkgs` | `./internal/modules/system` | `FuzzHostFiles` | - |
 | `system.debianRunningKernel` | `/proc/version` | `./internal/modules/system` | `FuzzHostFiles` | - |
+| `system.securityRelease` | the head of a `Release` or `InRelease` file in `/var/lib/apt/lists` | `./internal/modules/system` | `FuzzHostFiles` | - |
 | `system.mentionsDockerRepo` | an apt source file | `./internal/modules/system` | `FuzzHostFiles` | - |
 | `system.parseShowhold` | `apt-mark showhold` output | `./internal/modules/system` | `FuzzCommandLists` | - |
 | `system.parseNeedrestart` | `needrestart -b` output | `./internal/modules/system` | `FuzzCommandLists` | - |

@@ -457,6 +457,7 @@ Returned in the `output` field of the response.
 | `heldBack[].version` | string | yes |  |
 | `refreshedAt` | string or null | yes |  |
 | `removals` | array of string | yes |  |
+| `securityArchiveAt` | string or null | yes |  |
 | `upgradable` | array of object | yes |  |
 | `upgradable[].from` | string | yes |  |
 | `upgradable[].name` | string | yes |  |

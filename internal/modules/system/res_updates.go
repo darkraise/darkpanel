@@ -20,17 +20,26 @@ const (
 	aptMark          = "/usr/bin/apt-mark"
 	dpkgBin          = "/usr/bin/dpkg"
 	updatesTTL       = 60 * time.Second
-	refreshStamp     = "/var/lib/apt/periodic/update-success-stamp"
+	refreshStamp     = "/var/lib/apt/periodic/update-success-stamp" // Ubuntu's, of any refresh
+	dailyStamp       = "/var/lib/apt/periodic/update-stamp"         // apt's own, of its daily one
 	aptLists         = "/var/lib/apt/lists"
 	failedSourcesDir = "/var/lib/darkpanel/system"
 	// failedSourcesFile lists the sources the last refresh could not fetch,
 	// one per line; the refresh action writes it in the module's managed
-	// directory.
+	// directory. Without any, its time is that of a refresh that missed none.
 	failedSourcesFile = failedSourcesDir + "/failed-sources"
 )
 
 // policyNames is how many names one run of apt-cache policy is given.
 const policyNames = 500
+
+// releaseHead is how much is read of a Release file: its fields stand before
+// the list of the archive's files, which is long.
+const releaseHead = 4 << 10
+
+// releaseDate is the Date of a Release file; it also reads a day or an hour
+// of one digit, as some archives write them.
+const releaseDate = "Mon, 2 Jan 2006 15:04:05 MST"
 
 // phasedOpts makes a simulation include phased updates, so the names it adds
 // over the plain one are the updates phasing holds back.
@@ -38,12 +47,13 @@ var phasedOpts = []string{"-o", "APT::Get::Always-Include-Phased-Updates=true"}
 
 // Updates is the updates resource.
 type Updates struct {
-	Upgradable      []Upgradable `json:"upgradable"`
-	Removals        []string     `json:"removals"`
-	HeldBack        []Held       `json:"heldBack"`
-	RefreshedAt     *string      `json:"refreshedAt" jsonschema:"nullable"`
-	FailedSources   []string     `json:"failedSources"`
-	DpkgInterrupted bool         `json:"dpkgInterrupted"`
+	Upgradable        []Upgradable `json:"upgradable"`
+	Removals          []string     `json:"removals"`
+	HeldBack          []Held       `json:"heldBack"`
+	RefreshedAt       *string      `json:"refreshedAt" jsonschema:"nullable"`
+	SecurityArchiveAt *string      `json:"securityArchiveAt" jsonschema:"nullable" jsonschema_description:"When Debian or Ubuntu signed the list of its security archive that apt holds; empty when apt holds lists, but not that one, and null when it holds none."`
+	FailedSources     []string     `json:"failedSources"`
+	DpkgInterrupted   bool         `json:"dpkgInterrupted"`
 }
 
 // Upgradable is a package a full upgrade would install or upgrade.
@@ -115,10 +125,13 @@ func (m module) updates(ctx context.Context, env core.Env) (Updates, error) {
 func (m module) readUpdates(ctx context.Context, env core.Env) (Updates, error) {
 	out := Updates{Upgradable: []Upgradable{}, Removals: []string{}, HeldBack: []Held{}}
 	var err error
-	if out.RefreshedAt, err = m.refreshedAt(); err != nil {
+	if out.FailedSources, err = m.failedSources(); err != nil {
 		return Updates{}, err
 	}
-	if out.FailedSources, err = m.failedSources(); err != nil {
+	if out.RefreshedAt, err = m.refreshedAt(len(out.FailedSources) == 0); err != nil {
+		return Updates{}, err
+	}
+	if out.SecurityArchiveAt, err = m.securityArchiveAt(); err != nil {
 		return Updates{}, err
 	}
 	audit, err := runOK(ctx, env, dpkgBin, platform.SystemDpkgAudit())
@@ -286,10 +299,23 @@ func parseAptPolicy(b []byte) map[string]policyEntry {
 	return out
 }
 
-// refreshedAt is when apt last refreshed its lists: the update-success stamp,
-// else the lists directory; nil when neither exists.
-func (m module) refreshedAt() (*string, error) {
-	for _, p := range []string{refreshStamp, aptLists} {
+// refreshedAt is when apt last refreshed its lists; nil when nothing says so.
+// Not every host has apt's stamps, and the lists keep their date when a
+// refresh finds nothing new, so Darkpanel's own last refresh counts too when it
+// missed no source.
+func (m module) refreshedAt(missedNone bool) (*string, error) {
+	files := []string{refreshStamp, dailyStamp, aptLists}
+	if missedNone {
+		files = append(files, failedSourcesFile)
+	}
+	return m.lastChange(files...)
+}
+
+// lastChange is the time of the last change to any of the files; nil when
+// none of them exists.
+func (m module) lastChange(files ...string) (*string, error) {
+	var last time.Time
+	for _, p := range files {
 		t, err := m.d.modTime(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -297,10 +323,77 @@ func (m module) refreshedAt() (*string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("system: stat %s: %w", p, err)
 		}
-		s := t.UTC().Format(time.RFC3339)
-		return &s, nil
+		if t.After(last) {
+			last = t
+		}
 	}
-	return nil, nil
+	if last.IsZero() {
+		return nil, nil
+	}
+	s := last.UTC().Format(time.RFC3339)
+	return &s, nil
+}
+
+// securityArchiveAt is the newest date of a list of the distribution's own
+// security archive; "" when apt holds lists without one, nil when it holds
+// none. apt ends without an error when a source fails, and its stamps are
+// then as fresh as ever, so only the signed date says how old the list is.
+func (m module) securityArchiveAt() (*string, error) {
+	files, err := m.d.listDir(aptLists)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("system: list %s: %w", aptLists, err)
+	}
+	files = slices.DeleteFunc(files, func(name string) bool { return name == "lock" })
+	if len(files) == 0 {
+		return nil, nil
+	}
+	info, err := readOSRelease(m.d.readFile)
+	if err != nil {
+		return nil, err
+	}
+	var newest time.Time
+	for _, name := range files {
+		if !strings.HasSuffix(name, "_InRelease") && !strings.HasSuffix(name, "_Release") {
+			continue
+		}
+		b, err := m.d.readHead(aptLists+"/"+name, releaseHead)
+		if errors.Is(err, fs.ErrNotExist) { // a refresh runs
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("system: read %s: %w", name, err)
+		}
+		if t := securityRelease(b, info.Codename); t.After(newest) {
+			newest = t
+		}
+	}
+	at := ""
+	if !newest.IsZero() {
+		at = newest.UTC().Format(time.RFC3339)
+	}
+	return &at, nil
+}
+
+// securityRelease is the date in the head of an apt Release or InRelease
+// file when it is that of codename's security archive, by Debian or Ubuntu
+// themselves; else the zero time. Debian names the archive in Codename,
+// Ubuntu in Suite.
+func securityRelease(head []byte, codename string) time.Time {
+	fields := map[string]string{}
+	for line := range strings.Lines(string(head)) {
+		if key, value, ok := strings.Cut(line, ":"); ok {
+			fields[key] = strings.TrimSpace(value)
+		}
+	}
+	archive := codename + "-security"
+	if o := fields["Origin"]; o != "Debian" && o != "Ubuntu" || fields["Suite"] != archive && fields["Codename"] != archive {
+		return time.Time{}
+	}
+	t, err := time.Parse(releaseDate, fields["Date"])
+	if err != nil {
+		return time.Time{}
+	}
+	return t
 }
 
 func (m module) failedSources() ([]string, error) {

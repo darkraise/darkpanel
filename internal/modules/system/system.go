@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"runtime"
@@ -37,6 +38,7 @@ type dockerAPI interface {
 // deps is what the module reaches outside core.Env; tests replace each.
 type deps struct {
 	readFile      func(name string) ([]byte, error)
+	readHead      func(name string, n int64) ([]byte, error)
 	listDir       func(name string) ([]string, error)
 	modTime       func(name string) (time.Time, error)
 	stat          func(name string) (mode fs.FileMode, uid, gid int, err error)
@@ -61,6 +63,7 @@ func Module() core.Module { return module{d: productionDeps()} }
 func productionDeps() deps {
 	return deps{
 		readFile: os.ReadFile,
+		readHead: readHead,
 		listDir:  listFiles,
 		modTime: func(name string) (time.Time, error) {
 			st, err := os.Stat(name)
@@ -79,6 +82,16 @@ func productionDeps() deps {
 
 		firewallIntegration: firewallDockerFlag,
 	}
+}
+
+// readHead reads at most the first n bytes of name.
+func readHead(name string, n int64) ([]byte, error) {
+	f, err := os.Open(name) //nolint:gosec // G304: a path the module lists
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, n))
 }
 
 // listFiles lists the names of the entries of dir that are not directories.

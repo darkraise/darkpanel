@@ -51,10 +51,15 @@ func (refreshHandler) Plan(context.Context, core.Env, RefreshInput) (core.PlanOu
 // reports as warnings with exit 0, for the updates read. A failed update (a
 // signature error exits 100) still records its failed sources before it
 // returns, so the updates tile names this refresh's sources, not the last.
+// One that failed without naming a source, as while another apt runs, leaves
+// the record alone: an empty one stands for a good refresh.
 func (refreshHandler) Task(ctx context.Context, env core.Env, _ RefreshInput) (Refreshed, error) {
 	defer invalidateUpdates(env.HostID)
 	out, runErr := aptExec(ctx, env, platform.SystemAptUpdate(""))
 	failed := failedSourcesOf(out)
+	if runErr != nil && len(failed) == 0 {
+		return Refreshed{}, runErr
+	}
 	var data []byte
 	for _, s := range failed {
 		data = append(data, s+"\n"...)

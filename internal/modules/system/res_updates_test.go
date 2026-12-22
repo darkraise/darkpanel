@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -53,9 +54,11 @@ systemd:
 `, 0)
 	h.run("/usr/bin/dpkg --audit", "", 0)
 	h.file("/var/lib/apt/periodic/update-success-stamp", nil)
+	h.osRelease("ubuntu", "jammy", "amd64")
+	h.file("/var/lib/apt/lists/security.ubuntu.com_ubuntu_dists_jammy-security_InRelease", []byte("Origin: Ubuntu\nSuite: jammy-security\nDate: Wed, 18 Nov 2026 07:00:00 UTC\n"))
 	h.file("/var/lib/darkpanel/system/failed-sources", []byte("https://bad.example stable\n"))
 	out := h.readResource(t, "updates")
-	want := `{"upgradable":[{"name":"curl","from":"7.81.0-1","to":"7.81.0-1ubuntu1.20","origin":"Ubuntu:22.04/jammy-updates","security":false},{"name":"openssl","from":"3.0.2-0ubuntu1.15","to":"3.0.2-0ubuntu1.18","origin":"Ubuntu:22.04/jammy-security","security":true}],"removals":["oldlib"],"heldBack":[{"name":"nginx","version":"1.18.0-6ubuntu14.6","reason":"held","security":false},{"name":"systemd","version":"249.11-0ubuntu3.16","reason":"phased","security":true}],"refreshedAt":"2026-11-19T12:00:00Z","failedSources":["https://bad.example stable"],"dpkgInterrupted":false}`
+	want := `{"upgradable":[{"name":"curl","from":"7.81.0-1","to":"7.81.0-1ubuntu1.20","origin":"Ubuntu:22.04/jammy-updates","security":false},{"name":"openssl","from":"3.0.2-0ubuntu1.15","to":"3.0.2-0ubuntu1.18","origin":"Ubuntu:22.04/jammy-security","security":true}],"removals":["oldlib"],"heldBack":[{"name":"nginx","version":"1.18.0-6ubuntu14.6","reason":"held","security":false},{"name":"systemd","version":"249.11-0ubuntu3.16","reason":"phased","security":true}],"refreshedAt":"2026-11-19T12:00:00Z","securityArchiveAt":"2026-11-18T07:00:00Z","failedSources":["https://bad.example stable"],"dpkgInterrupted":false}`
 	if out != want {
 		t.Fatalf("updates =\n%s\nwant\n%s", out, want)
 	}
@@ -192,6 +195,116 @@ func TestPolicyTakes500NamesAtATime(t *testing.T) {
 	}
 	if fixes != len(names) {
 		t.Errorf("%d of %d packages are security fixes", fixes, len(names))
+	}
+}
+
+// TestSecurityArchive reads how old the list of the distribution's own
+// security archive is, by the date it was signed with.
+func TestSecurityArchive(t *testing.T) {
+	const lists = "/var/lib/apt/lists/"
+	const signed = "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n"
+	ubuntu := func(suite, date string) string {
+		return signed + "Origin: Ubuntu\nLabel: Ubuntu\nSuite: " + suite + "\nVersion: 24.04\nCodename: noble\nDate: " + date + "\nArchitectures: amd64\nMD5Sum:\n 0 0 main\n"
+	}
+	debian := func(suite, codename, date string) string {
+		return "Origin: Debian\nLabel: Debian-Security\nSuite: " + suite + "\nCodename: " + codename + "\nDate: " + date + "\nValid-Until: Tue, 29 Dec 2026 18:33:18 UTC\nSHA256:\n"
+	}
+	at := func(s string) *string { return &s }
+	for name, c := range map[string]struct {
+		id, codename string
+		files        map[string]string
+		want         *string
+	}{
+		"Ubuntu": {"ubuntu", "noble", map[string]string{
+			"archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease":     ubuntu("noble-updates", "Wed, 18 Nov 2026 14:03:08 UTC"),
+			"security.ubuntu.com_ubuntu_dists_noble-security_InRelease":   ubuntu("noble-security", "Tue, 17 Nov 2026 12:06:38 UTC"),
+			"security.ubuntu.com_ubuntu_dists_noble-security_main_binary": "",
+		}, at("2026-11-17T12:06:38Z")},
+		"the newer of a mirror and the archive": {"ubuntu", "noble", map[string]string{
+			"mirror.example_ubuntu_dists_noble-security_InRelease":      ubuntu("noble-security", "Sun,  1 Nov 2026  9:00:01 UTC"),
+			"security.ubuntu.com_ubuntu_dists_noble-security_InRelease": ubuntu("noble-security", "Sat, 31 Oct 2026 23:00:00 UTC"),
+		}, at("2026-11-01T09:00:01Z")},
+		"lists of 200 days ago": {"ubuntu", "noble", map[string]string{
+			"security.ubuntu.com_ubuntu_dists_noble-security_InRelease": ubuntu("noble-security", "Sun, 03 May 2026 12:00:00 UTC"),
+		}, at("2026-05-03T12:00:00Z")},
+		"Debian by codename": {"debian", "bookworm", map[string]string{
+			"deb.debian.org_debian-security_dists_bookworm-security_InRelease": signed + debian("oldstable-security", "bookworm-security", "Tue, 17 Nov 2026 18:33:18 UTC"),
+		}, at("2026-11-17T18:33:18Z")},
+		"Debian by suite, unsigned": {"debian", "trixie", map[string]string{
+			"deb.debian.org_debian-security_dists_stable-security_Release":     debian("stable-security", "trixie-security", "Tue, 17 Nov 2026 18:33:18 UTC"),
+			"deb.debian.org_debian-security_dists_stable-security_Release.gpg": debian("stable-security", "trixie-security", "Wed, 18 Nov 2026 18:33:18 UTC"),
+		}, at("2026-11-17T18:33:18Z")},
+		"another release's archive": {"debian", "trixie", map[string]string{
+			"deb.debian.org_debian-security_dists_bookworm-security_InRelease": debian("oldstable-security", "bookworm-security", "Tue, 17 Nov 2026 18:33:18 UTC"),
+		}, at("")},
+		"Ubuntu Pro's archive alone": {"ubuntu", "jammy", map[string]string{
+			"esm.ubuntu.com_infra_ubuntu_dists_jammy-infra-security_InRelease": "Origin: UbuntuESM\nSuite: jammy-infra-security\nCodename: jammy\nDate: Tue, 17 Nov 2026 18:33:18 UTC\n",
+			"esm.ubuntu.com_apps_ubuntu_dists_jammy-security_InRelease":        "Origin: UbuntuESMApps\nSuite: jammy-security\nCodename: jammy\nDate: Tue, 17 Nov 2026 18:33:18 UTC\n",
+		}, at("")},
+		"a vendor's archive alone": {"ubuntu", "noble", map[string]string{
+			"deb.example.com_dists_noble-security_InRelease": "Origin: Example\nSuite: noble-security\nCodename: noble\nDate: Tue, 17 Nov 2026 18:33:18 UTC\n",
+		}, at("")},
+		"a date nobody can read": {"ubuntu", "noble", map[string]string{
+			"security.ubuntu.com_ubuntu_dists_noble-security_InRelease": ubuntu("noble-security", "yesterday"),
+		}, at("")},
+		"an unsigned source without a Release file": {"ubuntu", "noble", map[string]string{"deb.example.com_._Packages": ""}, at("")},
+		"no list yet": {"ubuntu", "noble", map[string]string{"lock": ""}, nil},
+		"nothing":     {"ubuntu", "noble", nil, nil},
+	} {
+		h := newSysHost(t)
+		h.osRelease(c.id, c.codename, "amd64")
+		h.updatesReadable()
+		h.file(refreshStamp, nil)
+		for file, text := range c.files {
+			h.file(lists+file, []byte(text))
+		}
+		got := h.readUpdates(t)
+		show := func(s *string) string {
+			if s == nil {
+				return "null"
+			}
+			return fmt.Sprintf("%q", *s)
+		}
+		if show(got.SecurityArchiveAt) != show(c.want) || show(got.RefreshedAt) != `"2026-11-19T12:00:00Z"` {
+			t.Errorf("%s: the security archive is of %s, refreshed at %s; want %s", name, show(got.SecurityArchiveAt), show(got.RefreshedAt), show(c.want))
+		}
+	}
+}
+
+// TestRefreshedAt is the newest of what says that apt refreshed its lists:
+// Ubuntu's stamp of any refresh, apt's own of its daily one, the lists, and
+// Darkpanel's record of a refresh that reached every source.
+func TestRefreshedAt(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 7, 0, 0, 0, time.UTC) }
+	const daily = "/var/lib/apt/periodic/update-stamp"
+	for name, c := range map[string]struct {
+		at     map[string]time.Time
+		failed string // the sources Darkpanel's last refresh missed
+		want   string
+	}{
+		"Ubuntu's stamp":                {map[string]time.Time{refreshStamp: day(18), daily: day(17), aptLists: day(3)}, "", "2026-11-18T07:00:00Z"},
+		"apt's stamp":                   {map[string]time.Time{refreshStamp: day(2), daily: day(17), aptLists: day(3)}, "", "2026-11-17T07:00:00Z"},
+		"the lists":                     {map[string]time.Time{daily: day(17), aptLists: day(18)}, "", "2026-11-18T07:00:00Z"},
+		"Darkpanel's refresh":           {map[string]time.Time{failedSourcesFile: day(18), aptLists: day(3)}, "", "2026-11-18T07:00:00Z"},
+		"one that missed a source":      {map[string]time.Time{failedSourcesFile: day(18), aptLists: day(3)}, "https://bad.example stable\n", "2026-11-03T07:00:00Z"},
+		"only one that missed a source": {map[string]time.Time{failedSourcesFile: day(18)}, "https://bad.example stable\n", ""},
+		"nothing":                       {nil, "", ""},
+	} {
+		h := newSysHost(t)
+		h.updatesReadable()
+		h.files[failedSourcesFile] = []byte(c.failed)
+		h.mtimes = c.at
+		got := ""
+		var out Updates
+		if err := json.Unmarshal([]byte(h.readResource(t, "updates")), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.RefreshedAt != nil {
+			got = *out.RefreshedAt
+		}
+		if got != c.want {
+			t.Errorf("%s: refreshed at %q, want %q", name, got, c.want)
+		}
 	}
 }
 

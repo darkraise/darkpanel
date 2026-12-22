@@ -1,11 +1,13 @@
 package system
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -107,6 +109,46 @@ func TestEveryEndOfAnAptTaskDropsTheUpdatesCache(t *testing.T) {
 		if len(h.calls()) == m {
 			t.Errorf("%s: updates served from cache after the task ended (calls %d→%d)", act.name, n, m)
 		}
+	}
+}
+
+// TestARefreshWithoutNewsMovesItsTime: Debian without automatic updates has no
+// stamp of a refresh, and lists without news keep their date.
+func TestARefreshWithoutNewsMovesItsTime(t *testing.T) {
+	h := newSysHost(t)
+	h.updatesReadable()
+	update := shJoin(aptGet, platform.SystemAptUpdate(""))
+	refreshed := func() string {
+		t.Helper()
+		var out Updates
+		if err := json.Unmarshal([]byte(h.readResource(t, "updates")), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.RefreshedAt == nil {
+			return ""
+		}
+		return *out.RefreshedAt
+	}
+	h.mtimes[aptLists] = h.clock.Now()
+	h.clock.Advance(48 * time.Hour)
+	h.run(update, "Hit:1 http://deb.debian.org/debian bookworm InRelease\n", 0)
+	if _, err := h.applyTask("system.index.refresh", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := refreshed(); got != "2026-11-21T12:00:00Z" {
+		t.Errorf("after a refresh without news the lists are of %s", got)
+	}
+	// apt that never came to its sources has refreshed nothing, and what the
+	// last refresh missed is still missing.
+	const missed = "https://bad.example stable\n"
+	h.file(failedSourcesFile, []byte(missed))
+	h.clock.Advance(48 * time.Hour)
+	h.run(update, "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 7 (apt-get)\n", 100)
+	if _, err := h.applyTask("system.index.refresh", `{}`); errcode.From(err).Code != errcode.SystemAptBusy {
+		t.Errorf("a refresh while apt is busy: %v", err)
+	}
+	if got := refreshed(); got != "2026-11-19T12:00:00Z" || string(h.files[failedSourcesFile]) != missed {
+		t.Errorf("after a refresh that never ran the lists are of %s, the missed sources %q", got, h.files[failedSourcesFile])
 	}
 }
 

@@ -28123,6 +28123,17 @@
             },
             "type": "array"
           },
+          "securityArchiveAt": {
+            "oneOf": [
+              {
+                "description": "When Debian or Ubuntu signed the list of its security archive that apt holds; empty when apt holds lists, but not that one, and null when it holds none.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "upgradable": {
             "items": {
               "$ref": "#/components/schemas/system.updates.output.Upgradable"
@@ -28135,6 +28146,7 @@
           "removals",
           "heldBack",
           "refreshedAt",
+          "securityArchiveAt",
           "failedSources",
           "dpkgInterrupted"
         ],

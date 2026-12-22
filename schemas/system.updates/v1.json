@@ -58,6 +58,17 @@
               }
             ]
           },
+          "securityArchiveAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "When Debian or Ubuntu signed the list of its security archive that apt holds; empty when apt holds lists, but not that one, and null when it holds none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "failedSources": {
             "items": {
               "type": "string"
@@ -74,6 +85,7 @@
           "removals",
           "heldBack",
           "refreshedAt",
+          "securityArchiveAt",
           "failedSources",
           "dpkgInterrupted"
         ]
