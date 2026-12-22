@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -504,5 +507,82 @@ func TestLocalFallback(t *testing.T) {
 				t.Errorf("fallback calls %q, want %q", got, tt.calls)
 			}
 		})
+	}
+}
+
+// slowModule has a read and a change that may take a while to answer, and a
+// read that declares nothing.
+type slowModule struct{}
+
+func (slowModule) Manifest() core.Manifest {
+	return core.Manifest{ID: "slow", Version: 1, DefaultEnabled: true, Actions: []core.ActionDef{
+		core.DefineRead(core.ActionSpec{Name: "slow.tree.list", Version: 1, Side: core.SideAgent, Summary: "List a slow tree.",
+			AnswerTimeout: time.Minute}, fixtureHandler[demoNoInput, demoItems]{}),
+		core.DefineRead(core.ActionSpec{Name: "slow.tree.get", Version: 1, Side: core.SideAgent, Summary: "Read a slow tree."},
+			fixtureHandler[demoNoInput, demoItems]{}),
+		core.DefineMutating(core.ActionSpec{Name: "slow.tree.restore", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
+			Summary: "Restore a slow tree.", ForwardOnly: true, Converges: true, AnswerTimeout: time.Minute}, fixtureHandler[demoNoInput, demoItems]{}),
+	}}
+}
+
+// TestSlowAnswersAreWaitedFor: a read, a plan and an apply of an action that
+// says how long it may take outlast the CLI's own limit, on the API and on
+// the agent socket; the limit still ends any other request.
+func TestSlowAnswersAreWaitedFor(t *testing.T) {
+	savedRequest, savedLocal := requestTimeout, localTimeout
+	requestTimeout, localTimeout = 500*time.Millisecond, 500*time.Millisecond
+	t.Cleanup(func() { requestTimeout, localTimeout = savedRequest, savedLocal })
+	const takes = 700 * time.Millisecond
+	reg, err := core.NewRegistry(slowModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, op, _ := strings.Cut(r.URL.Path, "/v1/hosts/h1/actions/")
+		if op == "" {
+			_, _ = io.WriteString(w, hostList("h1:web").reply)
+			return
+		}
+		time.Sleep(takes)
+		_, _ = io.WriteString(w, map[string]string{
+			"slow.tree.list/v1/read": `{"output":{"items":[]}}`, "slow.tree.get/v1/read": `{"output":{"items":[]}}`,
+			"slow.tree.restore/v1/plan":  planJSON("p1", "slow.tree.restore", "h1", "", `[]`),
+			"slow.tree.restore/v1/apply": changeJSON("c1", "slow.tree.restore", "compensable", "completed", noExtra),
+		}[op])
+	}))
+	t.Cleanup(api.Close)
+	sock := agentSocket(t, &coretest.FakeAgent{
+		ReadFunc: func(context.Context, core.Principal, core.ActionRef, json.RawMessage) (json.RawMessage, error) {
+			time.Sleep(takes)
+			return json.RawMessage(`{"items":[]}`), nil
+		},
+		PlanFunc: func(context.Context, core.Principal, core.ActionRef, json.RawMessage, core.PlanOptions) (core.PlanView, error) {
+			time.Sleep(takes)
+			return core.PlanView{PlanID: "p1", HostID: "h1", Action: "slow.tree.restore", Version: 1, InputHash: "ih"}, nil
+		},
+		ApplyFunc: func(context.Context, core.Principal, string, core.ApplyOptions) (core.ChangeView, error) {
+			time.Sleep(takes)
+			return core.ChangeView{ID: "c1", Action: "slow.tree.restore", Version: 1, Class: core.ClassCompensable, State: core.StateCompleted}, nil
+		},
+	})
+	for where, flags := range map[string][]string{"the API": {"--url", api.URL}, "the agent socket": {"--local"}} {
+		for _, c := range []struct {
+			args []string
+			code int
+		}{
+			{[]string{"slow", "tree", "list"}, ExitOK},
+			{[]string{"slow", "tree", "restore", "--yes"}, ExitOK},
+			{[]string{"slow", "tree", "get"}, ExitError},
+		} {
+			t.Run(where+" "+strings.Join(c.args, " "), func(t *testing.T) {
+				t.Parallel()
+				if _, errOut, code := (cliEnv{env: tokenEnv, reg: reg, agentSocket: sock}).run(t, append(c.args, flags...)...); code != c.code {
+					t.Errorf("exit %d, err %q; want exit %d", code, errOut, c.code)
+				}
+			})
+		}
 	}
 }

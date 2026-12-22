@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
@@ -36,6 +37,14 @@ func newSocketClient(path string) *client {
 		return c, nil
 	}}
 	return &client{base: "http://controller", http: &http.Client{Transport: tr, Timeout: requestTimeout}}
+}
+
+// waiting is c with the time that action s may take to answer added to the
+// limit of its requests.
+func (c *client) waiting(s core.ActionSpec) *client {
+	hc := *c.http
+	hc.Timeout += s.AnswerLimit()
+	return &client{base: c.base, token: c.token, http: &hc}
 }
 
 // do sends a request with body as JSON (nil sends none) and decodes a 2xx

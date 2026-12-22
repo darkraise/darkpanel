@@ -308,7 +308,7 @@ func apiCalls(c *client, def core.ActionDef, host string) actionCalls {
 		undoable: def.Spec.Class == core.ClassCompensable || def.Spec.CompositeUndo,
 		plan: func(ctx context.Context, input any) (planWire, error) {
 			var plan planWire
-			err := c.do(ctx, http.MethodPost, actionPath(def, host, "plan"), map[string]any{"input": input}, &plan)
+			err := c.waiting(def.Spec).do(ctx, http.MethodPost, actionPath(def, host, "plan"), map[string]any{"input": input}, &plan)
 			return plan, err
 		},
 		apply: func(ctx context.Context, planID, confirmation string, confirmNow bool, confirmTimeout time.Duration) (changeWire, json.RawMessage, error) {
@@ -323,7 +323,8 @@ func apiCalls(c *client, def core.ActionDef, host string) actionCalls {
 				body["confirmTimeoutSeconds"] = int(confirmTimeout / time.Second)
 			}
 			var raw json.RawMessage
-			if err := c.do(ctx, http.MethodPost, actionPath(def, host, "apply"), body, &raw); err != nil {
+			// It plans again before it starts the change.
+			if err := c.waiting(def.Spec).do(ctx, http.MethodPost, actionPath(def, host, "apply"), body, &raw); err != nil {
 				return changeWire{}, nil, err
 			}
 			var ch changeWire

@@ -141,7 +141,7 @@ func (a *app) runRead(cmd *cobra.Command, def core.ActionDef, fields []inputFiel
 	var resp struct {
 		Output json.RawMessage `json:"output"`
 	}
-	if err := c.do(cmd.Context(), http.MethodPost, actionPath(def, host, "read"), map[string]any{"input": input}, &resp); err != nil {
+	if err := c.waiting(def.Spec).do(cmd.Context(), http.MethodPost, actionPath(def, host, "read"), map[string]any{"input": input}, &resp); err != nil {
 		return err
 	}
 	return a.show(cmd, resp.Output, secrets)

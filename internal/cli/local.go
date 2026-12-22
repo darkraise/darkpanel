@@ -107,6 +107,15 @@ func (e *socketError) absent() bool {
 // tests can shorten it.
 var localTimeout = requestTimeout
 
+// localLimit bounds one request to the agent socket that runs def: the time
+// that def may take to answer is added to localTimeout.
+func localLimit(def *core.ActionDef) time.Duration {
+	if def == nil {
+		return localTimeout
+	}
+	return localTimeout + def.Spec.AnswerLimit()
+}
+
 func (a *app) dialAgent(ctx context.Context) (net.Conn, error) {
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "unix", a.opts.AgentSocket)
@@ -137,10 +146,10 @@ func (a *app) withAgent(cmd *cobra.Command, def *core.ActionDef, input json.RawM
 	}
 	err = run(api.NewClient(api.ClientConfig{Dial: a.dialAgent}))
 	// A hung agent still accepts the connection, so its request ends at
-	// localTimeout with the transport's message, which names neither the
+	// localLimit with the transport's message, which names neither the
 	// socket nor the limit.
 	if errors.Is(err, context.DeadlineExceeded) && cmd.Context().Err() == nil {
-		return fmt.Errorf("the agent socket %s did not answer within %s", a.opts.AgentSocket, localTimeout)
+		return fmt.Errorf("the agent socket %s did not answer within %s", a.opts.AgentSocket, localLimit(def))
 	}
 	return err
 }
@@ -167,7 +176,7 @@ func (a *app) runFallback(cmd *cobra.Command, def core.ActionDef, fallback Local
 
 func (a *app) localRead(cmd *cobra.Command, def core.ActionDef, input json.RawMessage, secrets []string) error {
 	return a.withAgent(cmd, &def, input, secrets, func(c *api.Client) error {
-		ctx, cancel := context.WithTimeout(cmd.Context(), localTimeout)
+		ctx, cancel := context.WithTimeout(cmd.Context(), localLimit(&def))
 		defer cancel()
 		out, err := c.Read(ctx, core.Principal{}, core.ActionRef{Name: def.Spec.Name, Version: def.Spec.Version}, input)
 		if err != nil {
@@ -205,6 +214,7 @@ func (a *app) localMutating(cmd *cobra.Command, def core.ActionDef, input json.R
 // --json print as they do through the controller API.
 func localCalls(c *api.Client, def core.ActionDef, socket string) actionCalls {
 	ref := core.ActionRef{Name: def.Spec.Name, Version: def.Spec.Version}
+	limit := localLimit(&def)
 	var hostID string
 	return actionCalls{
 		plan: func(ctx context.Context, input any) (planWire, error) {
@@ -212,7 +222,7 @@ func localCalls(c *api.Client, def core.ActionDef, socket string) actionCalls {
 			if err != nil {
 				return planWire{}, fmt.Errorf("encode the input: %w", err)
 			}
-			ctx, cancel := context.WithTimeout(ctx, localTimeout)
+			ctx, cancel := context.WithTimeout(ctx, limit)
 			defer cancel()
 			v, err := c.Plan(ctx, core.Principal{}, ref, raw, core.PlanOptions{})
 			if err != nil {
@@ -223,7 +233,7 @@ func localCalls(c *api.Client, def core.ActionDef, socket string) actionCalls {
 				Diff: v.Diff, Guards: v.Guards, Confirmation: optional(v.Confirmation)}, nil
 		},
 		apply: func(ctx context.Context, planID, confirmation string, confirmNow bool, confirmTimeout time.Duration) (changeWire, json.RawMessage, error) {
-			actx, cancel := context.WithTimeout(ctx, localTimeout)
+			actx, cancel := context.WithTimeout(ctx, limit)
 			defer cancel()
 			v, err := c.Apply(actx, core.Principal{}, planID,
 				core.ApplyOptions{Confirmation: confirmation, ConfirmNow: confirmNow, ConfirmTimeout: confirmTimeout})
@@ -231,7 +241,7 @@ func localCalls(c *api.Client, def core.ActionDef, socket string) actionCalls {
 			// so running the command again could apply the change twice.
 			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 				return changeWire{}, nil, fmt.Errorf("the agent socket %s did not answer the apply of plan %s within %s, so whether it was "+
-					"applied is unknown; run darkpanel change list --host %s before applying it again", socket, planID, localTimeout, hostID)
+					"applied is unknown; run darkpanel change list --host %s before applying it again", socket, planID, limit, hostID)
 			}
 			if err != nil {
 				return changeWire{}, nil, localError(err)
@@ -245,7 +255,7 @@ func localCalls(c *api.Client, def core.ActionDef, socket string) actionCalls {
 					return changeWire{}, nil, ctx.Err()
 				case <-t.C:
 				}
-				cctx, cancel := context.WithTimeout(ctx, localTimeout)
+				cctx, cancel := context.WithTimeout(ctx, limit)
 				next, err := c.Change(cctx, ch.ID)
 				cancel()
 				if err != nil {

@@ -14,8 +14,9 @@ import (
 )
 
 // requestTimeout bounds one API request, so a hung server cannot hang the
-// CLI; it exceeds the server's 60-second write timeout.
-const requestTimeout = 90 * time.Second
+// CLI; it exceeds the server's 60-second write timeout. It is a variable so
+// tests can shorten it.
+var requestTimeout = 90 * time.Second
 
 // newHTTPClient returns the client for the server at base. Plain HTTP and
 // HTTPS without a fingerprint use Go's defaults, so HTTPS verifies against
