@@ -1,16 +1,45 @@
 import { useState } from "react"
-import { createEvent, fireEvent, screen } from "@testing-library/react"
+import { createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { renderWithProviders } from "@/test/utils"
-import { CheckField, FormDialog, Picker, TextField } from "./form-dialog"
+import { CheckField, FormDialog, Picker, TextField, type CheckFieldProps, type FormDialogProps } from "./form-dialog"
 
 // said is what stands under a field and is read out with it.
 const said = (field: HTMLElement) => {
   const id = field.getAttribute("aria-describedby")
   return id === null ? null : (document.getElementById(id)?.textContent ?? "")
 }
+
+describe("FormDialog", () => {
+  const form = (props: Partial<FormDialogProps>) => (
+    <FormDialog title="Relays" description="Which servers forward traffic." hidden={false} onCancel={() => {}} onSubmit={() => {}} {...props}>
+      <p>Pick the servers.</p>
+    </FormDialog>
+  )
+
+  test("its button has the words of the change it asks for", () => {
+    const { rerender } = renderWithProviders(form({}))
+    expect(screen.getByRole("button", { name: "Review change" }).getAttribute("type")).toBe("submit")
+    rerender(form({ submit: "Update the relay list" }))
+    expect(screen.getByRole("button", { name: "Update the relay list" }).getAttribute("type")).toBe("submit")
+    expect(screen.queryByRole("button", { name: "Review change" })).toBeNull()
+  })
+
+  test.each([undefined, null, false, "", [[]], [[false, ""]]])("draws no box around a refusal of nothing: %j", (refused) => {
+    renderWithProviders(form({ refused }))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  test("what was refused can hold a link", async () => {
+    renderWithProviders(form({ refused: <>app.example.com is a tunnel host name; managed on the page <a href="/cloudflare/hostnames">Hostnames</a></> }))
+    const alert = screen.getByRole("alert")
+    expect(alert.textContent).toBe("app.example.com is a tunnel host name; managed on the page Hostnames")
+    expect(within(alert).getByRole("link", { name: "Hostnames" })).toBeTruthy()
+    await expectNoAxeViolations(screen.getByRole("dialog"))
+  })
+})
 
 describe("TextField", () => {
   const SEVERAL = "The pasted text has several lines and was left out: a password is one line"
@@ -98,6 +127,54 @@ describe("TextField", () => {
   })
 })
 
+describe("Picker", () => {
+  test("an option with a reason says it and cannot be chosen", async () => {
+    const onChange = vi.fn()
+    renderWithProviders(<Picker id="host" label="Host" value="h1" options={[["h1", "web-1"], ["h2", "web-2"], ["h3", "web-3", "Offline"]]} onChange={onChange} />)
+    const user = userEvent.setup()
+    const trigger = screen.getByRole("combobox", { name: "Host" })
+    await user.click(trigger)
+    const offline = await screen.findByRole("option", { name: "web-3: Offline" })
+    expect(offline.getAttribute("aria-disabled")).toBe("true")
+    expect(screen.getByRole("option", { name: "web-2" }).getAttribute("aria-disabled")).toBeNull()
+    await user.click(offline)
+    expect(onChange).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("option", { name: "web-2" }))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("h2")
+  })
+
+  test("the host that was chosen says why it no longer can be", async () => {
+    renderWithProviders(<Picker id="host" label="Host" value="h3" options={[["h1", "web-1"], ["h3", "web-3", "Offline"]]} onChange={() => {}} />)
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Host" }).textContent).toBe("web-3: Offline"))
+  })
+})
+
+describe("CheckField", () => {
+  const check = (props: Partial<CheckFieldProps>) => <CheckField id="proxied" label="Send traffic through Cloudflare" checked onChange={() => {}} {...props} />
+  const box = () => screen.getByRole("checkbox", { name: "Send traffic through Cloudflare" })
+
+  test("shows its refusal in place of its note", async () => {
+    const note = <><p>HTTP and HTTPS only.</p><p>Hides the server address.</p></>
+    const { container, rerender } = renderWithProviders(check({ note }))
+    expect([said(box()), box().getAttribute("aria-invalid")]).toEqual(["HTTP and HTTPS only.Hides the server address.", "false"])
+    await expectNoAxeViolations(container)
+    rerender(check({ note, error: "Cloudflare cannot proxy 10.0.0.5" }))
+    expect([said(box()), box().getAttribute("aria-invalid")]).toEqual(["Cloudflare cannot proxy 10.0.0.5", "true"])
+    expect(screen.queryByText("HTTP and HTTPS only.")).toBeNull()
+    await expectNoAxeViolations(container)
+  })
+
+  test("needs no note, and holds below it what it opens", async () => {
+    const { container, rerender } = renderWithProviders(check({}))
+    expect(said(box())).toBeNull()
+    rerender(check({ note: false }))
+    expect(said(box())).toBeNull()
+    rerender(check({ children: <TextField id="names" label="Device names end in" value="" onChange={() => {}} /> }))
+    expect(box().compareDocumentPosition(screen.getByLabelText("Device names end in")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expectNoAxeViolations(container)
+  })
+})
+
 test("a name too long for a phone wraps, in a label as in a note and an error", () => {
   const name = `${"shopfront".repeat(7)}.example.com`
   const field = { label: name, value: "", onChange: () => {} }
@@ -108,9 +185,10 @@ test("a name too long for a phone wraps, in a label as in a note and an error", 
       <TextField id="t2" {...field} error={name} />
       <Picker id="p1" {...field} options={[]} error={name} />
       <CheckField id="c1" {...check} note={name} />
+      <CheckField id="c2" {...check} error={name} />
     </>,
   )
   const texts = screen.getAllByText(name)
-  expect(texts).toHaveLength(8)
+  expect(texts).toHaveLength(10)
   expect(texts.filter((e) => !e.classList.contains("wrap-anywhere")).map((e) => e.id || e.getAttribute("for"))).toEqual([])
 })

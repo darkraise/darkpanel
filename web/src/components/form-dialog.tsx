@@ -7,6 +7,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { isBlank } from "@/lib/blank"
 import { severalLines } from "@/lib/form"
 import { useReopenFocus } from "@/lib/return-focus"
 import { BusyButton } from "./busy-button"
@@ -18,7 +19,9 @@ export interface FormDialogProps {
   hidden: boolean
   busy?: boolean
   // What the agent refused that belongs to no field.
-  refused?: string
+  refused?: ReactNode
+  // The words of the button that sends the form; "Review change" otherwise.
+  submit?: string
   // A second button in place of Cancel.
   other?: ReactNode
   onCancel: () => void
@@ -27,7 +30,7 @@ export interface FormDialogProps {
 }
 
 // FormDialog asks what a change needs; ChangeDialog then shows its plan.
-export function FormDialog({ title, description, hidden, busy = false, refused, other, onCancel, onSubmit, children }: FormDialogProps) {
+export function FormDialog({ title, description, hidden, busy = false, refused, submit = "Review change", other, onCancel, onSubmit, children }: FormDialogProps) {
   const review = useReopenFocus(hidden)
   return (
     // While the plan is made the code dialog may stand on top, and one Escape
@@ -51,7 +54,7 @@ export function FormDialog({ title, description, hidden, busy = false, refused, 
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           {children}
-          {refused !== undefined && (
+          {!isBlank(refused) && (
             <Alert variant="destructive" role="alert">
               <AlertDescription className="wrap-anywhere">{refused}</AlertDescription>
             </Alert>
@@ -63,7 +66,7 @@ export function FormDialog({ title, description, hidden, busy = false, refused, 
               </Button>
             )}
             <BusyButton ref={review} type="submit" busy={busy}>
-              Review change
+              {submit}
             </BusyButton>
           </DialogFooter>
         </form>
@@ -144,7 +147,17 @@ export function TextField({ id, label, value, error, note, numeric = false, secr
   )
 }
 
-export function Picker({ id, label, value, options, error, onChange }: { id: string; label: string; value: string; options: [value: string, label: string][]; error?: string; onChange: (value: string) => void }) {
+export interface PickerProps {
+  id: string
+  label: string
+  value: string
+  // One with a reason cannot be chosen, and says why.
+  options: [value: string, label: string, reason?: string][]
+  error?: string
+  onChange: (value: string) => void
+}
+
+export function Picker({ id, label, value, options, error, onChange }: PickerProps) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={id} className="wrap-anywhere">
@@ -155,9 +168,9 @@ export function Picker({ id, label, value, options, error, onChange }: { id: str
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {options.map(([v, text]) => (
-            <SelectItem key={v} value={v}>
-              {text}
+          {options.map(([v, text, reason]) => (
+            <SelectItem key={v} value={v} disabled={reason !== undefined}>
+              {reason === undefined ? text : `${text}: ${reason}`}
             </SelectItem>
           ))}
         </SelectContent>
@@ -223,17 +236,42 @@ export function Ticks({ legend, hint, items, value, refused, autoFocus = false, 
   )
 }
 
-export function CheckField({ id, label, note, checked, disabled, onChange }: { id: string; label: string; note: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+export interface CheckFieldProps {
+  id: string
+  label: string
+  note?: ReactNode
+  // Stands in place of the note.
+  error?: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (on: boolean) => void
+  // What the choice opens, or what helps where it cannot be made.
+  children?: ReactNode
+}
+
+export function CheckField({ id, label, note, error, checked, disabled, onChange, children }: CheckFieldProps) {
+  const said = error ?? note
   return (
     <div className="flex items-start gap-2">
-      <Checkbox id={id} className="mt-0.5" checked={checked} disabled={disabled} onCheckedChange={(c) => onChange(c === true)} aria-describedby={`${id}-note`} />
-      <div className="flex min-w-0 flex-col">
+      <Checkbox
+        id={id}
+        className="mt-0.5"
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(c) => onChange(c === true)}
+        aria-invalid={error !== undefined}
+        aria-describedby={isBlank(said) ? undefined : `${id}-note`}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
         <Label htmlFor={id} className="wrap-anywhere">
           {label}
         </Label>
-        <span id={`${id}-note`} className="text-xs wrap-anywhere text-muted-foreground">
-          {note}
-        </span>
+        {!isBlank(said) && (
+          <div id={`${id}-note`} className={error !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs wrap-anywhere text-muted-foreground"}>
+            {said}
+          </div>
+        )}
+        <div className="mt-2 flex min-w-0 flex-col gap-3 empty:hidden">{children}</div>
       </div>
     </div>
   )
