@@ -264,7 +264,7 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 	if p == nil {
 		return RunRecord{}, errcode.New(errcode.NotFound, "plan "+slug+" was deleted; it did not run")
 	}
-	r := runner{d: d, plan: p, dumped: map[string]time.Time{}}
+	r := runner{d: d, plan: p, snaps: []SnapshotRun{}, dumped: map[string]time.Time{}}
 	r.run(ctx)
 	rec.Snapshots, rec.State, rec.ErrorCode, rec.Cause = r.snaps, r.state(), r.code, r.cause
 	if rec.ErrorCode == "" && !slices.ContainsFunc(r.snaps, func(s SnapshotRun) bool { return s.State != RunSucceeded }) {

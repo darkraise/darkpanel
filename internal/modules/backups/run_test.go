@@ -147,10 +147,11 @@ func summaryOK(_ core.Cmd, stdout io.Writer) error {
 type toolsFake struct {
 	held   *bool
 	prunes []string
+	err    error
 }
 
 func (t *toolsFake) Ensure(context.Context, string) (string, error) {
-	return platform.ResticPath(), nil
+	return platform.ResticPath(), t.err
 }
 
 func (t *toolsFake) Prune(name, keep string) error {
@@ -542,6 +543,26 @@ func TestRunFailureRedacted(t *testing.T) {
 		if strings.Contains(string(raw), s) {
 			t.Errorf("the stored record holds a secret: %s", raw)
 		}
+	}
+}
+
+func TestRunThatFailsBeforeItsSnapshots(t *testing.T) {
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	r.tools.err = errcode.New(errcode.ToolsChecksumMismatch, "restic does not match its pinned checksum")
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != RunFailed || rec.ErrorCode != string(errcode.ToolsChecksumMismatch) {
+		t.Errorf("record %+v, want failed with %s", rec, errcode.ToolsChecksumMismatch)
+	}
+	raw, err := r.engine.Read(context.Background(), operator, core.ActionRef{Name: ID + ".run.list", Version: 1}, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"snapshots":[]`) {
+		t.Errorf("run.list answers %s, want an empty list of snapshots", raw)
 	}
 }
 
