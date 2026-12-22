@@ -21,6 +21,7 @@ The smallest module is `hostinfo`. Read `internal/modules/hostinfo/hostinfo.go` 
 internal/modules/hostinfo/
   hostinfo.go        the ID constant, Source, Module(), New() and Manifest()
   parse.go           parsers for /proc and /etc files
+  addresses.go       the choice of the host's public addresses
   hostinfo_test.go   tests over fixture file systems
   parse_test.go      parser tests
   testdata/          fixture files
@@ -55,7 +56,7 @@ These are the fields of `core.Manifest`:
 | `DefaultEnabled` | Whether a new host has the module enabled. |
 | `ExternalUnits` | The systemd units the module drives but does not own, with the operations it may run on each. |
 
-`hostinfo` reads the host through a small `Source` struct: a file system rooted at `/`, a hostname function, a `statfs` function and a version function. `Module()` fills it from the real host, and the tests fill it with fixtures (`fstest.MapFS`). Because the module never opens `/proc` directly, its tests never touch the machine they run on. Give your module the same seam for everything it reads or runs.
+`hostinfo` reads the host through a small `Source` struct: a file system rooted at `/`, and functions for the hostname, `statfs`, the version, the interfaces, their addresses and a route. `Module()` fills it from the real host, and the tests fill it with fixtures (`fstest.MapFS`). Because the module never opens `/proc` directly, its tests never touch the machine they run on. Give your module the same seam for everything it reads or runs.
 
 ## Declare actions
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"runtime"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/buildinfo"
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
 // ID is the module id.
@@ -32,6 +34,8 @@ type Summary struct {
 	Load             Load      `json:"load"`
 	RootFS           RootFS    `json:"rootFs"`
 	DarkpanelVersion string    `json:"darkpanelVersion"`
+	// PublicAddresses is optional: an older agent leaves it out.
+	PublicAddresses *[]string `json:"publicAddresses,omitempty" jsonschema:"nullable" jsonschema_description:"The host's own public addresses, at most 8, with those its default routes send from first; null when they could not be read, left out by an older agent."`
 }
 
 // OS is the distribution from /etc/os-release.
@@ -79,6 +83,10 @@ type Source struct {
 	Hostname func() (string, error)
 	Statfs   func(path string) (totalBytes, availableBytes uint64, err error)
 	Version  func() string
+
+	Interfaces func() ([]net.Interface, error)
+	Addresses  func() ([]netstat.Address, error)
+	RouteGet   func(netstat.RouteQuery) (netstat.Route, error)
 }
 
 // New returns the module reading from src.
@@ -91,6 +99,10 @@ func Module() core.Module {
 		Hostname: os.Hostname,
 		Statfs:   statfs,
 		Version:  func() string { return buildinfo.Version },
+
+		Interfaces: net.Interfaces,
+		Addresses:  netstat.Addresses,
+		RouteGet:   netstat.RouteGet,
 	})
 }
 
@@ -168,5 +180,10 @@ func (m module) summary(_ context.Context, env core.Env) (Summary, error) {
 		return Summary{}, fmt.Errorf("hostinfo: %w", err)
 	}
 	s.DarkpanelVersion = m.src.Version()
+	addresses, err := m.publicAddresses()
+	if err != nil {
+		env.Log.Warn("hostinfo: the addresses could not be read", "error", err)
+	}
+	s.PublicAddresses = &addresses
 	return s, nil
 }

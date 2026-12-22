@@ -125,6 +125,20 @@
           },
           "darkpanelVersion": {
             "type": "string"
+          },
+          "publicAddresses": {
+            "oneOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "description": "The host's own public addresses, at most 8, with those its default routes send from first; null when they could not be read, left out by an older agent."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

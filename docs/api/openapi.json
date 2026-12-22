@@ -18143,6 +18143,20 @@
           "os": {
             "$ref": "#/components/schemas/hostinfo.summary.output.OS"
           },
+          "publicAddresses": {
+            "oneOf": [
+              {
+                "description": "The host's own public addresses, at most 8, with those its default routes send from first; null when they could not be read, left out by an older agent.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rootFs": {
             "$ref": "#/components/schemas/hostinfo.summary.output.RootFS"
           },

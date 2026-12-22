@@ -37,6 +37,7 @@ Returned in the `output` field of the response.
 | `os.id` | string | yes |  |
 | `os.prettyName` | string | yes |  |
 | `os.versionId` | string | yes |  |
+| `publicAddresses` | array of string or null | no |  |
 | `rootFs` | object | yes |  |
 | `rootFs.availableBytes` | integer | yes |  |
 | `rootFs.totalBytes` | integer | yes |  |

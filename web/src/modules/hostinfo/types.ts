@@ -12,4 +12,5 @@ export interface Summary {
   load: { one: number; five: number; fifteen: number }
   rootFs: { totalBytes: number; availableBytes: number }
   darkpanelVersion: string
+  publicAddresses?: string[] | null // null when unreadable; left out by an older agent
 }

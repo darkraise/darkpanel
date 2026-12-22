@@ -1,9 +1,10 @@
 # Host information
 
 The `hostinfo` module shows what a host is: its operating system, kernel,
-processor, memory, load and uptime. It reads the host's own files, so it runs
-in the agent on every host, the controller's own host included. In the web
-interface it is the summary card on the host's page at `/hosts/<id>/hostinfo`.
+processor, memory, load, uptime and public addresses. It reads the host's own
+files and interfaces, so it runs in the agent on every host, the controller's
+own host included. In the web interface it is the summary card on the host's
+page at `/hosts/<id>/hostinfo`.
 It is enabled on every host by default and it only reads: it changes nothing.
 
 ## Requirements
@@ -26,8 +27,8 @@ answer as JSON.
 
 ## The summary
 
-The summary card shows these values. With `--json`, the answer holds the
-fields below under the names in the first column.
+The summary card shows these values, except for the public addresses. With
+`--json`, the answer holds the fields below under the names in the first column.
 
 | Field | Meaning | Unit | Read from |
 |---|---|---|---|
@@ -43,9 +44,10 @@ fields below under the names in the first column.
 | `load` | The load averages, with the members `one`, `five` and `fifteen`. | runnable tasks, averaged | `/proc/loadavg`, the 1, 5 and 15 minute values. |
 | `rootFs` | The filesystem mounted at `/`, with the members `totalBytes` and `availableBytes`. | bytes | `statfs` on `/`. The available size is what an ordinary user can still use. |
 | `darkpanelVersion` | The version of Darkpanel running on the host. | text | The agent's own build. |
+| `publicAddresses` | The host's own public addresses, at most 8, with those its default routes send from first. The list is empty when it has none, for example behind its provider's address translation, and `null` when they could not be read. An older agent leaves it out. | addresses | The kernel's list of the addresses of interfaces that are up. Addresses the internet cannot reach, such as private and Tailscale ones, those of Docker's bridges, and IPv6 addresses that are temporary or deprecated are left out. |
 
-The web card shows the same values in readable units. Swap shows `None` when
-the host has none.
+The web card shows its values in readable units. Swap shows `None` when the
+host has none.
 
 ## Reading a host the controller cannot reach
 
