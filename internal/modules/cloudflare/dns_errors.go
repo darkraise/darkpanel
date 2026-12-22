@@ -106,3 +106,48 @@ func judge(method, path string, err error, earlier []error) error {
 	}
 	return core.Definite(err)
 }
+
+// The permissions a refusal names, as the token page of Cloudflare's dashboard
+// calls them.
+const (
+	needsZoneRead = "Zone Read"
+	needsDNSEdit  = "DNS: Edit"
+)
+
+// asked is what a request was for, as far as the words of a refusal name it.
+type asked struct {
+	zone       string // the domain
+	record     bool   // one record of it, by its id
+	name       string // the name a record is to get
+	permission string
+}
+
+// dnsError puts what Cloudflare says to a request for a zone, or for one of
+// its records, into words a person can act on. It goes by the error code
+// first and then by the status; the error of an answer that got lost stays as
+// it is.
+func dnsError(err error, req asked) error {
+	code, status := cloud.ErrorCode(err), cloud.Status(err)
+	r, known := refusalOf(code, status)
+	switch {
+	case known:
+	case status == http.StatusNotFound && req.record:
+		r = noRecord
+	case status == http.StatusNotFound:
+		r = noDomain
+	case status >= 400 && status < 500:
+		r = refusal{errcode.InvalidInput, "", "Cloudflare refused the request"}
+		if code != "" {
+			r.text += " (code " + code + ")"
+		}
+	case code == "" && errcode.From(err).Code == errcode.CloudUnavailable:
+		r = refusal{errcode.CloudUnavailable, "", "Cloudflare did not answer in time"}
+	default:
+		return err
+	}
+	e := errcode.Wrap(r.code, err, strings.NewReplacer("{zone}", req.zone, "{name}", req.name, "{permission}", req.permission).Replace(r.text))
+	if r.path != "" {
+		e.Fields = []errcode.FieldError{{Path: r.path, Message: e.Detail}}
+	}
+	return e
+}

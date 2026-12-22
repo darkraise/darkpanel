@@ -146,7 +146,13 @@ type Connection struct {
 }
 
 // Zone is one DNS zone of the account.
-type Zone struct{ ID, Name string }
+type Zone struct {
+	ID, Name    string
+	Status      string // initializing | pending | active | moved
+	Type        string // full | partial | secondary | internal
+	Paused      bool   // Cloudflare answers for the zone, but proxies nothing
+	NameServers []string
+}
 
 // DNSRecord is one DNS record of a zone.
 type DNSRecord struct {
@@ -177,6 +183,22 @@ type recordJSON struct {
 	Content string `json:"content"`
 	Proxied bool   `json:"proxied"`
 	Comment string `json:"comment"`
+}
+
+type zoneJSON struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Status      string   `json:"status"`
+	Type        string   `json:"type"`
+	Paused      bool     `json:"paused"`
+	NameServers []string `json:"name_servers"`
+	Account     struct {
+		ID string `json:"id"`
+	} `json:"account"`
+}
+
+func (z zoneJSON) zone() Zone {
+	return Zone{ID: z.ID, Name: z.Name, Status: z.Status, Type: z.Type, Paused: z.Paused, NameServers: z.NameServers}
 }
 
 func (t tunnelJSON) tunnel() Tunnel {
@@ -495,16 +517,13 @@ func (a *api) PutConfiguration(ctx context.Context, id string, c ingress.Config)
 
 // Zones lists the zones the token can read.
 func (a *api) Zones(ctx context.Context) ([]Zone, error) {
-	var raw []struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	}
+	var raw []zoneJSON
 	if err := list(ctx, a, "/zones", url.Values{"account.id": {a.account}}, zonesPerPage, &raw); err != nil {
 		return nil, err
 	}
 	out := make([]Zone, 0, len(raw))
 	for _, z := range raw {
-		out = append(out, Zone{ID: z.ID, Name: z.Name})
+		out = append(out, z.zone())
 	}
 	return out, nil
 }

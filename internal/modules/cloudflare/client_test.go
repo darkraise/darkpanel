@@ -703,9 +703,11 @@ func TestAPAgainstTheFake(t *testing.T) {
 		t.Fatalf("verify: %v", err)
 	}
 	zid := srv.AddZone("example.com")
+	srv.EditZone(zid, func(z *fake.Zone) { z.Status, z.Type, z.Paused = "moved", "partial", true })
 	zones, err := a.Zones(ctx)
-	if err != nil || len(zones) != 1 || zones[0].ID != zid || zones[0].Name != "example.com" {
-		t.Fatalf("zones %+v (%v), want example.com", zones, err)
+	if err != nil || len(zones) != 1 || zones[0].ID != zid || zones[0].Name != "example.com" || zones[0].Status != "moved" ||
+		zones[0].Type != "partial" || !zones[0].Paused || len(zones[0].NameServers) != 2 {
+		t.Fatalf("zones %+v (%v), want example.com as it is", zones, err)
 	}
 
 	tun, err := a.CreateTunnel(ctx, "darkpanel-c1")
@@ -805,12 +807,21 @@ func TestAPAgainstTheFakeWithoutAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = wrong.Zones(ctx)
-	if c := errcode.From(err).Code; c != errcode.CloudAuthFailed && c != errcode.CloudPermissionMissing {
-		t.Errorf("wrong token: %v, want an authentication or permission refusal", err)
-	}
-	if err := wrong.VerifyToken(ctx); err == nil {
-		t.Error("verify accepted a wrong token")
+	z := Zone{ID: srv.AddZone("example.com"), Name: "example.com"}
+	for name, call := range map[string]func() error{
+		"verify":       func() error { return wrong.VerifyToken(ctx) },
+		"tunnels":      func() error { _, err := wrong.Tunnels(ctx, ""); return err },
+		"zones":        func() error { _, err := wrong.Zones(ctx); return err },
+		"zone":         func() error { _, err := wrong.Zone(ctx, z.ID); return err },
+		"zone by name": func() error { _, err := wrong.Zone(ctx, z.Name); return err },
+		"records":      func() error { _, _, err := wrong.Records(ctx, z); return err },
+		"usage":        func() error { _, _, err := wrong.Usage(ctx, z); return err },
+		"DNSSEC":       func() error { _, err := wrong.DNSSEC(ctx, z); return err },
+		"export":       func() error { _, err := wrong.Export(ctx, z); return err },
+	} {
+		if err := call(); errcode.From(err).Code != errcode.CloudAuthFailed {
+			t.Errorf("%s with a wrong token: %v, want %s", name, err, errcode.CloudAuthFailed)
+		}
 	}
 
 	a, err := cfWith(srv).newAPI(fake.AccountID, []byte(fake.Token), apClock)
