@@ -215,6 +215,32 @@ func TestCheckoutRunsNoHookAndMakesNoLink(t *testing.T) {
 	}
 }
 
+// The policy writes over the Compose files of a checkout. A checkout of the
+// commit it holds, as a deploy of the same commit is, puts them back.
+func TestCheckoutPutsBackWhatWasWrittenOver(t *testing.T) {
+	if _, err := os.Stat(platform.GitPath); err != nil {
+		t.Skip("this machine has no " + platform.GitPath)
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "compose.yaml")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	machineGit(t, dir, committer, "init", "--quiet")
+	write(webCompose)
+	machineGit(t, dir, committer, "add", "compose.yaml")
+	machineGit(t, dir, committer, "commit", "--quiet", "-m", "a stack")
+	commit := machineGit(t, dir, committer, "rev-parse", "HEAD")
+	write(checkedHeader)
+	machineGit(t, dir, gitEnv(stackCtx{}), "checkout", "--force", "--detach", commit)
+	if b, err := os.ReadFile(file); err != nil || string(b) != webCompose { //nolint:gosec // G304: the test's own file
+		t.Errorf("after the checkout the file holds %q (%v), want the committed text", b, err)
+	}
+}
+
 // hostLine is a known_hosts line of a new ed25519 key for host.
 func hostLine(t *testing.T, host string) (line string, key ssh.PublicKey) {
 	t.Helper()

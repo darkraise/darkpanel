@@ -1,12 +1,14 @@
 package stacks
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -109,12 +111,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	if !st.trusted {
-		if vs := CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir); len(vs) > 0 {
-			return core.PlanOutcome{}, restricted(vs)
-		}
-	}
-	cfg, err := composeConfig(ctx, st, st.project)
+	cfg, err := composeConfig(ctx, st)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
@@ -365,7 +362,10 @@ func sameCommit(ctx context.Context, env core.Env, st stackCtx, commit string) e
 
 // UndoCheck refuses an undo that Inverse would refuse, before the engine
 // claims it: the stack runs another commit, an image the services ran was
-// pruned, or an untrusted stack may not run its checkout.
+// pruned, or an untrusted stack may not run its checkout. It reads the checkout
+// under the stack's mutex, as a plan does: a deploy that started meanwhile would
+// change the files between their check and Compose. A stack that stays busy is
+// left to Inverse, which waits for it.
 func (h stackUpdate) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
 	for _, e := range effects {
 		if strings.HasPrefix(e.Resource, updateEffectPrefix) && e.State != core.EffectSkipped && e.State != core.EffectUndone {
@@ -395,11 +395,36 @@ func (h stackUpdate) undoCheck(ctx context.Context, env core.Env, e core.Effect)
 	if stale, err := h.m.staleEnv(ctx, env, st); err != nil || stale {
 		return err
 	}
+	unlock, ok, err := h.m.planLock(ctx, r.Name)
+	if err != nil || !ok {
+		return err
+	}
+	defer unlock()
+	st.tree = asChecked{st.tree}
 	cfg, err := checkFiles(ctx, st)
-	if err != nil {
+	switch {
+	case errors.Is(err, errNotAsChecked):
+		return nil
+	case err != nil:
 		return err
 	}
 	return dataDirs(st, cfg, false)
+}
+
+// asChecked is the module's tree for the check before an undo, which may not
+// write: a file that composeConfig would write back has to hold that already,
+// as the update left it.
+type asChecked struct{ core.TreeFiles }
+
+// errNotAsChecked is the cause when it does not, which leaves the check
+// undecided.
+var errNotAsChecked = errors.New("changed since the policy wrote it")
+
+func (t asChecked) WriteFile(rel string, data []byte, _ fs.FileMode) error {
+	if now, err := t.ReadFile(rel); err != nil || !bytes.Equal(now, data) {
+		return errNotAsChecked
+	}
+	return nil
 }
 
 // Inverse puts back the images the update found, at the same commit,

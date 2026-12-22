@@ -792,6 +792,7 @@ func TestDelete(t *testing.T) {
 			downs        int
 		}{
 			"raw":                         {file: provider},
+			"tagged":                      {file: "services:\n  web:\n    extends:\n      <<: {file: ../data/db/provider.yaml}\n      file: !reset compose.yaml\n      service: web\n"},
 			"resolved":                    {file: "services: {}\n", config: `{"name":"shop","services":{"web":{"provider":{"type":"./run-as-root"}}}}`},
 			"not resolved":                {file: "services: {}\n", configExit: 1},
 			"allowed":                     {file: "services: {}\n", downs: 1},

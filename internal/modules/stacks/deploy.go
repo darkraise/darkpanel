@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -365,35 +366,38 @@ func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) 
 	rel := r.Name + "/" + planDirPrefix + id
 	abs := h.m.d.treeDir + "/" + rel
 	defer func() { _ = st.tree.RemoveAll(rel) }()
-	if err := extract(ctx, st, h.m.d.treeDir, rel, commit); err != nil {
+	root, err := os.OpenRoot(h.m.d.treeDir)
+	if err != nil {
+		return nil, nil, core.Definite(fmt.Errorf("stacks: open %s: %w", h.m.d.treeDir, err))
+	}
+	defer func() { _ = root.Close() }()
+	// The extract stands in for the checkout.
+	ex := st
+	ex.tree = unsynced{st.tree, root}
+	if err := extract(ctx, ex, rel, commit); err != nil {
 		return nil, nil, err
 	}
 	work := abs
 	if r.Subdirectory != "" {
 		work += "/" + r.Subdirectory
 	}
-	p := update.Project{Name: r.Name, Dir: work, EnvFiles: st.project.EnvFiles, Profiles: r.Profiles}
-	var present []string
+	ex.dir, ex.files = abs, nil
+	ex.project = update.Project{Name: r.Name, Dir: work, EnvFiles: st.project.EnvFiles, Profiles: r.Profiles}
 	for i, f := range st.files {
 		switch info, err := st.tree.Stat(rel + "/" + f); {
 		case err == nil && info.Mode().IsRegular():
-			present = append(present, f)
-			p.Files = append(p.Files, work+"/"+r.ComposeFiles[i])
+			ex.files = append(ex.files, f)
+			ex.project.Files = append(ex.project.Files, work+"/"+r.ComposeFiles[i])
 		case err == nil || errors.Is(err, fs.ErrNotExist):
 			missing = append(missing, f)
 		default:
 			return nil, nil, core.Definite(fmt.Errorf("stacks: look for %s in the archive of %s: %w", f, short(commit), err))
 		}
 	}
-	if len(present) == 0 {
+	if len(ex.files) == 0 {
 		return nil, nil, refuse(errcode.InvalidInput, "commit %s holds none of stack %s's Compose files (%s)", short(commit), r.Name, strings.Join(st.files, ", "))
 	}
-	if !st.trusted {
-		if vs := CheckRaw(abs, work, present, st.dataDir); len(vs) > 0 {
-			return nil, nil, restricted(vs)
-		}
-	}
-	cfg, err = composeConfig(ctx, st, p)
+	cfg, err = composeConfig(ctx, ex)
 	if err != nil {
 		return nil, nil, core.Definite(err)
 	}
@@ -462,10 +466,7 @@ func (h deploy) running(ctx context.Context, st stackCtx, from string) (map[stri
 	if ok, err := checkedOut(st.tree, h.m.d.treeDir, st.project); err != nil || !ok {
 		return nil, false
 	}
-	if !st.trusted && len(CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir)) > 0 {
-		return nil, false
-	}
-	cfg, err := composeConfig(ctx, st, st.project)
+	cfg, err := composeConfig(ctx, st)
 	if err != nil {
 		return nil, false
 	}
@@ -484,20 +485,26 @@ func planID() (string, error) {
 // errNotExtracted is the cause of extract's refusal of a commit that is there.
 var errNotExtracted = errors.New("stacks: the commit could not be extracted")
 
-// extract writes the archive git makes of commit into rel below treeDir. The
-// tree would sync each file and its directory to the disk, which takes longer
-// than a plan may once a repository has thousands of files, and what is
-// extracted is read once and removed.
-func extract(ctx context.Context, st stackCtx, treeDir, rel, commit string) error {
-	root, err := os.OpenRoot(treeDir)
-	if err != nil {
-		return core.Definite(fmt.Errorf("stacks: open %s: %w", treeDir, err))
-	}
-	defer func() { _ = root.Close() }()
+// unsynced is the module's tree for an extract, which is read once and removed.
+// The tree itself syncs each file and its directory to the disk, which takes
+// longer than a plan may once a repository has thousands of files.
+type unsynced struct {
+	core.TreeFiles
+	root *os.Root
+}
+
+func (u unsynced) MkdirAll(rel string, mode fs.FileMode) error { return u.root.MkdirAll(rel, mode) }
+
+func (u unsynced) WriteFile(rel string, data []byte, mode fs.FileMode) error {
+	return u.root.WriteFile(rel, data, mode)
+}
+
+// extract writes the archive git makes of commit into rel below st's tree.
+func extract(ctx context.Context, st stackCtx, rel, commit string) error {
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := ExtractArchive(pr, root, rel)
+		err := ExtractArchive(pr, st.tree, rel)
 		if err == nil {
 			// git may write padding after the archive's end.
 			_, err = io.Copy(io.Discard, pr)
@@ -535,22 +542,42 @@ func extract(ctx context.Context, st stackCtx, treeDir, rel, commit string) erro
 	return nil
 }
 
-// composeConfig is p's configuration as docker compose config resolves it,
-// once engine.CheckComposeRun passed. A failure leaves out what Compose
-// printed, which may hold values of the stack's environment.
-func composeConfig(ctx context.Context, st stackCtx, p update.Project) ([]byte, error) {
+// composeConfig is the configuration of st's project as docker compose config
+// resolves it, once engine.CheckComposeRun passed. The Compose files of an
+// untrusted stack are checked before and written back as CheckRaw read them:
+// this run, and an up or a down after it, read nothing that was not checked. So
+// whoever has it read the checkout holds the stack's mutex until the last of
+// those runs has ended. A failure leaves out what Compose printed, which may
+// hold values of the stack's environment.
+func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
+	if !st.trusted {
+		checked, vs := CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir)
+		if len(vs) > 0 {
+			return nil, restricted(vs)
+		}
+		for file, text := range checked {
+			rel := path.Join(st.name, path.Base(st.dir), file)
+			info, err := st.tree.Stat(rel)
+			if err == nil {
+				err = st.tree.WriteFile(rel, text, info.Mode().Perm())
+			}
+			if err != nil {
+				return nil, fmt.Errorf("stacks: write back the checked file %s of %s: %w", file, st.name, err)
+			}
+		}
+	}
 	if err := engine.CheckComposeRun(st.lstat, st.readFile); err != nil {
 		return nil, err
 	}
-	args := p.Args("config", "--format", "json")
+	args := st.project.Args("config", "--format", "json")
 	res, err := st.exec.Run(ctx, core.Cmd{Path: update.DockerPath, Args: args})
 	if err != nil {
-		return nil, fmt.Errorf("stacks: docker compose config for %s: %w", p.Name, err)
+		return nil, fmt.Errorf("stacks: docker compose config for %s: %w", st.name, err)
 	}
 	if res.ExitCode != 0 {
 		return nil, errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf(
 			"docker compose config of stack %s failed with exit status %d; to see why, run this on the host: docker %s",
-			p.Name, res.ExitCode, strings.Join(args, " ")))
+			st.name, res.ExitCode, strings.Join(args, " ")))
 	}
 	return res.Stdout, nil
 }
@@ -688,10 +715,7 @@ func dataSubs(cfg []byte, dataDir string) ([]string, error) {
 // every up and every down, which both run the program a service names as its
 // provider, on the host and as root.
 func checkFiles(ctx context.Context, st stackCtx) ([]byte, error) {
-	if vs := CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir); len(vs) > 0 {
-		return nil, restricted(vs)
-	}
-	cfg, err := composeConfig(ctx, st, st.project)
+	cfg, err := composeConfig(ctx, st)
 	if err != nil {
 		return nil, err
 	}

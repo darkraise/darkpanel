@@ -229,10 +229,13 @@ writes the `.env` file from the stored values, and, for an untrusted stack,
 checks the policy again on the checkout, which is what runs: the Compose
 files, then `docker compose config`, then the resolved configuration. A
 refusal checks the previous commit out again and ends the change with
-`stacks.restricted`; nothing is pulled or started. Each data directory a
-writable bind mounts is created as a directory owned by root, and a deploy
-whose data directory entry is anything but a directory, a symlink included,
-is refused the same way. The deploy pulls the images, runs
+`stacks.restricted`; nothing is pulled or started. The Compose files that
+passed are written back to the checkout in a plain form, without comments,
+anchors and merges and with absolute paths, so that Compose reads exactly what
+was checked; the next deploy starts from the committed files again. Each data
+directory a writable bind mounts is created as a directory owned by root, and
+a deploy whose data directory entry is anything but a directory, a symlink
+included, is refused the same way. The deploy pulls the images, runs
 `docker compose up -d --no-build --remove-orphans` and waits up to the
 stack's health wait for every container to report healthy or, when it has no
 healthcheck, to have run for 10 seconds; a container that exited 0 under
@@ -299,7 +302,8 @@ An untrusted stack runs only what the untrusted stack policy allows. The
 files its Compose files name, such as an `env_file` or an `include`, have to
 lie in the repository. The obsolete top-level `version`, and keys that start
 with `x-` at the top level or in a service, are allowed: Compose runs nothing
-for them.
+for them. YAML tags, such as `!reset` and `!override`, are refused: keep a key
+out of the first Compose file instead of taking it back in the second.
 `stacks.stack.trust` turns the policy off for one stack, shown as "Trusted
 with root": its deploys, updates, rollbacks and undos then run its Compose
 files as they are, so its containers can hold root on the host. Trust needs
@@ -412,7 +416,9 @@ a step-up cannot run with an API token, so it runs from the web UI.
 
 - `/var/lib/darkpanel-data/stacks/<name>`, holding the checkout in `repo`, the
   data directory `data` (passed to Compose as `DARKPANEL_STACK_DATA`), the
-  `.env` file of mode 600 and, while a deploy is planned, `plan-<id>`.
+  `.env` file of mode 600 and, while a deploy is planned, `plan-<id>`. The
+  Compose files in the checkout of an untrusted stack are the ones Darkpanel
+  wrote when it checked them.
 - The Compose project `<name>`, its containers, networks and volumes.
 - The deploy key, the HTTPS token and the env values, sealed in the agent's
   database; the `.env` file is written from them at deploy.

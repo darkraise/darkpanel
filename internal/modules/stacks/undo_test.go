@@ -336,3 +336,60 @@ func TestDeployUndoRefusedInTheTask(t *testing.T) {
 		}
 	})
 }
+
+// Nothing keeps a deploy from starting while an undo is checked. What the check
+// wrote into the checkout then would run without the deploy's own check, and what
+// it read there would be another commit's.
+func TestUndoCheckLeavesTheCheckoutAlone(t *testing.T) {
+	r, _ := deployed(t)
+	// check asks undo about e while the checkout holds text, and answers the
+	// directories it had Compose read.
+	check := func(undo core.UndoChecker, e core.Effect, text string) (configs []string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(r.repo("shop"), "compose.yaml"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var written []string
+		env, _ := r.changeEnv(rigAdmin)
+		env.Files = countedFiles{FileWriter: env.Files, written: &written}
+		at := len(r.w.configCalls)
+		if err := undo.UndoCheck(context.Background(), env, []core.Effect{e}); err != nil {
+			t.Error(err)
+		}
+		if got := r.repoFile("shop", "compose.yaml"); got != text || len(written) != 0 {
+			t.Errorf("the check of %T wrote %q and left\n%s", undo, written, got)
+		}
+		return r.w.configCalls[at:]
+	}
+
+	_, updated, err := r.update("shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asUpdated := r.repoFile("shop", "compose.yaml")
+	if got := check(r.updater(), updated, asUpdated); !slices.Equal(got, []string{r.repo("shop")}) {
+		t.Errorf("the check of an update's undo had Compose read %q, want the checkout as the update left it", got)
+	}
+	if got := check(r.updater(), updated, webCompose); len(got) != 0 {
+		t.Errorf("the check of an update's undo had Compose read %q as it was committed", got)
+	}
+	unlock, ok, err := tryLockStack(filepath.Join(r.treeDir, "shop"))
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if got := check(r.updater(), updated, asUpdated); len(got) != 0 {
+		t.Errorf("the check of an update's undo had Compose read %q, which a deploy may be changing", got)
+	}
+
+	next := webCompose + "    restart: always\n"
+	r.w.commit(c2, map[string]string{"compose.yaml": next})
+	unlock()
+	e := r.mustDeploy("shop", c2)
+	if unlock, ok, err = tryLockStack(filepath.Join(r.treeDir, "shop")); err != nil || !ok {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if got := check(r.handler(), e, next); len(got) != 1 || !strings.HasPrefix(got[0], r.treeDir+"/shop/"+planDirPrefix) {
+		t.Errorf("the check of a deploy's undo had Compose read %q, want an extract of its own", got)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -62,8 +63,11 @@ type world struct {
 	failCheckout     string
 	configExit       int
 	configCalls      []string
-	resolvedSeen     [][]byte
-	listCalls        int
+	// handed is each Compose verb with whether its files were as the policy
+	// wrote them or as they were committed.
+	handed       []string
+	resolvedSeen [][]byte
+	listCalls    int
 	// checkoutLists is how many container lists came before each checkout.
 	checkoutLists []int
 	// failListAt, when set, fails that container list after an up, the
@@ -229,6 +233,20 @@ func readCompose(args []string) composeCall {
 
 func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 	c := readCompose(cmd.Args)
+	for _, f := range c.files {
+		text, err := os.ReadFile(f) //nolint:gosec // G304: a test's own file
+		if err != nil {
+			return core.CmdResult{ExitCode: 1}, nil
+		}
+		verb, _, _ := strings.Cut(c.verb, " ")
+		how := " as committed"
+		if strings.HasPrefix(string(text), checkedHeader) {
+			how = " as checked"
+		}
+		w.mu.Lock()
+		w.handed = append(w.handed, verb+how)
+		w.mu.Unlock()
+	}
 	switch {
 	case c.verb == "config --format json":
 		w.mu.Lock()
@@ -1203,6 +1221,72 @@ func TestApplyCheckUsesCheckout(t *testing.T) {
 				t.Errorf("effect %s, deployed %s, rows %+v; want skipped, c1 and a failed row", e.State, r.deployedNow("shop"), r.deploys("shop"))
 			}
 		})
+	}
+}
+
+// Compose may read a committed file otherwise than the policy did, so it never
+// gets one of an untrusted stack: not for a plan, a pull, an up or a down.
+func TestComposeGetsCheckedFiles(t *testing.T) {
+	for how, trusted := range map[string]bool{" as checked": false, " as committed": true} {
+		t.Run("trusted "+strconv.FormatBool(trusted), func(t *testing.T) {
+			r := newDeployRig(t)
+			const more = "  web:\n    env_file: app.env\n"
+			r.done(refEdit, EditInput{Name: "shop", ComposeFiles: &[]string{"compose.yaml", "deploy/more.yaml"}})
+			if trusted {
+				r.exec("UPDATE stacks_stacks SET trusted = 1 WHERE name = 'shop'")
+			}
+			r.w.commit(c1, map[string]string{"compose.yaml": webCompose, "deploy/more.yaml": "services:\n" + more})
+			r.w.commit(c2, map[string]string{"compose.yaml": webCompose, "deploy/more.yaml": "services:\n" + more + "    restart: always\n"})
+			if _, err := r.planDeploy("shop", c1); err != nil {
+				t.Fatal(err)
+			}
+			first := r.mustDeploy("shop", c1)
+			if _, err := r.planDeploy("shop", c2); err != nil {
+				t.Fatal(err)
+			}
+			r.w.failListAt = 1
+			if _, _, err := r.deploy("shop", c2); err == nil {
+				t.Fatal("the deploy of c2 passed, want it rolled back")
+			}
+			r.w.failListAt = 0
+			if _, err := r.planUpdate("shop"); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := r.update("shop"); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.undo(first, rigAdmin); err != nil {
+				t.Fatal(err)
+			}
+			for _, verb := range []string{"config", "pull", "up", "down"} {
+				if !slices.Contains(r.w.handed, verb+how) {
+					t.Errorf("no %s ran on files%s", verb, how)
+				}
+			}
+			if i := slices.IndexFunc(r.w.handed, func(s string) bool { return !strings.HasSuffix(s, how) }); i >= 0 {
+				t.Errorf("Compose was handed %q, want every file%s", r.w.handed, how)
+			}
+			if trusted && r.repoFile("shop", "compose.yaml") != webCompose {
+				t.Errorf("the checkout of a trusted stack was written over:\n%s", r.repoFile("shop", "compose.yaml"))
+			}
+		})
+	}
+}
+
+// What two YAML readers may read differently is refused like any other key.
+func TestDeployRefusesTags(t *testing.T) {
+	r := newDeployRig(t)
+	tagged := map[string]string{"app.env": "A=1\n", "compose.yaml": webCompose + "    <<: {env_file: ../../other/.env}\n    env_file: !reset app.env\n"}
+	r.w.commit(c1, tagged)
+	_, err := r.planDeploy("shop", c1)
+	wantCode(t, err, errcode.StacksRestricted)
+	_, _, err = r.deploy("shop", c1)
+	wantCode(t, err, errcode.StacksRestricted)
+	if !strings.Contains(err.Error(), "compose.yaml: YAML tag !reset") {
+		t.Errorf("error %q does not name the file and the tag", err)
+	}
+	if len(r.w.handed) > 0 || r.repoFile("shop", "compose.yaml") != tagged["compose.yaml"] {
+		t.Errorf("Compose was handed %q, the checkout holds\n%s\nwant nothing run and the file left as committed", r.w.handed, r.repoFile("shop", "compose.yaml"))
 	}
 }
 
