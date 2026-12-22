@@ -36,6 +36,10 @@ var kernelDefaults = map[string]string{
 	"fs/inotify/max_user_watches": "65536", "fs/inotify/max_user_instances": "128", "net/core/somaxconn": "4096",
 	"net/core/netdev_max_backlog": "1000", "net/core/default_qdisc": "fq_codel", "net/ipv4/tcp_congestion_control": "cubic",
 	"net/ipv4/tcp_fastopen": "1", "net/ipv4/tcp_tw_reuse": "2", "net/ipv4/ip_local_port_range": "32768\t60999",
+	"kernel/randomize_va_space": "2", "fs/protected_symlinks": "1", "fs/protected_hardlinks": "1", "fs/protected_fifos": "1",
+	"fs/protected_regular": "2", "fs/suid_dumpable": "2", "net/ipv4/tcp_syncookies": "1", "kernel/dmesg_restrict": "1",
+	"kernel/yama/ptrace_scope": "1", "kernel/kptr_restrict": "1", "kernel/unprivileged_bpf_disabled": "2",
+	"kernel/apparmor_restrict_unprivileged_userns": "1",
 }
 
 // rig is one host: its files, /proc/sys, and what the module did to them.
@@ -374,12 +378,16 @@ func TestRanges(t *testing.T) {
 		{"fs.inotify.max_user_watches", "8192", "4194304"}, {"fs.inotify.max_user_instances", "128", "65536"},
 		{"net.core.somaxconn", "128", "65535"}, {"net.core.netdev_max_backlog", "1000", "262144"},
 		{"net.ipv4.tcp_fastopen", "0", "3"}, {"net.ipv4.tcp_tw_reuse", "0", "2"},
+		{"kernel.randomize_va_space", "0", "2"}, {"fs.protected_symlinks", "0", "1"}, {"fs.protected_hardlinks", "0", "1"},
+		{"fs.protected_fifos", "0", "2"}, {"fs.protected_regular", "0", "2"}, {"net.ipv4.tcp_syncookies", "0", "2"},
+		{"kernel.dmesg_restrict", "0", "1"}, {"kernel.yama.ptrace_scope", "0", "2"}, {"kernel.kptr_restrict", "0", "2"},
+		{"kernel.apparmor_restrict_unprivileged_userns", "0", "1"},
 	}
 	past := map[string][2]string{ // one below the lowest, one above the highest
 		"0": {"-1", ""}, "1": {"0", ""}, "128": {"127", ""}, "1000": {"999", ""}, "8192": {"8191", ""}, "65530": {"65529", ""},
 	}
 	above := map[string]string{
-		"200": "201", "1000": "1001", "100": "101", "2": "3", "2147483647": "2147483648", "9223372036854775807": "9223372036854775808",
+		"200": "201", "1000": "1001", "100": "101", "1": "2", "2": "3", "2147483647": "2147483648", "9223372036854775807": "9223372036854775808",
 		"4194304": "4194305", "65536": "65537", "65535": "65536", "262144": "262145", "3": "4",
 	}
 	type row struct {
@@ -397,6 +405,12 @@ func TestRanges(t *testing.T) {
 	}
 	rows = append(rows,
 		row{"net.core.default_qdisc", "pfifo", false, "Use one of fq, fq_codel, cake, pfifo_fast"},
+		row{"kernel.unprivileged_bpf_disabled", "0", true, ""},
+		row{"kernel.unprivileged_bpf_disabled", "2", true, ""},
+		row{"kernel.unprivileged_bpf_disabled", "1", false, "Use one of 0, 2"}, // the kernel keeps 1 until it restarts
+		row{"fs.suid_dumpable", "0", true, ""},
+		row{"fs.suid_dumpable", "2", true, ""},
+		row{"fs.suid_dumpable", "1", false, "Use one of 0, 2"},
 		row{"net.ipv4.tcp_congestion_control", "reno", true, ""},
 		row{"net.ipv4.tcp_congestion_control", "bbr", false, "Use one of reno, cubic"},
 		row{"net.ipv4.ip_local_port_range", "1 65535", true, ""},
@@ -432,8 +446,25 @@ func TestRanges(t *testing.T) {
 			t.Errorf("key %s is not in the table", k.name)
 		}
 	}
-	if len(curated) != 16 {
-		t.Errorf("%d curated keys, want the 16 of spec section 7", len(curated))
+	if len(curated) != 28 {
+		t.Errorf("%d curated keys, want the 28 of the page's table", len(curated))
+	}
+}
+
+// TestRevertToAValueNotOffered: a change can start from a value that the
+// page does not offer, and its revert puts that value back.
+func TestRevertToAValueNotOffered(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	r.live["fs/suid_dumpable"] = "1"
+	eng := engine(t, r)
+	pv := plan(t, eng, "tuning.sysctl.apply", `{"values":{"fs.suid_dumpable":"0"}}`)
+	cv, err := eng.Apply(ctx, adminP, pv.PlanID, core.ApplyOptions{})
+	if err != nil || cv.State != core.StatePending || r.live["fs/suid_dumpable"] != "0" {
+		t.Fatalf("apply: %+v, %v, the kernel has %s", cv, err, r.live["fs/suid_dumpable"])
+	}
+	if cv, err = eng.Revert(ctx, adminP, cv.ID); err != nil || cv.State != core.StateReverted || r.live["fs/suid_dumpable"] != "1" {
+		t.Errorf("revert: %+v, %v, the kernel has %s, want 1", cv, err, r.live["fs/suid_dumpable"])
 	}
 }
 

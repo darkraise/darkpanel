@@ -529,8 +529,8 @@ func TestSysctlKeysUnique(t *testing.T) {
 			}
 		}
 	}
-	if declared < 16+5 {
-		t.Errorf("the registry declares %d sysctl keys of tuning and firewall, want the 16 and 5 they declare", declared)
+	if declared < 28+5 {
+		t.Errorf("the registry declares %d sysctl keys of tuning and firewall, want the 28 and 5 they declare", declared)
 	}
 }
 
