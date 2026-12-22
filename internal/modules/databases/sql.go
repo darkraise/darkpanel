@@ -314,17 +314,37 @@ var (
 // DumpableName reports whether DumpCmd takes database db.
 func DumpableName(db string) bool { return dumpNamePattern.MatchString(db) }
 
+// pgDumpEncoding answers the encoding for a dump of the database it runs in.
+// The list of a dump is in the dump's encoding, and a restore compares the
+// names in it with those that LoadFacts holds in UTF-8. So a database with
+// other names than ASCII ones, its own or those of its users, is dumped in
+// UTF-8, and any other in its own encoding: a row may hold a byte that means
+// no character, which fails a dump that converts it. Nothing converts from
+// SQL_ASCII.
+const pgDumpEncoding = `SELECT CASE WHEN getdatabaseencoding() NOT IN ('UTF8', 'SQL_ASCII') AND EXISTS (SELECT FROM (
+    SELECT nspname FROM pg_namespace UNION ALL SELECT relname FROM pg_class UNION ALL SELECT attname FROM pg_attribute
+    UNION ALL SELECT pg_get_userbyid(s.refobjid) FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid OR s.classid = 'pg_database'::regclass AND d.oid = s.objid
+      WHERE s.refclassid = 'pg_authid'::regclass AND d.datname = current_database()) n(name) WHERE name ~ '[^[:ascii:]]')
+  THEN 'UTF8' ELSE getdatabaseencoding() END;
+`
+
 // DumpCmd is the command that writes database db of inst to its output:
 // PostgreSQL's custom format, or MySQL statements that name no database, so
-// the dump loads into a database of any name. db must be a DumpableName.
-func DumpCmd(inst Instance, db string) dockerapi.ExecCreate {
+// the dump loads into a database of any name. db must be a DumpableName. The
+// encoding of a PostgreSQL dump is asked of the database.
+func DumpCmd(ctx context.Context, api Execer, inst Instance, db string) (dockerapi.ExecCreate, error) {
 	if inst.Engine == EnginePostgres {
-		return dockerapi.ExecCreate{Cmd: []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}, User: "postgres"}
+		encoding, err := execSQL(ctx, api, inst, db, pgDumpEncoding, nil)
+		if err != nil {
+			return dockerapi.ExecCreate{}, err
+		}
+		return dockerapi.ExecCreate{Cmd: []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}, User: "postgres",
+			Env: []string{"PGCLIENTENCODING=" + strings.TrimSpace(string(encoding))}}, nil
 	}
 	return dockerapi.ExecCreate{
 		Cmd: []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", db},
 		Env: []string{"MYSQL_PWD=" + inst.SuperPassword},
-	}
+	}, nil
 }
 
 // LoadCmd is the command that loads a dump DumpCmd wrote into database db

@@ -109,6 +109,10 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 		if strings.Contains(string(in), "mysql.user") {
 			return 0, nil, nil
 		}
+		if strings.Contains(string(in), "getdatabaseencoding()") {
+			_, _ = io.WriteString(stdout, "LATIN1\n")
+			return 0, nil, nil
+		}
 		for _, n := range f.names[container] {
 			_, _ = io.WriteString(stdout, strings.ToUpper(hex.EncodeToString([]byte(n)))+"\n")
 		}
@@ -288,9 +292,9 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 	}
 
 	dumps := d.ran("pg_dump")
-	if len(dumps) != 2 || dumps[0].container != "darkpanel-db-pg1" ||
+	if len(dumps) != 2 || dumps[0].container != "darkpanel-db-pg1" || !slices.Contains(dumps[0].env, "PGCLIENTENCODING=LATIN1") ||
 		!slices.Equal(dumps[0].cmd, []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=My.App-1"}) {
-		t.Errorf("pg_dump ran as %+v", dumps)
+		t.Errorf("pg_dump ran as %+v, want it in the encoding that the database named", dumps)
 	}
 	my := d.ran("mysqldump")
 	if len(my) != 1 || my[0].container != "darkpanel-db-my1" || !slices.Equal(my[0].env, []string{"MYSQL_PWD=" + dumpSuperPassword}) ||
@@ -424,6 +428,27 @@ func TestDumpFailureForgets(t *testing.T) {
 	}
 	if c := rec.Snapshots[0].Cause; !strings.Contains(c, "boom") || !strings.Contains(c, "unable to create lock") {
 		t.Errorf("cause %q, want the dump's failure and the forget's", c)
+	}
+}
+
+// A database that does not say in which encoding to dump it is not dumped,
+// and the others are.
+func TestDumpWithoutAnEncoding(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"shop"}
+	d.failOn = "getdatabaseencoding()"
+	r.apply("create", instancePlan("a", "pg1"))
+	r.numberSnapshots()
+	rec := r.mustRun("a")
+	if len(rec.Snapshots) != 2 || rec.State != RunPartial || rec.Snapshots[1].State != RunSucceeded {
+		t.Fatalf("record %+v, want partial with the globals stored", rec)
+	}
+	if s := rec.Snapshots[0]; s.State != RunFailed || s.ErrorCode != string(errcode.DatabasesEngineRefused) || !strings.Contains(s.Cause, "statement boom") || strings.Contains(s.Cause, dumpSuperPassword) {
+		t.Errorf("the dump of shop is recorded as %+v, want it failed with what the engine said and without the password", s)
+	}
+	if len(d.ran("pg_dump")) != 0 || r.pipe.inputs[0].err == nil {
+		t.Errorf("pg_dump ran %d times and restic read %+v, want no dump and no clean end", len(d.ran("pg_dump")), r.pipe.inputs[0])
 	}
 }
 

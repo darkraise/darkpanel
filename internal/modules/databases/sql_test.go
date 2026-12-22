@@ -207,20 +207,25 @@ func hexLines(names ...string) string {
 }
 
 func TestDumpCommands(t *testing.T) {
+	ctx := t.Context()
 	for _, db := range []string{"shop", "My.App-1", "-rf", "_x"} {
-		pg := DumpCmd(dumpPG, db)
-		if want := []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}; !slices.Equal(pg.Cmd, want) ||
-			pg.User != "postgres" || pg.AttachStdin || len(pg.Env) != 0 {
-			t.Errorf("PostgreSQL dump of %q is %+v, want %q as postgres without input", db, pg, want)
+		api := &askedPG{answers: map[string]string{"getdatabaseencoding()": "LATIN1"}}
+		pg, err := DumpCmd(ctx, api, dumpPG, db)
+		if want := []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}; err != nil || !slices.Equal(pg.Cmd, want) ||
+			pg.User != "postgres" || pg.AttachStdin || !slices.Equal(pg.Env, []string{"PGCLIENTENCODING=LATIN1"}) || !slices.Equal(api.databases(), []string{db}) {
+			t.Errorf("PostgreSQL dump of %q is %+v (%v), want %q as postgres without input, in the encoding that the database answers", db, pg, err, want)
 		}
-		my := DumpCmd(dumpMy, db)
+		my, err := DumpCmd(ctx, nil, dumpMy, db)
 		want := []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", db}
-		if !slices.Equal(my.Cmd, want) || !slices.Equal(my.Env, []string{"MYSQL_PWD=s3cretPW"}) || my.AttachStdin {
-			t.Errorf("MySQL dump of %q is %+v, want %q with the password in the environment", db, my, want)
+		if err != nil || !slices.Equal(my.Cmd, want) || !slices.Equal(my.Env, []string{"MYSQL_PWD=s3cretPW"}) || my.AttachStdin {
+			t.Errorf("MySQL dump of %q is %+v (%v), want %q with the password in the environment", db, my, err, want)
 		}
 		if slices.Contains(my.Cmd, "--databases") || strings.Contains(strings.Join(my.Cmd, " "), "s3cretPW") {
 			t.Errorf("MySQL dump of %q names --databases or the password: %q", db, my.Cmd)
 		}
+	}
+	if _, err := DumpCmd(ctx, &askedPG{fails: "getdatabaseencoding()"}, dumpPG, "shop"); errcode.From(err).Code != errcode.DatabasesEngineRefused {
+		t.Errorf("a database that does not answer gives %v, want %s", err, errcode.DatabasesEngineRefused)
 	}
 	for name, want := range map[string]bool{
 		"shop": true, "My.App-1": true, "_x": true, "-": true, strings.Repeat("a", 63): true,

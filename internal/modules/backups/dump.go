@@ -148,7 +148,11 @@ func globalsFile(inst databases.Instance) string { return inst.Name + "/globals.
 // dumpFeed writes the dump of database db of inst to w.
 func dumpFeed(api databases.Execer, inst databases.Instance, db string) func(ctx context.Context, w io.Writer) error {
 	return func(ctx context.Context, w io.Writer) error {
-		code, tail, err := api.ExecAttach(ctx, inst.Container, databases.DumpCmd(inst, db), nil, w)
+		cmd, err := databases.DumpCmd(ctx, api, inst, db)
+		if err != nil {
+			return fmt.Errorf("dump %s of instance %s: %w", db, inst.Name, err)
+		}
+		code, tail, err := api.ExecAttach(ctx, inst.Container, cmd, nil, w)
 		switch {
 		case err != nil:
 			return fmt.Errorf("dump %s of instance %s: %w", db, inst.Name, err)

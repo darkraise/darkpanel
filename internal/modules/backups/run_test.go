@@ -157,6 +157,10 @@ func (f *pipeFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdo
 	if f.backup == nil {
 		return nil
 	}
+	if in.err != nil && in.data == "" {
+		// The runner kills restic when its input fails.
+		return fmt.Errorf("platform: %s: %w", cmd.Path, in.err)
+	}
 	if err := f.backup(cmd, stdout); err != nil {
 		return err
 	}
