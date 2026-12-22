@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -807,6 +808,31 @@ func TestEditForgetsTheFetch(t *testing.T) {
 	if got := r.w.at[r.repo("shop")]; got != c3 {
 		t.Errorf("the checkout holds %.2s, want c3", got)
 	}
+}
+
+// An automatic deploy leaves the stack's data alone, one that is rolled back
+// too.
+func TestAutoDeployKeepsTheData(t *testing.T) {
+	r := newAutoRig(t)
+	keep := filepath.Join(r.treeDir, "shop", dataDir, "db", "keep.txt")
+	if err := os.WriteFile(keep, []byte("rows"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kept := func() {
+		t.Helper()
+		if b, err := os.ReadFile(keep); err != nil || string(b) != "rows" { //nolint:gosec // G304: a test's own file
+			t.Errorf("the data file holds %q (%v), want it as it was", b, err)
+		}
+	}
+	r.push(c2)
+	r.pass(6 * time.Minute)
+	r.is("after a push", c2, "c2")
+	kept()
+	r.w.unhealthy["sha256:bad-1-1"] = true
+	r.push(c3, "bad:1")
+	r.pass(6 * time.Minute)
+	r.is("after a broken push", c2, "c2", "c3")
+	kept()
 }
 
 var _ core.Notifier = (*autoRig)(nil)
