@@ -1159,6 +1159,23 @@ func TestInplaceVolume(t *testing.T) {
 		}
 	})
 
+	// The volume's data was moved to another disk. A snapshot of the mount
+	// point itself would hold nothing but the link.
+	t.Run("a mount point that is a link", func(t *testing.T) {
+		const disk = "/disk/pgdata"
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		r.links[pgdataPath], r.on[pgdataPath], r.on[disk] = disk, "link", "dir"
+		_, out := r.restored(in)
+		if b := r.fake.ran("backup"); len(b) != 1 || !slices.Equal(operands(b[0].Args), []string{disk}) || out.PreRestoreSnapshot != preRestoreID {
+			t.Errorf("the pre-restore snapshot %s is of %q, want one of %s", out.PreRestoreSnapshot, b, disk)
+		}
+		want := []string{"restore", id + ":" + pgdataPath, "--target", disk, "--delete"}
+		if got := resticArgs(r.fake.ran("restore")[0]); !slices.Equal(got, want) || !slices.Equal(out.Targets, []string{disk}) {
+			t.Errorf("restic %q over %q, want %q, which leaves the link", got, out.Targets, want)
+		}
+	})
+
 	t.Run("containers start again when a step fails", func(t *testing.T) {
 		for name, tt := range map[string]struct {
 			prepare    func(r *inplaceRig)
@@ -1424,6 +1441,27 @@ func TestInplacePlanNamesTheOwner(t *testing.T) {
 		}
 		if l := pv.Diff[0]; l.Op != "~" || !strings.Contains(l.Text, "owner and mode") {
 			t.Errorf("%s: the plan begins with %+v, want it to say that the owner and mode are the snapshot's", kind, l)
+		}
+	}
+}
+
+// restic puts a directory where the host has a link to one, as is left when
+// data moves to a bigger disk, and stores the link alone before that.
+func TestInplacePlanTellsOfLinks(t *testing.T) {
+	for _, kind := range []string{"files", "volume"} {
+		r := newInplaceRig(t)
+		if kind == "volume" {
+			r.volumeSnapshot(pgdataPath)
+		}
+		pv, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+			return l.Op == "~" && strings.Contains(l.Text, "symbolic link") && strings.Contains(l.Text, "replaced by that directory") &&
+				strings.Contains(l.Text, "pre-restore snapshot holds only the link")
+		}) {
+			t.Errorf("%s: the plan %+v does not say that a directory takes the place of a link", kind, pv.Diff)
 		}
 	}
 }

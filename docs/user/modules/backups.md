@@ -428,6 +428,14 @@ the host, which kills restic after at most 90 seconds and fails the change, and
 then open the runs of a plan, on which the agent starts the volume's containers
 again.
 
+A symbolic link on the host where the snapshot has a directory is replaced by
+that directory, as after you moved `/srv/media` to a bigger disk and left a link
+in its place. What the link leads to stays as it is, and the pre-restore
+snapshot holds only the link. restic does not put a link in the place of a
+directory that is not empty: to go back, remove that directory first, then
+restore the pre-restore snapshot. When the mount point of a volume is itself a
+link, the restore and its pre-restore snapshot go to where that leads.
+
 - **Files:** the paths you choose, or every path of the snapshot, are
   written back where they were, with the owner and mode they had. Files and
   directories that the snapshot does not hold stay as they are. The

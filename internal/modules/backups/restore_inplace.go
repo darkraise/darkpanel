@@ -392,6 +392,10 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 				strings.Join(running, ", ")})
 		}
 	}
+	if !ofInstance(in.Kind) {
+		diff = append(diff, core.DiffLine{Op: "~", Text: "a symbolic link on this host where the snapshot has a directory is replaced by that directory; " +
+			"what it leads to stays as it is, and the pre-restore snapshot holds only the link"})
+	}
 	if pre {
 		diff = append(diff, core.DiffLine{Op: "+", Text: "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from"})
 	}
