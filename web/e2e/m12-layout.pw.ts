@@ -474,6 +474,183 @@ for (const theme of THEMES) {
       }
     })
 
+    // UI-5, UX-10: the Databases tab and the sheet of an instance.
+    test(`databases ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "databases", state)
+      // A dialog or sheet taller than the window is shot whole in a tall one.
+      const tall = async (state: string) => {
+        await page.setViewportSize({ width: vp.width, height: 1500 })
+        await shot(state)
+        await page.setViewportSize(vp)
+      }
+      const tab = async (list: unknown = m12.instancesDefault) => {
+        await answerRead(page, "databases.instance.list", list)
+        await page.goto(url(`/hosts/${HOST_ID}/databases`))
+      }
+      const stopped = { ...m12.instancesDefault, instances: m12.instancesUnhealthy }
+      await boot(page, here, true)
+
+      await tab("hang")
+      await expect(page.getByLabel("Loading the database instances")).toBeVisible()
+      await shot("loading")
+      await tab("error")
+      await expect(page.getByRole("button", { name: "Retry" })).toBeVisible()
+      await shot("error")
+      await tab({ ...m12.instancesDefault, instances: [], keptVolumes: [] })
+      await expect(page.getByText("No database instances yet")).toBeVisible()
+      await shot("empty")
+      await tab(m12.instancesWorst)
+      await expect(page.getByText("No container").first()).toBeVisible()
+      if (vp.width === 1440) await expect(page.getByRole("button", { name: `Actions for ${m12.instancesWorst.instances[0]!.name}` }), "the row menu needs no sideways scroll").toBeInViewport({ ratio: 1 })
+      await shot("worst")
+      await tab(stopped)
+      await expect(page.getByText("Unhealthy")).toBeVisible()
+      await shot("unhealthy")
+      await page.getByRole("button", { name: "analytics", exact: true }).click()
+      await expect(page.getByText("The instance is not running. Start it to see its databases and users.")).toBeVisible()
+      await shot("sheet-stopped")
+
+      const sheet = async (output: unknown = m12.instanceDetail) => {
+        await answerRead(page, "databases.instance.get", output)
+        await tab()
+        await page.getByRole("button", { name: "shop-db", exact: true }).click()
+      }
+      await sheet("hang")
+      await expect(page.getByLabel("Loading the databases and users")).toBeVisible()
+      await shot("sheet-loading")
+      await sheet("error")
+      await expect(page.getByRole("dialog").getByRole("button", { name: "Retry" })).toBeVisible()
+      await shot("sheet-error")
+      await sheet(m12.instanceDetailWorst)
+      await expect(page.getByText("No access")).toBeAttached()
+      expect(await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth), "the sheet does not scroll sideways").toBe(true)
+      await tall("sheet-worst")
+      await sheet()
+      await expect(page.getByRole("table", { name: "Users" })).toBeVisible()
+      await shot("sheet")
+      await tall("sheet-whole")
+      await page.getByRole("button", { name: "Add database", exact: true }).click()
+      await page.getByLabel("Name").fill("shop")
+      await expect(page.getByText("shop already exists")).toBeVisible()
+      await shot("add-database")
+      await page.keyboard.press("Escape")
+      await page.getByRole("button", { name: "Add user" }).click()
+      await page.getByLabel("Name").fill("billing")
+      await shot("add-user")
+    })
+
+    // UX-6: the forms of the Databases tab, its passwords and a removal.
+    test(`databases forms ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "databases", state)
+      const tall = async (state: string) => {
+        await page.setViewportSize({ width: vp.width, height: 1500 })
+        await shot(state)
+        await page.setViewportSize(vp)
+      }
+      const tab = () => page.goto(url(`/hosts/${HOST_ID}/databases`))
+      await boot(page, here, true)
+
+      const change = { id: "change-db", hostId: HOST_ID, action: "databases.instance.create", version: 1, class: "compensable", state: "completed", actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null }
+      let output: { status: number; body: unknown } = { status: 200, body: { value: m12.instanceCreated } }
+      await page.route(/\/actions\/databases\.[^/]+\/v1\/plan$/, (r) => {
+        const action = /actions\/([^/]+)/.exec(r.request().url())![1]!
+        const { input } = r.request().postDataJSON() as { input: { name: string } }
+        const diff = [
+          { op: "-", text: "container darkpanel-db-analytics (mysql 8.4)" },
+          { op: "-", text: "volume darkpanel-db-analytics-data and every database in it; they cannot be restored" },
+          { op: " ", text: "last successful dump: never backed up" },
+        ]
+        const remove = action === "databases.instance.remove"
+        return r.fulfill(json({ planId: "plan-db", hostId: HOST_ID, action, version: 1, inputHash: "sha256:fixture", diff: remove ? diff : [{ op: "+", text: "container darkpanel-db-app from postgres:19 on network darkpanel-data" }], guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: remove ? input.name : null }))
+      })
+      await page.route(/\/actions\/databases\.[^/]+\/v1\/apply$/, (r) => r.fulfill(json(change)))
+      await page.route(/\/api\/v1\/changes\/change-db$/, (r) => r.fulfill(json(change)))
+      await page.route(/\/api\/v1\/changes\/change-db\/output$/, (r) => r.fulfill(json(output.body, output.status)))
+      const create = async (name: string, port: string) => {
+        await tab()
+        await page.getByRole("button", { name: "Add database instance" }).click()
+        await page.getByLabel("Name").fill(name)
+        await page.getByLabel("First database").fill("shop")
+        await page.getByLabel("Its owner").fill("shop")
+        await page.getByLabel("Loopback port (optional)").fill(port)
+        await page.getByLabel("Memory limit in MiB (optional)").fill("1024")
+      }
+      await create("Shop_DB", "15432")
+      await expect(page.getByText("shop-db already uses port 15432")).toBeVisible()
+      await tall("form-invalid")
+      for (const [state, answer, text] of [
+        ["password", { status: 200, body: { value: m12.instanceCreated } }, "This is the only time Darkpanel shows this password. Copy it now."],
+        ["password-shown", { status: 404, body: { type: "about:blank", title: "Not found", status: 404, detail: "no change", code: "change.not_found" } }, "This password was already shown. Reset the password to get a new one."],
+        ["password-error", { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "The controller is busy; try again", code: "unavailable" } }, "Couldn't read the password: The controller is busy; try again"],
+      ] as const) {
+        output = answer
+        await create("app", "15433")
+        if (state === "password") await tall("form")
+        await page.getByRole("button", { name: "Review change" }).click()
+        await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
+        if (state === "password") await shot("review")
+        await page.getByRole("button", { name: "Apply" }).click()
+        await expect(page.getByText(text)).toBeVisible()
+        await shot(state)
+      }
+
+      await page.route(/\/actions\/databases\.superuser\.reveal\/v1\/reveal$/, (r) => r.fulfill(json({ value: m12.superuserPassword })))
+      await tab()
+      await page.getByRole("button", { name: "shop-db", exact: true }).click()
+      await page.getByRole("button", { name: "Reveal superuser password" }).click()
+      await expect(page.getByRole("dialog", { name: "Superuser password of shop-db" })).toBeVisible()
+      await shot("superuser")
+
+      const menu = async (of: string, item: string) => {
+        await page.getByRole("button", { name: `Actions for ${of}` }).click()
+        await page.getByRole("menuitem", { name: item, exact: true }).click()
+      }
+      await tab()
+      await page.getByRole("button", { name: "Actions for shop-db" }).click()
+      await expect(page.getByRole("menuitem", { name: "Automatic updates" })).toBeVisible()
+      await shot("menu")
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("table", { name: "Kept data volumes" })).toBeVisible()
+      await shot("default")
+      await menu("shop-db", "Automatic updates")
+      await shot("updates")
+      await page.getByLabel("To", { exact: true }).fill("03:30")
+      await expect(page.getByText("The window is at least 1 hour long")).toBeVisible()
+      await shot("updates-short")
+      await tab()
+      await menu("analytics", "Remove")
+      await shot("remove")
+      await page.getByRole("checkbox", { name: "Also delete the data volume" }).click()
+      await expect(page.getByText("The databases cannot be restored")).toBeVisible()
+      await shot("remove-data")
+      await page.getByRole("button", { name: "Review change" }).click()
+      await expect(page.getByLabel("Type analytics to confirm")).toBeVisible()
+      await shot("remove-review")
+    })
+
+    // UX-1, UX-9: the Databases tab of a viewer and an operator, and of a host
+    // without Docker.
+    test(`databases roles ${vp.width} ${theme}`, async ({ page }) => {
+      for (const scope of ["read", "operate"] as const) {
+        await page.unrouteAll({ behavior: "ignoreErrors" })
+        await boot(page, here, scope)
+        await page.goto(url(`/hosts/${HOST_ID}/databases`))
+        await expect(page.getByRole("table", { name: "Database instances" })).toBeVisible()
+        await expect(page.getByRole("button", { name: /^Actions for/ })).toHaveCount(scope === "read" ? 0 : 2)
+        await expect(page.getByRole("button", { name: /^(Add|Delete)/ })).toHaveCount(0)
+        await snap(page, here, "databases", scope === "read" ? "viewer" : "operator")
+      }
+      await page.getByRole("button", { name: "shop-db", exact: true }).click()
+      await expect(page.getByRole("table", { name: "Users" })).toBeVisible()
+      await expect(page.getByRole("button", { name: /^(Add|Drop|Reset|Reveal)/ })).toHaveCount(0)
+      await snap(page, here, "databases", "sheet-operator")
+      await page.unrouteAll({ behavior: "ignoreErrors" })
+      await boot(page, here, true, (h) => ({ ...h, modules: h.modules.map((m) => (m.id === "databases" ? { ...m, available: false, reason: "Install Docker to use databases: the Docker Engine does not answer" } : m)) }))
+      await page.goto(url(`/hosts/${HOST_ID}/databases`))
+      await expect(page.getByRole("heading", { name: "Install Docker to use databases" })).toBeVisible()
+      await snap(page, here, "databases", "docker-missing")
+    })
+
     // UX-1: what a viewer, an operator and an admin of this host only see of
     // the Backups tab.
     test(`backups roles ${vp.width} ${theme}`, async ({ page }) => {

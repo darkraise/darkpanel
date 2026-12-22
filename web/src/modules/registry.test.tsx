@@ -115,3 +115,25 @@ describe("M11 tabs by role", () => {
     expect(screen.queryByRole("link", { name: "Console" })).toBeNull()
   })
 })
+
+describe("Databases without Docker", () => {
+  test.each<[string, Scope, Session]>([
+    ["a viewer", "read", memberSession()],
+    ["an operator", "operate", memberSession()],
+    ["an admin", "admin", adminSession],
+  ])("%s reads what is missing and is offered no action", async (_, scope, session) => {
+    const reason = "Install Docker to use databases: the Docker Engine does not answer"
+    const host = makeHost({ scope, modules: [{ id: "databases", version: 1, enabled: true, available: false, reason, checkedAt: null }] })
+    const calls = stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [host] } } } })
+    renderWithProviders(
+      <Routes>
+        <Route path="/hosts/:hostId/:moduleId/*" element={<HostPage />} />
+      </Routes>,
+      { path: "/hosts/h1/databases", session },
+    )
+    expect(await screen.findByRole("heading", { name: "Install Docker to use databases" })).toBeTruthy()
+    expect(screen.getByText("Database instances run as containers on this host.")).toBeTruthy()
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Why Docker is unavailable"])
+    expect(calls.some((c) => c.path.includes("databases."))).toBe(false)
+  })
+})

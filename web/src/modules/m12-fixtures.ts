@@ -472,6 +472,47 @@ export const instanceCreated = {
   password: "Qm7vT2xLp9cR4wZ8nB3kH6yF",
 }
 
+// A user's new password, shown once (databases.user.create,
+// databases.user.reset-password).
+export const userPassword = { name: "shop-db", user: "reporting", password: "Zt4mK8sVq1xWc6Yb3NfHj9Ld" }
+
+export const superuserPassword = { user: "postgres", password: "Hn5rP2wTz7eXa9Gk4UvBs8Dq" }
+
+// 30 instances with the longest names, in every state, and 12 kept volumes.
+export const instancesWorst: typeof instancesDefault = {
+  ...instancesDefault,
+  instances: Array.from({ length: 30 }, (_, i): M12Instance => {
+    const up = i % 5 !== 3
+    return {
+      ...instancesDefault.instances[i % 2]!,
+      name: `tenant-${String(i).padStart(2, "0")}-${"x".repeat(21)}`,
+      state: up ? (i % 5 === 4 ? "restarting" : "running") : i % 2 === 0 ? "missing" : "exited",
+      health: up ? ["healthy", "unhealthy", "starting"][i % 3]! : "",
+      dataBytes: up && i % 7 !== 6 ? 9_400_000_000_000 : null,
+      ...(up && i % 7 !== 6 ? {} : { dataBytesNote: up ? "the size could not be read: the engine did not answer within 10 s" : "the instance is not running" }),
+      loopbackPort: 15432 + i,
+    }
+  }),
+  keptVolumes: Array.from({ length: 12 }, (_, i) => {
+    const instance = `former-${String(i).padStart(2, "0")}-${"x".repeat(21)}`
+    return { name: `darkpanel-db-${instance}-data`, instance, createdAt: at(60 * 24 * i) }
+  }),
+}
+
+const LONGEST = (i: number) => `tenant_${String(i).padStart(2, "0")}_${"segment".repeat(8)}`.slice(0, 63)
+
+// Names of 63 characters, a user of every database, one of none, and names
+// made by hand that the module's actions do not take.
+export const instanceDetailWorst: typeof instanceDetail = {
+  ...instanceDetail,
+  databases: [...Array.from({ length: 20 }, (_, i) => ({ name: LONGEST(i), bytes: 9_400_000_000 * (i + 1) })), { name: "Legacy-Shop", bytes: 8_000_000 }],
+  users: [
+    { name: LONGEST(0), grants: Array.from({ length: 20 }, (_, i) => ({ database: LONGEST(i), access: i === 0 ? "owner" : "read-only" })) },
+    { name: LONGEST(1), grants: [] },
+    { name: "App-User", grants: [{ database: "Legacy-Shop", access: "read-only" }] },
+  ],
+}
+
 // ---- Stacks (stacks.stack.list, stacks.stack.get)
 
 export interface M12AutoAttempt {

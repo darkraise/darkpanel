@@ -5,6 +5,7 @@ import {
   Cloud,
   Cog,
   Container,
+  Database,
   DatabaseBackup,
   ExternalLink,
   Globe,
@@ -49,6 +50,13 @@ export const moduleRegistry: ModuleEntry[] = [
     icon: Container,
     routes: lazy(() => import("./docker/routes")),
     unavailable: lazy(() => import("./system/docker-install-panel").then((m) => ({ default: m.DockerInstallPanel }))),
+  },
+  {
+    id: "databases",
+    label: "Databases",
+    icon: Database,
+    routes: lazy(() => import("./databases/routes")),
+    unavailable: lazy(() => import("./databases/docker-missing").then((m) => ({ default: m.DockerMissing }))),
   },
   { id: "tailscale", label: "Tailscale", icon: Network, routes: lazy(() => import("./tailscale/routes")) },
   {

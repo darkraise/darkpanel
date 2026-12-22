@@ -20,10 +20,35 @@ stopping, restarting and updating an instance needs `operate`; the reads need
 
 ## Use it in the web UI
 
-Each host's **Databases** tab lists its instances. A password is shown once in
-its own dialog when an action makes it, and never in a list or a plan.
-`databases.superuser.reveal` shows an instance's superuser password again,
-under a step-up.
+Each host's **Databases** tab lists its instances with their engine, state,
+size, loopback port and last dump. An instance's name opens a panel that shows
+how to reach it, its databases, its users with their access, and its automatic
+update window. Everyone who may read the host sees all of that, and nobody sees
+a password in it.
+
+- **Add database instance** asks for the values under [Instances](#instances)
+  and checks the names and the port as you type.
+- **Stop**, **Restart** and **Update**, or **Start** for a stopped instance, are
+  in the row's menu and need `operate`.
+- **Automatic updates** and **Remove** are in the same menu and need `admin`.
+- **Add database**, **Add user**, **Reset password** and **Drop** are in the
+  instance's panel and need `admin`. They need a running instance.
+- **Delete** on a kept data volume needs `admin`.
+
+Every change shows its plan first. Removing an instance, dropping a database or
+a user and deleting a kept volume also ask you to type the name.
+
+A password is shown once, in a dialog of its own, when the change that made it
+completes: the owner's with its connection string after a create, a user's after
+**Add user** or **Reset password**. You may close the change's dialog while it
+runs; stay on the tab, and the password opens there when it is ready. If you
+leave the tab before that, use **Reset password** to get a new one. **Reveal
+superuser password** in the panel shows the instance's superuser password again.
+Adding a user, resetting a password and revealing ask for your authenticator
+code.
+
+On a host whose Docker does not answer, the tab says "Install Docker to use
+databases" and offers nothing else.
 
 Darkpanel does not upgrade an instance from one major version to another. To
 move to a new major, create an instance of the new major, dump each database

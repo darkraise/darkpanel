@@ -25,3 +25,12 @@ export const STACKED_BODY = "@max-3xl:flex @max-3xl:flex-col @max-3xl:gap-3"
 export const STACKED_ROW = "@max-3xl:flex @max-3xl:flex-col @max-3xl:gap-1 @max-3xl:rounded-lg @max-3xl:border @max-3xl:border-border @max-3xl:p-3"
 export const STACKED_CELL =
   "@max-3xl:flex @max-3xl:max-w-none @max-3xl:items-center @max-3xl:whitespace-normal @max-3xl:text-right @max-3xl:wrap-anywhere @max-3xl:justify-between @max-3xl:gap-3 @max-3xl:h-auto @max-3xl:overflow-visible @max-3xl:p-0 @max-3xl:text-left @max-3xl:before:shrink-0 @max-3xl:before:text-xs @max-3xl:before:text-muted-foreground @max-3xl:before:content-[attr(data-label)]"
+
+// The same for a table in a sheet, which is never as wide as 48rem: it stacks
+// below 28rem.
+export const SHEET_TABLE = "@max-md:block"
+export const SHEET_HEAD = "@max-md:sr-only"
+export const SHEET_BODY = "@max-md:flex @max-md:flex-col @max-md:gap-2"
+export const SHEET_ROW = "@max-md:flex @max-md:flex-col @max-md:gap-1 @max-md:rounded-lg @max-md:border @max-md:border-border @max-md:p-3"
+export const SHEET_CELL =
+  "@max-md:flex @max-md:max-w-none @max-md:items-center @max-md:whitespace-normal @max-md:wrap-anywhere @max-md:justify-between @max-md:gap-3 @max-md:h-auto @max-md:overflow-visible @max-md:p-0 @max-md:before:shrink-0 @max-md:before:text-xs @max-md:before:text-muted-foreground @max-md:before:content-[attr(data-label)]"
