@@ -104,6 +104,7 @@ func TestHostRevoke(t *testing.T) {
 	e.setHostState("h2", core.HostEnrolled)
 	e.addCert("h2", "a1")
 	e.addCert("h1", "b1")
+	e.exec(`UPDATE core_hosts SET controller_address = 'agents.example.com:7443' WHERE id = 'h2'`)
 	e.exec(`INSERT INTO core_enroll_tokens (host_id, hash, expires_at, created_at) VALUES ('h2', x'00', ?, ?)`,
 		formatTime(t0.Add(time.Hour)), formatTime(t0))
 	in := core.HostIDInput{HostID: "h2"}
@@ -130,6 +131,9 @@ func TestHostRevoke(t *testing.T) {
 	}
 	if got.ID != "h2" || got.State != core.HostRevoked || got.Online {
 		t.Errorf("output = %+v, want h2 revoked and offline", got)
+	}
+	if got.ControllerAddress != nil {
+		t.Errorf("the change records the address %s, which whoever sees the change could read", *got.ControllerAddress)
 	}
 	if n := e.count(`SELECT count(*) FROM core_agent_certs WHERE host_id = 'h2' AND revoked_at IS NOT NULL`); n != 1 {
 		t.Errorf("revoked certificates of h2 = %d, want 1", n)

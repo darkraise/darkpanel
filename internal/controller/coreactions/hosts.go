@@ -53,7 +53,7 @@ func (h hostList) Read(ctx context.Context, env core.Env, _ NoInput) (core.HostL
 		if !access.Sees(id) {
 			continue
 		}
-		host, err := h.m.hostView(ctx, env, id)
+		host, err := h.m.host(ctx, env, id)
 		switch {
 		case errcode.From(err).Code == errcode.NotFound: // deleted since
 			continue
@@ -61,6 +61,9 @@ func (h hostList) Read(ctx context.Context, env core.Env, _ NoInput) (core.HostL
 			return core.HostList{}, err
 		}
 		host.Scope = access.On(id)
+		if !host.Scope.Allows(core.ScopeAdmin) {
+			host.ControllerAddress = nil
+		}
 		out.Hosts = append(out.Hosts, host)
 	}
 	return out, nil
@@ -85,14 +88,14 @@ func hostIDs(ctx context.Context, q querier) ([]string, error) {
 }
 
 // hostColumns are the core_hosts columns scanHost reads, in its order.
-const hostColumns = `id, name, is_local, state, last_seen_at, agent_version, protocol_version, os, arch`
+const hostColumns = `id, name, is_local, state, last_seen_at, agent_version, protocol_version, os, arch, controller_address`
 
 // scanHost reads one row of hostColumns: the stored half of a Host.
 func scanHost(row interface{ Scan(dest ...any) error }) (core.Host, error) {
 	var h core.Host
-	var lastSeen, version, osName, arch sql.NullString
+	var lastSeen, version, osName, arch, address sql.NullString
 	var protocol sql.NullInt64
-	if err := row.Scan(&h.ID, &h.Name, &h.IsLocal, &h.State, &lastSeen, &version, &protocol, &osName, &arch); err != nil {
+	if err := row.Scan(&h.ID, &h.Name, &h.IsLocal, &h.State, &lastSeen, &version, &protocol, &osName, &arch, &address); err != nil {
 		return core.Host{}, err
 	}
 	if lastSeen.Valid {
@@ -106,7 +109,7 @@ func scanHost(row interface{ Scan(dest ...any) error }) (core.Host, error) {
 		p := int(protocol.Int64)
 		h.ProtocolVersion = &p
 	}
-	h.AgentVersion, h.OS, h.Arch = nullable(version), nullable(osName), nullable(arch)
+	h.AgentVersion, h.OS, h.Arch, h.ControllerAddress = nullable(version), nullable(osName), nullable(arch), nullable(address)
 	return h, nil
 }
 
@@ -117,10 +120,10 @@ func nullable(s sql.NullString) *string {
 	return &s.String
 }
 
-// hostView returns hostID as core.host.list shows it, or not_found. It asks
-// for the host's agent before it reads the row: that greets an agent that has
-// just connected, and the greeting stores what the agent says of itself.
-func (m module) hostView(ctx context.Context, env core.Env, hostID string) (core.Host, error) {
+// host returns hostID, or not_found. It asks for the host's agent before it
+// reads the row: that greets an agent that has just connected, and the
+// greeting stores what the agent says of itself.
+func (m module) host(ctx context.Context, env core.Env, hostID string) (core.Host, error) {
 	live := online(ctx, env, hostID)
 	q := env.DB.Read()
 	h, err := scanHost(q.QueryRowContext(ctx, `SELECT `+hostColumns+` FROM core_hosts WHERE id = ?`, hostID))

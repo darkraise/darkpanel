@@ -268,8 +268,8 @@ func (d greetingDirectory) Agent(_ context.Context, hostID string) (core.AgentCl
 		d.e.exec(`DELETE FROM core_hosts WHERE id = ?`, hostID)
 		return nil, errcode.New(errcode.NotFound, "no host "+hostID)
 	}
-	d.e.exec(`UPDATE core_hosts SET last_seen_at = ?, agent_version = '1.3.0', protocol_version = 1, os = 'linux', arch = 'arm64'
-		WHERE id = ?`, formatTime(t0.Add(time.Minute)), hostID)
+	d.e.exec(`UPDATE core_hosts SET last_seen_at = ?, agent_version = '1.3.0', protocol_version = 1, os = 'linux', arch = 'arm64',
+		controller_address = 'agents.example.com:7443' WHERE id = ?`, formatTime(t0.Add(time.Minute)), hostID)
 	return &coretest.FakeAgent{}, nil
 }
 
@@ -280,7 +280,7 @@ func TestHostListAfterGreeting(t *testing.T) {
 	e := newTestEnv(t)
 	e.addHost("h1", "alpha", false)
 	e.addHost("h2", "beta", false)
-	e.exec(`UPDATE core_hosts SET state = 'enrolled', agent_version = '1.2.0', os = 'plan9'`)
+	e.exec(`UPDATE core_hosts SET state = 'enrolled', agent_version = '1.2.0', os = 'plan9', controller_address = 'old.example.com:7443'`)
 	got, err := hostList{module{d: Deps{Version: "1.3.0"}}}.Read(context.Background(),
 		core.Env{DB: e.db, Agents: greetingDirectory{e, "h2"}, Principal: root}, NoInput{})
 	if err != nil {
@@ -288,9 +288,47 @@ func TestHostListAfterGreeting(t *testing.T) {
 	}
 	want := []core.Host{{ID: "h1", Name: "alpha", State: core.HostEnrolled, Online: true, LastSeenAt: ptr(t0.Add(time.Minute)),
 		AgentVersion: ptr("1.3.0"), ProtocolVersion: ptr(1), OS: ptr("linux"), Arch: ptr("arm64"), Supported: true,
-		Modules: []core.ModuleState{}, Scope: core.ScopeAdmin}}
+		Modules: []core.ModuleState{}, Scope: core.ScopeAdmin, ControllerAddress: ptr("agents.example.com:7443")}}
 	if !reflect.DeepEqual(got.Hosts, want) {
 		t.Errorf("hosts = %+v\nwant    %+v", got.Hosts, want)
+	}
+}
+
+// TestHostListDialAddress: whoever is admin on a host reads which address its
+// agent dials; everybody else reads null, and so does an admin for an agent
+// that has not said it.
+func TestHostListDialAddress(t *testing.T) {
+	e := newTestEnv(t)
+	e.addHost("h1", "alpha", false)
+	e.addHost("h2", "beta", false)
+	e.addHost("h3", "gamma", false)
+	e.exec(`UPDATE core_hosts SET controller_address = 'agents.example.com:7443' WHERE id <> 'h3'`)
+	as := func(a core.Access) core.Principal { return core.Principal{Actor: "user:u", UserID: "u", Access: a} }
+	const address = "agents.example.com:7443"
+	for name, c := range map[string]struct {
+		p    core.Principal
+		want map[string]string
+	}{
+		"admin":                  {root, map[string]string{"h1": address, "h2": address, "h3": ""}},
+		"read token of an admin": {as(core.Access{Fleet: true, All: core.ScopeRead}), map[string]string{"h1": "", "h2": "", "h3": ""}},
+		"operator":               {as(core.Access{All: core.ScopeOperate}), map[string]string{"h1": "", "h2": "", "h3": ""}},
+		"admin of one host": {as(core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin, "h2": core.ScopeOperate}}),
+			map[string]string{"h1": address, "h2": ""}},
+	} {
+		var list core.HostList
+		if err := e.read(c.p, "core.host.list", NoInput{}, &list); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, h := range list.Hosts {
+			got[h.ID] = ""
+			if h.ControllerAddress != nil {
+				got[h.ID] = *h.ControllerAddress
+			}
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: addresses = %v, want %v", name, got, c.want)
+		}
 	}
 }
 
@@ -371,7 +409,7 @@ func TestHostListJSON(t *testing.T) {
 	want := `{"hosts":[{"id":"h1","name":"alpha","isLocal":true,"state":"pending","online":true,"lastSeenAt":null,` +
 		`"agentVersion":null,"protocolVersion":null,"os":null,"arch":null,"supported":false,"modules":[` +
 		`{"id":"demo","version":1,"enabled":true,"available":true,"reason":null,"checkedAt":"2026-10-17T00:00:00Z"}],` +
-		`"ingestion":null,"scope":"admin"}]}`
+		`"ingestion":null,"controllerAddress":null,"scope":"admin"}]}`
 	if !jsonEqual(t, raw, want) {
 		t.Errorf("output = %s\nwant     %s", raw, want)
 	}

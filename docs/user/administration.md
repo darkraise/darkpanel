@@ -152,7 +152,8 @@ A host is pending until its agent enrolls, then enrolled, and revoked after
   `--tailnet-join --tags <tag>` to get a bootstrap bundle that joins the host to
   the tailnet first. Undo it with `core.host.delete`.
 - `core.host.list`: `darkpanel host list` needs `read`. It lists the hosts with
-  the state of every module on each.
+  the state of every module on each. An admin of a host also sees at which
+  address its agent dials the controller.
 - `core.host.token`: `darkpanel host token --host-id <id>` needs `admin`. It
   issues a pending or revoked host, other than the local one, a new one-hour
   token that replaces any earlier one. It cannot be undone.

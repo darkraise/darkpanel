@@ -189,6 +189,17 @@
               "admin"
             ],
             "description": "The caller's scope on the host: read, operate or admin."
+          },
+          "controllerAddress": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "The host:port at which the agent dials this controller; null for a caller below admin on the host, for an agent that has not said it, and in the answer of a change."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -205,7 +216,8 @@
           "arch",
           "supported",
           "modules",
-          "ingestion"
+          "ingestion",
+          "controllerAddress"
         ]
       },
       "IngestionStatus": {

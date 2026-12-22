@@ -235,6 +235,53 @@ func TestAgentRefusesUnknownAndMismatchedHosts(t *testing.T) {
 	}
 }
 
+// TestHelloStoresDialAddress: the address an agent says it dials is kept
+// with its version, and dropped once an agent put back to an older version no
+// longer says it. Other hosts keep theirs.
+func TestHelloStoresDialAddress(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	stored := func(host string) string {
+		t.Helper()
+		var address sql.NullString
+		if err := h.db.Read().QueryRow("SELECT controller_address FROM core_hosts WHERE id = ?", host).Scan(&address); err != nil {
+			t.Fatal(err)
+		}
+		if !address.Valid {
+			return "<null>"
+		}
+		return address.String
+	}
+	says := func(host, address string) {
+		t.Helper()
+		h.clients.Add(host, &coretest.FakeAgent{HelloFunc: func(context.Context) (core.AgentHello, error) {
+			return core.AgentHello{ProtocolVersion: 1, BinaryVersion: "1.4.0", HostID: host, ControllerAddress: address}, nil
+		}})
+		if _, err := h.hosts.Agent(ctx, host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.addHost("h2")
+	h.addHost("h3")
+	if got := stored("h2"); got != "<null>" {
+		t.Errorf("before the first Hello the address is %q, want none", got)
+	}
+	says("h3", "other.example.com:7443")
+	for _, address := range []string{"agents.example.com:7443", "203.0.113.10:7443", ""} {
+		says("h2", address)
+		want := address
+		if want == "" {
+			want = "<null>"
+		}
+		if got := stored("h2"); got != want {
+			t.Errorf("after a Hello that names %q the address is %q, want %q", address, got, want)
+		}
+	}
+	if got := stored("h3"); got != "other.example.com:7443" {
+		t.Errorf("the address of h3 is %q after the Hellos of h2", got)
+	}
+}
+
 func TestHelloSkipsModulesTheRegistryLacks(t *testing.T) {
 	h := newHarness(t)
 	h.clients = NewStaticClients()

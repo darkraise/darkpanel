@@ -91,6 +91,10 @@ type Host struct {
 	Modules         []ModuleState    `json:"modules" jsonschema_description:"Every compiled-in module's state on the host."`
 	Ingestion       *IngestionStatus `json:"ingestion" jsonschema:"nullable" jsonschema_description:"Journal ingestion health; null until the controller first ingests the host's journal."`
 	Scope           Scope            `json:"scope,omitempty" jsonschema:"enum=read,enum=operate,enum=admin" jsonschema_description:"The caller's scope on the host: read, operate or admin."`
+
+	// ControllerAddress is only for callers who are admin on the host. No
+	// change's output holds it, because others may read that.
+	ControllerAddress *string `json:"controllerAddress" jsonschema:"nullable" jsonschema_description:"The host:port at which the agent dials this controller; null for a caller below admin on the host, for an agent that has not said it, and in the answer of a change."`
 }
 
 // IngestionStatus is a host's journal ingestion health.

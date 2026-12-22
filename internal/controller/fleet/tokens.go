@@ -138,7 +138,9 @@ func (a *Authority) Enroll(ctx context.Context, token string, csrPEM []byte) (En
 			}
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE core_hosts SET state = ?, enrolled_at = ? WHERE id = ?`,
+		// The token may name another address than the one the host's agent
+		// dialled so far; its next Hello says which.
+		if _, err := tx.ExecContext(ctx, `UPDATE core_hosts SET state = ?, enrolled_at = ?, controller_address = NULL WHERE id = ?`,
 			core.HostEnrolled, formatTime(now), t.HostID); err != nil {
 			return fmt.Errorf("fleet: enroll: mark host enrolled: %w", err)
 		}

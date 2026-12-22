@@ -277,6 +277,9 @@ func TestFleetEndToEnd(t *testing.T) {
 		!h.Supported {
 		t.Errorf("host after its agent connected: %+v, want enrolled and supported with its versions and platform", h)
 	}
+	if h.ControllerAddress == nil || *h.ControllerAddress != agentAddr {
+		t.Errorf("the address the agent dials = %v, want the one of its enrollment token, %s", h.ControllerAddress, agentAddr)
+	}
 
 	// A resource through the controller, mTLS and the agent API (R22, R26).
 	var summary struct {
@@ -332,16 +335,28 @@ func TestFleetEndToEnd(t *testing.T) {
 		t.Errorf("host after its redial was refused: %+v, want revoked and offline", h)
 	}
 
-	// A new token re-enrolls the host; the running daemon takes up the new
-	// credentials (R23).
-	reissued := e.applyPlanned("core.host.token", map[string]any{"hostId": hostID, "controllerAddress": agentAddr})
+	// A new token re-enrolls the host, here with another address of the
+	// controller; the running daemon takes up the new credentials (R23). What
+	// the agent dialled before is not shown as the host's address any more.
+	_, port, err := net.SplitHostPort(agentAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newAddr := net.JoinHostPort("localhost", port)
+	reissued := e.applyPlanned("core.host.token", map[string]any{"hostId": hostID, "controllerAddress": newAddr})
 	if err := json.Unmarshal(reissued.Output, &grant); err != nil || grant.Token == "" {
 		t.Fatalf("core.host.token output %s (%v), want a token", reissued.Output, err)
 	}
 	agent.enroll(grant.Token)
-	eventually(t, "the re-enrolled agent online", agent.skipWaits, online)
-	if h := e.host(hostID); h.State != core.HostEnrolled {
-		t.Errorf("host after re-enrollment: %+v, want enrolled", h)
+	eventually(t, "the re-enrolled agent online", agent.skipWaits, func() bool {
+		h = e.host(hostID)
+		if h.ControllerAddress != nil && *h.ControllerAddress != newAddr {
+			t.Fatalf("the host enrolled with %s is said to dial %s", newAddr, *h.ControllerAddress)
+		}
+		return h.Online
+	})
+	if h.State != core.HostEnrolled || h.ControllerAddress == nil {
+		t.Errorf("host after re-enrollment: %+v, want enrolled, dialling %s", h, newAddr)
 	}
 
 	// The agent keeps serving its socket while the controller is down (R28).

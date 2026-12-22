@@ -238,6 +238,7 @@ Returned in the `output` field of the change that apply returns.
 | `host` | object | yes | The host the token enrolls. |
 | `host.agentVersion` | string or null | yes |  |
 | `host.arch` | string or null | yes |  |
+| `host.controllerAddress` | string or null | yes |  |
 | `host.id` | string | yes | Host id. |
 | `host.ingestion` | object or null | yes |  |
 | `host.isLocal` | boolean | yes | Whether the host runs this controller. |
@@ -285,6 +286,7 @@ Returned in the `output` field of the change that apply returns.
 |---|---|---|---|
 | `agentVersion` | string or null | yes |  |
 | `arch` | string or null | yes |  |
+| `controllerAddress` | string or null | yes |  |
 | `id` | string | yes | Host id. |
 | `ingestion` | object or null | yes |  |
 | `isLocal` | boolean | yes | Whether the host runs this controller. |
@@ -329,6 +331,7 @@ Returned in the `output` field of the response.
 | `hosts` | array of object | yes | Every host, the local host first, then by name. |
 | `hosts[].agentVersion` | string or null | yes |  |
 | `hosts[].arch` | string or null | yes |  |
+| `hosts[].controllerAddress` | string or null | yes |  |
 | `hosts[].id` | string | yes | Host id. |
 | `hosts[].ingestion` | object or null | yes |  |
 | `hosts[].isLocal` | boolean | yes | Whether the host runs this controller. |
@@ -375,6 +378,7 @@ Returned in the `output` field of the change that apply returns.
 |---|---|---|---|
 | `agentVersion` | string or null | yes |  |
 | `arch` | string or null | yes |  |
+| `controllerAddress` | string or null | yes |  |
 | `id` | string | yes | Host id. |
 | `ingestion` | object or null | yes |  |
 | `isLocal` | boolean | yes | Whether the host runs this controller. |
@@ -425,6 +429,7 @@ Returned in the `output` field of the change that apply returns.
 | `host` | object | yes | The host the token enrolls. |
 | `host.agentVersion` | string or null | yes |  |
 | `host.arch` | string or null | yes |  |
+| `host.controllerAddress` | string or null | yes |  |
 | `host.id` | string | yes | Host id. |
 | `host.ingestion` | object or null | yes |  |
 | `host.isLocal` | boolean | yes | Whether the host runs this controller. |

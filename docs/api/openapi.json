@@ -5574,6 +5574,17 @@
               }
             ]
           },
+          "controllerAddress": {
+            "oneOf": [
+              {
+                "description": "The host:port at which the agent dials this controller; null for a caller below admin on the host, for an agent that has not said it, and in the answer of a change.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "description": "Host id.",
             "type": "string"
@@ -5678,7 +5689,8 @@
           "arch",
           "supported",
           "modules",
-          "ingestion"
+          "ingestion",
+          "controllerAddress"
         ],
         "type": "object"
       },
@@ -5808,6 +5820,17 @@
               }
             ]
           },
+          "controllerAddress": {
+            "oneOf": [
+              {
+                "description": "The host:port at which the agent dials this controller; null for a caller below admin on the host, for an agent that has not said it, and in the answer of a change.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "description": "Host id.",
             "type": "string"
@@ -5912,7 +5935,8 @@
           "arch",
           "supported",
           "modules",
-          "ingestion"
+          "ingestion",
+          "controllerAddress"
         ],
         "type": "object"
       },
@@ -6033,6 +6057,17 @@
               }
             ]
           },
+          "controllerAddress": {
+            "oneOf": [
+              {
+                "description": "The host:port at which the agent dials this controller; null for a caller below admin on the host, for an agent that has not said it, and in the answer of a change.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "description": "Host id.",
             "type": "string"
@@ -6137,7 +6172,8 @@
           "arch",
           "supported",
           "modules",
-          "ingestion"
+          "ingestion",
+          "controllerAddress"
         ],
         "type": "object"
       },
@@ -6282,6 +6318,17 @@
               }
             ]
           },
+          "controllerAddress": {
+            "oneOf": [
+              {
+                "description": "The host:port at which the agent dials this controller; null for a caller below admin on the host, for an agent that has not said it, and in the answer of a change.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "description": "Host id.",
             "type": "string"
@@ -6386,7 +6433,8 @@
           "arch",
           "supported",
           "modules",
-          "ingestion"
+          "ingestion",
+          "controllerAddress"
         ],
         "type": "object"
       },
@@ -6550,6 +6598,17 @@
               }
             ]
           },
+          "controllerAddress": {
+            "oneOf": [
+              {
+                "description": "The host:port at which the agent dials this controller; null for a caller below admin on the host, for an agent that has not said it, and in the answer of a change.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "description": "Host id.",
             "type": "string"
@@ -6654,7 +6713,8 @@
           "arch",
           "supported",
           "modules",
-          "ingestion"
+          "ingestion",
+          "controllerAddress"
         ],
         "type": "object"
       },

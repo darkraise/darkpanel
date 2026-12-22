@@ -46,6 +46,14 @@ func readHost(ctx context.Context, q querier, hostID string) (hostRecord, error)
 	return r, nil
 }
 
+// hostView returns hostID as core.host.list shows it to a caller below admin,
+// or not_found. It becomes the output of a change, which such callers may read.
+func (m module) hostView(ctx context.Context, env core.Env, hostID string) (core.Host, error) {
+	h, err := m.host(ctx, env, hostID)
+	h.ControllerAddress = nil
+	return h, err
+}
+
 // disconnect closes hostID's live session once its revocation or deletion
 // has committed, so the agent's next dial meets the new state.
 func (m module) disconnect(hostID string) {

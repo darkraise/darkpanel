@@ -182,8 +182,8 @@ func (h *Hosts) JournalEpoch(hostID string) string {
 	return hello.JournalEpoch
 }
 
-// hello runs under hostID's lock. It writes the agent's version, protocol,
-// platform and last_seen_at to core_hosts, and available, reason and
+// hello runs under hostID's lock. It writes what the agent says about itself
+// and last_seen_at to its core_hosts row, and available, reason and
 // checked_at of every module the registry has; a missing row takes enabled
 // from the module's DefaultEnabled, and an existing row keeps its enabled,
 // which only core.module.enable and core.module.disable change. On success
@@ -206,8 +206,9 @@ func (h *Hosts) hello(ctx context.Context, hostID string, c core.AgentClient, ge
 	var flags []moduleFlag
 	err = h.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE core_hosts SET agent_version = ?, protocol_version = ?, os = ?, arch = ?, last_seen_at = ? WHERE id = ?`,
-			nullText(hello.BinaryVersion), hello.ProtocolVersion, nullText(hello.OS), nullText(hello.Arch), now, hostID); err != nil {
+			`UPDATE core_hosts SET agent_version = ?, protocol_version = ?, os = ?, arch = ?, controller_address = ?, last_seen_at = ? WHERE id = ?`,
+			nullText(hello.BinaryVersion), hello.ProtocolVersion, nullText(hello.OS), nullText(hello.Arch),
+			nullText(hello.ControllerAddress), now, hostID); err != nil {
 			return err
 		}
 		for _, st := range hello.Modules {

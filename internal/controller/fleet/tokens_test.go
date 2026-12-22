@@ -269,6 +269,9 @@ func TestRevokedHostReenrolls(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.Advance(time.Minute)
+	if _, err := db.Writer().Exec(`UPDATE core_hosts SET controller_address = 'old.example.com:7443' WHERE id = 'H1'`); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Write(ctx, func(tx *sql.Tx) error { return RevokeHost(ctx, tx, "H1", clock.Now()) }); err != nil {
 		t.Fatal(err)
 	}
@@ -277,6 +280,13 @@ func TestRevokedHostReenrolls(t *testing.T) {
 	second, err := a.Enroll(ctx, token, csr)
 	if err != nil {
 		t.Fatalf("re-enrollment of a revoked host: %v", err)
+	}
+	var dials *string
+	if err := db.Read().QueryRow(`SELECT controller_address FROM core_hosts WHERE id = 'H1'`).Scan(&dials); err != nil {
+		t.Fatal(err)
+	}
+	if dials != nil {
+		t.Errorf("the host enrolled again keeps the address %s, which its agent dialled before", *dials)
 	}
 	oldSerial := transport.SerialText(parseCert(t, first.Certificate).SerialNumber)
 	wantCode(t, a.CheckPeer(ctx, "H1", oldSerial), errcode.Forbidden, "certificate from before the revocation")
