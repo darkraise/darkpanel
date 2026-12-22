@@ -161,7 +161,11 @@ A host is pending until its agent enrolls, then enrolled, and revoked after
   live session. It cannot be undone.
 - `core.host.delete`: `darkpanel host delete --host-id <id>` needs `admin`. It
   deletes a pending or revoked host, other than the local one. It cannot be
-  undone.
+  undone. Any backup repository password the controller holds for the host can
+  no longer be used then, not even by a new record of the same name: without
+  their recovery kits, its backups cannot be opened. When only the machine is
+  gone, keep the record and give it a new machine, as the
+  [runbook](../runbook.md#restoring-a-host-from-its-backups) explains.
 - `core.host.enroll-local`: `sudo darkpanel host enroll-local` needs `admin` and
   is served only on the controller socket. It revokes the local host's agent
   credentials and issues a new enrollment token for `127.0.0.1:7443`. Use it

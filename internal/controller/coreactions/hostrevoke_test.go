@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -171,6 +173,13 @@ func TestHostDelete(t *testing.T) {
 	}
 	if pv.Confirmation != "web1" {
 		t.Errorf("confirmation = %q, want the host name web1", pv.Confirmation)
+	}
+	// Nobody reads a guide before pressing Delete: the plan is where it says
+	// what the deletion costs.
+	if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+		return l.Op == "-" && strings.Contains(l.Text, "backup repository password") && strings.Contains(l.Text, "recovery kit")
+	}) {
+		t.Errorf("the plan %+v does not say that the host's backups then need their recovery kits", pv.Diff)
 	}
 	v, err := e.apply(operator, pv.PlanID, "web1")
 	if err != nil || v.State != core.StateCompleted {

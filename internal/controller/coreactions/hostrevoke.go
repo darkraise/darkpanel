@@ -141,6 +141,8 @@ func (h hostDelete) Plan(ctx context.Context, env core.Env, in core.HostIDInput)
 		Diff: []core.DiffLine{
 			{Op: "-", Text: fmt.Sprintf("host %s (%s, %s), with its certificates, enrollment token, module state and update policy",
 				r.name, in.HostID, r.state)},
+			{Op: "-", Text: "the use of any backup repository password the controller holds for it: a new record of the same name cannot use one, " +
+				"so without their recovery kits its backups cannot be opened"},
 			{Op: " ", Text: "its audit entries are kept"},
 		},
 		Guards:       []core.Guard{local, enrolled},
