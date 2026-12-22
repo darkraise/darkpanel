@@ -3,7 +3,7 @@ import { LoaderCircle } from "lucide-react"
 import { Button, type ButtonProps } from "darkraise-ui/components/button"
 import { useHandOver } from "@/lib/return-focus"
 
-export interface BusyButtonProps extends Omit<ButtonProps, "asChild" | "loading"> {
+export interface BusyButtonProps extends Omit<ButtonProps, "asChild" | "loading" | "onKeyDown"> {
   busy: boolean
 }
 
@@ -21,6 +21,10 @@ export function BusyButton({ busy, onClick, children, ...props }: BusyButtonProp
         // Enter in a field of a form presses its submit button as well.
         if (busy) event.preventDefault()
         else onClick?.(event)
+      }}
+      onKeyDown={(event) => {
+        // Enter that is held down would press again as soon as the work ends.
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
       }}
     >
       {busy && <LoaderCircle aria-hidden className="animate-spin" />}

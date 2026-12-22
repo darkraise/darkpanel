@@ -37,3 +37,18 @@ test("a button that works says so, is not disabled and sends its form no second 
   await user.type(screen.getByLabelText("Name"), "x{Enter}")
   expect(onSubmit).toHaveBeenCalledTimes(1)
 })
+
+test("Enter that is held down presses it once", async () => {
+  const onClick = vi.fn()
+  render(
+    <BusyButton busy={false} onClick={onClick}>
+      Apply
+    </BusyButton>,
+  )
+  screen.getByRole("button", { name: "Apply" }).focus()
+  const user = userEvent.setup()
+  await user.keyboard("{Enter>3/}")
+  expect(onClick).toHaveBeenCalledTimes(1)
+  await user.keyboard("{Enter}")
+  expect(onClick).toHaveBeenCalledTimes(2)
+})

@@ -121,7 +121,8 @@ test("Reveal, when the code is not given", async ({ page }) => {
   await expect(reveal).toBeFocused()
 })
 
-test("Apply, when it is refused and when it goes through", async ({ page }) => {
+// runNow opens the change dialog of a plan's run, whose first apply is refused.
+async function runNow(page: Page) {
   await mockApi(page, { signedIn: true, m12: true })
   const plan = { planId: "p1", hostId: HOST_ID, action: "backups.plan.run", version: 1, inputHash: "h", diff: [{ op: "~", text: "start nightly-files" }], guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: null }
   const change = { id: "change-run", hostId: HOST_ID, action: "backups.plan.run", version: 1, class: "compensable", state: "completed", actor: "user:admin", createdAt: "2026-12-13T09:00:00Z", updatedAt: "2026-12-13T09:00:00Z", revertDeadline: null, output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null }
@@ -130,10 +131,37 @@ test("Apply, when it is refused and when it goes through", async ({ page }) => {
   const applied = await held(page, /backups\.plan\.run\/v1\/apply$/, (n) => (n === 0 ? refusal(409, "core.change_busy", "another change holds the plan") : { body: change }))
   await page.goto(url(`/hosts/${HOST_ID}/backups`))
   await page.getByRole("button", { name: "Run now: nightly-files" }).click()
+  return applied
+}
+
+test("Apply, when it is refused and when it goes through", async ({ page }) => {
+  const applied = await runNow(page)
   const button = await works(page, "Apply", applied)
   await expect(page.getByText("another change holds the plan")).toBeVisible()
   await expect(button).toBeFocused()
   await works(page, "Apply", applied)
+  await expect(page.getByTestId("change-done")).toBeVisible()
+  await expect(page.locator(".dr-overlay-footer").getByRole("button", { name: "Close" })).toBeFocused()
+})
+
+test("Enter held down applies once, and neither tries again nor closes the result", async ({ page }) => {
+  const applied = await runNow(page)
+  const button = page.getByRole("button", { name: "Apply", exact: true })
+  await expect(button).toBeEnabled()
+  await button.focus()
+  // A second down without an up between them is the key's repeat.
+  const hold = async (answer: () => Promise<void>) => {
+    await page.keyboard.down("Enter")
+    await expect(button).toHaveAttribute("aria-busy", "true")
+    applied.release()
+    await answer()
+    await page.keyboard.down("Enter")
+    await page.keyboard.up("Enter")
+  }
+  await hold(() => expect(page.getByText("another change holds the plan")).toBeVisible())
+  await expect(button).toHaveAttribute("aria-busy", "false")
+  expect(applied.asked()).toBe(1)
+  await hold(() => expect(page.getByTestId("change-done")).toBeVisible())
   await expect(page.getByTestId("change-done")).toBeVisible()
   await expect(page.locator(".dr-overlay-footer").getByRole("button", { name: "Close" })).toBeFocused()
 })
