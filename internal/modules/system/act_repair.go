@@ -58,7 +58,6 @@ func (h repairHandler) Plan(ctx context.Context, env core.Env, _ RepairInput) (c
 }
 
 func (h repairHandler) Task(ctx context.Context, env core.Env, _ RepairInput) (Applied, error) {
-	defer invalidateUpdates(env.HostID)
 	before, err := installedVersions(ctx, env)
 	if err != nil {
 		return Applied{}, core.Definite(err)

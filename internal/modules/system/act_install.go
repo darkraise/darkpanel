@@ -52,7 +52,6 @@ func (h installHandler) Plan(ctx context.Context, env core.Env, in InstallInput)
 // Task journals one effect for the set the plan installs, so the undo
 // removes that set and nothing it upgraded or removed.
 func (h installHandler) Task(ctx context.Context, env core.Env, in InstallInput) (Applied, error) {
-	defer invalidateUpdates(env.HostID)
 	if len(in.Names) == 0 {
 		return Applied{}, core.Definite(errcode.New(errcode.InvalidInput, "list the packages to install"))
 	}
@@ -200,7 +199,6 @@ func (h installHandler) Observe(ctx context.Context, env core.Env, e core.Effect
 // changed nothing, when removing them would remove anything more or a
 // protected package: something installed since depends on them.
 func (h installHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
-	defer invalidateUpdates(env.HostID)
 	set, err := installSet(e)
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)

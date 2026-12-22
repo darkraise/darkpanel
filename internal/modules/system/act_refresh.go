@@ -54,7 +54,6 @@ func (refreshHandler) Plan(context.Context, core.Env, RefreshInput) (core.PlanOu
 // One that failed without naming a source, as while another apt runs, leaves
 // the record alone: an empty one stands for a good refresh.
 func (refreshHandler) Task(ctx context.Context, env core.Env, _ RefreshInput) (Refreshed, error) {
-	defer invalidateUpdates(env.HostID)
 	out, runErr := aptExec(ctx, env, platform.SystemAptUpdate(""))
 	failed := failedSourcesOf(out)
 	if runErr != nil && len(failed) == 0 {

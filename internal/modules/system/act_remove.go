@@ -55,7 +55,6 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in RemoveInput) (
 }
 
 func (h removeHandler) Task(ctx context.Context, env core.Env, in RemoveInput) (Applied, error) {
-	defer invalidateUpdates(env.HostID)
 	verb, err := in.vector()
 	if err != nil {
 		return Applied{}, core.Definite(err)

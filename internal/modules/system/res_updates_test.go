@@ -20,10 +20,10 @@ func (h *sysHost) waiting(sim string, held ...string) {
 	h.run(shJoin(aptMark, platform.SystemAptMarkShowhold()), strings.Join(held, "\n")+"\n", 0)
 }
 
-// readUpdates is the updates resource, read again.
+// readUpdates is the updates resource, read again after a change of the host.
 func (h *sysHost) readUpdates(t *testing.T) Updates {
 	t.Helper()
-	invalidateUpdates("h1")
+	h.touch(dpkgStatus)
 	var out Updates
 	if err := json.Unmarshal([]byte(h.readResource(t, "updates")), &out); err != nil {
 		t.Fatal(err)
@@ -67,17 +67,51 @@ systemd:
 	if len(h.calls()) != n {
 		t.Fatal("second read within 60 s ran apt again")
 	}
-	// Additions to the plan's cases: invalidation and expiry read again.
-	invalidateUpdates("h1")
-	_ = h.readResource(t, "updates")
-	if len(h.calls()) == n {
-		t.Fatal("a read after invalidateUpdates answered from the cache")
-	}
-	n = len(h.calls())
 	h.clock.Advance(updatesTTL)
 	_ = h.readResource(t, "updates")
 	if len(h.calls()) == n {
 		t.Fatal("a read 60 s later answered from the cache")
+	}
+}
+
+// TestUpdatesFollowTheHost: a package change runs in a process of its own, or
+// in somebody's shell, so the answer kept for 60 s is told by the host's files
+// alone that it is out of date.
+func TestUpdatesFollowTheHost(t *testing.T) {
+	h := newSysHost(t)
+	h.updatesReadable()
+	read := func(m module) (ran bool) {
+		t.Helper()
+		n := len(h.calls())
+		if _, err := m.updates(t.Context(), h.env()); err != nil {
+			t.Fatal(err)
+		}
+		return len(h.calls()) > n
+	}
+	for what, file := range map[string]string{
+		"dpkg recorded a package":                    dpkgStatus,
+		"dpkg was cut off and left its journal":      dpkgJournal,
+		"apt fetched a list":                         aptLists,
+		"a refresh ended that found the lists fresh": failedSourcesFile,
+	} {
+		_ = read(h.mod())
+		if read(h.mod()) {
+			t.Errorf("%s: apt runs again although nothing changed", what)
+		}
+		h.touch(file)
+		if !read(h.mod()) {
+			t.Errorf("%s, and the old answer still stands", what)
+		}
+	}
+	// What changes while apt is read may be missing from the answer.
+	busy := h.mod()
+	busy.d.listDir = func(name string) ([]string, error) {
+		h.touch(dpkgStatus)
+		return h.listDir(name)
+	}
+	h.touch(aptLists)
+	if !read(busy) || !read(h.mod()) {
+		t.Error("a change in the middle of a read is not read again")
 	}
 }
 

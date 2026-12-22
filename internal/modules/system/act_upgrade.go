@@ -62,7 +62,6 @@ func (h upgradeHandler) Plan(ctx context.Context, env core.Env, in UpgradeInput)
 }
 
 func (h upgradeHandler) Task(ctx context.Context, env core.Env, in UpgradeInput) (Applied, error) {
-	defer invalidateUpdates(env.HostID)
 	verb, names, err := in.vector()
 	if err != nil {
 		return Applied{}, core.Definite(err)

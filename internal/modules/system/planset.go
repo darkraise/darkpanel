@@ -83,10 +83,8 @@ func withoutExempt(protected []Protected, exempt []string) []Protected {
 // runSet runs verb once the task's own re-simulation still shows the planned
 // set (the task's lock probe in simulateSet has already waited out a busy
 // apt; a root simulation takes no lock itself); a different set refuses
-// with system.plan_stale before anything changes. It drops the updates cache
-// on every exit.
+// with system.plan_stale before anything changes.
 func runSet(ctx context.Context, env core.Env, verb string, names []string, planned Sim) (Applied, error) {
-	defer invalidateUpdates(env.HostID)
 	now, err := aptResim(ctx, env, verb, names)
 	if err != nil {
 		return Applied{}, core.Definite(err)

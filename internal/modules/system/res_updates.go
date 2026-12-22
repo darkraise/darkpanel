@@ -23,12 +23,19 @@ const (
 	refreshStamp     = "/var/lib/apt/periodic/update-success-stamp" // Ubuntu's, of any refresh
 	dailyStamp       = "/var/lib/apt/periodic/update-stamp"         // apt's own, of its daily one
 	aptLists         = "/var/lib/apt/lists"
+	dpkgStatus       = "/var/lib/dpkg/status"
+	dpkgJournal      = "/var/lib/dpkg/updates"
 	failedSourcesDir = "/var/lib/darkpanel/system"
 	// failedSourcesFile lists the sources the last refresh could not fetch,
 	// one per line; the refresh action writes it in the module's managed
 	// directory. Without any, its time is that of a refresh that missed none.
 	failedSourcesFile = failedSourcesDir + "/failed-sources"
 )
+
+// updatesFiles are what a change of the packages or their lists leaves
+// changed: dpkg's records, or its journal alone when it was cut off, apt's
+// lists, and the end of a refresh that found nothing new.
+var updatesFiles = [...]string{dpkgStatus, dpkgJournal, aptLists, failedSourcesFile}
 
 // policyNames is how many names one run of apt-cache policy is given.
 const policyNames = 500
@@ -86,30 +93,35 @@ var updatesCache = struct {
 }{m: map[updatesKey]updatesEntry{}}
 
 type updatesEntry struct {
-	at  time.Time
-	out Updates
+	at    time.Time
+	files [len(updatesFiles)]int64 // when each of updatesFiles last changed
+	out   Updates
 }
 
-// invalidateUpdates drops the cached updates answer of hostID; every action
-// that runs apt calls it when it ends.
-func invalidateUpdates(hostID string) {
-	updatesCache.Lock()
-	defer updatesCache.Unlock()
-	maps.DeleteFunc(updatesCache.m, func(k updatesKey, _ updatesEntry) bool { return k.host == hostID })
+// updatesFilesAt is when each of updatesFiles last changed, 0 for a missing one.
+func (m module) updatesFilesAt() (at [len(updatesFiles)]int64) {
+	for i, name := range updatesFiles {
+		if t, err := m.d.modTime(name); err == nil {
+			at[i] = t.UnixNano()
+		}
+	}
+	return at
 }
 
 func (m module) updatesResource() core.ResourceDef {
 	return core.DefineResource(ID+".updates", m.updates)
 }
 
-// updates answers from the cache for 60 seconds, else reads apt.
+// updates answers from the cache for 60 seconds while the host's files stay as
+// they are, else reads apt. Package changes run in processes of their own, so
+// nothing but the files tells the agent of one.
 func (m module) updates(ctx context.Context, env core.Env) (Updates, error) {
 	key := updatesKey{host: env.HostID, db: env.DB}
-	now := env.Clock.Now()
+	now, files := env.Clock.Now(), m.updatesFilesAt()
 	updatesCache.Lock()
 	e, ok := updatesCache.m[key]
 	updatesCache.Unlock()
-	if ok && now.Sub(e.at) < updatesTTL && !now.Before(e.at) {
+	if ok && now.Sub(e.at) < updatesTTL && !now.Before(e.at) && files == e.files {
 		return e.out, nil
 	}
 	out, err := m.readUpdates(ctx, env)
@@ -117,7 +129,7 @@ func (m module) updates(ctx context.Context, env core.Env) (Updates, error) {
 		return Updates{}, err
 	}
 	updatesCache.Lock()
-	updatesCache.m[key] = updatesEntry{at: now, out: out}
+	updatesCache.m[key] = updatesEntry{at: now, files: files, out: out}
 	updatesCache.Unlock()
 	return out, nil
 }

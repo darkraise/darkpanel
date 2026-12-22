@@ -99,7 +99,6 @@ func (h engineInstallHandler) Plan(ctx context.Context, env core.Env, _ EngineIn
 // install and refuses any removal, then installs. It journals each file it wrote and the set it installed, so
 // the undo removes exactly those.
 func (h engineInstallHandler) Task(ctx context.Context, env core.Env, _ EngineInstallInput) (Applied, error) {
-	defer invalidateUpdates(env.HostID)
 	if err := h.m.refuseDocker(ctx, env); err != nil {
 		return Applied{}, core.Definite(err)
 	}
@@ -205,7 +204,6 @@ func (h engineInstallHandler) Inverse(ctx context.Context, env core.Env, e core.
 		}
 		return core.InverseResult{}, nil
 	}
-	defer invalidateUpdates(env.HostID)
 	set, err := installSet(e)
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)

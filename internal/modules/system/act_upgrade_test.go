@@ -93,7 +93,7 @@ func TestATaskWaitsForTheLockItFindsHeldAtStart(t *testing.T) {
 	}
 }
 
-func TestEveryEndOfAnAptTaskDropsTheUpdatesCache(t *testing.T) {
+func TestEveryEndOfAnAptTaskShowsInTheUpdates(t *testing.T) {
 	h := newSysHost(t)
 	h.run(planVec("dist-upgrade", nil), "Inst curl [1] (2 x [amd64])\n1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n", 0)
 	h.run(resimVec("dist-upgrade", nil), "Inst curl [1] (2 x [amd64])\n1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n", 0)

@@ -64,6 +64,7 @@ type sysHost struct {
 	clock *coretest.FakeClock
 	mu    sync.Mutex
 
+	writes   int // of files so far, each a nanosecond after the last
 	answers  map[string]shAnswer
 	ran      []string
 	pkgs     map[string]*shPkg
@@ -212,6 +213,9 @@ func (h *sysHost) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 		}
 		return core.CmdResult{Stdout: h.dpkgOutput()}, nil
 	}
+	if slices.Contains(cmd.Args, "-y") || slices.Equal(cmd.Args, platform.SystemDpkgConfigure()) {
+		h.touchLocked(dpkgJournal) // dpkg notes there what it does to a package
+	}
 	a, ok := h.answers[key]
 	if !ok {
 		h.t.Errorf("sysHost: no answer registered for %q", key)
@@ -339,7 +343,21 @@ func (h *sysHost) file(path string, data []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.files[path] = bytes.Clone(data)
-	h.mtimes[path], h.ctimes[path] = h.clock.Now(), h.clock.Now()
+	h.touchLocked(path)
+}
+
+// touchLocked gives path the clock's time, a little later than any write before.
+func (h *sysHost) touchLocked(path string) {
+	h.writes++
+	at := h.clock.Now().Add(time.Duration(h.writes))
+	h.mtimes[path], h.ctimes[path] = at, at
+}
+
+// touch changes the file or folder at path as a program on the host would.
+func (h *sysHost) touch(path string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.touchLocked(path)
 }
 
 func (h *sysHost) readFile(name string) ([]byte, error) {
@@ -632,7 +650,7 @@ func (f shFiles) WriteFile(_ context.Context, module, path string, data []byte, 
 	defer f.h.mu.Unlock()
 	f.h.wrote[path] = bytes.Clone(data)
 	f.h.files[path] = bytes.Clone(data)
-	f.h.mtimes[path], f.h.ctimes[path] = f.h.clock.Now(), f.h.clock.Now()
+	f.h.touchLocked(path)
 	return nil
 }
 
