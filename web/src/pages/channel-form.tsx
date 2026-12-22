@@ -239,7 +239,7 @@ export function ChannelForm({ kind, channel, onCancel, onBack, onPlan }: { kind:
           </div>
           <Ticks legend="Events" hint="None ticked: every event." items={EVENT_GROUPS} value={events} onChange={setEvents} />
           {groups.data !== undefined && groups.data.groups.length > 0 && (
-            <Ticks legend="Host groups" hint="None ticked: every host." items={groups.data.groups.map((g) => ({ id: g.id, label: g.name }))} value={hostGroups} onChange={setHostGroups} />
+            <Ticks legend="Host groups" hint="None ticked: every host." items={groups.data.groups.map((g) => ({ id: g.id, label: g.name }))} scroll value={hostGroups} onChange={setHostGroups} />
           )}
           {editing && (
             <div className="flex items-center justify-between gap-2">

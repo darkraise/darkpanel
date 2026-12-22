@@ -1163,6 +1163,20 @@ const (
 	NotifyStackDeployFailed     = "stack.deploy_failed"
 	NotifyImageUpdateAvailable  = "image.update_available"
 	NotifyImageAutoUpdateFailed = "image.auto_update_failed"
+
+	// NotifyBaselineFindings is what a host's security check has to tell. Its
+	// Facts carry one of the Findings states and a Subject that counts the
+	// findings, such as "1 critical, 2 high".
+	NotifyBaselineFindings = "baseline.new_findings"
+)
+
+// The states of a NotifyBaselineFindings event: what its findings were
+// before the check.
+const (
+	FindingsFirst    = "first"    // unknown: it is the host's first check
+	FindingsNew      = "new"      // absent or less severe
+	FindingsReopened = "reopened" // accepted, and the acceptance ended
+	FindingsMixed    = "mixed"    // some new, some reopened
 )
 
 // NotifyKinds lists every NotifyEvent kind.
@@ -1170,7 +1184,7 @@ func NotifyKinds() []string {
 	return []string{NotifyAlertFiring, NotifyAlertResolved, NotifyChangeFailed, NotifyChangeAutoReverted,
 		NotifyRolloutFailed, NotifyUpdateRolledBack, NotifyTest, NotifyDeliveryFailed,
 		NotifyBackupFailed, NotifyBackupOverdue, NotifyStackDeployFailed, NotifyImageUpdateAvailable,
-		NotifyImageAutoUpdateFailed}
+		NotifyImageAutoUpdateFailed, NotifyBaselineFindings}
 }
 
 // The system actors of the M12 controller services' changes. A failed
@@ -1195,9 +1209,10 @@ type NotifyEvent struct {
 
 // NotifyFacts are what a kind's template names: the change, action, state
 // and error code of a change event, the rollout and version of a rollout
-// event, the subject of a data service event. LastUntil is set on the last
-// event of its kind that a host's journal sends until then. They are never
-// stored; only the text written from them is.
+// event, the subject of a data service event, the state and subject of a
+// security check event. LastUntil is set on the last event of its kind that
+// a host's journal sends until then. They are never stored; only the text
+// written from them is.
 type NotifyFacts struct {
 	ChangeID, Action, State, ErrorCode string
 	RolloutID, Version                 string

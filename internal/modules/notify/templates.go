@@ -61,12 +61,14 @@ var templateSeverity = map[string]string{
 	core.NotifyStackDeployFailed:     core.SeverityCritical,
 	core.NotifyImageUpdateAvailable:  core.SeverityInfo,
 	core.NotifyImageAutoUpdateFailed: core.SeverityCritical,
+	core.NotifyBaselineFindings:      core.SeverityWarning,
 }
 
 // subjectPatterns is what each data service kind's subject may be: a
 // backup plan slug, a stack name, an image reference, or the Compose
-// project, stack or database instance an automatic update targets. Every
-// other kind has no subject.
+// project, stack or database instance an automatic update targets. That of
+// a security check counts its critical and high findings. Every other kind
+// has no subject.
 var subjectPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
 	slug := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	// A tag may hold uppercase letters, a repository's name none.
@@ -77,16 +79,18 @@ var subjectPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
 		core.NotifyStackDeployFailed:     slug,
 		core.NotifyImageUpdateAvailable:  image,
 		core.NotifyImageAutoUpdateFailed: regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,254}$`),
+		core.NotifyBaselineFindings:      regexp.MustCompile(`^([1-9][0-9]{0,3} critical(, [1-9][0-9]{0,3} high)?|[1-9][0-9]{0,3} high)$`),
 	}
 })
 
 // render writes e's title and body from its kind's fixed template, its
 // facts and its host's name, and its severity when e names none. A body
 // carries only the host name, the action name, the change or rollout id,
-// the state or version, the error code and a data service kind's subject:
-// never an error's message or cause, an action's input or an output, since
-// bodies leave for third parties. A subject outside its kind's pattern is
-// refused rather than written as "unknown", since it is the event's point.
+// the state or version, the error code and the subject of a data service or
+// security check kind: never an error's message or cause, an action's input
+// or an output, since bodies leave for third parties. A subject outside its
+// kind's pattern is refused rather than written as "unknown", since it is
+// the event's point.
 func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEvent, error) {
 	f := *e.Facts
 	if p, ok := subjectPatterns()[e.Kind]; ok && !p.MatchString(f.Subject) {
@@ -137,6 +141,10 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 	case core.NotifyImageAutoUpdateFailed:
 		e.Title = "Automatic update failed on " + host
 		e.Body = fmt.Sprintf("An automatic update failed for %s on %s.", f.Subject, host)
+	case core.NotifyBaselineFindings:
+		if e.Title, e.Body, err = findingsText(f.State, host, f.Subject); err != nil {
+			return e, err
+		}
 	default:
 		return e, fmt.Errorf("notify: the %s kind has no template", e.Kind)
 	}
@@ -148,6 +156,31 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 		e.Severity = templateSeverity[e.Kind]
 	}
 	return e, nil
+}
+
+// findingsText is the title and body of the event of a security check of
+// host. state says what its findings were before, counts how many there are.
+func findingsText(state, host, counts string) (title, body string, err error) {
+	const todo = " The host's Security tab says what to do."
+	switch state {
+	case core.FindingsFirst:
+		return "Security check of " + host + ": " + counts,
+			"The first security check of " + host + " found " + counts + "." + todo, nil
+	case core.FindingsNew:
+		were := "were"
+		if counts == "1 critical" || counts == "1 high" {
+			were = "was"
+		}
+		return "New security findings on " + host + ": " + counts,
+			"The security check of " + host + " found " + counts + " that " + were + " not there, or less severe, before." + todo, nil
+	case core.FindingsReopened:
+		return "Accepted findings on " + host + " are open again: " + counts,
+			"The acceptance of " + counts + " on " + host + " ended. The host's Security tab says why.", nil
+	case core.FindingsMixed:
+		return "Security findings on " + host + ": " + counts,
+			"The security check of " + host + " found " + counts + " that are new or no longer accepted." + todo, nil
+	}
+	return "", "", fmt.Errorf("notify: a %s event's state %q is refused", core.NotifyBaselineFindings, state)
 }
 
 // hostName is the name of host id, "the controller" for "", or the id when

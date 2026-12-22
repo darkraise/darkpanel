@@ -4,6 +4,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { cn } from "darkraise-ui/lib"
 import { isBlank } from "@/lib/blank"
 import { severalLines } from "@/lib/form"
 
@@ -123,6 +124,9 @@ export interface TicksProps {
   hint: string
   items: { id: string; label: string }[]
   value: Set<string>
+  // Limits the height of a list that may be long: its last items are then out of
+  // sight where scrollbars are not drawn.
+  scroll?: boolean
   // The item that was refused, and why.
   refused?: { id: string; text: string }
   // Set when the list takes the place of what asked for it.
@@ -131,7 +135,7 @@ export interface TicksProps {
 }
 
 // Ticks picks any number of items.
-export function Ticks({ legend, hint, items, value, refused, autoFocus = false, onChange }: TicksProps) {
+export function Ticks({ legend, hint, items, scroll = false, value, refused, autoFocus = false, onChange }: TicksProps) {
   const id = useId()
   return (
     <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={`${id}-hint`}>
@@ -139,7 +143,7 @@ export function Ticks({ legend, hint, items, value, refused, autoFocus = false, 
       <p id={`${id}-hint`} className="text-xs text-muted-foreground">
         {hint}
       </p>
-      <div className="relative flex max-h-40 flex-col gap-2 overflow-y-auto">
+      <div className={cn("relative flex flex-col gap-2", scroll && "max-h-40 overflow-y-auto")}>
         {items.map((it, i) => (
           <div key={it.id} className="flex min-w-0 items-center gap-2 text-sm">
             <Checkbox

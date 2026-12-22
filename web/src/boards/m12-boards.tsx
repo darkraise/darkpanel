@@ -379,6 +379,7 @@ function WithholdState() {
             legend="Withhold the credentials from"
             hint="A ticked host is sent none, even after an undo, until an admin sets it up here again."
             items={["app-1", "db-1", "mail-1", "new-1, being set up"].map((label) => ({ id: label, label }))}
+            scroll
             value={new Set(["db-1"])}
             refused={{ id: "db-1", text: `db-1 ${fx.withholdRefusal}` }}
             onChange={() => undefined}

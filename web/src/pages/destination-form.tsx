@@ -110,6 +110,7 @@ function Withhold({ open, onOpen, ...ticks }: WithholdProps) {
       autoFocus
       legend="Withhold the credentials from"
       hint="A ticked host is sent none, even after an undo, until an admin sets it up here again."
+      scroll
     />
   )
 }

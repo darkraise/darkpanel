@@ -1,6 +1,7 @@
 import { createRequire } from "node:module"
 import { expect, test, type Page } from "@playwright/test"
 import type { AlertRule, FiredAlert, Host, HostGroup, MetricsPoint, NotifyChannel } from "../src/api/types"
+import { EVENT_GROUPS } from "../src/lib/notify"
 import { HOST_ID, mockApi } from "./fixtures"
 
 // UX-10 at every viewport and theme of the profile, on the worst-case data of
@@ -291,6 +292,21 @@ for (const theme of THEMES) {
       }
     })
   }
+}
+
+// An event below the edge of a list that scrolls is not found where scrollbars
+// are not drawn, as on phones, so the list of events shows all of them.
+for (const vp of VIEWPORTS) {
+  test(`UX-4 the channel form shows every event group at ${vp.width}`, async ({ page }) => {
+    await page.setViewportSize(vp)
+    await open(page, "light")
+    await page.goto(url("/settings/notifications"))
+    await page.getByRole("button", { name: "Add channel" }).click()
+    await openDialog(page).getByRole("button", { name: "ntfy" }).click()
+    const events = openDialog(page).getByRole("group", { name: "Events" })
+    await events.scrollIntoViewIfNeeded()
+    for (const { label } of EVENT_GROUPS) await expect(events.getByText(label, { exact: true }), label).toBeInViewport({ ratio: 1 })
+  })
 }
 
 // The states the page tests prove only in jsdom, on screen: loading (with the
