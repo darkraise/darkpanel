@@ -35,6 +35,8 @@ const (
 // composeKeyPrefix starts the lock key of a Compose project.
 const composeKeyPrefix = "compose:"
 
+const restoreInplaceName = ID + ".restore.inplace"
+
 // lstatPath is a seam for tests.
 var lstatPath = os.Lstat
 
@@ -68,7 +70,7 @@ type RestoredInplace struct {
 
 func (m module) restoreInplaceAction() core.ActionDef {
 	return core.DefineTask[RestoreInplaceInput, RestoredInplace](core.ActionSpec{
-		Name: ID + ".restore.inplace", Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent,
+		Name: restoreInplaceName, Version: 1, Class: core.ClassIrreversible, Side: core.SideAgent,
 		Summary: "Restore a snapshot over what it was taken of: files at their paths, a Docker volume, whose containers are " +
 			"stopped meanwhile, a database of a managed instance, or an instance's users and grants. A snapshot of the targets " +
 			"is taken first. A database's dump can instead be loaded into a new database.",
@@ -403,6 +405,9 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 	defer docker.Close()
 	var out RestoredInplace
 	err = withHostLock(ctx, h.m.d.lockWait, func() error {
+		if err := ownKeys(ctx, env); err != nil {
+			return core.Definite(err)
+		}
 		unlockStale(ctx, rc, env.Clock.Now(), secrets)
 		snap, err := findSnapshot(ctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
 		if err != nil {
@@ -429,6 +434,24 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 		return RestoredInplace{}, err
 	}
 	return out, nil
+}
+
+// ownKeys waits until the change holds every compose: key its plan resolved.
+// The runs it waited for borrowed those they needed, and one that was killed
+// has not given them back while its unit's stop step, or the agent, is yet
+// to start the containers it stopped, though the host lock is free by then.
+func ownKeys(ctx context.Context, env core.Env) error {
+	keys, err := lifecycle.ChangeLockKeys(ctx, env.DB, env.ChangeID)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err := retryKey(ctx, env.Clock, key+" is held by a backup run that ended before it started its containers again, so nothing was restored",
+			func() (bool, error) { return lifecycle.HoldLockKey(ctx, env.DB, key, env.ChangeID) }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // inplaceRun is one restore in place under the host lock.

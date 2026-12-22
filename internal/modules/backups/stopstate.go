@@ -151,7 +151,7 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 // the unit's ExecStopPost, or by the agent's reconcile, so a failure here
 // is logged and the run goes on.
 func (r *runner) release(ctx context.Context, owner string) {
-	if err := lifecycle.ReleaseLockOwner(ctx, r.d.DB, owner); err != nil {
+	if err := returnKeys(ctx, r.d, owner); err != nil {
 		slog.Warn("backups: release the run's lock rows", "owner", owner, "error", err)
 	}
 }
@@ -183,7 +183,7 @@ func (r *runner) holdProjects(ctx context.Context, name, owner string) ([]string
 			held = keys
 			continue
 		}
-		if err := lifecycle.ReleaseLockOwner(ctx, r.d.DB, owner); err != nil {
+		if err := returnKeys(ctx, r.d, owner); err != nil {
 			return nil, err
 		}
 		held = nil
@@ -196,11 +196,24 @@ func (r *runner) holdProjects(ctx context.Context, name, owner string) ([]string
 	}
 }
 
+// borrowKey takes key as a lock row of owner, a run. A restore in place has
+// its keys from its apply on, and then waits for the host's backup lock,
+// which the run has: it has changed nothing yet, so the run borrows the key,
+// and returnKeys gives it back.
+func borrowKey(ctx context.Context, d RunDeps, key, owner string) (bool, error) {
+	return lifecycle.BorrowLockKey(ctx, d.DB, key, owner, restoreInplaceName)
+}
+
+// returnKeys frees the lock rows of owner, a run.
+func returnKeys(ctx context.Context, d RunDeps, owner string) error {
+	return lifecycle.ReturnLockKeys(ctx, d.DB, owner, restoreInplaceName)
+}
+
 // holdKeys takes each key for owner and returns the first one another owner
 // holds, "" when owner holds them all.
 func holdKeys(ctx context.Context, d RunDeps, keys []string, owner string) (string, error) {
 	for _, k := range keys {
-		ok, err := lifecycle.HoldLockKey(ctx, d.DB, k, owner)
+		ok, err := borrowKey(ctx, d, k, owner)
 		if err != nil {
 			return "", err
 		}
@@ -336,7 +349,7 @@ func Finish(ctx context.Context, d RunDeps, slug string) error {
 			return fmt.Errorf("backups: finish plan %s: %w", slug, err)
 		}
 	}
-	return lifecycle.ReleaseLockOwner(ctx, d.DB, runOwner(slug))
+	return returnKeys(ctx, d, runOwner(slug))
 }
 
 // Reconcile puts back what an ended run or restore left changed: for each
@@ -402,7 +415,7 @@ func Reconcile(ctx context.Context, d RunDeps, units core.Units) error {
 			continue
 		}
 		if off {
-			errs = append(errs, lifecycle.ReleaseLockOwner(ctx, d.DB, runOwner(slug)))
+			errs = append(errs, returnKeys(ctx, d, runOwner(slug)))
 		}
 	}
 	return errors.Join(errs...)

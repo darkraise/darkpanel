@@ -154,10 +154,13 @@ new one while its units are not: undo the change, which puts both back.
 ### Runs
 
 A run takes the host's backup lock first, so runs and restores on one host
-never overlap; a run that waits an hour for it is recorded `skipped`. It
-backs up the paths and the volumes without "Stop containers while reading"
-in one snapshot tagged `darkpanel`, `plan:<plan>` and `kind:files`, with the
-host's id as restic's host, so renaming the host never splits retention.
+never overlap; a run that waits an hour for it is recorded `skipped`. A
+restore in place that waits for a run does not hold it up: it changes nothing
+before it has the lock, and lends the run the keys of the projects and
+instances it holds. The run backs up the paths and the volumes without "Stop
+containers while reading" in one snapshot tagged `darkpanel`, `plan:<plan>`
+and `kind:files`, with the host's id as restic's host, so renaming the host
+never splits retention.
 Every run leaves out `/proc`, `/sys`, `/dev`, `/run`, `/etc/darkpanel`,
 `/var/lib/darkpanel`, `/var/cache/darkpanel-restic` and
 `/var/lib/darkpanel-data/restores`, also where a symbolic link on the host

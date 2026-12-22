@@ -14,7 +14,6 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
-	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 )
 
@@ -97,16 +96,23 @@ func (r *runner) instance(ctx context.Context, name string) []SnapshotRun {
 // holdKey takes key as a lock row of owner. A key a change holds is asked
 // for again every 5 s; after 10 minutes what fails with backups.busy.
 func (r *runner) holdKey(ctx context.Context, key, owner, what string) error {
-	deadline := r.d.Clock.Now().Add(lockRetryFor)
+	return retryKey(ctx, r.d.Clock, fmt.Sprintf("%s was held by a change for 10 minutes, so %s was not dumped", key, what),
+		func() (bool, error) { return borrowKey(ctx, r.d, key, owner) })
+}
+
+// retryKey asks take for a lock key every 5 s until it has it; after 10
+// minutes it fails with backups.busy, which says busy.
+func retryKey(ctx context.Context, clock core.Clock, busy string, take func() (bool, error)) error {
+	deadline := clock.Now().Add(lockRetryFor)
 	for {
-		ok, err := lifecycle.HoldLockKey(ctx, r.d.DB, key, owner)
+		ok, err := take()
 		if err != nil || ok {
 			return err
 		}
-		if !r.d.Clock.Now().Before(deadline) {
-			return errcode.New(errcode.BackupsBusy, fmt.Sprintf("%s was held by a change for 10 minutes, so %s was not dumped", key, what))
+		if !clock.Now().Before(deadline) {
+			return errcode.New(errcode.BackupsBusy, busy)
 		}
-		if err := sleep(ctx, r.d.Clock, lockRetryEvery); err != nil {
+		if err := sleep(ctx, clock, lockRetryEvery); err != nil {
 			return err
 		}
 	}

@@ -628,3 +628,79 @@ func TestRunLockRows(t *testing.T) {
 		t.Errorf("HoldLockKey while an update holds every lock = %v, %v; want false", ok, err)
 	}
 }
+
+// A run borrows a key only from an applying change of the one action it
+// names, and gives it back while that change still wants it.
+func TestBorrowLockKey(t *testing.T) {
+	l := newLkx(t)
+	ctx := context.Background()
+	const owner = "backup-run:a"
+	borrow := func(key, action string) bool {
+		t.Helper()
+		ok, err := BorrowLockKey(ctx, l.db, key, owner, action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	giveBack := func() {
+		t.Helper()
+		if err := ReturnLockKeys(ctx, l.db, owner, refLkx.Name); err != nil {
+			t.Fatal(err)
+		}
+		if got := l.heldBy(owner); len(got) != 0 {
+			t.Errorf("the run still holds %v after it gave its keys back", got)
+		}
+	}
+	unblock := l.lk.hold(t)
+	pl := l.plan(alice, refLkx, `{"ops":[{"id":"web","value":"1"}]}`)
+	done := l.applyAsync(pl.PlanID)
+	l.lk.waitEntered(t)
+	id := l.changeOf(pl.PlanID)
+
+	if borrow("compose:web", refLkxProbe.Name) {
+		t.Error("borrowed from a change of another action")
+	}
+	for _, key := range []string{"compose:web", "compose:web", "compose:other"} {
+		if !borrow(key, refLkx.Name) {
+			t.Errorf("%s was not taken: want a key of the change, the same again and a free one", key)
+		}
+	}
+	if ok, err := BorrowLockKey(ctx, l.db, "compose:web", "backup-run:b", refLkx.Name); err != nil || ok {
+		t.Errorf("another run borrowed the key from the first: %v, %v", ok, err)
+	}
+	if got, want := l.heldBy(owner), []string{"compose:other", "compose:web"}; !slices.Equal(got, want) {
+		t.Errorf("the run holds %v, want %v", got, want)
+	}
+	if got, want := l.heldBy(id), []string{"compose:db", lkxKey}; !slices.Equal(got, want) {
+		t.Errorf("the change holds %v while the run borrows a key, want %v", got, want)
+	}
+	giveBack()
+	if got, want := l.heldBy(id), []string{"compose:db", "compose:web", lkxKey}; !slices.Equal(got, want) {
+		t.Errorf("the change holds %v, want all its keys %v and not the run's own", got, want)
+	}
+
+	// The change ends while the run has its key: the run keeps it.
+	if !borrow("compose:web", refLkx.Name) {
+		t.Fatal("the key was not borrowed again")
+	}
+	unblock()
+	if v := <-done; v.State != core.StateCompleted {
+		t.Fatalf("the change is %s, want completed", v.State)
+	}
+	if got := l.heldBy(owner); !slices.Equal(got, []string{"compose:web"}) {
+		t.Errorf("the run holds %v once the change ended, want compose:web still", got)
+	}
+	giveBack()
+	if got := l.heldBy(id); len(got) != 0 {
+		t.Errorf("a change that ended was given %v back", got)
+	}
+
+	// A change that did not end well and waits for a repair is no lender.
+	l.lk.crash = true
+	_, stuck := l.crash(refLkx, `{"ops":[{"id":"web","value":"2"}]}`, core.ApplyOptions{})
+	l.setNeedsRepair(stuck, "compose:web")
+	if borrow("compose:web", refLkx.Name) {
+		t.Error("borrowed from a change that needs a repair")
+	}
+}

@@ -150,6 +150,52 @@ func ReleaseLockOwner(ctx context.Context, db *store.DB, owner string) error {
 	return Release(ctx, db, owner)
 }
 
+// BorrowLockKey is HoldLockKey for an owner that a change of action waits
+// for before it changes anything: a key that such a change holds while it is
+// applying goes to owner. The key is taken over, not shared, since a
+// change's rows go when it ends, whoever still relies on them.
+// ReturnLockKeys gives it back.
+func BorrowLockKey(ctx context.Context, db *store.DB, key, owner, action string) (bool, error) {
+	held, err := HoldLockKey(ctx, db, key, owner)
+	if err != nil || held {
+		return held, err
+	}
+	err = db.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE core_locks SET owner = ? WHERE key = ?
+			AND owner IN (SELECT id FROM core_changes WHERE action = ? AND state = ?)`, owner, key, action, core.StateApplying)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		held = n > 0
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("lifecycle: borrow lock key %s for %s: %w", key, owner, err)
+	}
+	return held, nil
+}
+
+// ReturnLockKeys frees every lock row of owner, as ReleaseLockOwner does,
+// but gives a key that a change of action took and is still applying with
+// back to that change.
+func ReturnLockKeys(ctx context.Context, db *store.DB, owner, action string) error {
+	const lender = `SELECT id FROM core_changes WHERE action = ? AND state = ?
+		AND EXISTS (SELECT 1 FROM json_each(lock_keys) WHERE value = core_locks.key)`
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE core_locks SET owner = (`+lender+`) WHERE owner = ? AND EXISTS (`+lender+`)`,
+			action, core.StateApplying, owner, action, core.StateApplying); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM core_locks WHERE owner = ?", owner)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("lifecycle: return the locks of %s: %w", owner, err)
+	}
+	return nil
+}
+
 // takeLocks gives every key to owner, or fails with lock.held when another
 // owner has one or an update operation holds every lock. A key listed twice
 // is taken once. With bump, which only a new change's intent sets, each

@@ -879,3 +879,180 @@ func TestInplaceGuards(t *testing.T) {
 		}
 	})
 }
+
+// waiting applies a restore in place while a run has the host's backup
+// lock, which release frees, and returns the change once its task waits.
+func (r *inplaceRig) waiting(in RestoreInplaceInput) (id string, release func()) {
+	r.t.Helper()
+	ctx := context.Background()
+	pv, err := r.planRestore("inplace", in)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if release, err = HostLock(ctx, time.Hour); err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(release)
+	cv, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.docker.take()
+	return cv.ID, release
+}
+
+// runWaiting runs plan slug with the clock following its waits, and tells
+// how long it waited.
+func (r *runRig) runWaiting(slug string) (rec RunRecord, waited time.Duration) {
+	r.t.Helper()
+	start := r.clock.Now()
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		rec, err = Run(context.Background(), r.deps, slug)
+		done <- err
+	}()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			return rec, r.clock.Now().Sub(start)
+		default:
+		}
+		if r.clock.Pending() > 0 {
+			r.clock.Advance(lockRetryEvery)
+		} else {
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+// A restore in place holds its projects' keys from its apply and waits for
+// the host's backup lock before it changes anything, so the run it waits for
+// goes on with them.
+func TestRunWhileARestoreWaits(t *testing.T) {
+	for name, c := range map[string]struct {
+		key     string
+		plan    PlanInput
+		restore func(r *dbRig) RestoreInplaceInput
+		done    []string // what the restore does once the run has ended
+	}{
+		"for a database": {"compose:darkpanel-db-pg1", instancePlan("a", "pg1"), func(r *dbRig) RestoreInplaceInput {
+			r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+			return RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "database"}
+		}, []string{"restic backup"}},
+		"for a volume": {"compose:shop", stopPlan("a"), func(r *dbRig) RestoreInplaceInput {
+			r.volumeSnapshot(pgdataPath)
+			return RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
+		}, []string{"stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDBRig(t)
+			in := c.restore(r)
+			r.apply("create", c.plan)
+			id, release := r.waiting(in)
+			var during []string
+			r.inst.during = func(string) { during = append(during, r.lockRows()...) }
+			r.docker.onStop = func(string) { during = append(during, r.lockRows()...) }
+			rec, waited := r.runWaiting("a")
+			if rec.State != RunSucceeded || waited != 0 {
+				t.Errorf("the run waited %s and is recorded %+v, want it to go on at once and succeed", waited, rec)
+			}
+			if !slices.Contains(during, c.key+" backup-run:a") || slices.Contains(during, c.key+" "+id) {
+				t.Errorf("lock rows while the run works %q, want %s held by the run", during, c.key)
+			}
+			if rows, want := r.lockRows(), []string{RestoreLockKey + " " + id, c.key + " " + id}; !slices.Equal(rows, want) {
+				t.Errorf("lock rows after the run %q, want the restore to have its key back: %q", rows, want)
+			}
+			if v, err := r.eng.Change(context.Background(), id); err != nil || v.State != core.StateApplying {
+				t.Fatalf("the restore is %s (%v), want it waiting still", v.State, err)
+			}
+			r.docker.onStop = nil
+			r.docker.take()
+			release()
+			if done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+				t.Fatalf("change %s: %+v", done.State, done.Error)
+			}
+			if got := r.docker.take(); !slices.Equal(got, c.done) {
+				t.Errorf("after the run the restore did %q, want %q", got, c.done)
+			}
+			if rows := r.lockRows(); len(rows) != 0 {
+				t.Errorf("lock rows after the restore %q, want none", rows)
+			}
+		})
+	}
+}
+
+// A run that is killed leaves containers stopped, which its unit's stop
+// step starts after the kernel freed the host lock. The restore that waited
+// for the run changes nothing before that.
+func TestRestoreWaitsForAKilledRunsContainers(t *testing.T) {
+	start := func(t *testing.T) (r *inplaceRig, id string, release func()) {
+		r = newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		r.apply("create", stopPlan("a"))
+		id, release = r.waiting(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+		r.pipe.backup = func(core.Cmd, io.Writer) error { panic(errKilled) }
+		func() {
+			defer func() {
+				if e := recover(); e != errKilled {
+					t.Fatalf("the run was not killed: %v", e)
+				}
+			}()
+			_, _ = Run(context.Background(), r.deps, "a")
+		}()
+		if got, want := r.docker.take(), []string{"stop c1 t=60", "stop c2 t=60"}; !slices.Equal(got, want) {
+			t.Fatalf("the killed run did %q, want %q", got, want)
+		}
+		return r, id, release
+	}
+
+	t.Run("until they run again", func(t *testing.T) {
+		r, id, release := start(t)
+		release()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+			free, err := HostLock(context.Background(), 0)
+			if err != nil {
+				break
+			}
+			free()
+			if time.Now().After(deadline) {
+				t.Fatal("the restore never took the host lock")
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		if got := r.docker.take(); len(got) != 0 {
+			t.Errorf("the restore did %q while the killed run's containers were stopped, want nothing", got)
+		}
+		if err := Finish(context.Background(), r.deps, "a"); err != nil {
+			t.Fatal(err)
+		}
+		if done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+			t.Fatalf("change %s: %+v", done.State, done.Error)
+		}
+		want := []string{"start c1", "start c2", "stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"}
+		if got := r.docker.take(); !slices.Equal(got, want) {
+			t.Errorf("events %q, want the run's containers started before the restore stops them: %q", got, want)
+		}
+		if rows := r.lockRows(); len(rows) != 0 {
+			t.Errorf("lock rows %q, want none", rows)
+		}
+	})
+
+	t.Run("for 10 minutes", func(t *testing.T) {
+		r, id, release := start(t)
+		release()
+		done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+		if done.State != core.StateFailed || done.Error == nil || done.Error.Code != string(errcode.BackupsBusy) || !strings.Contains(done.Error.Message, "nothing was restored") {
+			t.Errorf("change %s, %+v; want failed with %s", done.State, done.Error, errcode.BackupsBusy)
+		}
+		if got := r.docker.take(); len(got) != 0 || len(r.fake.ran("restore")) != 0 || r.row(id) != "" {
+			t.Errorf("Docker saw %q, restic restore ran %d times, record %q; want nothing touched", got, len(r.fake.ran("restore")), r.row(id))
+		}
+		if rows, want := r.lockRows(), []string{"compose:shop backup-run:a"}; !slices.Equal(rows, want) {
+			t.Errorf("lock rows %q, want the killed run's still: %q", rows, want)
+		}
+	})
+}

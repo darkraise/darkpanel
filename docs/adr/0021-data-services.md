@@ -64,9 +64,10 @@ each addition.
   and plan refuses any other key. A backup run, which is no change, takes
   `compose:<project>` as a lock row with owner `backup-run:<slug>` while it
   stops a project's containers or dumps a managed instance; the run, its
-  finish command and the agent release such rows. An update meets such a row
-  with `lock.held` at its plan, which a rollout waits out; a change's lock
-  still fails the host with `update.unconfirmed_changes`.
+  finish command and the agent release such rows. A key held by a restore in
+  place that waits for the run is borrowed from it and given back. An update
+  meets such a row with `lock.held` at its plan, which a rollout waits out; a
+  change's lock still fails the host with `update.unconfirmed_changes`.
 - **The `darkpanel-data` network.** Managed database containers join the
   owned bridge network `darkpanel-data` and publish their port on
   `127.0.0.1` only. It is the one owned network others may join: a Compose
