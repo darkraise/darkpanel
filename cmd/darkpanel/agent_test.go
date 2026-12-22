@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/agent/daemon"
 	"github.com/darkraise/darkpanel/internal/cli"
@@ -561,5 +562,27 @@ func TestAgentBackupCommand(t *testing.T) {
 	}
 	if out, code := runArgs("agent", "backup", "run", "nightly"); code != cli.ExitUsage {
 		t.Errorf("backup run without root: exit %d: %s, want 2", code, out)
+	}
+}
+
+// TestServicesDisableHugePages: both processes that stay up switch huge pages
+// off for themselves before they open anything.
+func TestServicesDisableHugePages(t *testing.T) {
+	allow := func() {
+		if err := unix.Prctl(unix.PR_SET_THP_DISABLE, 0, 0, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(allow)
+	fakeServe(t, 1000, nil)
+	fakeAgent(t, 1000)
+	for _, args := range [][]string{{"serve", "--dev"}, {"agent", "run", "--dev"}} {
+		allow()
+		if out, code := runArgs(args...); code != cli.ExitOK {
+			t.Fatalf("%v: exit %d: %s", args, code, out)
+		}
+		if off, err := unix.PrctlRetInt(unix.PR_GET_THP_DISABLE, 0, 0, 0, 0); err != nil || off != 1 {
+			t.Errorf("after %v PR_GET_THP_DISABLE = %d, %v; want 1", args, off, err)
+		}
 	}
 }

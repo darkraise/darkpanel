@@ -24,6 +24,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/controller/server"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/install"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/registry"
 	"github.com/darkraise/darkpanel/internal/update"
 	"github.com/darkraise/darkpanel/internal/update/trustedkeys"
@@ -232,6 +233,7 @@ func newServeCmd() *cobra.Command {
 			// interrupt end a shutdown that hangs.
 			context.AfterFunc(ctx, stop)
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
+			disableHugePages(log)
 			return startupCancelled(ctx, serveRun(ctx, server.Options{
 				Paths: p, Listen: specs, Dev: dev, Log: log,
 				EmbeddedAgent: embeddedAgent, AgentListen: agentListen, AgentAdvertise: agentAdvertise,
@@ -249,6 +251,13 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&embeddedAgent, "embedded-agent", false,
 		"run the M1 in-process agent over this user's agent database instead of the agent listener (needs --dev)")
 	return cmd
+}
+
+// disableHugePages keeps a service that stays up small. It serves without.
+func disableHugePages(log *slog.Logger) {
+	if err := platform.DisableHugePages(); err != nil {
+		log.Warn("The service may use more memory than it needs.", "error", err)
+	}
 }
 
 func writeVersion(w io.Writer, v versionInfo, asJSON bool) error {

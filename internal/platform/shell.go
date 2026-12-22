@@ -141,7 +141,7 @@ func (s *Shell) Start(ctx context.Context, cols, rows uint16) (core.ShellSession
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	cmd.ExtraFiles = []*os.File{gate}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	err = cmd.Start()
+	err = withHugePages(cmd.Start)
 	_, _ = tty.Close(), gate.Close()
 	if err != nil {
 		_ = master.Close()
