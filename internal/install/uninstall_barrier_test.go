@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -308,4 +309,32 @@ func TestBarrierBackupUnits(t *testing.T) {
 	if exists(t, tools) {
 		t.Errorf("%s is left", tools)
 	}
+}
+
+// TestUninstallWaitsForABackupRun: a run that is told to end while Docker
+// stops a container for it ends once that container runs again, or systemd
+// kills it and the step after it does that. Any other unit gets less time.
+func TestUninstallWaitsForABackupRun(t *testing.T) {
+	const backupUnit = "darkpanel-backup-nightly.service"
+	h, m := installHost(t, RoleController)
+	cfg := h.uninstallConfig(m, false)
+	cfg.StopTimeout, cfg.PollInterval = 0, 0
+	u, err := PlanUninstall(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = u.Close() })
+	synctest.Test(t, func(t *testing.T) {
+		for _, unit := range []string{backupUnit, barUnitA} {
+			h.systemd.setState(unit, "deactivating")
+			time.AfterFunc(3*time.Minute, func() { h.systemd.setState(unit, "inactive") })
+		}
+		if err := u.waitStopped(t.Context(), backupUnit); err != nil {
+			t.Errorf("a backup run that ends after 3 minutes: %v, want it waited for", err)
+		}
+		h.systemd.setState(barUnitA, "deactivating")
+		if err := u.waitStopped(t.Context(), barUnitA); err == nil || !strings.Contains(err.Error(), "still deactivating after 30s") {
+			t.Errorf("a task unit that does not end: %v, want an error after 30s", err)
+		}
+	})
 }

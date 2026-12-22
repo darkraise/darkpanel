@@ -156,6 +156,10 @@ sudo darkpanel uninstall --stop-tasks
 This sets the barrier first, so no new task starts, and then stops every active
 task unit.
 
+A backup run counts as a task here. One that is stopped first starts again the
+containers it had stopped, and the uninstall waits up to three and a half
+minutes for that.
+
 An update that is still running holds the update reservation. With or without
 `--stop-tasks`, the uninstall refuses to start while it does, names the update
 operation, and changes nothing. Wait for the update to finish, or roll it back

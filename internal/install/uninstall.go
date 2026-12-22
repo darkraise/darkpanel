@@ -1,6 +1,7 @@
 package install
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -26,9 +27,14 @@ import (
 	"github.com/darkraise/darkpanel/internal/update"
 )
 
-// StopTimeout bounds the wait for a stopped service to become inactive; the
-// units stop within their TimeoutStopSec of 10 s.
-const StopTimeout = 30 * time.Second
+// How long to wait for a stopped unit to become inactive. The services stop
+// within their TimeoutStopSec of 10 s. A backup plan's unit has systemd's 90 s
+// for its run, which starts the containers again that it stopped, and as much
+// for the step after it that does so for a run that was killed.
+const (
+	StopTimeout       = 30 * time.Second
+	BackupStopTimeout = 2*90*time.Second + StopTimeout
+)
 
 // taskUnits matches the transient units a change's task runs in (spec 1.3c),
 // and backupUnits the backup runs, which the barrier treats alike.
@@ -63,8 +69,8 @@ type UninstallConfig struct {
 	Log           *slog.Logger
 	// FilesTestMode is platform.FilesConfig.TestMode: false in production.
 	FilesTestMode bool
-	// PollInterval and StopTimeout pace the wait for stopped services; zero
-	// means 1 s and StopTimeout.
+	// PollInterval and StopTimeout pace the wait for stopped units; zero
+	// means 1 s, and StopTimeout or a backup plan's BackupStopTimeout.
 	PollInterval time.Duration
 	StopTimeout  time.Duration
 	// SwapFile is the tuning module's swap file; "" means platform.SwapFile.
@@ -122,9 +128,6 @@ func PlanUninstall(ctx context.Context, cfg UninstallConfig) (*Uninstall, error)
 	}
 	if cfg.PollInterval == 0 {
 		cfg.PollInterval = pollInterval
-	}
-	if cfg.StopTimeout == 0 {
-		cfg.StopTimeout = StopTimeout
 	}
 	if cfg.SwapFile == "" {
 		cfg.SwapFile = platform.SwapFile
@@ -614,7 +617,11 @@ func (u *Uninstall) stopServices(ctx context.Context, units []string) (string, e
 }
 
 func (u *Uninstall) waitStopped(ctx context.Context, unit string) error {
-	return waitStopped(ctx, u.cfg.Systemd, unit, u.cfg.PollInterval, u.cfg.StopTimeout)
+	timeout := StopTimeout
+	if backup, _ := filepath.Match(backupUnits, unit); backup {
+		timeout = BackupStopTimeout
+	}
+	return waitStopped(ctx, u.cfg.Systemd, unit, u.cfg.PollInterval, cmp.Or(u.cfg.StopTimeout, timeout))
 }
 
 // takeAgentLock holds the lock a running agent holds, so nothing below
