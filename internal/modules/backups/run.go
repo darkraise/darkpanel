@@ -27,7 +27,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
-	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -633,10 +632,6 @@ func (d RunDeps) stillRecorded(ctx context.Context, dumped map[string]time.Time)
 const resticIncomplete = 3
 
 func exitCode(err error) int {
-	var s *platform.StreamExit
-	if errors.As(err, &s) {
-		return s.Code
-	}
 	var x *resticExit
 	if errors.As(err, &x) {
 		return x.Code
@@ -644,28 +639,22 @@ func exitCode(err error) int {
 	return -1
 }
 
-// failure is the error code and cause a record holds for err: restic's
-// last message for a restic exit, err's message otherwise, every secret
-// replaced by [redacted], at most 300 bytes.
+// failure is the error code and cause a record holds for err: what restic
+// said for a restic exit, err's message otherwise, every secret replaced by
+// [redacted], at most 300 bytes.
 func failure(err error, secrets []string) (code, cause string) {
 	var text string
-	var s *platform.StreamExit
+	var x *resticExit
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return string(errcode.DeadlineExceeded), "the run took longer than its plan's timeout"
-	case errors.As(err, &s):
-		text = lastMessage(s.Stderr)
-		code = resticCode(&resticExit{Code: s.Code, Stderr: s.Stderr})
+	case errors.As(err, &x):
+		text, code = x.said(), resticCode(x)
 	default:
-		var x *resticExit
-		if errors.As(err, &x) {
-			text, code = lastMessage(x.Stderr), resticCode(x)
-		} else {
-			e := errcode.From(err)
-			text, code = e.Detail, string(e.Code)
-			if text == "" {
-				text = err.Error()
-			}
+		e := errcode.From(err)
+		text, code = e.Detail, string(e.Code)
+		if text == "" {
+			text = err.Error()
 		}
 	}
 	return code, clip(redact(text, secrets))
@@ -684,13 +673,14 @@ func resticCode(x *resticExit) string {
 	return string(errcode.Internal)
 }
 
-// lastMessage is the last line of restic's stderr that says something: a
-// JSON error message's text, or the line itself.
-func lastMessage(stderr string) string {
+// lastMessage is the last line of restic's stderr that gives a reason: a
+// JSON message's text, or the line itself. For a repository it cannot open
+// restic ends with the location, which gives none.
+func lastMessage(stderr, location string) string {
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
-		if line == "" {
+		if line == "" || line == location || line == "Is there a repository at the following location?" {
 			continue
 		}
 		var m struct {
@@ -699,12 +689,18 @@ func lastMessage(stderr string) string {
 				Message string `json:"message"`
 			} `json:"error"`
 			Item string `json:"item"`
+			// Message is an exit_error's, with every line restic ends on.
+			Message string `json:"message"`
 		}
-		if json.Unmarshal([]byte(line), &m) == nil && m.Type == "error" {
-			if m.Item != "" {
+		if json.Unmarshal([]byte(line), &m) == nil {
+			switch {
+			case m.Type == "exit_error":
+				return lastMessage(m.Message, location)
+			case m.Type == "error" && m.Item != "":
 				return m.Item + ": " + m.Error.Message
+			case m.Type == "error":
+				return m.Error.Message
 			}
-			return m.Error.Message
 		}
 		return line
 	}

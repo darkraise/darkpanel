@@ -123,6 +123,10 @@ func readRestic(ctx context.Context, env core.Env, repo repoRow, out io.Writer, 
 	if err != nil {
 		return err
 	}
+	admin := env.Principal.HostAccess().On(env.HostID).Allows(core.ScopeAdmin)
+	if admin {
+		rc.hides = nil
+	}
 	rctx, cancel := context.WithTimeout(ctx, snapshotReadTimeout)
 	defer cancel()
 	err = resticPipe(rctx, rc, nil, out, args...)
@@ -135,7 +139,7 @@ func readRestic(ctx context.Context, env core.Env, repo repoRow, out io.Writer, 
 		return errcode.New(errcode.DeadlineExceeded, fmt.Sprintf("restic had no answer within %s", snapshotReadTimeout))
 	}
 	code, cause := failure(err, []string{password, secret, rc.env["AWS_ACCESS_KEY_ID"]})
-	if !env.Principal.HostAccess().On(env.HostID).Allows(core.ScopeAdmin) {
+	if !admin {
 		return errcode.New(errcode.Code(code), "restic could not read the repository")
 	}
 	return errcode.New(errcode.Code(code), "restic could not read the repository: "+cause)

@@ -218,9 +218,12 @@ back up its files with a path source instead.
 
 Each run is recorded `succeeded`, `partial` (some sources failed),
 `failed` or `skipped`, with its snapshots, the files and bytes each added,
-and for a failure an error code and a cause of at most 300 bytes with every
-secret replaced by `[redacted]`. The last 200 runs of each plan are kept. A
-run refuses to start while the module is off on the host.
+and for a failure an error code and a cause of at most 300 bytes. In the
+causes of runs and the errors of restores, `[redacted]` stands for every
+secret and for whatever tells where the repository is, since readers below
+`admin` see them too; an admin finds the location on the repository's card.
+The last 200 runs of each plan are kept. A run refuses to start while the
+module is off on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
 It first forgets the database snapshot that a dump cut short left behind, so

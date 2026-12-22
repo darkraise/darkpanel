@@ -5,13 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
@@ -49,6 +55,9 @@ type resticCtx struct {
 	// runtime is where the SFTP files of each call go, in a directory of
 	// their own; runtimeBase() when empty.
 	runtime string
+	// hides is the destination whose settings no cause shows; nil for a
+	// caller that may see them.
+	hides *controller.Target
 }
 
 // newResticCtx ensures the pinned restic and builds the context for the
@@ -67,7 +76,7 @@ func newResticCtx(ctx context.Context, env core.Env, t controller.Target, locati
 }
 
 func resticCtxFor(exec core.Runner, bin string, t controller.Target, location, password, secret string) resticCtx {
-	rc := resticCtx{exec: exec, bin: bin, location: location, env: map[string]string{"RESTIC_PASSWORD": password}}
+	rc := resticCtx{exec: exec, bin: bin, location: location, env: map[string]string{"RESTIC_PASSWORD": password}, hides: &t}
 	switch t.Kind {
 	case controller.KindS3, controller.KindB2:
 		rc.env["AWS_ACCESS_KEY_ID"] = t.AccessKey()
@@ -80,15 +89,74 @@ func resticCtxFor(exec core.Runner, bin string, t controller.Target, location, p
 }
 
 // resticExit is a restic call that exited non-zero; Stderr is redacted of
-// every secret environment value by the runner.
+// every secret environment value by the runner. It still tells where the
+// repository is, which said leaves out.
 type resticExit struct {
-	Code   int
-	Stderr string
+	Code     int
+	Stderr   string
+	location string
+	hides    *controller.Target
 }
 
 func (e *resticExit) Error() string {
 	return fmt.Sprintf("restic exited %d: %s", e.Code, strings.TrimSpace(e.Stderr))
 }
+
+// said is what restic's stderr gives as the reason, for a run record, a
+// change's error or a log, which every reader of the host may see.
+func (e *resticExit) said() string {
+	text := lastMessage(e.Stderr, e.location)
+	if e.hides == nil {
+		return text
+	}
+	text = settingsOf(*e.hides, e.location).ReplaceAllString(text, "[redacted]")
+	return dialled.ReplaceAllString(text, "${1}${2}[redacted]${3}")
+}
+
+// settingsOf matches the location and what it is made of, the settings of
+// destination t, each as whole words: a bucket of one letter is not cut out
+// of other words, and a base path of / alone is no word.
+func settingsOf(t controller.Target, location string) *regexp.Regexp {
+	name := path.Base(location)
+	values := []string{location, t.Bucket, t.Prefix, t.Host, t.BasePath}
+	if t.Prefix != "" {
+		values = append(values, path.Join(t.Prefix, name))
+	}
+	if t.Host != "" {
+		values = append(values, t.User+"@"+t.Host, path.Join(t.BasePath, name))
+	}
+	if u, err := url.Parse(strings.TrimPrefix(t.Base(), "s3:")); err == nil {
+		values = append(values, u.Host, u.Hostname())
+	}
+	// The first alternative that matches wins, and a longer value may hold
+	// a shorter one.
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
+	word := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	var words []string
+	for _, v := range values {
+		if !strings.ContainsFunc(v, word) {
+			continue
+		}
+		w := regexp.QuoteMeta(v)
+		if word(rune(v[0])) {
+			w = `\b` + w
+		}
+		if word(rune(v[len(v)-1])) {
+			w += `\b`
+		}
+		words = append(words, w)
+	}
+	return regexp.MustCompile(`(?i)` + strings.Join(words, "|"))
+}
+
+// dialled matches the other words that tell where a repository is: a URL,
+// and a name or address that restic or ssh looks up, dials or is shown. They
+// need not be the settings' own: an S3 endpoint answers under other names,
+// and every name has an address.
+var dialled = lazyregexp.New(`(?i)https?://[^\s"']*[^\s"':]|` +
+	`(\b(?:lookup|(?:dial|read|write) (?:tcp|udp)[46]?|resolve hostname) )\S*[^\s:]|` +
+	`(\bcertificate is valid for ).*|` +
+	`\S+( port [0-9]+\b)`)
 
 // resticCut is a restic call its context ended. Stderr is what restic had
 // printed by then, redacted as a resticExit's.
@@ -135,7 +203,7 @@ func resticRun(ctx context.Context, rc resticCtx, args ...string) ([]byte, error
 			return err
 		}
 		if res.ExitCode != 0 {
-			return &resticExit{Code: res.ExitCode, Stderr: string(res.Stderr)}
+			return rc.exit(res.ExitCode, string(res.Stderr))
 		}
 		out = res.Stdout
 		return nil
@@ -143,11 +211,21 @@ func resticRun(ctx context.Context, rc resticCtx, args ...string) ([]byte, error
 	return out, err
 }
 
-// resticPipe runs restic with args, streaming stdin and stdout.
+// resticPipe runs restic with args, streaming stdin and stdout; a non-zero
+// exit is a *resticExit.
 func resticPipe(ctx context.Context, rc resticCtx, stdin io.Reader, stdout io.Writer, args ...string) error {
 	return rc.with(func(full []string) error {
-		return rc.exec.Pipe(ctx, core.Cmd{Path: rc.bin, Args: full, Env: rc.env}, stdin, stdout)
+		err := rc.exec.Pipe(ctx, core.Cmd{Path: rc.bin, Args: full, Env: rc.env}, stdin, stdout)
+		var s *platform.StreamExit
+		if errors.As(err, &s) {
+			return rc.exit(s.Code, s.Stderr)
+		}
+		return err
 	}, args)
+}
+
+func (rc resticCtx) exit(code int, stderr string) error {
+	return &resticExit{Code: code, Stderr: stderr, location: rc.location, hides: rc.hides}
 }
 
 // with calls run with args followed by the global options. For an sftp

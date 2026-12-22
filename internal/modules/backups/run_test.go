@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +27,8 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -769,5 +773,155 @@ func TestRunRechecksAfterLock(t *testing.T) {
 				t.Errorf("ran %+v, recorded %q, released %v; want nothing run or recorded and the lock released", r.pipe.calls, r.runs("a"), released)
 			}
 		})
+	}
+}
+
+// moveRepo puts the rig's repository D1 at destination target.
+func (r *runRig) moveRepo(target controller.Target) {
+	r.t.Helper()
+	raw, err := json.Marshal(target)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.exec(`UPDATE backups_repos SET target_json = ?, location = ? WHERE destination_id = 'D1'`, string(raw), target.Location("web-1"))
+}
+
+// lost is what restic says of a repository of hiddenS3 it cannot reach,
+// with everything that tells where that is.
+var lost = gone(`Stat: Get "https://nas.example.com:9000/shop-backups/?location=": dial tcp 203.0.113.7:9000: connect: connection refused, for fleet/a/web-1`,
+	hiddenS3.Location("web-1"), true)
+
+// hides fails when text tells where hiddenS3 is, or does not give restic's
+// reason.
+func hides(t *testing.T, what, text string) {
+	t.Helper()
+	for _, part := range []string{"nas.example.com", "9000", "shop-backups", "fleet/a", "203.0.113.7"} {
+		if strings.Contains(text, part) {
+			t.Errorf("%s tells %q: %s", what, part, text)
+		}
+	}
+	if !strings.Contains(text, "connection refused") {
+		t.Errorf("%s does not give the reason: %s", what, text)
+	}
+}
+
+// A viewer reads the run records, the changes and, through the services
+// module, the journal of a plan's unit. None tells where the repository is,
+// whichever of a run's restic calls fails.
+func TestRunTellsNoLocation(t *testing.T) {
+	for _, sub := range []string{"backup", "snapshots", "list", "forget", "check", "stats"} {
+		t.Run(sub, func(t *testing.T) {
+			var log bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			t.Cleanup(func() { slog.SetDefault(old) })
+			r := newRunRig(t)
+			r.useStopDocker()
+			d := r.useDumps("pg1", databases.EnginePostgres)
+			d.names["darkpanel-db-pg1"] = []string{"shop"}
+			r.moveRepo(hiddenS3)
+			in := stopPlan("a", "/srv")
+			in.Sources.Instances = []string{"pg1"}
+			r.apply("create", in)
+			r.begin("D1", "a", "pg1", "cut", r.clock.Now())
+			fails := &platform.StreamExit{Code: 10, Stderr: lost}
+			r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
+				if cmd.Args[0] == sub {
+					return core.CmdResult{ExitCode: 10, Stderr: []byte(lost)}, nil
+				}
+				return core.CmdResult{}, nil
+			}
+			switch sub {
+			case "backup":
+				r.pipe.backup = func(core.Cmd, io.Writer) error { return fails }
+			case "snapshots":
+				r.pipe.list = func(core.Cmd) (string, error) { return "", fails }
+			}
+			rec := r.mustRun("a")
+			raw, err := r.engine.Read(context.Background(), viewer, core.ActionRef{Name: ID + ".run.list", Version: 1}, json.RawMessage(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			hides(t, "what a viewer reads", string(raw)+log.String())
+			if want := map[string]bool{"list": true, "stats": true}[sub]; (rec.Cause == "") != want {
+				t.Errorf("the record %+v has a cause %v, want %v: a failure to measure or to look at locks is only logged", rec, rec.Cause != "", !want)
+			}
+			if sub == "backup" && (len(rec.Snapshots) != 4 || slices.ContainsFunc(rec.Snapshots, func(s SnapshotRun) bool { return s.Cause == "" })) {
+				t.Errorf("snapshots %+v, want the files, the volume, shop and the globals each with a cause", rec.Snapshots)
+			}
+		})
+	}
+}
+
+func TestRestoreTellsNoLocation(t *testing.T) {
+	fails := &platform.StreamExit{Code: 10, Stderr: lost}
+	files := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "files", Paths: []string{"/srv/a"}}
+	database := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "database"}
+	globals := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "globals"}
+	for _, c := range []struct {
+		sub string
+		in  RestoreInplaceInput
+	}{{"snapshots", files}, {"ls", files}, {"backup", files}, {"restore", files}, {"backup", database}, {"dump", database}, {"dump", globals}} {
+		t.Run(c.in.Kind+" "+c.sub, func(t *testing.T) {
+			r := newDBRig(t)
+			r.moveRepo(hiddenS3)
+			switch c.in.Kind {
+			case "files":
+				r.fake.listing, r.on["/srv/a"] = inplaceListing, "dir"
+			case "database":
+				r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+			default:
+				r.dumpSnapshot("pg1", "", "/pg1/globals.sql", true)
+			}
+			id, release := r.waiting(c.in)
+			r.fake.mu.Lock()
+			r.fake.fails = map[string]error{c.sub: fails}
+			r.fake.mu.Unlock()
+			release()
+			done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+			if done.State != core.StateFailed || done.Error == nil {
+				t.Fatalf("change %s, want failed", done.State)
+			}
+			hides(t, "the change's error", done.Error.Message)
+		})
+	}
+	for _, sub := range []string{"stats", "restore"} {
+		t.Run("copy "+sub, func(t *testing.T) {
+			r := newRestoreRig(t, time.Hour)
+			r.moveRepo(hiddenS3)
+			r.fake.fails = map[string]error{sub: fails}
+			cv, err := r.act("copy", RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)})
+			if cv.State != core.StateFailed || err == nil {
+				t.Fatalf("change %s, %v; want failed", cv.State, err)
+			}
+			hides(t, "the change's error", err.Error())
+		})
+	}
+}
+
+// The errors of attach, of the check behind an adoption and of a push of
+// credentials name the destination, not the place.
+func TestRepositoryErrorsTellNoLocation(t *testing.T) {
+	in := attachInput(true)
+	errs := map[string]error{}
+	for name, cat := range map[string]core.CmdResult{"none there": noRepo, "a wrong password": wrongPwd} {
+		r := newAgentRig(t)
+		r.run.answer = answers(map[string]core.CmdResult{"cat config": cat})
+		_, errs["attach: "+name] = r.apply("attach", in)
+		raw, err := json.Marshal(CheckInput{Destination: "D1", Target: in.Target, Location: in.Location, Password: "x", Secrets: "y"}) //nolint:gosec // G117: a test input
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, errs["check: "+name] = r.engine.ReadInternal(context.Background(), agentAdmin, core.ActionRef{Name: ID + ".repo.check", Version: 1}, raw)
+	}
+	r := newAgentRig(t)
+	_, errs["attach: one there"] = r.apply("attach", attachInput(false))
+	moved := in.Target
+	moved.Bucket = "other"
+	_, errs["credentials"] = credentialsFor(core.Env{}, repoRow{Location: in.Location, Target: in.Target}, CredentialsInput{Target: moved, CredentialsVersion: 2, Secret: "y"})
+	for what, err := range errs {
+		if e := errcode.From(err); err == nil || e.Detail == "" || strings.Contains(e.Detail, "minio") || strings.Contains(e.Detail, "s3:") {
+			t.Errorf("%s: %v, want an error that does not tell the location", what, err)
+		}
 	}
 }

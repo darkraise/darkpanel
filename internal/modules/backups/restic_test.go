@@ -2,7 +2,9 @@ package backups
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // fakeRunner answers restic calls from answer and records each call.
@@ -191,5 +194,80 @@ func TestB2Location(t *testing.T) {
 	}
 	if slices.Contains(cmd.Args, "-o") || strings.Contains(strings.Join(cmd.Args, " "), "K001-app-key") {
 		t.Errorf("args %q: want no -o and no secret", cmd.Args)
+	}
+}
+
+// The destinations of the tests of what a cause shows. minor's settings are
+// as short as they may be.
+var (
+	hiddenS3   = controller.Target{Kind: controller.KindS3, Endpoint: "https://nas.example.com:9000", Bucket: "shop-backups", Prefix: "fleet/a", AccessKeyID: "AKIA1"}
+	hiddenSFTP = controller.Target{Kind: controller.KindSFTP, Host: "nas.example.com", Port: 22, User: "keeper", BasePath: "/srv/vault", KnownHosts: "nas.example.com ssh-ed25519 AAAA"}
+	minorSFTP  = controller.Target{Kind: controller.KindSFTP, Host: "n", Port: 22, User: "u", BasePath: "/", KnownHosts: "n ssh-ed25519 AAAA"}
+)
+
+// gone is what restic 0.20.0 prints for a repository that is not there, as
+// JSON when it was asked for JSON.
+func gone(why, location string, asJSON bool) string {
+	text := "Fatal: repository does not exist: unable to open config file: " + why + "\nIs there a repository at the following location?\n" + location
+	if !asJSON {
+		return text + "\n"
+	}
+	raw, _ := json.Marshal(map[string]any{"message_type": "exit_error", "code": 10, "message": text})
+	return string(raw) + "\n"
+}
+
+func TestCauseHidesTheRepository(t *testing.T) {
+	const eof = "unable to start the sftp session, error: error receiving version packet from server: server unexpectedly closed connection: unexpected EOF"
+	b2 := controller.Target{Kind: controller.KindB2, Bucket: "panel-backups", Prefix: "fleet", Region: "us-west-004", KeyID: "0012ab"}
+	aws := controller.Target{Kind: controller.KindS3, Endpoint: "https://s3.amazonaws.com", Bucket: "shop-backups", AccessKeyID: "AKIA1"}
+	for _, c := range []struct {
+		name         string
+		target       controller.Target
+		stderr, want string
+	}{
+		{"a bucket that is gone, as JSON", hiddenS3, gone("Stat: The specified bucket does not exist", hiddenS3.Location("web-1"), true),
+			"Fatal: repository does not exist: unable to open config file: Stat: The specified bucket does not exist"},
+		{"a directory that is gone", hiddenSFTP, gone("stat /srv/vault/web-1/config: no such file or directory", hiddenSFTP.Location("web-1"), false),
+			"Fatal: repository does not exist: unable to open config file: stat [redacted]/config: no such file or directory"},
+		{"the location as the last line of another failure", hiddenS3, "signal terminated received, cleaning up\nFatal: unable to open config file: context canceled\n" + hiddenS3.Location("web-1") + "\n",
+			"Fatal: unable to open config file: context canceled"},
+		{"an endpoint that refuses", hiddenS3, `Fatal: Stat: Get "https://nas.example.com:9000/shop-backups/?location=": dial tcp 203.0.113.7:9000: connect: connection refused`,
+			`Fatal: Stat: Get "[redacted]": dial tcp [redacted]: connect: connection refused`},
+		{"an endpoint reached over IPv6", hiddenS3, "Fatal: read tcp [2001:db8::5]:40112->[2001:db8::7]:9000: i/o timeout", "Fatal: read tcp [redacted]: i/o timeout"},
+		{"an endpoint under another name", aws, "Fatal: dial tcp: lookup shop-backups.s3.dualstack.eu-central-1.amazonaws.com on 127.0.0.53:53: no such host",
+			"Fatal: dial tcp: lookup [redacted] on 127.0.0.53:53: no such host"},
+		{"a certificate of another name", hiddenS3, "Fatal: tls: failed to verify certificate: x509: certificate is valid for s3.acme.example, not nas.example.com",
+			"Fatal: tls: failed to verify certificate: x509: certificate is valid for [redacted]"},
+		{"the endpoint of a region", b2, "Fatal: S3.us-west-004.backblazeb2.com answered 403 for panel-backups below fleet/web-1", "Fatal: [redacted] answered 403 for [redacted] below [redacted]"},
+		{"an SFTP server", hiddenSFTP, "subprocess ssh: keeper@nas.example.com: Permission denied (publickey).\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
+			"Fatal: unable to open repository at [redacted]: " + eof},
+		{"ssh's own words", hiddenSFTP, "ssh: connect to host nas.example.com port 22: Connection refused\nConnection closed by 203.0.113.7 port 22", "Connection closed by [redacted] port 22"},
+		{"a host key", hiddenSFTP, "Host key for nas.example.com has changed and you have requested strict checking.", "Host key for [redacted] has changed and you have requested strict checking."},
+		// A setting is a whole word: b, p, n, u and / stand in most words and paths.
+		{"a bucket and a prefix of one letter", s3Target(), "Fatal: unable to save snapshot: bucket b is full below p/web-1 and p", "Fatal: unable to save snapshot: bucket [redacted] is full below [redacted] and [redacted]"},
+		{"a base path of / on a host of one letter", minorSFTP, "Fatal: unable to save snapshot: open /web-1/tmp/0a on n as u@n: / is mounted read-only",
+			"Fatal: unable to save snapshot: open [redacted]/tmp/0a on [redacted] as [redacted]: / is mounted read-only"},
+		// What names no repository stays, so the admin still learns which file it was.
+		{"a source file", hiddenS3, `{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/srv/203.0.113.7/lookup.log"}`,
+			"/srv/203.0.113.7/lookup.log: permission denied"},
+		{"nothing but the location", hiddenS3, "Is there a repository at the following location?\n" + hiddenS3.Location("web-1"), "restic failed without a message"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			withRuntimeBase(t)
+			withSSH(t, true)
+			run := &pipeFake{
+				backup: func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: c.stderr} },
+				run: func(core.Cmd) (core.CmdResult, error) {
+					return core.CmdResult{ExitCode: 1, Stderr: []byte(c.stderr)}, nil
+				},
+			}
+			rc := resticCtxFor(run, platform.ResticPath(), c.target, c.target.Location("web-1"), "pw", "sk")
+			_, runErr := resticRun(context.Background(), rc, "forget")
+			for how, err := range map[string]error{"Run": runErr, "Pipe": resticPipe(context.Background(), rc, nil, io.Discard, "backup")} {
+				if _, cause := failure(fmt.Errorf("read the repository: %w", err), nil); cause != c.want {
+					t.Errorf("%s: cause %q\nwant %q", how, cause, c.want)
+				}
+			}
+		})
 	}
 }

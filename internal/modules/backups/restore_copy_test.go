@@ -54,6 +54,8 @@ type restoreFake struct {
 	inputs []string
 	// locks are the repository's locks.
 	locks lockedRepo
+	// fails is what a subcommand ends with in place of its answer.
+	fails map[string]error
 	// writeUnder keeps a restore whose target is the host itself from
 	// writing anything.
 	writeUnder string
@@ -95,6 +97,12 @@ func (f *restoreFake) Stream(context.Context, string, []string, func([]byte) err
 
 func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout io.Writer) error {
 	f.record(ctx, cmd)
+	f.mu.Lock()
+	fails := f.fails[cmd.Args[0]]
+	f.mu.Unlock()
+	if fails != nil {
+		return fails
+	}
 	f.mu.Lock()
 	snap, others, size, listing, backup, restore, event, dump := f.snap, f.others, f.size, f.listing, f.backup, f.restore, f.event, f.dump
 	f.mu.Unlock()

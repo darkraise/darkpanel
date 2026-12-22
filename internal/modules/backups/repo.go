@@ -284,11 +284,11 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 	switch {
 	case in.Existing && err == nil:
 	case in.Existing && wrongPassword(err):
-		return Repo{}, core.Definite(errcode.New(errcode.BackupsWrongPassword, "the password does not open the repository at "+in.Location))
+		return Repo{}, core.Definite(errcode.New(errcode.BackupsWrongPassword, "the password does not open this host's repository at "+in.DestinationName))
 	case in.Existing && noRepository(err):
-		return Repo{}, core.Definite(errcode.New(errcode.NotFound, "no repository at "+in.Location))
+		return Repo{}, core.Definite(errcode.New(errcode.NotFound, "there is no repository of this host at "+in.DestinationName))
 	case err == nil || wrongPassword(err):
-		return Repo{}, core.Definite(errcode.New(errcode.BackupsRepoExists, "a repository already exists at "+in.Location))
+		return Repo{}, core.Definite(errcode.New(errcode.BackupsRepoExists, "a repository of this host already exists at "+in.DestinationName))
 	case noRepository(err):
 		if _, err := resticRun(ctx, rc, "init"); err != nil {
 			return Repo{}, err
@@ -426,9 +426,9 @@ func repoCheck(ctx context.Context, env core.Env, in CheckInput) (core.Revealed[
 	switch {
 	case err == nil:
 	case wrongPassword(err):
-		return core.Revealed[CheckResult]{}, errcode.New(errcode.BackupsWrongPassword, "the password does not open the repository at "+in.Location)
+		return core.Revealed[CheckResult]{}, errcode.New(errcode.BackupsWrongPassword, "the password does not open this host's repository at the destination")
 	case noRepository(err):
-		return core.Revealed[CheckResult]{}, errcode.New(errcode.NotFound, "no repository at "+in.Location)
+		return core.Revealed[CheckResult]{}, errcode.New(errcode.NotFound, "there is no repository of this host at the destination")
 	default:
 		return core.Revealed[CheckResult]{}, err
 	}
@@ -529,7 +529,7 @@ func credentialsFor(env core.Env, r repoRow, in CredentialsInput) (bool, error) 
 		return false, err
 	}
 	if !sameLocation(in.Target, r.Target) {
-		return false, errcode.New(errcode.PlanStateChanged, "the destination's location is no longer "+path.Dir(r.Location))
+		return false, errcode.New(errcode.PlanStateChanged, "the destination is no longer where this host's repository was made")
 	}
 	if in.CredentialsVersion < r.CredentialsVersion {
 		return false, errcode.New(errcode.PlanStateChanged,
