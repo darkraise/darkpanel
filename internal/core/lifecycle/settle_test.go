@@ -113,6 +113,24 @@ func TestSettleOnlyTouchesIntendedEffects(t *testing.T) {
 	}
 }
 
+func TestSettleReadsTheEffectsInItsOwnTime(t *testing.T) {
+	f := newJFixture(t, jfxOptions{})
+	f.store.put("b", "1") // the call was made, and its answer lost
+	id, env := f.journalOf()
+	if _, err := env.Effects.Intend(context.Background(), modifyEffect("b"), nil); err != nil {
+		t.Fatal(err)
+	}
+	def, _ := f.reg.Action(refJModify)
+	spent, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	if err := f.eng.settle(spent, env, def, id); err != nil {
+		t.Fatalf("settle with the handler's time spent: %v", err)
+	}
+	if got := f.effectStates(id); !reflect.DeepEqual(got, []string{"1:made", "2:made"}) {
+		t.Errorf("effects = %v, want the open one settled by its observation", got)
+	}
+}
+
 func TestASlowObservationStillRecordsTheSettlement(t *testing.T) {
 	f := newJFixture(t, jfxOptions{applyTimeout: 100 * time.Millisecond})
 	f.store.put("a", "0")

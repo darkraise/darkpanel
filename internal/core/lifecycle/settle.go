@@ -13,11 +13,14 @@ import (
 // settle decides every effect of changeID still intended after its handler
 // returned an error or was cut off (spec 1.2, settle): a call that is not
 // Local may still commit, so its effect is unresolved; a Local call is over,
-// so an observation tells whether it was made. Each decision is its own
-// committed write, bounded by CleanupTxTimeout rather than ctx: the
-// observations may spend ctx's budget, and a decision must still be recorded.
+// so an observation tells whether it was made. Only the observations run on
+// ctx's budget. Reading the effects and each decision, a committed write of
+// its own, are bounded by CleanupTxTimeout instead: a change whose settlement
+// fails stays applying with its locks.
 func (e *Engine) settle(ctx context.Context, env core.Env, def core.ActionDef, changeID string) error {
-	effects, err := loadEffects(ctx, e.cfg.Base.DB.Read(), changeID)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CleanupTxTimeout)
+	effects, err := loadEffects(rctx, e.cfg.Base.DB.Read(), changeID)
+	cancel()
 	if err != nil {
 		return err
 	}
