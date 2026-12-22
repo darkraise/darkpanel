@@ -1587,7 +1587,7 @@ function StackSheet({ s }: { s: StackDetail }) {
               <TableRow key={h.changeId}>
                 <TableCell>{at(h.at)}</TableCell>
                 <TableCell>
-                  <Truncated text={h.actor === "system:auto-deploy" ? "Auto-deploy" : h.actor} width="12ch" />
+                  <Truncated text={h.actor === "system:auto-deploy" ? "Auto-deploy" : "mira"} width="12ch" />
                 </TableCell>
                 <TableCell className="font-mono text-xs">{h.from === "" ? short(h.to) : `${short(h.from)} → ${short(h.to)}`}</TableCell>
                 <TableCell>

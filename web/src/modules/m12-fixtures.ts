@@ -587,9 +587,9 @@ export const stacksBehind: M12Stack[] = [
     name: "shop",
     repository: "git@github.com:acme/shop-deploy.git",
     autoDeploy: true,
-    head: hex(9, 40),
+    head: hex(21, 40),
     behind: 4,
-    auto: { commit: hex(9, 40), result: "refused", code: "stacks.restricted", changeId: "", at: at(4) },
+    auto: { commit: hex(21, 40), result: "refused", code: "stacks.restricted", changeId: "", at: at(4) },
   }),
 ]
 
@@ -616,8 +616,8 @@ const commitsBehind = [
 
 const deployHistory = [
   { changeId: "01JF000000000000000DEPLOY3", actor: "system:auto-deploy", from: hex(2, 40), to: hex(3, 40), result: "succeeded", at: at(60 * 20) },
-  { changeId: "01JF000000000000000DEPLOY2", actor: "mira@acme.example", from: hex(1, 40), to: hex(2, 40), result: "failed", at: at(60 * 26) },
-  { changeId: "01JF000000000000000DEPLOY1", actor: "mira@acme.example", from: "", to: hex(1, 40), result: "succeeded", at: at(60 * 24 * 14) },
+  { changeId: "01JF000000000000000DEPLOY2", actor: "user:01JE000000000000000000U001", from: hex(1, 40), to: hex(2, 40), result: "failed", at: at(60 * 26) },
+  { changeId: "01JF000000000000000DEPLOY1", actor: "user:01JE000000000000000000U002", from: "", to: hex(1, 40), result: "succeeded", at: at(60 * 24 * 14) },
 ]
 
 // The public key that a create or a rotation answers (stacks.stack.create).
@@ -638,6 +638,7 @@ export const stackDetail = {
 export const stackDetailWorst = {
   ...stackDetail,
   ...stacksWorst[0]!,
+  head: hex(700, 40),
   commits: Array.from({ length: 50 }, (_, i) => ({ hash: hex(700 + i, 40), subject: LONG(`Commit ${i} of the`, 120), author: LONG("Author", 60), date: at(30 * i) })),
   envNames: Array.from({ length: 12 }, (_, i) => `${"LONG_VARIABLE_NAME_".repeat(3)}${i}`),
 }
