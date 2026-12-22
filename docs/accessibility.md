@@ -158,6 +158,7 @@ Both pages were read on 2026-11-05 for heading order and for link text that name
 | 4.1.3 Status messages | AA | automated | `web/src/modules/services/services-page.a11y.test.tsx` (Reconnecting… and Following paused are status messages) |
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/users/users-page.a11y.test.tsx` |
 | 3.3.1 Error identification | A | automated | `web/src/modules/users/users-page.a11y.test.tsx` (name, key and password errors are tied to their fields) |
+| 2.4.3 Focus order | A | automated | `web/src/modules/users/users-page.test.tsx` (Escape closes the dialog above the sheet and not the sheet) |
 | 4.1.2 Name, role, value | A | automated | `web/src/modules/users/users-page.a11y.test.tsx` |
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/fail2ban/fail2ban-page.a11y.test.tsx` |
 | 3.3.1 Error identification | A | automated | `web/src/modules/fail2ban/fail2ban-page.a11y.test.tsx` (the ignore entry's error is tied to its field) |
