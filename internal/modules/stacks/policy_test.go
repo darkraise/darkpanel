@@ -48,6 +48,16 @@ func policyRepo(t *testing.T, name string) (repo, data string) {
 	return repo, data
 }
 
+// checkRaw is CheckRaw with all the time it needs.
+func checkRaw(t *testing.T, repoDir, projectDir string, files []string, dataDir string) (map[string][]byte, []Violation) {
+	t.Helper()
+	checked, vs, err := CheckRaw(context.Background(), repoDir, projectDir, files, dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return checked, vs
+}
+
 func TestPolicyRefusals(t *testing.T) {
 	for name, want := range map[string]Violation{
 		"privileged":                {Service: "web", Key: "privileged"},
@@ -114,7 +124,7 @@ func TestPolicyRefusals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			repo, data := policyRepo(t, name)
 			want.File = "compose.yaml"
-			_, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+			_, got := checkRaw(t, repo, repo, []string{"compose.yaml"}, data)
 			if !slices.Contains(got, want) {
 				t.Errorf("violations %v, want %v among them", got, want)
 			}
@@ -142,7 +152,7 @@ func acceptRepo(t *testing.T) (repo, data string) {
 
 func TestPolicyAccepts(t *testing.T) {
 	repo, data := acceptRepo(t)
-	if _, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data); len(got) != 0 {
+	if _, got := checkRaw(t, repo, repo, []string{"compose.yaml"}, data); len(got) != 0 {
 		t.Errorf("raw violations %v, want none", got)
 	}
 	raw, err := os.ReadFile(filepath.Join("testdata", "policy", "resolved.json"))
@@ -213,7 +223,7 @@ func TestPolicyRefusesAWayThroughTheData(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(c.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data); !slices.Contains(got, c.want) {
+			if _, got := checkRaw(t, repo, repo, []string{"compose.yaml"}, data); !slices.Contains(got, c.want) {
 				t.Errorf("%s through %s: violations %v, want %v among them", name, way, got, c.want)
 			}
 		}
@@ -257,7 +267,7 @@ func TestPolicyRefusesTags(t *testing.T) {
 			if name == "in an included file" {
 				want[0].File = "tagged.yaml"
 			}
-			if _, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data); !slices.Equal(got, want) {
+			if _, got := checkRaw(t, repo, repo, []string{"compose.yaml"}, data); !slices.Equal(got, want) {
 				t.Errorf("violations %v, want %v", got, want)
 			}
 		})
@@ -273,7 +283,7 @@ func TestPolicyVersion(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+		_, got := checkRaw(t, repo, repo, []string{"compose.yaml"}, data)
 		if refused := slices.Contains(got, Violation{File: "compose.yaml", Key: "version"}); refused == accepted || accepted && len(got) != 0 {
 			t.Errorf("version %s: violations %v, accepted want %t", version, got, accepted)
 		}
@@ -292,7 +302,7 @@ func TestPolicyPorts(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+		_, got := checkRaw(t, repo, repo, []string{"compose.yaml"}, data)
 		want := []Violation{}
 		if !accepted {
 			want = []Violation{{File: "compose.yaml", Service: "web", Key: "ports[0]"}}
@@ -330,7 +340,7 @@ func TestPolicyTakesTheModuleLabel(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), text, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				checked, vs := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+				checked, vs := checkRaw(t, repo, repo, []string{"compose.yaml"}, data)
 				if len(vs) > 0 {
 					t.Fatalf("violations %v, want none", vs)
 				}
@@ -371,7 +381,7 @@ func TestPolicyTakesTheModuleLabel(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		checked, vs := CheckRaw(repo, repo, []string{"compose.yaml", "second.yaml"}, data)
+		checked, vs := checkRaw(t, repo, repo, []string{"compose.yaml", "second.yaml"}, data)
 		if len(vs) > 0 {
 			t.Fatalf("violations %v, want none", vs)
 		}
@@ -435,7 +445,7 @@ func TestRefusalNamesNoValue(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+	_, got := checkRaw(t, repo, repo, []string{"compose.yaml"}, data)
 	if len(got) < 3 {
 		t.Fatalf("violations %v, want the env_file, the bind and the secret file", got)
 	}
@@ -508,7 +518,7 @@ func TestPolicyPathBases(t *testing.T) {
 		{"inner.env", false},        // missing: optional, inside
 	} {
 		write("a/b/override.yaml", "services:\n  web:\n    env_file: "+tc.envFile+"\n")
-		_, got := CheckRaw(repo, repo, []string{"compose.yaml", "a/b/override.yaml"}, data)
+		_, got := checkRaw(t, repo, repo, []string{"compose.yaml", "a/b/override.yaml"}, data)
 		want := Violation{File: "a/b/override.yaml", Service: "web", Key: "env_file"}
 		if slices.Contains(got, want) != tc.refused {
 			t.Errorf("env_file %s: violations %v, refused want %v", tc.envFile, got, tc.refused)
@@ -570,7 +580,7 @@ func TestPolicyFollowsComposeDirectories(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, got := CheckRaw(repo, filepath.Join(repo, c.project), c.files, data)
+			_, got := checkRaw(t, repo, filepath.Join(repo, c.project), c.files, data)
 			switch {
 			case c.want == nil && len(got) != 0:
 				t.Errorf("violations %v, want none", got)
@@ -603,7 +613,7 @@ func TestCheckedFilesNameCheckedPaths(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	checked, vs := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+	checked, vs := checkRaw(t, repo, repo, []string{"compose.yaml"}, data)
 	if len(vs) > 0 {
 		t.Fatalf("violations %v, want none", vs)
 	}

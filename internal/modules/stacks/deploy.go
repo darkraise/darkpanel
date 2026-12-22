@@ -548,6 +548,32 @@ func extract(ctx context.Context, st stackCtx, rel, commit string) error {
 	return nil
 }
 
+// writeChecked checks the Compose files of the untrusted stack st and writes
+// them back as CheckRaw read them.
+func writeChecked(ctx context.Context, st stackCtx) error {
+	checked, vs, err := CheckRaw(ctx, st.dir, st.project.Dir, st.files, st.dataDir)
+	switch {
+	case err != nil:
+		return fmt.Errorf("stacks: check the Compose files of %s: %w", st.name, err)
+	case len(vs) > 0:
+		return restricted(vs)
+	}
+	for file, text := range checked {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("stacks: write back the checked files of %s: %w", st.name, err)
+		}
+		rel := path.Join(st.name, path.Base(st.dir), file)
+		info, err := st.tree.Stat(rel)
+		if err == nil {
+			err = st.tree.WriteFile(rel, text, info.Mode().Perm())
+		}
+		if err != nil {
+			return fmt.Errorf("stacks: write back the checked file %s of %s: %w", file, st.name, err)
+		}
+	}
+	return nil
+}
+
 // composeConfig is the configuration of st's project as docker compose config
 // resolves it, once engine.CheckComposeRun passed. The Compose files of an
 // untrusted stack are checked before and written back as CheckRaw read them:
@@ -556,20 +582,17 @@ func extract(ctx context.Context, st stackCtx, rel, commit string) error {
 // those runs has ended. A failure leaves out what Compose printed, which may
 // hold values of the stack's environment.
 func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
+	limit := cmp.Or(st.configTimeout, configTimeout)
+	cctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	if !st.trusted {
-		checked, vs := CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir)
-		if len(vs) > 0 {
-			return nil, restricted(vs)
+		err := writeChecked(cctx, st)
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return nil, cutShort(errcode.DockerComposeUnavailable, "the check of the Compose files of stack %s did not end within %s; "+
+				"very large files, or very many, can take it that long", st.name, limit)
 		}
-		for file, text := range checked {
-			rel := path.Join(st.name, path.Base(st.dir), file)
-			info, err := st.tree.Stat(rel)
-			if err == nil {
-				err = st.tree.WriteFile(rel, text, info.Mode().Perm())
-			}
-			if err != nil {
-				return nil, fmt.Errorf("stacks: write back the checked file %s of %s: %w", file, st.name, err)
-			}
+		if err != nil {
+			return nil, err
 		}
 	}
 	if err := engine.CheckComposeRun(st.lstat, st.readFile); err != nil {
@@ -588,9 +611,6 @@ func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
 		}
 		project.EnvFiles = []string{file}
 	}
-	limit := cmp.Or(st.configTimeout, configTimeout)
-	cctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	res, err := st.exec.Run(cctx, core.Cmd{Path: update.DockerPath, Args: project.Args(verb...), MaxMemory: maxRunMemory})
 	if gerr := greedy(st, limit, err != nil && cctx.Err() != nil && ctx.Err() == nil, res, err); gerr != nil {
 		return nil, gerr

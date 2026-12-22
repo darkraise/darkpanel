@@ -326,8 +326,10 @@ A repository can ask git and Compose for more than a host has, on purpose or by
 mistake, so they have limits. For every stack, trusted or not:
 
 - a plan has 2 minutes;
-- resolving the Compose files with `docker compose config`, which plans and
-  deploys do, has 1 minute, 512 MiB of memory and 4 MiB of output;
+- resolving the Compose files, which plans and deploys do, has 1 minute, for an
+  untrusted stack together with the check of the files before it;
+- `docker compose config`, which resolves them, has 512 MiB of memory and 4 MiB
+  of output;
 - git has 512 MiB of memory to unpack a commit, and 2 GiB for a fetch.
 
 Each memory limit is 16 MiB higher for every CPU of the host. What meets a
@@ -482,5 +484,5 @@ stack to lift it. Each refusal changes nothing.
 | `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. Or the stack runs another commit than the update that is undone; deploy the commit you want instead. |
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
 | `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. Or a file or a link stands where one of its data directories goes; move it away. |
-| `docker.compose_unavailable` | `docker compose config`, `pull` or `up` failed, or `config` met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why. |
+| `docker.compose_unavailable` | `docker compose config`, `pull` or `up` failed, or resolving the Compose files met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why. |
 | `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |

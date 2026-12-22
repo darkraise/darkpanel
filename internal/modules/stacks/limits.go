@@ -21,8 +21,9 @@ const (
 	// that long for its answer, and the controller gives an automatic deploy 5
 	// minutes for its plan and the apply's own.
 	planTimeout = 2 * time.Minute
-	// configTimeout bounds one docker compose config. Compose takes some 10
-	// milliseconds for each file that is included.
+	// configTimeout bounds one docker compose config, with the check of the
+	// files before it. Compose takes some 10 milliseconds for each file that is
+	// included.
 	configTimeout = time.Minute
 	// maxRunMemory bounds docker compose config, git archive and git
 	// checkout. Less than 400 MiB are enough for 14000 services, and less

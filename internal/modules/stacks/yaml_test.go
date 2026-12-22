@@ -108,7 +108,7 @@ func TestPolicyRefusesFiles(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(c.body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, got := CheckRaw(repo, repo, []string{"compose.yaml"}, data); !slices.Equal(got, []Violation{{File: "compose.yaml", Key: c.want}}) {
+		if _, got := checkRaw(t, repo, repo, []string{"compose.yaml"}, data); !slices.Equal(got, []Violation{{File: "compose.yaml", Key: c.want}}) {
 			t.Errorf("%s: violations %v, want %q", name, got, c.want)
 		}
 	}
@@ -141,7 +141,7 @@ func TestComposeReadsWhatWasChecked(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			checked, vs := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+			checked, vs := checkRaw(t, repo, repo, []string{"compose.yaml"}, data)
 			if len(vs) > 0 {
 				t.Fatalf("violations %v; want none, or this test shows nothing", vs)
 			}

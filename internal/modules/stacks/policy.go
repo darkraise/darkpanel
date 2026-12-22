@@ -3,6 +3,7 @@ package stacks
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -147,6 +148,9 @@ type reader struct {
 	first        string
 	size, values int
 	full         bool
+	// timeUp is the Err of the call's context, and err what it said.
+	timeUp func() error
+	err    error
 }
 
 // refuse refuses file as a whole. Of the limits only the first met is named.
@@ -161,9 +165,12 @@ func (r *reader) refuse(file string, why error) {
 	r.out = append(r.out, Violation{File: file, Key: why.Error()})
 }
 
-// load checks the file of v and every file it names.
+// load checks the file of v and every file it names, while there is time.
 func (r *reader) load(v visit) {
-	if r.full || r.read[v] != nil {
+	if r.full || r.err != nil || r.read[v] != nil {
+		return
+	}
+	if r.err = r.timeUp(); r.err != nil {
 		return
 	}
 	if len(r.read) == maxFiles {
@@ -236,8 +243,12 @@ func readSource(name string) ([]byte, error) {
 // readers can take one text for two things: where the name of an anchor ends,
 // which key is a merge. checked leaves nothing to take otherwise, and names
 // every file by the absolute path that was checked.
-func CheckRaw(repoDir, projectDir string, files []string, dataDir string) (checked map[string][]byte, vs []Violation) {
-	r := &reader{repoDir: repoDir, dataDir: dataDir, checked: map[string][]byte{}, read: map[visit]*source{}}
+//
+// A file has limits, and so have all of them together, but a file can still
+// take seconds. So ctx is looked at before each: an error is its end, and
+// nothing counts as checked then.
+func CheckRaw(ctx context.Context, repoDir, projectDir string, files []string, dataDir string) (checked map[string][]byte, vs []Violation, err error) {
+	r := &reader{repoDir: repoDir, dataDir: dataDir, checked: map[string][]byte{}, read: map[visit]*source{}, timeUp: ctx.Err}
 	count := 0
 	for _, f := range files {
 		target, ok := insideRepo(repoDir, repoDir, f)
@@ -261,7 +272,10 @@ func CheckRaw(repoDir, projectDir string, files []string, dataDir string) (check
 			r.refuse(target, errTooNested)
 		}
 	}
-	return r.checked, sorted(r.out)
+	if r.err != nil {
+		return nil, nil, r.err
+	}
+	return r.checked, sorted(r.out), nil
 }
 
 // CheckResolved checks the output of config --format json, its paths

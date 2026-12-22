@@ -202,7 +202,7 @@ func checkTree(t *testing.T, files map[string]string, composeFiles ...string) []
 	if len(composeFiles) == 0 {
 		composeFiles = []string{"compose.yaml"}
 	}
-	_, vs := CheckRaw(repo, repo, composeFiles, data)
+	_, vs := checkRaw(t, repo, repo, composeFiles, data)
 	return vs
 }
 
@@ -457,6 +457,91 @@ func TestAnswersStayShort(t *testing.T) {
 	}
 }
 
+// endsAfter is a context whose time is up once it was looked at left times.
+type endsAfter struct {
+	context.Context
+	left int
+}
+
+func (c *endsAfter) Err() error {
+	if c.left--; c.left < 0 {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// The check can be busy for seconds with each file, and the disk with each that
+// is written back. When its time is up it ends with the file at hand, and what it
+// passed until then counts for nothing.
+func TestCheckEndsWithItsContext(t *testing.T) {
+	const files = 10
+	r, _ := deployed(t)
+	tree := map[string]string{"compose.yaml": webCompose + "include:\n"}
+	for i := range files - 1 {
+		tree[fmt.Sprintf("f%d.yaml", i)] = "services: {}\n"
+		tree["compose.yaml"] += fmt.Sprintf("  - f%d.yaml\n", i)
+	}
+	for name, text := range tree {
+		if err := os.WriteFile(filepath.Join(r.repo("shop"), name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := r.m.checkoutCtx(r.env, *r.row("shop"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, looks := range []int{0, files - 1} {
+		checked, vs, err := CheckRaw(&endsAfter{context.Background(), looks}, st.dir, st.project.Dir, st.files, st.dataDir)
+		if !errors.Is(err, context.DeadlineExceeded) || checked != nil || vs != nil {
+			t.Errorf("a check of %d files whose time was up after %d passed %d, with violations %v and error %v; want the end of its time alone",
+				files, looks, len(checked), vs, err)
+		}
+	}
+	err = writeChecked(&endsAfter{context.Background(), files + 3}, st)
+	written := 0
+	for name := range tree {
+		if strings.HasPrefix(r.repoFile("shop", name), checkedHeader) {
+			written++
+		}
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || written > 3 {
+		t.Errorf("a check whose time was up after 3 writes wrote %d files back and ended with %v", written, err)
+	}
+}
+
+// The check of the files is part of what a config may take, and Compose gets the
+// time it leaves.
+func TestConfigLimitCoversTheCheck(t *testing.T) {
+	r, first := deployed(t)
+	r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
+	r.m.d.config = time.Nanosecond
+	for name, run := range map[string]func() error{
+		"the plan of a deploy":  func() error { _, err := r.planDeploy("shop", c2); return err },
+		"a deploy":              func() error { _, _, err := r.deploy("shop", c2); return err },
+		"the plan of an update": func() error { _, err := r.planUpdate("shop"); return err },
+		"an update":             func() error { _, _, err := r.update("shop"); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var written []string
+			files := r.env.Files
+			defer func() { r.env.Files = files }()
+			r.env.Files = countedFiles{FileWriter: files, written: &written}
+			at := r.w.mark()
+			err := run()
+			wantCode(t, err, errcode.DockerComposeUnavailable)
+			if !strings.Contains(err.Error(), "the check of the Compose files of stack shop did not end within 1ns") {
+				t.Errorf("error %q does not say that the check ran out of time", err)
+			}
+			if got := r.w.since(at); hasEvent(got, "config ") || hasEvent(got, "pull") || hasEvent(got, "up ") || r.w.running("shop")["web"] != first {
+				t.Errorf("events = %q, want Compose not to run", got)
+			}
+			if i := slices.IndexFunc(written, func(p string) bool { return strings.HasSuffix(p, ".yaml") }); i >= 0 {
+				t.Errorf("%s was written back", written[i])
+			}
+		})
+	}
+}
+
 // machineCompose runs the machine's Compose as the agent does, without a
 // daemon and in a home of its own.
 func machineCompose(t *testing.T) core.Runner {
@@ -524,7 +609,7 @@ func TestLimitsEndComposeItself(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, vs := CheckRaw(repo, repo, []string{"compose.yaml"}, data); len(vs) > 0 {
+			if _, vs := checkRaw(t, repo, repo, []string{"compose.yaml"}, data); len(vs) > 0 {
 				t.Fatalf("violations %v; want none, or this test shows nothing", vs)
 			}
 			st := stackCtx{exec: run, name: "shop", dir: repo, trusted: true, configTimeout: c.limit, lstat: enginetest.Lstat, readFile: enginetest.ReadFile,
