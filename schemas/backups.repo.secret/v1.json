@@ -15,6 +15,9 @@
           },
           "destination": {
             "type": "string"
+          },
+          "existing": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,

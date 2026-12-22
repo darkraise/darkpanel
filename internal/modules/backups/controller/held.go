@@ -73,19 +73,25 @@ var refRepoList = core.ActionRef{Name: moduleID + ".repo.list", Version: 1}
 // tells where they are.
 var reposPrincipal = core.Principal{Actor: watchPrincipal.Actor, Scope: core.ScopeAdmin}
 
-// holder is a host whose password for a repository at a destination the
-// controller holds; Name is its last one once its record is gone.
+// holder is a host for whose repository at a destination the controller keeps
+// passwords; Name is its last one once its record is gone.
 type holder struct {
 	ID, Name string
-	Revision int
+	// Held says that the controller holds the repository's password. Without it
+	// there is only the one made for a setup that did not complete.
+	Held bool
+	Mark string // changes with the passwords
 }
 
-// holders are the hosts whose repository passwords for destination id the
-// controller holds, those that no longer use it included.
+// holders are the hosts for whose repositories at destination id the controller
+// keeps passwords, those that no longer use it included.
 func holders(ctx context.Context, q querier, id string) ([]holder, error) {
-	rows, err := q.QueryContext(ctx, `SELECT p.host_id, coalesce(h.name, nullif(p.host_name, ''), p.host_id), p.revision
-		FROM backups_repo_passwords p LEFT JOIN core_hosts h ON h.id = p.host_id
-		WHERE p.destination_id = ? AND p.password_ct IS NOT NULL ORDER BY 2 COLLATE NOCASE, 1`, id)
+	rows, err := q.QueryContext(ctx, `SELECT p.host_id, coalesce(h.name, nullif(p.host_name, ''), p.host_id), max(p.held), group_concat(p.mark, ',' ORDER BY p.mark)
+		FROM (SELECT host_id, host_name, 1 AS held, 'r' || revision AS mark FROM backups_repo_passwords
+				WHERE destination_id = ?1 AND password_ct IS NOT NULL
+			UNION ALL SELECT host_id, host_name, 0, hex(password_ct) FROM backups_spare_passwords WHERE destination_id = ?1) p
+		LEFT JOIN core_hosts h ON h.id = p.host_id
+		GROUP BY p.host_id ORDER BY 2 COLLATE NOCASE, 1`, id)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the passwords held for destination %s: %w", id, err)
 	}
@@ -93,7 +99,7 @@ func holders(ctx context.Context, q querier, id string) ([]holder, error) {
 	var out []holder
 	for rows.Next() {
 		var h holder
-		if err := rows.Scan(&h.ID, &h.Name, &h.Revision); err != nil {
+		if err := rows.Scan(&h.ID, &h.Name, &h.Held, &h.Mark); err != nil {
 			return nil, fmt.Errorf("backups: read the passwords held for destination %s: %w", id, err)
 		}
 		out = append(out, h)

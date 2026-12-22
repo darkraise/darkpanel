@@ -515,9 +515,9 @@ func (u user) behind(r row) bool {
 }
 
 // users reads who uses destination id. That a host forgot its repository no
-// longer counts once a later setup did not complete, unless that ended failed
-// and so left nothing: it may have left the repository on the host, which only
-// the host can say.
+// longer counts once a later setup did not complete, unless that failed and was
+// undone and so left nothing: it may have left the repository on the host, which
+// only the host can say.
 func users(ctx context.Context, q querier, id string) ([]user, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.id, h.name, p.password_ct IS NOT NULL, `+stands+`, p.from_backup,
 			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.offered_version, p.pushed_version, p.host_version,
@@ -526,10 +526,11 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 		WHERE p.destination_id = ? AND (p.state != ? OR EXISTS (
 			SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
 			WHERE s.host_id = p.host_id AND s.action = ? AND c.input_json ->> '$.destination' = p.destination_id
-				AND c.output_json IS NULL AND c.state != ?
+				AND c.output_json IS NULL AND c.state NOT IN (?, ?)
 				AND c.id > coalesce((SELECT change_id FROM core_composite_steps
 					WHERE child_change_id = p.attachment AND host_id = p.host_id), '')))
-		ORDER BY 2 COLLATE NOCASE`, repoAttached, core.HostEnrolled, id, repoForgotten, refAttach.String(), core.StateFailed)
+		ORDER BY 2 COLLATE NOCASE`, repoAttached, core.HostEnrolled, id, repoForgotten, refAttach.String(),
+		core.StateFailed, core.StateReverted)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 	}
@@ -649,12 +650,14 @@ func inUse(name string, hosts []user) error {
 
 // pinned refuses to move destination r to the location of kind and f while the
 // controller holds the password of a repository at the one it has, also of one
-// its host has forgotten.
+// its host has forgotten. A setup that failed holds nothing in place: its
+// destination may have been the wrong one.
 func pinned(ctx context.Context, q querier, r row, kind string, f fields) error {
 	if sameLocation(r.Kind, r.Fields, kind, f) {
 		return nil
 	}
 	held, err := holders(ctx, q, r.ID)
+	held = slices.DeleteFunc(held, func(h holder) bool { return !h.Held })
 	if err != nil || len(held) == 0 {
 		return err
 	}
@@ -1320,7 +1323,7 @@ func (destinationDelete) check(ctx context.Context, q querier, in IDInput) (dele
 func (d deletion) hash() string {
 	hash := rowHash(d.r)
 	for _, h := range d.held {
-		hash += fmt.Sprintf(";%s:%d", h.ID, h.Revision)
+		hash += fmt.Sprintf(";%s:%x", h.ID, sha256.Sum256([]byte(h.Mark)))
 	}
 	return hash
 }
@@ -1345,10 +1348,14 @@ func (h destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (
 		{Op: "-", Text: describe(d.r.Kind, d.r.Name, d.r.location())},
 		{Op: " ", Text: "repositories already at this location are not touched"},
 	}
-	if len(d.held) > 0 {
+	if held := slices.DeleteFunc(slices.Clone(d.held), func(h holder) bool { return !h.Held }); len(held) > 0 {
 		diff = append(diff,
-			core.DiffLine{Op: "-", Text: "the repository passwords the controller still holds for " + holderNames(d.held)},
+			core.DiffLine{Op: "-", Text: "the repository passwords the controller still holds for " + holderNames(held)},
 			core.DiffLine{Op: " ", Text: "afterwards only the recovery kits of these hosts open their backups; a deleted password cannot be brought back"})
+	}
+	if made := slices.DeleteFunc(slices.Clone(d.held), func(h holder) bool { return h.Held }); len(made) > 0 {
+		diff = append(diff, core.DiffLine{Op: "-", Text: "the passwords made for setups that did not complete on " + holderNames(made) +
+			": nothing else opens a repository such a setup left behind"})
 	}
 	if len(d.givenUp) > 0 {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "given up without having forgotten their repository, so they may need the password again: " +
@@ -1376,6 +1383,7 @@ func (h destinationDelete) Apply(ctx context.Context, env core.Env, in IDInput) 
 		out = view(d.r)
 		for _, q := range []string{
 			`DELETE FROM backups_repo_passwords WHERE destination_id = ?`,
+			`DELETE FROM backups_spare_passwords WHERE destination_id = ?`,
 			`DELETE FROM backups_given_up WHERE destination_id = ?`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, d.r.ID); err != nil {

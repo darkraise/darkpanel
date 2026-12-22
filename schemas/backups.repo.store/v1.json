@@ -19,6 +19,9 @@
           "location": {
             "type": "string"
           },
+          "keep": {
+            "type": "boolean"
+          },
           "attachment": {
             "type": "string"
           },
@@ -38,7 +41,6 @@
           "hostId",
           "destination",
           "location",
-          "attachment",
           "credentialsVersion",
           "password"
         ]

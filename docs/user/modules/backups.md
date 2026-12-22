@@ -203,7 +203,7 @@ having forgotten it still counts, since it may need the password the controller
 holds to attach the repository again: a host that was rebuilt, one whose disk
 was put back to an older image, or one that has yet to attach a repository
 whose password you pasted. So does a host that forgot its repository when a
-later setup there failed half way or was abandoned, and a revoked host, which
+later setup there was neither completed nor undone, and a revoked host, which
 can be enrolled again under its record. After the controller was restored from a
 backup, a host that had forgotten its repository counts again until it has said
 so once more.
@@ -223,8 +223,10 @@ A host whose record is deleted no longer counts. That gives up its backups at
 every destination, unless you have their recovery kits.
 
 Deleting the destination also deletes the repository passwords the controller
-still holds for it. The plan names their hosts: afterwards only their recovery
-kits open those backups, and nothing brings a deleted password back.
+still holds for it, and those it keeps besides: the ones you replaced, and the
+ones it made for setups that did not complete. The plan names their hosts:
+afterwards only their recovery kits open those backups, and nothing brings a
+deleted password back.
 
 ### Host repositories
 
@@ -253,6 +255,10 @@ ready, as long as you stay on the tab; after that, "Reveal recovery kit" in the
 repository's menu shows it. Each host has one repository per destination; a repository already at the location answers
 `backups.repo_exists` and changes nothing.
 
+The controller keeps the new password from before the host is told it. When a
+setup fails after the host made the repository, set it up again with the
+existing one: the kit then shows the password.
+
 The controller runs one setup at a time, and each waits for its host. Nothing
 bounds how long that takes, so a host that has gone silent holds up the setups
 of the others and the delete of its destination. Give such a setup up with
@@ -266,9 +272,11 @@ repository". The controller re-sends the password it still holds, and the kit
 then says that the password is unchanged instead of showing it. When it holds
 none, or one that no longer opens the repository, the dialog asks for the
 password from the recovery kit: `backups.repo.adopt` takes it under a step-up
-and checks it on the host with `restic cat config` before storing it, in place
-of the one held before, and a second change then uses the repository. The
-history keeps the attempts that failed before. A repository stays under the name its host had when it was made: once
+and checks it on the host with `restic cat config` before storing it, and a
+second change then uses the repository. A password the controller held before is
+kept too, since only the host says which one opens the repository: a setup with
+the existing repository tries both. The history keeps the attempts that failed
+before. A repository stays under the name its host had when it was made: once
 the controller holds its password, it is found there. When the machine was
 renamed, or added again under another name, before the controller held the
 password, enter the location from the kit beside it. The controller goes by that
@@ -664,8 +672,8 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. It marks the hosts with older credentials, those with newer ones than a restored controller, those that are sent none because no admin set their repository up, those that say theirs lies elsewhere, those that cannot forget it, and those whose repository password the controller does not hold. |
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
 | `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
-| `backups.repo.init` | Composite | `admin` on the host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` (the controller's sealed copy). The undo removes Darkpanel's record and secrets; the data stays. |
-| `backups.repo.adopt` | Compensable, never undone | `admin` on the host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host, and with `location` where the kit says that the repository is. The host is sent the destination's credentials from then on. It replaces another password the controller held, unless the host has the repository as an admin set it up. |
+| `backups.repo.init` | Composite | `admin` on the host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.store` (its sealed copy, before the host is told it), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` again (that the host has it). The undo removes Darkpanel's record and secrets; the data stays. |
+| `backups.repo.adopt` | Compensable, never undone | `admin` on the host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host, and with `location` where the kit says that the repository is. The host is sent the destination's credentials from then on. Another password the controller held is kept beside it. Refused while the host has the repository as an admin set it up. |
 | `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the host's name. |
 | `backups.repo.reveal` | Read | `admin` on the host, with a step-up | Shows a repository's recovery kit again. |
 | `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. It also says which repositories the host forgot, for the controller. |

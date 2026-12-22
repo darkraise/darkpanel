@@ -654,7 +654,7 @@ func (r *repoRig) hostSecret(host string) string {
 // holdStore keeps the store step of web-1's setup from its lock, and freeStore
 // ends that.
 func (r *repoRig) holdStore() {
-	r.sql(`INSERT INTO core_locks (key, owner) VALUES ('backups', 'another change')`)
+	r.sql(`INSERT INTO core_locks (key, owner) VALUES (?, 'another change')`, "backups.repo:"+repoHost+"."+r.destination)
 }
 
 func (r *repoRig) freeStore() { r.sql(`DELETE FROM core_locks WHERE owner = 'another change'`) }
@@ -702,8 +702,8 @@ func TestAbandonedSetupNeedsItsPassword(t *testing.T) {
 	r.setUp(repoHost, false)
 	free("set up")
 	r.run.set(map[string]core.CmdResult{"cat config": wrongPwd})
-	if _, cv := r.init(true); cv.State != core.StateFailed || len(r.usedBy()) != 0 {
-		t.Errorf("a setup that left nothing on the host is %s, and the destination used by %v; want it failed, and none", cv.State, r.usedBy())
+	if _, cv := r.init(true); cv.State != core.StateReverted || len(r.usedBy()) != 0 {
+		t.Errorf("a setup that left nothing on the host is %s, and the destination used by %v; want it undone, and none", cv.State, r.usedBy())
 	}
 	r.abandonSetup(true, func() {
 		if _, err := r.planDelete(); err == nil || !strings.Contains(err.Error(), "still setting up") {

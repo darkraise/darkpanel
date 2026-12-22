@@ -804,8 +804,8 @@ func TestRepoAdoptReplacesAPasswordThatFails(t *testing.T) {
 			if err != nil || cv.State != core.StateCompleted {
 				t.Fatalf("adopt of the right password: %v, state %s, error %+v", err, cv.State, cv.Error)
 			}
-			if text := diffText(pv); !strings.Contains(text, "- the password the controller holds for it now") {
-				t.Errorf("the plan does not say that the held password goes:\n%s", text)
+			if text := diffText(pv); !strings.Contains(text, "the password the controller holds for it now is kept too") {
+				t.Errorf("the plan does not say what becomes of the held password:\n%s", text)
 			}
 			if got, ok := r.held(); !ok || got != right {
 				t.Errorf("held %q, %v; want the pasted password", got, ok)
@@ -1108,6 +1108,235 @@ func TestForgetPlanIsForOneAttachment(t *testing.T) {
 		t.Error("the repository attached since is gone")
 	}
 	r.forget(repoHost)
+}
+
+// output is the recovery kit that the setup id answers once.
+func (r *repoRig) output(id string) controller.Kit {
+	r.t.Helper()
+	raw, err := r.ctrl.TakeOutput(context.Background(), admin, id)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var k controller.Kit
+	if err := json.Unmarshal(raw, &k); err != nil {
+		r.t.Fatal(err)
+	}
+	return k
+}
+
+// A setup can fail once the host has made the repository. Its password is kept
+// from before the host was told it, for the setup that uses the repository. The
+// kit then shows it, since nobody was shown it before.
+func TestPasswordOfASetupThatFailed(t *testing.T) {
+	const (
+		atStore = "at its last step"
+		onHost  = "on the host, once the repository was made"
+		refused = "before the host was asked"
+	)
+	for _, name := range []string{atStore, onHost, refused} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.run.repos = map[string]string{}
+			plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
+			fail := childHook{kids: plain, step: "store"}
+			broken := func(q string) {
+				t.Helper()
+				if _, err := r.agentDB.Writer().Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch name {
+			case atStore:
+				fail.before = r.holdStore
+			case onHost:
+				broken(`CREATE TRIGGER broken BEFORE INSERT ON backups_repos BEGIN SELECT RAISE(FAIL, 'the disk is full'); END`)
+			case refused:
+				r.sql(`INSERT INTO core_locks (key, owner) VALUES (?, 'another change')`, "backups.repo:"+repoHost+"."+r.destination+".setup")
+			}
+			r.ctrl.SetChildren(fail)
+			_, cv := r.init(false)
+			if cv.State != core.StateReverted && cv.State != core.StateFailed || r.agentRows() != 0 {
+				t.Fatalf("the setup ends %s, error %+v, with %d rows on the host; want it undone", cv.State, cv.Error, r.agentRows())
+			}
+			r.freeStore()
+			r.ctrl.SetChildren(plain)
+			if name == onHost {
+				broken(`DROP TRIGGER broken`)
+			}
+			if name == refused {
+				if len(r.run.repos) != 0 || len(r.run.ran()) != 0 {
+					t.Errorf("the host made %v, though the setup could not begin", r.run.repos)
+				}
+				return
+			}
+			if len(r.run.repos) != 1 {
+				t.Fatalf("%d repositories at the destination, want the one that was made", len(r.run.repos))
+			}
+			if _, ok := r.held(); ok || len(r.usedBy()) != 0 {
+				t.Errorf("the failed setup holds a password: %v, used by %v; want neither", ok, r.usedBy())
+			}
+
+			_, cv = r.init(true)
+			if cv.State != core.StateCompleted {
+				t.Fatalf("a setup with the existing repository: %s, error %+v", cv.State, cv.Error)
+			}
+			pw := r.run.repos["s3:https://minio:9000/b/p/web-1"]
+			if got, ok := r.held(); !ok || got != pw || len(r.run.repos) != 1 {
+				t.Errorf("held %v, the right one %v, %d repositories; want the password of the one that was made", ok, got == pw, len(r.run.repos))
+			}
+			if got := r.output(cv.ID).Password; got != pw {
+				t.Errorf("the kit has the password %q, want the one nobody was shown yet", got)
+			}
+			// By now somebody was.
+			r.forget(repoHost)
+			if _, cv := r.init(true); cv.State != core.StateCompleted || r.output(cv.ID).Password != "" {
+				t.Errorf("set up once more: %s, error %+v; want it completed, and no password in the kit", cv.State, cv.Error)
+			}
+			r.leaks(pw)
+		})
+	}
+}
+
+// A new repository that was never made leaves a password too. The next setup
+// uses it, so that they do not pile up, and it does not keep a destination that
+// was wrong where it is.
+func TestPasswordOfARepositoryNeverMade(t *testing.T) {
+	r := newRepoRig(t)
+	spare := func() (n int) {
+		if err := r.env.db.Read().QueryRow(`SELECT count(*) FROM backups_spare_passwords`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for range 2 {
+		r.run.set(map[string]core.CmdResult{"cat config": {ExitCode: 1, Stderr: []byte("no such bucket")}})
+		if _, cv := r.init(false); cv.State == core.StateCompleted || spare() != 1 {
+			t.Fatalf("a setup in a bucket that is not there: %s, %d passwords; want one", cv.State, spare())
+		}
+	}
+	in := rotated("AKIA1", secret)
+	in.S3.Bucket = "right"
+	r.env.run("update", updateOf(r.destination, in))
+
+	_, err := r.env.engine.Undo(context.Background(), admin, r.created, nil)
+	wantCode(t, "undo of the creation", err, errcode.BackupsDestinationInUse)
+	pv, err := r.planDelete()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := diffText(pv); !strings.Contains(text, "- the passwords made for setups that did not complete on web-1") || strings.Contains(text, "still holds for") {
+		t.Errorf("the plan of a delete does not say which password goes:\n%s", text)
+	}
+	if cv, err := r.env.applyLater(pv); err != nil || cv.State != core.StateCompleted || spare() != 0 {
+		t.Errorf("delete: %v, state %s, error %+v, %d passwords left", err, cv.State, cv.Error, spare())
+	}
+}
+
+// An adoption waits as long as its host needs to check the password. That holds
+// up no other host's setup, but no two changes go about one repository at once.
+func TestSetupBesideAnAdoption(t *testing.T) {
+	const at = "s3:https://minio:9000/b/p/web-1"
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{at: "kit-password"}
+	r.addHost("h2", "web-2")
+	setUp := func(host string, existing bool) core.ChangeView {
+		t.Helper()
+		_, cv, err := r.apply(admin, "init", controller.InitInput{HostID: host, Destination: r.destination, Existing: existing})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cv
+	}
+	var other, same core.ChangeView
+	controller.UseDispatcher(checkHook{r.disp, func(string) {
+		other = setUp("h2", false)
+		same = setUp(repoHost, true)
+	}})
+	if _, cv, err := r.adopt(repoHost, "kit-password"); err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	controller.UseDispatcher(r.disp)
+	if other.State != core.StateCompleted {
+		t.Errorf("the setup of web-2 beside it: %s, error %+v", other.State, other.Error)
+	}
+	if same.State == core.StateCompleted || same.Error == nil || !strings.Contains(same.Error.Message, string(errcode.LockHeld)) || r.agentRows() != 0 {
+		t.Errorf("a setup of the same repository beside it: %s, error %+v, %d host rows; want it refused before the host was asked", same.State, same.Error, r.agentRows())
+	}
+
+	var adopted error
+	plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
+	r.ctrl.SetChildren(childHook{kids: plain, step: "store", before: func() {
+		_, adopted = r.plan(admin, "adopt", controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: "another"})
+	}})
+	if cv := setUp(repoHost, true); cv.State != core.StateCompleted {
+		t.Errorf("the setup that follows: %s, error %+v", cv.State, cv.Error)
+	}
+	wantCode(t, "an adoption beside a setup", adopted, errcode.LockHeld)
+	if adopted == nil || !strings.Contains(adopted.Error(), "darkpanel change release ") {
+		t.Errorf("an adoption beside a setup: %v; want it to say how to end that", adopted)
+	}
+}
+
+// Only the host says whether a password opens its repository, so one that an
+// adoption replaces on its word is kept, and tried again when the repository is
+// attached the next time.
+func TestReplacedPasswordIsKept(t *testing.T) {
+	const at = "s3:https://minio:9000/b/p/web-1"
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{}
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	pw, _ := r.held()
+	honest := r.run.repos
+	r.forget(repoHost)
+	r.watch(&hostReads{})
+
+	r.run.repos = nil
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	for _, wrong := range []string{"the-password-of-another-kit", "and-of-one-more"} {
+		if _, cv, err := r.adopt(repoHost, wrong); err != nil || cv.State != core.StateCompleted {
+			t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+		}
+		if got, _ := r.held(); got != wrong {
+			t.Fatalf("held %q, want the pasted password", got)
+		}
+	}
+
+	r.run.repos = honest
+	r.addAgent(repoHost, &coretest.MemJournal{})
+	r.watch(&hostReads{})
+	_, cv := r.init(true)
+	if cv.State != core.StateCompleted {
+		t.Fatalf("a setup on a new machine: %s, error %+v", cv.State, cv.Error)
+	}
+	if got, _ := r.held(); got != pw || honest[at] != pw {
+		t.Errorf("held %q, want the password that opens the repository", got)
+	}
+	if k := r.output(cv.ID); k.Password != "" {
+		t.Error("the kit of the setup shows a password that was held before")
+	}
+
+	r.disp.setOffline(repoHost, true)
+	_, err := r.ctrl.ReadInternal(context.Background(), admin, repoRef("secret"),
+		json.RawMessage(`{"hostId":"`+repoHost+`","destination":"`+r.destination+`","existing":true}`))
+	wantCode(t, "the passwords of a host that is offline", err, errcode.HostOffline)
+	r.disp.setOffline(repoHost, false)
+
+	r.forget(repoHost)
+	r.watch(&hostReads{})
+	pv, err := r.planDelete()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cv, err := r.env.applyLater(pv); err != nil || cv.State != core.StateCompleted {
+		t.Errorf("delete: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	var left int
+	if err := r.env.db.Read().QueryRow(`SELECT (SELECT count(*) FROM backups_repo_passwords) + (SELECT count(*) FROM backups_spare_passwords)
+		+ (SELECT count(*) FROM backups_given_up)`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("the delete left %d records of the destination's hosts, %v", left, err)
+	}
+	r.leaks(pw, "the-password-of-another-kit", "and-of-one-more")
 }
 
 // Where a repository lies the admin says, from its kit. What was recorded wrong

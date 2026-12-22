@@ -88,6 +88,18 @@ CREATE TABLE backups_given_up (
     PRIMARY KEY (origin, host_id)
 ) STRICT;
 CREATE INDEX backups_given_up_repo ON backups_given_up (destination_id, host_id);
+-- Other passwords a host's repository may open with. One with used 0 was made
+-- for a setup and is kept from before the host is told it, since the host may
+-- have made the repository although the setup failed. Nobody was shown it. One
+-- with used 1 was held until an admin gave the controller another.
+CREATE TABLE backups_spare_passwords (
+    host_id        TEXT NOT NULL,
+    destination_id TEXT NOT NULL REFERENCES backups_destinations (id),
+    host_name      TEXT NOT NULL DEFAULT '',
+    password_ct    BLOB NOT NULL,
+    used           INTEGER NOT NULL CHECK (used IN (0, 1))
+) STRICT;
+CREATE INDEX backups_spare_passwords_repo ON backups_spare_passwords (destination_id, host_id);
 -- restored_version is the credentials version a destination had when the
 -- controller was restored from a backup, until an update brings a secret, and 0
 -- otherwise. The numbers after it are given a second time, so a host that lists

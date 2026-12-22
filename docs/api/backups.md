@@ -785,7 +785,7 @@ Returned in the `value` field of the response.
 
 ## backups.repo.store v1
 
-Hold a host repository's password on the controller once the host accepted it; a step of backups.repo.init only.
+Keep a host repository's password on the controller, and hold it once the host accepted it; a step of backups.repo.init only.
 
 | Operation | Request |
 |---|---|
@@ -800,10 +800,11 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `attachment` | string | yes |  |
+| `attachment` | string | no |  |
 | `credentialsVersion` | integer | yes |  |
 | `destination` | string | yes |  |
 | `hostId` | string | yes |  |
+| `keep` | boolean | no |  |
 | `location` | string | yes |  |
 | `password` | string | yes | Secret. |
 
