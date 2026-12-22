@@ -165,6 +165,7 @@ const (
 	SystemProtectedPackage      Code = "system.protected_package"
 	SystemRemovalRefused        Code = "system.removal_refused"
 	SystemUnattendedAbsent      Code = "system.unattended_absent"
+	SystemSettingOverridden     Code = "system.setting_overridden"
 	SystemChangePending         Code = "system.change_pending"
 	SystemDockerPresent         Code = "system.docker_present"
 	SystemDockerRepoConflict    Code = "system.docker_repo_conflict"
@@ -365,6 +366,7 @@ var registry = map[Code]info{
 	SystemProtectedPackage:           {http.StatusConflict, "Protected package"},
 	SystemRemovalRefused:             {http.StatusConflict, "Removal refused"},
 	SystemUnattendedAbsent:           {http.StatusConflict, "unattended-upgrades is not installed"},
+	SystemSettingOverridden:          {http.StatusConflict, "Another file decides this setting"},
 	SystemChangePending:              {http.StatusConflict, "Another system change is pending"},
 	SystemDockerPresent:              {http.StatusConflict, "Docker already installed"},
 	SystemDockerRepoConflict:         {http.StatusConflict, "Conflicting Docker repository"},

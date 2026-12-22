@@ -69,6 +69,9 @@ The Overview tab shows four tiles:
 - **Automatic updates** switches `unattended-upgrades` on or off. Darkpanel
   writes its setting to `/etc/apt/apt.conf.d/52darkpanel-auto-upgrades`, which
   sorts after the distribution's `20auto-upgrades` and so takes precedence.
+  Switching them on also sets `APT::Periodic::Enable`, with which some images
+  turn off all that apt does by itself. When a file that apt reads later still
+  decides otherwise, the change fails and names the setting.
 - **Docker Engine** shows the installed version and offers Install, Update and
   Uninstall; see [Docker](docker.md).
 
@@ -131,6 +134,7 @@ package or apt would remove it as a consequence. Protected are:
 | `system.protected_package` | The change would remove a protected package. | Remove it by hand only if you mean to. |
 | `system.removal_refused` | The change would remove packages you did not name. | Remove them by hand first if that is intended. |
 | `system.unattended_absent` | `unattended-upgrades` is not installed. | Install it, then switch automatic updates on. |
+| `system.setting_overridden` | Darkpanel wrote its setting for automatic updates, but `/etc/apt/apt.conf` or a later file in `/etc/apt/apt.conf.d` sets the one the error names. | Change it in that file, then use the switch again. |
 | `system.change_pending` | A change on the host is still applying or awaiting confirmation. | Finish or settle it before rebooting. |
 | `system.logind_refused` | logind refused the reboot. | The error names logind's reason, such as an inhibitor. |
 | `system.apt_failed` | apt failed for another reason. | The error quotes the failing package and the end of apt's output. |

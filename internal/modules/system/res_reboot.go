@@ -202,17 +202,14 @@ func (m module) autoupdates(ctx context.Context, env core.Env) (AutoUpdates, err
 	if err != nil {
 		return AutoUpdates{}, err
 	}
-	dump, err := runOK(ctx, env, aptConfig, platform.SystemAptConfigDump())
+	conf, err := aptSettings(ctx, env)
 	if err != nil {
 		return AutoUpdates{}, err
 	}
-	conf := parseAptConfigDump(dump)
 	var out AutoUpdates
 	_, out.Installed = versions["unattended-upgrades"]
-	if periodicDays(conf["APT::Periodic::Update-Package-Lists"]) > 0 && conf["APT::Periodic::Enable"] != "0" {
-		out.IntervalDays = periodicDays(conf["APT::Periodic::Unattended-Upgrade"])
-		out.Enabled = out.IntervalDays > 0
-	}
+	out.IntervalDays, _ = conf.upgradeInterval()
+	out.Enabled = out.IntervalDays > 0
 	if out.Timers, err = m.aptTimers(); err != nil {
 		return AutoUpdates{}, err
 	}
@@ -223,6 +220,42 @@ func (m module) autoupdates(ctx context.Context, env core.Env) (AutoUpdates, err
 		return AutoUpdates{}, err
 	}
 	return out, nil
+}
+
+// The settings of apt.systemd.daily that decide about automatic updates.
+const (
+	periodicEnable  = "APT::Periodic::Enable"
+	periodicLists   = "APT::Periodic::Update-Package-Lists"
+	periodicUpgrade = "APT::Periodic::Unattended-Upgrade"
+)
+
+// aptConf holds apt's settings by their name in small letters: apt takes a
+// name in any case and prints that of its first mention.
+type aptConf map[string]string
+
+func (c aptConf) get(name string) string { return c[strings.ToLower(name)] }
+
+// aptSettings are the settings apt makes of all its files.
+func aptSettings(ctx context.Context, env core.Env) (aptConf, error) {
+	dump, err := runOK(ctx, env, aptConfig, platform.SystemAptConfigDump())
+	if err != nil {
+		return nil, err
+	}
+	return parseAptConfigDump(dump), nil
+}
+
+// upgradeInterval is how many days lie between two automatic updates; 0 is
+// never, and off is then the setting that says so.
+func (c aptConf) upgradeInterval() (days int, off string) {
+	if c.get(periodicEnable) == "0" {
+		return 0, periodicEnable
+	}
+	for _, name := range []string{periodicLists, periodicUpgrade} {
+		if days = periodicDays(c.get(name)); days == 0 {
+			return 0, name
+		}
+	}
+	return days, ""
 }
 
 // periodicDays is an interval of APT::Periodic in days, rounded up, as
@@ -273,12 +306,12 @@ func (m module) aptTimers() (bool, error) {
 }
 
 // parseAptConfigDump reads the `Key "value";` lines of apt-config dump.
-func parseAptConfigDump(dump []byte) map[string]string {
-	conf := map[string]string{}
+func parseAptConfigDump(dump []byte) aptConf {
+	conf := aptConf{}
 	for line := range strings.Lines(string(dump)) {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), " ")
 		if ok {
-			conf[key] = strings.Trim(strings.TrimSuffix(value, ";"), `"`)
+			conf[strings.ToLower(key)] = strings.Trim(strings.TrimSuffix(value, ";"), `"`)
 		}
 	}
 	return conf

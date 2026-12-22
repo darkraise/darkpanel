@@ -1,6 +1,8 @@
 package system
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +21,7 @@ func TestAutoupdatesSet(t *testing.T) {
 	if _, err := h.applyTask("system.autoupdates.set", `{"enabled":true}`); err != nil {
 		t.Fatal(err)
 	}
-	want := "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"
+	want := "APT::Periodic::Enable \"1\";\nAPT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"
 	if got := string(h.written("/etc/apt/apt.conf.d/52darkpanel-auto-upgrades")); got != want {
 		t.Fatalf("file = %q", got)
 	}
@@ -28,6 +30,46 @@ func TestAutoupdatesSet(t *testing.T) {
 	}
 	if h.exists("/etc/apt/apt.conf.d/52darkpanel-auto-upgrades") {
 		t.Fatal("undo left the file")
+	}
+}
+
+// TestAutoupdatesOverridden: Darkpanel's file is not the last one apt reads.
+// When a later one decides, the change fails and names the setting, and so does
+// the plan of the next try, which has nothing to write.
+func TestAutoupdatesOverridden(t *testing.T) {
+	const lists, upgrade, enable = `APT::Periodic::Update-Package-Lists "1";`, `APT::Periodic::Unattended-Upgrade "1";`, `APT::Periodic::Enable "0";`
+	for name, c := range map[string]struct {
+		on   bool
+		dump []string // what apt makes of all files after the change
+		says string   // the setting the refusal names, "" for none
+	}{
+		"on":                                      {on: true, dump: []string{lists, upgrade}},
+		"on, once a week by a later file":         {on: true, dump: []string{lists, `APT::Periodic::Unattended-Upgrade "7";`}},
+		"on, and a later file turns all off":      {on: true, dump: []string{lists, upgrade, enable}, says: `APT::Periodic::Enable "0"`},
+		"on, and a later file turns upgrades off": {on: true, dump: []string{lists, `APT::Periodic::Unattended-Upgrade "0";`}, says: `APT::Periodic::Unattended-Upgrade "0"`},
+		"on, and a later file takes the lists":    {on: true, dump: []string{`APT::Periodic::Update-Package-Lists "";`, upgrade}, says: `APT::Periodic::Update-Package-Lists ""`},
+		"off":                                     {dump: []string{`APT::Periodic::Update-Package-Lists "0";`, `APT::Periodic::Unattended-Upgrade "0";`}},
+		"off by a later file":                     {dump: []string{lists, upgrade, enable}},
+		"off, and a later file turns it on":       {dump: []string{lists, upgrade}, says: `APT::Periodic::Unattended-Upgrade "1"`},
+	} {
+		h := newSysHost(t)
+		h.installed("unattended-upgrades")
+		input := fmt.Sprintf(`{"enabled":%v}`, c.on)
+		out, err := h.applyTask("system.autoupdates.set", input)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		h.run(shJoin(aptConfig, platform.SystemAptConfigDump()), strings.Join(c.dump, "\n")+"\n", 0)
+		a, err := h.action("system.autoupdates.set")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, again := h.planErr("system.autoupdates.set", input)
+		for step, err := range map[string]error{"verify": a.Handler.Verify(t.Context(), h.env(), json.RawMessage(input), json.RawMessage(out)), "plan again": again} {
+			if c.says == "" && err != nil || c.says != "" && (errcode.From(err).Code != "system.setting_overridden" || !strings.Contains(err.Error(), "apt still has "+c.says)) {
+				t.Errorf("%s: %s: %v, want a refusal that names %q", name, step, err, c.says)
+			}
+		}
 	}
 }
 

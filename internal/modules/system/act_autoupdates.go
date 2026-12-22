@@ -9,14 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
-// autoUpgradesFile sets the two periodic apt values unattended-upgrades
-// needs; it sorts after the distribution's 20auto-upgrades, so it wins.
+// autoUpgradesFile sets the periodic apt values unattended-upgrades needs; it
+// sorts after the distribution's 20auto-upgrades, so it wins.
 const autoUpgradesFile = "/etc/apt/apt.conf.d/52darkpanel-auto-upgrades"
 
 // AutoupdatesInput is the input of system.autoupdates.set.
@@ -43,12 +44,31 @@ func (m module) autoupdatesSetAction() core.ActionDef {
 
 type autoupdatesHandler struct{ m module }
 
+// autoUpgradesContent turns on all that automatic updates need. Off leaves
+// APT::Periodic::Enable alone, which stops the rest of apt's daily work too.
 func autoUpgradesContent(on bool) []byte {
-	v := "0"
-	if on {
-		v = "1"
+	if !on {
+		return []byte(periodicLists + " \"0\";\n" + periodicUpgrade + " \"0\";\n")
 	}
-	return fmt.Appendf(nil, "APT::Periodic::Update-Package-Lists %q;\nAPT::Periodic::Unattended-Upgrade %q;\n", v, v)
+	return []byte(periodicEnable + " \"1\";\n" + periodicLists + " \"1\";\n" + periodicUpgrade + " \"1\";\n")
+}
+
+// takesEffect refuses when apt's settings say something else than on although
+// autoUpgradesFile asks for it: apt reads other files after it.
+func takesEffect(ctx context.Context, env core.Env, on bool) error {
+	conf, err := aptSettings(ctx, env)
+	if err != nil {
+		return err
+	}
+	days, name := conf.upgradeInterval()
+	if (days > 0) == on {
+		return nil
+	}
+	if !on {
+		name = periodicUpgrade
+	}
+	return errcode.New(errcode.SystemSettingOverridden, fmt.Sprintf("apt still has %s %q: /etc/apt/apt.conf, or a file in /etc/apt/apt.conf.d that sorts after %s, sets it; change it there, then try again",
+		name, conf.get(name), path.Base(autoUpgradesFile)))
 }
 
 // requireUnattended refuses when unattended-upgrades is not installed.
@@ -103,7 +123,7 @@ func (h autoupdatesHandler) Plan(ctx context.Context, env core.Env, in Autoupdat
 	sum := sha256.Sum256(cur.State)
 	out := core.PlanOutcome{StateHash: hex.EncodeToString(sum[:])}
 	if bytes.Equal(cur.State, contentState(autoUpgradesContent(in.Enabled)).State) {
-		return out, nil
+		return out, takesEffect(ctx, env, in.Enabled)
 	}
 	word := "off"
 	if in.Enabled {
@@ -139,8 +159,9 @@ func (h autoupdatesHandler) Task(ctx context.Context, env core.Env, in Autoupdat
 	return AutoupdatesSet{Installed: true, Enabled: in.Enabled}, nil
 }
 
-// Verify checks the file holds the requested values.
-func (h autoupdatesHandler) Verify(_ context.Context, _ core.Env, in AutoupdatesInput, _ AutoupdatesSet) error {
+// Verify checks that the file holds the requested values and that apt goes by
+// them.
+func (h autoupdatesHandler) Verify(ctx context.Context, env core.Env, in AutoupdatesInput, _ AutoupdatesSet) error {
 	cur, err := h.m.fileState()
 	if err != nil {
 		return err
@@ -148,7 +169,7 @@ func (h autoupdatesHandler) Verify(_ context.Context, _ core.Env, in Autoupdates
 	if !bytes.Equal(cur.State, contentState(autoUpgradesContent(in.Enabled)).State) {
 		return fmt.Errorf("system: %s does not hold the requested values", autoUpgradesFile)
 	}
-	return nil
+	return takesEffect(ctx, env, in.Enabled)
 }
 
 func (h autoupdatesHandler) Observe(_ context.Context, _ core.Env, e core.Effect) (core.Observation, error) {

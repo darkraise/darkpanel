@@ -201,6 +201,14 @@ func TestAutoUpdatesValues(t *testing.T) {
 		}
 	}
 
+	// apt takes a name in any case and prints that of its first mention.
+	h := newSysHost(t)
+	h.run(shJoin(aptConfig, platform.SystemAptConfigDump()),
+		"APT::periodic \"\";\nAPT::periodic::update-package-lists \"1\";\nAPT::periodic::unattended-upgrade \"7\";\n", 0)
+	if got := read(h); !got.Enabled || got.IntervalDays != 7 {
+		t.Errorf("names in small letters: enabled %v every %d days, want every 7", got.Enabled, got.IntervalDays)
+	}
+
 	// The distribution's file keeps the date it has in its package, so what
 	// counts is when it came to this host.
 	day := func(d int) time.Time { return time.Date(2026, 11, d, 7, 0, 0, 0, time.UTC) }
