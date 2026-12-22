@@ -511,6 +511,11 @@ func (m module) forget(ctx context.Context, env core.Env, name string) error {
 	if err != nil {
 		return fmt.Errorf("stacks: open %s: %w", m.d.treeDir, err)
 	}
+	unlock, err := m.lockRemoval(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := tree.RemoveAll(name); err != nil {
 		return fmt.Errorf("stacks: remove the directory of %s: %w", name, err)
 	}

@@ -909,6 +909,11 @@ func (h remove) Apply(ctx context.Context, env core.Env, in DeleteInput) (Delete
 	if err != nil {
 		return Deleted{}, err
 	}
+	unlock, err := h.m.lockRemoval(ctx, in.Name)
+	if err != nil {
+		return Deleted{}, core.Definite(err)
+	}
+	defer unlock()
 	out := Deleted{Name: in.Name, VolumesDeleted: []string{}}
 	if in.removeContainers() {
 		if out.ContainersRemoved, err = h.m.takeDown(ctx, env, st); err != nil {

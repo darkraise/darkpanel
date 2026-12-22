@@ -349,6 +349,9 @@ backed up". A data directory that is kept stays at
 you move or remove it, as it does while volumes or containers of the project
 are left; an empty data directory is removed with the stack.
 
+While a fetch of the stack is running, a delete waits for it to end, up to 5
+minutes, and so does the undo of its create.
+
 ### Undo
 
 The undo of a create removes the stack's record, its deploy key and its

@@ -3,7 +3,9 @@ package stacks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -858,6 +860,104 @@ func TestDelete(t *testing.T) {
 		_, err := r.plan(refDelete, in)
 		wantRefusal(t, err, errcode.NotFound, "")
 	})
+}
+
+// The first clone of a large repository takes minutes, and git writes into
+// the stack's directory all the while: what a delete left to it would hold the
+// name for good.
+func TestRemovalWaitsForAFetch(t *testing.T) {
+	remove := func(r *rig, _ core.ChangeView) core.ChangeView {
+		_, v, err := r.remove(DeleteInput{Name: "shop"}, "shop")
+		if err != nil {
+			r.t.Error(err)
+		}
+		return v
+	}
+	undo := func(r *rig, created core.ChangeView) core.ChangeView {
+		if _, err := r.engine.Undo(context.Background(), rigAdmin, created.ID, nil); err != nil {
+			r.t.Error(err)
+		}
+		return r.settled(created.ID, core.StateUndoing)
+	}
+	for name, c := range map[string]struct {
+		end  func(*rig, core.ChangeView) core.ChangeView
+		want string
+	}{"delete": {remove, core.StateCompleted}, "undo of the create": {undo, core.StateReverted}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			created := r.done(refCreate, shopHTTPS)
+			repo := filepath.Join(r.treeDir, "shop", repoDir)
+			cloning, finish := make(chan struct{}), make(chan struct{})
+			r.env.Exec = gitFunc(func(cmd core.Cmd) (core.CmdResult, error) {
+				if cmd.Args[0] == "clone" {
+					close(cloning)
+					<-finish
+					if err := os.MkdirAll(filepath.Join(repo, ".git", "objects"), 0o750); err != nil {
+						return core.CmdResult{}, err
+					}
+					return core.CmdResult{}, os.WriteFile(filepath.Join(repo, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600)
+				}
+				return core.CmdResult{Stdout: []byte(headSHA + "\n")}, nil
+			})
+			fetched := make(chan error, 1)
+			go func() {
+				_, err := fetch{m: r.m}.Read(context.Background(), r.env, FetchInput{Name: "shop"})
+				fetched <- err
+			}()
+			<-cloning
+			ended := make(chan core.ChangeView, 1)
+			go func() { ended <- c.end(r, created) }()
+			select {
+			case v := <-ended:
+				t.Errorf("the change ended %s while the clone was still writing", v.State)
+			case <-time.After(300 * time.Millisecond):
+			}
+			if _, _, ok := r.mode("shop/.env"); !ok || r.row("shop") == nil {
+				t.Error("the stack's files or its record went while the clone was still writing")
+			}
+			close(finish)
+			if err := <-fetched; err != nil {
+				t.Errorf("the fetch: %v", err)
+			}
+			if t.Failed() {
+				return
+			}
+			if v := <-ended; v.State != c.want {
+				t.Fatalf("the change ended %s: %+v", v.State, v.Error)
+			}
+			if _, _, ok := r.mode("shop"); ok {
+				t.Error("the stack's directory is still there")
+			}
+			if _, err := r.plan(refCreate, shopHTTPS); err != nil {
+				t.Errorf("a new stack of the same name: %v", err)
+			}
+		})
+	}
+
+	// A directory somebody moved away holds no lock, and the record still goes.
+	t.Run("without the directory", func(t *testing.T) {
+		r := newRig(t)
+		r.done(refCreate, shopHTTPS)
+		if err := os.RemoveAll(filepath.Join(r.treeDir, "shop")); err != nil {
+			t.Fatal(err)
+		}
+		if _, v, err := r.remove(DeleteInput{Name: "shop"}, "shop"); err != nil || v.State != core.StateCompleted {
+			t.Errorf("the delete ended %s, %+v (%v)", v.State, v.Error, err)
+		}
+	})
+}
+
+// gitFunc is a runner whose git calls do not wait for each other.
+type gitFunc func(core.Cmd) (core.CmdResult, error)
+
+func (f gitFunc) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) { return f(cmd) }
+
+func (gitFunc) Stream(context.Context, string, []string, func([]byte) error) error {
+	return errors.New("gitFunc: Stream")
+}
+
+func (gitFunc) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
+	return errors.New("gitFunc: Pipe")
 }
 
 func TestDeleteForgetsAutoUpdate(t *testing.T) {

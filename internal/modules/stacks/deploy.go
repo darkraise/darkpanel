@@ -144,6 +144,17 @@ func lockStack(ctx context.Context, dir string) (unlock func(), err error) {
 	}
 }
 
+// lockRemoval takes the mutex of stack name before its directory goes: git
+// would make the directory again under a fetch that still runs, and that holds
+// the name. A directory that is gone already has no mutex.
+func (m module) lockRemoval(ctx context.Context, name string) (unlock func(), err error) {
+	unlock, err = lockStack(ctx, filepath.Join(m.d.treeDir, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return func() {}, nil
+	}
+	return unlock, err
+}
+
 // planLock takes the mutex of stack name for a plan: the controller fetches a
 // stack by itself, and a plan made in that moment waits for the fetch. ok is
 // false when the holder still has it after planLockWait.
