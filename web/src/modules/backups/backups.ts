@@ -71,6 +71,27 @@ export interface Snapshot {
   unconfirmed?: boolean
 }
 
+// RestoredCopy is what backups.restore.copy made and backups.restore.list lists.
+export interface RestoredCopy {
+  id: string
+  snapshot: string
+  // The chosen paths, none for the whole snapshot.
+  paths: string[]
+  path: string
+  size: number
+  createdAt: string
+}
+
+export interface RestoredInplace {
+  snapshot: string
+  kind: RestoreKind
+  targets: string[]
+  preRestoreSnapshot?: string
+}
+
+// RestoreKind is what backups.restore.inplace calls a snapshot's kind.
+export type RestoreKind = "files" | "volume" | "database" | "globals"
+
 export interface SnapshotEntry {
   name: string
   type: string
@@ -87,6 +108,18 @@ export interface RecoveryKit {
 }
 
 export const KIND_TEXT: Record<SnapshotKind, string> = { files: "Files", volume: "Volume", db: "Database" }
+
+// A database's source is "<instance>/<database>", its users' and grants' is
+// "<instance> globals"; no instance name holds a slash.
+export function restoreKind(s: Pick<Snapshot, "kind" | "source">): RestoreKind {
+  if (s.kind !== "db") return s.kind
+  return s.source.includes("/") ? "database" : "globals"
+}
+
+// sourceName is a snapshot's source without the "volume" its kind says already.
+export function sourceName(s: Pick<Snapshot, "kind" | "source">): string {
+  return s.kind === "volume" ? s.source.replace(/^volume /, "") : s.source
+}
 
 const RUN_STATUS: Record<string, [Status, string]> = {
   succeeded: ["ok", "Succeeded"],

@@ -2,8 +2,8 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, test, vi } from "vitest"
-import type { Scope } from "@/api/types"
-import { destinationsDefault, instancesDefault, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import type { Change, Scope } from "@/api/types"
+import { destinationsDefault, instancesDefault, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
@@ -56,6 +56,29 @@ async function setUp() {
   for (const name of ["Set up a repository", "Review change", "Apply"]) await press(name)
 }
 
+async function restore(id: string, mode?: string) {
+  await press(`Restore snapshot ${id}`)
+  await screen.findByRole("dialog", { name: "Restore a snapshot" })
+  if (mode !== undefined) await userEvent.setup().click(screen.getByRole("radio", { name: mode }))
+}
+
+// restoreRoutes answers a restore of a copy whose change reads as over.
+function restoreRoutes(over: Partial<Change>): Record<string, StubHandler> {
+  const change = makeChange("backups.restore.copy", null, { hostId: "h1", ...over })
+  return {
+    [`${BASE}/backups.restore.copy/v1/plan`]: { body: makePlan("backups.restore.copy", { hostId: "h1" }) },
+    [`${BASE}/backups.restore.copy/v1/apply`]: { status: 202, body: { ...change, state: "applying", output: null } },
+    "GET /api/v1/changes/c1": { body: change },
+  }
+}
+
+async function restored(title: string) {
+  await restore("a81d33e0")
+  await press("Review change")
+  await press("Apply")
+  await screen.findByRole("dialog", { name: title })
+}
+
 // Each state: the answers that differ, the caller's scope and how to reach it.
 const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<unknown>][] => [
   ["loading", { [read("repo.list")]: hang }, "admin", () => screen.findByRole("status", { name: "Loading the repositories" })],
@@ -101,6 +124,27 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
       await screen.findByRole("dialog", { name: /^Recovery kit of/ })
     },
   ],
+  ["restored copies", { [read("restore.list")]: ok({ restores: restoresWorst }) }, "admin", () => screen.findByRole("table", { name: "Restored copies" })],
+  ["restored copies error", { [read("restore.list")]: broken }, "admin", () => screen.findByText(/Couldn't load the restored copies/)],
+  ["restore a copy", {}, "admin", () => restore("a81d33e0")],
+  ["restore in place", {}, "admin", () => restore("a81d33e0", "Restore in place")],
+  ["restore a database in place", {}, "admin", () => restore("4f9c2a1b", "Restore in place")],
+  [
+    "restore an unconfirmed database",
+    { [read("snapshot.list")]: ok({ snapshots: snapshotsRebuilt }) },
+    "admin",
+    async () => {
+      await restore("4f9c2a1b", "Restore into a new database")
+      await press("Review change")
+      await screen.findByText("Enter a name")
+    },
+  ],
+  ["restore running", restoreRoutes({ state: "applying" }), "admin", () => restored("Restoring a copy")],
+  ["restore finished", restoreRoutes({ output: restoreCopyResult }), "admin", () => restored("Restored a copy")],
+  ["restore without room", restoreRoutes({ state: "failed", error: { code: restoreNoSpace.code, message: restoreNoSpace.detail } }), "admin", async () => {
+    await restored("Restore a snapshot")
+    await screen.findByText("Not enough space")
+  }],
   [
     "repository setup",
     NO_REPOSITORY,
@@ -198,6 +242,7 @@ describe("no axe violations in any state", () => {
         [read("plan.list")]: ok({ plans: plansDefault }),
         [read("run.list")]: ok({ runs: runsDefault.filter((r) => r.plan === "databases"), cursor: "", module: "on", plans: [] }),
         [read("snapshot.list")]: ok({ snapshots: snapshotsDefault }),
+        [read("restore.list")]: ok({ restores: [] }),
         [read("snapshot.ls")]: ok(snapshotLs),
         [read("schedule.check")]: ok(scheduleNext),
         "GET /api/v1/hosts/h1/resources/docker/volumes": { body: { volumes: [{ name: "shop_uploads", containers: ["shop-web-1", "shop-worker-1"] }] } },

@@ -71,6 +71,7 @@ function setup(ends: Ends[], routes: Record<string, StubHandler> = {}, repos: un
     [`${HOST}/backups.repo.list/v1/read`]: ok({ repos }),
     [`${HOST}/backups.plan.list/v1/read`]: ok({ plans: repos.length === 0 ? [] : plansDefault }),
     [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsDefault }),
+    [`${HOST}/backups.restore.list/v1/read`]: ok({ restores: [] }),
     ...answers,
     ...routes,
   })

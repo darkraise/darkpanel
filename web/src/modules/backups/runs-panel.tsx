@@ -5,7 +5,7 @@ import { Button } from "darkraise-ui/components/button"
 import { readAction } from "@/api/client"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes, formatTime } from "@/lib/format"
-import { backupsKey, KIND_TEXT, runStatus, type Run, type SnapshotRun } from "./backups"
+import { backupsKey, KIND_TEXT, runStatus, sourceName, type Run, type SnapshotRun } from "./backups"
 import { Loading, LoadError, SectionTitle, ShowMore } from "./section"
 
 const PAGE = 10
@@ -27,7 +27,7 @@ function SnapshotLine({ s, cause }: { s: SnapshotRun; cause?: string }) {
     <li className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <StatusPill status={status} label={label} />
-        <span className="min-w-0 wrap-anywhere">{`${KIND_TEXT[s.kind]} ${s.source}`}</span>
+        <span className="min-w-0 wrap-anywhere">{`${KIND_TEXT[s.kind]} ${sourceName(s)}`}</span>
         {s.state !== "failed" && <span className="text-muted-foreground">{`${s.files} ${s.files === 1 ? "file" : "files"}, ${formatBytes(s.bytesAdded)} added`}</span>}
       </div>
       {own !== "" && s.cause !== cause && <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{own}</p>}

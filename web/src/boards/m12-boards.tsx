@@ -17,6 +17,7 @@ import { Textarea } from "darkraise-ui/components/textarea"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { formatBytes } from "@/lib/format"
+import { sourceName } from "@/modules/backups/backups"
 import * as fx from "@/modules/m12-fixtures"
 
 // The M12 boards (spec UI-1 to UI-7): every page and state the wave adds,
@@ -513,7 +514,7 @@ function SnapshotsTable({ snapshots, total }: { snapshots: fx.M12Snapshot[]; tot
               <TableCell>
                 <div className="flex flex-col items-start gap-1">
                   <span className="font-mono text-xs">
-                    <Truncated text={s.source} />
+                    <Truncated text={sourceName(s)} />
                   </span>
                   {s.unconfirmed === true && <StatusPill status="warn" label="Not confirmed complete" />}
                 </div>
@@ -574,7 +575,7 @@ function RunsList({ runs }: { runs: fx.M12Run[] }) {
                 return (
                   <li key={s.source} className="flex flex-wrap items-center gap-2">
                     <StatusPill status={ss} label={sl} />
-                    <span>{`${KIND_TEXT[s.kind]} ${s.source}`}</span>
+                    <span>{`${KIND_TEXT[s.kind]} ${sourceName(s)}`}</span>
                     {s.state !== "failed" && <span className="text-muted-foreground">{`${s.files} ${s.files === 1 ? "file" : "files"}, ${formatBytes(s.bytesAdded)} added`}</span>}
                   </li>
                 )
@@ -953,7 +954,7 @@ function SnapshotSummary({ s }: { s: fx.M12Snapshot }) {
       <dt className="text-muted-foreground">Taken</dt>
       <dd>{at(s.time)}</dd>
       <dt className="text-muted-foreground">Source</dt>
-      <dd className="font-mono text-xs">{`${KIND_TEXT[s.kind]} ${s.source}`}</dd>
+      <dd className="font-mono text-xs">{`${KIND_TEXT[s.kind]} ${sourceName(s)}`}</dd>
       <dt className="text-muted-foreground">Size</dt>
       <dd>{formatBytes(s.size)}</dd>
     </dl>

@@ -30,6 +30,7 @@ function render(routes: Record<string, StubHandler> = {}) {
     [`${HOST}/backups.repo.list/v1/read`]: ok({ repos: reposDefault }),
     [`${HOST}/backups.plan.list/v1/read`]: ok({ plans: plansDefault }),
     [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsDefault }),
+    [`${HOST}/backups.restore.list/v1/read`]: ok({ restores: [] }),
     [CHECK]: ok(scheduleNext),
     [VOLUMES]: { body: { volumes: [volume("grafana_data", ["grafana"]), volume("shop_uploads", ["shop-web-1", "shop-worker-1"]), volume("spare", [])] } },
     [INSTANCES]: ok(instancesDefault),

@@ -287,7 +287,7 @@ export const runsDefault: M12Run[] = [
     state: "succeeded",
     snapshots: [
       { id: "a81d33e0", kind: "files", source: "/etc, /srv/www", files: 48_211, bytesAdded: 312_000_000, state: "succeeded" },
-      { id: "c02e9f17", kind: "volume", source: "shop_uploads", files: 9_904, bytesAdded: 21_500_000, state: "succeeded" },
+      { id: "c02e9f17", kind: "volume", source: "volume shop_uploads", files: 9_904, bytesAdded: 21_500_000, state: "succeeded" },
     ],
     nextDue: "2026-12-13T02:34:00Z",
   },
@@ -311,7 +311,7 @@ export interface M12Snapshot {
 
 export const snapshotsDefault: M12Snapshot[] = [
   { id: "a81d33e0f2c4", time: at(60 * 7), plan: "nightly-files", kind: "files", source: "/etc, /srv/www", size: 4_210_000_000 },
-  { id: "c02e9f17b8a1", time: at(60 * 7), plan: "nightly-files", kind: "volume", source: "shop_uploads", size: 1_380_000_000 },
+  { id: "c02e9f17b8a1", time: at(60 * 7), plan: "nightly-files", kind: "volume", source: "volume shop_uploads", size: 1_380_000_000 },
   { id: "4f9c2a1b7d55", time: at(60 * 6), plan: "databases", kind: "db", source: "shop-db/shop", size: 48_200_000 },
   { id: "9e7b1c04aa3f", time: at(60 * 30), kind: "files", source: "/srv/www", size: 3_990_000_000, preRestoreOf: "nightly-files" },
 ]
@@ -334,7 +334,7 @@ export const snapshotsWorst: M12Snapshot[] = Array.from({ length: 500 }, (_, i) 
     time: at(60 * i),
     plan: LONG(`plan-${String(i % 200).padStart(3, "0")}`, 40),
     kind,
-    source: kind === "db" ? `shop-db/${LONG(`tenant_${i}`, 51)}` : LONG(kind === "files" ? `/srv/tenant-${i}` : `volume-${i}`, 60),
+    source: kind === "db" ? `shop-db/${LONG(`tenant_${i}`, 51)}` : LONG(kind === "files" ? `/srv/tenant-${i}` : `volume tenant-${i}`, 60),
     size: 1_000_000 * (i + 1),
   }
 })

@@ -336,6 +336,144 @@ for (const theme of THEMES) {
       }
     })
 
+    // UI-4, UX-5: the restore dialog in every state, and the restored copies.
+    test(`restore ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "restore", state)
+      // A dialog taller than the window is shot whole in a tall one.
+      const tall = async (state: string) => {
+        await page.setViewportSize({ width: vp.width, height: 1200 })
+        await shot(state)
+        await page.setViewportSize(vp)
+      }
+      await boot(page, here, true)
+      const change = { id: "change-restore", hostId: HOST_ID, action: "backups.restore.copy", version: 1, class: "compensable", state: "applying", actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null as unknown, error: null as unknown, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null }
+      let ended: Partial<typeof change> = {}
+      let refusal: unknown = null
+      await page.route(/\/actions\/backups\.restore\.(copy|inplace|delete)\/v1\/plan$/, (r) => {
+        const action = /actions\/([^/]+)/.exec(r.request().url())![1]!
+        const copy = action === "backups.restore.copy"
+        return r.fulfill(
+          refusal !== null
+            ? json(refusal, 400)
+            : json({
+                planId: "plan-restore",
+                hostId: HOST_ID,
+                action,
+                version: 1,
+                inputHash: "sha256:fixture",
+                diff: copy
+                  ? [{ op: "+", text: "a copy of snapshot a81d33e0 in a new directory under /var/lib/darkpanel-data/restores" }]
+                  : action === "backups.restore.delete"
+                    ? [{ op: "-", text: `the restored copy ${m12.restoreCopyResult.path} and everything in it (297 MiB)` }]
+                    : [
+                        { op: "~", text: "volume shop_uploads (/var/lib/docker/volumes/shop_uploads/_data) becomes what snapshot c02e9f17 of 2026-12-12T02:40:00Z holds; files that the snapshot does not hold are deleted" },
+                        { op: "~", text: "the running containers that use the volume are stopped meanwhile and started again: shop-web-1, shop-worker-1" },
+                        { op: "+", text: "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from" },
+                      ],
+                guards: [],
+                expiresAt: "2099-01-01T00:00:00Z",
+                confirmation: copy ? null : action === "backups.restore.delete" ? m12.restoreCopyResult.id : "nightly-files",
+              }),
+        )
+      })
+      await page.route(/\/actions\/backups\.restore\.(copy|inplace)\/v1\/apply$/, (r) => r.fulfill(json(change, 202)))
+      await page.route(/\/api\/v1\/changes\/change-restore$/, (r) => r.fulfill(json({ ...change, ...ended })))
+      const open = async (id: string, mode?: string, snapshots: unknown = m12.snapshotsDefault) => {
+        await answerRead(page, "backups.snapshot.list", { snapshots })
+        await page.goto(url(`/hosts/${HOST_ID}/backups`))
+        await page.getByRole("button", { name: `Restore snapshot ${id}` }).click()
+        await expect(page.getByRole("dialog", { name: "Restore a snapshot" })).toBeVisible()
+        if (mode !== undefined) await page.getByRole("radio", { name: mode }).click()
+      }
+      const review = () => page.getByRole("button", { name: "Review change" }).click()
+      const paths = page.getByLabel("Paths to restore")
+      const name = page.getByLabel(/^New database name/)
+
+      await open("a81d33e0")
+      await paths.fill("/srv/www/shop/config")
+      await tall("copy")
+      await paths.fill("srv/www")
+      await review()
+      await expect(page.getByText("Use absolute paths, one on each line")).toBeVisible()
+      await tall("copy-invalid")
+      await open("a81d33e0", "Restore in place")
+      await paths.fill("/srv/www/shop/config")
+      await shot("files")
+      await tall("files-whole")
+      await paths.fill(Array.from({ length: 100 }, (_, i) => `/srv/${"tenant-".repeat(18)}${i}`).join("\n"))
+      await expect(page.getByText("and 95 more")).toBeVisible()
+      await tall("files-worst")
+      await open("c02e9f17", "Restore in place")
+      await tall("volume")
+      await review()
+      await expect(page.getByLabel("Type nightly-files to confirm")).toBeVisible()
+      await tall("review")
+      await open("4f9c2a1b", "Restore in place")
+      await tall("database")
+      await name.fill("shop_restored")
+      await tall("database-new")
+      refusal = { type: "about:blank", title: "Invalid input", status: 400, detail: "instance shop-db already has a database shop; choose a name no database has", code: "request.invalid_input", errors: [{ path: "/newName", message: "instance shop-db already has a database shop; choose a name no database has" }] }
+      await open("4f9c2a1b", "Restore into a new database", m12.snapshotsRebuilt)
+      await name.fill("shop")
+      await review()
+      await expect(page.getByText(/already has a database shop/)).toBeVisible()
+      await tall("unconfirmed")
+      refusal = null
+      const worst = { ...m12.snapshotsWorst[2]!, id: "0badc0de0001", unconfirmed: true }
+      await open("0badc0de", "Restore into a new database", [worst])
+      await name.fill("t".repeat(63))
+      await tall("unconfirmed-worst")
+      await open("7d20b6ce", undefined, m12.snapshotsRebuilt)
+      await tall("globals-unconfirmed")
+      await open("7d20b6ce", "Restore in place", [{ ...m12.snapshotsRebuilt[2]!, unconfirmed: undefined }])
+      await tall("globals")
+
+      const apply = async () => {
+        await review()
+        const phrase = page.getByLabel("Type nightly-files to confirm")
+        await expect(page.getByLabel("Planned changes")).toBeVisible()
+        if ((await phrase.count()) > 0) await phrase.fill("nightly-files")
+        await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
+        await page.getByRole("button", { name: "Apply" }).click()
+      }
+      await open("a81d33e0")
+      await apply()
+      await expect(page.getByRole("dialog", { name: "Restoring a copy" })).toBeVisible()
+      await shot("running")
+      ended = { state: "failed", error: { code: m12.restoreNoSpace.code, message: m12.restoreNoSpace.detail } }
+      await open("a81d33e0")
+      await apply()
+      await expect(page.getByText("Not enough space")).toBeVisible()
+      await shot("no-space")
+      ended = { state: "completed", output: { ...m12.restoreCopyResult, path: `${m12.restoreCopyResult.path}/shop-db/${"tenant".repeat(9)}.pgdump` } }
+      await open("a81d33e0")
+      await apply()
+      await expect(page.getByRole("dialog", { name: "Restored a copy" })).toBeVisible()
+      await shot("finished-copy")
+      ended = { state: "completed", output: m12.restoreInplaceResult }
+      await open("a81d33e0", "Restore in place")
+      await apply()
+      await expect(page.getByRole("dialog", { name: "Restored in place" })).toBeVisible()
+      await shot("finished-in-place")
+      ended = { state: "completed", output: m12.restoreNewDatabaseResult }
+      await open("4f9c2a1b", "Restore in place")
+      await name.fill("shop_restored")
+      await apply()
+      await expect(page.getByRole("dialog", { name: "Restored into a new database" })).toBeVisible()
+      await shot("finished-new-database")
+
+      await page.goto(url(`/hosts/${HOST_ID}/backups`))
+      await page.getByRole("button", { name: `Delete the restored copy ${m12.restoreCopyResult.id}` }).click()
+      await expect(page.getByLabel(`Type ${m12.restoreCopyResult.id} to confirm`)).toBeVisible()
+      await shot("delete-copy")
+      for (const [state, output, text] of [["copies-loading", "hang", "Loading the restored copies"], ["copies-error", "error", "Couldn't load the restored copies: The controller is busy; try again"], ["copies-none", { restores: [] }, "No restored copies. Restore on a snapshot makes one."], ["copies-worst", { restores: m12.restoresWorst }, "Whole snapshot"]] as const) {
+        await answerRead(page, "backups.restore.list", output)
+        await page.goto(url(`/hosts/${HOST_ID}/backups`))
+        await expect((state === "copies-loading" ? page.getByLabel(text) : page.getByText(text)).first()).toBeVisible()
+        await shot(state)
+      }
+    })
+
     // UX-1: what a viewer, an operator and an admin of this host only see of
     // the Backups tab.
     test(`backups roles ${vp.width} ${theme}`, async ({ page }) => {

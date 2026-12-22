@@ -16,22 +16,26 @@ import { ApiError, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "
 import { ChangeDialog } from "@/components/change-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, type DestinationKind } from "@/lib/backup-destinations"
+import { useChangeEnd } from "@/lib/change-output"
 import { formatAgo, formatBytes, formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { applied } from "@/lib/users"
 import { isAdmin, useCanOnHost } from "@/session/can"
 import { useSession } from "@/session/use-session"
-import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourcesSummary, type BackupPlan, type Repo, type Snapshot } from "./backups"
+import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourceName, sourcesSummary, type BackupPlan, type Repo, type RestoredCopy, type Snapshot } from "./backups"
 import { revealKit } from "./kit"
 import { PlanForm } from "./plan-form"
 import { RecoveryKitDialog } from "./recovery-kit"
 import { RepoSetup, type NewKit } from "./repo-setup"
+import { Restore, type RestoreOf } from "./restore-dialog"
 import { RunsPanel } from "./runs-panel"
 import { Loading, LoadError, SectionTitle, ShowMore, Truncated } from "./section"
 
 const RUNNING_REFRESH_MS = 5000
 const IDLE_REFRESH_MS = 60_000
+
+const DELETE_COPY = "backups.restore.delete"
 
 // Pending is one change a button or a menu asks for, planned in ChangeDialog.
 interface Pending {
@@ -211,7 +215,7 @@ function PlansTable({ plans, operator, admin, onPick, onEdit, onRuns }: { plans:
   )
 }
 
-function SnapshotsTable({ hostId, repo, snapshots }: { hostId: string; repo: string; snapshots: Snapshot[] }) {
+function SnapshotsTable({ hostId, repo, snapshots, onRestore }: { hostId: string; repo: string; snapshots: Snapshot[]; onRestore?: (s: Snapshot) => void }) {
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label="Snapshots" ref={focusableScroller("Snapshots table")} className={STACKED_TABLE}>
@@ -250,7 +254,7 @@ function SnapshotsTable({ hostId, repo, snapshots }: { hostId: string; repo: str
               <TableCell data-label="Source" className={STACKED_CELL}>
                 <div className="flex min-w-0 flex-col items-start gap-1 @max-3xl:items-end">
                   <span className="max-w-full font-mono text-xs">
-                    <Truncated text={s.source} width="28ch" />
+                    <Truncated text={sourceName(s)} width="28ch" />
                   </span>
                   {s.unconfirmed === true && <StatusPill status="warn" label="Not confirmed complete" />}
                 </div>
@@ -258,16 +262,21 @@ function SnapshotsTable({ hostId, repo, snapshots }: { hostId: string; repo: str
               <TableCell data-label="Size" className={`whitespace-nowrap ${STACKED_CELL}`}>
                 {formatBytes(s.size)}
               </TableCell>
-              <TableCell className={s.kind === "db" ? "@max-3xl:hidden" : STACKED_CELL}>
-                {s.kind !== "db" && (
-                  <div className="flex w-full justify-end">
+              <TableCell className={s.kind === "db" && onRestore === undefined ? "@max-3xl:hidden" : STACKED_CELL}>
+                <div className="flex w-full justify-end gap-1">
+                  {s.kind !== "db" && (
                     <Button asChild size="sm" variant="ghost">
                       <Link to={snapshotPath(hostId, repo, s.id)} state={s} aria-label={`Browse snapshot ${shortId(s.id)}`}>
                         Browse
                       </Link>
                     </Button>
-                  </div>
-                )}
+                  )}
+                  {onRestore !== undefined && (
+                    <Button size="sm" variant="outline" aria-label={`Restore snapshot ${shortId(s.id)}`} onClick={() => onRestore(s)}>
+                      Restore
+                    </Button>
+                  )}
+                </div>
               </TableCell>
             </TableRow>
           ))}
@@ -277,7 +286,7 @@ function SnapshotsTable({ hostId, repo, snapshots }: { hostId: string; repo: str
   )
 }
 
-function Snapshots({ hostId, repos }: { hostId: string; repos: Repo[] }) {
+function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]; onRestore?: (of: RestoreOf) => void }) {
   const [picked, setPicked] = useState<string | null>(null)
   const repo = repos.find((r) => r.destination === picked)?.destination ?? repos[0]?.destination ?? ""
   const list = useInfiniteQuery({
@@ -319,13 +328,80 @@ function Snapshots({ hostId, repos }: { hostId: string; repos: Repo[] }) {
       ) : snapshots.length === 0 ? (
         <p className="text-sm text-muted-foreground">No snapshots yet. The first run of a plan makes them.</p>
       ) : (
-        <SnapshotsTable hostId={hostId} repo={repo} snapshots={snapshots} />
+        <SnapshotsTable hostId={hostId} repo={repo} snapshots={snapshots} onRestore={onRestore && ((snapshot) => onRestore({ repo, snapshot }))} />
       )}
       {snapshots.some((s) => s.unconfirmed === true) && (
         <p className="text-sm text-muted-foreground">These dumps are older than this host's record, so nothing tells whether they finished.</p>
       )}
       {list.isFetchNextPageError && <LoadError what="more snapshots" error={list.error} onRetry={() => void list.fetchNextPage()} />}
       {list.hasNextPage && !list.isFetchNextPageError && <ShowMore shown={snapshots.length} thing="snapshots" busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} />}
+    </section>
+  )
+}
+
+// RestoredCopies lists the copies that are still on the host.
+function RestoredCopies({ hostId, onDelete }: { hostId: string; onDelete?: (r: RestoredCopy) => void }) {
+  const list = useQuery({ queryKey: backupsKey(hostId, "restore.list"), queryFn: () => readAction<{ restores: RestoredCopy[] }>("backups.restore.list", 1, {}, hostId) })
+  const what = (r: RestoredCopy) => (r.paths.length === 0 ? "Whole snapshot" : `${r.paths.length} ${r.paths.length === 1 ? "path" : "paths"}`)
+  return (
+    <section aria-labelledby="backup-copies" className="flex flex-col gap-3">
+      <SectionTitle id="backup-copies" title="Restored copies" />
+      {list.isPending ? (
+        <Loading label="Loading the restored copies" />
+      ) : list.data === undefined ? (
+        <LoadError what="the restored copies" error={list.error} onRetry={() => void list.refetch()} />
+      ) : list.data.restores.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No restored copies. Restore on a snapshot makes one.</p>
+      ) : (
+        <div className={STACKED_FRAME}>
+          <Table aria-label="Restored copies" ref={focusableScroller("Restored copies table")} className={STACKED_TABLE}>
+            <TableHeader className={STACKED_HEAD}>
+              <TableRow>
+                <TableHead>Restored</TableHead>
+                <TableHead>Snapshot</TableHead>
+                <TableHead>What</TableHead>
+                <TableHead>Path on the host</TableHead>
+                <TableHead>Size</TableHead>
+                {onDelete !== undefined && (
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody className={STACKED_BODY}>
+              {list.data.restores.map((r) => (
+                <TableRow key={r.id} className={STACKED_ROW}>
+                  <TableCell data-label="Restored" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                    {formatTime(r.createdAt)}
+                  </TableCell>
+                  <TableCell data-label="Snapshot" className={STACKED_CELL}>
+                    <span className="font-mono text-xs">{shortId(r.snapshot)}</span>
+                  </TableCell>
+                  <TableCell data-label="What" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                    {what(r)}
+                  </TableCell>
+                  <TableCell data-label="Path on the host" className={`max-w-[52ch] min-w-60 whitespace-normal ${STACKED_CELL}`}>
+                    <span className="min-w-0 font-mono text-xs wrap-anywhere @max-3xl:text-right">{r.path}</span>
+                  </TableCell>
+                  <TableCell data-label="Size" className={`whitespace-nowrap ${STACKED_CELL}`}>
+                    {formatBytes(r.size)}
+                  </TableCell>
+                  {onDelete !== undefined && (
+                    <TableCell className={STACKED_CELL}>
+                      <div className="flex w-full justify-end">
+                        <Button size="sm" variant="outline" aria-label={`Delete the restored copy ${r.id}`} onClick={() => onDelete(r)}>
+                          Delete
+                        </Button>
+                      </div>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
     </section>
   )
 }
@@ -374,10 +450,14 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   // Whether the change the form asked for was applied, which ends the form.
   const saved = useRef(false)
   const [revealError, setRevealError] = useState<string | null>(null)
+  const [restoring, setRestoring] = useState<RestoreOf | null>(null)
+  // The deletion of a copy that was applied; a large one takes a while.
+  const [deleting, setDeleting] = useState<string | null>(null)
+  useChangeEnd(deleting, () => void client.invalidateQueries({ queryKey: backupsKey(hostId, "restore.list") }))
   const [runsOf, setRunsOf] = useState<string | null>(null)
   const runsRef = useRef<HTMLElement>(null)
   const runsOpener = useRef<HTMLElement | null>(null)
-  useFocusFallback(pending !== null || kit !== null || settingUp || form !== null)
+  useFocusFallback(pending !== null || kit !== null || settingUp || form !== null || restoring !== null)
 
   function openRuns(slug: string, opener: HTMLElement) {
     runsOpener.current = opener
@@ -461,7 +541,22 @@ export function BackupsPage({ hostId }: { hostId: string }) {
           )}
         </section>
         {runsOf !== null && <RunsPanel key={runsOf} hostId={hostId} plan={runsOf} ref={runsRef} onClose={closeRuns} />}
-        <Snapshots hostId={hostId} repos={repos.data.repos} />
+        <Snapshots hostId={hostId} repos={repos.data.repos} onRestore={admin ? setRestoring : undefined} />
+        <RestoredCopies
+          hostId={hostId}
+          onDelete={
+            admin
+              ? (r) =>
+                  setPending({
+                    action: DELETE_COPY,
+                    title: "Delete the restored copy",
+                    input: { id: r.id },
+                    done: "Copy deleted",
+                    note: "The copy's folder is deleted. The snapshot stays in the repository.",
+                  })
+              : undefined
+          }
+        />
       </>
     )
   }
@@ -484,6 +579,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
           }}
         />
       )}
+      <Restore hostId={hostId} of={restoring} onClose={() => setRestoring(null)} />
       {kit !== null && <RecoveryKitDialog hostId={hostId} hostName={hostName} {...kit} onClose={() => setKit(null)} />}
       {form !== null && (
         <PlanForm
@@ -520,6 +616,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
           onApplied={(c) => {
             void client.invalidateQueries({ queryKey: backupsKey(hostId, "plan.list") })
             void client.invalidateQueries({ queryKey: backupsKey(hostId, "repo.list") })
+            if (pending.action === DELETE_COPY) setDeleting(c.id)
             if (applied(c)) {
               saved.current = true
               toast(pending.done)

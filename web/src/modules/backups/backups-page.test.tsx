@@ -16,6 +16,7 @@ const PLANS = `${BASE}/backups.plan.list/v1/read`
 const REPOS = `${BASE}/backups.repo.list/v1/read`
 const RUNS = `${BASE}/backups.run.list/v1/read`
 const SNAPSHOTS = `${BASE}/backups.snapshot.list/v1/read`
+const RESTORES = `${BASE}/backups.restore.list/v1/read`
 const NAMES = "POST /api/v1/actions/backups.destination.names/v1/read"
 const REVEAL = `${BASE}/backups.repo.reveal/v1/reveal`
 const ok = (output: unknown): StubResponse => ({ body: { output } })
@@ -27,6 +28,7 @@ function render(scope: Scope = "admin", routes: Record<string, StubHandler> = {}
     [PLANS]: ok({ plans: plansDefault }),
     [RUNS]: ok({ runs: runsDefault, cursor: "", module: "on", plans: [] }),
     [SNAPSHOTS]: ok({ snapshots: snapshotsDefault }),
+    [RESTORES]: ok({ restores: [] }),
     [NAMES]: ok({ destinations: destinationsDefault.map(({ id, name, kind, credentialsVersion }) => ({ id, name, kind, credentialsVersion })) }),
     "GET /api/v1/hosts/h1/modules/backups/availability": { body: { module: "backups", available: true, reason: null, actions: [] } },
     ...routes,

@@ -263,6 +263,18 @@ a snapshot lists one directory at a time. Both reads ask restic without
 locking the repository, so they work while a backup runs, and give up after
 2 minutes.
 
+### Restoring a snapshot
+
+Press **Restore** on a snapshot of the **Backups** tab, or **Restore this
+folder** while you browse one, which fills in the folder's path. The dialog
+opens on **Restore a copy**; **Restore in place** says what it overwrites
+first. For files, name the paths to restore, one on each line, or leave the
+field empty for the whole snapshot. **Review change** shows the plan; a path or
+a name the host refuses is marked at its field. While the restore runs you can
+close the dialog: it goes on, and a message tells how it ended while the tab is
+open. A page of a snapshot opened by its address does not know what the
+snapshot holds, so it offers a copy only.
+
 ### Restoring a copy
 
 A restore of a copy puts a snapshot, or the files and directories you choose
@@ -289,17 +301,17 @@ it had written in its directory, which is not listed as a restored copy. Undo
 the restore to delete it; once a later restore has started, use
 `backups.restore.delete` with the id of the failed change instead.
 
-Restored copies are listed with their snapshot, path, size and time. Undoing
-the restore deletes the copy; so does deleting it later, which asks for the
-restore's id as its confirmation phrase. Uninstalling Darkpanel leaves the
+Restored copies are listed under the snapshots with their snapshot, path, size
+and time. Undoing the restore deletes the copy; so does **Delete** in that
+list, which asks for the restore's id as its confirmation phrase. Uninstalling Darkpanel leaves the
 copies in place.
 
 ### Restoring in place
 
 A restore in place overwrites what a snapshot was taken of. It cannot be
-undone, so it asks for a fresh authenticator code and for the backup plan's
-name as its confirmation phrase, and it first takes a pre-restore snapshot
-of what it is about to overwrite. The result names that snapshot; restore it
+undone, so it asks for a fresh authenticator code before it shows its plan and
+for the backup plan's name as its confirmation phrase, and it first takes a
+pre-restore snapshot of what it is about to overwrite. The result names that snapshot; restore it
 in place to go back. A run forgets pre-restore snapshots after 30 days. When
 the pre-restore snapshot fails or misses files, nothing is restored.
 
@@ -356,8 +368,8 @@ A dump of this host can be restored, in place or as a copy, only when a
 backup run or a restore recorded it as complete. An unconfirmed dump, one
 from before the host attached the repository, is never loaded over existing
 data, since a MySQL dump that was cut short can load without an error.
-Restore it as a copy, or give a new name that no database of the instance
-has, which may be the dump's own name, and check the data before you use it.
+Restore it as a copy, or with **Restore into a new database** give a name that
+no database of the instance has, which may be the dump's own name, and check the data before you use it.
 Unconfirmed users and grants are restored only as a copy: its `globals.sql`
 lists the roles a PostgreSQL dump needs, which you create before you restore
 the database.

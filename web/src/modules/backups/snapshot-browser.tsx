@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { ChevronRight, Folder } from "lucide-react"
 import { Link, useLocation, useParams, useSearchParams } from "react-router"
@@ -6,8 +6,11 @@ import { Button } from "darkraise-ui/components/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
 import { formatBytes, formatTime } from "@/lib/format"
+import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
+import { useCanOnHost } from "@/session/can"
 import { backupsKey, KIND_TEXT, shortId, type Snapshot, type SnapshotEntry } from "./backups"
+import { Restore, type RestoreOf } from "./restore-dialog"
 import { Loading, LoadError, ShowMore } from "./section"
 
 interface Listing {
@@ -28,12 +31,11 @@ function crumbs(path: string): { name: string; path: string }[] {
   return [{ name: "/", path: "/" }, ...parts.map((name, i) => ({ name, path: `/${parts.slice(0, i + 1).join("/")}` }))]
 }
 
-// about is the snapshot's row as the tab's link hands it over; a page opened by
+// rowOf is the snapshot's row as the tab's link hands it over; a page opened by
 // its address has none, and the listing says nothing of the snapshot itself.
-function about(state: unknown): string {
-  const s = state as Partial<Snapshot> | null
-  if (s === null || typeof s !== "object" || s.kind === undefined || typeof s.time !== "string") return ""
-  return [s.plan ?? "", KIND_TEXT[s.kind], formatTime(s.time)].filter((t) => t !== "").join(", ")
+function rowOf(state: unknown, id: string): Snapshot | null {
+  const s = state as Snapshot | null
+  return s !== null && typeof s === "object" && s.id === id ? s : null
 }
 
 // SnapshotBrowser lists one folder of a snapshot at a time; the folder is in
@@ -51,6 +53,9 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
     // A snapshot never changes.
     staleTime: Infinity,
   })
+  const admin = useCanOnHost("admin")
+  const [restoring, setRestoring] = useState<RestoreOf | null>(null)
+  useFocusFallback(restoring !== null)
   // The followed link is gone from the new folder's list, so the path's last
   // part takes the focus.
   const here = useRef<HTMLSpanElement>(null)
@@ -63,7 +68,8 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
 
   const trail = crumbs(path)
   const entries = list.data?.pages.flatMap((p) => p.entries) ?? []
-  const note = about(state)
+  const row = rowOf(state, snapshot)
+  const note = row === null ? "" : [row.plan ?? "", KIND_TEXT[row.kind], formatTime(row.time)].filter((t) => t !== "").join(", ")
   const sizeOf = (e: SnapshotEntry) => (e.type === "file" ? formatBytes(e.size) : "—")
   return (
     <div className="flex flex-col gap-4">
@@ -71,7 +77,7 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
         Back to backups
       </Link>
       <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold">{`Snapshot ${shortId(snapshot)}`}</h2>
+        <h2 className="text-base font-semibold" tabIndex={-1} {...{ [FALLBACK_FOCUS]: "" }}>{`Snapshot ${shortId(snapshot)}`}</h2>
         {note !== "" && <p className="text-sm wrap-anywhere text-muted-foreground">{note}</p>}
       </div>
       <nav aria-label="Path" className="flex flex-wrap items-center gap-1 font-mono text-sm">
@@ -139,6 +145,14 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
       )}
       {list.isFetchNextPageError && <LoadError what="more entries" error={list.error} onRetry={() => void list.fetchNextPage()} />}
       {list.hasNextPage && !list.isFetchNextPageError && <ShowMore shown={entries.length} thing="entries" busy={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} />}
+      {admin && list.data !== undefined && (
+        <div className="flex justify-end">
+          <Button variant="outline" onClick={() => setRestoring({ repo, snapshot: row ?? { id: snapshot }, folder: path })}>
+            {path === "/" ? "Restore this snapshot" : "Restore this folder"}
+          </Button>
+        </div>
+      )}
+      <Restore hostId={hostId} of={restoring} onClose={() => setRestoring(null)} />
     </div>
   )
 }
