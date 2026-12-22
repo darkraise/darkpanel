@@ -50,6 +50,7 @@ type Deps struct {
 	Log         *slog.Logger
 	Hosts       core.HostDirectory
 	Dispatch    Dispatcher
+	Resources   Resources
 	Events      Publisher
 	Listeners   core.Listeners
 	Audit       core.Audit // services write their audit rows here (actor system:<Service.Name>)
@@ -64,6 +65,13 @@ type Dispatcher interface {
 	ReadInternal(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) // 1.7: p is audited
 	Plan(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage, opts core.PlanOptions) (core.PlanView, error)
 	Apply(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, planID string, opts core.ApplyOptions) (core.ChangeView, error)
+}
+
+// Resources reads a module's resource on a host; the dispatcher implements
+// it. It checks no scope and refuses a module that is off or unavailable
+// there.
+type Resources interface {
+	Resource(ctx context.Context, p core.Principal, hostID, name string) (json.RawMessage, error)
 }
 
 // Publisher is the event bus as contributions see it (1.6): the bus
