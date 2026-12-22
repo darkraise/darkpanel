@@ -227,6 +227,42 @@ func TestRdRevealEnvRefusesAnOwnedContainerWithoutReadingItsValues(t *testing.T)
 	}
 }
 
+// Compose labels a stack's container from the stack's own files, so only its
+// project tells that the stacks module manages its values. That module and
+// databases show them to nobody.
+func TestRdRevealEnvRefusesTheContainersOfAnOwnedProject(t *testing.T) {
+	for _, tc := range []struct{ name, project, dir, owner string }{
+		{"a stack", "shop", "/var/lib/darkpanel-data/stacks/shop/repo", "stacks"},
+		{"a stack in a subdirectory", "shop", "/var/lib/darkpanel-data/stacks/shop/repo/deploy", "stacks"},
+		{"a database instance", "darkpanel-db-pg1", "/var/lib/darkpanel-data/databases/pg1", "databases"},
+		{"a project of the host", "shop", "/srv/shop", ""},
+		{"a directory beside the stacks", "shop", "/var/lib/darkpanel-data/stacks-old/shop", ""},
+		{"no project", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newDKHost(t)
+			h.docker.put(rdWeb(func(c *dockerapi.ContainerJSON) {
+				if tc.project != "" {
+					c.Config.Labels = map[string]string{projectLabelName: tc.project, projectLabelDir: tc.dir}
+				}
+			}))
+			_, value, err := h.dk().containerRevealEnv().Handler.Reveal(context.Background(), h.env(""), json.RawMessage(`{"container":"web"}`))
+			if tc.owner == "" {
+				if err != nil || !strings.Contains(string(value), "hunter2") {
+					t.Errorf("revealed %s, %v; want the values", value, err)
+				}
+				return
+			}
+			if rdCode(err) != errcode.DockerOwned || !core.IsDefinite(err) || len(value) != 0 {
+				t.Fatalf("revealed %s, %v; want a definite docker.owned", value, err)
+			}
+			if d := errcode.From(err).Detail; d != "container web belongs to module "+tc.owner {
+				t.Errorf("detail %q", d)
+			}
+		})
+	}
+}
+
 func TestRdRevealEnvRefusals(t *testing.T) {
 	h := newDKHost(t)
 	for input, code := range map[string]errcode.Code{`{"container":""}`: errcode.InvalidInput, `{"container":"ghost"}`: errcode.NotFound} {

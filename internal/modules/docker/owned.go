@@ -26,6 +26,18 @@ func projectOwner(dir string) string {
 // ownerOf returns the module that labelled an Engine object, "" when none did.
 func ownerOf(labels map[string]string) string { return labels[core.LabelModule] }
 
+// containerOwner returns the module that labelled a container or owns the
+// Compose project it belongs to, "" when none does.
+func containerOwner(labels map[string]string) string {
+	owner := ownerOf(labels)
+	if owner == "" {
+		if owner = projectOwnerOf(labels[projectLabelName], labels[projectLabelDir]); owner == ownerDocker {
+			return ""
+		}
+	}
+	return owner
+}
+
 // refuseOwned refuses a change to an object another module manages; an
 // unlabelled object is not refused.
 func refuseOwned(kind, name string, labels map[string]string) error {

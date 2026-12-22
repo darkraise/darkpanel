@@ -195,8 +195,9 @@ Darkpanel set, with `[redacted]`.
 
 `docker.container.reveal-env` returns the values. It needs the `admin` scope,
 delivers them once, as secrets are delivered, and records who asked in the
-audit log. It refuses containers that belong to a Darkpanel module, because
-those hold credentials the module manages. It runs only through the controller,
+audit log. It refuses with `docker.owned` the containers that belong to a
+Darkpanel module, those of a Git stack or a database instance included, because
+they hold credentials the module manages. It runs only through the controller,
 so `--local` does not work with it.
 
 The logs of containers that belong to a Darkpanel module are filtered: values
@@ -416,5 +417,5 @@ integration is not available. The firewall page describes the integration.
 |---|---|---|
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
-| `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. |
+| `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |
 | `docker.compose_unavailable` | Compose cannot run the project, or the module refuses it. The message gives the reason. | Fix the reason in "What a project must satisfy" and plan again. |
