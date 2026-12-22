@@ -116,6 +116,26 @@ describe("forms validate inline", () => {
     expect(within(table).getByText("deploy@laptop")).toBeTruthy()
   })
 
+  test("Escape closes a key's dialog and leaves the sheet and what is typed there", async () => {
+    render({
+      [`${BASE}/users.key.add/v1/plan`]: { body: makePlan("users.key.add", { hostId: "h1" }) },
+      [`${BASE}/users.key.remove/v1/plan`]: { body: makePlan("users.key.remove", { hostId: "h1" }) },
+    })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "deploy" }))
+    await user.click(await screen.findByLabelText("Add a public key"))
+    await user.paste(ED25519)
+    for (const [button, dialog] of [["Add key", "Add a key for deploy"], ["Remove key deploy@laptop", "Remove a key from deploy"]] as const) {
+      await user.click(screen.getByRole("button", { name: button }))
+      await within(await screen.findByRole("dialog", { name: dialog })).findByLabelText("Planned changes")
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: dialog })).toBeNull())
+      expect(within(screen.getByRole("dialog", { name: "deploy" })).getByLabelText<HTMLTextAreaElement>("Add a public key").value).toBe(ED25519)
+    }
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
   test("the password fields clear after apply and never show the value again", async () => {
     const plans: unknown[] = []
     render({

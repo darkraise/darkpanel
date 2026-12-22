@@ -101,7 +101,9 @@ export function UserSheet({ hostId, account, admin, onClose }: { hostId: string;
   }
 
   return (
-    <Sheet open onOpenChange={(open) => (open ? undefined : onClose())}>
+    // The kit takes a dialog for one above the sheet only when it is rendered in
+    // the sheet's content; without this one Escape would close both.
+    <Sheet open onOpenChange={(open) => (open || change !== null ? undefined : onClose())}>
       <SheetContent side="end" className="w-full sm:max-w-lg">
         <SheetHeader>
           <SheetTitle className="truncate" title={account.name}>
