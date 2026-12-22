@@ -134,6 +134,24 @@ func ListInstances(ctx context.Context, db *store.DB) ([]Instance, error) {
 	return out, nil
 }
 
+// VolumeInstance is the instance whose data volume is volume and when it was
+// created; name is "" for any other volume, one a removed instance left
+// included.
+func VolumeInstance(ctx context.Context, db *store.DB, volume string) (name string, created time.Time, err error) {
+	name, ok := volumeInstance(volume)
+	if !ok {
+		return "", time.Time{}, nil
+	}
+	r, err := loadRecord(ctx, db.Read(), name)
+	if err != nil || r == nil {
+		return "", time.Time{}, err
+	}
+	if created, err = time.Parse(timeFormat, r.CreatedAt); err != nil {
+		return "", time.Time{}, fmt.Errorf("databases: read when instance %s was created: %w", name, err)
+	}
+	return name, created, nil
+}
+
 // RecordDump records that a backup run dumped instance whole at at.
 func RecordDump(ctx context.Context, tx *sql.Tx, instance string, at time.Time) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO databases_dumps (instance, at) VALUES (?, ?)

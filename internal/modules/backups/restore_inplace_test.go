@@ -880,6 +880,91 @@ func TestInplaceGuards(t *testing.T) {
 	})
 }
 
+// The data directory of an instance holds its superuser password and its
+// engine's files: one from before the instance was made is another's.
+func TestInplaceVolumeOfAnInstance(t *testing.T) {
+	const mount = "/var/lib/docker/volumes/" + pg1Volume + "/_data"
+	taken := agentT0.Add(-time.Hour)
+	in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
+	rig := func(t *testing.T, created time.Time, tags ...string) *dbRig {
+		r := newDBRig(t)
+		if len(tags) == 0 {
+			tags = []string{"darkpanel", "plan:nightly", "kind:volume", "volume:" + pg1Volume}
+		}
+		r.fake.snap = resticSnap(0, taken, tags...)
+		r.fake.snap["paths"] = []string{mount}
+		r.createdAt(created)
+		return r
+	}
+	refused := func(t *testing.T, err error) {
+		t.Helper()
+		e := errcode.From(err)
+		if err == nil || e.Code != errcode.InvalidInput {
+			t.Fatalf("%v, want %s", err, errcode.InvalidInput)
+		}
+		for _, says := range []string{"pg1", "superuser password", "dumps", "copy"} {
+			if !strings.Contains(e.Detail, says) {
+				t.Errorf("the refusal %q does not say %q", e.Detail, says)
+			}
+		}
+	}
+	untouched := func(t *testing.T, r *dbRig) {
+		t.Helper()
+		if got, events := r.changing(), r.docker.take(); len(got) != 0 || len(events) != 0 {
+			t.Errorf("restic ran %q and Docker saw %q, want nothing", got, events)
+		}
+	}
+
+	for name, tags := range map[string][]string{
+		"made again after a run's snapshot":     nil,
+		"made again after a restore's snapshot": {"darkpanel", "pre-restore", "restore-of:nightly", "kind:volume", "volume:" + pg1Volume},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := rig(t, taken.Add(time.Second), tags...)
+			_, err := r.planRestore("inplace", in)
+			refused(t, err)
+			if e := errcode.From(err); len(e.Fields) != 1 || e.Fields[0].Path != "/snapshot" {
+				t.Errorf("the refusal names %+v, want /snapshot", e.Fields)
+			}
+			untouched(t, r)
+		})
+	}
+
+	t.Run("made again while the restore waits", func(t *testing.T) {
+		r := rig(t, taken.Add(-time.Second))
+		id, release := r.waiting(in)
+		r.createdAt(taken.Add(time.Second))
+		release()
+		done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+		if done.State != core.StateFailed || done.Error == nil {
+			t.Fatalf("change %s, want failed", done.State)
+		}
+		refused(t, errcode.New(errcode.Code(done.Error.Code), done.Error.Message))
+		untouched(t, r)
+	})
+
+	t.Run("older than the snapshot", func(t *testing.T) {
+		r := rig(t, taken)
+		if _, out := r.restored(in); !slices.Equal(out.Targets, []string{mount}) {
+			t.Errorf("restored %+v, want the instance's volume", out)
+		}
+	})
+
+	t.Run("gone, with its volume kept", func(t *testing.T) {
+		r := rig(t, taken.Add(time.Second))
+		r.exec(`DELETE FROM databases_instances WHERE name = 'pg1'`)
+		if _, out := r.restored(in); !slices.Equal(out.Targets, []string{mount}) {
+			t.Errorf("restored %+v, want the volume of no instance", out)
+		}
+	})
+}
+
+// createdAt sets when the instance pg1 was created.
+func (r *runRig) createdAt(at time.Time) {
+	r.t.Helper()
+	r.exec(`UPDATE databases_instances SET created_at = ? WHERE name = 'pg1'`, at.Format(timeFormat))
+}
+
 // waiting applies a restore in place while a run has the host's backup
 // lock, which release frees, and returns the change once its task waits.
 func (r *inplaceRig) waiting(in RestoreInplaceInput) (id string, release func()) {

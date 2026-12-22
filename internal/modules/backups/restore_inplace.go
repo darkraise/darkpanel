@@ -180,6 +180,18 @@ func (h restoreInplace) target(ctx context.Context, env core.Env, docker *docker
 		if !volumePattern.MatchString(t.volume) || len(snap.Paths) != 1 || !filepath.IsAbs(snap.Paths[0]) || filepath.Clean(snap.Paths[0]) != snap.Paths[0] {
 			return t, invalid("/snapshot", "snapshot "+short+" is not understood as a volume's")
 		}
+		// An instance's data directory holds its superuser password and the
+		// files of its engine. One from before the instance was made is of
+		// another, whose password Darkpanel no longer has.
+		inst, created, err := databases.VolumeInstance(ctx, env.DB, t.volume)
+		switch {
+		case err != nil:
+			return t, err
+		case inst != "" && snap.Time.Before(created):
+			return t, invalid("/snapshot", fmt.Sprintf("volume %s holds the data of database instance %s, which was created after snapshot %s: "+
+				"the old data has an earlier instance's superuser password, so Darkpanel could not use %s any more; "+
+				"restore the dumps of its databases, or a copy of this snapshot", t.volume, inst, short, inst))
+		}
 		t.recorded = snap.Paths[0]
 		mount, err := (&runner{d: RunDeps{Docker: docker}}).mountpoint(ctx, t.volume)
 		if err != nil {

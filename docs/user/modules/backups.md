@@ -346,7 +346,11 @@ the pre-restore snapshot fails or misses files, nothing is restored.
   volume; when another project has begun to use it since the plan, the
   restore fails with `plan.state_changed`, having changed nothing. A volume
   that is a host directory holding Darkpanel's or the system's state is
-  refused.
+  refused. So is the data volume of a managed database instance when the
+  instance was created after the snapshot was taken: the old data has the
+  superuser password of the instance before it, which would lock Darkpanel
+  out. Restore the dumps of its databases instead, or a copy of the
+  snapshot.
 - **Database:** the dump of a database is loaded back into that database
   of its instance, which must be running, after a pre-restore dump of the
   database as it is. Tables and other objects of the dump replace those of

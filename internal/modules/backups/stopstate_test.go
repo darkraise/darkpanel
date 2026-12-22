@@ -25,7 +25,11 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
-const pgdataPath = "/var/lib/docker/volumes/pgdata/_data"
+const (
+	pgdataPath = "/var/lib/docker/volumes/pgdata/_data"
+	// pg1Volume is the data volume of the managed instance pg1.
+	pg1Volume = "darkpanel-db-pg1-data"
+)
 
 // stopDocker is a Docker daemon whose volume pgdata is mounted by running
 // containers c1 and c2 and stopped c3 of project shop. It logs every stop
@@ -92,6 +96,7 @@ func (r *runRig) useStopDocker() *stopDocker {
 		"rootbind": `{"Name":"rootbind","Driver":"local","Mountpoint":"/var/lib/docker/volumes/rootbind/_data","Options":{"type":"none","o":"bind","device":"/"}}`,
 		"data":     `{"Name":"data","Driver":"local","Mountpoint":"/var/lib/docker/volumes/data/_data","Options":{"type":"none","o":"bind","device":"/data/lib"}}`,
 		"disk":     `{"Name":"disk","Driver":"local","Mountpoint":"/var/lib/docker/volumes/disk/_data","Options":{"type":"ext4","device":"/dev/sdb1"}}`,
+		pg1Volume:  `{"Name":"` + pg1Volume + `","Driver":"local","Mountpoint":"/var/lib/docker/volumes/` + pg1Volume + `/_data"}`,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {

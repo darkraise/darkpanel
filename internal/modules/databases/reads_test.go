@@ -63,6 +63,28 @@ func (r *rig) setImage(container, image string, env ...string) {
 
 func int64p(n int64) *int64 { return &n }
 
+func TestVolumeInstance(t *testing.T) {
+	r := newRig(t)
+	if done := r.create(pg1); done.State != core.StateCompleted {
+		t.Fatalf("create ended %s: %+v", done.State, done.Error)
+	}
+	list, _, err := r.list(rigViewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for volume, want := range map[string]string{
+		"darkpanel-db-pg1-data": "pg1", "darkpanel-db-old-data": "", "darkpanel-db-pg1": "", "darkpanel-db-pg1-data-data": "", "appdata": "",
+	} {
+		name, created, err := VolumeInstance(context.Background(), r.db, volume)
+		if err != nil || name != want {
+			t.Errorf("volume %s is %q's (%v), want %q's", volume, name, err, want)
+		}
+		if want != "" && created.Format(timeFormat) != list.Instances[0].CreatedAt {
+			t.Errorf("instance %s was created at %s, want %s", name, created, list.Instances[0].CreatedAt)
+		}
+	}
+}
+
 func TestInstanceList(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)
