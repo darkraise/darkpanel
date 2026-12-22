@@ -1071,6 +1071,26 @@ func (destinationDelete) check(ctx context.Context, q querier, id string) (row, 
 	return r, held, err
 }
 
+// deleteHash is the state hash of a delete of r that takes held along.
+func deleteHash(r row, held []holder) string {
+	hash := rowHash(r)
+	for _, h := range held {
+		hash += fmt.Sprintf(";%s:%d", h.ID, h.Revision)
+	}
+	return hash
+}
+
+// plannedHash is the state hash of the plan that change changeID applies.
+func plannedHash(ctx context.Context, q querier, changeID string) (string, error) {
+	var hash string
+	err := q.QueryRowContext(ctx, `SELECT p.state_hash FROM core_changes c JOIN core_plans p ON p.id = c.plan_id
+		WHERE c.id = ?`, changeID).Scan(&hash)
+	if err != nil {
+		return "", fmt.Errorf("backups: read the plan of change %s: %w", changeID, err)
+	}
+	return hash, nil
+}
+
 func (h destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (core.PlanOutcome, error) {
 	r, held, err := h.check(ctx, env.DB.Read(), in.ID)
 	if err != nil {
@@ -1080,24 +1100,29 @@ func (h destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (
 		{Op: "-", Text: describe(r.Kind, r.Name, r.location())},
 		{Op: " ", Text: "repositories already at this location are not touched"},
 	}
-	hash := rowHash(r)
 	if len(held) > 0 {
 		diff = append(diff,
 			core.DiffLine{Op: "-", Text: "the repository passwords the controller still holds for " + holderNames(held)},
 			core.DiffLine{Op: " ", Text: "afterwards only the recovery kits of these hosts open their backups; a deleted password cannot be brought back"})
-		for _, h := range held {
-			hash += fmt.Sprintf(";%s:%d", h.ID, h.Revision)
-		}
 	}
-	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: hash, Confirmation: r.Name}, nil
+	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: deleteHash(r, held), Confirmation: r.Name}, nil
 }
 
 func (h destinationDelete) Apply(ctx context.Context, env core.Env, in IDInput) (Destination, error) {
 	var out Destination
 	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-		r, _, err := h.check(ctx, tx, in.ID)
+		r, held, err := h.check(ctx, tx, in.ID)
 		if err != nil {
 			return core.Definite(err)
+		}
+		// The engine compared the state before this transaction began.
+		planned, err := plannedHash(ctx, tx, env.ChangeID)
+		if err != nil {
+			return err
+		}
+		if deleteHash(r, held) != planned {
+			return core.Definite(errcode.New(errcode.PlanStateChanged,
+				"destination "+r.Name+" or the passwords held for it changed since the plan was made; plan again"))
 		}
 		out = view(r, nil)
 		if _, err := tx.ExecContext(ctx, `DELETE FROM backups_repo_passwords WHERE destination_id = ?`, r.ID); err != nil {

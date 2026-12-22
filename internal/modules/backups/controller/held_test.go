@@ -127,6 +127,18 @@ func (r *repoRig) hostAction(name, host string) {
 	}
 }
 
+// sql runs query against the controller's database.
+func (r *repoRig) sql(query string, args ...any) {
+	r.t.Helper()
+	ctx := context.Background()
+	if err := r.env.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query, args...)
+		return err
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 func (r *repoRig) planDelete() (core.PlanView, error) {
 	r.t.Helper()
 	return r.env.plan("delete", controller.IDInput{ID: r.destination})
@@ -471,6 +483,33 @@ func TestDeleteDecidesInItsTransaction(t *testing.T) {
 	}
 	if _, ok := r.held(); !ok || len(r.usedBy()) != 1 {
 		t.Error("a refused delete took the password or the destination")
+	}
+}
+
+// A password that comes to count as forgotten after the engine's last look at
+// the plan is one no plan named, and nothing brings a deleted one back.
+func TestDeleteTakesOnlyWhatItsPlanNamed(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.forget(repoHost)
+	r.watch(&hostReads{})
+	pv, err := r.planDelete()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.sql(`CREATE TRIGGER meanwhile AFTER INSERT ON core_changes BEGIN
+		INSERT INTO backups_repo_passwords (host_id, destination_id, password_ct, host_name, forgotten)
+		SELECT 'h2', id, x'00', 'web-2', 1 FROM backups_destinations; END`)
+	cv, err := r.env.applyLater(pv)
+	if err != nil || cv.State != core.StateFailed || cv.Error == nil || cv.Error.Code != string(errcode.PlanStateChanged) {
+		t.Errorf("the delete ended %s with %+v, %v; want it refused with %s", cv.State, cv.Error, err, errcode.PlanStateChanged)
+	}
+	var left int
+	if err := r.env.db.Read().QueryRow(`SELECT count(*) FROM backups_repo_passwords`).Scan(&left); err != nil || left != 2 {
+		t.Errorf("%d passwords are left, %v; want both", left, err)
+	}
+	if len(r.usedBy()) != 0 {
+		t.Error("the refused delete changed who uses the destination")
 	}
 }
 
