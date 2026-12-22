@@ -239,13 +239,18 @@ func empty(v any) bool {
 
 // insideRepo resolves ref, relative to dir, with symlinks resolved, and
 // answers its path relative to repoDir when it stays inside it. A ref
-// holding $ is refused: no interpolated path escapes this check.
+// holding $ is refused: no interpolated path escapes this check. So is one
+// that a link outside the repository leads into it: a container can write
+// below the data directory, and change such a link once it is checked.
 func insideRepo(repoDir, dir, ref string) (string, bool) {
 	if ref == "" || strings.Contains(ref, "$") {
 		return "", false
 	}
 	if !filepath.IsAbs(ref) {
 		ref = filepath.Join(dir, ref)
+	}
+	if !within(repoDir, ref) {
+		return "", false
 	}
 	root, err := filepath.EvalSymlinks(repoDir)
 	if err != nil {
@@ -419,8 +424,14 @@ func (p *policy) dirOf(target string) string {
 	return filepath.Join(p.repoDir, filepath.Dir(target))
 }
 
-// within reports whether the absolute path s is dir or below it.
+// within reports whether the absolute path s is dir or below it. One that holds
+// a ".." is not: Compose and Docker may open it as it is written, and a link on
+// the way, such as one that a container made in the data directory, then leads
+// it elsewhere than it reads.
 func within(dir, s string) bool {
+	if slices.Contains(strings.Split(s, "/"), "..") {
+		return false
+	}
 	s = filepath.Clean(s)
 	return filepath.IsAbs(s) && (s == dir || strings.HasPrefix(s, dir+"/"))
 }
@@ -627,7 +638,6 @@ func (p *policy) bind(service, at, source string, readOnly bool) {
 	if !filepath.IsAbs(source) {
 		source = filepath.Join(p.dir, source)
 	}
-	source = filepath.Clean(source)
 	if readOnly {
 		// Docker follows a symlink in the source when it mounts it.
 		if _, ok := insideRepo(p.repoDir, p.dir, source); !ok {
@@ -636,7 +646,7 @@ func (p *policy) bind(service, at, source string, readOnly bool) {
 		return
 	}
 	rel, err := filepath.Rel(p.dataDir, source)
-	if err != nil || strings.Contains(rel, "/") || !dataSubPattern.MatchString(rel) {
+	if err != nil || !within(p.dataDir, source) || strings.Contains(rel, "/") || !dataSubPattern.MatchString(rel) {
 		p.refuse(service, at)
 	}
 }

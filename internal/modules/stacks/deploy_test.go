@@ -1207,6 +1207,42 @@ func TestPlantedSymlinkIgnored(t *testing.T) {
 	}
 }
 
+// A container can plant a link inside its own data subdirectory, where another
+// service of the same or a later commit could mount what the link leads to.
+func TestSymlinkPlantedInsideTheData(t *testing.T) {
+	for name, c := range map[string]struct {
+		target func(r *deployRig) string
+		mode   string
+	}{
+		"to the host, writable":      {func(*deployRig) string { return "/etc" }, ""},
+		"to the host, read-only":     {func(*deployRig) string { return "/etc" }, ":ro"},
+		"to the checkout, writable":  {func(r *deployRig) string { return r.repo("shop") + "/conf" }, ""},
+		"to the checkout, read-only": {func(r *deployRig) string { return r.repo("shop") + "/conf" }, ":ro"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDeployRig(t)
+			r.w.commit(c1, map[string]string{"compose.yaml": webCompose, "conf/a": "a"})
+			r.mustDeploy("shop", c1)
+			if err := os.Symlink(c.target(r), filepath.Join(r.treeDir, "shop", dataDir, "db", "x")); err != nil {
+				t.Fatal(err)
+			}
+			r.w.commit(c2, map[string]string{"conf/a": "a", "compose.yaml": webCompose +
+				"  second:\n    image: nginx:1\n    volumes:\n      - ${DARKPANEL_STACK_DATA}/db/x:/x" + c.mode + "\n"})
+			_, err := r.planDeploy("shop", c2)
+			wantCode(t, err, errcode.StacksRestricted)
+			at := r.w.mark()
+			_, _, err = r.deploy("shop", c2)
+			wantCode(t, err, errcode.StacksRestricted)
+			if !strings.Contains(err.Error(), "service second: volumes[0]") {
+				t.Errorf("error %q does not name the mount", err)
+			}
+			if got := r.w.since(at); hasEvent(got, "pull") || hasEvent(got, "up ") {
+				t.Errorf("events = %q, want nothing pulled or mounted", got)
+			}
+		})
+	}
+}
+
 func TestDataSurvives(t *testing.T) {
 	r := newDeployRig(t)
 	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})

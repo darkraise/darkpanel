@@ -84,6 +84,7 @@ func TestPolicyRefusals(t *testing.T) {
 		"docker_sock":               {Service: "web", Key: "volumes[0]"},
 		"data_root":                 {Service: "web", Key: "volumes[0]"},
 		"data_deep":                 {Service: "web", Key: "volumes[0]"},
+		"data_deep_readonly":        {Service: "web", Key: "volumes[0]"},
 		"srv_writable":              {Service: "web", Key: "volumes[0]"},
 		"etc_readonly":              {Service: "web", Key: "volumes[0]"},
 		"dotdot_env_file":           {Service: "web", Key: "env_file"},
@@ -151,7 +152,9 @@ func TestPolicyAccepts(t *testing.T) {
 		}{
 			{`"source": "` + data + `/db"`, `"source": "` + data + `"`, Violation{Service: "web", Key: "volumes[0]"}},
 			{`"source": "` + data + `/db"`, `"source": "/var/run/docker.sock"`, Violation{Service: "web", Key: "volumes[0]"}},
+			{`"source": "` + data + `/db"`, `"source": "` + data + `/db/x"`, Violation{Service: "web", Key: "volumes[0]"}},
 			{`"source": "` + repo + `/conf"`, `"source": "/etc"`, Violation{Service: "web", Key: "volumes[1]"}},
+			{`"source": "` + repo + `/conf"`, `"source": "` + data + `/db/x"`, Violation{Service: "web", Key: "volumes[1]"}},
 			{`"name": "shop_vol"`, `"name": "other_vol"`, Violation{Key: "volumes.vol.name"}},
 			{`"name": "shop_default"`, `"name": "other_default"`, Violation{Key: "networks.default.name"}},
 			{`"file": "` + repo + `/s.txt"`, `"file": "/etc/shadow"`, Violation{Key: "secrets.s.file"}},
@@ -167,6 +170,51 @@ func TestPolicyAccepts(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A container writes below its data subdirectory while the policy is checked
+// and until the up. A link there that leads into the checkout for the check can
+// lead anywhere afterwards, so no path through the data directory passes.
+func TestPolicyRefusesAWayThroughTheData(t *testing.T) {
+	repo, data := acceptRepo(t)
+	if err := os.MkdirAll(filepath.Join(data, "db"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"app.env", "inc.yaml", "base.yaml", "s.txt", "compose.yaml"} {
+		if err := os.Symlink(filepath.Join(repo, name), filepath.Join(data, "db", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := "services:\n  web:\n    image: nginx:1\n"
+	// The last two read as a path in the checkout. Compose opens an absolute
+	// path as it is written, so the kernel follows a link before the "..".
+	for _, way := range []string{data + "/db/", "../data/db/", data + "/db/link/../../../repo/", data + "/../repo/"} {
+		for name, c := range map[string]struct {
+			body string
+			want Violation
+		}{
+			"env_file":       {service + "    env_file: " + way + "app.env\n", Violation{Service: "web", Key: "env_file"}},
+			"include":        {"include: [" + way + "inc.yaml]\n" + service, Violation{Key: "include[0].path"}},
+			"extends":        {"services:\n  web:\n    extends: {file: " + way + "base.yaml, service: base}\n", Violation{Service: "web", Key: "extends.file"}},
+			"secret":         {service + "secrets:\n  s: {file: " + way + "s.txt}\n", Violation{Key: "secrets.s.file"}},
+			"config":         {service + "configs:\n  c: {file: " + way + "s.txt}\n", Violation{Key: "configs.c.file"}},
+			"read-only bind": {service + "    volumes: [\"" + way + "s.txt:/x:ro\"]\n", Violation{Service: "web", Key: "volumes[0]"}},
+		} {
+			c.want.File = "compose.yaml"
+			if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(c.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := CheckRaw(repo, repo, []string{"compose.yaml"}, data); !slices.Contains(got, c.want) {
+				t.Errorf("%s through %s: violations %v, want %v among them", name, way, got, c.want)
+			}
+		}
+	}
+	for _, source := range []string{data + `/db/s.txt","read_only":true`, data + `/db/link/../../../repo/s.txt","read_only":true`, data + `/db/link/../../other"`} {
+		resolved := `{"name":"shop","services":{"web":{"image":"x","volumes":[{"type":"bind","target":"/x","source":"` + source + `}]}}}`
+		if got := CheckResolved([]byte(resolved), repo, data); !slices.Contains(got, Violation{Service: "web", Key: "volumes[0]"}) {
+			t.Errorf("source %s: resolved violations %v, want the bind among them", source, got)
+		}
+	}
 }
 
 // Compose ignores the version of a file, and refuses one that is no plain
