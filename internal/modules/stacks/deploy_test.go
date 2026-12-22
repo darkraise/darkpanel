@@ -66,7 +66,9 @@ type world struct {
 	configCalls      []string
 	// handed is each Compose verb with whether its files were as the policy
 	// wrote them or as they were committed.
-	handed       []string
+	handed []string
+	// envHanded is each --env-file of a config.
+	envHanded    []envHanded
 	resolvedSeen [][]byte
 	listCalls    int
 	// checkoutLists is how many container lists came before each checkout.
@@ -75,6 +77,12 @@ type world struct {
 	// first being 1; archiveErr, when set, is how git archive fails.
 	failListAt, listsSinceUp int
 	archiveErr               error
+}
+
+// envHanded is an env file as a Compose call finds it.
+type envHanded struct {
+	path          string
+	mode, dirMode os.FileMode
 }
 
 func newWorld(t *testing.T, r *rig) *world {
@@ -234,6 +242,21 @@ func readCompose(args []string) composeCall {
 
 func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 	c := readCompose(cmd.Args)
+	for _, f := range c.envFiles {
+		info, err := os.Stat(f)
+		if err != nil {
+			return core.CmdResult{ExitCode: 1, Stderr: []byte("couldn't find env file: " + f)}, nil
+		}
+		dir, err := os.Stat(filepath.Dir(f))
+		if err != nil {
+			return core.CmdResult{}, err
+		}
+		if strings.HasPrefix(c.verb, "config ") {
+			w.mu.Lock()
+			w.envHanded = append(w.envHanded, envHanded{f, info.Mode().Perm(), dir.Mode().Perm()})
+			w.mu.Unlock()
+		}
+	}
 	for _, f := range c.files {
 		text, err := os.ReadFile(f) //nolint:gosec // G304: a test's own file
 		if err != nil {
@@ -350,22 +373,22 @@ func (w *world) running(project string) map[string]string {
 }
 
 // resolve is a small docker compose config: it merges the files' services
-// and top-level objects, resolves @DIR@ and, from the env file, which it
-// needs, ${DARKPANEL_STACK_DATA}, and writes paths absolute and mounts, env
-// files and secret files long-form, as Compose does. images is the reference
-// of each service.
+// and top-level objects, resolves @DIR@ and the ${NAME} of its env files, and
+// writes paths absolute and mounts, env files and secret files long-form,
+// as Compose does. images is the reference of each service.
 func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
-	data := ""
+	vars := []string{"@DIR@", c.dir}
 	for _, f := range c.envFiles {
 		raw, err := os.ReadFile(f) //nolint:gosec // G304: a test's own file
 		if err != nil {
-			return nil, nil, fmt.Errorf("couldn't find env file: %s", f)
+			return nil, nil, err
 		}
-		if _, rest, ok := strings.Cut(string(raw), dataEnv+"='"); ok {
-			data, _, _ = strings.Cut(rest, "'")
+		for line := range strings.Lines(string(raw)) {
+			name, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+			vars = append(vars, "${"+name+"}", strings.Trim(value, "'"))
 		}
 	}
-	repl := strings.NewReplacer("@DIR@", c.dir, "${"+dataEnv+"}", data)
+	repl := strings.NewReplacer(vars...)
 	abs := func(p string) string {
 		if filepath.IsAbs(p) {
 			return filepath.Clean(p)
@@ -943,6 +966,75 @@ secrets:
 	})
 }
 
+// An apply writes the .env file from the stored values before its up. A plan
+// shows what that up will run, so it takes the stored values too: it needs no
+// file on the host, believes none and leaves none.
+func TestPlansTakeTheStoredEnv(t *testing.T) {
+	const tag, token, edited = "1.27", "t0k3n-S3CRET", "1.26"
+	for name, plan := range map[string]func(*deployRig) (core.PlanOutcome, error){
+		"deploy": func(r *deployRig) (core.PlanOutcome, error) { return r.planDeploy("shop", c2) },
+		"update": func(r *deployRig) (core.PlanOutcome, error) { return r.planUpdate("shop") },
+	} {
+		for how, text := range map[string]string{"lost": "", "edited": "TAG='" + edited + "'\nTOKEN='other'\n"} {
+			t.Run(name+" with the file "+how, func(t *testing.T) {
+				r := newDeployRig(t)
+				file := "services:\n  web:\n    image: nginx:${TAG}\n    environment:\n      TOKEN: ${TOKEN}\n    volumes:\n      - ${DARKPANEL_STACK_DATA}/db:/db\n"
+				r.w.commit(c1, map[string]string{"compose.yaml": file})
+				r.w.commit(c2, map[string]string{"compose.yaml": file + "    restart: always\n"})
+				r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"TAG": tag, "TOKEN": token}})
+				r.mustDeploy("shop", c1)
+
+				host := filepath.Join(r.treeDir, "shop", envFileName)
+				if err := os.Remove(host); err != nil {
+					t.Fatal(err)
+				}
+				if text != "" {
+					if err := os.WriteFile(host, []byte(text), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.w.resolvedSeen, r.w.envHanded = nil, nil
+				pv, err := plan(r)
+				if err != nil {
+					t.Fatalf("the plan: %v", err)
+				}
+				for _, cfg := range r.w.resolvedSeen {
+					if !strings.Contains(string(cfg), `"nginx:`+tag+`"`) || !strings.Contains(string(cfg), token) {
+						t.Errorf("the plan checked %s, want the stored values in it", cfg)
+					}
+				}
+				if len(r.w.resolvedSeen) == 0 || says(pv.Diff, "service web: image changed") || says(pv.Diff, "is replaced by") {
+					t.Errorf("the plan checked %d configurations and shows %+v; want web's image unchanged", len(r.w.resolvedSeen), pv.Diff)
+				}
+				r.leaks([]string{token}, pv)
+
+				if b, err := os.ReadFile(host); string(b) != text || (err == nil) != (text != "") { //nolint:gosec // G304: a test's own file
+					t.Errorf("after the plan the host's file holds %q (%v), want it left %s", b, err, how)
+				}
+				for _, e := range r.w.envHanded {
+					if !strings.HasPrefix(e.path, r.m.d.runtime+"/") || e.mode != 0o600 || e.dirMode != 0o700 {
+						t.Errorf("Compose read %s of mode %o in a directory of mode %o; want 600 in one of 700 in the runtime directory", e.path, e.mode, e.dirMode)
+					}
+				}
+				for _, dir := range []string{r.treeDir, r.m.d.runtime} {
+					if err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+						if err != nil || d.IsDir() {
+							return err
+						}
+						b, err := os.ReadFile(p) //nolint:gosec // G304: a test's own tree
+						if strings.Contains(string(b), token) {
+							t.Errorf("the plan left the token in %s", p)
+						}
+						return err
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
+
 // What a failed docker compose config tells the operator to run has to show them
 // the failure. The files of a commit whose deploy was refused are gone: the plan
 // removed them, or the previous commit is checked out again.
@@ -1499,6 +1591,7 @@ func TestDeployVectorsPassTheExecRule(t *testing.T) {
 	extract := p
 	extract.Dir = TreeDir + "/shop/" + planDirPrefix + "0123456789abcdef/deploy"
 	extract.Files = []string{extract.Dir + "/compose.yaml"}
+	extract.EnvFiles = []string{agentRuntimeDir + "/stacks-env-1234567890/" + envFileName}
 	repo := TreeDir + "/shop/" + repoDir
 	cmds := []core.Cmd{
 		{Path: update.DockerPath, Args: p.Args("config", "--format", "json")},

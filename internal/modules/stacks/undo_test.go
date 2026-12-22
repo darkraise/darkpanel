@@ -132,6 +132,23 @@ func TestDeployUndoRefusedUpFront(t *testing.T) {
 		r.refusesUndo(r.person(c2).ID, errcode.StacksRestricted)
 	})
 
+	// The undo writes the .env file before it asks Compose, so what is on the
+	// host until then says nothing.
+	t.Run("the policy refuses the previous commit with the stored env values", func(t *testing.T) {
+		r := newFreshRig(t)
+		r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"DIR": "/etc"}})
+		r.done(refTrust, TrustInput{Name: "shop"})
+		r.w.commit(c1, map[string]string{"compose.yaml": strings.Replace(webCompose, "${DARKPANEL_STACK_DATA}/db", "${DIR}", 1)})
+		r.person(c1)
+		r.done(refUntrust, TrustInput{Name: "shop"})
+		r.push(c2)
+		id := r.person(c2).ID
+		if err := os.Remove(filepath.Join(r.treeDir, "shop", envFileName)); err != nil {
+			t.Fatal(err)
+		}
+		r.refusesUndo(id, errcode.StacksRestricted)
+	})
+
 	t.Run("the previous commit has none of the stack's Compose files", func(t *testing.T) {
 		r := newFreshRig(t)
 		r.push(c1)

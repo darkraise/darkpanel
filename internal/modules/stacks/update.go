@@ -103,7 +103,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 		return core.PlanOutcome{}, refuse(errcode.ChangeBusy, "a fetch, a deploy or an update of stack %s is running; plan again when it ends", r.Name)
 	}
 	defer unlock()
-	st, err := h.m.stackCtx(ctx, env, r)
+	st, err := h.m.planCtx(ctx, env, r)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
@@ -392,14 +392,14 @@ func (h stackUpdate) undoCheck(ctx context.Context, env core.Env, e core.Effect)
 	if err := update.CheckRollback(ctx, h.m.updateDeps(env), st.project, back.Images); err != nil || st.trusted {
 		return err
 	}
-	if stale, err := h.m.staleEnv(ctx, env, st); err != nil || stale {
-		return err
-	}
 	unlock, ok, err := h.m.planLock(ctx, r.Name)
 	if err != nil || !ok {
 		return err
 	}
 	defer unlock()
+	if st, err = h.m.planCtx(ctx, env, r); err != nil {
+		return err
+	}
 	st.tree = asChecked{st.tree}
 	cfg, err := checkFiles(ctx, st)
 	switch {

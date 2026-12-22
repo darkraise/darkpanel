@@ -167,6 +167,21 @@ func (m module) stackCtx(ctx context.Context, env core.Env, r row) (stackCtx, er
 	return st, nil
 }
 
+// planCtx is stackCtx for a plan or the check before an undo: it holds the .env
+// file as the apply or the undo writes it.
+func (m module) planCtx(ctx context.Context, env core.Env, r row) (stackCtx, error) {
+	st, err := m.stackCtx(ctx, env, r)
+	if err != nil {
+		return stackCtx{}, err
+	}
+	values, err := storedEnv(ctx, env, r.Name)
+	if err != nil {
+		return stackCtx{}, err
+	}
+	st.env, err = m.envFile(r.Name, values)
+	return st, err
+}
+
 // fetched is what a fetch that succeeded found.
 type fetched struct {
 	deployed, head string

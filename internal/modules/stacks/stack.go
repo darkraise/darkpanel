@@ -495,10 +495,6 @@ func (m module) writeEnv(tree core.TreeFiles, name string, values map[string]str
 	if err != nil {
 		return err
 	}
-	return writeEnvFile(tree, name, file)
-}
-
-func writeEnvFile(tree core.TreeFiles, name string, file []byte) error {
 	if err := tree.WriteFile(name+"/"+envFileName, file, 0o600); err != nil {
 		return fmt.Errorf("stacks: write %s of %s: %w", envFileName, name, err)
 	}

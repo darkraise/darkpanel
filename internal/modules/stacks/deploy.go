@@ -235,7 +235,7 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 		return core.PlanOutcome{}, refuse(errcode.ChangeBusy, "a fetch or a deploy of stack %s is running; plan again when it ends", r.Name)
 	}
 	defer unlock()
-	st, err := h.m.stackCtx(ctx, env, r)
+	st, err := h.m.planCtx(ctx, env, r)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
@@ -569,13 +569,25 @@ func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
 	if err := engine.CheckComposeRun(st.lstat, st.readFile); err != nil {
 		return nil, err
 	}
-	args := st.project.Args("config", "--format", "json")
-	res, err := st.exec.Run(ctx, core.Cmd{Path: update.DockerPath, Args: args})
+	verb, project := []string{"config", "--format", "json"}, st.project
+	if st.env != nil {
+		dir, err := st.callDir("env")
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		file := filepath.Join(dir, envFileName)
+		if err := os.WriteFile(file, st.env, 0o600); err != nil {
+			return nil, fmt.Errorf("stacks: write the env values of %s for a plan: %w", st.name, err)
+		}
+		project.EnvFiles = []string{file}
+	}
+	res, err := st.exec.Run(ctx, core.Cmd{Path: update.DockerPath, Args: project.Args(verb...)})
 	if err != nil {
 		return nil, fmt.Errorf("stacks: docker compose config for %s: %w", st.name, err)
 	}
 	if res.ExitCode != 0 {
-		look := "run this on the host: " + update.HostCommand(args)
+		look := "run this on the host: " + update.HostCommand(st.project.Args(verb...))
 		if st.commit != "" {
 			look = "run docker compose config in a clone of the repository at commit " + short(st.commit)
 		}
@@ -769,38 +781,14 @@ func dataDirs(st stackCtx, cfg []byte, create bool) error {
 	return nil
 }
 
-// sealedEnv is stack name's .env file as its sealed values make it.
-func (m module) sealedEnv(ctx context.Context, env core.Env, name string) ([]byte, error) {
-	s, err := loadSecrets(ctx, env.DB.Read(), env.Sealer, name)
-	if err != nil {
-		return nil, err
-	}
-	var values map[string]string
-	if s != nil {
-		values = s.Env
-	}
-	return m.envFile(name, values)
-}
-
 // freshEnv writes the stack's .env file from its sealed values before an
 // up, so a file edited or lost on the host never outlives the record.
 func (m module) freshEnv(ctx context.Context, env core.Env, st stackCtx) error {
-	file, err := m.sealedEnv(ctx, env, st.name)
+	values, err := storedEnv(ctx, env, st.name)
 	if err != nil {
 		return err
 	}
-	return writeEnvFile(st.tree, st.name, file)
-}
-
-// staleEnv reports whether the stack's .env file is not what freshEnv will
-// write, so that what docker compose config says before that is no answer.
-func (m module) staleEnv(ctx context.Context, env core.Env, st stackCtx) (bool, error) {
-	file, err := m.sealedEnv(ctx, env, st.name)
-	if err != nil {
-		return false, err
-	}
-	now, err := st.tree.ReadFile(st.name + "/" + envFileName)
-	return err != nil || !bytes.Equal(now, file), nil
+	return m.writeEnv(st.tree, st.name, values)
 }
 
 func checkout(ctx context.Context, st stackCtx, commit string) error {
@@ -1167,7 +1155,7 @@ func (h deploy) undoCheck(ctx context.Context, env core.Env, e core.Effect) erro
 	if err := h.checkImages(ctx, env, st, back); err != nil || back.Commit == "" || st.trusted {
 		return err
 	}
-	if stale, err := h.m.staleEnv(ctx, env, st); err != nil || stale {
+	if st, err = h.m.planCtx(ctx, env, r); err != nil {
 		return err
 	}
 	cfg, _, err := h.resolve(ctx, st, r, back.Commit)

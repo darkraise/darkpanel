@@ -120,6 +120,15 @@ func loadSecrets(ctx context.Context, q querier, sealer core.Sealer, name string
 	return &s, nil
 }
 
+// storedEnv is stack name's env values.
+func storedEnv(ctx context.Context, env core.Env, name string) (map[string]string, error) {
+	s, err := loadSecrets(ctx, env.DB.Read(), env.Sealer, name)
+	if err != nil || s == nil {
+		return nil, err
+	}
+	return s.Env, nil
+}
+
 // storeSecrets seals s as stack name's secrets under tag and writes the
 // stack's .env file. The file is written inside the transaction, so a
 // write that fails leaves the record as it was.

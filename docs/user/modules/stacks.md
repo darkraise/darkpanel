@@ -214,7 +214,8 @@ runs in a unit of its own and has 30 minutes.
 The plan fetches the branch, then previews the commit without touching what
 runs: it shows the commits between the deployed commit and this one, and the
 services that are added, removed or changed, naming each service and the
-keys that changed, never a value. For an untrusted stack it previews the
+keys that changed, never a value. It takes the stored env values, as the deploy
+does, and not the `.env` file on the host. For an untrusted stack it previews the
 untrusted stack policy on the commit and lists the data directories the
 deploy creates. The preview reads the commit as `git archive` writes it,
 which applies the repository's `.gitattributes`; a Compose file the archive
@@ -286,7 +287,8 @@ images. While that module is off, no window is used, and the **Stacks** tab
 says so. Deploys of new commits go on.
 
 The plan names the deployed commit and each service, and for an untrusted
-stack previews the policy on the checkout. The update records the image each
+stack previews the policy on the checkout, with the stored env values as the
+update has them. The update records the image each
 service runs, writes the `.env` file from the stored values, checks the
 policy on the checkout of an untrusted stack, pulls and runs
 `docker compose up -d --no-build --remove-orphans`, then waits as a deploy

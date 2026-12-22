@@ -61,7 +61,7 @@ var gitConfig = [][2]string{
 type stackCtx struct {
 	exec  core.Runner
 	lstat func(string) (fs.FileInfo, error)
-	// runtime is where each call's SSH files go, in a directory of their
+	// runtime is where the files of one call go, in a directory of their
 	// own; runtimeBase() when empty.
 	runtime string
 	// dir is the checkout.
@@ -97,6 +97,10 @@ type stackCtx struct {
 	// nil.
 	readFile func(string) ([]byte, error)
 	resolved func(cfg []byte, repoDir, dataDir string) []Violation
+	// env, when set, is the .env file a plan or the check before an undo gives
+	// Compose: an apply or an undo writes this one from the stored values first,
+	// whatever is on the host.
+	env []byte
 }
 
 func (st stackCtx) checkResolved(cfg []byte, repoDir, dataDir string) []Violation {
@@ -246,6 +250,24 @@ func (st stackCtx) hostKeyCheck() (known, mode string) {
 	return "", "accept-new"
 }
 
+// callDir makes the directory for the files of one call, such as a key: only
+// root reads it, and it is kept in memory. The caller removes it.
+func (st stackCtx) callDir(kind string) (string, error) {
+	base := st.runtime
+	if base == "" {
+		base = runtimeBase()
+	}
+	dir, err := os.MkdirTemp(base, "stacks-"+kind+"-")
+	if err != nil {
+		return "", fmt.Errorf("stacks: make the %s file directory: %w", kind, err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its search bit; only root reads it
+		_ = os.RemoveAll(dir)
+		return "", fmt.Errorf("stacks: make the %s file directory: %w", kind, err)
+	}
+	return dir, nil
+}
+
 // gitRun runs git with args in st's environment and returns its stdout. For
 // an SSH repository it writes the deploy key and known_hosts files, 0600 in
 // a new 0700 directory, for this call only.
@@ -257,18 +279,11 @@ func gitRun(ctx context.Context, st stackCtx, args ...string) ([]byte, error) {
 	if _, err := st.lstat(sshPath); err != nil {
 		return nil, errcode.New(errcode.StacksSSHMissing, "this host has no "+sshPath+", which SSH repositories need")
 	}
-	base := st.runtime
-	if base == "" {
-		base = runtimeBase()
-	}
-	dir, err := os.MkdirTemp(base, "stacks-git-")
+	dir, err := st.callDir("git")
 	if err != nil {
-		return nil, fmt.Errorf("stacks: make the SSH file directory: %w", err)
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its search bit; only root reads it
-		return nil, fmt.Errorf("stacks: make the SSH file directory: %w", err)
-	}
 	key, knownFile := filepath.Join(dir, "key"), filepath.Join(dir, "known_hosts")
 	known, mode := st.hostKeyCheck()
 	if err := os.WriteFile(key, st.key, 0o600); err != nil {
