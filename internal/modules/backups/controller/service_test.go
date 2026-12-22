@@ -318,6 +318,11 @@ func TestOverdueIrregularCalendar(t *testing.T) {
 	if got := w.notes.take(); len(got) != 0 {
 		t.Errorf("events on Wednesday: %q", got)
 	}
+	// The timeout plus 1 h ended at 05:00: the grace is 6 h at the least.
+	w.tickAt(tick, day(72+8, 59))
+	if got := w.notes.take(); len(got) != 0 {
+		t.Errorf("events on Thursday at 08:59, inside the 6 h grace: %q", got)
+	}
 	w.tickAt(tick, day(72+9, 1)) // Thursday 09:01, past 03:00 and the 6 h grace
 	want := []string{"backup.overdue backup.overdue:h1:mon-thu:" + plan.LastSuccess + " mon-thu h1"}
 	if got := w.notes.take(); !slices.Equal(got, want) {
