@@ -10,7 +10,9 @@ are listed in [Administer Darkpanel](administration.md#users).
 A member's grants each give one of two roles on a target:
 
 - `viewer` lets the member read the hosts: their pages, changes, audit
-  entries, rollouts, alerts and metrics.
+  entries, rollouts, alerts and metrics. What a change to a backup repository
+  or destination recorded is shown to admins only, because it names where the
+  backups go.
 - `operator` adds every change a host's modules offer, such as firewall rules,
   packages or containers. A few actions stay admin-only on every host, such as
   revealing a stored secret.
