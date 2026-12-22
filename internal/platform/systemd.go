@@ -171,6 +171,9 @@ func serviceProps(svc TransientService) ([]property, error) {
 	props := []property{
 		{"Description", dbus.MakeVariant(svc.Description)},
 		{"ExecStart", dbus.MakeVariant([]execCommand{{Path: svc.ExecStart[0], Args: slices.Clone(svc.ExecStart)}})},
+		// By default systemd stops the whole unit when the kernel kills one
+		// of its programs for memory, before the service can undo its work.
+		{"OOMPolicy", dbus.MakeVariant("continue")},
 	}
 	if len(svc.OnFailure) > 0 {
 		props = append(props, property{"OnFailure", dbus.MakeVariant(slices.Clone(svc.OnFailure))})

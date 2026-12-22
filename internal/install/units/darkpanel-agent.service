@@ -21,6 +21,9 @@ SuccessExitStatus=70
 RestartForceExitStatus=70
 TimeoutStartSec=30s
 TimeoutStopSec=10s
+# A program the agent runs may be killed for memory; by default that stops the
+# agent too.
+OOMPolicy=continue
 
 [Install]
 WantedBy=multi-user.target

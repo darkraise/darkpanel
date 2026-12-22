@@ -17,6 +17,7 @@ func TestUnitText(t *testing.T) {
 		"RuntimeDirectoryMode=0700",
 		"Nice=10",
 		"IOSchedulingClass=idle",
+		"OOMPolicy=continue",
 		"TimeoutStartSec=25200",
 		"After=network-online.target docker.service",
 		"Wants=network-online.target",

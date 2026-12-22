@@ -38,6 +38,8 @@ func renderUnits(binary string, p planRecord) planUnits {
 	svc.WriteString("ExecStopPost=" + binary + " agent backup finish " + p.Slug + "\n")
 	svc.WriteString("RuntimeDirectory=" + unitPrefix + p.Slug + "\nRuntimeDirectoryMode=0700\n")
 	svc.WriteString("Nice=10\nIOSchedulingClass=idle\n")
+	// A restic killed for memory fails its source; by default it ends the run.
+	svc.WriteString("OOMPolicy=continue\n")
 	svc.WriteString("TimeoutStartSec=" + strconv.Itoa(p.TimeoutSeconds+lockWaitSeconds) + "\n")
 	var tmr strings.Builder
 	tmr.WriteString("# Written by Darkpanel; change the plan in Darkpanel.\n[Unit]\n")

@@ -85,7 +85,7 @@ func TestControllerUnits(t *testing.T) {
 		"After=network-online.target ufw.service docker.service tailscaled.service",
 		"ExecStart=/usr/local/lib/darkpanel/darkpanel agent run", "RuntimeDirectory=darkpanel-agent", "RuntimeDirectoryMode=0700",
 		"Restart=on-failure", "RestartSec=2", "StartLimitIntervalSec=60", "StartLimitBurst=5", "TimeoutStartSec=30s",
-		"TimeoutStopSec=10s", "OnFailure=darkpanel-rollback.service", "WantedBy=multi-user.target")
+		"TimeoutStopSec=10s", "OOMPolicy=continue", "OnFailure=darkpanel-rollback.service", "WantedBy=multi-user.target")
 	if strings.Contains(units["/etc/systemd/system/darkpanel-agent.service"], "User=") {
 		t.Error("the agent unit names a user; the agent runs as root")
 	}

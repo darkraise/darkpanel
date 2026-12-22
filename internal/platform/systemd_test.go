@@ -120,6 +120,7 @@ func TestStartTransientService(t *testing.T) {
 		}, []property{
 			{"Description", dbus.MakeVariant("Darkpanel update 01J")},
 			{"ExecStart", exec},
+			{"OOMPolicy", dbus.MakeVariant("continue")},
 			{"OnFailure", dbus.MakeVariant([]string{"darkpanel-rollback.service"})},
 		}},
 		{"with a runtime bound and a collect mode", TransientService{
@@ -130,6 +131,7 @@ func TestStartTransientService(t *testing.T) {
 		}, []property{
 			{"Description", dbus.MakeVariant("Darkpanel update 01J")},
 			{"ExecStart", exec},
+			{"OOMPolicy", dbus.MakeVariant("continue")},
 			{"RuntimeMaxUSec", dbus.MakeVariant(uint64(900_000_000))},
 			{"CollectMode", dbus.MakeVariant("inactive-or-failed")},
 		}},
@@ -140,6 +142,7 @@ func TestStartTransientService(t *testing.T) {
 		}, []property{
 			{"Description", dbus.MakeVariant("Darkpanel update 01J")},
 			{"ExecStart", exec},
+			{"OOMPolicy", dbus.MakeVariant("continue")},
 			{"RuntimeMaxUSec", dbus.MakeVariant(uint64(2))},
 		}},
 		{"with a runtime directory", TransientService{
@@ -149,6 +152,7 @@ func TestStartTransientService(t *testing.T) {
 		}, []property{
 			{"Description", dbus.MakeVariant("Darkpanel update 01J")},
 			{"ExecStart", exec},
+			{"OOMPolicy", dbus.MakeVariant("continue")},
 			{"RuntimeDirectory", dbus.MakeVariant([]string{"darkpanel-task-01J-apply-1"})},
 			{"RuntimeDirectoryMode", dbus.MakeVariant(uint32(0o700))},
 		}},
@@ -167,7 +171,7 @@ func TestStartTransientService(t *testing.T) {
 			if got := sig(bus.calls[0].args); got != "ssa(sv)a(sa(sv))" {
 				t.Errorf("signature %q, want ssa(sv)a(sa(sv))", got)
 			}
-			wantSigs := map[string]string{"Description": "s", "ExecStart": "a(sasb)", "OnFailure": "as", "RuntimeMaxUSec": "t", "CollectMode": "s",
+			wantSigs := map[string]string{"Description": "s", "ExecStart": "a(sasb)", "OnFailure": "as", "RuntimeMaxUSec": "t", "CollectMode": "s", "OOMPolicy": "s",
 				"RuntimeDirectory": "as", "RuntimeDirectoryMode": "u"}
 			for _, p := range bus.calls[0].args[2].([]property) {
 				if got := p.Value.Signature().String(); got != wantSigs[p.Name] {
@@ -205,6 +209,7 @@ func TestStartTransientTimer(t *testing.T) {
 				Path: "/usr/local/lib/darkpanel/darkpanel.recovery",
 				Args: []string{"/usr/local/lib/darkpanel/darkpanel.recovery", "update", "recover", "--deadline", "01J"},
 			}})},
+			{"OOMPolicy", dbus.MakeVariant("continue")},
 		}}},
 	}}
 	if len(bus.calls) != 1 || !reflect.DeepEqual(bus.calls[0], want) {
