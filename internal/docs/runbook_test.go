@@ -424,6 +424,14 @@ func TestHostRestoreKeepsTheHostsRecord(t *testing.T) {
 	}
 }
 
+// The controller's own host gets no token: revoking it as any other would only
+// cut off the agent that the controller's restore brought back.
+func TestHostRestoreOfTheControllersOwnHost(t *testing.T) {
+	_, section, _ := strings.Cut(hostRestore(t), "### With the host's record")
+	wantInOrder(t, section, "The controller's own host", "`sudo darkpanel host enroll-local`", "`sudo darkpanel agent enroll`", "go on with step 4",
+		"darkpanel host revoke --host-id <id>", "### Without the host's record", "The controller's own host", "before you install the controller")
+}
+
 // A run stores its files, volumes and dumps as snapshots of their own, so
 // the latest one is not the host.
 func TestHostRestoreTakesEverySnapshot(t *testing.T) {

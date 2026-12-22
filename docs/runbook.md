@@ -415,6 +415,14 @@ first: its backup holds the record and the passwords.
 This needs no recovery kit: a new token for the old record keeps the host's
 id, name and settings and the repository passwords the controller holds.
 
+The controller's own host does without steps 2 and 3, because
+`darkpanel host token` is refused for it. [Restoring the
+controller](#restore-from-backup) on the new machine installs an agent there.
+Give that agent the old record with `sudo darkpanel host enroll-local` and
+`sudo darkpanel agent enroll`, as step 5 of
+[Re-enroll agents](#re-enroll-agents) explains, unless you did so when you
+restored the controller. Then go on with step 4.
+
 1. Keep the old machine off. Its backup timers run without the controller and
    would go on writing to the same repository.
 2. Find the host's id, revoke the old machine's access and issue the host a
@@ -458,6 +466,9 @@ Once the record is deleted, the recovery kit is the only way to the backups.
 darkpanel host create --name <old-name>
 ```
 
+   The controller's own host is there already: a new controller names it after
+   its machine, and that name stays. Give the machine the old host name before
+   you install the controller on it, and go on with step 3.
 2. Install the agent on the new machine with the token it shows, as in step 3
    above.
 3. If the destination was deleted too, add it again with the settings it had:
