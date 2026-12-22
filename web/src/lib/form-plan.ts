@@ -4,10 +4,22 @@ import { ApiError, errorMessage, planAction } from "@/api/client"
 import type { Plan } from "@/api/types"
 import { focusFirstInvalid } from "./focus-invalid"
 
+export interface FormPlanOptions {
+  action: string
+  hostId?: string
+  // The inputs the form shows.
+  fields: readonly string[]
+  onPlanned: (plan: Plan, input: Record<string, unknown>) => void
+  // Answers what is told of an error: an ApiError in words of the page's own, or
+  // the error as it came.
+  explain?: (err: unknown) => unknown
+}
+
 // useFormPlan plans a form's change itself, before ChangeDialog shows it, so a
-// refused field shows its error beside it. fields are the inputs the form
-// shows; refused holds their errors by name, and any other error under "".
-export function useFormPlan({ action, hostId, fields, onPlanned }: { action: string; hostId?: string; fields: readonly string[]; onPlanned: (plan: Plan, input: Record<string, unknown>) => void }) {
+// refused field shows its error beside it. refused holds the errors by field,
+// those of a list's items also by their place, such as "hosts/2", and any other
+// error under "".
+export function useFormPlan({ action, hostId, fields, onPlanned, explain }: FormPlanOptions) {
   const [refused, setRefused] = useState<Record<string, string>>({})
   const plan = useMutation({ mutationFn: (input: Record<string, unknown>) => planAction(action, 1, input, hostId) })
 
@@ -25,15 +37,26 @@ export function useFormPlan({ action, hostId, fields, onPlanned }: { action: str
       onError: (err) => {
         // The caller closed the step-up dialog.
         if (err instanceof ApiError && err.code === "auth.step_up_required") return
+        const told = explain === undefined ? err : explain(err)
         const next: Record<string, string> = {}
-        for (const f of err instanceof ApiError ? err.fields : []) {
-          // A refused item of a list shows at the list's field unless the form
-          // has one for it, such as "hosts/0", and a setting inside a group at
-          // its own.
-          const name = fields.find((n) => f.path === `/${n}`) ?? f.path.split("/").find((p) => fields.includes(p))
-          if (name !== undefined) next[name] ??= f.message
+        for (const f of told instanceof ApiError ? told.fields : []) {
+          // A refused item of a list shows at the list's field too, unless the
+          // form has a field for it, such as "hosts/0", and a setting inside a
+          // group at its own.
+          const own = fields.find((n) => f.path === `/${n}`)
+          if (own !== undefined) {
+            next[own] ??= f.message
+            continue
+          }
+          const parts = f.path.split("/")
+          const at = parts.findIndex((p) => fields.includes(p))
+          if (at === -1) continue
+          const name = parts[at]!
+          next[name] ??= f.message
+          const item = parts[at + 1] ?? ""
+          if (/^\d+$/.test(item)) next[`${name}/${item}`] ??= f.message
         }
-        if (Object.keys(next).length === 0) next[""] = errorMessage(err)
+        if (Object.keys(next).length === 0) next[""] = errorMessage(told)
         setRefused(next)
         focusFirstInvalid(form)
       },
