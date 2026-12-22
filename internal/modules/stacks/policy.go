@@ -303,6 +303,8 @@ func (p *policy) document(doc any) {
 	for k, v := range m {
 		switch {
 		case k == "name" || strings.HasPrefix(k, "x-"):
+		case k == "version" && plainValue(v):
+			// Compose ignores it, and many files still carry it.
 		case k == "services":
 			p.each(v, k, p.service)
 		case k == "volumes":
@@ -319,6 +321,15 @@ func (p *policy) document(doc any) {
 			p.refuse("", k)
 		}
 	}
+}
+
+// plainValue reports whether v is a string or a number.
+func plainValue(v any) bool {
+	switch v.(type) {
+	case string, json.Number, int, int64, uint64, float64:
+		return true
+	}
+	return false
 }
 
 func (p *policy) each(v any, key string, fn func(name string, val any)) {
@@ -483,7 +494,7 @@ func (p *policy) service(name string, v any) {
 		case "secrets", "configs":
 			p.list(name, k, val, func(at string, e any) { p.keys(name, at, e, referenceKeys) })
 		default:
-			if !plainServiceKeys[k] {
+			if !plainServiceKeys[k] && !strings.HasPrefix(k, "x-") {
 				p.refuse(name, k)
 			}
 		}

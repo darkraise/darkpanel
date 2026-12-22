@@ -169,6 +169,22 @@ func TestPolicyAccepts(t *testing.T) {
 	})
 }
 
+// Compose ignores the version of a file, and refuses one that is no plain
+// value.
+func TestPolicyVersion(t *testing.T) {
+	repo, data := policyRepo(t, "accept")
+	for version, accepted := range map[string]bool{`"3.8"`: true, "3.8": true, "3": true, "{a: 1}": false, "[3]": false, "true": false} {
+		body := "version: " + version + "\nservices:\n  web:\n    image: nginx:1\n"
+		if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
+		if refused := slices.Contains(got, Violation{File: "compose.yaml", Key: "version"}); refused == accepted || accepted && len(got) != 0 {
+			t.Errorf("version %s: violations %v, accepted want %t", version, got, accepted)
+		}
+	}
+}
+
 func TestRefusalNamesNoValue(t *testing.T) {
 	repo, data := policyRepo(t, "privileged")
 	body := "services:\n  web:\n    image: nginx:1\n    env_file: ${S3CRET}/x.env\n    volumes:\n      - /srv/S3CRET:/x\n" +

@@ -295,7 +295,9 @@ again. An update adds no row to the deploy history.
 
 An untrusted stack runs only what the untrusted stack policy allows. The
 files its Compose files name, such as an `env_file` or an `include`, have to
-lie in the repository.
+lie in the repository. The obsolete top-level `version`, and keys that start
+with `x-` at the top level or in a service, are allowed: Compose runs nothing
+for them.
 `stacks.stack.trust` turns the policy off for one stack, shown as "Trusted
 with root": its deploys, updates, rollbacks and undos then run its Compose
 files as they are, so its containers can hold root on the host. Trust needs

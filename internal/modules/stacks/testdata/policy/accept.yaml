@@ -1,4 +1,5 @@
 # Every key the untrusted stack policy allows.
+version: "3.8"
 name: anything
 x-common: &common
   restart: unless-stopped
@@ -8,6 +9,7 @@ include:
 services:
   web:
     <<: *common
+    x-note: {kept: for people}
     image: nginx:1
     command: [nginx, -g, daemon off;]
     entrypoint: /docker-entrypoint.sh
