@@ -203,6 +203,58 @@ func TestUndoInverseOutcomes(t *testing.T) {
 	}
 }
 
+// TestUndoSaysWhyItStopped: a change whose undo stopped keeps the reason in
+// its error, with the reason's code as the cause. An error without a code
+// goes to the log alone.
+func TestUndoSaysWhyItStopped(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode  string
+		unobserved  bool
+		cause       errcode.Code
+		message     string
+		notToAnyone string
+	}{
+		{name: "a refusal with a code", mode: "coded", cause: errcode.DockerInUse, message: "effect 1 (ufx.item:a), which is made: object a is in use"},
+		{name: "a refusal without a code", mode: "definite", cause: errcode.Internal, message: "which is made: Internal error", notToAnyone: "was refused"},
+		{name: "a failure after the write", mode: "fail-after-write", cause: errcode.Internal,
+			message: "which is unresolved: Internal error; unresolved effects: 1 ufx.item:a (ambiguous)", notToAnyone: "after its write"},
+		{name: "an object that cannot be observed", unobserved: true, cause: errcode.Internal, message: "which is made: Internal error", notToAnyone: "cannot observe"},
+		{name: "an inverse that changed nothing", mode: "noop", message: "which is unresolved; unresolved effects: 1 ufx.item:a (conflict)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newUfx(t)
+			c := u.change(ufxOp{ID: "a", Value: "1"})
+			u.store.inverse["a"], u.store.observeErr["a"] = tc.mode, tc.unobserved
+			if _, err := u.eng.Undo(context.Background(), bob, c.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			v := u.settled(c.ID)
+			if v.State != core.StateNeedsRepair || v.Error == nil || v.Error.Code != string(errcode.NeedsRepair) || v.Error.Cause != string(tc.cause) {
+				t.Fatalf("change = %s with error %+v, want needs_repair caused by %q", v.State, v.Error, tc.cause)
+			}
+			if !strings.Contains(v.Error.Message, tc.message) || tc.notToAnyone != "" && strings.Contains(v.Error.Message, tc.notToAnyone) {
+				t.Errorf("message %q, want %q and not %q", v.Error.Message, tc.message, tc.notToAnyone)
+			}
+		})
+	}
+}
+
+// The undo of a task action runs in a unit, whose result says why it stopped.
+func TestTaskUndoSaysWhyItStopped(t *testing.T) {
+	f := newTaskFixture(t)
+	f.taskProcess()
+	id := f.taskApplyStart(refTskInstall, `{"name":"a","value":"1"}`).ID
+	f.taskUntil(id, core.StateCompleted)
+	f.tsk.inverseErr = core.Definite(errcode.New(errcode.DockerImageGone, "the image is no longer on this host"))
+	if _, err := f.eng.Undo(context.Background(), bob, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	v := f.taskUntil(id, core.StateNeedsRepair)
+	if v.Error == nil || v.Error.Cause != string(errcode.DockerImageGone) || !strings.Contains(v.Error.Message, "the image is no longer on this host") {
+		t.Errorf("error = %+v, want the refusal of the undo in its unit", v.Error)
+	}
+}
+
 func TestUndoResumesAnInterruptedInverse(t *testing.T) {
 	cases := []struct {
 		name          string

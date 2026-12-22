@@ -43,6 +43,9 @@ type tskHost struct {
 	recover  core.RecoveryOutcome
 	recovers int
 	verify   func(ctx context.Context) error // runs first in Verify when set
+	// inverseErr is what the Inverse of tsk.pkg.install fails with before it
+	// changes anything.
+	inverseErr error
 }
 
 func (h *tskHost) get(name string) string {
@@ -126,7 +129,11 @@ type tskInstall struct{ tskBase }
 func (x tskInstall) Inverse(_ context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	x.h.mu.Lock()
 	x.h.inverses = append(x.h.inverses, env)
+	failure := x.h.inverseErr
 	x.h.mu.Unlock()
+	if failure != nil {
+		return core.InverseResult{}, failure
+	}
 	var before struct {
 		Value string `json:"value"`
 	}

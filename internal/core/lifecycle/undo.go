@@ -303,21 +303,28 @@ func (e *Engine) finishUndo(p core.Principal, def core.ActionDef, changeID strin
 		e.cfg.Base.Log.Info("lifecycle: undo stopped by shutdown; the next start resumes it", "change", changeID)
 		return
 	}
-	if runErr != nil {
-		e.cfg.Base.Log.Error("lifecycle: undo run", "change", changeID, "error", runErr)
-	}
 	sctx, cancel := e.cleanup()
 	defer cancel()
-	if _, err := e.undoSettle(sctx, p, changeID); err != nil {
+	if _, err := e.undoSettle(sctx, p, changeID, e.undoReason(def, changeID, runErr)); err != nil {
 		e.cfg.Base.Log.Error("lifecycle: undo settle", "change", changeID, "error", err)
 	}
+}
+
+// undoReason is what runErr, the error an undo run stopped at, says in the
+// change's error; nil when it stopped without one.
+func (e *Engine) undoReason(def core.ActionDef, changeID string, runErr error) *core.ChangeError {
+	if runErr == nil {
+		return nil
+	}
+	return e.changeError(def.Ref(), fmt.Errorf("lifecycle: undo %s: %w", changeID, runErr))
 }
 
 // undoRun is the run of spec 1.2: newest effect first, it stops at the
 // first effect that does not end undone or skipped, so an earlier effect
 // is never undone while a later one is in doubt or kept. It writes effect
 // states only, each in its own committed transaction before the act it
-// announces.
+// announces. Its error is why it stopped, which may be what an inverse
+// refused with.
 func (e *Engine) undoRun(ctx context.Context, env core.Env, def core.ActionDef, changeID string) error {
 	effs, err := loadEffects(ctx, e.cfg.Base.DB.Read(), changeID)
 	if err != nil {
@@ -386,7 +393,8 @@ func (e *Engine) resumeInverse(ctx context.Context, env core.Env, def core.Actio
 	return effectUpdate{State: core.EffectUnresolved, Reason: core.ReasonAmbiguous, Current: &cur}, nil
 }
 
-// runInverse undoes one made effect and reports whether it ended undone.
+// runInverse undoes one made effect and reports whether it ended undone. Its
+// error is what the observation or the inverse failed with.
 func (e *Engine) runInverse(ctx context.Context, env core.Env, def core.ActionDef, eff core.Effect) (bool, error) {
 	obs, err := e.observeCall(ctx, env, def, eff)
 	if err != nil {
@@ -397,7 +405,7 @@ func (e *Engine) runInverse(ctx context.Context, env core.Env, def core.ActionDe
 		// needs_repair, and the operator can run the undo again.
 		e.cfg.Base.Log.Warn("lifecycle: undo could not observe an effect",
 			"change", eff.ChangeID, "seq", eff.Seq, "error", err)
-		return false, nil
+		return false, err
 	}
 	// State only: undoing a later change on the same object gives it a new
 	// Version, which no inverse restores, so Version can never match Post.
@@ -427,7 +435,10 @@ func (e *Engine) runInverse(ctx context.Context, env core.Env, def core.ActionDe
 	if err != nil {
 		return false, err
 	}
-	return next.State == core.EffectUndone, e.writeEffect(ctx, eff, core.EffectUndoing, next)
+	if err := e.writeEffect(ctx, eff, core.EffectUndoing, next); err != nil {
+		return false, err
+	}
+	return next.State == core.EffectUndone, invErr
 }
 
 // afterInverse maps an inverse's result to the effect's next state (the
@@ -480,8 +491,10 @@ func (e *Engine) writeEffect(ctx context.Context, eff core.Effect, from core.Eff
 // undoSettle records an undo run's outcome in one transaction and clears
 // the owner (spec 1.2, Settle): reverted when every effect is undone or
 // skipped, kept when the run stopped at an accepted effect after undoing
-// every later one, and needs_repair, with the locks kept, otherwise.
-func (e *Engine) undoSettle(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
+// every later one, and needs_repair, with the locks kept, otherwise. why is
+// the error the run or its task unit ended with, which the change's error
+// then gives as its reason and its cause.
+func (e *Engine) undoSettle(ctx context.Context, p core.Principal, changeID string, why *core.ChangeError) (core.ChangeView, error) {
 	effs, err := loadEffects(ctx, e.cfg.Base.DB.Read(), changeID)
 	if err != nil {
 		return core.ChangeView{}, fmt.Errorf("lifecycle: read effects of %s: %w", changeID, err)
@@ -498,7 +511,10 @@ func (e *Engine) undoSettle(ctx context.Context, p core.Principal, changeID stri
 		tr.to, tr.giveBack = core.StateKept, false
 	default:
 		tr.to, tr.release, tr.giveBack, tr.keepLocks, tr.result = core.StateNeedsRepair, false, false, true, resultError
-		tr.err = &core.ChangeError{Code: string(errcode.NeedsRepair), Message: undoStopMessage(effs, *stop)}
+		tr.err = &core.ChangeError{Code: string(errcode.NeedsRepair), Message: undoStopMessage(effs, *stop, why)}
+		if why != nil {
+			tr.cause = why.Code
+		}
 	}
 	return e.transition(ctx, changeID, tr)
 }
@@ -516,10 +532,13 @@ func undoStop(effs []core.Effect) *core.Effect {
 	return stop
 }
 
-// undoStopMessage names where an undo stopped and every effect left
-// unresolved.
-func undoStopMessage(effs []core.Effect, stop core.Effect) string {
+// undoStopMessage names where an undo stopped, why when an error stopped it,
+// and every effect left unresolved.
+func undoStopMessage(effs []core.Effect, stop core.Effect, why *core.ChangeError) string {
 	msg := fmt.Sprintf("the undo stopped at effect %d (%s), which is %s", stop.Seq, stop.Resource, stop.State)
+	if why != nil {
+		msg += ": " + why.Message
+	}
 	var unresolved []string
 	for _, eff := range effs {
 		if eff.State == core.EffectUnresolved {

@@ -43,9 +43,9 @@ type ufxStore struct {
 	objects map[string]ufxObject
 	revs    int
 	// inverse sets how Inverse treats an object: "definite" refuses with a
-	// Definite error, "fail" fails before writing, "fail-after-write"
-	// restores and then fails, "noop" returns without writing, and ""
-	// restores.
+	// Definite error, "coded" with one that has a code, "fail" fails before
+	// writing, "fail-after-write" restores and then fails, "noop" returns
+	// without writing, and "" restores.
 	inverse     map[string]string
 	observeErr  map[string]bool
 	candidates  map[string][]core.Candidate
@@ -238,6 +238,8 @@ func (h ufxHandler) Inverse(_ context.Context, _ core.Env, e core.Effect) (core.
 	switch mode {
 	case "definite":
 		return core.InverseResult{}, core.Definite(fmt.Errorf("ufx: the inverse of %s was refused", id))
+	case "coded":
+		return core.InverseResult{}, core.Definite(errcode.New(errcode.DockerInUse, "object "+id+" is in use"))
 	case "fail":
 		return core.InverseResult{}, fmt.Errorf("ufx: the inverse of %s failed", id)
 	case "noop":

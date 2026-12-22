@@ -444,12 +444,13 @@ func (e *Engine) taskUndo(ctx context.Context, p core.Principal, def core.Action
 	if err != nil {
 		return core.ChangeView{}, err
 	}
-	if _, err := e.taskAttempt(ctx, def, changeID, core.TaskOpUndo, attempt); err != nil {
+	end, err := e.taskAttempt(ctx, def, changeID, core.TaskOpUndo, attempt)
+	if err != nil {
 		return core.ChangeView{}, err
 	}
 	sctx, cancel := e.cleanup()
 	defer cancel()
-	return e.undoSettle(sctx, p, changeID)
+	return e.undoSettle(sctx, p, changeID, end.Err)
 }
 
 // taskRecover runs a task change's module recovery handler in its newest

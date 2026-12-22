@@ -427,15 +427,13 @@ func (e *Engine) recoverUndo(ctx context.Context, c recoverClaim) error {
 	if err != nil {
 		return err
 	}
-	if err := e.undoRun(ctx, env, c.def, c.id); err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
-		e.cfg.Base.Log.Error("lifecycle: resumed undo run", "change", c.id, "error", err)
+	runErr := e.undoRun(ctx, env, c.def, c.id)
+	if runErr != nil && ctx.Err() != nil {
+		return runErr
 	}
 	rctx, cancel := e.cleanup()
 	defer cancel()
-	_, err = e.undoSettle(rctx, recoveryPrincipal, c.id)
+	_, err = e.undoSettle(rctx, recoveryPrincipal, c.id, e.undoReason(c.def, c.id, runErr))
 	return err
 }
 
