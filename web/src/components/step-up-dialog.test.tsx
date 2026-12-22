@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { Link, Route, Routes } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { Button } from "darkraise-ui/components/button"
@@ -110,6 +110,44 @@ describe("StepUpDialog", () => {
 
 const REFUSED = problem(403, "auth.step_up_required", "enter an authenticator code to continue")
 const CODE = "Authenticator code"
+
+test("a page is told while a request it sent waits for a code", async () => {
+  let elevated = false
+  let answer: (r: StubResponse) => void = () => {}
+  stubFetch({
+    [STEP_UP]: () => {
+      elevated = true
+      return { status: 204 }
+    },
+    "POST /api/v1/actions/docker.registry.login/v1/plan": () => (elevated ? new Promise((resolve) => (answer = resolve)) : REFUSED),
+  })
+  function Form() {
+    const { asking } = useStepUp()
+    const [sent, setSent] = useState(false)
+    const send = () => {
+      setSent(true)
+      void planAction("docker.registry.login", 1, {}).catch(() => {}).finally(() => setSent(false))
+    }
+    return (
+      <>
+        <Button onClick={send}>Review change</Button>
+        <p>{asking ? "Waits for a code" : sent ? "Asking ghcr.io" : "Nothing sent"}</p>
+      </>
+    )
+  }
+  renderWithProviders(<Form />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Review change" }))
+  expect(await screen.findByText("Waits for a code")).toBeTruthy()
+  await user.keyboard("{Escape}")
+  expect(await screen.findByText("Nothing sent")).toBeTruthy()
+  await user.click(screen.getByRole("button", { name: "Review change" }))
+  expect(await screen.findByText("Waits for a code")).toBeTruthy()
+  await user.keyboard("123456{Enter}")
+  expect(await screen.findByText("Asking ghcr.io")).toBeTruthy()
+  await act(async () => answer({ body: {} }))
+  expect(await screen.findByText("Nothing sent")).toBeTruthy()
+})
 
 describe("the question of a page that is left", () => {
   const DELETE = "POST /api/v1/hosts/h1/files/delete"

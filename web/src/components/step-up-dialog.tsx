@@ -139,6 +139,8 @@ export interface StepUp {
   // Answers false to all that was asked so far, and to every request sent so far
   // that is refused later.
   leave: () => void
+  // Whether the dialog is open.
+  asking: boolean
 }
 
 interface Ask {
@@ -212,7 +214,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
 
   const current = asks[0]
   return (
-    <StepUpContext value={{ stepUp: ask, leave }}>
+    <StepUpContext value={{ stepUp: ask, leave, asking: current !== undefined }}>
       {children}
       {current !== undefined && (
         <StepUpDialog
@@ -228,7 +230,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
   )
 }
 
-// useStepUp opens the shared step-up dialog.
+// useStepUp is the shared step-up dialog: to open it, and whether it is open.
 // eslint-disable-next-line react-refresh/only-export-components -- the contract keeps the hook beside its dialog
 export function useStepUp(): StepUp {
   const value = useContext(StepUpContext)
