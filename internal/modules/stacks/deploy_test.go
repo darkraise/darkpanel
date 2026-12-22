@@ -921,6 +921,28 @@ secrets:
 	})
 }
 
+// A deploy and an update wait as long as the stack says, 3 minutes unless it
+// says otherwise. The other tests replace the wait.
+func TestHealthWaitIsTheStacksOwn(t *testing.T) {
+	r, _ := deployed(t)
+	r.m.d.healthWait = 0
+	for _, c := range []struct {
+		edit *int
+		want string
+	}{{nil, "within 3m0s"}, {ptr(7), "within 7m0s"}} {
+		if c.edit != nil {
+			r.done(refEdit, EditInput{Name: "shop", HealthWaitMinutes: c.edit})
+		}
+		pv, err := r.planDeploy("shop", c1)
+		if err != nil || !says(pv.Diff, c.want) {
+			t.Errorf("the deploy's plan = %+v (%v), want it to wait %q", pv.Diff, err, c.want)
+		}
+		if pv, err = r.planUpdate("shop"); err != nil || !says(pv.Diff, c.want) {
+			t.Errorf("the update's plan = %+v (%v), want it to wait %q", pv.Diff, err, c.want)
+		}
+	}
+}
+
 func TestDeployApply(t *testing.T) {
 	r := newDeployRig(t)
 	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
