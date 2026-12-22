@@ -14,6 +14,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/sshdconf"
 )
 
 // SettingsFile is Darkpanel's fail2ban settings. fail2ban reads jail.d's
@@ -151,25 +152,20 @@ func checkSettings(s Settings) error {
 	return nil
 }
 
-// sshPorts are the ports the SSH daemon listens on, from `sshd -T`.
+// sshPorts are the ports the SSH daemon listens on, by its own settings.
 func sshPorts(ctx context.Context, env core.Env) ([]string, error) {
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: platform.SshdPath, Args: platform.SshdEffective()})
+	s, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		return nil, fmt.Errorf("fail2ban: run sshd -T: %w", err)
-	}
-	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("fail2ban: sshd -T exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		return nil, fmt.Errorf("fail2ban: %w", err)
 	}
 	var ports []string
-	for line := range strings.Lines(string(res.Stdout)) {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "port "); ok {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 && !slices.Contains(ports, v) {
-				ports = append(ports, v)
-			}
+	for _, v := range s["port"] {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 && !slices.Contains(ports, v) {
+			ports = append(ports, v)
 		}
 	}
 	if len(ports) == 0 {
-		return nil, fmt.Errorf("fail2ban: sshd -T printed no port")
+		return nil, fmt.Errorf("fail2ban: sshd printed no port")
 	}
 	return ports, nil
 }

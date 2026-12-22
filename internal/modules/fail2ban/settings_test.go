@@ -176,3 +176,32 @@ func TestRecidiveGuards(t *testing.T) {
 		t.Errorf("controller host settings\n%s", got)
 	}
 }
+
+// TestSSHPorts reads the ports sshd listens on, also on a host whose
+// ssh.socket waits for the first connection: sshd -T fails there.
+func TestSSHPorts(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	for name, c := range map[string]struct {
+		effective, parsed string // what sshd -T and sshd -G print, "" for a refusal
+		want              []string
+		says              string
+	}{
+		"sshd -T answers":           {effective: "port 22\nport 2222\nport 22\nlistenaddress [::]:22\n", want: []string{"22", "2222"}},
+		"nobody has signed in yet":  {parsed: "port 2222\npasswordauthentication yes\n", want: []string{"2222"}},
+		"sshd refuses its files":    {says: "fail2ban: sshd -T exited 255: Missing privilege separation directory: /run/sshd"},
+		"no port among the answers": {effective: "usepam yes\n", says: "fail2ban: sshd printed no port"},
+		"a port that cannot be one": {effective: "port x\nport 0\nport 65536\n", says: "fail2ban: sshd printed no port"},
+	} {
+		if r.answer(platform.SshdPath, platform.SshdEffective(), c.effective); c.effective == "" {
+			r.fail(platform.SshdPath, platform.SshdEffective(), 255, "Missing privilege separation directory: /run/sshd\r\n")
+		}
+		if r.answer(platform.SshdPath, platform.SshdParsed(), c.parsed); c.parsed == "" {
+			r.fail(platform.SshdPath, platform.SshdParsed(), 1, "unknown option -- G\r\n")
+		}
+		got, err := sshPorts(ctx, r.env(adminP))
+		if !slices.Equal(got, c.want) || c.says == "" && err != nil || c.says != "" && (err == nil || err.Error() != c.says) {
+			t.Errorf("%s: %q, %v; want %q and the error %q", name, got, err, c.want, c.says)
+		}
+	}
+}
