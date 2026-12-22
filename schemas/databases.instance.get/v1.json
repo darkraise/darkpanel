@@ -106,6 +106,14 @@
           "name": {
             "type": "string"
           },
+          "role": {
+            "type": "string",
+            "enum": [
+              "superuser",
+              "temporary"
+            ],
+            "description": "What sets the user apart: superuser, or temporary for one that a restore made and that the next restore into the instance removes. Absent for an ordinary user."
+          },
           "grants": {
             "items": {
               "$ref": "#/$defs/GrantView"

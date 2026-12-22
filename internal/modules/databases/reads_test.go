@@ -245,13 +245,16 @@ func TestInstanceGet(t *testing.T) {
 		}
 	}
 	const answer = `{"databases":[{"name":"app","bytes":7500000},{"name":"reports","bytes":120}],` +
-		`"users":[{"name":"reader","grants":[{"database":"reports","access":"read-only"},{"database":"app","access":"read-only"}]},` +
-		`{"name":"app_owner","grants":[{"database":"app","access":"owner"}]},{"name":"idle","grants":[]}]}`
+		`"users":[{"name":"reader","role":null,"grants":[{"database":"reports","access":"read-only"},{"database":"app","access":"read-only"}]},` +
+		`{"name":"dba","role":"superuser","grants":[{"database":"app","access":"owner"}]},{"name":"` + testLoader + `","role":"temporary","grants":[]},` +
+		`{"name":"app_owner","role":null,"grants":[{"database":"app","access":"owner"}]},{"name":"idle","grants":[]}]}`
 	want := InstanceDetail{
 		Name: "pg1", Engine: EnginePostgres, Host: "darkpanel-db-pg1", Port: 5432,
 		Databases: []DatabaseView{{Name: "app", Bytes: 7500000}, {Name: "reports", Bytes: 120}},
 		Users: []UserView{
 			{Name: "app_owner", Grants: []GrantView{{Database: "app", Access: AccessOwner}}},
+			{Name: testLoader, Role: RoleTemporary, Grants: []GrantView{}},
+			{Name: "dba", Role: RoleSuperuser, Grants: []GrantView{{Database: "app", Access: AccessOwner}}},
 			{Name: "idle", Grants: []GrantView{}},
 			{Name: "reader", Grants: []GrantView{{Database: "app", Access: AccessReadOnly}, {Database: "reports", Access: AccessReadOnly}}},
 		},
@@ -272,6 +275,9 @@ func TestInstanceGet(t *testing.T) {
 	if !reflect.DeepEqual(out, want) {
 		t.Errorf("get pg1 =\n%+v\nwant\n%+v", out, want)
 	}
+	if strings.Count(raw, `"role"`) != 2 {
+		t.Errorf("an ordinary user has a role in the answer: %s", raw)
+	}
 	want.Name, want.Engine, want.Host, want.Port = "my1", EngineMySQL, "darkpanel-db-my1", 3306
 	out, rawMy, err := r.get("my1")
 	if err != nil {
@@ -290,6 +296,12 @@ func TestInstanceGet(t *testing.T) {
 		!strings.Contains(execs[0].Stdin, "pg_database_size") || !strings.Contains(execs[0].Stdin, "has_database_privilege") {
 		t.Errorf("the PostgreSQL detail statement = %+v", execs)
 	}
+	// The name alone does not make a user one of a restore, whose expiry date
+	// nobody else gives.
+	const temporary = `WHEN rolname ~ '^darkpanel-restore-[0-9A-Z]{26}$' AND rolvaliduntil = to_timestamp(0) THEN 'temporary'`
+	if len(execs) > 0 && !strings.Contains(execs[0].Stdin, temporary) {
+		t.Errorf("the detail statement does not hold %s:\n%s", temporary, execs[0].Stdin)
+	}
 	if len(execs) == 2 && (execs[1].Container != "darkpanel-db-my1" || execs[1].Cmd[0] != "mysql" ||
 		!strings.Contains(execs[1].Stdin, "information_schema") || !strings.Contains(execs[1].Stdin, "mysql.db")) {
 		t.Errorf("the MySQL detail statement = %+v", execs[1])
@@ -298,7 +310,8 @@ func TestInstanceGet(t *testing.T) {
 	// An answer the module cannot read, and a statement that fails, are
 	// errors: never an empty list.
 	for _, bad := range []string{"", "not json\n", `{"databases":[{"name":"app","bytes":-1}],"users":[]}`,
-		`{"databases":[],"users":[{"name":"u","grants":[{"database":"app","access":"superuser"}]}]}`, `{"users":[]}`} {
+		`{"databases":[],"users":[{"name":"u","grants":[{"database":"app","access":"superuser"}]}]}`,
+		`{"databases":[],"users":[{"name":"u","role":"admin","grants":[]}]}`, `{"users":[]}`} {
 		r.docker.edit(func() { r.docker.execOut = func(execCall) string { return bad } })
 		if _, raw, err := r.get("pg1"); errcode.From(err).Code != errcode.Unavailable {
 			t.Errorf("get with the answer %q: %s, %v, want %s", bad, raw, err, errcode.Unavailable)

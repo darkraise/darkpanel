@@ -161,6 +161,7 @@ Returned in the `output` field of the response.
 | `users[].grants[].access` | string | yes | Values: owner, read-only. |
 | `users[].grants[].database` | string | yes |  |
 | `users[].name` | string | yes |  |
+| `users[].role` | string | no | What sets the user apart: superuser, or temporary for one that a restore made and that the next restore into the instance removes. Absent for an ordinary user. Values: superuser, temporary. |
 
 ## databases.instance.list v1
 

@@ -45,18 +45,21 @@ var sizeStatements = map[string]string{
 // document, so a name with any character in it cannot be read as a
 // separator. A user is an owner of a database it owns or may create schemas
 // in (PostgreSQL) or may write to (MySQL), and read-only where it may only
-// connect or select. MySQL prints the document in hexadecimal: its client
-// escapes backslashes in what it prints, which would break the JSON.
+// connect or select. PostgreSQL's own superuser, whose password the module
+// keeps, is left out, and every other one is marked. MySQL prints the document
+// in hexadecimal: its client escapes backslashes in what it prints, which
+// would break the JSON.
 var detailStatements = map[string]string{
 	EnginePostgres: `SELECT json_build_object(
   'databases', COALESCE((SELECT json_agg(json_build_object('name', d.datname, 'bytes', pg_database_size(d.oid)))
     FROM pg_database d WHERE NOT d.datistemplate AND d.datname <> 'postgres'), '[]'::json),
-  'users', COALESCE((SELECT json_agg(json_build_object('name', r.rolname, 'grants',
+  'users', COALESCE((SELECT json_agg(json_build_object('name', r.rolname,
+      'role', CASE WHEN r.rolsuper THEN 'superuser' WHEN ` + pgIsLoader + ` THEN 'temporary' END, 'grants',
       COALESCE((SELECT json_agg(json_build_object('database', d.datname, 'access',
           CASE WHEN d.datdba = r.oid OR has_database_privilege(r.oid, d.oid, 'CREATE') THEN 'owner' ELSE 'read-only' END))
         FROM pg_database d WHERE NOT d.datistemplate AND d.datname <> 'postgres'
           AND (d.datdba = r.oid OR has_database_privilege(r.oid, d.oid, 'CONNECT'))), '[]'::json)))
-    FROM pg_roles r WHERE r.rolcanlogin AND NOT r.rolsuper AND r.rolname !~ '^pg_'), '[]'::json));
+    FROM pg_roles r WHERE r.rolcanlogin AND r.rolname <> 'postgres' AND r.rolname !~ '^pg_'), '[]'::json));
 `,
 	EngineMySQL: `SET SESSION information_schema_stats_expiry = 0;
 SELECT HEX(CAST(JSON_OBJECT(
@@ -135,9 +138,16 @@ type DatabaseView struct {
 	Bytes int64  `json:"bytes"`
 }
 
+// The roles that set a user apart from the ones an application has.
+const (
+	RoleSuperuser = "superuser"
+	RoleTemporary = "temporary"
+)
+
 // UserView is a user with what it may do in each database it reaches.
 type UserView struct {
 	Name   string      `json:"name"`
+	Role   string      `json:"role,omitempty" jsonschema:"enum=superuser,enum=temporary" jsonschema_description:"What sets the user apart: superuser, or temporary for one that a restore made and that the next restore into the instance removes. Absent for an ordinary user."`
 	Grants []GrantView `json:"grants"`
 }
 
@@ -410,6 +420,9 @@ func parseDetail(engine string, answer []byte) ([]DatabaseView, []UserView, erro
 	for i, u := range users {
 		if u.Name == "" {
 			return nil, nil, errors.New("the answer names a user without a name")
+		}
+		if u.Role != "" && u.Role != RoleSuperuser && u.Role != RoleTemporary {
+			return nil, nil, fmt.Errorf("the answer gives user %s the role %q", u.Name, u.Role)
 		}
 		if u.Grants == nil {
 			users[i].Grants = []GrantView{}

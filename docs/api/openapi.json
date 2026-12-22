@@ -9767,6 +9767,14 @@
           },
           "name": {
             "type": "string"
+          },
+          "role": {
+            "description": "What sets the user apart: superuser, or temporary for one that a restore made and that the next restore into the instance removes. Absent for an ordinary user.",
+            "enum": [
+              "superuser",
+              "temporary"
+            ],
+            "type": "string"
           }
         },
         "required": [
