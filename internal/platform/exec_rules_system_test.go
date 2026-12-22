@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -277,6 +278,78 @@ func TestFail2banRule(t *testing.T) {
 	for _, v := range [][]string{{"-T", "-f", "/tmp/x"}, {"-t", "-f", "/tmp/x"}, {"-t", "-o", "Port=1"}, {"-D"}} {
 		if _, err := r.match(SshdPath, v); err == nil {
 			t.Errorf("sshd %v allowed", v)
+		}
+	}
+}
+
+// TestSshdVectors allows sshd to check its files, or to print its settings,
+// of the files alone or for one connection, and nothing else.
+func TestSshdVectors(t *testing.T) {
+	r := NewRunner(ProductionRules())
+	conn := func(user, client, local string, port uint16) SshdConn {
+		return SshdConn{User: user, Client: netip.MustParseAddr(client), Local: netip.MustParseAddr(local), Port: port}
+	}
+	root := conn("root", "203.0.113.1", "10.0.0.5", 22)
+	const spec = "user=root,host=203.0.113.1,addr=203.0.113.1,laddr=10.0.0.5,lport=22"
+	if got, want := SshdEffectiveFor(root), []string{"-T", "-C", spec}; !slices.Equal(got, want) {
+		t.Errorf("SshdEffectiveFor %q, want %q", got, want)
+	}
+	if got, want := SshdParsedFor(root), []string{"-G", "-T", "-C", spec}; !slices.Equal(got, want) {
+		t.Errorf("SshdParsedFor %q, want %q", got, want)
+	}
+	allowed := [][]string{{"-t"}, {"-T"}, {"-G"}, SshdTest(), SshdEffective(), SshdParsed()}
+	for _, c := range []SshdConn{
+		root, conn("Anna.Smith_2-x", "203.0.113.1", "192.0.2.10", 65535), conn("0day", "2001:db8::1", "fe80::1", 1),
+		conn("a"+strings.Repeat("b", 31), "203.0.113.1", "::ffff:10.0.0.5", 2222),
+	} {
+		allowed = append(allowed, SshdEffectiveFor(c), SshdParsedFor(c))
+	}
+	for _, v := range allowed {
+		if _, err := r.match(SshdPath, v); err != nil {
+			t.Errorf("sshd %q refused: %v", v, err)
+		}
+	}
+	with := func(old, repl string) []string { return []string{"-T", "-C", strings.Replace(spec, old, repl, 1)} }
+	refused := map[string][]string{
+		"a comma in the user":           with("user=root", "user=root,rdomain=x"),
+		"an empty user":                 with("user=root", "user="),
+		"a user read as an option":      with("user=root", "user=-root"),
+		"a user of 33 characters":       with("user=root", "user=a"+strings.Repeat("b", 32)),
+		"a space in the user":           with("user=root", "user=ro ot"),
+		"a zone in the client address":  {"-T", "-C", strings.ReplaceAll(spec, "203.0.113.1", "fe80::1%eth0")},
+		"a zone in the host's address":  with("laddr=10.0.0.5", "laddr=fe80::1%eth0"),
+		"an address not canonical":      {"-T", "-C", strings.ReplaceAll(spec, "203.0.113.1", "2001:DB8::1")},
+		"a client address with a zero":  {"-T", "-C", strings.ReplaceAll(spec, "203.0.113.1", "203.0.113.01")},
+		"a name for the client":         with("host=203.0.113.1", "host=example.com"),
+		"two client addresses":          with("host=203.0.113.1", "host=203.0.113.2"),
+		"a network for the client":      {"-T", "-C", strings.ReplaceAll(spec, "203.0.113.1", "203.0.113.0/24")},
+		"port 0":                        with("lport=22", "lport=0"),
+		"a port over 65535":             with("lport=22", "lport=65536"),
+		"a port with a zero in front":   with("lport=22", "lport=022"),
+		"the keys in another order":     {"-T", "-C", "host=203.0.113.1,user=root,addr=203.0.113.1,laddr=10.0.0.5,lport=22"},
+		"a key left out":                with(",lport=22", ""),
+		"a second -C":                   {"-T", "-C", spec, "-C", spec},
+		"-C without -T":                 {"-C", spec},
+		"-G -C without -T":              {"-G", "-C", spec},
+		"-T -G in that order":           {"-T", "-G", "-C", spec},
+		"-T without a connection's -C":  {"-T", spec},
+		"-C without a connection":       {"-T", "-C"},
+		"another configuration file":    {"-T", "-f", "/tmp/x"},
+		"another file for a connection": {"-T", "-C", spec, "-f", "/tmp/x"},
+		"another file when parsing":     {"-G", "-f", "/tmp/x"},
+		"an option set":                 {"-G", "-o", "Port=1"},
+		"-t for a connection":           {"-t", "-C", spec},
+		"the daemon":                    {"-D"},
+		"no option":                     {},
+	}
+	for name, v := range refused {
+		if _, err := r.match(SshdPath, v); err == nil {
+			t.Errorf("%s: sshd %q allowed", name, v)
+		}
+	}
+	for _, rule := range ProductionRules() {
+		if rule.Path != SshdPath && rule.Match(SshdEffectiveFor(root)) == nil {
+			t.Errorf("%s takes sshd's vector for a connection", rule.Path)
 		}
 	}
 }

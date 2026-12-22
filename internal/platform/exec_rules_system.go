@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -173,8 +174,7 @@ func systemRules() []ExecRule {
 		{Path: "/usr/sbin/needrestart", Match: exactly(SystemNeedrestart())},
 		{Path: JournalctlPath, Match: execMatchJournalctl},
 		{Path: Fail2banClientPath, Match: execMatchFail2ban},
-		{Path: SshdPath, Match: exactly(SshdEffective())},
-		{Path: SshdPath, Match: exactly(SshdTest())},
+		{Path: SshdPath, Match: execMatchSshd},
 		{Path: FallocatePath, Match: execMatchFallocate},
 		{Path: MkswapPath, Match: exactly(SwapFileArgs())},
 		{Path: SwaponPath, Match: exactly(SwapFileArgs())},
@@ -412,8 +412,8 @@ func journalLiteralPattern(p string) bool {
 	return !strings.Contains(strings.ReplaceAll(inner, `\E\\E\Q`, ""), `\E`)
 }
 
-// Fail2banClientPath is the program of the fail2ban module; SshdPath that
-// of the fail2ban and users modules.
+// Fail2banClientPath is the program of the fail2ban module; SshdPath is the
+// SSH daemon, which sshdconf reads for every module.
 const (
 	Fail2banClientPath = "/usr/bin/fail2ban-client"
 	SshdPath           = "/usr/sbin/sshd"
@@ -456,12 +456,69 @@ func Fail2banBan(jail, addr string) []string { return []string{"set", jail, "ban
 // Fail2banUnban unbans one address in a jail.
 func Fail2banUnban(jail, addr string) []string { return []string{"set", jail, "unbanip", addr} }
 
-// SshdEffective prints the SSH daemon's effective configuration.
+// SshdConn is a connection sshd is asked about: User signs in from Client,
+// at Port of the host's address Local.
+type SshdConn struct {
+	User          string
+	Client, Local netip.Addr
+	Port          uint16
+}
+
+// arg is c as sshd's -C takes it. The client's address stands for its name
+// too, as in sshd itself without UseDNS.
+func (c SshdConn) arg() string {
+	return fmt.Sprintf("user=%s,host=%s,addr=%s,laddr=%s,lport=%d", c.User, c.Client, c.Client, c.Local, c.Port)
+}
+
+// SshdEffective prints the SSH daemon's effective configuration. It fails
+// without host keys and without /run/sshd, which systemd keeps only while
+// ssh.service runs.
 func SshdEffective() []string { return []string{"-T"} }
 
+// SshdParsed prints what SshdEffective does and needs neither host keys nor
+// /run/sshd. sshd knows it from OpenSSH 9.3 on.
+func SshdParsed() []string { return []string{"-G"} }
+
+// SshdEffectiveFor is SshdEffective with the Match blocks that fit c.
+func SshdEffectiveFor(c SshdConn) []string { return []string{"-T", "-C", c.arg()} }
+
+// SshdParsedFor is SshdParsed with the Match blocks that fit c; sshd takes
+// -C only beside -T.
+func SshdParsedFor(c SshdConn) []string { return []string{"-G", "-T", "-C", c.arg()} }
+
 // SshdTest checks the SSH daemon's configuration files and exits non-zero
-// when sshd would refuse them.
+// when sshd would refuse them, or for what SshdEffective needs.
 func SshdTest() []string { return []string{"-t"} }
+
+var (
+	// SshdUserPattern is an account name an SshdConn may hold: a comma would
+	// end the value and start another key.
+	SshdUserPattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
+	sshdConnArg     = lazyregexp.New(`^user=([^,]+),host=[^,]+,addr=([^,]+),laddr=([^,]+),lport=([0-9]+)$`)
+)
+
+// execMatchSshd allows the vectors above, for a connection only when writing
+// what its argument names gives the same argument.
+func execMatchSshd(args []string) error {
+	if execOneOf(args, SshdTest(), SshdEffective(), SshdParsed()) == nil {
+		return nil
+	}
+	if len(args) == 0 {
+		return errExecVector
+	}
+	m := sshdConnArg.FindStringSubmatch(args[len(args)-1])
+	if m == nil || !SshdUserPattern.MatchString(m[1]) {
+		return errExecVector
+	}
+	client, err1 := netip.ParseAddr(m[2])
+	local, err2 := netip.ParseAddr(m[3])
+	port, err3 := strconv.ParseUint(m[4], 10, 16)
+	if err1 != nil || err2 != nil || err3 != nil || client.Zone() != "" || local.Zone() != "" || port == 0 {
+		return errExecVector
+	}
+	c := SshdConn{User: m[1], Client: client, Local: local, Port: uint16(port)}
+	return execOneOf(args, SshdEffectiveFor(c), SshdParsedFor(c))
+}
 
 // execMatchFail2ban allows the fixed vectors and those naming one jail and,
 // for a ban, one address in its canonical form.

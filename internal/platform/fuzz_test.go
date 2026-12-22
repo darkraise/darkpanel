@@ -2,6 +2,9 @@ package platform
 
 import (
 	"bytes"
+	"net/netip"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -74,6 +77,47 @@ func FuzzMarkedBlocks(f *testing.F) {
 		}
 		if back, err := removeBlock(added, prefix, module, blockID); err != nil || !bytes.Equal(back, want) {
 			t.Fatalf("removing the added block does not give %q back: %v", fz5Head(content), err)
+		}
+	})
+}
+
+// FuzzSshdConn feeds arbitrary text to sshd's exec rule as the argument of
+// -C: what the rule takes names one user, one client address twice, one
+// address and one port of the host, each in its canonical form, and nothing
+// more.
+func FuzzSshdConn(f *testing.F) {
+	const spec = "user=root,host=203.0.113.1,addr=203.0.113.1,laddr=10.0.0.5,lport=22"
+	f.Add(spec)
+	f.Add("user=a.b-c_D,host=2001:db8::1,addr=2001:db8::1,laddr=::ffff:10.0.0.5,lport=65535")
+	f.Add(spec + ",rdomain=x")
+	f.Add("user=root,host=fe80::1%eth0,addr=fe80::1%eth0,laddr=10.0.0.5,lport=22")
+	f.Add("user=root,host=203.0.113.1,addr=203.0.113.1,laddr=10.0.0.5,lport=0")
+	f.Fuzz(func(t *testing.T, arg string) {
+		ok := execMatchSshd([]string{"-T", "-C", arg}) == nil
+		if parsed := execMatchSshd([]string{"-G", "-T", "-C", arg}) == nil; parsed != ok {
+			t.Fatalf("%q: -T takes it %v, -G -T takes it %v", arg, ok, parsed)
+		}
+		if !ok {
+			return
+		}
+		var values []string
+		for part := range strings.SplitSeq(arg, ",") {
+			key, value, _ := strings.Cut(part, "=")
+			if i := len(values); i > 4 || key != []string{"user", "host", "addr", "laddr", "lport"}[i] {
+				t.Fatalf("%q accepted: %q is not a key sshd is given there", arg, key)
+			}
+			values = append(values, value)
+		}
+		if len(values) != 5 || values[0] == "" || values[0][0] == '-' || values[1] != values[2] {
+			t.Fatalf("%q accepted", arg)
+		}
+		for _, v := range values[1:4] {
+			if a, err := netip.ParseAddr(v); err != nil || a.Zone() != "" || a.String() != v {
+				t.Fatalf("%q accepted: %q is not a canonical address", arg, v)
+			}
+		}
+		if n, err := strconv.ParseUint(values[4], 10, 16); err != nil || n == 0 || strconv.FormatUint(n, 10) != values[4] {
+			t.Fatalf("%q accepted: %q is not a port", arg, values[4])
 		}
 	})
 }
