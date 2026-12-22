@@ -31,6 +31,11 @@ export interface M12Destination {
   credentialsVersion: number
   hosts: string[]
   outOfDate: string[]
+  newerCredentials?: string[]
+  credentialsWithheld?: string[]
+  withoutPassword?: string[]
+  elsewhere?: string[]
+  cannotForget?: string[]
   createdAt: string
   s3?: { endpoint: string; bucket: string; prefix: string; region: string; accessKeyId: string; secretKeyStored: boolean } | null
   b2?: { bucket: string; prefix: string; region: string; keyId: string; applicationKeyStored: boolean } | null
@@ -75,6 +80,32 @@ export const destinationsDefault: M12Destination[] = [
     createdAt: at(60 * 24 * 2),
     sftp: { host: "u12345.your-storagebox.de", port: 23, user: "u12345", basePath: "/backups", knownHosts: sftpKnownHosts, publicKey: sftpPublicKey },
   },
+]
+
+// destinationsRestored has hosts in every state, most of them as a controller
+// that was restored from an older backup finds them. At the first destination
+// app-2 says that its repository lies elsewhere, web-1 was set up after the
+// backup, db-1 was sent a newer key, and mail-1 has yet to be sent the current
+// one. At the second, old-1 is revoked.
+export const destinationsRestored: M12Destination[] = [
+  {
+    ...destinationsDefault[0]!,
+    hosts: ["app-1", "app-2", "db-1", "mail-1", "web-1"],
+    outOfDate: ["mail-1"],
+    newerCredentials: ["db-1", "web-1"],
+    credentialsWithheld: ["app-2", "web-1"],
+    withoutPassword: ["app-2", "web-1"],
+    elsewhere: ["app-2"],
+  },
+  {
+    ...destinationsDefault[1]!,
+    hosts: ["old-1", "web-1"],
+    outOfDate: ["old-1", "web-1"],
+    credentialsWithheld: ["web-1"],
+    withoutPassword: ["web-1"],
+    cannotForget: ["old-1"],
+  },
+  { ...destinationsDefault[2]!, hosts: ["db-1", "mail-1"], newerCredentials: ["db-1", "mail-1"] },
 ]
 
 // Destination test results (backups.destination.test), in words (UX-2).

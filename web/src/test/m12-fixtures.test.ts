@@ -113,6 +113,7 @@ describe("M12 fixtures", () => {
   // Each fixture by its export's name, as the output it stands in.
   const CASES: Record<string, [action: string, output: unknown]> = {
     destinationsDefault: ["backups.destination.list", { destinations: fx.destinationsDefault }],
+    destinationsRestored: ["backups.destination.list", { destinations: fx.destinationsRestored }],
     reposDefault: ["backups.repo.list", { repos: fx.reposDefault }],
     reposWorst: ["backups.repo.list", { repos: fx.reposWorst }],
     recoveryKit: ["backups.repo.init", fx.recoveryKit],
@@ -166,6 +167,13 @@ describe("M12 fixtures", () => {
     for (const s of all) expect(s.hostKey === undefined, s.name).toBe(s.auth !== "key")
     for (const d of fx.destinationsDefault) expect(choices("backups.destination.create", "kind")).toContain(d.kind)
     for (const i of [...fx.instancesDefault.instances, ...fx.instancesDefault.offered]) expect(choices("databases.instance.create", "engine")).toContain(i.engine)
+  })
+
+  test("what a destination says of its hosts names its own", () => {
+    for (const { name, hosts, outOfDate, newerCredentials = [], credentialsWithheld = [], withoutPassword = [], elsewhere = [], cannotForget = [] } of [...fx.destinationsDefault, ...fx.destinationsRestored]) {
+      expect([outOfDate, newerCredentials, credentialsWithheld, withoutPassword, elsewhere, cannotForget].flat().filter((h) => !hosts.includes(h)), name).toEqual([])
+      expect(newerCredentials.filter((h) => outOfDate.includes(h)), `${name}: both newer and out of date`).toEqual([])
+    }
   })
 
   test("the destination tests are the answers of the test", () => {
