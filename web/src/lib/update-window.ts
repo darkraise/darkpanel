@@ -3,6 +3,9 @@ const DAY = 24 * 60
 
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
 
+// windowText says when a daily update window is; both times are empty when off.
+export const windowText = (start: string, end: string) => (start === "" ? "Off" : `Daily from ${start} to ${end} on the host's clock`)
+
 // windowErrors says what keeps start and end from being a daily update window,
 // by field. An end before the start is on the next day.
 export function windowErrors(start: string, end: string): { start?: string; end?: string } {

@@ -9,7 +9,8 @@ import { Loading, LoadError, Section, Truncated } from "@/components/section"
 import { formatBytes } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
-import { databasesKey, engineText, inContainers, isUp, manageable, onHost, revealSuperuser, stateText, windowText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
+import { windowText } from "@/lib/update-window"
+import { databasesKey, engineText, inContainers, isUp, manageable, onHost, revealSuperuser, stateText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
 import { startOf } from "./reviews"
 
 function ActionsHead() {
@@ -246,7 +247,7 @@ export function InstanceSheet({ hostId, instance, operator, admin, covered, onCl
           </Section>
           {content}
           <Section title="Automatic updates">
-            <p className="text-sm">{windowText(instance.update)}</p>
+            <p className="text-sm">{windowText(instance.update.autoUpdateStart, instance.update.autoUpdateEnd)}</p>
           </Section>
         </SheetBody>
       </SheetContent>

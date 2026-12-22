@@ -100,10 +100,6 @@ export const inContainers = (i: Instance) => `darkpanel-db-${i.name}:${ENGINES[i
 
 export const onHost = (i: Instance) => (i.loopbackPort === undefined ? null : `127.0.0.1:${i.loopbackPort}`)
 
-export function windowText(update: Instance["update"]): string {
-  return update.autoUpdateStart === "" ? "Off" : `Daily from ${update.autoUpdateStart} to ${update.autoUpdateEnd} on the host's clock`
-}
-
 const INSTANCE_CHARS = 31
 const IDENT_CHARS = 63
 

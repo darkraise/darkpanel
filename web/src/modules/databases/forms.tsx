@@ -1,13 +1,12 @@
 import { useState } from "react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
-import { Button } from "darkraise-ui/components/button"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { CheckField, FormDialog, Picker, TextField } from "@/components/form-dialog"
+import { UpdateWindowForm } from "@/components/update-window-form"
 import { whole } from "@/lib/form"
 import { useFormPlan } from "@/lib/form-plan"
 import { formatAgo } from "@/lib/format"
-import { windowErrors } from "@/lib/update-window"
 import { ENGINES, identProblem, instanceNameProblem, isUp, manageable, type Access, type Instance, type InstanceDetail, type InstanceList, type Review } from "./databases"
 
 const PORT_MIN = 1024
@@ -215,57 +214,24 @@ export function AddUserForm({ hostId, instance, detail, hidden, onCancel, onRevi
   )
 }
 
-const AUTO_UPDATE = "databases.instance.autoupdate"
-
 // AutoUpdateForm sets the daily window in which an instance's image is updated.
-export function AutoUpdateForm({ hostId, instance, hidden, onCancel, onReview }: FormProps & { instance: Instance }) {
-  const { autoUpdateStart, autoUpdateEnd } = instance.update
-  const [start, setStart] = useState(autoUpdateStart)
-  const [end, setEnd] = useState(autoUpdateEnd)
-  const [submitted, setSubmitted] = useState(false)
-  const plan = useFormPlan({
-    action: AUTO_UPDATE,
-    hostId,
-    fields: ["start", "end"],
-    onPlanned: (made, input) =>
-      onReview({ action: AUTO_UPDATE, title: `Automatic updates for ${instance.name}`, input, done: `Automatic updates for ${instance.name} ${input.start === undefined ? "are off" : "saved"}`, plan: made }),
-  })
-  const problems = windowErrors(start, end)
-  // A half typed time is no mistake yet.
-  const error = (field: "start" | "end", value: string) => (submitted || value.length >= 5 ? problems[field] : undefined) ?? plan.refused[field]
-  const set = (change: () => void) => {
-    change()
-    plan.forget()
-  }
+export function AutoUpdateForm({ instance, ...frame }: FormProps & { instance: Instance }) {
+  const { name, update } = instance
   return (
-    <FormDialog
-      title={`Automatic updates for ${instance.name}`}
+    <UpdateWindowForm
+      {...frame}
+      action="databases.instance.autoupdate"
+      target={{ name }}
+      name={name}
+      start={update.autoUpdateStart}
+      end={update.autoUpdateEnd}
       description="Darkpanel updates the image in this daily window, on the host's clock."
-      hidden={hidden}
-      busy={plan.busy}
-      refused={plan.refused[""]}
-      other={
-        autoUpdateStart === "" ? undefined : (
-          <Button type="button" variant="outline" disabled={plan.busy} onClick={(e) => plan.submit(e.currentTarget.form!, { name: instance.name })}>
-            Turn off
-          </Button>
-        )
-      }
-      onCancel={onCancel}
-      onSubmit={(form) => {
-        setSubmitted(true)
-        plan.submit(form, problems.start === undefined && problems.end === undefined ? { name: instance.name, start, end } : null)
-      }}
     >
-      <div className="grid grid-cols-2 gap-3">
-        <TextField id="db-auto-start" label="From" value={start} error={error("start", start)} onChange={(v) => set(() => setStart(v))} />
-        <TextField id="db-auto-end" label="To" value={end} error={error("end", end)} onChange={(v) => set(() => setEnd(v))} />
-      </div>
       <Alert variant="warning">
         <AlertTitle as="h3">An update restarts the database</AlertTitle>
         <AlertDescription>Its connections drop while the container is replaced.</AlertDescription>
       </Alert>
-    </FormDialog>
+    </UpdateWindowForm>
   )
 }
 
