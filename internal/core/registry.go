@@ -28,7 +28,7 @@ var (
 	moduleUnitPattern   = regexp.MustCompile(`^/etc/systemd/system/darkpanel-[a-z0-9-]+\.service$`)
 	sysctlSegment       = regexp.MustCompile(`^[a-z0-9_.-]+$`)
 	subdirPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-	externalUnitPattern = regexp.MustCompile(`^[A-Za-z0-9@._-]+\.service$`)
+	externalUnitPattern = regexp.MustCompile(`^[A-Za-z0-9@._-]+\.(service|socket)$`)
 	streamNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	unitSetPrefixRE     = regexp.MustCompile(`^darkpanel-[a-z0-9]+-`)
 )

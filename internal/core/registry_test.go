@@ -633,7 +633,9 @@ func TestRegistryExternalUnits(t *testing.T) {
 		{"unknown op", ext(tailscaled("kill")),
 			`module own: external unit tailscaled.service: op "kill" is not one of state, start, stop, restart, reload`},
 		{"repeated op", ext(tailscaled(UnitOpState, UnitOpState)), "module own: external unit tailscaled.service: op state listed twice"},
+		{"the state of a socket", ext(ExternalUnit{Name: "ssh.socket", Ops: []string{UnitOpState}}), ""},
 		{"not a service", ext(ExternalUnit{Name: "tailscaled", Ops: []string{UnitOpState}}), `module own: external unit "tailscaled" must match`},
+		{"a timer", ext(ExternalUnit{Name: "apt-daily.timer", Ops: []string{UnitOpState}}), `module own: external unit "apt-daily.timer" must match`},
 		{"listed twice", ext(tailscaled(UnitOpState), tailscaled(UnitOpRestart)), "module own: external unit tailscaled.service listed twice"},
 	}
 	for _, tt := range tests {

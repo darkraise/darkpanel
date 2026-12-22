@@ -296,7 +296,7 @@ Owned paths, units and migrations:
 
 - Owned paths follow the kinds of the table in the owned-paths section: a known kind, a unit path of the form `/etc/systemd/system/darkpanel-<name>.service` for any module but the core, absolute and clean paths for `restore`, `managed-dir` and `service-dir` (never `/`), a valid sysctl key with a `Pattern`, a `Pattern` only on `sysctl`, `managed-dir`, `service-dir`, `dir` and `unit-set`, a unit set under its own `darkpanel-<segment>-` prefix in `/etc/systemd/system`, `User` and `Subdirs` only on `service-dir`, and subdirectories that match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` without repeats.
 - No other module declares the same owned path, user, or marked block id.
-- A module's external units match `^[A-Za-z0-9@._-]+\.service$`, are listed once, and list at least one operation out of `state`, `start`, `stop`, `restart` and `reload`, each once.
+- A module's external units match `^[A-Za-z0-9@._-]+\.(service|socket)$`, are listed once, and list at least one operation out of `state`, `start`, `stop`, `restart` and `reload`, each once.
 - `Migrations` has only the keys `core.SideController` and `core.SideAgent`.
 
 Streams and background tasks:
