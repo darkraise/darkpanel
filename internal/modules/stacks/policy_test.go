@@ -89,6 +89,9 @@ func TestPolicyRefusals(t *testing.T) {
 		"dotdot_include":            {Key: "include[0].path"},
 		"dotdot_extends":            {Service: "web", Key: "extends.file"},
 		"dotdot_secret_file":        {Key: "secrets.s.file"},
+		"home_env_file":             {Service: "web", Key: "env_file"},
+		"home_secret_file":          {Key: "secrets.s.file"},
+		"home_config_file":          {Key: "configs.c.file"},
 		"link_env_file":             {Service: "web", Key: "env_file"},
 		"link_include":              {Key: "include[0].path"},
 		"link_extends":              {Service: "web", Key: "extends.file"},
@@ -100,7 +103,7 @@ func TestPolicyRefusals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			repo, data := policyRepo(t, name)
 			want.File = "compose.yaml"
-			got := CheckRaw(repo, []string{"compose.yaml"}, data)
+			got := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
 			if !slices.Contains(got, want) {
 				t.Errorf("violations %v, want %v among them", got, want)
 			}
@@ -128,7 +131,7 @@ func acceptRepo(t *testing.T) (repo, data string) {
 
 func TestPolicyAccepts(t *testing.T) {
 	repo, data := acceptRepo(t)
-	if got := CheckRaw(repo, []string{"compose.yaml"}, data); len(got) != 0 {
+	if got := CheckRaw(repo, repo, []string{"compose.yaml"}, data); len(got) != 0 {
 		t.Errorf("raw violations %v, want none", got)
 	}
 	raw, err := os.ReadFile(filepath.Join("testdata", "policy", "resolved.json"))
@@ -172,7 +175,7 @@ func TestRefusalNamesNoValue(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := CheckRaw(repo, []string{"compose.yaml"}, data)
+	got := CheckRaw(repo, repo, []string{"compose.yaml"}, data)
 	if len(got) < 3 {
 		t.Fatalf("violations %v, want the env_file, the bind and the secret file", got)
 	}
@@ -215,7 +218,7 @@ func TestRefusalFields(t *testing.T) {
 	}
 }
 
-// TestPolicyPathBases: every -f file reads its paths from the first file's
+// TestPolicyPathBases: every -f file reads its paths from the project
 // directory, as Compose does, and a symlink whose target is missing is
 // followed.
 func TestPolicyPathBases(t *testing.T) {
@@ -245,10 +248,70 @@ func TestPolicyPathBases(t *testing.T) {
 		{"inner.env", false},        // missing: optional, inside
 	} {
 		write("a/b/override.yaml", "services:\n  web:\n    env_file: "+tc.envFile+"\n")
-		got := CheckRaw(repo, []string{"compose.yaml", "a/b/override.yaml"}, data)
+		got := CheckRaw(repo, repo, []string{"compose.yaml", "a/b/override.yaml"}, data)
 		want := Violation{File: "a/b/override.yaml", Service: "web", Key: "env_file"}
 		if slices.Contains(got, want) != tc.refused {
 			t.Errorf("env_file %s: violations %v, refused want %v", tc.envFile, got, tc.refused)
 		}
+	}
+}
+
+// Which directory Compose 5.1.4 reads a relative path from. A policy that takes
+// another one checks another file than the one that runs, and an env_file it
+// let through is not in the resolved configuration: only its values are.
+func TestPolicyFollowsComposeDirectories(t *testing.T) {
+	service := func(name, more string) string { return "services:\n  " + name + ":\n    image: nginx:1\n" + more }
+	const (
+		outside    = "    env_file: ../x.env\n"
+		privileged = "    privileged: true\n"
+	)
+	for name, c := range map[string]struct {
+		project string
+		files   []string
+		tree    map[string]string
+		want    *Violation
+	}{
+		"a first file below the project directory": {"", []string{"deploy/compose.yaml"},
+			map[string]string{"deploy/compose.yaml": service("web", outside)},
+			&Violation{File: "deploy/compose.yaml", Service: "web", Key: "env_file"}},
+		"what such a file includes": {"", []string{"deploy/compose.yaml"},
+			map[string]string{"deploy/compose.yaml": "include: [inc.yaml]\n" + service("web", ""), "deploy/inc.yaml": service("inc", ""), "inc.yaml": service("inc", privileged)},
+			&Violation{File: "inc.yaml", Service: "inc", Key: "privileged"}},
+		"what such a file extends": {"", []string{"deploy/compose.yaml"},
+			map[string]string{"deploy/compose.yaml": "services:\n  web:\n    extends: {file: base.yaml, service: base}\n", "deploy/base.yaml": service("base", ""), "base.yaml": service("base", privileged)},
+			&Violation{File: "base.yaml", Service: "base", Key: "privileged"}},
+		"an include found in the project directory alone": {"", []string{"deploy/compose.yaml"},
+			map[string]string{"deploy/compose.yaml": "include: [inc.yaml]\n" + service("web", ""), "inc.yaml": service("inc", "")}, nil},
+		"a subdirectory": {"deploy", []string{"deploy/compose.yaml"},
+			map[string]string{"deploy/compose.yaml": service("web", outside)}, nil},
+		"the second file of an include entry": {"", []string{"compose.yaml"},
+			map[string]string{"compose.yaml": "include:\n  - path: [a.yaml, s/b.yaml]\n" + service("web", ""), "a.yaml": service("a", ""), "s/b.yaml": service("b", outside)},
+			&Violation{File: "s/b.yaml", Service: "b", Key: "env_file"}},
+		"what the second file of an include entry includes": {"", []string{"compose.yaml"},
+			map[string]string{"compose.yaml": "include:\n  - path: [a.yaml, s/b.yaml]\n" + service("web", ""), "a.yaml": service("a", ""),
+				"s/b.yaml": "include: [n.yaml]\n" + service("b", ""), "s/n.yaml": service("n", ""), "n.yaml": service("n", privileged)},
+			&Violation{File: "n.yaml", Service: "n", Key: "privileged"}},
+		"a file read from two directories": {"", []string{"compose.yaml", "s/b.yaml"},
+			map[string]string{"compose.yaml": "include: [s/b.yaml]\n" + service("web", ""), "s/b.yaml": service("b", outside)},
+			&Violation{File: "s/b.yaml", Service: "b", Key: "env_file"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, data := policyRepo(t, "accept")
+			for rel, body := range c.tree {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, rel)), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(repo, rel), []byte(body), 0o600); err != nil { //nolint:gosec // G703: the test's own temporary tree
+					t.Fatal(err)
+				}
+			}
+			got := CheckRaw(repo, filepath.Join(repo, c.project), c.files, data)
+			switch {
+			case c.want == nil && len(got) != 0:
+				t.Errorf("violations %v, want none", got)
+			case c.want != nil && !slices.Contains(got, *c.want):
+				t.Errorf("violations %v, want %v among them", got, *c.want)
+			}
+		})
 	}
 }

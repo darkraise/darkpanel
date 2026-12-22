@@ -378,7 +378,7 @@ func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) 
 		return nil, nil, refuse(errcode.InvalidInput, "commit %s holds none of stack %s's Compose files (%s)", short(commit), r.Name, strings.Join(st.files, ", "))
 	}
 	if !st.trusted {
-		if vs := CheckRaw(abs, present, st.dataDir); len(vs) > 0 {
+		if vs := CheckRaw(abs, work, present, st.dataDir); len(vs) > 0 {
 			return nil, nil, restricted(vs)
 		}
 	}
@@ -451,7 +451,7 @@ func (h deploy) running(ctx context.Context, st stackCtx, from string) (map[stri
 	if ok, err := checkedOut(st.tree, h.m.d.treeDir, st.project); err != nil || !ok {
 		return nil, false
 	}
-	if !st.trusted && len(CheckRaw(st.dir, st.files, st.dataDir)) > 0 {
+	if !st.trusted && len(CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir)) > 0 {
 		return nil, false
 	}
 	cfg, err := composeConfig(ctx, st, st.project)
@@ -675,7 +675,7 @@ func dataSubs(cfg []byte, dataDir string) ([]string, error) {
 // Compose files, then docker compose config in the directory an up runs in,
 // then the resolved configuration, which it answers.
 func checkFiles(ctx context.Context, st stackCtx) ([]byte, error) {
-	if vs := CheckRaw(st.dir, st.files, st.dataDir); len(vs) > 0 {
+	if vs := CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir); len(vs) > 0 {
 		return nil, restricted(vs)
 	}
 	cfg, err := composeConfig(ctx, st, st.project)

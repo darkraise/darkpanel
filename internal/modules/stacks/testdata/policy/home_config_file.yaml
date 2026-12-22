@@ -1,0 +1,7 @@
+# Refused by the untrusted stack policy.
+services:
+  web:
+    image: nginx:1
+configs:
+  c:
+    file: ~/x.txt

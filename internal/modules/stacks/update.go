@@ -110,7 +110,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 		return core.PlanOutcome{}, err
 	}
 	if !st.trusted {
-		if vs := CheckRaw(st.dir, st.files, st.dataDir); len(vs) > 0 {
+		if vs := CheckRaw(st.dir, st.project.Dir, st.files, st.dataDir); len(vs) > 0 {
 			return core.PlanOutcome{}, restricted(vs)
 		}
 	}

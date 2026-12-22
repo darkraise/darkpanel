@@ -74,7 +74,8 @@ Creating a stack takes:
 - **Directory** (optional): the directory of the repository that holds
   the Compose files; its root when left out.
 - **Compose files:** one to four paths relative to the directory;
-  `compose.yaml` unless you name others.
+  `compose.yaml` unless you name others. Relative paths in these files start
+  from the directory as well, wherever in it the file is.
 - **Sign-in:** "None (public repository)", "HTTPS user and token" or "Deploy
   key (SSH)"; `none`, `token` and `key` in the CLI and the API, which call it
   `auth`. An SSH repository is read with the deploy key, so it takes `key`;
@@ -292,7 +293,9 @@ again. An update adds no row to the deploy history.
 
 ### Trust
 
-An untrusted stack runs only what the untrusted stack policy allows.
+An untrusted stack runs only what the untrusted stack policy allows. The
+files its Compose files name, such as an `env_file` or an `include`, have to
+lie in the repository.
 `stacks.stack.trust` turns the policy off for one stack, shown as "Trusted
 with root": its deploys, updates, rollbacks and undos then run its Compose
 files as they are, so its containers can hold root on the host. Trust needs

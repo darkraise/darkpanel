@@ -121,9 +121,9 @@ type policy struct {
 	resolved bool
 	project  string
 	out      *[]Violation
-	// follow checks a file a raw document names and reports whether it is
-	// inside the repository; nil when resolved.
-	follow func(ref string, compose bool) bool
+	// load checks the Compose file target, relative to repoDir, that a raw
+	// document names and whose paths start from dir; nil when resolved.
+	load func(target, dir string)
 }
 
 func (p *policy) refuse(service, key string) {
@@ -131,24 +131,20 @@ func (p *policy) refuse(service, key string) {
 }
 
 // CheckRaw checks the Compose files of a stack's checkout, given relative to
-// repoDir, and every file they name, before config reads them. dataDir is
-// the stack's data directory.
-func CheckRaw(repoDir string, files []string, dataDir string) []Violation {
+// repoDir, and every file they name, before config reads them. projectDir is
+// the project directory Compose is given, dataDir the stack's data directory.
+func CheckRaw(repoDir, projectDir string, files []string, dataDir string) []Violation {
 	var out []Violation
-	seen := map[string]bool{}
-	// Compose reads the paths of every -f file from the project directory,
-	// the first file's; an included or extended file reads its own from
-	// its directory.
-	projectDir := repoDir
-	if len(files) > 0 {
-		projectDir = filepath.Join(repoDir, filepath.Dir(files[0]))
-	}
+	// Which files a file names depends on the directory its paths start from,
+	// and one file may be read from several.
+	type visit struct{ file, dir string }
+	seen := map[visit]bool{}
 	var check func(rel, dir string)
 	check = func(rel, dir string) {
-		if seen[rel] {
+		if seen[visit{rel, dir}] {
 			return
 		}
-		seen[rel] = true
+		seen[visit{rel, dir}] = true
 		data, err := os.ReadFile(filepath.Join(repoDir, rel)) //nolint:gosec // G304: a file inside the checkout, symlinks resolved first
 		if err != nil {
 			out = append(out, Violation{File: rel, Key: "unreadable"})
@@ -159,18 +155,13 @@ func CheckRaw(repoDir string, files []string, dataDir string) []Violation {
 			out = append(out, Violation{File: rel, Key: "not valid YAML"})
 			return
 		}
-		p := &policy{repoDir: repoDir, dataDir: dataDir, file: rel, dir: dir, out: &out}
-		p.follow = func(ref string, compose bool) bool {
-			target, ok := insideRepo(repoDir, p.dir, ref)
-			if ok && compose {
-				check(target, filepath.Join(repoDir, filepath.Dir(target)))
-			}
-			return ok
-		}
+		p := &policy{repoDir: repoDir, dataDir: dataDir, file: rel, dir: dir, out: &out, load: check}
 		for _, doc := range docs {
 			p.document(doc)
 		}
 	}
+	// Compose reads the paths of every -f file from the project directory,
+	// wherever the file is.
 	for _, f := range files {
 		if target, ok := insideRepo(repoDir, repoDir, f); ok {
 			check(target, projectDir)
@@ -380,25 +371,41 @@ func (p *policy) include(v any) {
 				paths = l
 			}
 		}
+		// Compose reads the paths of all the files of an entry from the
+		// directory of its first.
+		dir := ""
 		for _, path := range paths {
-			p.ref("", at+".path", path, true)
+			if target := p.ref("", at+".path", path); target != "" {
+				dir = cmp.Or(dir, p.dirOf(target))
+				p.load(target, dir)
+			}
 		}
 	}
 }
 
-// ref checks a path a document names: inside the repository, without $.
-func (p *policy) ref(service, key string, v any, compose bool) {
+// ref checks a path a document names: inside the repository, without $ and
+// without a leading ~, which Compose replaces by the home directory of the
+// user it runs as. It answers the file's path in the repository, "" for one it
+// refuses and in the resolved configuration.
+func (p *policy) ref(service, key string, v any) string {
 	s, ok := v.(string)
 	switch {
 	case !ok:
-		p.refuse(service, key)
 	case p.resolved:
-		if strings.Contains(s, "$") || !within(p.repoDir, s) {
-			p.refuse(service, key)
+		if !strings.Contains(s, "$") && within(p.repoDir, s) {
+			return ""
 		}
-	case !p.follow(s, compose):
-		p.refuse(service, key)
+	case !strings.HasPrefix(s, "~"):
+		if target, ok := insideRepo(p.repoDir, p.dir, s); ok {
+			return target
+		}
 	}
+	p.refuse(service, key)
+	return ""
+}
+
+func (p *policy) dirOf(target string) string {
+	return filepath.Join(p.repoDir, filepath.Dir(target))
 }
 
 // within reports whether the absolute path s is dir or below it.
@@ -447,7 +454,9 @@ func (p *policy) service(name string, v any) {
 				break
 			}
 			if e := p.keys(name, k, val, keySet("service", "file")); e != nil && e["file"] != nil {
-				p.ref(name, "extends.file", e["file"], true)
+				if target := p.ref(name, "extends.file", e["file"]); target != "" {
+					p.load(target, p.dirOf(target))
+				}
 			}
 		case "ports":
 			p.list(name, k, val, func(at string, e any) { p.keys(name, at, e, portKeys) })
@@ -523,7 +532,7 @@ func (p *policy) envFile(service string, v any) {
 		if _, ok := asMap(e); ok {
 			e = p.keys(service, "env_file", e, envFileKeys)["path"]
 		}
-		p.ref(service, "env_file", e, false)
+		p.ref(service, "env_file", e)
 	}
 }
 
@@ -682,7 +691,7 @@ func (p *policy) object(kind, key string, v any, allowed map[string]bool) {
 	for k, val := range m {
 		switch {
 		case k == "file" && allowed[k]:
-			p.ref("", prefix+".file", val, false)
+			p.ref("", prefix+".file", val)
 		case allowed[k]:
 		case k == "name" && p.generated(key, val):
 		default:
