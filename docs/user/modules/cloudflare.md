@@ -245,9 +245,9 @@ before you uninstall.
 | Code | What it means here | What you do |
 |---|---|---|
 | `cloud.not_connected` | No Cloudflare account is connected. | Connect one with `cloudflare account connect`. |
-| `cloud.auth_failed` | Cloudflare answered 401: it rejected the token. | Disconnect, then connect again with a valid token. |
+| `cloud.auth_failed` | Cloudflare rejected the token: it answered 401, or its error 9109 for an invalid token. | Disconnect, then connect again with a valid token. |
 | `cloud.permission_missing` | Cloudflare answered 403: the token lacks a permission this change needs. | Add the permission to the token in Cloudflare, or disconnect and connect with a token that has it. |
-| `cloud.rate_limited` | Cloudflare answered 429. | Wait, then plan again. |
+| `cloud.rate_limited` | Cloudflare was asked too often and refuses for a while: it answered 429, or its error 971. | Wait 5 minutes, then plan again. If a change needs repair, run `darkpanel change repair <id>` then instead. |
 | `cloud.unavailable` | Cloudflare could not be reached or answered with an error, for a read or a delete, after retries. | Try again later. |
 | `cloud.conflict` | The state at Cloudflare is not what Darkpanel expects: a tunnel's configuration changed outside Darkpanel; a tunnel you delete still has hostnames or connectors; a record or rule that an undo or a removal would change was changed by someone else; or Cloudflare answered 409 or 412. | Read the message. For drift, check the configuration at Cloudflare, then accept it with `cloudflare tunnel adopt`. |
 | `cloud.uncertain_outcome` | A write failed in a way that leaves its result unknown: it may still have committed. | Wait for the commit window of 10 minutes, then run `darkpanel change effects <id>` and `darkpanel change resolve`. |
