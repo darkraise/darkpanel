@@ -314,7 +314,7 @@ func execScript(ctx context.Context, api Execer, inst Instance, db, stmt string,
 		return nil, fmt.Errorf("databases: run a statement in %s: %w", inst.Container, err)
 	}
 	if code != 0 {
-		return nil, errcode.New(errcode.Unavailable,
+		return nil, errcode.New(errcode.DatabasesEngineRefused,
 			fmt.Sprintf("a statement in %s failed with exit status %d: %s", inst.Container, code, redact(tail, secrets)))
 	}
 	return out.buf.Bytes(), nil

@@ -336,7 +336,9 @@ says so.
 
 ## When something goes wrong
 
-Each refusal answers with a code and changes nothing.
+Each refusal answers with a code and changes nothing, except
+`databases.engine_refused`, which can come after earlier statements of the
+same change ran.
 
 | Code | When |
 |---|---|
@@ -346,6 +348,7 @@ Each refusal answers with a code and changes nothing.
 | `databases.name_unsupported` | A backup could not dump a database, or a MySQL account, whose name has characters it does not take. Rename it; see [Backups](backups.md#runs). |
 | `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects. Drop them or give them to another role with `ALTER ... OWNER TO`, then drop the user. |
 | `databases.user_has_rights` | The PostgreSQL user has a right that Darkpanel did not give it, has default privileges of its own, or a policy names it, and PostgreSQL drops no such user. The refusal names the databases. Take them back there with `REVOKE`, `ALTER DEFAULT PRIVILEGES` or `ALTER POLICY`, then drop the user. |
+| `databases.engine_refused` | PostgreSQL or MySQL refused a statement of the change. The change's error gives the engine's own words to admins of the host; everyone else reads only that it refused. |
 | `not_found` | No instance, or no kept volume, has the name given. |
 | `docker.in_use` | A volume to delete is still used by a container. |
 | `docker.owned` | A network named `darkpanel-data` exists that Darkpanel did not create. |

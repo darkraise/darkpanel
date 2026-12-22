@@ -246,7 +246,9 @@ func (s *Server) recordVisible(p core.Principal, v core.ChangeView) bool {
 var hiddenRecord = json.RawMessage(`"` + secret.Redacted + `"`)
 
 // changeFor is change v as p reads it: a record p may not read is hidden,
-// and the rest, the change's state and error included, stays.
+// and the rest, the change's state and error included, stays. Below admin on
+// v's host an error whose code keeps its detail for admins shows the code's
+// title instead.
 func (s *Server) changeFor(p core.Principal, v core.ChangeView) changeResponse {
 	if !s.recordVisible(p, v) {
 		for _, raw := range []*json.RawMessage{&v.Output, &v.Override} {
@@ -255,7 +257,15 @@ func (s *Server) changeFor(p core.Principal, v core.ChangeView) changeResponse {
 			}
 		}
 	}
-	return toChange(v)
+	c := toChange(v)
+	if c.Error != nil && !p.HostAccess().On(v.HostID).Allows(core.ScopeAdmin) {
+		for _, code := range []string{c.Error.Code, c.Error.Cause} {
+			if code := errcode.Code(code); code.AdminDetail() {
+				c.Error.Message = code.Title()
+			}
+		}
+	}
+	return c
 }
 
 // hideStates hides, in place, the states effects hold. What each effect did

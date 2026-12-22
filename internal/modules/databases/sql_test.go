@@ -273,7 +273,8 @@ func TestDumpGlobalsPostgres(t *testing.T) {
 	failing := execFunc(func(dockerapi.ExecCreate, string) (string, int, string) {
 		return "CREATE ROLE app;\n", 1, "pg_dumpall: error: connection failed"
 	})
-	if got, err := GlobalsDump(ctx, failing, dumpPG); err == nil || got != nil || !strings.Contains(errcode.From(err).Detail, "connection failed") {
+	if got, err := GlobalsDump(ctx, failing, dumpPG); errcode.From(err).Code != errcode.DatabasesEngineRefused || got != nil ||
+		!strings.Contains(errcode.From(err).Detail, "connection failed") {
 		t.Errorf("a pg_dumpall that exits 1 answered %q, %v; want its error and no globals", got, err)
 	}
 	huge := execFunc(func(dockerapi.ExecCreate, string) (string, int, string) {
@@ -552,8 +553,8 @@ func TestRestoreGlobals(t *testing.T) {
 			"LINE 1: ALTER ROLE ghost PASSWORD 'SCRAM-SHA-256$x'\nERROR:  permission denied\n"}}
 		err := RestoreGlobals(ctx, execFunc(g.run), pg, []byte("ALTER ROLE ghost PASSWORD 'SCRAM-SHA-256$x';\n"))
 		e := errcode.From(err)
-		if err == nil || e.Code != errcode.Unavailable || !strings.Contains(e.Detail, `role "ghost" does not exist`) || !strings.Contains(e.Detail, "1 more") {
-			t.Fatalf("err %v, want unavailable that names the ghost line and one more", err)
+		if err == nil || e.Code != errcode.DatabasesEngineRefused || !strings.Contains(e.Detail, `role "ghost" does not exist`) || !strings.Contains(e.Detail, "1 more") {
+			t.Fatalf("err %v, want %s that names the ghost line and one more", err, errcode.DatabasesEngineRefused)
 		}
 		if strings.Contains(e.Detail, "SCRAM") || strings.Contains(e.Detail, "LINE") || strings.Contains(e.Detail, "s3cretPW") || strings.Contains(e.Detail, "already exists") {
 			t.Errorf("detail %q holds the statement's text, the password or an expected error", e.Detail)
@@ -592,8 +593,8 @@ func TestRestoreGlobals(t *testing.T) {
 	t.Run("a failed load is an error, and the password is still set back", func(t *testing.T) {
 		g := &globalsExecs{exit: map[int]int{0: 1}}
 		err := RestoreGlobals(ctx, execFunc(g.run), dumpMy, []byte("GRANT x;\n"))
-		if e := errcode.From(err); err == nil || e.Code != errcode.Unavailable || strings.Contains(err.Error(), "s3cretPW") {
-			t.Fatalf("err %v, want unavailable without the password", err)
+		if e := errcode.From(err); err == nil || e.Code != errcode.DatabasesEngineRefused || strings.Contains(err.Error(), "s3cretPW") {
+			t.Fatalf("err %v, want %s without the password", err, errcode.DatabasesEngineRefused)
 		}
 		if len(g.cmds) != 2 {
 			t.Errorf("execs %q, want the password set back after the failed load", g.cmds)
@@ -603,8 +604,9 @@ func TestRestoreGlobals(t *testing.T) {
 	t.Run("a password that cannot be set back is an error", func(t *testing.T) {
 		g := &globalsExecs{exit: map[int]int{1: 1}}
 		err := RestoreGlobals(ctx, execFunc(g.run), dumpMy, []byte("GRANT x;\n"))
-		if err == nil || !strings.Contains(err.Error(), "password") || strings.Contains(err.Error(), "s3cretPW") {
-			t.Fatalf("err %v, want one that names the superuser's password and does not hold it", err)
+		if err == nil || !strings.Contains(err.Error(), "password") || strings.Contains(err.Error(), "s3cretPW") ||
+			errcode.From(err).Code != errcode.DatabasesEngineRefused {
+			t.Fatalf("err %v, want %s that names the superuser's password and does not hold it", err, errcode.DatabasesEngineRefused)
 		}
 	})
 

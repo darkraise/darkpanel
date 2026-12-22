@@ -143,7 +143,7 @@
           },
           "cause": {
             "type": "string",
-            "description": "Why the run failed, secrets redacted, at most 300 bytes."
+            "description": "Why the run failed, secrets redacted, at most 300 bytes. What a database engine said, here or in a snapshot's cause, is shown to admins of the host; others read that it refused."
           },
           "nextDue": {
             "type": "string"

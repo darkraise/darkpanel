@@ -260,6 +260,8 @@ and for a failure an error code and a cause of at most 300 bytes. In the
 causes of runs and the errors of restores, `[redacted]` stands for every
 secret and for whatever tells where the repository is, since readers below
 `admin` see them too; an admin finds the location on the repository's card.
+What a database engine said when it refused a dump or a statement can quote the
+data, so only admins of the host read it there; others read that it refused.
 The last 200 runs of each plan are kept. A run refuses to start while the
 module is off on the host.
 
@@ -508,6 +510,7 @@ the undo of an earlier one.
 | `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first. A new location is refused as long as the controller holds a repository password for the destination: add another destination instead. See [Destinations](#destinations). |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
+| `databases.engine_refused` | PostgreSQL or MySQL refused the dump, or a statement of the restore. An admin of the host reads the engine's own words in the run's cause or the change's error. |
 | `tools.checksum_mismatch`, `tools.download_failed` | The pinned restic did not download or did not match its sums; nothing was installed. Check the host's outbound HTTPS and try again. |
 
 When a host is gone, do not delete its record in Darkpanel: the

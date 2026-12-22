@@ -156,7 +156,7 @@ func dumpFeed(api databases.Execer, inst databases.Instance, db string) func(ctx
 		case err != nil:
 			return fmt.Errorf("dump %s of instance %s: %w", db, inst.Name, err)
 		case code != 0:
-			return errcode.New(errcode.Unavailable, fmt.Sprintf("the dump of %s in %s exited %d: %s", db, inst.Container, code, lastLine(tail)))
+			return errcode.New(errcode.DatabasesEngineRefused, fmt.Sprintf("the dump of %s in %s exited %d: %s", db, inst.Container, code, lastLine(tail)))
 		}
 		return nil
 	}

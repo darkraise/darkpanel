@@ -57,6 +57,7 @@ func TestStatus(t *testing.T) {
 		{NeedsRepair, 409},
 		{Recovering, 409},
 		{UndoConflict, 409},
+		{DatabasesEngineRefused, 409},
 		{ChangeBusy, 409},
 		{DeadlineExceeded, 504},
 		{Uninstalling, 409},
@@ -206,6 +207,14 @@ func TestSection11Codes(t *testing.T) {
 		if string(tt.code) != tt.value || !Known(tt.code) || tt.code.Status() != tt.status || tt.code.Title() != tt.title {
 			t.Errorf("code %q: known %v, status %d, title %q; want value %q registered with status %d and title %q",
 				tt.code, Known(tt.code), tt.code.Status(), tt.code.Title(), tt.value, tt.status, tt.title)
+		}
+	}
+}
+
+func TestAdminDetail(t *testing.T) {
+	for code := range registry {
+		if got, want := code.AdminDetail(), code == DatabasesEngineRefused; got != want {
+			t.Errorf("%s.AdminDetail() = %t, want %t", code, got, want)
 		}
 	}
 }

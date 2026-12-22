@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -292,6 +294,57 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 	times := r.dumpTimes()
 	if now := r.clock.Now(); len(times) != 2 || !times["pg1"].Equal(now) || !times["my1"].Equal(now) {
 		t.Errorf("recorded dumps %v, want pg1 and my1 at %s", times, now)
+	}
+}
+
+// What an engine says can quote the data it holds: below admin of the host a
+// run's record says only that the engine refused. What restic says is shown.
+func TestEngineWordsInARunAreForAdmins(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useDumps("pg1", databases.EnginePostgres)
+	d.names["darkpanel-db-pg1"] = []string{"logs"}
+	d.fail["logs"] = 1
+	r.apply("create", instancePlan("a", "pg1"))
+	r.apply("create", validPlan("b"))
+	r.numberSnapshots()
+	dumped := r.mustRun("a")
+	r.pipe.backup = func(core.Cmd, io.Writer) error {
+		return &platform.StreamExit{Code: 1, Stderr: "Fatal: pack file is damaged"}
+	}
+	r.mustRun("b")
+	if s := dumped.Snapshots[0]; dumped.State != RunPartial || s.State != RunFailed || s.ErrorCode != string(errcode.DatabasesEngineRefused) || !strings.Contains(s.Cause, "pg_dump: error: boom") {
+		t.Fatalf("record %+v, want the dump of logs failed with pg_dump's words, under %s", dumped, errcode.DatabasesEngineRefused)
+	}
+	on := func(s core.Scope) core.Principal {
+		return core.Principal{Actor: "user:u2", UserID: "u2", Scope: s, Source: "test", Access: core.Access{Hosts: map[string]core.Scope{runHost: s}}}
+	}
+	for _, c := range []struct {
+		name  string
+		p     core.Principal
+		shown bool
+	}{{"admin", agentAdmin, true}, {"admin of the host", on(core.ScopeAdmin), true}, {"operator", on(core.ScopeOperate), false}, {"viewer", on(core.ScopeRead), false}} {
+		t.Run(c.name, func(t *testing.T) {
+			raw, err := r.engine.Read(context.Background(), c.p, core.ActionRef{Name: ID + ".run.list", Version: 1}, json.RawMessage(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var l RunList
+			if err := json.Unmarshal(raw, &l); err != nil || len(l.Runs) != 2 {
+				t.Fatalf("%d runs (%v), want 2", len(l.Runs), err)
+			}
+			got, want := l.Runs[0], dumped
+			if !c.shown {
+				title := errcode.DatabasesEngineRefused.Title()
+				want.Cause, want.Snapshots = title, slices.Clone(want.Snapshots)
+				want.Snapshots[0].Cause = title
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("run.list shows\n%+v, want\n%+v", got, want)
+			}
+			if b := l.Runs[1]; !strings.Contains(b.Cause, "pack file is damaged") || !strings.Contains(b.Snapshots[0].Cause, "pack file is damaged") {
+				t.Errorf("run.list shows %+v, want what restic said", b)
+			}
+		})
 	}
 }
 

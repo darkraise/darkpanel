@@ -105,8 +105,12 @@ func instanceDatabases(ctx context.Context, api databases.Execer, inst databases
 	defer cancel()
 	names, err := databases.DatabaseNames(ctx, api, inst)
 	if err != nil {
-		_, cause := failure(err, append(slices.Clone(secrets), inst.SuperPassword))
-		return nil, core.Definite(errcode.New(errcode.Unavailable, fmt.Sprintf(
+		as := errcode.Unavailable
+		code, cause := failure(err, append(slices.Clone(secrets), inst.SuperPassword))
+		if c := errcode.Code(code); c.AdminDetail() {
+			as = c
+		}
+		return nil, core.Definite(errcode.New(as, fmt.Sprintf(
 			"database instance %s does not answer, so nothing was restored; start it and try again: %s", inst.Name, cause)))
 	}
 	return names, nil

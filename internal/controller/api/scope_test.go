@@ -239,6 +239,34 @@ func TestAdminRecord(t *testing.T) {
 	}
 }
 
+// TestAdminErrorDetail: below admin on a change's host, an error whose code
+// keeps its detail for admins says only what happened.
+func TestAdminErrorDetail(t *testing.T) {
+	h := newHarnessWith(t, mscModule{})
+	member := core.Principal{Actor: "user:m", UserID: "m",
+		Access: core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin, "h2": core.ScopeOperate}}}
+	const words = `ERROR:  database "payroll" is being accessed by other users`
+	engine, repair := string(errcode.DatabasesEngineRefused), string(errcode.NeedsRepair)
+	for _, tc := range []struct{ host, code, cause, want string }{
+		{"h1", engine, "", words},
+		{"h2", engine, "", errcode.DatabasesEngineRefused.Title()},
+		{"h1", repair, engine, words},
+		{"h2", repair, engine, errcode.DatabasesEngineRefused.Title()},
+		{"h2", string(errcode.Unavailable), "", words},
+		{"h2", repair, string(errcode.Unavailable), words},
+	} {
+		v := core.ChangeView{ID: "c1", HostID: tc.host, Action: "msc.item.add", Version: 1, State: core.StateFailed,
+			Error: &core.ChangeError{Code: tc.code, Message: words, Cause: tc.cause}}
+		got := h.srv.changeFor(member, v).Error
+		if got == nil || got.Code != tc.code || got.Cause != tc.cause || got.Message != tc.want {
+			t.Errorf("%s (%s) on %s shows %+v, want the message %q", tc.code, tc.cause, tc.host, got, tc.want)
+		}
+		if v.Error.Message != words {
+			t.Errorf("showing the change to a member changed it: %+v", v.Error)
+		}
+	}
+}
+
 // TestMinScopeOnRepair: repairing a change plans its RepairedBy action, so
 // the repair needs that action's raised scope too.
 func TestMinScopeOnRepair(t *testing.T) {

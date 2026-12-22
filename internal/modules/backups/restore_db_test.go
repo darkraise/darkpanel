@@ -287,8 +287,9 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 	t.Run("a pre-restore dump that fails restores nothing", func(t *testing.T) {
 		r, in := start(t, func(r *dbRig) { r.inst.fail["shop"] = 1 })
 		cv, err := r.failed(in)
-		if msg := err.Error(); !strings.Contains(msg, "nothing was restored") || strings.Contains(msg, dumpSuperPassword) {
-			t.Errorf("error %q, want one that says nothing was restored, without the password", msg)
+		if msg := err.Error(); !strings.Contains(msg, "nothing was restored") || !strings.Contains(msg, "pg_dump: error: boom") || strings.Contains(msg, dumpSuperPassword) ||
+			errcode.From(err).Code != errcode.DatabasesEngineRefused {
+			t.Errorf("error %q, want one that says nothing was restored and what pg_dump said, without the password, under the code that keeps that for admins", msg)
 		}
 		if len(r.fake.ran("dump")) != 0 || len(r.ran("pg_restore")) != 0 || r.row(cv.ID) != "" {
 			t.Errorf("restic dump ran %d times, the load %d times, record %q: want nothing after the failed dump",
@@ -385,6 +386,10 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			"an instance that does not answer": {
 				before: func(r *dbRig) { r.inst.down = errors.New("container darkpanel-db-pg1 is not running") },
 				code:   errcode.Unavailable, says: "not running",
+			},
+			"an instance that refuses to list its databases": {
+				before: func(r *dbRig) { r.inst.failOn = "pg_database" },
+				code:   errcode.DatabasesEngineRefused, says: "statement boom",
 			},
 			"a files snapshot": {
 				before: func(r *dbRig) {
@@ -625,8 +630,9 @@ func TestRestoreGlobals(t *testing.T) {
 		r.dumpSnapshot("pg1", "", "/pg1/globals.sql", true)
 		r.inst.tails = map[string]string{"file /pg1/globals.sql": "ERROR:  role \"app\" already exists\nERROR:  role \"ghost\" does not exist\n"}
 		cv, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "globals"})
-		if msg := err.Error(); !strings.Contains(msg, `role "ghost" does not exist`) || !strings.Contains(msg, preRestoreID) {
-			t.Errorf("error %q, want the statement's error and the pre-restore dump", msg)
+		if msg := err.Error(); !strings.Contains(msg, `role "ghost" does not exist`) || !strings.Contains(msg, preRestoreID) ||
+			errcode.From(err).Code != errcode.DatabasesEngineRefused {
+			t.Errorf("error %q, want the statement's error, under the code that keeps it for admins, and the pre-restore dump", msg)
 		}
 		if got := r.row(cv.ID); !strings.HasSuffix(got, " failed") {
 			t.Errorf("record %q, want it failed", got)

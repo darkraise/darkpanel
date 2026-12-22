@@ -202,6 +202,8 @@ const (
 	DatabasesUserHasRights   Code = "databases.user_has_rights"
 	DatabasesSystemDatabase  Code = "databases.system_database"
 	DatabasesNameUnsupported Code = "databases.name_unsupported"
+	// DatabasesEngineRefused carries the engine's own words, see AdminDetail.
+	DatabasesEngineRefused Code = "databases.engine_refused"
 )
 
 // Action-level codes of the stacks module.
@@ -376,6 +378,7 @@ var registry = map[Code]info{
 	DatabasesUserHasRights:           {http.StatusConflict, "Database user has other rights"},
 	DatabasesSystemDatabase:          {http.StatusUnprocessableEntity, "System database"},
 	DatabasesNameUnsupported:         {http.StatusUnprocessableEntity, "Name not supported"},
+	DatabasesEngineRefused:           {http.StatusConflict, "The database engine refused a statement"},
 	StacksNameTaken:                  {http.StatusConflict, "Stack name taken"},
 	StacksURLRefused:                 {http.StatusUnprocessableEntity, "Repository URL refused"},
 	StacksUndoRefused:                {http.StatusConflict, "Undo refused"},
@@ -407,6 +410,11 @@ func (c Code) Title() string {
 	}
 	return registry[Internal].title
 }
+
+// AdminDetail reports whether an error's detail under c is for admins of the
+// host only: it quotes a program that says what the module's reads show to
+// admins only. Below admin a change's error shows the code's title instead.
+func (c Code) AdminDetail() bool { return c == DatabasesEngineRefused }
 
 // FieldError is one validation failure, reported in a problem's "errors".
 type FieldError struct {

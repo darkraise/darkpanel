@@ -77,7 +77,7 @@ An action is a typed, versioned operation. Its name is `<module>.<noun>.<verb>`:
 | `Guards` | The safety checks the plan may report. The input type then embeds `core.Guarded`. |
 | `Available` | The action's own availability check; the error text is the reason. |
 | `MinScope` | Raises the scope the class and side require, never lowers it. |
-| `AdminRecord` | Hides what the action records from callers below admin: a change's output, the states of its effects and the input of its audit entries. Whoever may read the host reads those otherwise, so declare it when they hold what the module's reads show to admins only, such as where a backup repository is. |
+| `AdminRecord` | Hides what the action records from callers below admin: a change's output, the states of its effects and the input of its audit entries. Whoever may read the host reads those otherwise, so declare it when they hold what the module's reads show to admins only, such as where a backup repository is. It does not hide a change's error: give an error that quotes another program's words, such as a database engine's, a code whose `AdminDetail` is true, and callers below admin read the code's title in its place. |
 | `AnyHostScope` | A controller read of no host data needs its `MinScope` on one host instead of on every host. |
 | `Internal`, `Reveal` | Set by `core.DefineInternalRead` and `core.DefineReveal`. |
 

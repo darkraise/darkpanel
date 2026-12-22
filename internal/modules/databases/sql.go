@@ -367,7 +367,7 @@ func pgGlobalsErrors(inst Instance, stderr []byte) error {
 	if more := len(failed) - 1; more > 0 {
 		detail += fmt.Sprintf(" and %d more", more)
 	}
-	return errcode.New(errcode.Unavailable, detail)
+	return errcode.New(errcode.DatabasesEngineRefused, detail)
 }
 
 // pgVerifierRounds is PostgreSQL's own default (scram_iterations).
@@ -444,7 +444,7 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 		case err != nil:
 			loadErr = errcode.New(errcode.Unavailable, fmt.Sprintf("the users and grants did not load in %s: %v", inst.Container, err))
 		case code != 0:
-			loadErr = errcode.New(errcode.Unavailable, fmt.Sprintf("the users and grants did not load in %s: %s exited %d: %s",
+			loadErr = errcode.New(errcode.DatabasesEngineRefused, fmt.Sprintf("the users and grants did not load in %s: %s exited %d: %s",
 				inst.Container, ec.Cmd[0], code, redact(tail, []string{inst.SuperPassword})))
 		case inst.Engine == EnginePostgres:
 			loadErr = pgGlobalsErrors(inst, tail)
@@ -463,7 +463,11 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 		if loadErr != nil {
 			detail = errcode.From(loadErr).Detail + "; " + detail
 		}
-		return errcode.New(errcode.Unavailable, detail)
+		code := errcode.Unavailable
+		if errcode.From(err).Code.AdminDetail() || errcode.From(loadErr).Code.AdminDetail() {
+			code = errcode.DatabasesEngineRefused
+		}
+		return errcode.New(code, detail)
 	}
 	return loadErr
 }
@@ -523,7 +527,7 @@ func GlobalsDump(ctx context.Context, api Execer, inst Instance) ([]byte, error)
 	case err != nil:
 		return nil, fmt.Errorf("databases: dump the globals of %s: %w", inst.Name, err)
 	case code != 0:
-		return nil, errcode.New(errcode.Unavailable,
+		return nil, errcode.New(errcode.DatabasesEngineRefused,
 			fmt.Sprintf("pg_dumpall in %s failed with exit status %d: %s", inst.Container, code, redact(tail, nil)))
 	case out.buf.Len() > maxGlobals:
 		return nil, errcode.New(errcode.Unavailable, fmt.Sprintf("the globals of %s are larger than %d MiB", inst.Name, maxGlobals>>20))

@@ -140,7 +140,7 @@ type RunRecord struct {
 	State     string        `json:"state" jsonschema:"enum=succeeded,enum=partial,enum=failed,enum=skipped"`
 	Snapshots []SnapshotRun `json:"snapshots"`
 	ErrorCode string        `json:"errorCode,omitempty"`
-	Cause     string        `json:"cause,omitempty" jsonschema_description:"Why the run failed, secrets redacted, at most 300 bytes."`
+	Cause     string        `json:"cause,omitempty" jsonschema_description:"Why the run failed, secrets redacted, at most 300 bytes. What a database engine said, here or in a snapshot's cause, is shown to admins of the host; others read that it refused."`
 	NextDue   string        `json:"nextDue,omitempty"`
 }
 
@@ -826,6 +826,15 @@ func parseStamp(s string) (string, error) {
 	return stamp(t), nil
 }
 
+// causeBelowAdmin is the cause recorded under code as those who are no admins
+// of the host see it: a database engine's words can quote its data.
+func causeBelowAdmin(code, cause string) string {
+	if c := errcode.Code(code); c.AdminDetail() {
+		return c.Title()
+	}
+	return cause
+}
+
 func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList, error) {
 	// The controller's once-a-minute read is the agent's tick (spec 1.4).
 	reconcileNow(ctx, env)
@@ -838,6 +847,7 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 	if on {
 		out.Module = "on"
 	}
+	admin := core.RequireScope(env, core.ScopeAdmin) == nil
 	rows, err := q.QueryContext(ctx, `SELECT id, plan, started_at, ended_at, state, snapshots_json, error_code, cause, next_due
 		FROM backups_runs WHERE (? = '' OR plan = ?) AND (? = '' OR state = ?) AND id > ? ORDER BY id`,
 		in.Plan, in.Plan, in.State, in.State, in.Since)
@@ -859,6 +869,12 @@ func (runList) Read(ctx context.Context, env core.Env, in RunListInput) (RunList
 		}
 		if err != nil {
 			return RunList{}, fmt.Errorf("backups: read run %s: %w", rec.ID, err)
+		}
+		if !admin {
+			rec.Cause = causeBelowAdmin(rec.ErrorCode, rec.Cause)
+			for i, s := range rec.Snapshots {
+				rec.Snapshots[i].Cause = causeBelowAdmin(s.ErrorCode, s.Cause)
+			}
 		}
 		out.Runs = append(out.Runs, rec)
 		out.Cursor = rec.ID

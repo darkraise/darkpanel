@@ -788,8 +788,9 @@ func TestCreateFailures(t *testing.T) {
 		r.docker.execExit = 3
 		r.docker.execStderr = `ERROR:  role "app_owner" already exists` + "\nSTATEMENT:  CREATE ROLE app_owner LOGIN PASSWORD '" + rigOwner + "';"
 		v := r.create(pg1)
-		if v.State != core.StateFailed || v.Error == nil || !strings.Contains(v.Error.Message, "already exists") {
-			t.Fatalf("change = %s, %+v; want failed with the statement's error", v.State, v.Error)
+		if v.State != core.StateFailed || v.Error == nil || !strings.Contains(v.Error.Message, "already exists") ||
+			v.Error.Code != string(errcode.DatabasesEngineRefused) {
+			t.Fatalf("change = %s, %+v; want failed with the statement's error, under the code that keeps it for admins", v.State, v.Error)
 		}
 		r.wantNowhere(rigOwner, v.Error.Message, v.Error.Cause)
 		r.wantNowhere(rigSuper, v.Error.Message, v.Error.Cause)

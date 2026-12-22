@@ -312,8 +312,8 @@ func TestUserCreateRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := r.settled(made.ID, core.StateUndoing)
-	if v.State != core.StateNeedsRepair || v.Error == nil || v.Error.Cause != string(errcode.Unavailable) || !strings.Contains(v.Error.Message, words) {
-		t.Fatalf("the undo ended %s: %+v; want needs_repair with the engine's reason", v.State, v.Error)
+	if v.State != core.StateNeedsRepair || v.Error == nil || v.Error.Cause != string(errcode.DatabasesEngineRefused) || !strings.Contains(v.Error.Message, words) {
+		t.Fatalf("the undo ended %s: %+v; want needs_repair with the engine's reason, under the code that keeps it for admins", v.State, v.Error)
 	}
 	r.docker.edit(func() { r.docker.execFails, r.docker.execStderr = nil, "" })
 	r.answer(facts{Database: 1})

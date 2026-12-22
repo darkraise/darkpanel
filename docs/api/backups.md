@@ -956,7 +956,7 @@ Returned in the `output` field of the response.
 | `plans[].slug` | string | yes |  |
 | `plans[].timeout` | integer | yes |  |
 | `runs` | array of object | yes |  |
-| `runs[].cause` | string | no | Why the run failed, secrets redacted, at most 300 bytes. |
+| `runs[].cause` | string | no | Why the run failed, secrets redacted, at most 300 bytes. What a database engine said, here or in a snapshot's cause, is shown to admins of the host; others read that it refused. |
 | `runs[].end` | string | yes |  |
 | `runs[].errorCode` | string | no |  |
 | `runs[].id` | string | yes |  |
