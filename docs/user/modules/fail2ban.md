@@ -123,5 +123,5 @@ installed.
 |---|---|---|
 | `plan.guard_failed` | `fail2ban.self_ban` refused: recidive could ban your own address on every port. | Add your address to the ignore list, or override the guard. |
 | `system.removal_refused` | Removing fail2ban would also remove other packages; the message names them. | Remove it by hand on the host. |
-| `module.unavailable` | "fail2ban is not installed on this host" for a change that needs it, "CrowdSec is installed on this host" for an install, or "sshd cannot read its settings" with sshd's own words, because the `sshd` jail needs SSH's ports. | Install fail2ban first, keep CrowdSec, or repair `sshd_config`. |
+| `module.unavailable` | "fail2ban is not installed on this host" for a change that needs it, "CrowdSec is installed on this host" for an install, or "sshd cannot read its settings" with sshd's own words, because the `sshd` jail needs SSH's ports. On Debian 12 and Ubuntu 22.04 sshd names no port while SSH is stopped, and misses `/run/sshd`. | Install fail2ban first, keep CrowdSec, start SSH, or repair `sshd_config`. |
 | `request.invalid_input` | An input is invalid: a removed fixed ignore entry, an unknown jail, a malformed address, an address already banned or not banned, or a setting out of range. | Read the message and correct the input. |

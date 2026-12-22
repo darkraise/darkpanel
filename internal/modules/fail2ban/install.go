@@ -77,6 +77,9 @@ func (h installHandler) Plan(ctx context.Context, env core.Env, _ struct{}) (cor
 		return core.PlanOutcome{}, err
 	}
 	if cur == nil {
+		if _, err := h.defaults(ctx, env); err != nil {
+			return core.PlanOutcome{}, err
+		}
 		diff = append(diff, core.DiffLine{Op: "+", Text: "Write " + SettingsFile + ": nftables ban actions, the sshd jail on, bans of 10 minutes after 5 failures"})
 	} else {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "Keep the settings in " + SettingsFile})
@@ -119,7 +122,23 @@ func (h installHandler) Task(ctx context.Context, env core.Env, _ struct{}) (Pac
 	return Packages{Packages: slices.Clone(platform.Fail2banPackages)}, nil
 }
 
+// defaults is the settings file for a host without one.
+func (h installHandler) defaults(ctx context.Context, env core.Env) ([]byte, error) {
+	s := defaultSettings
+	fixed, err := fixedIgnoreToWrite(env)
+	if err != nil {
+		return nil, err
+	}
+	s.IgnoreIP = fixed
+	data, _, err := settingsHandler(h).desired(ctx, env, s)
+	return data, err
+}
+
 func (h installHandler) writeDefaults(ctx context.Context, env core.Env) error {
+	data, err := h.defaults(ctx, env)
+	if err != nil {
+		return err
+	}
 	mk, ok := env.Files.(core.DirMaker)
 	if !ok {
 		return errors.New("fail2ban: the file provider cannot create directories")
@@ -128,16 +147,6 @@ func (h installHandler) writeDefaults(ctx context.Context, env core.Env) error {
 		if err := mk.MakeDir(ctx, ID, dir); err != nil {
 			return err
 		}
-	}
-	s := defaultSettings
-	fixed, err := fixedIgnoreToWrite(env)
-	if err != nil {
-		return err
-	}
-	s.IgnoreIP = fixed
-	data, _, err := settingsHandler(h).desired(ctx, env, s)
-	if err != nil {
-		return err
 	}
 	return env.Files.WriteFile(ctx, ID, SettingsFile, data, 0o644)
 }

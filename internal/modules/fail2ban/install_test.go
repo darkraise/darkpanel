@@ -266,9 +266,9 @@ func TestInstallWritesSettingsFirst(t *testing.T) {
 	}
 	install := "run " + key("/usr/bin/apt-get", platform.SystemAptRun("install", platform.Fail2banPackages))
 	want := []string{
+		"run " + key(platform.SshdPath, platform.SshdEffective()),
 		"mkdir " + etcDir + " 0755 root",
 		"mkdir " + jailDir + " 0755 root",
-		"run " + key(platform.SshdPath, platform.SshdEffective()),
 		"write " + SettingsFile,
 		"run " + key("/usr/bin/apt-get", platform.SystemAptCheckWait()),
 		install,
@@ -302,6 +302,34 @@ func TestInstallWritesSettingsFirst(t *testing.T) {
 	r = newRig(t)
 	_, err = (installHandler{m: r.module()}).Plan(ctx, r.env(adminP), struct{}{})
 	wantCode(t, "install over an installed fail2ban", err, errcode.InvalidInput)
+}
+
+// TestInstallWithoutSSHsPorts: while nobody can read SSH's ports the plan is
+// refused, because the settings file needs them, and a change that was planned
+// before leaves nothing behind.
+func TestInstallWithoutSSHsPorts(t *testing.T) {
+	ctx := context.Background()
+	r := uninstalled(t)
+	r.fail(platform.SshdPath, platform.SshdEffective(), 255, "Missing privilege separation directory: /run/sshd\r\n")
+	r.fail(platform.SshdPath, platform.SshdParsed(), 1, "unknown option -- G\r\n")
+	h := installHandler{m: r.module()}
+	_, planned := h.Plan(ctx, r.env(adminP), struct{}{})
+	_, done := h.Task(ctx, r.env(adminP), struct{}{})
+	for what, err := range map[string]error{"plan": planned, "task": done} {
+		wantCode(t, what, err, errcode.ModuleUnavailable)
+		if err == nil || !strings.Contains(errcode.From(err).Detail, "/run/sshd") {
+			t.Errorf("%s: %v, want sshd's words", what, err)
+		}
+	}
+	if len(r.dirs) != 1 || len(r.files) != 0 {
+		t.Errorf("the install left %v and %v behind", r.dirs, r.files)
+	}
+	// Settings that are there already need no ports.
+	r.dirs[etcDir], r.dirs[jailDir] = true, true
+	r.files[SettingsFile] = []byte("kept")
+	if _, err := h.Plan(ctx, r.env(adminP), struct{}{}); err != nil {
+		t.Errorf("plan with settings of an earlier install: %v", err)
+	}
 }
 
 func TestInstallStartsAStoppedFail2ban(t *testing.T) {
