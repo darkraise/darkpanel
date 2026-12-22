@@ -124,6 +124,57 @@ func TestCompositeApplyAfterAPerRequestChildInput(t *testing.T) {
 	}
 }
 
+// TestCompositeApplyAfterALaterStepChanged: the plan shows a step that it plans
+// only later with its action and input, and the apply that would run it
+// otherwise is refused.
+func TestCompositeApplyAfterALaterStepChanged(t *testing.T) {
+	deferred := func(value string) core.Step {
+		s := cstStep("b", refCstAdd, `{"name":"later","value":"`+value+`"}`, "a")
+		s.DeferPlan = true
+		return s
+	}
+	const planned = "planned"
+	for name, later := range map[string]func(value string) core.Step{
+		"with a reference": func(value string) core.Step {
+			return cstStep("b", refCstAdd, `{"name":"${steps.a.output.name}-b","value":"`+value+`"}`, "a")
+		},
+		"deferred": deferred,
+		"a read":   func(value string) core.Step { return cstStep("b", refCstGet, `{"name":"`+value+`"}`, "a") },
+		"a read that writes instead": func(value string) core.Step {
+			s := deferred(planned)
+			if value == planned {
+				s.Action = refCstGet
+			}
+			return s
+		},
+		"on another host": func(value string) core.Step {
+			s := deferred(planned)
+			if value != planned {
+				s.Host = "h2"
+			}
+			return s
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCfxFixture(t)
+			first := cstStep("a", refCstAdd, `{"name":"first","value":"1"}`)
+			f.bad.set(first, later(planned))
+			pl, err := f.planC(refCfxBad, `{"name":"x"}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.bad.set(first, later("changed"))
+			_, err = f.ctrl.Apply(context.Background(), cfxRoot, pl.PlanID, core.ApplyOptions{})
+			if errcode.From(err).Code != errcode.PlanStateChanged {
+				t.Errorf("Apply = %v, want %s", err, errcode.PlanStateChanged)
+			}
+			if _, ok := f.host.item("first"); ok {
+				t.Error("the refused apply ran the first step")
+			}
+		})
+	}
+}
+
 func TestCompositePlanCarriesFailedGuards(t *testing.T) {
 	f := newCfxFixture(t)
 	f.host.setBlocked(true)
