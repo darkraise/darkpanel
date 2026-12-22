@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -19,6 +20,8 @@ const (
 	procVersion        = "/proc/version"
 	needrestartBin     = "/usr/sbin/needrestart"
 	aptConfig          = "/usr/bin/apt-config"
+	upgradeStamp       = "/var/lib/apt/periodic/upgrade-stamp" // apt's own, of a run of unattended-upgrades that succeeded
+	distroAutoUpgrades = "/etc/apt/apt.conf.d/20auto-upgrades" // written when unattended-upgrades is installed or configured
 )
 
 // debianKernelVersion is the package version a Debian kernel prints in
@@ -48,8 +51,12 @@ type KernelState struct {
 
 // AutoUpdates is the autoupdates resource.
 type AutoUpdates struct {
-	Installed bool `json:"installed"`
-	Enabled   bool `json:"enabled"`
+	Installed    bool    `json:"installed"`
+	Enabled      bool    `json:"enabled"`
+	Timers       bool    `json:"timers" jsonschema_description:"systemd starts both of apt's daily timers, without which nothing runs."`
+	IntervalDays int     `json:"intervalDays" jsonschema_description:"Days between two runs, rounded up; 0 while automatic updates are off."`
+	LastRunAt    *string `json:"lastRunAt" jsonschema:"nullable" jsonschema_description:"When unattended-upgrades last ended without an error."`
+	SetAt        *string `json:"setAt" jsonschema:"nullable" jsonschema_description:"When the setting was last written, by the distribution or by Darkpanel."`
 }
 
 func (m module) rebootResource() core.ResourceDef {
@@ -188,8 +195,8 @@ func parseNeedrestart(out []byte) []string {
 	return slices.Compact(services)
 }
 
-// autoupdates reports whether unattended-upgrades is installed and both
-// periodic apt settings it needs are on.
+// autoupdates reports whether unattended-upgrades is installed, whether apt
+// is set to refresh its lists and run it, and what says that it does run.
 func (m module) autoupdates(ctx context.Context, env core.Env) (AutoUpdates, error) {
 	versions, err := installedVersions(ctx, env)
 	if err != nil {
@@ -200,11 +207,69 @@ func (m module) autoupdates(ctx context.Context, env core.Env) (AutoUpdates, err
 		return AutoUpdates{}, err
 	}
 	conf := parseAptConfigDump(dump)
-	_, installed := versions["unattended-upgrades"]
-	return AutoUpdates{
-		Installed: installed,
-		Enabled:   conf["APT::Periodic::Update-Package-Lists"] == "1" && conf["APT::Periodic::Unattended-Upgrade"] == "1",
-	}, nil
+	var out AutoUpdates
+	_, out.Installed = versions["unattended-upgrades"]
+	if periodicDays(conf["APT::Periodic::Update-Package-Lists"]) > 0 && conf["APT::Periodic::Enable"] != "0" {
+		out.IntervalDays = periodicDays(conf["APT::Periodic::Unattended-Upgrade"])
+		out.Enabled = out.IntervalDays > 0
+	}
+	if out.Timers, err = m.aptTimers(); err != nil {
+		return AutoUpdates{}, err
+	}
+	if out.LastRunAt, err = newestOf(m.d.modTime, upgradeStamp); err != nil {
+		return AutoUpdates{}, err
+	}
+	if out.SetAt, err = newestOf(m.d.changeTime, distroAutoUpgrades, autoUpgradesFile); err != nil {
+		return AutoUpdates{}, err
+	}
+	return out, nil
+}
+
+// periodicDays is an interval of APT::Periodic in days, rounded up, as
+// apt.systemd.daily reads it: a number of days, or of seconds, minutes or
+// hours with their letter. 0 is never, and always each time apt's timers
+// elapse, which is once a day.
+func periodicDays(v string) int {
+	if v == "always" {
+		return 1
+	}
+	unit := uint64(86400)
+	for letter, seconds := range map[string]uint64{"s": 1, "m": 60, "h": 3600, "d": 86400} {
+		if n, ok := strings.CutSuffix(v, letter); ok {
+			v, unit = n, seconds
+			break
+		}
+	}
+	n, err := strconv.ParseUint(v, 10, 32)
+	if err != nil {
+		return 0
+	}
+	return int((n*unit + 86399) / 86400) //nolint:gosec // G115: at most 2^32 days
+}
+
+// aptTimers reports whether systemd starts both of apt's timers: each is
+// linked in timers.target.wants, and none is masked, which leaves an empty
+// file or a link to /dev/null under its name.
+func (m module) aptTimers() (bool, error) {
+	for _, timer := range []string{"apt-daily.timer", "apt-daily-upgrade.timer"} {
+		_, err := m.d.readFile("/etc/systemd/system/timers.target.wants/" + timer)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("system: %w", err)
+		}
+		for _, dir := range []string{"/etc/systemd/system/", "/run/systemd/system/"} {
+			b, err := m.d.readFile(dir + timer)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return false, fmt.Errorf("system: %w", err)
+			}
+			if err == nil && len(b) == 0 {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 // parseAptConfigDump reads the `Key "value";` lines of apt-config dump.

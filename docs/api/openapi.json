@@ -27368,11 +27368,45 @@
           },
           "installed": {
             "type": "boolean"
+          },
+          "intervalDays": {
+            "description": "Days between two runs, rounded up; 0 while automatic updates are off.",
+            "type": "integer"
+          },
+          "lastRunAt": {
+            "oneOf": [
+              {
+                "description": "When unattended-upgrades last ended without an error.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "setAt": {
+            "oneOf": [
+              {
+                "description": "When the setting was last written, by the distribution or by Darkpanel.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timers": {
+            "description": "systemd starts both of apt's daily timers, without which nothing runs.",
+            "type": "boolean"
           }
         },
         "required": [
           "installed",
-          "enabled"
+          "enabled",
+          "timers",
+          "intervalDays",
+          "lastRunAt",
+          "setAt"
         ],
         "type": "object"
       },
@@ -27393,9 +27427,9 @@
         "type": "object"
       },
       "system.autoupdates.set.v1.output": {
-        "$ref": "#/components/schemas/system.autoupdates.set.v1.output.AutoUpdates"
+        "$ref": "#/components/schemas/system.autoupdates.set.v1.output.AutoupdatesSet"
       },
-      "system.autoupdates.set.v1.output.AutoUpdates": {
+      "system.autoupdates.set.v1.output.AutoupdatesSet": {
         "properties": {
           "enabled": {
             "type": "boolean"

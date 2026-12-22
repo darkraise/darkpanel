@@ -20,6 +20,10 @@ Returned in the `output` field of the response.
 |---|---|---|---|
 | `enabled` | boolean | yes |  |
 | `installed` | boolean | yes |  |
+| `intervalDays` | integer | yes | Days between two runs, rounded up; 0 while automatic updates are off. |
+| `lastRunAt` | string or null | yes |  |
+| `setAt` | string or null | yes |  |
+| `timers` | boolean | yes | systemd starts both of apt's daily timers, without which nothing runs. |
 
 ## system.autoupdates.set v1
 

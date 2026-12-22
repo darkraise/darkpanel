@@ -308,15 +308,15 @@ func (m module) refreshedAt(missedNone bool) (*string, error) {
 	if missedNone {
 		files = append(files, failedSourcesFile)
 	}
-	return m.lastChange(files...)
+	return newestOf(m.d.modTime, files...)
 }
 
-// lastChange is the time of the last change to any of the files; nil when
-// none of them exists.
-func (m module) lastChange(files ...string) (*string, error) {
+// newestOf is the latest time that when gives for files; nil when none of
+// them exists.
+func newestOf(when func(name string) (time.Time, error), files ...string) (*string, error) {
 	var last time.Time
 	for _, p := range files {
-		t, err := m.d.modTime(p)
+		t, err := when(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

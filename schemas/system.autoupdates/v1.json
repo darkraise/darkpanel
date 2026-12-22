@@ -11,12 +11,46 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "timers": {
+            "type": "boolean",
+            "description": "systemd starts both of apt's daily timers, without which nothing runs."
+          },
+          "intervalDays": {
+            "type": "integer",
+            "description": "Days between two runs, rounded up; 0 while automatic updates are off."
+          },
+          "lastRunAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "When unattended-upgrades last ended without an error."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "setAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "When the setting was last written, by the distribution or by Darkpanel."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
           "installed",
-          "enabled"
+          "enabled",
+          "timers",
+          "intervalDays",
+          "lastRunAt",
+          "setAt"
         ]
       }
     }

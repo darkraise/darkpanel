@@ -69,7 +69,8 @@ type sysHost struct {
 	pkgs     map[string]*shPkg
 	files    map[string][]byte // what reads see: file(path) and what WriteFile wrote
 	mtimes   map[string]time.Time
-	wrote    map[string][]byte // what the module wrote through core.Env.Files
+	ctimes   map[string]time.Time // when the file came to the host or changed there
+	wrote    map[string][]byte    // what the module wrote through core.Env.Files
 	removed  []string
 	restores []core.RestoreEntry // every Restore call, in order
 	arch     string
@@ -109,7 +110,7 @@ func newSysHost(t *testing.T) *sysHost {
 	}
 	h := &sysHost{
 		t: t, db: db, clock: coretest.NewFakeClock(shStart),
-		answers: map[string]shAnswer{}, pkgs: map[string]*shPkg{}, files: map[string][]byte{}, mtimes: map[string]time.Time{},
+		answers: map[string]shAnswer{}, pkgs: map[string]*shPkg{}, files: map[string][]byte{}, mtimes: map[string]time.Time{}, ctimes: map[string]time.Time{},
 		wrote: map[string][]byte{}, uname: "6.8.0-45-generic", journal: &shJournal{},
 		docker: &shDocker{}, reboot: &shReboot{}, purge: &shPurge{}, last: map[string]string{},
 	}
@@ -133,8 +134,9 @@ func (h *sysHost) mod() module {
 			b, err := h.readFile(name)
 			return b[:min(int64(len(b)), n)], err
 		},
-		listDir: h.listDir,
-		modTime: h.modTime,
+		listDir:    h.listDir,
+		modTime:    func(name string) (time.Time, error) { return h.timeOf(h.mtimes, name) },
+		changeTime: func(name string) (time.Time, error) { return h.timeOf(h.ctimes, name) },
 		stat: func(name string) (fs.FileMode, int, int, error) {
 			if _, err := h.readFile(name); err != nil {
 				return 0, 0, 0, err
@@ -332,12 +334,12 @@ func (h *sysHost) unameR(release string) { //nolint:unused // shared helper of t
 	h.uname = release
 }
 
-// file puts data at path for reads, with the clock's time as its mtime.
+// file puts data at path for reads, written at the clock's time.
 func (h *sysHost) file(path string, data []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.files[path] = bytes.Clone(data)
-	h.mtimes[path] = h.clock.Now()
+	h.mtimes[path], h.ctimes[path] = h.clock.Now(), h.clock.Now()
 }
 
 func (h *sysHost) readFile(name string) ([]byte, error) {
@@ -363,10 +365,10 @@ func (h *sysHost) listDir(dir string) ([]string, error) {
 	return names, nil
 }
 
-func (h *sysHost) modTime(name string) (time.Time, error) {
+func (h *sysHost) timeOf(times map[string]time.Time, name string) (time.Time, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if t, ok := h.mtimes[name]; ok {
+	if t, ok := times[name]; ok {
 		return t, nil
 	}
 	return time.Time{}, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrNotExist}
@@ -630,7 +632,7 @@ func (f shFiles) WriteFile(_ context.Context, module, path string, data []byte, 
 	defer f.h.mu.Unlock()
 	f.h.wrote[path] = bytes.Clone(data)
 	f.h.files[path] = bytes.Clone(data)
-	f.h.mtimes[path] = f.h.clock.Now()
+	f.h.mtimes[path], f.h.ctimes[path] = f.h.clock.Now(), f.h.clock.Now()
 	return nil
 }
 

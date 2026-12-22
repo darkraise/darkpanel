@@ -127,6 +127,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `system.parseNeedrestart` | `needrestart -b` output | `./internal/modules/system` | `FuzzCommandLists` | - |
 | `system.parsePkgnames` | `apt-cache pkgnames` output | `./internal/modules/system` | `FuzzCommandLists` | - |
 | `system.parseAptConfigDump` | `apt-config dump` output | `./internal/modules/system` | `FuzzCommandLists` | - |
+| `system.periodicDays` | an `APT::Periodic` interval in `apt-config dump` output | `./internal/modules/system` | `FuzzCommandLists` | - |
 | `system.auditLines` | `dpkg --audit` output | `./internal/modules/system` | `FuzzCommandLists` | - |
 | `backup.formatReadHeader` | the header of a `.dpbk` backup file | `./internal/controller/backup` | `FuzzReadHeader` | - |
 | `backup.formatEncodeHeader` | the header of a `.dpbk` backup file | `./internal/controller/backup` | `FuzzReadHeader` | - |

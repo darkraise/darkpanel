@@ -25,9 +25,9 @@
   },
   "output": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$ref": "#/$defs/AutoUpdates",
+    "$ref": "#/$defs/AutoupdatesSet",
     "$defs": {
-      "AutoUpdates": {
+      "AutoupdatesSet": {
         "properties": {
           "installed": {
             "type": "boolean"

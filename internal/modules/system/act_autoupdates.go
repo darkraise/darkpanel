@@ -24,8 +24,14 @@ type AutoupdatesInput struct {
 	Enabled bool `json:"enabled" jsonschema_description:"Turn automatic security updates on or off."`
 }
 
+// AutoupdatesSet is the output of system.autoupdates.set.
+type AutoupdatesSet struct {
+	Installed bool `json:"installed"`
+	Enabled   bool `json:"enabled"`
+}
+
 func (m module) autoupdatesSetAction() core.ActionDef {
-	return core.DefineTask[AutoupdatesInput, AutoUpdates](core.ActionSpec{
+	return core.DefineTask[AutoupdatesInput, AutoupdatesSet](core.ActionSpec{
 		Name: ID + ".autoupdates.set", Version: 1,
 		Summary:      "Turn unattended-upgrades' automatic updates on or off.",
 		Class:        core.ClassCompensable,
@@ -107,13 +113,13 @@ func (h autoupdatesHandler) Plan(ctx context.Context, env core.Env, in Autoupdat
 	return out, nil
 }
 
-func (h autoupdatesHandler) Task(ctx context.Context, env core.Env, in AutoupdatesInput) (AutoUpdates, error) {
+func (h autoupdatesHandler) Task(ctx context.Context, env core.Env, in AutoupdatesInput) (AutoupdatesSet, error) {
 	if err := requireUnattended(ctx, env); err != nil {
-		return AutoUpdates{}, core.Definite(err)
+		return AutoupdatesSet{}, core.Definite(err)
 	}
 	before, err := h.m.fileState()
 	if err != nil {
-		return AutoUpdates{}, core.Definite(err)
+		return AutoupdatesSet{}, core.Definite(err)
 	}
 	data := autoUpgradesContent(in.Enabled)
 	after := contentState(data)
@@ -122,19 +128,19 @@ func (h autoupdatesHandler) Task(ctx context.Context, env core.Env, in Autoupdat
 		Before: before, After: &after,
 	}, nil)
 	if err != nil {
-		return AutoUpdates{}, err
+		return AutoupdatesSet{}, err
 	}
 	if err := env.Files.Restore(ctx, ID, core.RestoreEntry{Path: autoUpgradesFile, Present: true, Mode: 0o644, Data: data}); err != nil {
-		return AutoUpdates{}, err
+		return AutoupdatesSet{}, err
 	}
 	if err := env.Effects.Made(ctx, seq, ID+".autoupdates:"+autoUpgradesFile, after); err != nil {
-		return AutoUpdates{}, err
+		return AutoupdatesSet{}, err
 	}
-	return AutoUpdates{Installed: true, Enabled: in.Enabled}, nil
+	return AutoupdatesSet{Installed: true, Enabled: in.Enabled}, nil
 }
 
 // Verify checks the file holds the requested values.
-func (h autoupdatesHandler) Verify(_ context.Context, _ core.Env, in AutoupdatesInput, _ AutoUpdates) error {
+func (h autoupdatesHandler) Verify(_ context.Context, _ core.Env, in AutoupdatesInput, _ AutoupdatesSet) error {
 	cur, err := h.m.fileState()
 	if err != nil {
 		return err

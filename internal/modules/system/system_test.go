@@ -3,9 +3,13 @@ package system
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -43,6 +47,40 @@ func TestModuleIsAvailableOnEverySupportedRelease(t *testing.T) {
 		t.Errorf("manifest %s DefaultEnabled=%v, want system enabled by default", m.ID, m.DefaultEnabled)
 	}
 }
+
+// TestReadersOfTheHost: a file that a package brought keeps an old date as its
+// modification time, so only the change time says when it came to the host, and
+// of a long Release file only the head is read.
+func TestReadersOfTheHost(t *testing.T) {
+	d := productionDeps()
+	name := filepath.Join(t.TempDir(), "20auto-upgrades")
+	long := strings.Repeat("x", releaseHead) + "tail"
+	if err := os.WriteFile(name, []byte(long), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	packed := time.Date(2024, 2, 12, 17, 50, 35, 0, time.UTC)
+	if err := os.Chtimes(name, packed, packed); err != nil {
+		t.Fatal(err)
+	}
+	if at, err := d.modTime(name); err != nil || !at.Equal(packed) {
+		t.Errorf("modification time %v, %v; want %v", at, err, packed)
+	}
+	if at, err := d.changeTime(name); err != nil || time.Since(at).Abs() > time.Hour {
+		t.Errorf("change time %v, %v; want now", at, err)
+	}
+	if b, err := d.readHead(name, releaseHead); err != nil || string(b) != long[:releaseHead] {
+		t.Errorf("the head has %d bytes, %v; want %d", len(b), err, releaseHead)
+	}
+	for what, err := range map[string]error{
+		"changeTime": second(d.changeTime(name + "-missing")), "readHead": second(d.readHead(name+"-missing", releaseHead)),
+	} {
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s of a missing file: %v", what, err)
+		}
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
 
 func TestAptRunMapsFailures(t *testing.T) {
 	h := newSysHost(t)

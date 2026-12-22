@@ -188,6 +188,7 @@ func FuzzCommandLists(f *testing.F) {
 	f.Add([]byte("docker-ce\nlinux-image-generic\n"))
 	f.Add([]byte("NEEDRESTART-VER: 3.6\nNEEDRESTART-SVC: ssh.service\nNEEDRESTART-SVC: cron.service\n"))
 	f.Add([]byte("APT::Periodic::Unattended-Upgrade \"1\";\n"))
+	f.Add([]byte("APT::Periodic::Unattended-Upgrade \"4294967295d\";\nAPT::Periodic::Update-Package-Lists \"always\";\n"))
 	f.Add([]byte("The following packages are only half configured:\n bash\n"))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, n := range parseShowhold(in) {
@@ -203,9 +204,12 @@ func FuzzCommandLists(f *testing.F) {
 				t.Errorf("parsePkgnames(%q) has %q", in, n)
 			}
 		}
-		for k := range parseAptConfigDump(in) {
+		for k, v := range parseAptConfigDump(in) {
 			if strings.ContainsAny(k, " \n") {
 				t.Errorf("parseAptConfigDump(%q) has key %q", in, k)
+			}
+			if days := periodicDays(v); days < 0 || days > 0 && v != "always" && !strings.ContainsAny(v, "123456789") {
+				t.Errorf("periodicDays(%q) = %d", v, days)
 			}
 		}
 		for _, l := range auditLines(in) {

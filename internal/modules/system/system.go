@@ -41,6 +41,7 @@ type deps struct {
 	readHead      func(name string, n int64) ([]byte, error)
 	listDir       func(name string) ([]string, error)
 	modTime       func(name string) (time.Time, error)
+	changeTime    func(name string) (time.Time, error)
 	stat          func(name string) (mode fs.FileMode, uid, gid int, err error)
 	kernelRelease func() (string, error)
 	hostname      func() (string, error)
@@ -72,6 +73,7 @@ func productionDeps() deps {
 			}
 			return st.ModTime(), nil
 		},
+		changeTime:    changeTime,
 		stat:          statOwner,
 		kernelRelease: unameRelease,
 		hostname:      os.Hostname,
@@ -116,6 +118,16 @@ func statOwner(name string) (fs.FileMode, int, int, error) {
 		return 0, 0, 0, err
 	}
 	return fs.FileMode(st.Mode & 0o777), int(st.Uid), int(st.Gid), nil
+}
+
+// changeTime is when name came to the host or last changed there. A file that
+// a package copies keeps its date in the package as its modification time.
+func changeTime(name string) (time.Time, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(name, &st); err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(st.Ctim.Unix()), nil
 }
 
 func unameRelease() (string, error) {
