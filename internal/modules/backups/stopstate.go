@@ -93,7 +93,7 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 		code, cause := failureIn(ctx, err, r.secrets())
 		return SnapshotRun{Kind: "volume", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
-	target, err := r.mountpoint(ctx, name)
+	from, err := r.volumePlace(ctx, name)
 	if err != nil {
 		return failed(err)
 	}
@@ -138,7 +138,7 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 		}
 	}
 	if snap.State == "" {
-		snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []string{target})
+		snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []place{from})
 	}
 	if len(running) > 0 {
 		if err := putBackNow(ctx, r.d, tree, file, st); err != nil {

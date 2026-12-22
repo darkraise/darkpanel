@@ -172,7 +172,14 @@ settings:
   `/var/lib/darkpanel-data` is allowed. On a host where one of them lies
   behind a symbolic link, such as a `/var` that links to a data disk, the
   directory on that disk is refused as well.
-- **Excludes:** up to 50 restic exclude patterns.
+- **Excludes:** up to 50 restic exclude patterns. One that begins with `/`
+  names something in a source, by the path the plan gives the source or by
+  the one where it really is; a volume's path is its mount point. On a host
+  whose `/srv` links to a data disk, `/srv/cache` and `/*/cache` leave the
+  cache on that disk out of the source `/srv`. A symbolic link inside a source
+  is stored as a link, and no exclude is followed through it, so whoever can
+  put one there takes nothing out of the backup. What another source of the
+  plan holds too stays, unless the pattern names it there as well.
 - **Schedule:** a systemd calendar expression, `daily` by default, checked
   as scheduled jobs are, and a random delay of up to 6 hours, 1 hour by
   default.

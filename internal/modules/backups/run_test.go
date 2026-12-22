@@ -487,6 +487,159 @@ func TestRunRefusesLinkedRoots(t *testing.T) {
 	}
 }
 
+// linkRig is a run rig over real directories and symbolic links below a base
+// directory of its own; every other path is taken for the one it names.
+func linkRig(t *testing.T, dirs []string, links map[string]string) (r *runRig, base string) {
+	t.Helper()
+	r = newRunRig(t)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(filepath.Join(base, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, to := range links {
+		if err := os.Symlink(filepath.Join(base, to), filepath.Join(base, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evalSymlinks = func(p string) (string, error) {
+		if strings.HasPrefix(p, base) {
+			return filepath.EvalSymlinks(p)
+		}
+		return p, nil
+	}
+	return r, base
+}
+
+// TestExcludesBelowALink: restic walks each source with its symbolic links
+// resolved, where a pattern with the source's written path matches nothing.
+// Such a pattern is also given with the source's real path.
+func TestExcludesBelowALink(t *testing.T) {
+	r, base := linkRig(t, []string{"disk/[d]1/srv/cache", "disk/al", "big/www", "home", "logs/app"},
+		map[string]string{"srv": "disk/[d]1/srv", "home/al": "disk/al", "disk/[d]1/srv/www": "big/www", "disk/[d]1/srv/logs": "logs"})
+	r.useStopDocker()
+	rigVolumes["data"] = true
+	t.Cleanup(func() { delete(rigVolumes, "data") })
+	// B stands for the base directory; restic reads [d] as the letter d.
+	const srv = `B/disk/\[d]1/srv`
+	cases := []struct{ exclude, also string }{
+		{"B/srv/cache", srv + "/cache"},
+		{"B/srv/cache/", srv + "/cache"},
+		{"B/srv/new/tmp", srv + "/new/tmp"},
+		{"B/srv/*/tmp", srv + "/*/tmp"},
+		{"B/srv/**/node_modules", srv + "/**/node_modules"},
+		{`B/srv/\[x]/tmp`, srv + `/\[x]/tmp`},
+		{"B/srv/[ax]/tmp", srv + "/[ax]/tmp"},
+		// A later pattern overrides an earlier one, so each keeps its place.
+		{"!B/srv/cache/keep", "!" + srv + "/cache/keep"},
+		// All of a source but one directory.
+		{"B/srv/*", srv + "/*"},
+		{"!B/srv/[x]", "!" + srv + "/[x]"},
+		// restic stores a link in a source as one and does not follow it, so
+		// what such a link leads to stays.
+		{"B/srv/www/cache", srv + "/www/cache"},
+		{"B/srv/logs/*/old", srv + "/logs/*/old"},
+		{"B/srv/logs/app/*", srv + "/logs/app/*"},
+		// A wildcard may stand for the source's own names.
+		{"B/home/*/.cache", "B/disk/al/.cache"},
+		{"B/home/a[l]/tmp", "B/disk/al/tmp"},
+		{"B/home/**/node_modules", "B/disk/al/**/node_modules"},
+		{"B/ho*/al/x/**/y", "B/disk/al/x/**/y"},
+		// A volume that binds a directory is read there.
+		{"/var/lib/docker/volumes/data/_data/tmp", "/data/lib/tmp"},
+		{"/var/lib/docker/volumes/*/_data/log", "/data/lib/log"},
+		// As typed they match there too.
+		{"B/**/thumbs", ""},
+		{"/**/dist", ""},
+		// They name a source itself, or no part of one.
+		{"B/srv", ""},
+		{"B/home/*", ""},
+		{"B/home/**", ""},
+		{"B/opt/app/tmp", ""},
+		{"B/srv2/cache", ""},
+		{"*.tmp", ""},
+		{"srv/cache", ""},
+	}
+	at := func(s string) string { return strings.Replace(s, "B/", base+"/", 1) }
+	in := validPlan("a")
+	in.Sources = Sources{Paths: []string{base + "/srv", base + "/home/al", base + "/logs/app"}, Volumes: []VolumeSource{{Name: "data"}}}
+	var want []string
+	for _, c := range cases {
+		in.Excludes = append(in.Excludes, at(c.exclude))
+		if want = append(want, at(c.exclude)); c.also != "" {
+			want = append(want, at(c.also))
+		}
+	}
+	want = append(want, fixedExcludes...)
+	r.apply("create", in)
+	r.mustRun("a")
+	c := r.pipe.ran("backup")[0]
+	got := values(c.Args, "--exclude")
+	for i := range max(len(got), len(want)) {
+		if i >= len(got) || i >= len(want) || got[i] != want[i] {
+			t.Fatalf("exclude %d differs:\n%q\nwant\n%q", i, got[min(i, len(got)):], want[min(i, len(want)):])
+		}
+	}
+	allowedByRules(t, []core.Cmd{c})
+}
+
+// TestExcludesSpareOtherSources: whoever may write in a directory can put a
+// link there. An exclude that leads through it takes nothing from what the
+// plan names as a source by another name.
+func TestExcludesSpareOtherSources(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		dirs     []string
+		link, to string
+		sources  []string
+		excludes []string
+		also     []string // what the run gives besides the plan's own and the fixed ones
+	}{
+		{"a user links his cache to another's home", []string{"home/alice", "home/bob"}, "home/bob/cache", "home/alice",
+			[]string{"home"}, []string{"home/bob/cache/*"}, nil},
+		{"a container links its volume to a site", []string{"volume", "srv/shop"}, "volume/cache", "srv/shop",
+			[]string{"volume", "srv"}, []string{"volume/cache/*"}, nil},
+		{"a source links to part of another", []string{"srv", "var/log"}, "srv/logs", "var/log",
+			[]string{"srv", "var"}, []string{"srv/logs/*"}, nil},
+		{"a link names the newest dump", []string{"dumps/day2"}, "dumps/latest", "dumps/day2",
+			[]string{"dumps"}, []string{"dumps/latest/*"}, nil},
+		// The source itself is the link.
+		{"a user links his site to another's files", []string{"home/alice/docs", "home/bob"}, "home/bob/site", "home/alice/docs",
+			[]string{"home/alice", "home/bob/site"}, []string{"home/bob/site/*", "home/*/site/**/*.db"}, nil},
+		{"a source holds another's part", []string{"disk/srv/app", "disk/srv/cache"}, "srv", "disk/srv",
+			[]string{"srv", "disk/srv/app"}, []string{"srv/*/tmp", "srv/a*", "srv/cache"}, []string{"disk/srv/cache"}},
+		// Both sources go by the same names there.
+		{"a source lies in another", []string{"disk/srv/app"}, "srv", "disk/srv",
+			[]string{"srv", "srv/app"}, []string{"srv/app/tmp", "srv/*/log", "srv/**/x"},
+			[]string{"disk/srv/app/tmp", "disk/srv/*/log", "disk/srv/**/x"}},
+	} {
+		r, base := linkRig(t, c.dirs, map[string]string{c.link: c.to})
+		in := validPlan("a")
+		in.Sources = Sources{}
+		for _, s := range c.sources {
+			in.Sources.Paths = append(in.Sources.Paths, filepath.Join(base, s))
+		}
+		for _, x := range c.excludes {
+			in.Excludes = append(in.Excludes, base+"/"+x)
+		}
+		r.apply("create", in)
+		r.mustRun("a")
+		var also []string
+		for _, x := range values(r.pipe.ran("backup")[0].Args, "--exclude") {
+			if !slices.Contains(in.Excludes, x) && !slices.Contains(fixedExcludes, x) {
+				also = append(also, strings.TrimPrefix(x, base+"/"))
+			}
+		}
+		if !slices.Equal(also, c.also) {
+			t.Errorf("%s: with excludes %q a run also leaves out %q, want %q", c.name, c.excludes, also, c.also)
+		}
+	}
+}
+
 func TestRunSkippedWhenBusy(t *testing.T) {
 	r := newRunRig(t)
 	r.apply("create", validPlan("a"))

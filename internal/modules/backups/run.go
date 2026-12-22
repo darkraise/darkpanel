@@ -346,7 +346,8 @@ func (r *runner) run(ctx context.Context) {
 // files takes the "files" snapshot: every path source and every volume
 // without the stop setting, in one restic backup.
 func (r *runner) files(ctx context.Context) {
-	var targets, names []string
+	var from []place
+	var names []string
 	for _, p := range r.plan.Sources.Paths {
 		target, err := allowedTarget(p)
 		if err != nil {
@@ -354,32 +355,34 @@ func (r *runner) files(ctx context.Context) {
 			r.snaps = append(r.snaps, SnapshotRun{Kind: "files", Source: p, State: RunFailed, ErrorCode: code, Cause: cause})
 			continue
 		}
-		targets, names = append(targets, target), append(names, p)
+		from, names = append(from, place{named: p, real: target}), append(names, p)
 	}
 	for _, v := range r.plan.Sources.Volumes {
 		if v.StopContainers {
 			continue
 		}
-		mount, err := r.mountpoint(ctx, v.Name)
+		mount, err := r.volumePlace(ctx, v.Name)
 		if err != nil {
 			code, cause := failureIn(ctx, err, r.secrets())
 			r.snaps = append(r.snaps, SnapshotRun{Kind: "files", Source: "volume " + v.Name, State: RunFailed, ErrorCode: code, Cause: cause})
 			continue
 		}
-		targets, names = append(targets, mount), append(names, "volume "+v.Name)
+		from, names = append(from, mount), append(names, "volume "+v.Name)
 	}
-	if len(targets) == 0 {
+	if len(from) == 0 {
 		return
 	}
-	r.snaps = append(r.snaps, r.snapshot(ctx, "files", "", strings.Join(names, ", "), targets))
+	r.snaps = append(r.snaps, r.snapshot(ctx, "files", "", strings.Join(names, ", "), from))
 }
 
-// snapshot takes one restic backup of targets, tagged kind and the extra
-// tags (each with a leading comma), with the plan's and the fixed excludes.
-func (r *runner) snapshot(ctx context.Context, kind, tags, source string, targets []string) SnapshotRun {
+// snapshot takes one restic backup of from, tagged kind and the extra tags
+// (each with a leading comma), with the plan's and the fixed excludes.
+func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from []place) SnapshotRun {
 	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",kind:" + kind + tags, "--host", r.d.HostID, "--retry-lock", "30m"}
-	for _, x := range r.plan.Excludes {
-		args = append(args, "--exclude", x)
+	args = append(args, planExcludeArgs(r.plan.Excludes, from)...)
+	targets := make([]string, len(from))
+	for i, p := range from {
+		targets[i] = p.real
 	}
 	snap := SnapshotRun{Kind: kind, Source: source}
 	fixed, err := fixedExcludeArgs()
@@ -436,19 +439,27 @@ func allowedTarget(p string) (string, error) {
 	return resolved, nil
 }
 
+// mountpoint is where the data of Docker volume name is on this host.
 func (r *runner) mountpoint(ctx context.Context, name string) (string, error) {
+	p, err := r.volumePlace(ctx, name)
+	return p.real, err
+}
+
+// volumePlace is the mount point of Docker volume name and where its data
+// is.
+func (r *runner) volumePlace(ctx context.Context, name string) (place, error) {
 	if r.d.Docker == nil {
-		return "", errcode.New(errcode.ModuleUnavailable, "this host has no Docker to read volume "+name+" from")
+		return place{}, errcode.New(errcode.ModuleUnavailable, "this host has no Docker to read volume "+name+" from")
 	}
 	v, err := r.d.Docker.InspectVolume(ctx, name)
 	if dockerapi.IsNotFound(err) {
-		return "", errcode.New(errcode.NotFound, "there is no Docker volume "+name)
+		return place{}, errcode.New(errcode.NotFound, "there is no Docker volume "+name)
 	}
 	if err != nil {
-		return "", err
+		return place{}, err
 	}
 	if v.Mountpoint == "" || !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) != v.Mountpoint {
-		return "", fmt.Errorf("docker volume %s has no usable mount point (%q)", name, v.Mountpoint)
+		return place{}, fmt.Errorf("docker volume %s has no usable mount point (%q)", name, v.Mountpoint)
 	}
 	// A local volume may bind any host directory; its data is that
 	// directory's, so it is held to the path sources' rule and read there,
@@ -456,21 +467,22 @@ func (r *runner) mountpoint(ctx context.Context, name string) (string, error) {
 	dev := v.Options["device"]
 	if bindOptions(v.Options["o"]) {
 		if !filepath.IsAbs(dev) {
-			return "", fmt.Errorf("docker volume %s binds %q, which is not an absolute path", name, dev)
+			return place{}, fmt.Errorf("docker volume %s binds %q, which is not an absolute path", name, dev)
 		}
 		target, err := allowedTarget(filepath.Clean(dev))
 		if errcode.From(err).Code == errcode.BackupsSourceRefused {
-			return "", errcode.New(errcode.BackupsSourceRefused, "volume "+name+" binds "+dev+", which no backup may read")
+			return place{}, errcode.New(errcode.BackupsSourceRefused, "volume "+name+" binds "+dev+", which no backup may read")
 		}
-		return target, err
+		return place{named: v.Mountpoint, real: target}, err
 	}
 	// Any other mount (a device, NFS, tmpfs) is mounted by Docker only while
 	// a running container uses it, so its mount point may be an empty
 	// directory: backing it up would record nothing as a success.
 	if v.Options["type"] != "" || dev != "" {
-		return "", errcode.New(errcode.BackupsSourceRefused, fmt.Sprintf("volume %s is a %s mount, which Docker mounts only while a container uses it; back up its files with a path source instead", name, cmp.Or(v.Options["type"], "device")))
+		return place{}, errcode.New(errcode.BackupsSourceRefused, fmt.Sprintf("volume %s is a %s mount, which Docker mounts only while a container uses it; back up its files with a path source instead", name, cmp.Or(v.Options["type"], "device")))
 	}
-	return allowedTarget(v.Mountpoint)
+	target, err := allowedTarget(v.Mountpoint)
+	return place{named: v.Mountpoint, real: target}, err
 }
 
 // bindOptions reports whether a local volume's mount options o make it a
