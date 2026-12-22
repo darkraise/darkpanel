@@ -36,6 +36,10 @@ func productionCF() cf {
 	return cf{d: deps{baseURL: "https://api.cloudflare.com/client/v4"}, a: productionAgentDeps()}
 }
 
+// apiVersion is the release of Cloudflare's API the requests to zones were
+// written against. A request that names none is served by the oldest one.
+const apiVersion = "2026-12-01.epoch"
+
 // The page sizes the list calls ask for. Spec 7.1 records zones as taking 5
 // to 50 per page, tunnels up to 1000 and DNS records far more.
 const (
@@ -192,6 +196,9 @@ func (a *api) call(ctx context.Context, method, path string, query url.Values, b
 		return nil, core.Definite(fmt.Errorf("cloudflare: the request path %s names an empty id", path))
 	}
 	req := cloud.Request{Method: method, Path: path, Query: query, Header: http.Header{"Accept": {"application/json"}}}
+	if inZones(path) {
+		req.Header.Set("api-version", apiVersion)
+	}
 	if body != nil {
 		req.Body = body
 		req.Header.Set("Content-Type", "application/json")
@@ -218,6 +225,8 @@ func (a *api) call(ctx context.Context, method, path string, query url.Values, b
 	}
 	return env.ResultInfo, nil
 }
+
+func inZones(path string) bool { return strings.HasPrefix(path, "/zones") }
 
 func answerError(method string, err error, detail string) error {
 	if method == http.MethodGet || method == http.MethodDelete {

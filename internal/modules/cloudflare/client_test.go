@@ -156,6 +156,9 @@ func TestAPListsFollowEveryPage(t *testing.T) {
 		if q := apQuery(t, r); q.Get("account.id") != apAccount || q.Get("per_page") != "50" {
 			t.Errorf("zones query %v, want account.id=%s and per_page=50", q, apAccount)
 		}
+		if v := r.Header.Get("api-version"); v != "2026-12-01.epoch" {
+			t.Errorf("a request to zones asks for the API version %q", v)
+		}
 	}
 }
 
