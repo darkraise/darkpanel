@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"strings"
@@ -121,6 +122,58 @@ func TestResource(t *testing.T) {
 	}
 }
 
+var refDrop = core.ActionRef{Name: "noted.item.drop", Version: 1}
+
+// noted is a module that keeps a record of its own of the plans of its agent
+// action noted.item.drop.
+type noted struct {
+	planned func(ctx context.Context, tx *sql.Tx, hostID, planID string, input json.RawMessage) error
+	sent    func(ctx context.Context, tx *sql.Tx, hostID, planID string, sent bool) error
+}
+
+func (m noted) Manifest() core.Manifest {
+	return core.Manifest{ID: "noted", Version: 1, DefaultEnabled: true, Actions: []core.ActionDef{
+		core.DefineMutating(core.ActionSpec{Name: refDrop.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
+			LockKeys: []string{"noted"}, ForwardOnly: true, Converges: true, Planned: m.planned, Sent: m.sent}, ctlSet{&note{}}),
+	}}
+}
+
+// A module's record of a plan is kept with the plan or neither is: a host that
+// was asked for something the module has no record of would go unnoticed.
+func TestPlannedRunsWithTheIndexOfThePlan(t *testing.T) {
+	type call struct{ host, plan, input string }
+	var calls []call
+	var refuse error
+	h := newHarnessWith(t, noted{planned: func(ctx context.Context, tx *sql.Tx, hostID, planID string, input json.RawMessage) error {
+		var indexed int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM core_plan_index WHERE plan_id = ? AND host_id = ?", planID, hostID).Scan(&indexed); err != nil || indexed != 1 {
+			t.Errorf("Planned saw %d rows of its plan, %v; want 1", indexed, err)
+		}
+		calls = append(calls, call{hostID, planID, string(input)})
+		return refuse
+	}, sent: func(context.Context, *sql.Tx, string, string, bool) error { return nil }})
+	d, err := New(h.config(&coretest.MemAudit{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.plan(d, testHost, refSet, `{"name":"a","value":"1"}`)
+	if len(calls) != 0 {
+		t.Errorf("another action's plan called Planned: %+v", calls)
+	}
+	v := h.plan(d, testHost, refDrop, `{"name":"a"}`)
+	if want := (call{testHost, v.PlanID, `{"name":"a"}`}); len(calls) != 1 || calls[0] != want {
+		t.Errorf("Planned was called with %+v, want %+v once", calls, want)
+	}
+	before := h.count("SELECT count(*) FROM core_plan_index")
+	refuse = errors.New("no room for a record")
+	if _, err := d.Plan(context.Background(), alice, testHost, refDrop, json.RawMessage(`{"name":"b"}`), core.PlanOptions{}); err == nil || !strings.Contains(err.Error(), "no room") {
+		t.Errorf("a plan the module could not record: %v, want its error", err)
+	}
+	if after := h.count("SELECT count(*) FROM core_plan_index"); after != before {
+		t.Errorf("%d plans are indexed after the refused one, want %d", after, before)
+	}
+}
+
 func TestPlanRemembersWhereAndWhat(t *testing.T) {
 	h, d := newDispatcher(t)
 	ctx := context.Background()
@@ -174,6 +227,37 @@ func TestPlanRemembersWhereAndWhat(t *testing.T) {
 	}
 	if n := h.count("SELECT count(*) FROM core_plan_index"); n != 3 {
 		t.Errorf("index holds %d plans, want the applied plan and the two new ones", n)
+	}
+}
+
+// A plan is kept by the controller's clock, whatever time its host names: a row
+// that went early would take the plan of an apply under way with it, and one
+// that never went would pile up.
+func TestPlanIsKeptByTheControllersClock(t *testing.T) {
+	for name, off := range map[string]time.Duration{"long past": -48 * time.Hour, "far ahead": 100 * 24 * time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			h, d := newDispatcher(t)
+			h.clients.Add(testHost, &coretest.FakeAgent{HelloFunc: h.rt.Hello, ApplyFunc: h.rt.Apply,
+				PlanFunc: func(ctx context.Context, p core.Principal, a core.ActionRef, in json.RawMessage, opts core.PlanOptions) (core.PlanView, error) {
+					v, err := h.rt.Plan(ctx, p, a, in, opts)
+					v.ExpiresAt = v.ExpiresAt.Add(off)
+					return v, err
+				}})
+			indexed := func(id string) int { return h.count("SELECT count(*) FROM core_plan_index WHERE plan_id = ?", id) }
+			first, second := h.plan(d, testHost, refSet, `{"name":"a","value":"1"}`), h.plan(d, testHost, refSet, `{"name":"b","value":"1"}`)
+			h.plan(d, "", refCtlSet, `{"name":"n","value":"x"}`)
+			if indexed(first.PlanID) != 1 {
+				t.Error("the next plan dropped one that was just made")
+			}
+			if _, err := d.Apply(context.Background(), alice, testHost, refSet, first.PlanID, core.ApplyOptions{}); err != nil {
+				t.Errorf("Apply: %v", err)
+			}
+			h.clock.Advance(lifecycle.PlanTTL + PlanIndexRetention)
+			h.plan(d, "", refCtlSet, `{"name":"n","value":"y"}`)
+			if indexed(second.PlanID) != 0 {
+				t.Error("a plan past its retention is still indexed")
+			}
+		})
 	}
 }
 

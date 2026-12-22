@@ -77,6 +77,7 @@ An action is a typed, versioned operation. Its name is `<module>.<noun>.<verb>`:
 | `CompositeUndo` | Lets an operator undo a completed reverse composite: the engine undoes its steps newest first, as after a failed step, and the change ends `reverted`, or `needs_repair` when a step's undo is refused. |
 | `Guards` | The safety checks the plan may report. The input type then embeds `core.Guarded`. |
 | `Available` | The action's own availability check; the error text is the reason. |
+| `Planned`, `Sent` | Keep a record of the module's own, in the controller's database, of what hosts are asked to do. Declare both when the controller must know that whatever the host says of it later. `Planned` runs in the transaction that stores a plan, with the host, the plan's id and the input, and an error refuses the plan. A host names its plans as it likes: keep the host beside the id. `Sent` runs before the plan is sent to be applied, and an error keeps it from being sent. It runs again, with `sent` false, when the apply was refused or its change failed. When the answer is lost the record stands. |
 | `MinScope` | Raises the scope the class and side require, never lowers it. |
 | `AdminRecord` | Hides what the action records from callers below admin: a change's output, the states of its effects and the input of its audit entries. Whoever may read the host reads those otherwise, so declare it when they hold what the module's reads show to admins only, such as where a backup repository is. It does not hide a change's error: give an error that quotes another program's words, such as a database engine's, a code whose `AdminDetail` is true, and callers below admin read the code's title in its place. |
 | `AnyHostScope` | A controller read of no host data needs its `MinScope` on one host instead of on every host. |
@@ -272,7 +273,7 @@ Classes and lifecycle:
 - A break-glass action is controller-side.
 - A revertible action is agent-side, takes at least one lock key and names `RepairedBy`; no other class names one. The repair action is registered, belongs to the same module and side, is compensable, irreversible or revertible, is not a task action, has no recovery handler, and takes only lock keys the revertible action holds.
 - A composite is controller-side, declares `Unwind` as reverse or forward, has `Steps` and `Output` handlers, holds exactly the lock key `composite:<module>`, and has no secret field in its input. Only a reverse composite may declare `CompositeUndo`, and its steps are then never revertible. No other class declares a `composite:*` lock key.
-- A read action takes no locks.
+- A read action takes no locks and declares no `Planned`. An action declares both `Planned` and `Sent` or neither.
 - An `ApplyTimeout` above 45 seconds requires `LongRunning`, except on a refreshing read.
 - A refreshing read is an agent-side read action, neither a reveal nor an internal read, and declares `MinScope` operate or admin and an `ApplyTimeout`.
 - A refreshing read, a reveal and an internal read declare no `AnswerTimeout`.

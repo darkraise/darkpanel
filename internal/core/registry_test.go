@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -1223,6 +1224,32 @@ func TestAnyHostScopeValidation(t *testing.T) {
 	for _, scope := range []Scope{ScopeOperate, ScopeAdmin} {
 		if _, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{ctlRead(scope, HostDataNone)}}); err != nil {
 			t.Errorf("NewRegistry refused AnyHostScope with MinScope %s: %v", scope, err)
+		}
+	}
+}
+
+// A module records a plan and that it was sent: a read has no plan, and one
+// half of the record says nothing.
+func TestPlannedAndSentGoTogether(t *testing.T) {
+	planned := func(context.Context, *sql.Tx, string, string, json.RawMessage) error { return nil }
+	sent := func(context.Context, *sql.Tx, string, string, bool) error { return nil }
+	read := readAction("demo.item.get")
+	read.Spec.Planned, read.Spec.Sent = planned, sent
+	add := func(planned func(context.Context, *sql.Tx, string, string, json.RawMessage) error, sent func(context.Context, *sql.Tx, string, string, bool) error) ActionDef {
+		return regCompensable("demo.item.add", ActionSpec{ForwardOnly: true, Converges: true, Planned: planned, Sent: sent}, echo{})
+	}
+	for _, c := range []struct {
+		name, want string
+		def        ActionDef
+	}{
+		{"a read", "a read action has no plan to record", read},
+		{"Planned alone", "both Planned and Sent or neither", add(planned, nil)},
+		{"Sent alone", "both Planned and Sent or neither", add(nil, sent)},
+		{"both on a mutating action", "", add(planned, sent)},
+	} {
+		_, err := NewRegistry(testModule{ID: "demo", Version: 1, Actions: []ActionDef{c.def}})
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: NewRegistry error = %v, want %q", c.name, err, c.want)
 		}
 	}
 }

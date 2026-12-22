@@ -19,9 +19,9 @@ import (
 )
 
 // PlanIndexRetention is how long core_plan_index keeps a plan that was never
-// applied after it expired, so a late apply answers plan.expired; after that
-// the plan is plan.not_found. An applied plan is kept, so a repeated apply
-// returns its change, also after a restart.
+// applied after it expired, both by the controller's clock, so a late apply
+// answers plan.expired; after that the plan is plan.not_found. An applied plan
+// is kept, so a repeated apply returns its change, also after a restart.
 const PlanIndexRetention = time.Hour
 
 // Ingester copies a host's agent journal into the audit log;
@@ -197,8 +197,9 @@ func (d *Dispatcher) Resource(ctx context.Context, p core.Principal, hostID, nam
 }
 
 // Plan plans a mutating action where Read would run it, and records the
-// plan's host and action in core_plan_index for Apply. The input of an
-// action with Guards gets the guard context, replacing any the caller sent.
+// plan's host and action in core_plan_index for Apply, together with what the
+// action's Planned records of it. The input of an action with Guards gets the
+// guard context, replacing any the caller sent.
 func (d *Dispatcher) Plan(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage, opts core.PlanOptions) (core.PlanView, error) {
 	def, err := d.action(a, hostID)
 	if err != nil {
@@ -230,27 +231,37 @@ func (d *Dispatcher) Plan(ctx context.Context, p core.Principal, hostID string, 
 		return core.PlanView{}, fmt.Errorf("dispatch: %s on %q answered with a plan for %s/v%d on %s",
 			a, hostID, v.Action, v.Version, v.HostID)
 	}
-	if err := d.remember(ctx, hostID, a, v, ""); err != nil {
+	var planned func(*sql.Tx) error
+	if def.Spec.Planned != nil {
+		planned = func(tx *sql.Tx) error { return def.Spec.Planned(ctx, tx, hostID, v.PlanID, input) }
+	}
+	if err := d.remember(ctx, hostID, a, v, "", planned); err != nil {
 		return core.PlanView{}, err
 	}
 	return v, nil
 }
 
-// remember indexes a plan (register row 69, obligation 1) and deletes the
-// unapplied plans whose retention has passed. repairs names the change a
-// repair plan repairs; "" stores NULL.
-func (d *Dispatcher) remember(ctx context.Context, hostID string, a core.ActionRef, v core.PlanView, repairs string) error {
-	cutoff := d.cfg.Clock.Now().Add(-PlanIndexRetention).UTC().Format(timeFormat)
+// remember indexes a plan (register row 69, obligation 1), runs also, when it
+// is not nil, in the same transaction, and deletes the unapplied plans whose
+// retention has passed. repairs names the change a repair plan repairs; ""
+// stores NULL.
+func (d *Dispatcher) remember(ctx context.Context, hostID string, a core.ActionRef, v core.PlanView, repairs string, also func(*sql.Tx) error) error {
+	// Not the plan's own expiry: a host answers that by its clock, or as it
+	// likes, and must not decide how long the controller keeps its record.
+	now := d.cfg.Clock.Now().UTC()
 	err := d.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			"DELETE FROM core_plan_index WHERE applied = 0 AND expires_at <= ?", cutoff); err != nil {
+			"DELETE FROM core_plan_index WHERE applied = 0 AND expires_at <= ?", now.Add(-PlanIndexRetention).Format(timeFormat)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
 			`INSERT INTO core_plan_index (plan_id, host_id, action, version, expires_at, repairs) VALUES (?, ?, ?, ?, ?, ?)`,
-			v.PlanID, hostID, a.Name, a.Version, v.ExpiresAt.UTC().Format(timeFormat),
+			v.PlanID, hostID, a.Name, a.Version, now.Add(lifecycle.PlanTTL).Format(timeFormat),
 			sql.NullString{String: repairs, Valid: repairs != ""})
-		return err
+		if err != nil || also == nil {
+			return err
+		}
+		return also(tx)
 	})
 	if err != nil {
 		return fmt.Errorf("dispatch: index plan %s: %w", v.PlanID, err)

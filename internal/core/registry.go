@@ -726,6 +726,10 @@ func checkAction(moduleID string, a ActionDef) error {
 		return fmt.Errorf("action %s: only compensable actions name a compensating action", ref)
 	case s.Class == ClassRead && (declaresLockKeys(s) || len(s.LockKeyPrefixes) > 0):
 		return fmt.Errorf("action %s: read actions take no locks", ref)
+	case s.Class == ClassRead && s.Planned != nil:
+		return fmt.Errorf("action %s: a read action has no plan to record", ref)
+	case (s.Planned == nil) != (s.Sent == nil):
+		return fmt.Errorf("action %s: an action declares both Planned and Sent or neither", ref)
 	case s.Refreshes && (s.Class != ClassRead || s.Side != SideAgent || s.Reveal || s.Internal):
 		return fmt.Errorf("action %s: only an agent read action refreshes", ref)
 	case s.Refreshes && s.MinScope != ScopeOperate && s.MinScope != ScopeAdmin:

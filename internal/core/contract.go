@@ -449,7 +449,24 @@ type ActionSpec struct {
 	// Available is the action's own availability check; the error text is
 	// the reason. nil means available whenever the module is.
 	Available func(ctx context.Context, env Env) error
-	MinScope  Scope // raises the scope the class and side require; "" keeps it
+	// Planned and Sent keep a module's own record, in the controller's
+	// database, of what hosts are asked to do, for a module that must not
+	// rely on their word for it. An action declares both or neither.
+	//
+	// Planned runs in the transaction that indexes a plan made from input for
+	// hostID, "" for a controller-side action; its error refuses the plan. A
+	// plan that repairs a change is not recorded. A host names its plans as it
+	// likes, so only hostID and planID together tell one from all others.
+	//
+	// Sent runs in a transaction before the plan is sent to be applied, with
+	// sent true, and its error keeps the plan from being sent. It runs again
+	// with sent false when the caller is told that nothing was done: the apply
+	// was refused or the change failed. While nobody knows, as after a broken
+	// connection, the record stands.
+	Planned func(ctx context.Context, tx *sql.Tx, hostID, planID string, input json.RawMessage) error
+	Sent    func(ctx context.Context, tx *sql.Tx, hostID, planID string, sent bool) error
+
+	MinScope Scope // raises the scope the class and side require; "" keeps it
 	// AdminRecord keeps what the action records from callers below admin on
 	// its host, or on the fleet for a controller-side action: the output of
 	// a change, the states of its effects and the input of its audit

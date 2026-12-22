@@ -254,5 +254,5 @@ func (d *Dispatcher) refuseReleasingRepair(ctx context.Context, planID string) e
 // rememberRepair indexes a repair plan as remember indexes any plan, with the
 // change it repairs.
 func (d *Dispatcher) rememberRepair(ctx context.Context, hostID string, v core.PlanView, target string) error {
-	return d.remember(ctx, hostID, core.ActionRef{Name: v.Action, Version: v.Version}, v, target)
+	return d.remember(ctx, hostID, core.ActionRef{Name: v.Action, Version: v.Version}, v, target, nil)
 }

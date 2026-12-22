@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/controller/audit"
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 )
@@ -182,6 +184,124 @@ func TestApplyOfAnExpiredPlanIsExpired(t *testing.T) {
 	}
 }
 
+// The plan can leave the index while its apply asks the host for something
+// else. An apply the controller has no record of is not sent.
+func TestApplyOfAPlanThatLeftTheIndex(t *testing.T) {
+	h, d := newDispatcher(t)
+	applied := 0
+	var planID string
+	h.clients.Add(testHost, &coretest.FakeAgent{HelloFunc: h.rt.Hello, PlanFunc: h.rt.Plan,
+		AvailabilityFunc: func(context.Context, string) (core.ModuleAvailability, error) {
+			if _, err := h.db.Writer().Exec("DELETE FROM core_plan_index WHERE plan_id = ?", planID); err != nil {
+				t.Error(err)
+			}
+			return core.ModuleAvailability{Module: "kv", Available: true}, nil
+		},
+		ApplyFunc: func(ctx context.Context, p core.Principal, id string, opts core.ApplyOptions) (core.ChangeView, error) {
+			applied++
+			return h.rt.Apply(ctx, p, id, opts)
+		}})
+	planID = h.plan(d, testHost, refSet, `{"name":"a","value":"1"}`).PlanID
+	h.clock.Advance(AvailabilityMaxAge + time.Second)
+	_, err := d.Apply(context.Background(), alice, testHost, refSet, planID, core.ApplyOptions{})
+	_ = wantCode(t, err, errcode.PlanNotFound)
+	if applied != 0 {
+		t.Error("the plan was sent to the host")
+	}
+}
+
+// answers is an agent whose apply runs before, and answers what edit makes of
+// the runtime's answer.
+type answers struct {
+	core.AgentClient
+	before func()
+	edit   func(core.ChangeView, error) (core.ChangeView, error)
+}
+
+func (c answers) Apply(ctx context.Context, p core.Principal, planID string, opts core.ApplyOptions) (core.ChangeView, error) {
+	c.before()
+	return c.edit(c.AgentClient.Apply(ctx, p, planID, opts))
+}
+
+// A module's record of what a host was asked to do says what the caller is
+// told: that it was sent, before the host is asked, and that it was not done
+// only when the answer is a refusal or a change that failed.
+func TestSentSaysWhatTheCallerIsTold(t *testing.T) {
+	refused := func(code errcode.Code) func(core.ChangeView, error) (core.ChangeView, error) {
+		return func(core.ChangeView, error) (core.ChangeView, error) {
+			return core.ChangeView{}, errcode.New(code, "no")
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		edit    func(core.ChangeView, error) (core.ChangeView, error)
+		stands  bool // the record says that the plan was sent
+		applied int  // the plan's mark in the index
+	}{
+		{"done", func(v core.ChangeView, err error) (core.ChangeView, error) { return v, err }, true, 1},
+		{"refused by the action", refused(errcode.BackupsRepoInUse), false, 0},
+		{"refused by a host that is starting", refused(errcode.Recovering), false, 0},
+		{"failed", func(v core.ChangeView, err error) (core.ChangeView, error) {
+			v.State = core.StateFailed
+			return v, err
+		}, false, 1},
+		{"still running", func(v core.ChangeView, err error) (core.ChangeView, error) {
+			v.State = core.StateApplying
+			return v, err
+		}, true, 1},
+		{"no answer", func(core.ChangeView, error) (core.ChangeView, error) {
+			return core.ChangeView{}, errors.New("connection reset")
+		}, true, 1},
+		{"a host that says it is offline", refused(errcode.HostOffline), true, 1},
+		{"failed, by a change of another action", func(v core.ChangeView, err error) (core.ChangeView, error) {
+			v.State, v.Action = core.StateFailed, refSet.Name
+			return v, err
+		}, true, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var planID string
+			var recorded bool
+			var fail error
+			h := newHarnessWith(t, noted{
+				planned: func(context.Context, *sql.Tx, string, string, json.RawMessage) error { return nil },
+				sent: func(_ context.Context, _ *sql.Tx, host, id string, sent bool) error {
+					if host != testHost || id != planID {
+						t.Errorf("Sent names plan %s of %s, want %s of %s", id, host, planID, testHost)
+					}
+					recorded = sent
+					return fail
+				},
+			})
+			d, err := New(h.config(&coretest.MemAudit{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			asked := 0
+			h.clients.Add(testHost, answers{AgentClient: h.rt, edit: c.edit, before: func() {
+				if asked++; !recorded {
+					t.Error("the host was asked before the record was made")
+				}
+			}})
+			planID = h.plan(d, testHost, refDrop, `{"name":"a"}`).PlanID
+
+			fail = errors.New("no room for a record")
+			if _, err := d.Apply(context.Background(), alice, testHost, refDrop, planID, core.ApplyOptions{}); !errors.Is(err, fail) || asked != 0 {
+				t.Errorf("an apply the module could not record: %v, asked the host %d times; want its error and none", err, asked)
+			}
+			recorded, fail = false, nil
+			if _, err := d.Apply(context.Background(), alice, testHost, refDrop, planID, core.ApplyOptions{}); asked != 1 {
+				t.Fatalf("Apply: %v, asked the host %d times, want once", err, asked)
+			}
+			if recorded != c.stands {
+				t.Errorf("the record says that the plan was sent: %v, want %v", recorded, c.stands)
+			}
+			if n := h.count("SELECT applied FROM core_plan_index WHERE plan_id = ?", planID); n != c.applied {
+				t.Errorf("applied = %d, want %d", n, c.applied)
+			}
+		})
+	}
+}
+
 func TestNoChangeOnlyForRefusalsBeforeACommit(t *testing.T) {
 	cases := []struct {
 		err  error
@@ -197,11 +317,18 @@ func TestNoChangeOnlyForRefusalsBeforeACommit(t *testing.T) {
 		{errcode.New(errcode.ActionUnknown, "unknown action"), true},
 		{errcode.New(errcode.PlanStateChanged, "the state changed"), true},
 		{fmt.Errorf("agent: apply: %w", errcode.New(errcode.PlanExpired, "the plan expired")), true},
+		{errcode.New(errcode.Recovering, "recovery is still starting"), true},
+		{errcode.New(errcode.Uninstalling, "the host is being uninstalled"), true},
+		{errcode.New(errcode.BackupsRepoInUse, "a plan uses the repository"), true},
+		{errcode.New(errcode.NotFound, "no such thing"), true},
 		{errcode.New(errcode.Internal, ""), false},
 		{errcode.New(errcode.PlanPrincipalMismatch, "another principal"), false},
 		{errcode.New(errcode.Unavailable, "shutting down"), false},
 		{errcode.New(errcode.HostOffline, "host h1 is offline"), false},
 		{errcode.New(errcode.ChangeNotPending, "change c1 is confirmed"), false},
+		{errcode.New(errcode.ChangeNotFound, "no change c1"), false},
+		{errcode.New(errcode.ChangeBusy, "change c1 is owned by engine"), false},
+		{errcode.New(errcode.DeadlineExceeded, "it did not finish"), false},
 		{errors.New("connection reset"), false},
 	}
 	for _, c := range cases {

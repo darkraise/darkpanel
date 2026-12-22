@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -20,7 +21,8 @@ import (
 // the host's cached availability of a's module, so the next request asks the
 // agent again. A returned view of another host, action or version is refused
 // before it is recorded. A repair plan whose target is a step of a composite
-// being released is core.change_busy.
+// being released is core.change_busy. What the action's Sent records says the
+// same as the answer returned here.
 func (d *Dispatcher) Apply(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, planID string, opts core.ApplyOptions) (core.ChangeView, error) {
 	if err := d.admitMutation(ctx); err != nil {
 		return core.ChangeView{}, err
@@ -62,23 +64,21 @@ func (d *Dispatcher) Apply(ctx context.Context, p core.Principal, hostID string,
 			return core.ChangeView{}, errcode.Wrap(errcode.LockHeld, err, "plan "+planID+" is being applied by another request")
 		}
 		defer unlock()
-		claimed, err := d.markApplied(ctx, planID)
+		claimed, err := d.markApplied(ctx, planID, hostID, def)
 		if err != nil {
 			return core.ChangeView{}, err
 		}
 		v, err := apply()
-		if err != nil && v.ID == "" && claimed && noChange(err) {
-			if err := d.unmarkApplied(context.WithoutCancel(ctx), planID); err != nil {
-				d.cfg.Log.Error("dispatch: unmark plan", "plan", planID, "error", err)
+		if v.ID != "" {
+			if refused := checkApplied(v, hostID, a); refused != nil {
+				return core.ChangeView{}, refused
 			}
+		}
+		if claimed {
+			d.takeBack(context.WithoutCancel(ctx), planID, hostID, def, v, err)
 		}
 		return v, err
 	}()
-	if v.ID != "" {
-		if refused := checkApplied(v, hostID, a); refused != nil {
-			return core.ChangeView{}, refused
-		}
-	}
 	if v.ID != "" && def.Spec.Side == core.SideAgent {
 		d.index(ctx, hostID, v)
 		d.ingest(ctx, hostID)
@@ -102,6 +102,10 @@ func (d *Dispatcher) planFor(ctx context.Context, planID, hostID string, a core.
 	case found:
 		return nil
 	}
+	return noPlan(planID, hostID, a)
+}
+
+func noPlan(planID, hostID string, a core.ActionRef) error {
 	detail := fmt.Sprintf("no plan %s for %s", planID, a)
 	if hostID != "" {
 		detail += " on host " + hostID
@@ -109,12 +113,13 @@ func (d *Dispatcher) planFor(ctx context.Context, planID, hostID string, a core.
 	return errcode.New(errcode.PlanNotFound, detail)
 }
 
-// markApplied sets the applied flag of planID and reports whether this call
-// set it. Only that call may clear it again: a refused repeat of a plan that
-// already has a change, such as another principal's, must leave it set. An
-// applied plan is kept in core_plan_index; an unapplied one is deleted after
-// its retention.
-func (d *Dispatcher) markApplied(ctx context.Context, planID string) (bool, error) {
+// markApplied sets the applied flag of planID, runs the action's Sent and
+// reports whether this call set the flag. Only that call may clear it again: a
+// refused repeat of a plan that already has a change, such as another
+// principal's, must leave it set. An applied plan is kept in core_plan_index;
+// an unapplied one is deleted after its retention, which may pass after planFor
+// saw it. The plan is refused then: its apply would leave no record.
+func (d *Dispatcher) markApplied(ctx context.Context, planID, hostID string, def core.ActionDef) (bool, error) {
 	var claimed bool
 	err := d.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "UPDATE core_plan_index SET applied = 1 WHERE plan_id = ? AND applied = 0", planID)
@@ -122,13 +127,53 @@ func (d *Dispatcher) markApplied(ctx context.Context, planID string) (bool, erro
 			return err
 		}
 		n, err := res.RowsAffected()
-		claimed = n == 1
-		return err
+		if err != nil {
+			return err
+		}
+		if claimed = n == 1; !claimed {
+			var held bool
+			err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM core_plan_index WHERE plan_id = ?)", planID).Scan(&held)
+			if err != nil || held {
+				return err
+			}
+			return noPlan(planID, hostID, def.Ref())
+		}
+		if def.Spec.Sent == nil {
+			return nil
+		}
+		return def.Spec.Sent(ctx, tx, hostID, planID, true)
 	})
-	if err != nil {
+	var coded *errcode.Error
+	switch {
+	case errors.As(err, &coded):
+		return false, err
+	case err != nil:
 		return false, fmt.Errorf("dispatch: mark plan %s: %w", planID, err)
 	}
 	return claimed, nil
+}
+
+// takeBack records that planID did nothing, when the answer v and err says so:
+// it was refused, which also leaves the plan unmarked, or its change failed.
+func (d *Dispatcher) takeBack(ctx context.Context, planID, hostID string, def core.ActionDef, v core.ChangeView, err error) {
+	refused := v.ID == "" && noChange(err)
+	if !refused && v.State != core.StateFailed {
+		return
+	}
+	err = d.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
+		if refused {
+			if _, err := tx.ExecContext(ctx, "UPDATE core_plan_index SET applied = 0 WHERE plan_id = ?", planID); err != nil {
+				return err
+			}
+		}
+		if def.Spec.Sent == nil {
+			return nil
+		}
+		return def.Spec.Sent(ctx, tx, hostID, planID, false)
+	})
+	if err != nil {
+		d.cfg.Log.Error("dispatch: unmark plan", "plan", planID, "error", err)
+	}
 }
 
 // checkApplied refuses the view of an apply that names another host, action
@@ -143,32 +188,25 @@ func checkApplied(v core.ChangeView, hostID string, a core.ActionRef) error {
 	return err
 }
 
-// noChange reports whether err is a refusal the engines answer before any
-// change is committed, so the plan may be unmarked. Every other error keeps
-// it marked: a lost reply or an internal error may follow a committed
-// change, plan.principal_mismatch is checked before the plan's change is
-// looked up, so another principal's concurrent apply may hold one, and a code
-// not listed here is not known to precede a commit.
+// noChange reports whether err is a refusal that was answered before any
+// change was committed, so the plan may be unmarked. The engines answer a code
+// only then: what a handler returns once its change is committed is recorded in
+// the change. An error without a code keeps the plan marked, since a lost reply
+// or an internal error may follow a committed change, and so do these codes:
+// three name a change, plan.principal_mismatch is checked before the plan's
+// change is looked up, so another principal's concurrent apply may hold one,
+// and the others say that no answer was had.
 func noChange(err error) bool {
-	switch errcode.From(err).Code {
-	case errcode.PlanNotFound, errcode.PlanExpired, errcode.InvalidInput, errcode.PlanConfirmationNeeded,
-		errcode.PlanGuardFailed, errcode.ModuleUnavailable, errcode.LockHeld, errcode.ActionUnknown,
-		errcode.PlanStateChanged:
-		return true
+	var coded *errcode.Error
+	if !errors.As(err, &coded) {
+		return false
 	}
-	return false
-}
-
-// unmarkApplied clears the applied flag that markApplied set.
-func (d *Dispatcher) unmarkApplied(ctx context.Context, planID string) error {
-	err := d.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE core_plan_index SET applied = 0 WHERE plan_id = ?", planID)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("dispatch: unmark plan %s: %w", planID, err)
+	switch coded.Code {
+	case errcode.Internal, errcode.Unavailable, errcode.HostOffline, errcode.DeadlineExceeded, errcode.PlanPrincipalMismatch,
+		errcode.ChangeNotFound, errcode.ChangeNotPending, errcode.ChangeBusy:
+		return false
 	}
-	return nil
+	return true
 }
 
 // index records the host of an agent change, so Change, Confirm and Revert
