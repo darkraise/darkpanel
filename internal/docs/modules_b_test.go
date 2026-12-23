@@ -216,6 +216,26 @@ func TestDnSecurityCheckSaysWhatItSees(t *testing.T) {
 	}
 }
 
+// TestDnTemporaryUserGoesToAnOrdinaryUser: what a restore's temporary user owns
+// can hold code of the dump, which runs with the rights of whoever gets it. The
+// commands may not hand it to the superuser, who owns every database that was
+// added on the Databases tab.
+func TestDnTemporaryUserGoesToAnOrdinaryUser(t *testing.T) {
+	const page = "docs/user/modules/backups.md"
+	_, section, found := strings.Cut(dcRead(t, page), "### Removing a temporary user by hand\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	heirs := regexp.MustCompile(`(?:REASSIGN OWNED BY "[^"]*"|OWNER) TO (\S+?)'`).FindAllStringSubmatch(section, -1)
+	if !found || len(heirs) == 0 {
+		t.Fatalf("%s does not say how to give away what a temporary user owns", page)
+	}
+	for _, heir := range heirs {
+		if heir[1] != "app" {
+			t.Errorf("%s gives it to %s, want app, whom the text explains", page, heir[1])
+		}
+	}
+	dcSays(t, page, "`app` for one of the users that the plan of the restore named", "Never name `postgres` there")
+}
+
 func TestDnPagesHaveTheirSections(t *testing.T) {
 	for _, p := range dnPages {
 		t.Run(p.module, func(t *testing.T) {

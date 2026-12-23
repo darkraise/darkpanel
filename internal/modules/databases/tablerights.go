@@ -15,16 +15,19 @@ import (
 
 const (
 	// pgRights begins a WITH. objects are what TableRights records: the schema
-	// public (n), its relations (r, and S for sequences) and what each role gives
-	// others on those it makes later (d). pre and ref name one in a statement.
+	// public (n), its relations (r, and S for sequences), what each role gives
+	// others on those it makes later (d), and the relations of other schemas (o),
+	// of which only the owner counts. pre and ref name one in a statement.
 	// rights has a row for each right somebody but the owner has on one, and
 	// one without a who for an object on which nobody has any. who is 0 for
 	// PUBLIC.
 	pgRights = `WITH objects AS (
   SELECT 'n' AS key, 0::oid AS id, nspowner AS owner, nspacl AS acl, '' AS pre, 'SCHEMA public' AS ref FROM pg_namespace WHERE nspname = 'public'
-  UNION ALL SELECT CASE c.relkind WHEN 'S' THEN 'S' ELSE 'r' END || c.relname, c.oid, c.relowner, c.relacl, '',
-      format('%s public.%I', CASE c.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, c.relname)
-    FROM pg_class c WHERE c.relnamespace = to_regnamespace('public') AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+  UNION ALL SELECT CASE WHEN n.nspname <> 'public' THEN 'o' || format('%I.', n.nspname) WHEN c.relkind = 'S' THEN 'S' ELSE 'r' END || c.relname,
+      c.oid, c.relowner, CASE n.nspname WHEN 'public' THEN c.relacl END, '',
+      format('%s %I.%I', CASE c.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, n.nspname, c.relname)
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
   UNION ALL SELECT 'd' || k.kind || m.oid, 0, m.oid, d.defaclacl, format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public ', m.rolname), k.word
     FROM pg_roles m CROSS JOIN (VALUES ('r', 'TABLES'), ('S', 'SEQUENCES')) k(kind, word)
       LEFT JOIN pg_default_acl d ON d.defaclrole = m.oid AND d.defaclobjtype = k.kind::"char" AND d.defaclnamespace = to_regnamespace('public')
@@ -34,7 +37,7 @@ rights AS (
     FROM objects o LEFT JOIN LATERAL aclexplode(o.acl) a ON a.grantee <> o.owner
   UNION SELECT o.key, o.id, o.owner, a.grantee, a.is_grantable, t.attname, a.privilege_type
     FROM objects o JOIN pg_attribute t ON t.attrelid = o.id AND NOT t.attisdropped CROSS JOIN LATERAL aclexplode(t.attacl) a
-    WHERE a.grantee <> o.owner),
+    WHERE a.grantee <> o.owner AND o.key NOT LIKE 'o%'),
 `
 	// pgRecord are the rows of the record in :rows, which is hexadecimal and so
 	// goes into a statement as it is. A row u is a role the record knows of: one
@@ -73,13 +76,14 @@ SELECT here.db || ':' || encode(convert_to((SELECT json_agg(json_strip_nulls(to_
 	// pgRepeatRights runs after the load, with the record. was are its rights,
 	// one in a row, want those that everybody but the owner is to have, and
 	// owners whom each object is to belong to. An object that the record names is
-	// as it was. One of a role that is gone counts as a new one, and one that was
-	// the superuser's goes to the owner in the dump, whom an earlier load may have
-	// missed, unless that one may make no tables here. fresh are the relations
-	// that the database lacked: on those a user has no more than their owner gives
-	// on new ones, and nothing when the dump closes one to him. It does so to
-	// those who had a right on any table then. What the record does not know of a
-	// role stays.
+	// as it was, but a relation stays with its owner in the dump unless the one
+	// it had is an ordinary user: PostgreSQL runs the code of an index with the
+	// rights of the table's owner, also by itself. A dump has no code that runs
+	// with those of a schema's owner. One of a role that is gone counts as a new
+	// one. fresh are the relations that the database lacked: on those a user has
+	// no more than their owner gives on new ones, and nothing when the dump
+	// closes one to him. It does so to those who had a right on any table then.
+	// What the record does not know of a role stays.
 	pgRepeatRights = `BEGIN;
 ` + pgRights + `record AS (SELECT * FROM ` + pgRecord + `),
 was AS (SELECT r.key, r.id, r.owner, r.who, COALESCE(r.opt, false) AS opt, r.col, w.what
@@ -89,9 +93,9 @@ made AS (SELECT * FROM objects o WHERE id <> 0 AND NOT EXISTS (SELECT FROM was w
 fresh AS (SELECT * FROM made o WHERE NOT EXISTS (SELECT FROM was w WHERE w.key = o.key)),
 knew AS (SELECT n.who FROM now n JOIN made USING (key) UNION SELECT owner FROM made),
 opened AS (SELECT o.key, w.who, w.opt, w.what FROM fresh o JOIN was w ON w.key = 'd' || left(o.key, 1) || o.owner),
-owners AS (SELECT o.key, CASE WHEN w.owner IS NULL OR o.id <> 0 AND r.rolsuper AND (o.owner NOT IN (SELECT who FROM was WHERE key = 'n' AND who IS NOT NULL)
-      OR EXISTS (SELECT FROM was n WHERE n.key = 'n' AND n.who = o.owner AND n.what = 'CREATE')) THEN o.owner ELSE w.owner END AS owner
-  FROM objects o LEFT JOIN (SELECT DISTINCT key, owner FROM was) w USING (key) LEFT JOIN pg_roles r ON r.oid = w.owner),
+ordinary AS (SELECT r.oid FROM pg_roles r WHERE r.oid IN (SELECT owner FROM was) AND NOT (` + pgIsLoader + `) AND ` + pgOrdinary + `),
+owners AS (SELECT o.key, CASE WHEN w.owner IN (SELECT oid FROM ordinary) OR o.id = 0 THEN COALESCE(w.owner, o.owner) ELSE o.owner END AS owner
+  FROM objects o LEFT JOIN (SELECT DISTINCT key, owner FROM was) w USING (key)),
 want AS (SELECT t.* FROM (
     SELECT w.key, w.who, w.opt, w.col, w.what FROM was w JOIN objects o USING (key)
       WHERE w.col IS NULL OR EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = o.id AND a.attname = w.col AND NOT a.attisdropped)
@@ -104,7 +108,7 @@ differ AS (SELECT key FROM (TABLE now EXCEPT TABLE want) x UNION SELECT key FROM
   UNION SELECT key FROM owners k JOIN objects o USING (key) WHERE k.owner <> o.owner)
 SELECT statement FROM (
   SELECT 1, format('ALTER %s OWNER TO %I', o.ref, r.rolname) FROM owners k JOIN objects o USING (key) JOIN pg_roles r ON r.oid = k.owner
-    WHERE k.owner <> o.owner AND NOT EXISTS (SELECT FROM pg_depend p WHERE o.key LIKE 'S%' AND p.classid = 'pg_class'::regclass AND p.objid = o.id
+    WHERE k.owner <> o.owner AND NOT EXISTS (SELECT FROM pg_depend p WHERE o.ref LIKE 'SEQUENCE %' AND p.classid = 'pg_class'::regclass AND p.objid = o.id
       AND p.refclassid = 'pg_class'::regclass AND p.refobjsubid <> 0) -- that of a column goes with its table
   UNION ALL SELECT 2, format('%sREVOKE ALL ON %s FROM %s CASCADE', o.pre, o.ref, string_agg(DISTINCT quote_ident(COALESCE(r.rolname, 'public')), ', '))
     FROM differ JOIN objects o USING (key) JOIN owners k USING (key) JOIN now n USING (key) LEFT JOIN pg_roles r ON r.oid = n.who

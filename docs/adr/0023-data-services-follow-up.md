@@ -104,6 +104,10 @@ For the restore of a PostgreSQL database:
   expiry date in the past, signs in on the container's own socket, and is
   removed after the load. The session never had other rights, so nothing in a
   dump leads back to any.
+- **A table stays with its owner of today when he is an ordinary user.** Else
+  it goes to its owner in the dump. A restore never gives one to a user with
+  rights over the instance: the code in an index of the dump would run with
+  them at the next `ANALYZE`, which PostgreSQL starts by itself.
 - **Superuser rights are an input, never a fallback.** What the list of the
   dump shows to need them is refused in the plan. An admin who sets `superuser`
   reads in the plan what that allows.

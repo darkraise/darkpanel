@@ -321,6 +321,10 @@ type LoadChoice struct {
 	// and Gone the partitions that go with their table and that the dump does
 	// not hold.
 	Stays, Gone []string
+	// Back are the tables and views, each with its owner in the dump, that go to
+	// that one because their owners now, BackFrom, are no ordinary users: code in
+	// the dump would run with their rights.
+	Back, BackFrom []string
 	// Left counts the rights and comments left out, because their object is
 	// none of the users'.
 	Left int
@@ -379,7 +383,11 @@ func ChooseLoad(list []byte, f LoadFacts, inPlace, superuser bool) (LoadChoice, 
 	}
 	slices.Sort(c.Stays)
 
-	owner := c.chooseUsers(entries, f, dumpOwner, inPlace)
+	ordinary := map[string]bool{}
+	for _, u := range f.Users {
+		ordinary[u.Name] = u.Plain
+	}
+	owner := c.chooseUsers(entries, f, ordinary, dumpOwner, inPlace)
 	ours := func(user string) bool {
 		if user == "pg_database_owner" {
 			user = owner
@@ -454,7 +462,19 @@ func ChooseLoad(list []byte, f LoadFacts, inPlace, superuser bool) (LoadChoice, 
 	if inPlace {
 		c.Gone = partitionsGone(chosen, f.Partitions)
 		chosen = c.attachedFirst(chosen, f.Attached)
-		c.needFirst(chosen, f.Relations)
+		now := map[string]LoadRelation{}
+		for name, r := range f.Relations {
+			now[flat(name)] = r
+		}
+		c.needFirst(chosen, now)
+		for _, e := range chosen {
+			if r, exists := now[e.path()]; exists && r.entryKind() == e.kind.name && !ordinary[r.Owner] && r.Owner != e.owner {
+				c.Back = append(c.Back, dotted(e.path())+" ("+e.owner+")")
+				c.BackFrom = append(c.BackFrom, r.Owner)
+			}
+		}
+		slices.Sort(c.Back)
+		c.BackFrom = sortedOnce(c.BackFrom)
 		if f.Full && !superuser {
 			c.First = append(c.First, "raise the connection limit of the database, which lets in nobody else")
 		}
@@ -494,11 +514,7 @@ func serverRole(name string) bool { return strings.HasPrefix(name, "pg_") }
 // of a database that the restore makes, and answers who the database's owner
 // is then. An entry of default rights makes nobody a user: it is about
 // objects that somebody may make some day.
-func (c *LoadChoice) chooseUsers(entries []dumpEntry, f LoadFacts, dumpOwner string, inPlace bool) string {
-	ordinary := map[string]bool{}
-	for _, u := range f.Users {
-		ordinary[u.Name] = u.Plain
-	}
+func (c *LoadChoice) chooseUsers(entries []dumpEntry, f LoadFacts, ordinary map[string]bool, dumpOwner string, inPlace bool) string {
 	owns := map[string]int{}
 	for _, e := range entries {
 		if ordinary[e.owner] && e.kind.name != "DEFAULT ACL" {
@@ -589,13 +605,9 @@ func (c *LoadChoice) attachedFirst(entries []dumpEntry, attached map[string]stri
 // that has become one of another kind, and no view that is grouped by a key:
 // such a view is first emptied, by CREATE OR REPLACE VIEW, which takes no
 // other columns and needs the schema. The columns are compared by ReadNames,
-// because the list does not hold those of the dump. relations are the ones
-// the database has.
-func (c *LoadChoice) needFirst(entries []dumpEntry, relations map[string]LoadRelation) {
-	now := map[string]LoadRelation{}
-	for name, r := range relations {
-		now[flat(name)] = r
-	}
+// because the list does not hold those of the dump. now are the relations of
+// the database.
+func (c *LoadChoice) needFirst(entries []dumpEntry, now map[string]LoadRelation) {
 	longest := longestKey(now)
 	emptied, made := map[string]bool{}, map[string]string{}
 	for _, e := range entries {

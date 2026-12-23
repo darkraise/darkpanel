@@ -203,6 +203,13 @@ func TestPlanLines(t *testing.T) {
 		{"rights are left out", overShop, []func(*dbRig){
 			holding("1259 TABLE public orders app", "1259 TABLE public carts web", "0 COMMENT - EXTENSION pgcrypto postgres", "826 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES postgres"),
 		}, []string{"  2 rights and comments are left out: they belong to the superuser, or to users who own nothing here"}, nil},
+		{"tables that the superuser owns now", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) {
+			f.Users = append(f.Users, databases.LoadName{Name: "dba"})
+			f.Relations = map[string]databases.LoadRelation{"public orders": {Kind: "r", Owner: "postgres"}, "public carts": {Kind: "r", Owner: "dba"}}
+		})}, []string{"~ tables that belong to dba and postgres now go to their owner in the dump: public.carts (web), public.orders (app)"}, nil},
+		{"tables that another ordinary user owns now", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) {
+			f.Relations = map[string]databases.LoadRelation{"public orders": {Kind: "r", Owner: "web"}, "public carts": {Kind: "r", Owner: "app"}}
+		})}, nil, nil},
 		{"the superuser owns something now", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) { f.Owners = append(f.Owners, "postgres") })},
 			[]string{"  database shop holds objects of postgres now, so going back to its present state will need superuser rights"}, nil},
 		{"PostgreSQL 15 and a user made with NOINHERIT", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) { f.NoInherit = []string{"reader", "web"} })},
@@ -728,6 +735,7 @@ func TestLoadState(t *testing.T) {
 		"the views":                     func(l *pgLoad) { l.choice.ViewIDs = nil },
 		"what stays":                    func(l *pgLoad) { l.choice.Stays = nil },
 		"the partitions that go":        func(l *pgLoad) { l.choice.Gone = nil },
+		"the tables that go back":       func(l *pgLoad) { l.choice.Back = []string{"public.orders (app)"} },
 		"how many rights are left out":  func(l *pgLoad) { l.choice.Left = 2 },
 		"a schema public that is made":  func(l *pgLoad) { l.choice.MakePublic = true },
 	} {

@@ -870,10 +870,16 @@ plan: give users who do not trust each other instances of their own.
   plan can open it and create in it. Nobody else can until you add a user for
   it on the **Databases** tab.
 
-**Owners and rights.** In a database that is there, the owners and the rights
-on the schema `public`, its tables and their columns are afterwards what they
-are now: users made since the dump keep theirs, and nobody gets one back that
-was taken from them since. On a table that the database lacks now, a user gets
+**Owners.** In a database that is there, a table stays with the user who owns
+it now, also when the dump names another. A table that belongs to `postgres`
+now, or to a user with rights over the whole instance, goes to its owner in the
+dump instead, and the plan names it: PostgreSQL runs code of a table, such as
+the function of an index, with the rights of the table's owner, also by itself.
+Functions and other objects belong to their owner in the dump.
+
+**Rights.** In a database that is there, the rights on the schema `public`, its
+tables and their columns are afterwards what they are now: users made since the
+dump keep theirs, and nobody gets one back that was taken from them since. On a table that the database lacks now, a user gets
 no more than on a new one, and one whom the dump knows no more than it gives
 him. Rights on other schemas are those of the dump. When a restore could not
 give the rights back, the next one of that database goes by the rights from
@@ -1006,9 +1012,16 @@ sudo docker exec darkpanel-db-shop-db psql -U postgres \
 
 When the temporary user of a restore could not be removed, the change says so,
 the **Databases** tab marks it "Temporary, made by a restore", and the next
-restore into the instance tries again. To remove it yourself, take it out of
-each database in which it holds something. `DROP ROLE` names those as long as
-there are any. `shop` stands for the database and `app` for its owner:
+restore into the instance tries again. What it owns goes to one of the users
+who loaded the dump. When none of them is left, it stays until you remove it.
+
+To do that, take it out of each database in which it holds something. `DROP
+ROLE` names those as long as there are any. `shop` stands for the database and
+`app` for one of the users that the plan of the restore named, or for another
+user who works in the database when they are gone. Never name `postgres` there,
+also when the database belongs to it: code in the dump can have made a table for
+the temporary user, and PostgreSQL would run the functions of its indexes as the
+superuser.
 
 ```sh
 sudo docker exec darkpanel-db-shop-db psql -U postgres -d shop \

@@ -108,7 +108,7 @@ func newPGFake(f *dumpFake) *pgFake {
 			Extensions: []string{"plpgsql"},
 			Schemas:    []databases.LoadSchema{{Name: "public", Owner: "pg_database_owner"}, {Name: "pg_catalog", Owner: "postgres"}},
 			Relations: map[string]databases.LoadRelation{
-				"public orders": {Kind: "r", Columns: []string{"id"}}, "public carts": {Kind: "r", Columns: []string{"id"}},
+				"public orders": {Kind: "r", Owner: "app", Columns: []string{"id"}}, "public carts": {Kind: "r", Owner: "web", Columns: []string{"id"}},
 			},
 		},
 	}

@@ -169,7 +169,7 @@ func (l pgLoad) refusal(t inplaceTarget) error {
 // themselves, so they are no part of it.
 func (l pgLoad) state() (string, error) {
 	c := l.choice
-	b, err := json.Marshal([]any{l.inPlace, l.superuser, l.facts.Owner, c.Owner, c.Users, c.IDs, c.ViewIDs, c.Stays, c.Gone, c.Left, c.MakePublic})
+	b, err := json.Marshal([]any{l.inPlace, l.superuser, l.facts.Owner, c.Owner, c.Users, c.IDs, c.ViewIDs, c.Stays, c.Gone, c.Back, c.Left, c.MakePublic})
 	return string(b), err
 }
 
@@ -271,6 +271,9 @@ func (l pgLoad) lines(t inplaceTarget, in RestoreInplaceInput, snap resticSnapsh
 		line(" ", "tables that the dump holds get its indexes, triggers, policies and other parts, and lose those made since; "+
 			"tables, functions and other objects that it does not hold stay as they are%s", except)
 		line(" ", "the users database %s has now keep their rights on the tables of its schema public, and get none back that they do not have now", t.db)
+	}
+	if len(c.Back) > 0 {
+		line("~", "tables that belong to %s now go to their owner in the dump: %s", together(c.BackFrom), someOf(c.Back, maxNames))
 	}
 	if len(c.Stays) > 0 {
 		line(" ", "the database keeps what it has of these: %s", someOf(c.Stays, maxNames))

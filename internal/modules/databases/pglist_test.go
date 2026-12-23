@@ -624,6 +624,31 @@ func TestChoosePartitionsThatGo(t *testing.T) {
 	}
 }
 
+// A table of a user with rights over the instance goes to its owner in the dump,
+// which the plan says. One that belongs to an ordinary user stays his.
+func TestChooseTablesThatGoBack(t *testing.T) {
+	f := shopFacts()
+	f.Users = append(f.Users, LoadName{Name: "dba"})
+	f.Relations = map[string]LoadRelation{
+		"public a": {Kind: "r", Owner: "app"}, "public b": {Kind: "r", Owner: "web"}, "public of\npostgres": {Kind: "p", Owner: "postgres"}, "public v": {Kind: "v", Owner: "dba"},
+		"s m": {Kind: "m", Owner: testLoader}, "public other": {Kind: "r", Owner: "postgres"}, "public k": {Kind: "v", Owner: "postgres"},
+	}
+	lines := []string{"TABLE public a app", "TABLE public b app", "TABLE public of postgres app", "VIEW public v web", "MATERIALIZED VIEW s m app", "TABLE public new app",
+		"SEQUENCE public other app", "TABLE public k app", "TABLE DATA public b app"}
+	c := choose(t, f, true, false, lines...)
+	if want := []string{"public.of postgres (app)", "public.v (web)", "s.m (app)"}; !slices.Equal(c.Back, want) || !slices.Equal(c.BackFrom, []string{testLoader, "dba", "postgres"}) {
+		t.Errorf("the tables %q go back from %q, want %q", c.Back, c.BackFrom, want)
+	}
+	// The superuser's rights bring back what the dump has of him.
+	c = choose(t, f, true, true, "TABLE public a postgres", "TABLE public of postgres postgres", "VIEW public v postgres")
+	if want := []string{"public.v (postgres)"}; !slices.Equal(c.Back, want) || !slices.Equal(c.BackFrom, []string{"dba"}) {
+		t.Errorf("with the superuser's rights the tables %q go back from %q, want %q", c.Back, c.BackFrom, want)
+	}
+	if c := choose(t, f, false, false, lines...); len(c.Back) != 0 {
+		t.Errorf("into a new database the tables %q go back", c.Back)
+	}
+}
+
 func TestChooseNothing(t *testing.T) {
 	fresh := []string{"DATABASE - shop postgres", "ACL - DATABASE shop postgres", "ACL - SCHEMA public pg_database_owner",
 		"DEFAULT ACL public DEFAULT x postgres", "DEFAULT ACL public DEFAULT x app", "SCHEMA - public app", "ACL - LANGUAGE sql app"}

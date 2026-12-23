@@ -45,7 +45,7 @@ func TestPostgresLoadLive(t *testing.T) {
 			}{
 				{"same", pg.same}, {"superusers-own", pg.superusersOwn}, {"group", pg.group}, {"temporary", pg.temporary}, {"foreign-data", pg.foreignData},
 				{"changed", pg.changed}, {"encodings", pg.encodings}, {"names", pg.names}, {"leftover", pg.leftover}, {"no-inherit", pg.noInherit},
-				{"hostile", pg.hostile}, {"planted", pg.planted}, {"refused", pg.refused}, {"alone", pg.alone}, {"views", pg.views},
+				{"hostile", pg.hostile}, {"owners", pg.owners}, {"planted", pg.planted}, {"refused", pg.refused}, {"alone", pg.alone}, {"views", pg.views},
 				{"no-room", pg.noRoom}, {"limit", pg.limit}, {"cut-off", pg.cutOff}, {"held-up", pg.heldUp}, {"closed", pg.closed},
 				{"network", pg.network}, {"empty", pg.empty}, {"users", pg.users}, {"session", pg.session}, {"ordinary", pg.ordinary}, {"log", pg.log},
 			} {
@@ -483,13 +483,14 @@ func (pg livePG) same(t *testing.T) {
 		t.Fatal("the damage left no trace")
 	}
 	c := pg.mustRestore(t, dump, "zoo", "zoo", false)
+	if owner := pg.super(t, "zoo", "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'z.webs'::regclass"); owner != "zoo_app" {
+		t.Errorf("the table that changed hands since the dump belongs to %s, want its owner of today", owner)
+	}
+	pg.super(t, "zoo", "ALTER TABLE z.webs OWNER TO web")
 	wantSameText(t, "in place", pg.text(t, "zoo"), want)
 	if !slices.Equal(c.Users, []string{"zoo_app", "web"}) || !slices.Equal(c.Gone, []string{"public.p2024"}) || c.Left != 0 ||
 		!slices.Contains(c.Stays, "extension uuid-ossp") || !slices.Contains(c.Stays, "schema My Schema") {
 		t.Errorf("the choice in place is %+v, want the two owners, the partition made since named, nothing left out, and what the database keeps", c)
-	}
-	if owner := pg.super(t, "zoo", "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'z.webs'::regclass"); owner != "web" {
-		t.Errorf("the table that changed hands since the dump belongs to %s, want its old owner", owner)
 	}
 
 	pg.super(t, "zoo", "DROP SCHEMA public CASCADE; DROP SCHEMA w CASCADE; DROP SCHEMA \"My Schema\" CASCADE")
@@ -764,8 +765,23 @@ func (pg livePG) leftover(t *testing.T) {
 		})
 	}
 
-	// Where nobody else owns anything, its table goes to the owner of the
-	// database and is not dropped with it.
+	// Where no ordinary user is left, its table goes to nobody, because its code
+	// would run with the rights of the new owner, and is not dropped with it
+	// either: the loader stays until somebody gives the table away.
+	stays := func(db, table, user string) {
+		t.Helper()
+		if err := RemoveLoader(t.Context(), pg.api, pg.inst, old); err == nil || !strings.Contains(err.Error(), "no ordinary user is left to take that") {
+			t.Errorf("the removal of a loader that nobody can take over from answers %v", err)
+		}
+		if owner := pg.super(t, db, "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public."+table+"'::regclass"); owner != old {
+			t.Errorf("the loader's table in %s belongs to %s, want the loader", db, owner)
+		}
+		if got := pg.trapped(t, db); got != "" {
+			t.Errorf("the table's code has used rights and made %s", got)
+		}
+		pg.super(t, db, `REASSIGN OWNED BY "`+old+`" TO `+user)
+		pg.remove(t, LoadChoice{}, old)
+	}
 	if err := createDatabase(t.Context(), pg.api, pg.inst, "nobodys", "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -773,11 +789,28 @@ func (pg livePG) leftover(t *testing.T) {
 	pg.super(t, "nobodys", `CREATE TABLE public.its_own (i int); ALTER TABLE public.its_own OWNER TO "`+old+`"`)
 	dump = pg.dump(t, "nobodys")
 	pg.remove(t, users, old)
-	if c := pg.mustRestore(t, dump, "nobodys_new", "nobodys", true); len(c.Users) != 0 || !slices.Equal(c.Loaders, []string{old}) {
+	c, _, _ := pg.choose(t, dump, "nobodys_new", "nobodys", true)
+	if len(c.Users) != 0 || !slices.Equal(c.Loaders, []string{old}) {
 		t.Errorf("the choice is %+v, want the old loader named and nobody else", c)
 	}
-	if owner := pg.super(t, "nobodys_new", "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.its_own'::regclass"); owner != "postgres" {
-		t.Errorf("the old loader's table belongs to %s, want the owner of the database", owner)
+	pg.prepare(t, c, "nobodys_new", old, true, false)
+	if l := pg.load(t, c, dump, "nobodys_new", old, true, false); l.code != 0 {
+		t.Fatalf("the load exited %d: %s", l.code, l.errs)
+	}
+	stays("nobodys_new", "its_own", "left_app")
+
+	// So it is when its users were dropped since, and with one who may do more by
+	// now.
+	for _, tt := range []struct{ since, back string }{
+		{"DROP OWNED BY left_gone; DROP ROLE left_gone", ""},
+		{"ALTER ROLE left_gone CREATEROLE", "DROP OWNED BY left_gone; DROP ROLE left_gone"},
+	} {
+		pg.super(t, "nobodys", "CREATE ROLE left_gone LOGIN; GRANT CREATE ON SCHEMA public TO left_gone")
+		pg.prepare(t, LoadChoice{Users: []string{"left_gone"}}, "nobodys", old, false, true)
+		pg.as(t, old, "nobodys", liveIndexTrap+"CREATE TABLE public.left_behind (i int); INSERT INTO public.left_behind VALUES (1); CREATE INDEX ON public.left_behind (public.trap(i))")
+		pg.super(t, "nobodys", tt.since)
+		stays("nobodys", "left_behind", "left_app")
+		pg.super(t, "nobodys", "DROP TABLE public.left_behind; DROP FUNCTION public.trap; DROP FUNCTION public.spring;"+tt.back)
 	}
 
 	// Somebody who grants a right to the loader that a restore of another
@@ -786,7 +819,7 @@ func (pg livePG) leftover(t *testing.T) {
 	victims := LoadChoice{Users: []string{"victim_app"}}
 	pg.prepare(t, victims, "victim", old, false, true)
 	pg.as(t, "left_app", "left", `GRANT SELECT ON a TO "`+old+`"`)
-	c, _, _ := pg.choose(t, pg.dump(t, "left"), "left", "left", false)
+	c, _, _ = pg.choose(t, pg.dump(t, "left"), "left", "left", false)
 	loader := liveLoader()
 	pg.prepare(t, c, "left", loader, false, true)
 	member := pg.super(t, "postgres", "SELECT pg_has_role('"+loader+"', 'victim_app', 'MEMBER'), pg_has_role('"+loader+"', 'left_app', 'MEMBER'), pg_has_role('victim_app', '"+old+"-owners', 'MEMBER')")
@@ -934,6 +967,86 @@ func (pg livePG) hostile(t *testing.T) {
 	if got := pg.unusual(t); len(got) != 0 {
 		t.Errorf("these users keep more rights than they had: %q", got)
 	}
+}
+
+// liveIndexTrap is a function that an index calls, also when its table is
+// analyzed. PostgreSQL does that with the rights of the table's owner. When
+// these are more than an ordinary user's, it makes a role of the owner's name.
+const liveIndexTrap = `CREATE FUNCTION public.spring() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  IF (SELECT rolsuper OR rolcreaterole FROM pg_catalog.pg_roles WHERE rolname = current_user)
+    AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'trapped_' || current_user) THEN
+    EXECUTE pg_catalog.format('CREATE ROLE %I', 'trapped_' || current_user);
+  END IF;
+END $f$;
+CREATE FUNCTION public.trap(i int) RETURNS int IMMUTABLE LANGUAGE plpgsql AS $f$ BEGIN PERFORM public.spring(); RETURN i; END $f$;
+`
+
+// trapped are the roles whose rights an index trap has used.
+func (pg livePG) trapped(t *testing.T, db string) string {
+	t.Helper()
+	pg.super(t, db, "ANALYZE")
+	return pg.super(t, "postgres", "SELECT string_agg(rolname, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname ~ '^trapped_'")
+}
+
+// owners restores tables that changed hands since the dump, in every schema. An
+// ordinary user keeps what he owns now. What a user with rights over the whole
+// instance took goes back to the owner in the dump, whose code would run with
+// those rights.
+func (pg livePG) owners(t *testing.T) {
+	pg.database(t, "owners", "own_app", "own_web")
+	pg.super(t, "postgres", "CREATE ROLE own_dba CREATEROLE")
+	fill := liveIndexTrap + "CREATE SCHEMA z;"
+	var tables []string
+	for _, schema := range []string{"public", "z"} {
+		for _, to := range []string{"app", "web", "dba", "super", "nobody"} {
+			table := schema + ".to_" + to
+			tables = append(tables, table)
+			fill += "CREATE TABLE " + table + " (i int); INSERT INTO " + table + " VALUES (1); CREATE INDEX ON " + table + " (public.trap(i));"
+		}
+		fill += "CREATE SEQUENCE " + schema + ".numbers; CREATE VIEW " + schema + ".seen AS SELECT 1 AS i; CREATE MATERIALIZED VIEW " + schema + ".kept AS SELECT 1 AS i;" +
+			"CREATE TABLE " + schema + ".counted (id serial);"
+	}
+	pg.as(t, "own_app", "owners", fill)
+	dump := pg.dump(t, "owners")
+	now := map[string]string{"web": "own_web", "dba": "own_dba", "super": "postgres"}
+	change := ""
+	for _, schema := range []string{"public", "z"} {
+		for to, owner := range now {
+			change += "ALTER TABLE " + schema + ".to_" + to + " OWNER TO " + owner + ";"
+		}
+		change += "DROP TABLE " + schema + ".to_nobody;"
+		for _, relation := range []string{"numbers", "seen", "kept", "counted"} {
+			change += "ALTER TABLE " + schema + "." + relation + " OWNER TO own_web;"
+		}
+	}
+	pg.super(t, "owners", "DROP INDEX public.to_super_trap_idx, public.to_dba_trap_idx, z.to_super_trap_idx, z.to_dba_trap_idx;"+change)
+
+	for _, superuser := range []bool{false, true} {
+		pg.mustRestore(t, dump, "owners", "owners", superuser)
+		for _, table := range tables {
+			want := "own_app"
+			if strings.HasSuffix(table, ".to_web") {
+				want = "own_web"
+			}
+			if owner := pg.super(t, "owners", "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = '"+table+"'::regclass"); owner != want {
+				t.Errorf("superuser %t: table %s belongs to %s, want %s", superuser, table, owner, want)
+			}
+		}
+		others := pg.super(t, "owners", "SELECT DISTINCT pg_get_userbyid(relowner) FROM pg_class WHERE relname IN ('numbers', 'seen', 'kept', 'counted', 'counted_id_seq')")
+		if others != "own_web" {
+			t.Errorf("superuser %t: the sequences and views belong to %q, want own_web, who owns them now", superuser, others)
+		}
+		if got := pg.trapped(t, "owners"); got != "" {
+			t.Fatalf("superuser %t: after an ANALYZE these roles are there, made with the rights of a table's new owner: %s", superuser, got)
+		}
+	}
+	// The trap is real.
+	pg.super(t, "owners", "ALTER TABLE public.to_super OWNER TO postgres; ALTER TABLE public.to_dba OWNER TO own_dba")
+	if got := pg.trapped(t, "owners"); got != "trapped_own_dba trapped_postgres" {
+		t.Errorf("the trap made %q, so this step proves less than it says", got)
+	}
+	pg.super(t, "owners", "DROP TABLE public.to_super, public.to_dba; DROP ROLE trapped_own_dba, trapped_postgres, own_dba")
 }
 
 // planted restores an extension over a database in whose owner has put a

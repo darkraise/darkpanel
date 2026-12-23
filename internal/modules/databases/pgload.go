@@ -152,6 +152,14 @@ func WithIDs(ids []int, dump io.Reader) io.Reader {
 	return io.MultiReader(strings.NewReader(b.String()), dump)
 }
 
+// pgOrdinary tells of a row r of pg_roles whether its rights end at the
+// databases: neither it nor a role it is a member of has more. Of the server's
+// own roles only the ones named here are known not to give any.
+const pgOrdinary = `r.rolname !~ '^pg_' AND NOT EXISTS (
+        SELECT FROM pg_roles p WHERE pg_has_role(r.oid, p.oid, 'MEMBER') AND (p.rolsuper OR p.rolcreaterole OR p.rolreplication OR p.rolbypassrls
+          OR p.rolname ~ '^pg_' AND p.rolname NOT IN ('pg_database_owner', 'pg_monitor', 'pg_read_all_settings', 'pg_read_all_stats',
+            'pg_stat_scan_tables', 'pg_signal_backend', 'pg_signal_autovacuum_worker', 'pg_checkpoint', 'pg_use_reserved_connections', 'pg_maintain')))`
+
 const (
 	pgDatabaseExists = `SELECT count(*) FROM pg_database WHERE datname = :'db';
 `
@@ -160,13 +168,10 @@ const (
 	// is the database that was dumped. pg_shdepend does not list what the
 	// first superuser owns, so tables, functions and large objects are looked
 	// at themselves; what it lists of a session's temporary schema goes with
-	// the session. A user is plain when neither it nor a role it is a member
-	// of has rights beyond the databases; of the server's own roles only the
-	// ones named here are known not to give any. A loader is left out, with
-	// its helper, unless it has such rights: a dump that is loaded as the
-	// superuser can take its name for a user of its own. A limit on a
-	// database's connections counts everybody's and holds all but the
-	// superuser.
+	// the session. A loader is left out of the users, with its helper, unless
+	// it is not ordinary: a dump that is loaded as the superuser can take its
+	// name for a user of its own. A limit on a database's connections counts
+	// everybody's and holds all but the superuser.
 	pgLoadFacts = `SELECT json_build_object(
   'owner', (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'db'),
   'bytes', COALESCE((SELECT pg_database_size(oid) FROM pg_database WHERE datname = :'of'), 0),
@@ -190,11 +195,7 @@ const (
           AND NOT EXISTS (SELECT FROM pg_depend e WHERE e.classid = c.class AND e.objid = c.oid AND e.deptype = 'e')
       UNION SELECT lomowner FROM pg_largeobject_metadata WHERE current_database() = :'db') x(o)), '[]'::json),
   'users', (SELECT json_agg(json_build_object('name', name, 'plain', plain)) FROM (
-      SELECT r.rolname, r.rolvaliduntil, r.rolname !~ '^pg_' AND NOT EXISTS (
-        SELECT FROM pg_roles p WHERE pg_has_role(r.oid, p.oid, 'MEMBER') AND (p.rolsuper OR p.rolcreaterole OR p.rolreplication OR p.rolbypassrls
-          OR p.rolname ~ '^pg_' AND p.rolname NOT IN ('pg_database_owner', 'pg_monitor', 'pg_read_all_settings', 'pg_read_all_stats',
-            'pg_stat_scan_tables', 'pg_signal_backend', 'pg_signal_autovacuum_worker', 'pg_checkpoint', 'pg_use_reserved_connections', 'pg_maintain')))
-      FROM pg_roles r) u(name, until, plain)
+      SELECT r.rolname, r.rolvaliduntil, ` + pgOrdinary + ` FROM pg_roles r) u(name, until, plain)
     WHERE NOT plain OR until IS DISTINCT FROM to_timestamp(0) OR name !~ '^` + loaderName + `(` + helperSuffix + `)?$'),
   'noInherit', COALESCE((SELECT json_agg(rolname) FROM pg_roles
     WHERE NOT rolinherit AND current_setting('server_version_num')::int < 160000), '[]'::json),
@@ -214,7 +215,7 @@ const (
       SELECT p.name, w.name FROM pg_inherits h JOIN i p ON p.oid = h.inhrelid JOIN i w ON w.oid = h.inhparent
       UNION ALL SELECT p.name, w.name FROM k p JOIN k w ON w.oid = p.parent) x(part, whole)), '{}'::json),
   'relations', COALESCE((SELECT json_object_agg(format('%s %s', n.nspname, c.relname),
-      json_build_object('kind', c.relkind, 'columns', a.names, 'fixed', a.fixed))
+      json_build_object('kind', c.relkind, 'owner', pg_get_userbyid(c.relowner), 'columns', a.names, 'fixed', a.fixed))
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL (
       SELECT json_agg(attname || CASE c.relkind WHEN 'v' THEN ' ' || format_type(atttypid, atttypmod) ELSE '' END ORDER BY attnum),
           json_agg(attname) FILTER (WHERE attidentity <> '' OR attgenerated <> '')
@@ -306,15 +307,22 @@ SELECT COALESCE(json_agg(name), '[]'::json) FROM held;
 	// pgOpened is that setting, as pg_db_role_setting holds it.
 	pgOpened = `log_min_messages=panic`
 	// pgLoaderHandsOver runs in each of these databases. What :loader owns
-	// there goes to the database's owner, or to the first of its users when
-	// it is not a member of that one: the extensions it made, which no
-	// statement of a dump gives to anybody. DROP OWNED would drop what stays
-	// its own, so one that is a member of nobody gives all to the owner.
-	pgLoaderHandsOver = pgAsLoader + `SELECT format('REASSIGN OWNED BY %I TO %I', l.rolname, COALESCE((SELECT r.rolname FROM pg_auth_members m
-      JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = l.oid AND r.rolname !~ '^` + loaderPrefix + `'
-      ORDER BY r.oid <> d.datdba, r.rolname LIMIT 1), pg_get_userbyid(d.datdba)))
+	// there goes to the first of its users, the database's owner before the
+	// others, or to that one when none is left: the extensions it made, which
+	// no statement of a dump gives to anybody, and what code in a dump made.
+	// That code would run with the rights of the new owner, so nobody but an
+	// ordinary user gets it. Without one the loader stays, because DROP OWNED
+	// would drop what is its own.
+	pgLoaderHandsOver = pgAsLoader + `SELECT CASE WHEN h.name IS NULL THEN 'DO $$ BEGIN RAISE EXCEPTION ' ||
+    quote_literal('it owns something in a database in which no ordinary user is left to take that') || '; END $$'
+    ELSE format('REASSIGN OWNED BY %I TO %I', l.rolname, h.name) END
   FROM pg_roles l JOIN pg_database d ON d.datname = current_database()
-  WHERE l.rolname = :'loader' AND l.rolvaliduntil = to_timestamp(0) \gexec
+    LEFT JOIN LATERAL (SELECT r.rolname FROM pg_roles r LEFT JOIN pg_auth_members m ON m.roleid = r.oid AND m.member = l.oid
+      WHERE (m.member IS NOT NULL OR r.oid = d.datdba) AND r.rolname !~ '^` + loaderPrefix + `' AND ` + pgOrdinary + `
+      ORDER BY m.member IS NULL, r.oid <> d.datdba, r.rolname LIMIT 1) h(name) ON true
+  WHERE l.rolname = :'loader' AND l.rolvaliduntil = to_timestamp(0) AND EXISTS (SELECT FROM pg_shdepend s
+    WHERE s.refclassid = 'pg_authid'::regclass AND s.refobjid = l.oid AND s.deptype = 'o' AND s.classid <> 'pg_default_acl'::regclass
+      AND s.dbid IN (0, d.oid)) \gexec
 SELECT format('DROP OWNED BY %I', rolname) FROM pg_roles
   WHERE rolname IN (:'loader', :'helper') AND rolvaliduntil = to_timestamp(0) \gexec
 `
@@ -378,7 +386,7 @@ type LoadFacts struct {
 type LoadRelation struct {
 	// Kind is its letter in pg_class: r, p and f are tables, v is a view and m
 	// a materialized one.
-	Kind string
+	Kind, Owner string
 	// Columns are in order and, of a view, with their types. Those that are
 	// Fixed too are identity or generated columns, which take no default.
 	Columns, Fixed []string
@@ -485,8 +493,9 @@ func EndLoad(ctx context.Context, api Execer, inst Instance, loader, xid string)
 const dropLoaderTimeout = 45 * time.Second
 
 // RemoveLoader takes loader and its helper back out of the instance, once.
-// What it holds goes to the users it was a member of. Neither a name that no
-// restore gives nor a user with another expiry date is touched.
+// What it holds goes to the users it was a member of, and to nobody else than
+// an ordinary user: without one it fails. Neither a name that no restore gives
+// nor a user with another expiry date is touched.
 func RemoveLoader(ctx context.Context, api Execer, inst Instance, loader string) error {
 	if !loaderPattern.MatchString(loader) {
 		return fmt.Errorf("databases: %q is no temporary user of a restore", loader)
