@@ -492,6 +492,16 @@ func TestPinUnreadable(t *testing.T) {
 	if text := fmt.Sprintf("%+v %v", cv.Error, err); !strings.Contains(text, "read /etc/docker/daemon.json: it is longer than 1 MiB") {
 		t.Errorf("with Darkpanel's line in a file that cannot be read: %s", text)
 	}
+
+	// Where there is no directory there is no line either, whatever the row says.
+	h = pkNewHost(t, "")
+	h.write("/etc/docker", nil)
+	if err := writeDockerHost(t.Context(), h.db, dockerHost{Pinned: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, cv, err := deePlanApply(t, h.engine(t), "firewall.logging.set", `{"level":"high"}`); err != nil || cv.State != core.StatePending {
+		t.Errorf("without the directory of Darkpanel's line: %+v, %v; want another change applied", cv, err)
+	}
 }
 
 // TestEnableWithoutPin: without the new input nothing concerns Docker's file.
