@@ -261,7 +261,7 @@ func (d networkDelete) Plan(ctx context.Context, env core.Env, in mesh.NetworkDe
 		}
 	}
 	sessions := 0
-	for _, r := range ask(ctx, env, hosts, false, func(host) mesh.HostCheckInput { return mesh.HostCheckInput{} }) {
+	for _, r := range ask(ctx, env, hosts, func(host) mesh.HostCheckInput { return mesh.HostCheckInput{} }) {
 		for _, held := range r.Networks {
 			if held.Network == n.id {
 				sessions += max(0, held.SSHSessions)

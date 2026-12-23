@@ -138,7 +138,7 @@ func (a *addition) asks(ctx context.Context, env core.Env) map[string]reply {
 	for i, j := range a.joiners {
 		hosts[i] = j.host
 	}
-	return ask(ctx, env, hosts, false, func(host) mesh.HostCheckInput { return a.question() })
+	return ask(ctx, env, hosts, func(host) mesh.HostCheckInput { return a.question() })
 }
 
 // place gives each new host its part in the network, by what they answered.

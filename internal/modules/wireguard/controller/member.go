@@ -418,7 +418,7 @@ func (hostClear) begin(ctx context.Context, q querier, in mesh.HostClearInput) (
 
 // heldName asks the host of r what the network of r is called there.
 func heldName(ctx context.Context, env core.Env, r removal) (string, error) {
-	answer := ask(ctx, env, []host{r.host}, false, func(host) mesh.HostCheckInput { return mesh.HostCheckInput{} })[r.id]
+	answer := ask(ctx, env, []host{r.host}, func(host) mesh.HostCheckInput { return mesh.HostCheckInput{} })[r.id]
 	var no refusals
 	if answer.state != hostReady && len(answer.Networks) == 0 {
 		no.add("/hostId", answer.code, "%s", answer.refusal(r.host.name))

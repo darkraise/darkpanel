@@ -280,6 +280,41 @@ func TestApplyAsksNoHost(t *testing.T) {
 	}
 }
 
+// TestPlanAsksAnew: what a host said once is good for the apply of that plan,
+// and not for the next one that a person makes.
+func TestPlanAsksAnew(t *testing.T) {
+	e := newEnv(t)
+	const off = "  web-2's firewall is off: every port of it can be reached through this network"
+	e.hosts["web-2"].check.Firewall.Active = false
+	e.says(e.planned("network.create", office("web-1", "web-2")), off)
+	e.hosts["web-2"].check.Firewall.Active = true
+	e.clock.Advance(3 * time.Minute)
+	p := e.planned("network.create", office("web-1", "web-2"))
+	e.says(p, "not: "+off)
+	if v, err := e.apply(p); err != nil || v.State != core.StateCompleted {
+		t.Fatalf("%v, %+v", err, v.Error)
+	}
+
+	remove := mesh.NetworkDeleteInput{Network: "office"}
+	id := e.column(`SELECT id FROM wireguard_networks`)
+	get[mesh.HostList](e, "host.list", mesh.HostListInput{})
+	e.clock.Advance(5 * time.Minute)
+	e.hosts["web-1"].check.Networks = []mesh.HeldNetwork{{Network: id, Name: "office", SSHSessions: 2}}
+	p = e.planned("network.delete", remove)
+	e.says(p, "  2 SSH sessions through it would end")
+	e.asked = nil
+	if v, err := e.apply(p); err != nil || v.State != core.StateCompleted || len(e.asked) > 0 {
+		t.Errorf("the apply asked %q and ended %v, %+v", e.asked, err, v.Error)
+	}
+
+	const other = "01KDHMZ8N0Q6M5R2V7T9X3W4YZ"
+	clear := mesh.HostClearInput{Network: other, HostID: "web-3"}
+	_, err := e.plan("host.clear", clear)
+	e.refused(err, errcode.NotFound, "web-3 does not hold this network")
+	e.hosts["web-3"].check.Networks = []mesh.HeldNetwork{{Network: other, Name: "lab"}}
+	e.says(e.planned("host.clear", clear), "- web-3: wg-lab of the network lab, which is no part of this fleet, and its firewall rules")
+}
+
 func TestPlanWarnings(t *testing.T) {
 	e := newEnv(t)
 	e.hosts["web-1"].check.Docker = mesh.DockerPresent

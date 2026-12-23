@@ -101,14 +101,13 @@ type reply struct {
 	busy   string // who has the asked port there, such as "by dnsmasq"; empty when the host does not say
 }
 
-// ask reads wireguard.host.check of hosts side by side. Unless anew is set, a
-// host that could join when it was asked the same lately is not asked again:
-// the engine makes a plan a second time when it is applied.
-func ask(ctx context.Context, env core.Env, hosts []host, anew bool, input func(host) mesh.HostCheckInput) map[string]reply {
+// ask reads wireguard.host.check of hosts side by side. For the apply of a plan
+// a host that could join when that was made is not asked again.
+func ask(ctx context.Context, env core.Env, hosts []host, input func(host) mesh.HostCheckInput) map[string]reply {
 	ctx, cancel := context.WithTimeout(ctx, askTime)
 	defer cancel()
 	replies := make([]reply, len(hosts))
-	sideBySide(askedAtOnce, hosts, func(i int, h host) { replies[i] = askOne(ctx, env, h, anew, input(h)) })
+	sideBySide(askedAtOnce, hosts, func(i int, h host) { replies[i] = askOne(ctx, env, h, input(h)) })
 	out := make(map[string]reply, len(hosts))
 	for i, h := range hosts {
 		out[h.id] = replies[i]
@@ -131,7 +130,7 @@ func sideBySide[T any](most int, all []T, do func(i int, of T)) {
 	wg.Wait()
 }
 
-func askOne(ctx context.Context, env core.Env, h host, anew bool, in mesh.HostCheckInput) reply {
+func askOne(ctx context.Context, env core.Env, h host, in mesh.HostCheckInput) reply {
 	g := current.Load()
 	no := func(state, reason string) reply {
 		return reply{state: state, reason: reason, code: errcode.InvalidInput}
@@ -145,8 +144,10 @@ func askOne(ctx context.Context, env core.Env, h host, anew bool, in mesh.HostCh
 		return no(mesh.MemberOff, "Turned off on this host")
 	}
 	q := question{host: h.id, in: in}
-	if check, ok := g.remembered(q, env.Clock.Now()); ok && !anew {
-		return judged(check)
+	if env.PlansAgain || env.ChangeID != "" { // the apply of a plan
+		if check, ok := g.remembered(q, env.Clock.Now()); ok {
+			return judged(check)
+		}
 	}
 	var check mesh.HostCheck
 	input, err := json.Marshal(in)
@@ -241,7 +242,7 @@ func (hostList) Read(ctx context.Context, env core.Env, in mesh.HostListInput) (
 	}
 	isMember := func(id string) bool { return n != nil && n.member(id) != nil }
 	enrolled := slices.DeleteFunc(slices.Clone(f.hosts), func(h host) bool { return h.state != core.HostEnrolled })
-	replies := ask(ctx, env, enrolled, true, func(h host) mesh.HostCheckInput {
+	replies := ask(ctx, env, enrolled, func(h host) mesh.HostCheckInput {
 		if n == nil || isMember(h.id) {
 			return mesh.HostCheckInput{}
 		}
