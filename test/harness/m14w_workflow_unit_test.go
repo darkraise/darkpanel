@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,51 +14,36 @@ import (
 )
 
 const (
-	m14wJob       = "vm-m14"
-	m14wBuildStep = "Build the wireguard live test"
-	m14wRunStep   = "Probe WireGuard"
-	// m14wStepTimeout is the -timeout in minutes of the probe's step and m14wJobLimit the job's timeout-minutes.
-	m14wStepTimeout = 25
-	m14wJobLimit    = 75
+	m14wJob     = "vm-m14"
+	m14wRunStep = "Run the M14 harness"
+	// m14wJobLimit is the job's timeout-minutes.
+	m14wJobLimit = 75
+	// m14wRest is the part of the step's -timeout that is not for
+	// TestM14WireGuard: 10 minutes for the test of DNS records in the same step,
+	// and 2 for the cleanups that stop the VMs.
+	m14wRest = 12 * time.Minute
 )
 
-// m14wWorkflow checks the text of harness.yml for TestM14WireGuardProbe: the build job compiles the wireguard
-// module's test binary into the uploaded bin/harness; the vm-m14 job has the vm jobs' setup on the five OS images, a
-// timeout-minutes of m14wJobLimit, a step that runs the test with that binary, a work directory of its own and a
-// -timeout of m14wStepTimeout minutes, and its failure logs; and no other job holds the test.
+// m14wWorkflow checks the text of harness.yml for TestM14WireGuard, which runs nowhere else: the vm-m14 job has the vm
+// jobs' setup on the five systems, a timeout-minutes of m14wJobLimit, a step with the test's flag, the lab's flags and
+// a -timeout that leaves m14wRest beside the test's deadline, and the logs of a failure; and no other job holds the
+// test.
 func m14wWorkflow(yml string) error {
-	build, _ := m3dxExpoJob(yml, "build")
-	step, ok := m4lStep(build, m14wBuildStep)
-	if !ok {
-		return fmt.Errorf("harness: the build job has no step named %q", m14wBuildStep)
-	}
-	for _, want := range []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64", "go test -c", "-o bin/harness/wireguard.test", "./internal/modules/wireguard"} {
-		if !strings.Contains(step, want) {
-			return fmt.Errorf("harness: the step %q lacks %s", m14wBuildStep, want)
-		}
-	}
-	if !m4lStepBefore(build, step, "path: bin/harness\n") {
-		return fmt.Errorf("harness: the build job does not run the step %q before it uploads path: bin/harness", m14wBuildStep)
-	}
-
 	job, ok := m3dxExpoJob(yml, m14wJob)
 	if !ok {
 		return fmt.Errorf("harness: the workflow has no %s job", m14wJob)
 	}
 	for _, name := range fpYmlJobs(yml) {
-		if name == m14wJob {
-			continue
-		}
 		other, _ := m3dxExpoJob(yml, name)
-		for _, text := range []string{"TestM14WireGuard", "harness-m14/", " -m14\n"} {
-			if strings.Contains(other, text) {
-				return fmt.Errorf("harness: the %s job holds %q, which belongs to the %s job", name, text, m14wJob)
-			}
+		if name != m14wJob && (strings.Contains(other, "TestM14WireGuard") || strings.Contains(other, "TestM14(WireGuard") ||
+			slices.Contains(strings.Fields(other), "-m14")) {
+			return fmt.Errorf("harness: the %s job holds TestM14WireGuard or its flag, which belong to the %s job", name, m14wJob)
 		}
 	}
-	musts := []string{"needs: build", "runs-on: ubuntu-24.04", "fail-fast: false", "os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]",
-		"name: logs-m14-${{ matrix.os }}", "harness-m14/**/*.log"}
-	for _, want := range append(musts, m4lSetup...) {
+	for _, want := range slices.Concat([]string{
+		"needs: build", "runs-on: ubuntu-24.04", "fail-fast: false", "os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]",
+		"if: failure()", "name: logs-m14-${{ matrix.os }}", "harness-m14/**/*.log",
+	}, m4lSetup) {
 		if !strings.Contains(job, want) {
 			return fmt.Errorf("harness: the %s job lacks %s", m14wJob, want)
 		}
@@ -73,13 +59,13 @@ func m14wWorkflow(yml string) error {
 	if !ok {
 		return fmt.Errorf("harness: the %s job has no step named %q", m14wJob, m14wRunStep)
 	}
+	if words := strings.Fields(run); !slices.Contains(words, "-m14") {
+		return fmt.Errorf("harness: the step %q lacks -m14, without which the test skips itself", m14wRunStep)
+	}
 	for _, want := range []string{
-		"-run '^TestM14WireGuardProbe$'", " -m14\n", "-os ${{ matrix.os }}",
-		`-bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"`,
-		`-wireguard-test "$GITHUB_WORKSPACE/bin/harness/wireguard.test"`,
-		`-commit "$GITHUB_SHA"`,
-		`-workdir "$RUNNER_TEMP/harness-m14"`,
-		`-cache "$HOME/.cache/darkpanel-harness"`,
+		"-run '^TestM14(WireGuard|DNS)$'", "-os ${{ matrix.os }}",
+		`-bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"`, `-m2 "$GITHUB_WORKSPACE/bin/harness"`, `-commit "$GITHUB_SHA"`,
+		`-workdir "$RUNNER_TEMP/harness-m14/labs"`, `-cache "$HOME/.cache/darkpanel-harness"`,
 	} {
 		if !strings.Contains(run, want) {
 			return fmt.Errorf("harness: the step %q lacks %s", m14wRunStep, want)
@@ -89,15 +75,14 @@ func m14wWorkflow(yml string) error {
 	if m == nil {
 		return errors.New("harness: the step " + m14wRunStep + " has no -timeout <n>m")
 	}
-	if n, _ := strconv.Atoi(m[1]); n != m14wStepTimeout || time.Duration(n)*time.Minute < m14wgDeadline+5*time.Minute {
-		return fmt.Errorf("harness: the step %q has -timeout %sm, want %dm, at least the deadline %s plus 5 minutes", m14wRunStep, m[1], m14wStepTimeout, m14wgDeadline)
+	if n, _ := strconv.Atoi(m[1]); time.Duration(n)*time.Minute < m14wDeadline+m14wRest || n > m14wJobLimit-20 {
+		return fmt.Errorf("harness: the step %q has -timeout %sm, want at least the deadline %s plus %s, and 20 minutes less than the job", m14wRunStep, m[1], m14wDeadline, m14wRest)
 	}
 	return nil
 }
 
-// TestM14wUnitWorkflowFile checks the committed workflow, which is the only place the probe runs, and that the check
-// refuses each break of the job.
-func TestM14wUnitWorkflowFile(t *testing.T) {
+// TestM14wUnitWorkflow checks the committed workflow, and that the check refuses each break of the job.
+func TestM14wUnitWorkflow(t *testing.T) {
 	b, err := os.ReadFile("../../.github/workflows/harness.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -106,24 +91,33 @@ func TestM14wUnitWorkflowFile(t *testing.T) {
 	if err := m14wWorkflow(yml); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ name, from, to, want string }{
-		{"no build step", "- name: " + m14wBuildStep, "- name: Build something", "no step named"},
-		{"another package built", "-o bin/harness/wireguard.test ./internal/modules/wireguard\n", "-o bin/harness/wireguard.test ./internal/platform/wg\n", "lacks ./internal/modules/wireguard"},
-		{"no job", "  vm-m14:\n", "  vm-other:\n", "no vm-m14 job"},
-		{"no step", "- name: " + m14wRunStep, "- name: Run M14", "no step named"},
-		{"wrong test", "'^TestM14WireGuardProbe$'", "'^TestM14Probe$'", "^TestM14WireGuardProbe$"},
-		{"no flag", " -m14\n", "\n", "lacks  -m14"},
-		{"no test binary", "-wireguard-test \"$GITHUB_WORKSPACE/bin/harness/wireguard.test\"", "", "-wireguard-test"},
-		{"no workdir", "-workdir \"$RUNNER_TEMP/harness-m14\"", "-workdir \"$RUNNER_TEMP/harness-m1x\"", "harness-m14"},
-		{"short timeout", "-timeout 25m -v -run '^TestM14WireGuardProbe$'", "-timeout 20m -v -run '^TestM14WireGuardProbe$'", "-timeout 20m"},
-		{"no failure logs", "name: logs-m14-${{ matrix.os }}", "name: logs-m1x-${{ matrix.os }}", "logs-m14-"},
-		{"test in another job", "-run '^TestM9System'", "-run '^TestM9System|^TestM14WireGuardProbe$'", "m9-system job holds"},
-	} {
-		if n := strings.Count(yml, c.from); n != 1 {
-			t.Fatalf("%s: the workflow holds %q %d times, want once", c.name, c.from, n)
+	for _, test := range []string{"TestM14WireGuard$", "TestM14(WireGuard|DNS)$"} {
+		if m14wWorkflow(strings.Replace(yml, "-run '^TestM9System'", "-run '^TestM9System|^"+test+"'", 1)) == nil {
+			t.Errorf("another job with %s passes", test)
 		}
-		if err := m14wWorkflow(strings.Replace(yml, c.from, c.to, 1)); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want an error naming %q", c.name, err, c.want)
+	}
+	job, _ := m3dxExpoJob(yml, m14wJob)
+	for _, c := range []struct{ from, to string }{
+		{"  vm-m14:\n", "  vm-other:\n"},
+		{"needs: build", "needs: other"},
+		{"timeout-minutes: 75", "timeout-minutes: 50"},
+		{", debian-13]", "]"},
+		{"actions/setup-go@", "actions/setup-node@"},
+		{"- name: " + m14wRunStep, "- name: Run it"},
+		{"-timeout 50m", "-timeout 45m"},
+		{"'^TestM14(WireGuard|DNS)$'", "'^TestM14DNS$'"},
+		{"matrix.os }} -m14", "matrix.os }} -m1"},
+		{"/bin/harness\"\n", "/bin\"\n"},
+		{"/harness-m14/labs\"", "/harness-m12\""},
+		{"/harness-m14/**/*.log", "/harness-m12/**/*.log"},
+		{"name: logs-m14-", "name: logs-m12-"},
+	} {
+		if n := strings.Count(job, c.from); n != 1 {
+			t.Errorf("the %s job holds %q %d times, want once", m14wJob, c.from, n)
+			continue
+		}
+		if m14wWorkflow(strings.Replace(yml, job, strings.Replace(job, c.from, c.to, 1), 1)) == nil {
+			t.Errorf("a %s job with %q in place of %q passes", m14wJob, c.to, c.from)
 		}
 	}
 }
