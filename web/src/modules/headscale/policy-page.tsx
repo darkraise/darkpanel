@@ -5,11 +5,11 @@ import { PolicyEditor } from "@/components/policy-editor"
 import { SectionHeader } from "@/components/visual/section-header"
 import { formatClock, formatDay } from "@/lib/format"
 import { useFormPlan } from "@/lib/form-plan"
+import { draftOf, useDraft } from "@/lib/policy-draft"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { askStanding, usePolicy, useServerReviews, useStanding } from "./headscale"
 import { policyReach } from "./manage"
 import { ListState, ReviewServer, type OfServer } from "./parts"
-import { draftOf, useDraft } from "./use-draft"
 
 const SET = "headscale.policy.set"
 

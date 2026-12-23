@@ -1,37 +1,49 @@
-import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { errorMessage, readAction } from "@/api/client"
+import type { Change } from "@/api/types"
 import { PolicyEditor } from "@/components/policy-editor"
+import { useDraft } from "@/lib/policy-draft"
 import { TailnetChange } from "./tailnet-change"
 import { TAILNET_ACTION_VERSION, tailnetKey, type TailnetPolicy } from "./types"
 
-interface PolicyDraft {
-  etag: string
-  text: string
-}
-
 export function PolicyPage() {
+  const client = useQueryClient()
   const query = useQuery({
     queryKey: tailnetKey("policy"),
     queryFn: () => readAction<TailnetPolicy>("tailnet.policy.get", TAILNET_ACTION_VERSION),
   })
-  const [draft, setDraft] = useState<PolicyDraft | null>(null)
+  const stored = query.data
+  const [kept, setDraft] = useDraft("tailnet")
   const [pending, setPending] = useState<string | null>(null)
+  // It is stored, or nothing was changed.
+  const done = kept !== null && kept.text === stored?.text
+  useEffect(() => {
+    if (done) setDraft(null)
+  }, [done, setDraft])
+  const draft = done ? null : kept
+
+  // What was applied is what Tailscale holds now, so it is no draft any more, nor
+  // somebody else's change.
+  function applied(change: Change) {
+    const etag = (change.output as { etag?: unknown } | null)?.etag
+    if (change.state === "completed" && pending !== null && typeof etag === "string") {
+      client.setQueryData<TailnetPolicy>(tailnetKey("policy"), { text: pending, etag })
+    }
+  }
 
   if (query.isPending) return <Spinner aria-label="Loading the policy" />
-  if (query.isError) {
+  if (stored === undefined) {
     return (
       <Alert variant="destructive" role="alert">
         <AlertDescription>{errorMessage(query.error)}</AlertDescription>
       </Alert>
     )
   }
-  const stored = query.data
-  const replaced = draft !== null && draft.etag !== stored.etag && draft.text !== stored.text
+  const changed = draft !== null && draft.base !== stored.etag
 
   return (
     <>
@@ -40,14 +52,9 @@ export function PolicyPage() {
           <CardTitle>Policy file</CardTitle>
         </CardHeader>
         <CardContent>
-          {replaced && (
-            <Alert role="status" className="mb-4">
-              <AlertDescription>
-                {`Changed on Tailscale since you began editing; your edits were replaced by version ${stored.etag}.`}
-              </AlertDescription>
-              <Button type="button" variant="outline" size="sm" onClick={() => setDraft(null)}>
-                Dismiss
-              </Button>
+          {query.isError && (
+            <Alert variant="destructive" role="alert" className="mb-4">
+              <AlertDescription>{errorMessage(query.error)}</AlertDescription>
             </Alert>
           )}
           <PolicyEditor
@@ -55,14 +62,25 @@ export function PolicyPage() {
             hint="HuJSON, comments kept. Review checks it with Tailscale and shows the changes first."
             saved={`Version ${stored.etag}`}
             text={stored.text}
-            draft={draft !== null && draft.etag === stored.etag ? draft.text : null}
-            onEdit={(text) => setDraft(text === null ? null : { etag: stored.etag, text })}
+            draft={draft?.text ?? null}
+            onEdit={(text) => setDraft(text === null ? null : { base: draft?.base ?? stored.etag, text })}
+            changedElsewhere={changed ? "The policy changed on Tailscale since you began to type." : undefined}
+            onCompare={(text) => {
+              setDraft({ base: stored.etag, text })
+              setPending(text)
+            }}
             onReview={setPending}
           />
         </CardContent>
       </Card>
       {pending !== null && (
-        <TailnetChange action="tailnet.policy.set" title="Apply the policy file" input={{ text: pending }} onClose={() => setPending(null)} />
+        <TailnetChange
+          action="tailnet.policy.set"
+          title="Apply the policy file"
+          input={{ text: pending }}
+          onApplied={applied}
+          onClose={() => setPending(null)}
+        />
       )}
     </>
   )

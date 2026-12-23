@@ -1,11 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query"
+import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { TAILNET_ACTION_VERSION } from "./types"
 
-export function TailnetChange({ action, title, input, onClose }: {
+export function TailnetChange({ action, title, input, onApplied, onClose }: {
   action: string
   title: string
   input: Record<string, unknown> | null
+  onApplied?: (change: Change) => void
   onClose: () => void
 }) {
   const client = useQueryClient()
@@ -21,6 +23,7 @@ export function TailnetChange({ action, title, input, onClose }: {
       title={title}
       target={{ name: action, version: TAILNET_ACTION_VERSION }}
       input={input ?? undefined}
+      onApplied={onApplied}
     />
   )
 }

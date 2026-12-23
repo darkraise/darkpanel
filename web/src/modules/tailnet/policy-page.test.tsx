@@ -1,9 +1,10 @@
+import { useState } from "react"
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import type { Change, Plan } from "@/api/types"
-import { renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { tnPolicy } from "./fixtures"
 import { PolicyPage } from "./policy-page"
 
@@ -13,6 +14,8 @@ const APPLY = "POST /api/v1/actions/tailnet.policy.set/v1/apply"
 
 const ppText = '{\n  // Everyone reaches everything.\n  "acls": [{"action": "accept", "src": ["*"], "dst": ["*:*"]}],\n}\n'
 const ppEdited = ppText.replace('"*:*"', '"tag:web:443"')
+
+const CHANGED = "The policy changed on Tailscale since you began to type."
 
 const ppPlan: Plan = {
   planId: "p1", hostId: null, action: "tailnet.policy.set", version: 1, inputHash: "h",
@@ -103,7 +106,7 @@ test("applying reads the policy again and shows the stored text", async () => {
   expect(((await ppEditor()).value)).toBe(ppEdited)
   expect(screen.getByRole("button", { name: "Review changes" }).hasAttribute("disabled")).toBe(true)
   expect(calls.filter((c) => c.path.endsWith("tailnet.policy.get/v1/read"))).toHaveLength(2)
-  expect(screen.queryByText(/your edits were replaced/)).toBeNull()
+  expect(screen.queryByText(CHANGED)).toBeNull()
 })
 
 test("discarding the edits restores the stored text", async () => {
@@ -118,19 +121,58 @@ test("discarding the edits restores the stored text", async () => {
   expect(screen.getByRole("button", { name: "Review changes" }).hasAttribute("disabled")).toBe(true)
 })
 
-test("a policy that changes on the provider replaces an edit made on the old version", async () => {
+test("a policy that changes on the provider leaves what is typed, which is reviewed against it", async () => {
+  let stored = tnPolicy({ text: ppText, etag: "etag-1" })
+  const { calls, client } = ppRender({ [GET]: () => ({ body: { output: stored } }) })
+  const user = userEvent.setup()
+  await ppEdit(user, await ppEditor(), ppEdited)
+  stored = tnPolicy({ text: '{"acls": []}\n', etag: "etag-9" })
+  await client.invalidateQueries({ queryKey: ["tailnet"] })
+  expect(await screen.findByText(CHANGED)).toBeTruthy()
+  expect(screen.getByText("Version etag-9")).toBeTruthy()
+  expect((await ppEditor()).value).toBe(ppEdited)
+  expect(screen.getByRole("button", { name: "Review changes" }).hasAttribute("disabled")).toBe(true)
+
+  await user.click(screen.getByRole("button", { name: "Review mine against it" }))
+  await screen.findByRole("dialog", { name: "Apply the policy file" })
+  expect(calls.filter((c) => c.path.endsWith("tailnet.policy.set/v1/plan")).map((c) => c.body)).toEqual([{ input: { text: ppEdited } }])
+  expect(screen.queryByText(CHANGED)).toBeNull()
+})
+
+test("the policy that changed on the provider is loaded in place of what is typed", async () => {
   let stored = tnPolicy({ text: ppText, etag: "etag-1" })
   const { client } = ppRender({ [GET]: () => ({ body: { output: stored } }) })
   const user = userEvent.setup()
   await ppEdit(user, await ppEditor(), ppEdited)
   stored = tnPolicy({ text: '{"acls": []}\n', etag: "etag-9" })
   await client.invalidateQueries({ queryKey: ["tailnet"] })
-  await waitFor(() => expect(screen.getByText("Version etag-9").textContent).toBe("Version etag-9"))
+  await user.click(await screen.findByRole("button", { name: "Load it" }))
+  await user.click(screen.getByRole("button", { name: "Discard" }))
   expect((await ppEditor()).value).toBe('{"acls": []}\n')
-  const notice = "Changed on Tailscale since you began editing; your edits were replaced by version etag-9."
-  expect(screen.getByText(notice).textContent).toBe(notice)
-  await user.click(screen.getByRole("button", { name: "Dismiss" }))
-  expect(screen.queryByText(/your edits were replaced/)).toBeNull()
+  expect(screen.queryByText(CHANGED)).toBeNull()
+})
+
+test("what is typed is there again after a look at another page, also when the policy cannot be read then", async () => {
+  function Pages() {
+    const [here, setHere] = useState(true)
+    return (
+      <>
+        <button onClick={() => setHere(!here)}>Other page</button>
+        {here && <PolicyPage />}
+      </>
+    )
+  }
+  let answer: StubResponse = { body: { output: tnPolicy({ text: ppText, etag: "etag-1" }) } }
+  stubFetch({ [GET]: () => answer })
+  renderWithProviders(<Pages />)
+  const user = userEvent.setup()
+  await ppEdit(user, await ppEditor(), ppEdited)
+  await user.click(screen.getByRole("button", { name: "Other page" }))
+  expect(screen.queryByLabelText("Policy file (HuJSON)")).toBeNull()
+  answer = { status: 502, body: { type: "about:blank", title: "Bad gateway", status: 502, detail: "Tailscale does not answer", code: "cloud.unavailable" } }
+  await user.click(screen.getByRole("button", { name: "Other page" }))
+  expect((await screen.findByRole("alert")).textContent).toBe("Tailscale does not answer")
+  expect((await ppEditor()).value).toBe(ppEdited)
 })
 
 test("a tailnet with no account shows the reason instead of an editor", async () => {
