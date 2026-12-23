@@ -49,8 +49,8 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 		}
 		slices.Sort(members)
 		p := Project{
-			Name: row.Name, Directory: row.Directory, Files: row.Files, EnvFiles: row.EnvFiles, Profiles: row.Profiles,
-			ConfigHash: hash, HashChanged: row.RunHash != "" && hash != "" && row.RunHash != hash,
+			Name: row.Name, Directory: row.Directory, Files: row.Files, EnvFiles: k.envFiles(row), Profiles: row.Profiles,
+			ConfigHash: hash, HashChanged: k.filesChanged(row, hash),
 			Containers: members, Running: running[row.Name], FirstSeen: row.FirstSeen,
 		}
 		if !row.LastRun.IsZero() {

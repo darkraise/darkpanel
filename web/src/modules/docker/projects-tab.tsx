@@ -109,12 +109,12 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
         <CardContent className="flex flex-col gap-4">
           {project.hashChanged && (
             <Alert variant="warning" role="status">
-              <AlertDescription>The Compose files changed since the last run.</AlertDescription>
+              <AlertDescription>The project's files changed since the last run.</AlertDescription>
             </Alert>
           )}
           {project.configHash === "" && (
             <Alert variant="warning" role="status">
-              <AlertDescription>The Compose files cannot be read.</AlertDescription>
+              <AlertDescription>The project's files cannot be read.</AlertDescription>
             </Alert>
           )}
           <div role="group" aria-label="Project details" className="flex flex-wrap gap-1">

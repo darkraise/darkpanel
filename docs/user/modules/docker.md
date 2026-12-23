@@ -260,17 +260,21 @@ project's stored one.
 
 Darkpanel finds projects from the labels Compose puts on containers, such as
 `com.docker.compose.project`, and from the directory, files and environment
-files those labels name. It records each one the first time it sees it, so a
-project stays in the list after `down` has removed its containers. The project
-of a stack leaves the list when the stack is deleted. A project that Darkpanel
-has never seen, and that has no container on the host now, cannot be run: start
-it once with Compose yourself.
+files those labels name. When you start a project without `--env-file`, Compose
+reads the file `.env` in the project's directory and no label says so. Darkpanel
+counts that file as one of the project's files too. It records each project the
+first time it sees it, so a project stays in the list after `down` has removed
+its containers. The project of a stack leaves the list when the stack is
+deleted. A project that Darkpanel has never seen, and that has no container on
+the host now, cannot be run: start it once with Compose yourself.
 
 Compose profiles are not stored in the labels. Each project has a `profile`
 list of its own that you set, empty by default. Every run passes it as
 `--profile`, and the plan shows it. The projects tab has a Profiles field. The
-list `projects` also shows the config hash, and whether the Compose files
-changed since the last run, which the plan shows too.
+list `projects` also shows the config hash, and whether the project's files, its
+environment files included, changed since the last run, which the plan shows
+too. Versions up to 1.0.0-rc.5 kept no record of a `.env` that no label names, so
+a change of that file alone shows only after the next run.
 
 ### What a project must satisfy
 
@@ -278,8 +282,9 @@ Compose runs as root and reads files that someone can edit, so the module
 checks before it plans and again before it applies. It refuses with
 `docker.compose_unavailable` and the reason when:
 
-- the project's directory or any of its files is not an absolute, clean path,
-  is missing, is not a regular file or directory, or has a symlink in its path;
+- the project's directory or any of its files, the `.env` that Compose reads
+  included, is not an absolute, clean path, is missing, is not a regular file or
+  directory, or has a symlink in its path;
 - any component of the path is writable by its group or others, other than a
   root-owned sticky directory such as `/tmp`;
 - a file or an ancestor is owned by anyone other than root and the owner of the
@@ -414,8 +419,10 @@ The update applies no configuration you have not reviewed. It refuses with
 - a network, volume, config or secret of a service is another one than the
   files declare now, or a network has another definition;
 - a config or secret has its value in the project's files or in a variable, and
-  the files changed since Darkpanel last ran them, or it never did. Docker
-  keeps nothing that tells whether the value is still the same;
+  Darkpanel has no record of running the files as they are now: they or the
+  project's `.env` changed since, it never ran them, or a version up to
+  1.0.0-rc.5 did, which kept no record of that `.env`. Docker keeps nothing that
+  tells whether the value is still the same;
 - a service does not run that another one needs: because it uses its network,
   processes or IPC, or waits for it to be healthy;
 - a job to run again has no container, for example after a prune;

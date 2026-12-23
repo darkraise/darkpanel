@@ -80,11 +80,11 @@ test("shows each project's files, containers and last run", async () => {
 test("a changed hash and unreadable files are called out", async () => {
   ptRender()
   const blog = await ptProject("blog")
-  expect(within(blog).getByText("The Compose files changed since the last run.").textContent).toBe("The Compose files changed since the last run.")
-  expect(within(blog).queryByText("The Compose files cannot be read.")).toBeNull()
+  expect(within(blog).getByText("The project's files changed since the last run.").textContent).toBe("The project's files changed since the last run.")
+  expect(within(blog).queryByText("The project's files cannot be read.")).toBeNull()
   const mail = await ptProject("mail")
-  expect(within(mail).getByText("The Compose files cannot be read.").textContent).toBe("The Compose files cannot be read.")
-  expect(within(mail).queryByText("The Compose files changed since the last run.")).toBeNull()
+  expect(within(mail).getByText("The project's files cannot be read.").textContent).toBe("The project's files cannot be read.")
+  expect(within(mail).queryByText("The project's files changed since the last run.")).toBeNull()
 })
 
 test("says so when no Compose project was found", async () => {

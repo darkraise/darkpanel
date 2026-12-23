@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -182,11 +183,43 @@ func ForgetProject(ctx context.Context, tx *sql.Tx, name string) error {
 	return nil
 }
 
-// configHash is the hex SHA-256 over each file's and env file's path and
-// bytes, in order; "" when one cannot be read.
+// envFiles are the env files that Compose reads for p: those its label names,
+// or else the .env in its directory if there is one, which no label names.
+func (k dk) envFiles(p projectRow) []string {
+	if len(p.EnvFiles) > 0 || p.Directory == "" {
+		return p.EnvFiles
+	}
+	path := filepath.Join(p.Directory, ".env")
+	if info, err := k.d.lstat(path); errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() {
+		return p.EnvFiles
+	}
+	return []string{path}
+}
+
+// configHash is hashFiles over p's files and env files, "" when one cannot be
+// read. It says so when there is no env file, so that one which is added later
+// shows (see filesChanged).
 func (k dk) configHash(p projectRow) string {
+	env := k.envFiles(p)
+	if len(env) == 0 {
+		return k.hashFiles(p.Files, "no env file")
+	}
+	return k.hashFiles(slices.Concat(p.Files, env), "")
+}
+
+// filesChanged reports whether the files of p, of which hash is the configHash
+// now, changed since Darkpanel last ran them. Up to v1.0.0-rc.5 a run was
+// recorded without the .env that no label names. Whether that one changed since
+// is not known then, and it counts as unchanged here.
+func (k dk) filesChanged(p projectRow, hash string) bool {
+	return p.RunHash != "" && hash != "" && p.RunHash != hash && p.RunHash != k.hashFiles(slices.Concat(p.Files, p.EnvFiles), "")
+}
+
+// hashFiles is the hex SHA-256 over the path and the bytes of each of paths, in
+// order, and over note; "" when one cannot be read.
+func (k dk) hashFiles(paths []string, note string) string {
 	h := sha256.New()
-	for _, path := range append(append([]string{}, p.Files...), p.EnvFiles...) {
+	for _, path := range paths {
 		// The paths come from container labels, so a FIFO, a device or a
 		// huge file there must not stall or exhaust the read.
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
@@ -203,6 +236,7 @@ func (k dk) configHash(p projectRow) string {
 		_, _ = h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(data))))
 		_, _ = h.Write(data)
 	}
+	_, _ = h.Write([]byte(note))
 	return hex.EncodeToString(h.Sum(nil))
 }
 

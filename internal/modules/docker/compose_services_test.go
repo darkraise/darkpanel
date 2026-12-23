@@ -12,6 +12,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -237,7 +238,7 @@ func TestComposeUpdateHoldsValuesAgainstTheLastRun(t *testing.T) {
 	refused := func() {
 		t.Helper()
 		_, err := w.plan(w.h.dk().composeUpdate())
-		ccRefused(t, err, errcode.DockerComposeConfigChanged, "service web is given config c by the project's files, which Darkpanel has not run as they are now")
+		ccRefused(t, err, errcode.DockerComposeConfigChanged, "service web is given config c by the project's files, and Darkpanel has no record of running them as they are now")
 	}
 	refused()
 	up := func() {
@@ -253,6 +254,73 @@ func TestComposeUpdateHoldsValuesAgainstTheLastRun(t *testing.T) {
 	w.h.files["/srv/shop/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("services: {web: {image: nginx:1.27}}\n")}
 	refused()
 	up()
+}
+
+// Compose names the .env in the project's directory in no label, and no hash of
+// it holds a value that a secret takes from there. A container that is made anew
+// gets the value the file has then, so neither an update, an automatic one nor
+// an undo goes on once the file is another than at the last run.
+func TestComposeUpdateKnowsTheDefaultEnvFile(t *testing.T) {
+	ctx := context.Background()
+	w := newUpWorld(t)
+	w.p.EnvFiles = nil
+	value := func(v string) { w.h.files["/srv/shop/.env"] = dkFile{Mode: 0o600, Data: []byte("V=" + v + "\n")} }
+	value("one")
+	// The last run was one of v1.0.0-rc.5, which recorded nothing of that file.
+	if _, err := w.h.db.Writer().Exec("UPDATE docker_projects SET env_files_json = '[]', run_hash = ?", w.h.dk().hashFiles(w.p.Files, "")); err != nil {
+		t.Fatal(err)
+	}
+	w.declare(`{"web": {"image": "nginx:1.27", "secrets": [{"source": "s"}], "networks": {"default": null}}}`, `"secrets": {"s": {"name": "shop_s", "environment": "V"}},`)
+	def, up := w.h.dk().composeUpdate(), w.h.dk().composeUp()
+	const unknown = "service web is given secret s by the project's files, and Darkpanel has no record of running them as they are now"
+	refused := func(actor string) {
+		t.Helper()
+		_, err := def.Handler.Plan(ctx, w.env("", actor), json.RawMessage(cuInput))
+		ccRefused(t, err, errcode.DockerComposeConfigChanged, unknown, "docker.compose.up on project shop first")
+	}
+	upPlan := func(changed bool) {
+		t.Helper()
+		out, err := w.plan(up)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return strings.HasPrefix(l.Text, "config hash ") }); got != changed || !cuHasLine(out.Diff, "+", unknown) {
+			t.Errorf("the plan of the up says that the files changed: %v, want %v, and that %q: %+v", got, changed, unknown, out.Diff)
+		}
+	}
+	refused("")
+	upPlan(false)
+	if _, err := up.Handler.Apply(ctx, w.env("chg1", ""), json.RawMessage(cuInput)); err != nil {
+		t.Fatal(err)
+	}
+	w.add("web", 1, dkRunning)
+	if _, err := w.task(t, w.env("chg2", core.ActorAutoUpdate), cuInput); err != nil || w.image() != uwFresh {
+		t.Fatalf("the update answers %v and leaves %s", err, w.image())
+	}
+
+	value("two")
+	ups, es := w.ups, w.h.journal.effects()
+	refused("")
+	refused(core.ActorAutoUpdate)
+	if a, ok, err := autoupdate.LastAttempt(ctx, w.h.db, "shop"); err != nil || !ok || a.Result != autoupdate.Refused {
+		t.Errorf("the automatic update left the attempt %+v, %v", a, err)
+	}
+	upPlan(true)
+	const back = "put the project's files back as they were"
+	ccRefused(t, def.Handler.UndoCheck(ctx, w.env("chg2", ""), es), errcode.DockerComposeConfigChanged, unknown, back)
+	_, err := def.Handler.Inverse(ctx, w.env("chg2", ""), es[0])
+	ccRefused(t, err, errcode.DockerComposeConfigChanged, unknown, back)
+	if w.ups != ups {
+		t.Errorf("a refusal ran %d ups", w.ups-ups)
+	}
+
+	value("one")
+	if err := def.Handler.UndoCheck(ctx, w.env("chg2", ""), es); err != nil {
+		t.Fatalf("UndoCheck with the file as it was: %v", err)
+	}
+	if _, err := def.Handler.Inverse(ctx, w.env("chg2", ""), es[0]); err != nil || w.image() != uwOld {
+		t.Errorf("the undo answers %v and leaves %s", err, w.image())
+	}
 }
 
 // An update applies nothing of the project's files, so files that changed since

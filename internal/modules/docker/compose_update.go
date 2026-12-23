@@ -369,7 +369,7 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 		return core.PlanOutcome{}, err
 	}
 	diff := planFiles(r.composeRun, "pull, then up -d --no-build of "+strings.Join(r.Services, ", "))
-	if r.Project.RunHash != "" && r.Project.RunHash != r.Hash {
+	if r.Changed {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "the project's files changed since Darkpanel last ran them: docker.compose.up applies them, not an update"})
 	}
 	for _, s := range r.Services {

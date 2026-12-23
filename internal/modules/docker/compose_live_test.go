@@ -80,6 +80,7 @@ type live struct {
 	exec      core.Runner
 	may       func(args []string) error
 	name, dir string
+	actor     string // who asks, "" for a person
 	im        liveImages
 	ref       string // the project's own reference, which names image one
 	pull      map[string]string
@@ -257,6 +258,9 @@ func (l *live) runCut(args []string) {
 func (l *live) env(change string) core.Env {
 	env := l.h.env(change)
 	env.Exec = l
+	if l.actor != "" {
+		env.Principal = core.Principal{Actor: l.actor, Scope: core.ScopeOperate}
+	}
 	return env
 }
 
@@ -439,7 +443,7 @@ func TestComposeUpdateLive(t *testing.T) {
 		l.write("one", "1\n")
 		l.write("two", "2\n")
 		l.start(file("", "./one", "a"))
-		const byFiles = "service web is given config v by the project's files, which Darkpanel has not run as they are now"
+		const byFiles = "service web is given config v by the project's files, and Darkpanel has no record of running them as they are now"
 		l.refused(byFiles, "+"+byFiles)
 		const another, now = "service web runs with another ", " than the project's files declare now"
 		l.write("compose.yaml", file("name: PROJECT-other", "./one", "a"))
@@ -452,6 +456,53 @@ func TestComposeUpdateLive(t *testing.T) {
 		}
 		l.runs("after the refusal", before)
 	})
+	// Compose hashes no value that a secret or a config takes from the project's
+	// .env, and names that file in no label. A container that an up finds keeps
+	// the value it was given, and one that is made anew gets that of the file.
+	for kind, given := range map[string]string{
+		"secret": "    secrets: [v]\nsecrets:\n  v: {environment: V}\n",
+		"config": "    configs: [v]\nconfigs:\n  v: {content: \"${V}\"}\n",
+	} {
+		run("a "+kind+" from the project's .env", func(l *live) {
+			path := map[string]string{"secret": "/run/secrets/v", "config": "/v"}[kind]
+			has := func(when, image, value string) {
+				l.t.Helper()
+				l.runs(when, "web-1 running "+image)
+				if got := liveDocker(l.t, "exec", l.name+"-web-1", "cat", path); got != value {
+					l.t.Errorf("%s the container has %q, want %q", when, got, value)
+				}
+			}
+			unknown := "service web is given " + kind + " v by the project's files, and Darkpanel has no record of running them as they are now"
+			l.write(".env", "V=one\n")
+			l.start(web + given)
+			l.refused(unknown, "+"+unknown)
+			has("after an update", "two", "one")
+			l.pull[l.ref], l.actor = im.three, core.ActorAutoUpdate
+			l.updated()
+			has("after an automatic update", "three", "one")
+
+			l.write(".env", "V=two\n")
+			l.pull[l.ref] = im.two
+			for _, l.actor = range []string{core.ActorAutoUpdate, ""} {
+				if _, err := l.update(); errcode.From(err).Code != errcode.DockerComposeConfigChanged || !strings.Contains(err.Error(), unknown) {
+					l.t.Errorf("the update that %q asks for answers %v, want it refused because %q", l.actor, err, unknown)
+				}
+			}
+			es := l.h.journal.effects()
+			if err := l.k.composeUpdate().Handler.UndoCheck(context.Background(), l.env("chg1"), es[len(es)-1:]); errcode.From(err).Code != errcode.DockerComposeConfigChanged || !strings.Contains(err.Error(), unknown) {
+				l.t.Errorf("the undo answers %v, want it refused because %q", err, unknown)
+			}
+			has("after the refusals", "three", "one")
+			l.write(".env", "V=one\n")
+			l.undo("the undo")
+			has("after the undo", "two", "one")
+
+			l.write(".env", "V=two\n")
+			l.pull[l.ref] = im.three
+			l.refused(unknown, "+"+unknown)
+			has("after an up and an update", "three", "two")
+		})
+	}
 	run("files of env values and labels", func(l *live) {
 		l.write("app.env", "A=1\n")
 		l.write("app.labels", "team=ops\n")

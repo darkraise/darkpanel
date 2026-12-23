@@ -123,7 +123,7 @@ func (k dk) drift(ctx context.Context, r composeRun, service string, cs []docker
 				differs(kind+" "+key, mounts(func(m dockerapi.MountPoint) bool { return m.Source == file }))
 			// Docker keeps nothing of a value that a container was given.
 			case r.Project.RunHash != r.Hash:
-				out = append(out, fmt.Sprintf("service %s is given %s %s by the project's files, which Darkpanel has not run as they are now", service, kind, key))
+				out = append(out, fmt.Sprintf("service %s is given %s %s by the project's files, and Darkpanel has no record of running them as they are now", service, kind, key))
 			}
 		}
 	}
