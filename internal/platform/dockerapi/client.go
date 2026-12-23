@@ -461,6 +461,13 @@ type SystemInfo struct {
 	// Warnings are what the daemon finds wrong with its own settings, such as
 	// an API that answers over TCP without client certificates.
 	Warnings []string
+	Swarm    Swarm
+}
+
+// Swarm is the part of /info's Swarm the modules read.
+type Swarm struct {
+	// LocalNodeState is "inactive" on a host that is in no swarm.
+	LocalNodeState string
 }
 
 // FirewallBackend is /info's FirewallBackend; its Info list is not stable

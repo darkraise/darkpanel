@@ -198,6 +198,20 @@ func TestInfoWarnings(t *testing.T) {
 	}
 }
 
+func TestInfoSwarm(t *testing.T) {
+	for answer, want := range map[string]string{
+		`{"Swarm":{"NodeID":"","NodeAddr":"","LocalNodeState":"inactive","ControlAvailable":false,"Error":"","RemoteManagers":null}}`: "inactive",
+		`{"Swarm":{"NodeID":"x1","LocalNodeState":"active","ControlAvailable":true}}`:                                                 "active",
+		`{"ServerVersion":"29.10.2"}`: "",
+	} {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /v1.49/info", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) })
+		if info, err := newFakeDaemon(t, "1.49", mux).Info(t.Context()); err != nil || info.Swarm.LocalNodeState != want {
+			t.Errorf("%s: %+v, %v; want %q", answer, info.Swarm, err, want)
+		}
+	}
+}
+
 func TestFiltersAndStream(t *testing.T) {
 	mux := http.NewServeMux()
 	var filters string
