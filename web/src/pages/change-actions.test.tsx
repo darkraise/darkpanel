@@ -177,6 +177,24 @@ test("repair applies the plan it answers through the change dialog", async () =>
   expect(calls.some((c) => c.path.endsWith("/plan"))).toBe(false)
 })
 
+test("a repair that changes more than Darkpanel's own rules asks first", async () => {
+  const detail = "UFW's default for routed traffic changes to deny, and this traffic stops: wg0 to eth0; set manual: true to go on"
+  const { calls } = cacRender(cacChange({ state: "needs_repair" }), {
+    "POST /api/v1/changes/c1/repair": (call) =>
+      (call.body as { input?: { manual?: boolean } }).input?.manual === true
+        ? { status: 202, body: { change: cacChange({ state: "recovering", owner: "repair" }) } }
+        : problem(409, "firewall.manual_required", detail),
+  })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Repair" }))
+  const ask = await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })
+  expect(within(ask).getByText(detail)).toBeTruthy()
+  await user.click(within(ask).getByRole("button", { name: "Change it anyway" }))
+  await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/repair")).map((c) => c.body)).toEqual([{}, { input: { manual: true } }]))
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "This changes more than Darkpanel's own rules" })).toBeNull())
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
 test("a repair that starts in place stores the change it answers", async () => {
   const recovering = cacChange({ state: "recovering", owner: "repair" })
   const { client } = cacRender(cacChange({ state: "needs_repair" }), { "POST /api/v1/changes/c1/repair": { status: 202, body: { change: recovering } } })

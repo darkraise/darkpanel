@@ -245,7 +245,14 @@ its port after the next start of the host.
 When a revert cannot finish, the change becomes `needs_repair`. Run
 `darkpanel change repair <id>`; it plans `firewall.state.repair`. Its option
 `outcome` is `restore`, the default, which returns the host to the snapshot,
-or `keep`, which brings the host to the state the change intended.
+or `keep`, which brings the host to the state the change intended. The change
+page asks when the repair adds or removes manual rules, or stops traffic that the
+host forwards for others. On the command line give
+`--input '{"manual": true}'` to agree.
+
+A change that waits to be confirmed or repaired holds the firewall. Until it has
+ended no other change starts, and [the reconcile task](#the-reconcile-task) does
+nothing.
 
 ## Snapshots
 

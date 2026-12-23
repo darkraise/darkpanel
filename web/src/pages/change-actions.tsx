@@ -7,6 +7,7 @@ import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Textarea } from "darkraise-ui/components/textarea"
 import {
+  ApiError,
   HOSTS_QUERY_KEY,
   changeQueryKey,
   effectsQueryKey,
@@ -22,6 +23,7 @@ import type { Change, Plan } from "@/api/types"
 import { BusyButton, LeavingButton } from "@/components/busy-button"
 import { Confirmation } from "@/components/change-confirmation"
 import { ChangeDialog } from "@/components/change-dialog"
+import { ManualConsent } from "@/components/manual-consent"
 import { Refusal } from "@/components/refusal"
 import { awaitsWord, lastStepDeadline } from "@/lib/change-state"
 import { inWordsFor } from "@/lib/refusal"
@@ -219,6 +221,7 @@ export function ChangeActions({ change }: { change: Change }) {
   const [dialog, setDialog] = useState<"undo" | "release" | null>(null)
   const [repairPlan, setRepairPlan] = useState<Plan | null>(null)
   const [repairing, setRepairing] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null) // a repair that needs the operator's consent
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [repaired, setRepaired] = useState(false)
@@ -237,18 +240,20 @@ export function ChangeActions({ change }: { change: Change }) {
     if (notice !== null) noticeRef.current?.focus()
   }, [notice])
 
-  async function repair() {
+  async function repair(manual = false) {
+    setRefused(null)
     setRepaired(false)
     setRepairing(true)
     setError(null)
     setNotice(null)
     try {
-      const res = await repairChange(change.id, {})
+      const res = await repairChange(change.id, manual ? { input: { manual } } : {})
       if (res.plan !== undefined) setRepairPlan(res.plan)
       if (res.change !== undefined) client.setQueryData(changeQueryKey(res.change.id), res.change)
       void client.invalidateQueries({ queryKey: changeQueryKey(change.id) })
     } catch (err) {
-      setError(errorMessage(await inWordsFor(change.action, err)))
+      if (!manual && err instanceof ApiError && err.code === "firewall.manual_required") setRefused(err.message)
+      else setError(errorMessage(await inWordsFor(change.action, err)))
     } finally {
       setRepairing(false)
     }
@@ -305,6 +310,7 @@ export function ChangeActions({ change }: { change: Change }) {
       )}
       {dialog === "undo" && <UndoDialog change={change} onClose={() => setDialog(null)} onDone={setNotice} />}
       {dialog === "release" && <ReleaseDialog change={change} onClose={() => setDialog(null)} onDone={setNotice} />}
+      <ManualConsent refused={refused} onCancel={() => setRefused(null)} onAgree={() => void repair(true)} />
       {repairPlan !== null && (
         <ChangeDialog
           open

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { Button } from "darkraise-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { ApiError } from "@/api/client"
 import { ChangeDialog } from "@/components/change-dialog"
+import { ManualConsent } from "@/components/manual-consent"
 import { FIREWALL_ACTION_VERSION, FIREWALL_MODULE } from "./types"
 
 export interface FirewallChangeProps {
@@ -97,25 +96,7 @@ export function FirewallChange({ hostId, action, title, input, onClose, fallback
         input={planned ?? undefined}
         onApplied={refresh}
       />
-      {/* A closed dialog stays mounted until its exit animation ends, and
-          darkraise-ui still reports pointer-downs outside it, such as the
-          click on Apply in the change dialog that replaced it. */}
-      <Dialog open={refused !== null} onOpenChange={(open) => !open && refused !== null && close()}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>This changes more than Darkpanel&apos;s own rules</DialogTitle>
-            <DialogDescription className="wrap-anywhere">{refused}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={close}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={() => setConsent({ key, refused: null, manual: true })}>
-              Change it anyway
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ManualConsent refused={refused} onCancel={close} onAgree={() => setConsent({ key, refused: null, manual: true })} />
     </>
   )
 }
