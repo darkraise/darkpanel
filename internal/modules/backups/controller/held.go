@@ -207,6 +207,23 @@ func givenUp(ctx context.Context, q querier, hostID, destID string) (string, err
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(by))), nil
 }
 
+// undone reports whether the newest setup of the repository of host hostID at
+// destination destID that had completed was undone since. A setup that failed is
+// undone too, without an output.
+func undone(ctx context.Context, q querier, hostID, destID string) (bool, error) {
+	var state string
+	err := q.QueryRowContext(ctx, `SELECT state FROM core_changes WHERE action IN (?, ?) AND output_json IS NOT NULL
+		AND input_json ->> '$.hostId' = ? AND input_json ->> '$.destination' = ? ORDER BY id DESC LIMIT 1`,
+		refInit.Name, refAdopt.Name, hostID, destID).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("backups: read the setups of %s: %w", hostID, err)
+	}
+	return state != core.StateCompleted, nil
+}
+
 // ForgetPlanned records that plan planID asks host hostID to forget its
 // repository.
 func ForgetPlanned(ctx context.Context, tx *sql.Tx, hostID, planID string, input json.RawMessage) error {

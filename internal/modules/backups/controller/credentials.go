@@ -80,9 +80,15 @@ func (destinationTest) Read(ctx context.Context, env core.Env, in DestinationTes
 		return ProbeResult{}, err
 	}
 	// Asked once the secret is read, as a setup asks.
-	if by, err := givenUp(ctx, env.DB.Read(), in.HostID, r.ID); err != nil {
+	by, err := givenUp(ctx, env.DB.Read(), in.HostID, r.ID)
+	if err != nil {
 		return ProbeResult{}, err
-	} else if by != "" {
+	}
+	gone, err := undone(ctx, env.DB.Read(), in.HostID, r.ID)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	if by != "" || gone {
 		return ProbeResult{}, errcode.New(errcode.BackupsWithheld, "the host is sent no credentials of destination "+r.Name+
 			", since its repository there was given up, and a test would give it the current ones; test from another host")
 	}

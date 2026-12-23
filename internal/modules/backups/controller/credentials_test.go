@@ -79,6 +79,11 @@ func TestNoDestinationTestAfterAGiveUp(t *testing.T) {
 			r.forget(repoHost)
 			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
 		},
+		"by an undo of its setup": func(r *repoRig) {
+			r.undoSetup()
+			r.watch(&hostReads{})
+			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRepoRig(t)
@@ -99,6 +104,19 @@ func TestNoDestinationTestAfterAGiveUp(t *testing.T) {
 				t.Errorf("a test from the host once it is set up again: %v", err)
 			}
 		})
+	}
+}
+
+// A setup that failed gives nothing up: the test tells why it failed.
+func TestDestinationTestAfterAFailedSetup(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo, "init": {ExitCode: 1, Stderr: []byte("Fatal: Access Denied.")}})
+	if _, cv := r.init(false); cv.State == core.StateCompleted {
+		t.Fatal("the setup completed though restic failed")
+	}
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	if _, err := r.destinationTest(admin, repoHost); err != nil {
+		t.Errorf("a test from the host after its setup failed: %v", err)
 	}
 }
 
