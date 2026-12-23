@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -172,6 +173,30 @@ func TestPurgeEndsTheUndoWhoseSecretItClears(t *testing.T) {
 	wantCode(t, err, errcode.UndoConflict)
 	if v := u.settled(first.ID); v.State != core.StateCompleted {
 		t.Errorf("first change = %s, want it as it was", v.State)
+	}
+}
+
+// A step whose key a later step of its composite holds can still be undone: the
+// composite unwinds when that later step fails, also after a purge in between.
+func TestPurgeLeavesTheUndoOfAStep(t *testing.T) {
+	f := newCfxFixture(t)
+	f.host.failNext("web-b", 1)
+	f.host.setHooks(nil, func(name string) {
+		if name != "web-b" {
+			return
+		}
+		err := f.agentDB.Write(context.Background(), func(tx *sql.Tx) error {
+			_, err := tx.Exec("UPDATE core_effects SET secret_ct = X'01' WHERE state = 'made'")
+			return err
+		})
+		if err := errors.Join(err, f.agent.Purge(context.Background())); err != nil {
+			t.Error(err)
+		}
+	})
+	v := f.applyC(refCfxAdd, `{"name":"web"}`, core.ApplyOptions{})
+	done := f.await(v.ID, core.StateReverted, core.StateFailed, core.StateNeedsRepair, core.StateCompleted)
+	if _, there := f.host.item("web-a"); done.State != core.StateReverted || there {
+		t.Errorf("composite = %s, error %+v, and what its first step made is there: %v; want it reverted", done.State, done.Error, there)
 	}
 }
 

@@ -766,6 +766,8 @@ func purgeStepValues(ctx context.Context, tx *sql.Tx) error {
 // lock keys (spec 1.2). A secret exists only for an inverse, so it has no
 // use once the undo window has closed. The window then stays closed: the undo
 // of the later change would open it again, for an inverse without its secret.
+// But a composite undoes a step only after the later steps that took its key,
+// so the window of a step may open again.
 func purgeEffectSecrets(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx,
 		"SELECT DISTINCT change_id FROM core_effects WHERE state = ? AND secret_ct IS NOT NULL", string(core.EffectMade))
@@ -797,7 +799,8 @@ func purgeEffectSecrets(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE core_changes SET lock_epochs =
-			(SELECT json_group_object(key, -1) FROM json_each(core_changes.lock_epochs)) WHERE id = ?`, id); err != nil {
+			(SELECT json_group_object(key, -1) FROM json_each(core_changes.lock_epochs))
+			WHERE id = ? AND coalesce(parent_change_id, '') = ''`, id); err != nil {
 			return err
 		}
 	}
