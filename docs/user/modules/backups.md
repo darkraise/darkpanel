@@ -553,8 +553,10 @@ What a database engine said when it refused a dump or a statement can quote the
 data, so only admins of the host read it there; others read that it refused.
 When an SFTP server does not let the host in, the cause is what `ssh` says, such
 as `ssh: Permission denied (publickey).` while the server lacks the
-destination's public key. The last 200 runs of each plan are kept. A run refuses
-to start while the module is off on the host.
+destination's public key. A cause that ends in `packet too long` means that the
+server let the host in, but the account there has no shell, or one that prints a
+text at the sign-in. The last 200 runs of each plan are kept. A run refuses to
+start while the module is off on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
 It first forgets the database snapshot that a dump cut short left behind, so

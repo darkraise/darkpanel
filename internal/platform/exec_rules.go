@@ -514,10 +514,10 @@ var (
 	resticKeepCount = lazyregexp.New(`^[0-9]{1,6}$`)
 	resticGroupBy   = lazyregexp.New(`^(host|paths|tags)(,(host|paths|tags)){0,2}$`)
 	// resticSFTPCommand is the one -o restic is given: ssh with no user
-	// configuration, a key and known_hosts written into a runtime directory,
-	// and strict host key checking (spec 2.3).
+	// configuration, a key, a log and known_hosts in a runtime directory, and
+	// strict host key checking (spec 2.3).
 	resticSFTPCommand = lazyregexp.New(`^sftp\.command=ssh -F /dev/null [a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9.:-]{1,253} ` +
-		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes ` +
+		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -E (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes ` +
 		`-o UserKnownHostsFile=(/run/[A-Za-z0-9._/-]+) -s sftp$`)
 )
 
@@ -738,7 +738,7 @@ func execMatchRestic(args []string) error {
 
 func resticSFTPOption(v string) bool {
 	m := resticSFTPCommand.FindStringSubmatch(v)
-	if m == nil || !execCleanAbs(m[2]) || !execCleanAbs(m[3]) {
+	if m == nil || !execCleanAbs(m[2]) || !execCleanAbs(m[3]) || !execCleanAbs(m[4]) {
 		return false
 	}
 	port, err := strconv.Atoi(m[1])

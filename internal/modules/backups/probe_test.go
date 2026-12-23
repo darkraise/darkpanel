@@ -120,3 +120,31 @@ func TestProbeClassesRetriedErrors(t *testing.T) {
 		}
 	}
 }
+
+// A refused key and another host key are told from a server that cannot be
+// reached by what ssh logged.
+func TestProbeClassesWhatSSHSaid(t *testing.T) {
+	withRuntimeBase(t)
+	withSSH(t, true)
+	target := hiddenSFTP
+	target.KnownHosts = "nas.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO8MzM9e23qqwM54E+K0sz39amGfD79ZXZ0SBU3nf2wt"
+	for _, c := range []struct{ name, ssh, result string }{
+		{"a refused key", "keeper@nas.example.com: Permission denied (publickey).\n", controller.ProbeUnauthorised},
+		{"a refused key after a warning", weakAlgorithms + "keeper@nas.example.com: Permission denied (publickey).\n", controller.ProbeUnauthorised},
+		{"another host key", changedHostKey, controller.ProbeHostKeyMismatch},
+		{"an old server", "Unable to negotiate with 203.0.113.7 port 22: no matching host key type found. Their offer: ssh-rsa\n", controller.ProbeUnreachable},
+	} {
+		run := &fakeRunner{answer: func(cmd core.Cmd) (core.CmdResult, error) {
+			sshLogs(t, cmd, c.ssh)
+			return core.CmdResult{ExitCode: 1, Stderr: []byte("Fatal: unable to open repository: unable to start the sftp session, error: unexpected EOF")}, nil
+		}}
+		got, err := probe(context.Background(), core.Env{Exec: run, Tools: fakeTools{}}, ProbeInput{Target: target, Secret: "PRIVATE KEY"})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		first, _, _ := strings.Cut(strings.TrimPrefix(c.ssh, weakAlgorithms), "\n")
+		if got.Value.Result != c.result || !strings.HasPrefix(got.Value.Detail, first+"\n") {
+			t.Errorf("%s: %+v, want %s and first %q", c.name, got.Value, c.result, first)
+		}
+	}
+}

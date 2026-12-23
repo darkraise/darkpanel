@@ -226,7 +226,7 @@ func TestProductionRulesEnv(t *testing.T) {
 func TestResticShapes(t *testing.T) {
 	s3 := []string{"--repo", "s3:https://s3.example.com/bucket/prefix/host-a", "--cache-dir", ResticCacheDir, "--json"}
 	sftpCmd := "sftp.command=ssh -F /dev/null backup@nas.example.com -p 22 -i /run/darkpanel-backup-a/key " +
-		"-o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/darkpanel-backup-a/known_hosts -s sftp"
+		"-E /run/darkpanel-backup-a/ssh.log -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/darkpanel-backup-a/known_hosts -s sftp"
 	sftp := []string{"-o", sftpCmd, "--repo", "sftp:backup@nas.example.com:/srv/backups/host-a", "--cache-dir", ResticCacheDir}
 	ipv6 := []string{"-o", strings.ReplaceAll(sftpCmd, "nas.example.com", "2001:db8::1"),
 		"--repo", "sftp://backup@[2001:db8::1]//srv/backups/host-a", "--cache-dir", ResticCacheDir}
@@ -279,6 +279,8 @@ func TestResticShapes(t *testing.T) {
 		"sftp command shape":       with(sftp[2:], "-o", "sftp.command=sh -c id", "init"),
 		"sftp key outside /run":    with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "-i /run/darkpanel-backup-a/key", "-i /etc/key"), "init"),
 		"sftp key dotdot":          with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "/run/darkpanel-backup-a/key", "/run/../etc/key"), "init"),
+		"sftp log outside /run":    with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "-E /run/darkpanel-backup-a/ssh.log", "-E /etc/cron.d/x"), "init"),
+		"sftp log dotdot":          with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "/run/darkpanel-backup-a/ssh.log", "/run/../etc/cron.d/x"), "init"),
 		"sftp port":                with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "-p 22", "-p 70000"), "init"),
 		"sftp without -o":          with(sftp[2:], "init"),
 		"s3 with -o":               with(append([]string{"-o", sftpCmd}, s3...), "init"),
