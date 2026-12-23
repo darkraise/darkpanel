@@ -242,9 +242,10 @@ func newRunRig(t *testing.T) *runRig {
 			return func() { r.held = false }, nil
 		},
 	}
-	oldPolicy := policyDenied
-	policyDenied = func() bool { return false }
-	t.Cleanup(func() { policyDenied = oldPolicy })
+	// The sources are named only: whether this machine has them says nothing.
+	oldPolicy, oldEmpty := policyDenied, emptyDir
+	policyDenied, emptyDir = func() bool { return false }, func(string) bool { return false }
+	t.Cleanup(func() { policyDenied, emptyDir = oldPolicy, oldEmpty })
 	return r
 }
 
