@@ -188,6 +188,8 @@ func (r *m13Run) securityUpdates(t *testing.T) {
 		t.Fatalf("of the %d installed packages in %s only %q can be older; the last error: %v\n%q", len(offered), suite, older, last, offered)
 	}
 	set(older)
+	// Before the hold: apt 3.2 leaves a held package out in spite of --ignore-hold.
+	fixes := m13xFixes(r.root(t, "LC_ALL=C apt-get -s -t "+suite+" dist-upgrade"))
 	r.root(t, "apt-mark hold "+older[1])
 
 	var u rules.Updates
@@ -195,7 +197,6 @@ func (r *m13Run) securityUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	marked := m13xMarked(u)
-	fixes := m13xFixes(r.root(t, "LC_ALL=C apt-get -s -t "+suite+" --ignore-hold dist-upgrade"))
 	t.Logf("%s set back, the second on hold; %d packages marked, %d in the simulation", older, len(marked), len(fixes))
 	if err := m13xDiff("the security fixes", "marked by system.updates", "in the simulation", marked, fixes); err != nil {
 		names := slices.DeleteFunc(slices.Concat(marked, fixes), func(n string) bool { return slices.Contains(marked, n) && slices.Contains(fixes, n) })
