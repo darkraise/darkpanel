@@ -471,7 +471,7 @@ func TestM12oMajors(t *testing.T) {
 }
 
 func TestM12oLiveVerdict(t *testing.T) {
-	const passed = "=== RUN   TestPostgresLoadLive/17\n--- PASS: TestPostgresLoadLive (81.30s)\n    --- PASS: TestPostgresLoadLive/17 (81.20s)\nPASS\n"
+	const passed = "=== RUN   TestPostgresLoadLive/17\n--- PASS: TestPostgresLoadLive (81.30s)\n    --- PASS: TestPostgresLoadLive/17 (81.20s)\nPASS\n" //nolint:gosec // G101: what go test prints, not a credential
 	if err := m12oLiveVerdict(passed, "17"); err != nil {
 		t.Error(err)
 	}
