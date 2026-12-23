@@ -191,7 +191,8 @@ func (h host) pathMTU(r record, interfaces []netstat.Interface) (int, error) {
 const mostAsked = 3
 
 // portOpen says whether the firewall lets the peers of r in to its port. When
-// the network's own rule is in place and every peer is heard from, it does.
+// the network's own rule is in place it does, unless the loaded rules keep a
+// peer out that is silent.
 func (h host) portOpen(ctx context.Context, env core.Env, r record, d wg.Device, held firewall.Held, families []string) string {
 	if !held.Installed || !held.Active {
 		return mesh.PortUnknown
@@ -217,14 +218,17 @@ func (h host) portOpen(ctx context.Context, env core.Env, r record, d wg.Device,
 			from[0] = netip.IPv6Unspecified()
 		}
 	}
+	known := true
 	for _, a := range from[:min(len(from), mostAsked)] {
-		open, err := h.admits(ctx, env, "udp", a, r.Port)
-		if err != nil {
-			return mesh.PortUnknown
-		}
-		if !open {
+		switch open, err := h.admits(ctx, env, "udp", a, r.Port); {
+		case err != nil:
+			known = false
+		case !open:
 			return mesh.PortNo
 		}
+	}
+	if !sure && !known {
+		return mesh.PortUnknown
 	}
 	return mesh.PortYes
 }

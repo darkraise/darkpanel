@@ -90,8 +90,9 @@ func heldAs(cfg fwstate.Config, r model.Rule) string {
 // Admits reports whether the loaded rules let the first packet of proto, "tcp" or
 // "udp", from an address in to port, bound to every address of this host. An
 // unspecified address, 0.0.0.0 or ::, stands for the internet of its family: an
-// address that no rule names. It is an error when that cannot be judged. Each
-// call reads the loaded rules anew.
+// address that no rule names. It is an error when that cannot be judged, as on a
+// host that the internet does not reach at all. Each call reads the loaded rules
+// anew.
 func Admits(ctx context.Context, env core.Env, proto string, from netip.Addr, port uint16) (bool, error) {
 	return productionFW().admits(ctx, env, proto, from, port)
 }
@@ -116,7 +117,7 @@ func (f fw) admits(ctx context.Context, env core.Env, proto string, from netip.A
 	}
 	if from.IsUnspecified() {
 		word, note := exposure.Stranger(input, target)
-		if word == exposure.StrangerUnknown {
+		if word == exposure.StrangerUnknown || word == exposure.StrangerUnreachable {
 			return false, notJudged(proto, from, note)
 		}
 		return word == exposure.StrangerOpen || word == exposure.StrangerInside, nil

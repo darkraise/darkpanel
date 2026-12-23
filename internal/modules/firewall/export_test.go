@@ -122,6 +122,19 @@ func TestAdmits(t *testing.T) {
 			if err != nil || got != tt.want {
 				t.Errorf("admits = %v, %v; want %v", got, err, tt.want)
 			}
+			if tt.from != "0.0.0.0" {
+				return
+			}
+			// A host of a private network without a way out.
+			d.interfaces = func() ([]netstat.Interface, error) {
+				return []netstat.Interface{{Index: 2, Name: "eth0", Up: true, Addrs: []netip.Prefix{netip.MustParsePrefix("10.0.0.5/24")}}}, nil
+			}
+			d.routes = func(netstat.Family) ([]netstat.Route, error) {
+				return []netstat.Route{xvRoute("10.0.0.0/24", "eth0")}, nil
+			}
+			if got, err := (fw{d: d}).admits(context.Background(), h.env(), "udp", netip.IPv4Unspecified(), 51820); err == nil {
+				t.Errorf("where the internet reaches nothing admits = %v, want an error", got)
+			}
 		})
 	}
 }
