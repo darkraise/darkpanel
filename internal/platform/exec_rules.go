@@ -302,10 +302,16 @@ func aptStagedDeb(deb string) bool {
 // whole, so up may remove the containers their files no longer declare.
 var composeOrphanTrees = []string{"/var/lib/darkpanel-data/stacks/", "/var/lib/darkpanel-data/databases/"}
 
+var (
+	composeServicePattern = lazyregexp.New(`^[a-zA-Z0-9._-]+$`)
+	composeScalePattern   = lazyregexp.New(`^--scale=[a-zA-Z0-9._-]+=[0-9]+$`)
+)
+
 // execMatchDocker allows compose --project-directory <dir> -p <name>
 // (-f <file>)+ (--env-file <f>)* (--profile <p>)* <verb>, every path
 // absolute and clean; up --remove-orphans only for a directory in
-// composeOrphanTrees; config --hash only with the literal "*".
+// composeOrphanTrees; config --hash only with the literal "*"; an up or a pull
+// of some services as execComposeServices has it.
 func execMatchDocker(args []string) error {
 	if len(args) < 5 || args[0] != "compose" || args[1] != "--project-directory" || !execCleanAbs(args[2]) ||
 		args[3] != "-p" || args[4] == "" {
@@ -330,7 +336,37 @@ func execMatchDocker(args []string) error {
 	if slices.ContainsFunc(composeOrphanTrees, func(tree string) bool { return strings.HasPrefix(args[2], tree) }) {
 		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"})
 	}
-	return execOneOf(rest, verbs...)
+	verb, err := execComposeServices(rest)
+	if err != nil {
+		return err
+	}
+	return execOneOf(verb, verbs...)
+}
+
+// execComposeServices is the verb of args without the services it names:
+// pull -- <service>+, or up ... --no-deps (--scale=<service>=<n>)* --
+// <service>+. A name comes after --, so none is an option.
+func execComposeServices(args []string) ([]string, error) {
+	i := slices.Index(args, "--")
+	if i < 1 {
+		return args, nil
+	}
+	verb, names := args[:i], args[i+1:]
+	if len(names) == 0 || slices.ContainsFunc(names, func(n string) bool { return !composeServicePattern.MatchString(n) }) {
+		return nil, errExecVector
+	}
+	if verb[0] == "up" {
+		for composeScalePattern.MatchString(verb[len(verb)-1]) {
+			verb = verb[:len(verb)-1]
+		}
+		if last := len(verb) - 1; verb[last] == "--no-deps" {
+			return verb[:last], nil
+		}
+	}
+	if verb[0] == "pull" {
+		return verb, nil
+	}
+	return nil, errExecVector
 }
 
 // The programs of the users module's login accounts (M11 spec section 3).

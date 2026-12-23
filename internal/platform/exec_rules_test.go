@@ -420,6 +420,52 @@ func TestComposeRemoveOrphans(t *testing.T) {
 	}
 }
 
+// TestComposeServices: up and pull may name services, only after --, so that
+// none is read as an option. An up of some leaves out what they depend on, and
+// may keep how many containers each has.
+func TestComposeServices(t *testing.T) {
+	const srv, stack = "/srv/shop", "/var/lib/darkpanel-data/stacks/shop/repo"
+	for _, tc := range []struct {
+		dir, verb string
+		ok        bool
+	}{
+		{srv, "pull -- web", true},
+		{srv, "pull -- web db.v1_x-2", true},
+		{srv, "pull -- --all -v", true}, // names, as Compose allows them
+		{srv, "pull --", false},
+		{srv, "pull web", false},
+		{srv, "pull --no-deps -- web", false},
+		{srv, "up -d --no-build --no-deps -- web db", true},
+		{srv, "up -d --no-build --no-deps --scale=web=3 --scale=db=1 -- web db", true},
+		{srv, "up -d --no-build --no-deps", false},
+		{srv, "up -d --no-build --no-deps --", false},
+		{srv, "up -d --no-build --no-deps --scale=web=3", false},
+		{srv, "up -d --no-build -- web", false},
+		{srv, "up -d --no-build web", false},
+		{srv, "up -d --no-deps -- web", false},
+		{srv, "up -d --no-build --no-deps --scale=web -- web", false},
+		{srv, "up -d --no-build --no-deps --scale=web=3=4 -- web", false},
+		{srv, "up -d --no-build --no-deps --scale=web=-1 -- web", false},
+		{srv, "up -d --no-build --no-deps --build -- web", false},
+		{srv, "up -d --no-build --scale=web=3 --no-deps -- web", false},
+		{srv, "up -d --no-build --no-deps -- we/b", false},
+		{srv, "up -d --no-build --remove-orphans --no-deps -- web", false},
+		{stack, "up -d --no-build --remove-orphans --no-deps -- web", true},
+		{srv, "down --no-deps -- web", false},
+		{srv, "down -- web", false},
+		{srv, "restart -- web", false},
+		{srv, "config --format json -- web", false},
+	} {
+		args := append([]string{"compose", "--project-directory", tc.dir, "-p", "shop", "-f", tc.dir + "/compose.yaml"}, strings.Fields(tc.verb)...)
+		if got := execAllowed("/usr/bin/docker", args...); got != tc.ok {
+			t.Errorf("%q allowed = %v, want %v", args, got, tc.ok)
+		}
+	}
+	if execAllowed("/usr/bin/docker", "compose", "--project-directory", srv, "-p", "shop", "-f", srv+"/compose.yaml", "pull", "--", "") {
+		t.Error("a pull that names an empty service is allowed")
+	}
+}
+
 // TestComposeConfigHash: config --hash takes only the literal "*", so a
 // run hashes every service and names no other argument.
 func TestComposeConfigHash(t *testing.T) {
