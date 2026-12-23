@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // Code is a stable, machine-readable error code such as "plan.expired".
@@ -258,6 +259,36 @@ const (
 	WireGuardLimitReached Code = "wireguard.limit_reached"
 )
 
+// Codes of the headscale module. What they say is for admins only, see
+// AdminDetail: the module shows nothing to anybody else.
+const (
+	HeadscaleNotDeployed       Code = "headscale.not_deployed"
+	HeadscaleAlreadyDeployed   Code = "headscale.already_deployed"
+	HeadscaleDataExists        Code = "headscale.data_exists"
+	HeadscaleDataMissing       Code = "headscale.data_missing"
+	HeadscaleNotReady          Code = "headscale.not_ready"
+	HeadscaleRelaysUnreachable Code = "headscale.relays_unreachable"
+	HeadscaleNameProxied       Code = "headscale.name_proxied"
+	HeadscaleNameTaken         Code = "headscale.name_taken"
+	HeadscaleInUse             Code = "headscale.in_use"
+	HeadscaleCodeUnknown       Code = "headscale.code_unknown"
+	HeadscalePolicyChanged     Code = "headscale.policy_changed"
+	HeadscalePolicyInvalid     Code = "headscale.policy_invalid"
+	HeadscaleRefused           Code = "headscale.refused"
+)
+
+// Codes of a sign-in at a control server that somebody named.
+const (
+	TailscaleOtherNetwork       Code = "tailscale.other_network"
+	TailscaleControlUnreachable Code = "tailscale.control_unreachable"
+	TailscaleLoginFailed        Code = "tailscale.login_failed"
+	TailscaleClientTooOld       Code = "tailscale.client_too_old"
+)
+
+// NPMCertificateFailed ends a certificate request that the certificate
+// authority refused, after which nothing is in doubt.
+const NPMCertificateFailed Code = "npm.certificate_failed"
+
 // DockerImageGone refuses an update's rollback or undo whose recorded image
 // is no longer on the host.
 const DockerImageGone Code = "docker.image_gone"
@@ -464,6 +495,24 @@ var registry = map[Code]info{
 	WireGuardAgentPath:               {http.StatusConflict, "The controller is reached through this network"},
 	WireGuardNotReady:                {http.StatusConflict, "Host not set up yet"},
 	WireGuardLimitReached:            {http.StatusConflict, "Limit reached"},
+	HeadscaleNotDeployed:             {http.StatusConflict, "No Headscale server"},
+	HeadscaleAlreadyDeployed:         {http.StatusConflict, "Headscale already deployed"},
+	HeadscaleDataExists:              {http.StatusConflict, "Headscale data exists"},
+	HeadscaleDataMissing:             {http.StatusConflict, "Headscale data is gone"},
+	HeadscaleNotReady:                {http.StatusConflict, "Headscale does not answer"},
+	HeadscaleRelaysUnreachable:       {http.StatusConflict, "Relay list out of reach"},
+	HeadscaleNameProxied:             {http.StatusConflict, "Name goes through Cloudflare"},
+	HeadscaleNameTaken:               {http.StatusConflict, "Name in use"},
+	HeadscaleInUse:                   {http.StatusConflict, "Still in use"},
+	HeadscaleCodeUnknown:             {http.StatusConflict, "Code not known"},
+	HeadscalePolicyChanged:           {http.StatusConflict, "Policy changed"},
+	HeadscalePolicyInvalid:           {http.StatusUnprocessableEntity, "Policy invalid"},
+	HeadscaleRefused:                 {http.StatusUnprocessableEntity, "Headscale refused the change"},
+	TailscaleOtherNetwork:            {http.StatusConflict, "In another network"},
+	TailscaleControlUnreachable:      {http.StatusConflict, "Control server out of reach"},
+	TailscaleLoginFailed:             {http.StatusConflict, "Sign-in failed"},
+	TailscaleClientTooOld:            {http.StatusConflict, "Tailscale too old"},
+	NPMCertificateFailed:             {http.StatusConflict, "Certificate not issued"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
 	DockerRegistryRefused:            {http.StatusUnprocessableEntity, "Refused by the registry"},
@@ -494,9 +543,11 @@ func (c Code) Title() string {
 }
 
 // AdminDetail reports whether an error's detail under c is for admins of the
-// host only: it quotes a program that says what the module's reads show to
+// host only: it quotes a program, or names what the module's reads show to
 // admins only. Below admin a change's error shows the code's title instead.
-func (c Code) AdminDetail() bool { return c == DatabasesEngineRefused || c == BackupsSuperuserNeeded }
+func (c Code) AdminDetail() bool {
+	return c == DatabasesEngineRefused || c == BackupsSuperuserNeeded || strings.HasPrefix(string(c), "headscale.")
+}
 
 // FieldError is one validation failure, reported in a problem's "errors".
 type FieldError struct {

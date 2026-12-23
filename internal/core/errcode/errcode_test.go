@@ -3,6 +3,7 @@ package errcode
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -224,6 +225,24 @@ func TestSection11Codes(t *testing.T) {
 		{WireGuardAgentPath, "wireguard.agent_path", 409, "The controller is reached through this network"},
 		{WireGuardNotReady, "wireguard.not_ready", 409, "Host not set up yet"},
 		{WireGuardLimitReached, "wireguard.limit_reached", 409, "Limit reached"},
+		{HeadscaleNotDeployed, "headscale.not_deployed", 409, "No Headscale server"},
+		{HeadscaleAlreadyDeployed, "headscale.already_deployed", 409, "Headscale already deployed"},
+		{HeadscaleDataExists, "headscale.data_exists", 409, "Headscale data exists"},
+		{HeadscaleDataMissing, "headscale.data_missing", 409, "Headscale data is gone"},
+		{HeadscaleNotReady, "headscale.not_ready", 409, "Headscale does not answer"},
+		{HeadscaleRelaysUnreachable, "headscale.relays_unreachable", 409, "Relay list out of reach"},
+		{HeadscaleNameProxied, "headscale.name_proxied", 409, "Name goes through Cloudflare"},
+		{HeadscaleNameTaken, "headscale.name_taken", 409, "Name in use"},
+		{HeadscaleInUse, "headscale.in_use", 409, "Still in use"},
+		{HeadscaleCodeUnknown, "headscale.code_unknown", 409, "Code not known"},
+		{HeadscalePolicyChanged, "headscale.policy_changed", 409, "Policy changed"},
+		{HeadscalePolicyInvalid, "headscale.policy_invalid", 422, "Policy invalid"},
+		{HeadscaleRefused, "headscale.refused", 422, "Headscale refused the change"},
+		{TailscaleOtherNetwork, "tailscale.other_network", 409, "In another network"},
+		{TailscaleControlUnreachable, "tailscale.control_unreachable", 409, "Control server out of reach"},
+		{TailscaleLoginFailed, "tailscale.login_failed", 409, "Sign-in failed"},
+		{TailscaleClientTooOld, "tailscale.client_too_old", 409, "Tailscale too old"},
+		{NPMCertificateFailed, "npm.certificate_failed", 409, "Certificate not issued"},
 		{BackupsSuperuserNeeded, "backups.superuser_needed", 422, "Superuser rights needed"},
 		{BackupsLoadRefused, "backups.load_refused", 409, "Dump cannot be loaded"},
 	}
@@ -237,7 +256,7 @@ func TestSection11Codes(t *testing.T) {
 
 func TestAdminDetail(t *testing.T) {
 	for code := range registry {
-		if got, want := code.AdminDetail(), code == DatabasesEngineRefused || code == BackupsSuperuserNeeded; got != want {
+		if got, want := code.AdminDetail(), code == DatabasesEngineRefused || code == BackupsSuperuserNeeded || strings.HasPrefix(string(code), "headscale."); got != want {
 			t.Errorf("%s.AdminDetail() = %t, want %t", code, got, want)
 		}
 	}
