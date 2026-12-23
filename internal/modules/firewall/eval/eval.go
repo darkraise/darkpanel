@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -174,6 +175,9 @@ func (w *walker) walkChain(t *netfilter.Table, c *netfilter.Chain, depth int) ou
 			continue
 		}
 		if r.Opaque() {
+			if w.misses(t, r) {
+				continue
+			}
 			return w.stopAt(fwstate.Unknown, ref, ref+": "+strings.Join(r.Unsupported, ", "))
 		}
 		m, why := w.modules(t, r)
@@ -204,6 +208,18 @@ func (w *walker) walkChain(t *netfilter.Table, c *netfilter.Chain, depth int) ou
 		}
 	}
 	return next
+}
+
+// misses reports whether a rule outside the parser's contract surely misses
+// a source's first packet, because a match the walk can decide fails. An
+// option the parser refused may lack its value, so none of the rule's matches
+// is tried then. For any other packet the whole rule stays undecided.
+func (w *walker) misses(t *netfilter.Table, r *netfilter.Rule) bool {
+	if !w.pkt.First || slices.ContainsFunc(r.Unsupported, func(why string) bool { return strings.Contains(why, " option ") }) {
+		return false
+	}
+	m, _ := w.modules(t, r)
+	return m == no
 }
 
 // decides reports whether a rule's target can change the verdict when the

@@ -49,6 +49,15 @@ func TestFirstPacket(t *testing.T) {
 		{"onto a list of destinations", ssh + "-m recent --set --name L --mask 255.255.255.255 --rdest -j DROP\n", fwstate.Drop, ""},
 		{"a list that may hold the packet", ssh + "-m statistic --mode random --probability 0.5 -m recent --set --name L" + side + "\n" + ask("--rcheck"), fwstate.Unknown, "INPUT#2: match recent"},
 		{"chance", ssh + "-m statistic --mode random --probability 0.5 -j DROP\n", fwstate.Unknown, "match statistic"},
+
+		// What the parser cannot read matters only where the rest of the rule
+		// may match.
+		{"an address set for this port", ssh + "-m set --match-set banned src -j DROP\n", fwstate.Unknown, "INPUT#1: match set"},
+		{"an address set for another port", "-A INPUT -p tcp -m multiport --dports 80,443 -m set --match-set banned src -j DROP\n", fwstate.Accept, ""},
+		{"another port after the address set", "-A INPUT -p tcp -m set --match-set banned src -m tcp --dport 80 -j DROP\n", fwstate.Accept, ""},
+		{"a target for another port", "-A INPUT -p tcp -m tcp --dport 80 -j NFQUEUE --queue-num 0\n", fwstate.Accept, ""},
+		{"a target for this port", ssh + "-j NFQUEUE --queue-num 0\n", fwstate.Unknown, "INPUT#1: target NFQUEUE"},
+		{"an option that cannot be read", "-A INPUT -p tcp -m tcp --dport -m set --match-set banned src -j DROP\n", fwstate.Unknown, "--dport with 0 values"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rs := evalRuleset(t, "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n"+tt.rules+"COMMIT\n")
@@ -59,12 +68,14 @@ func TestFirstPacket(t *testing.T) {
 	}
 }
 
-// TestFirstIsAsked: without Packet.First, as the lockout guard walks, a rate
-// and a list stay undecided.
+// TestFirstIsAsked: without Packet.First, as the lockout guard walks, a rate,
+// a list and a rule that cannot be read stay undecided.
 func TestFirstIsAsked(t *testing.T) {
 	for _, m := range []string{"-m limit --limit 3/min", "-m recent --rcheck --name L --mask 255.255.255.255 --rsource", "-m recent ! --rcheck --name L --mask 255.255.255.255 --rsource",
 		"-m recent --set --name L --mask 255.255.255.255 --rsource"} {
 		got := Evaluate(evalRuleset(t, matchFilter(m)), evalPacket(), nil)
 		evalCheck(t, got, fwstate.Unknown, nil, "depends on rates or earlier packets")
 	}
+	got := Evaluate(evalRuleset(t, matchFilter("-p tcp -m tcp --dport 80 -m set --match-set banned src")), evalPacket(), nil)
+	evalCheck(t, got, fwstate.Unknown, nil, "match set")
 }

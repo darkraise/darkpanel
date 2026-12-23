@@ -36,7 +36,9 @@ func fz7Packets() []fwstate.Packet {
 		established.CtState = "ESTABLISHED"
 		marked.Mark = 0x1
 		icmp.Proto, icmp.SrcPort, icmp.DstPort = "icmp", 0, 0
-		out = append(out, input, forward, output, udp, established, marked, icmp)
+		first, firstForward := input, forward
+		first.First, firstForward.First = true, true
+		out = append(out, input, forward, output, udp, established, marked, icmp, first, firstForward)
 	}
 	return out
 }
