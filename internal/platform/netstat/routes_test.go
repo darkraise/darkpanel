@@ -79,6 +79,31 @@ func TestParseRoute(t *testing.T) {
 // TestParseRouteNextHops: a route with several next hops is listed once for
 // each of them. The messages are Linux 7.0's for `ip route add default nexthop
 // via <gateway> dev eth0 nexthop via <gateway> dev eth1`.
+// TestRoutesOfFamily: the kernel answers for a family that it has not with the
+// routes of the others, as Linux 7.0 does for AF_X25.
+func TestRoutesOfFamily(t *testing.T) {
+	v4 := rtRoute(unix.AF_INET, 0, unix.RT_TABLE_MAIN, RouteProtoStatic, unix.RTN_UNICAST, netlink.Attr(unix.RTA_GATEWAY, netip.MustParseAddr("192.0.2.254").AsSlice()))
+	v6 := rtRoute(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, RouteProtoRA, unix.RTN_UNICAST, netlink.Attr(unix.RTA_GATEWAY, netip.MustParseAddr("fe80::1").AsSlice()))
+	for _, tt := range []struct {
+		family Family
+		answer [][]byte
+		want   string
+	}{
+		{IPv4, [][]byte{v4}, "0.0.0.0/0"},
+		{IPv6, [][]byte{v6}, "::/0"},
+		{IPv6, [][]byte{v4, v4}, ""},
+	} {
+		routes, err := routesFrom(tt.family, func(uint16, uint16, []byte) ([][]byte, error) { return tt.answer, nil })
+		got := ""
+		for _, r := range routes {
+			got += r.Dst.String()
+		}
+		if err != nil || got != tt.want {
+			t.Errorf("the routes of family %v: %q, %v; want %q", tt.family, got, err, tt.want)
+		}
+	}
+}
+
 func TestParseRouteNextHops(t *testing.T) {
 	for _, tt := range []struct {
 		msg, dst string

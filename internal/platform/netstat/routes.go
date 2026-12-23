@@ -177,6 +177,11 @@ func routesFrom(family Family, request netlinkDump) ([]Route, error) {
 	}
 	out := make([]Route, 0, len(msgs))
 	for _, m := range msgs {
+		if len(m) > 0 && m[0] != af {
+			// A kernel that has no such family, as with ipv6.disable=1, answers
+			// with the routes of all others.
+			continue
+		}
 		rs, err := parseRoute(m)
 		if err != nil {
 			return nil, err
