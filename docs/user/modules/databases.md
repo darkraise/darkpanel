@@ -51,11 +51,9 @@ code.
 On a host whose Docker does not answer, the tab says "Install Docker to use
 databases" and offers nothing else.
 
-Darkpanel does not upgrade an instance from one major version to another. To
-move to a new major, create an instance of the new major, dump each database
-from the old one (`pg_dump` for PostgreSQL, `mysqldump` for MySQL; a backup
-plan that includes the instance does this too) and restore the dumps into the
-new instance with [Backups](backups.md).
+Darkpanel does not upgrade an instance from one major version to another. You
+move its databases by hand to a new instance: see [Moving to a new major
+version](#moving-to-a-new-major-version).
 
 The image check (see [Docker](docker.md#image-updates)) reports a new image
 of an instance's tag with the notification `image.update_available`, whose
@@ -179,6 +177,55 @@ failed, was refused or was cut off is not tried again until a newer image
 comes. The undo restores the previous setting, and
 `databases.instance.list` shows the window as `update.autoUpdateStart` and
 `update.autoUpdateEnd`.
+
+### Moving to a new major version
+
+An update stays within the release series of the instance. To move to another
+one, you make a second instance and copy the databases on the host. A restore
+with [Backups](backups.md#restoring-in-place) does not do this: it goes to the
+instance that the dump was taken of.
+
+1. Create an instance of the new series with the same first database and owner
+   as the old one. Add its other databases, and its other users with the same
+   names and access: tables, views and routines name them. Every user gets a
+   new password.
+2. Stop what writes to the old instance: what is written there after the copy
+   is missing in the new one.
+3. On the host, as root, copy each database. `<old>` and `<new>` are the names
+   of the instances. For PostgreSQL:
+
+```sh
+docker exec darkpanel-db-<old> pg_dump -U postgres -Fc <database> |
+  docker exec -i darkpanel-db-<new> pg_restore -U postgres --clean --if-exists -d <database>
+```
+
+   For MySQL:
+
+```sh
+docker exec darkpanel-db-<old> sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump --single-transaction --routines --triggers --events --set-gtid-purged=OFF <database>' |
+  docker exec -i darkpanel-db-<new> sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql <database>'
+```
+
+   Neither prints anything when it goes well. An error of PostgreSQL that names
+   a role means that the new instance lacks it: add that user, then copy the
+   database again.
+4. Give the applications the new address, `darkpanel-db-<new>`, and the new
+   passwords, and add the new instance to its backup plans.
+5. [Remove](#removing-an-instance) the old instance once everything works.
+
+When the old instance is gone already, [restore a copy](backups.md#restoring-a-copy)
+of the newest dump of each database, and load the file it names in step 3. For
+PostgreSQL:
+
+```sh
+docker exec -i darkpanel-db-<new> pg_restore -U postgres --clean --if-exists -d <database> < <file>
+```
+
+For MySQL:
+
+```sh
+docker exec -i darkpanel-db-<new> sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql <database>' < <file>
+```
 
 ### Removing an instance
 

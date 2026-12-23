@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -352,4 +353,56 @@ func TestMySQLDefinersLive(t *testing.T) {
 		}
 		s.must(t, "app", "shop", "INSERT INTO orders VALUES (1); INSERT INTO own VALUES (1); SELECT COUNT(*), two() FROM asked")
 	})
+}
+
+// The commands of the guide's way to a new major version, typed as they stand
+// there, copy a database to a server of the newest series, and load the file
+// of a dump.
+func TestGuideMovesToANewMajorLive(t *testing.T) {
+	page, err := os.ReadFile("../../../docs/user/modules/databases.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ engine, from, to, copies, loads string }{
+		{EnginePostgres, "15", "19", "pg_dump ", "pg_restore "},
+		{EngineMySQL, "8.4", "9.7", "mysqldump ", "mysql "},
+	} {
+		t.Run(c.engine, func(t *testing.T) {
+			from, to := startServer(t, c.engine, c.from), startServer(t, c.engine, c.to)
+			for _, s := range []liveServer{from, to} {
+				if err := createFirst(t.Context(), s.api, s.inst, "app", "app", "pwapp"); err != nil {
+					t.Fatal(err)
+				}
+				s.user(t, "ro", "app", AccessReadOnly)
+			}
+			from.must(t, "app", "app", "CREATE TABLE orders (id int PRIMARY KEY, note text); INSERT INTO orders VALUES (1, 'first'), (2, 'second');\n"+
+				"CREATE VIEW recent AS SELECT id FROM orders")
+			file := filepath.Join(t.TempDir(), "dump")
+			if err := os.WriteFile(file, from.dump(t, "app"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, command := range []string{c.copies, c.loads} {
+				var block string
+				for _, rest := range strings.Split(string(page), "\n```sh\n")[1:] {
+					text, _, _ := strings.Cut(rest, "\n```\n")
+					if strings.Contains(text, command) && strings.Contains(text, "<file>") == (command == c.loads) {
+						block = text
+					}
+				}
+				block = strings.NewReplacer("darkpanel-db-<old>", from.inst.Container, "darkpanel-db-<new>", to.inst.Container,
+					"<database>", "app", "<file>", file).Replace(block)
+				out, err := exec.CommandContext(t.Context(), "bash", "-o", "pipefail", "-c", block).CombinedOutput() //nolint:gosec // G204: the guide's own commands
+				if block == "" || err != nil || len(out) > 0 {
+					t.Fatalf("%q ended %v and printed %q, want nothing", block, err, out)
+				}
+				for _, user := range []string{"app", "ro"} {
+					if got := to.must(t, user, "app", "SELECT note FROM orders WHERE id = 2; SELECT COUNT(*) FROM recent"); got != "second\n2" {
+						t.Errorf("%s reads %q after %q", user, got, block)
+					}
+				}
+				to.denied(t, "ro", "app", "INSERT INTO orders VALUES (3, 'third')")
+				to.must(t, "app", "app", "INSERT INTO orders VALUES (3, 'third'); DROP VIEW recent; DROP TABLE orders")
+			}
+		})
+	}
 }
