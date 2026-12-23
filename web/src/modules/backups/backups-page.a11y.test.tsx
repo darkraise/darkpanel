@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, test, vi } from "vitest"
 import type { Change, Scope } from "@/api/types"
-import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreFailures, restoreNoSpace, restorePlans, restoreRefusals, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsRefused, snapshotsWorst } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreEmptyViewsResult, restoreFailures, restoreNoSpace, restorePlans, restoreRefusals, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsRefused, snapshotsWorst } from "@/modules/m12-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
@@ -228,6 +228,10 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
   ["restore that needed superuser rights", databaseRoutes({ state: "failed", error: restoreFailures.superuser }), "admin", async () => {
     await databaseRestored("Restore a snapshot")
     await screen.findByText("This dump needs superuser rights")
+  }],
+  ["restore finished with empty views", databaseRoutes({ output: restoreEmptyViewsResult }), "admin", async () => {
+    await databaseRestored("Restored in place")
+    await screen.findByText(/^These materialized views are empty/)
   }],
   ["restore running", restoreRoutes({ state: "applying" }), "admin", () => restored("Restoring a copy")],
   ["restore finished", restoreRoutes({ output: restoreCopyResult }), "admin", () => restored("Restored a copy")],

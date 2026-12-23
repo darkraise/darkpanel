@@ -5,7 +5,7 @@ import { Route, Routes } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change } from "@/api/types"
-import { plansDefault, reposDefault, restoreCopyResult, restoreFailures, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoreRefusals, restoresDefault, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsRefused } from "@/modules/m12-fixtures"
+import { plansDefault, reposDefault, restoreCopyResult, restoreEmptyViewsResult, restoreFailures, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoreRefusals, restoresDefault, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsRefused } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
 
@@ -520,14 +520,17 @@ describe("superuser rights", () => {
     await screen.findByRole("dialog", { name: "Restoring in place" })
     if (closed) await user.keyboard("{Escape}")
     await finish({ state: "failed", error: restoreFailures.superuser })
-    if (closed) await waitFor(() => expect(toasted()).toContain(restoreFailures.superuser.message))
-    else {
+    if (closed) {
+      await waitFor(() => expect(toasted()).toContain(restoreFailures.superuser.message))
+      expect(document.querySelector(".dr-toast-progress"), "the toast does not go by itself").toBeNull()
+    } else {
       expect((await findRefused()).textContent).toBe(`This dump needs superuser rights${restoreFailures.superuser.message}`)
       await user.keyboard("{Escape}")
     }
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 
     await restore(user, "0badc0de")
+    expect(toasted(), "the toast does not cover the next restore").toBe("")
     await user.click(mode("Restore in place"))
     expect(box(), "another snapshot").toBeNull()
     await user.click(screen.getByRole("button", { name: "Cancel" }))
@@ -592,6 +595,37 @@ describe("a dump that cannot be loaded", () => {
     await restore(user, SHOP)
     await user.click(mode("Restore in place"))
     expect(screen.queryByRole("checkbox")).toBeNull()
+  }, 20_000)
+})
+
+describe("materialized views without rows", () => {
+  const views = "public.monthly_sales, reports.stock"
+
+  async function run(user: User) {
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    await review(user)
+    await apply(user, "nightly-files")
+    await screen.findByRole("dialog", { name: "Restoring in place" })
+  }
+
+  test("are named by the result", async () => {
+    const { user, finish } = setup()
+    await run(user)
+    await finish({ output: restoreEmptyViewsResult })
+    const result = await screen.findByRole("dialog", { name: "Restored in place" })
+    expect(within(result).getByText("Pre-restore snapshot 9e7b1c04 holds the database as it was.")).toBeTruthy()
+    expect(within(result).getByText(`These materialized views are empty, because their query failed: ${views}.`)).toBeTruthy()
+    expect(within(result).getByText("Their owner may lack a right on a table they read.")).toBeTruthy()
+  }, 20_000)
+
+  test("are named by the toast when the dialog was closed", async () => {
+    const { user, finish } = setup()
+    await run(user)
+    await user.keyboard("{Escape}")
+    await finish({ output: restoreEmptyViewsResult })
+    await waitFor(() => expect(toasted()).toContain(`These materialized views are empty, because their query failed: ${views}.`))
+    expect(document.querySelector(".dr-toast-progress"), "the toast does not go by itself").toBeNull()
   }, 20_000)
 })
 

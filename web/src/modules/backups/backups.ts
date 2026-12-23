@@ -95,6 +95,8 @@ export interface RestoredInplace {
   kind: RestoreKind
   targets: string[]
   preRestoreSnapshot?: string
+  // The materialized views that were restored without their rows.
+  viewsNotFilled?: string[]
 }
 
 // RestoreKind is what backups.restore.inplace calls a snapshot's kind.

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query"
 import { RotateCw } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
@@ -394,6 +394,23 @@ function summary(mode: Mode, output: unknown): string | undefined {
   return before === undefined ? targets[0] : `Pre-restore snapshot ${shortId(before)}`
 }
 
+const emptyViews = (output: unknown) => (output as Partial<RestoredInplace> | null)?.viewsNotFilled ?? []
+
+function EmptyViews({ views }: { views: string[] }) {
+  return (
+    <>
+      <span className="block">{`These materialized views are empty, because their query failed: ${views.join(", ")}.`}</span>
+      <span className="block">Their owner may lack a right on a table they read.</span>
+    </>
+  )
+}
+
+const TOAST = "restore-ended"
+
+// A toast that says what to do next stays until it is closed or the next restore
+// is begun. Its text can be longer than the window: the change's page has it all.
+const lasting = (said: ReactNode) => ({ id: TOAST, description: <span className="line-clamp-15">{said}</span>, duration: Infinity, closeButton: true })
+
 function Result({ mode, output }: { mode: Mode; output: unknown }) {
   if (mode === "copy") {
     const copy = output as RestoredCopy
@@ -405,13 +422,27 @@ function Result({ mode, output }: { mode: Mode; output: unknown }) {
     )
   }
   const { kind, targets, preRestoreSnapshot: before } = output as RestoredInplace
-  if (before !== undefined) return <p className="text-sm">{`Pre-restore snapshot ${shortId(before)} holds ${HOLDS[kind]}.`}</p>
-  if (kind !== "database") return <p className="text-sm">Nothing was there to overwrite, so there is no pre-restore snapshot.</p>
+  const views = emptyViews(output)
   return (
     <>
-      <p className="text-sm">The dump was loaded into:</p>
-      <p className="font-mono text-xs wrap-anywhere">{targets.join(", ")}</p>
-      <p className="text-sm">Check who can open it in the Databases tab.</p>
+      {before !== undefined ? (
+        <p className="text-sm">{`Pre-restore snapshot ${shortId(before)} holds ${HOLDS[kind]}.`}</p>
+      ) : kind !== "database" ? (
+        <p className="text-sm">Nothing was there to overwrite, so there is no pre-restore snapshot.</p>
+      ) : (
+        <>
+          <p className="text-sm">The dump was loaded into:</p>
+          <p className="font-mono text-xs wrap-anywhere">{targets.join(", ")}</p>
+          <p className="text-sm">Check who can open it in the Databases tab.</p>
+        </>
+      )}
+      {views.length > 0 && (
+        <Alert variant="warning" role="status">
+          <AlertDescription className="wrap-anywhere">
+            <EmptyViews views={views} />
+          </AlertDescription>
+        </Alert>
+      )}
     </>
   )
 }
@@ -464,6 +495,11 @@ export function Restore({ hostId, of, onClose }: { hostId: string; of: RestoreOf
   const [ended, setEnded] = useState<Change | null>(null)
   const [left, setLeft] = useState(false)
 
+  // It would cover the form, and a click on it would close that as well.
+  useEffect(() => {
+    if (of !== null) toast.dismiss(TOAST)
+  }, [of])
+
   useChangeEnd(run?.id ?? null, (change) => {
     const { error } = change
     if (error?.code === SUPERUSER_NEEDED) {
@@ -480,7 +516,10 @@ export function Restore({ hostId, of, onClose }: { hostId: string; of: RestoreOf
       return
     }
     const failure = changeError(change)
-    if (failure !== null) toast.error("The restore failed", { description: failure })
+    const views = emptyViews(change.output)
+    toast.dismiss(TOAST)
+    if (failure !== null) toast.error("The restore failed", lasting(failure))
+    else if (views.length > 0) toast.warning(WORDS[run.mode].done, lasting(<EmptyViews views={views} />))
     else toast(WORDS[run.mode].done, { description: summary(run.mode, change.output) })
     setRun(null)
   })
