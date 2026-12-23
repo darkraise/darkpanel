@@ -249,7 +249,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, forget the repository on it and set it up there again with the existing one. backups.destination.delete takes these hosts in giveUp."
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, give the controller the password of its recovery kit with backups.repo.adopt: the host keeps its backup plans and is sent the credentials from then on. backups.destination.delete takes these hosts in giveUp."
           },
           "withoutPassword": {
             "items": {

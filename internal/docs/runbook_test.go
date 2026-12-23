@@ -400,6 +400,8 @@ func TestRestoreLooksAtTheBackupDestinations(t *testing.T) {
 		dcMentions(t, page, "withoutPassword", "newerCredentials", "outOfDate", "cannotForget", "credentialsWithheld", "elsewhere")
 	}
 	dcMentions(t, "docs/user/modules/backups.md", "darkpanel change release", "`withhold`")
+	// What brings a host under credentialsWithheld its credentials back.
+	dcMentions(t, "schemas/backups.destination.list/v1.json", "backups.repo.adopt")
 	dcMentions(t, "internal/modules/backups/controller/held.go", `w.log.Warn("backups: a host has repositories at `+unknown)
 }
 
