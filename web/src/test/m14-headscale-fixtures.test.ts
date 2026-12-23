@@ -1,11 +1,11 @@
 /// <reference types="node" />
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
 import * as fx from "@/modules/headscale/fixtures"
 import { headscaleMock } from "../../e2e/headscale-fixtures"
-import { problems, schemaFile, schemaOf, type Schema } from "./schema-check"
+import { problems, schemaOf, type Schema } from "./schema-check"
 
 const api = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs/api/openapi.json"), "utf8")) as { components: { schemas: { Change: Schema; Plan: Schema } } }
 
@@ -32,9 +32,6 @@ const outputs: [name: string, action: string, output: unknown][] = [
   ["instances", "npm.instance.list", fx.instances],
 ]
 
-// The schemas come with the actions; until then only the types hold the fixtures.
-const known = (action: string) => existsSync(schemaFile(action))
-
 describe("the Headscale pages' fixtures", () => {
   test("every export is checked", () => {
     const checked = [
@@ -45,7 +42,7 @@ describe("the Headscale pages' fixtures", () => {
   })
 
   test.each(outputs)("%s is what %s answers", (_, action, output) => {
-    if (known(action)) expect(problems(schemaOf(action, "output"), output)).toEqual([])
+    expect(problems(schemaOf(action, "output"), output)).toEqual([])
   })
 
   test.each([fx.deployPlan, fx.joinPlan])("the plan of $action is one", (plan) => {
@@ -53,11 +50,11 @@ describe("the Headscale pages' fixtures", () => {
   })
 
   test("they hold every state that a page tells apart", () => {
-    const enumOf = (action: string, type: string, field: string) => (known(action) ? schemaOf(action, "output").$defs?.[type]?.properties?.[field]?.enum : undefined)
+    const enumOf = (action: string, type: string, field: string) => schemaOf(action, "output").$defs?.[type]?.properties?.[field]?.enum
     const states = [...new Set(Object.values(fx.servers).map(({ server }) => server.public.state))].sort()
-    expect(states).toEqual([...(enumOf("headscale.server.list", "Public", "state") ?? states)].sort())
+    expect(states).toEqual([...enumOf("headscale.server.list", "Public", "state")!].sort())
     const hosts = [...new Set(fx.hostLists.default.hosts.map((h) => h.state))].sort()
-    expect(hosts).toEqual([...(enumOf("headscale.host.list", "Host", "state") ?? hosts)].sort())
+    expect(hosts).toEqual([...enumOf("headscale.host.list", "Host", "state")!].sort())
     const containers = [...new Set(Object.values(fx.servers).map(({ server }) => server.container as string))]
     expect(containers.sort()).toEqual(enumOf("headscale.server.status", "Status", "container")!.filter((c) => c !== "").sort())
   })
@@ -71,7 +68,7 @@ describe("the Headscale mock API", () => {
 
   function read(mock: Answers, action: string, input: object = {}, hostId?: string): unknown {
     const { output } = send(mock, action, "read", { input }, hostId) as { output: unknown }
-    if (known(action)) expect(problems(schemaOf(action, "output"), output), action).toEqual([])
+    expect(problems(schemaOf(action, "output"), output), action).toEqual([])
     return output
   }
 
@@ -83,7 +80,7 @@ describe("the Headscale mock API", () => {
     const ended = mock(`/api/v1/changes/${id}`, {})!.json as { state: string; output: unknown }
     // The schema of a change knows nothing of the output of an action.
     expect(problems(api.components.schemas.Change, { ...ended, output: null }), action).toEqual([])
-    if (ended.output !== null && known(action)) expect(problems(schemaOf(action, "output"), ended.output), action).toEqual([])
+    if (ended.output !== null) expect(problems(schemaOf(action, "output"), ended.output), action).toEqual([])
     return ended
   }
 
@@ -131,7 +128,7 @@ describe("the Headscale mock API", () => {
     change(mock, "headscale.key.revoke", { key: "5" }, ID)
     const { id } = send(mock, "headscale.key.create", "apply", { planId: (send(mock, "headscale.key.create", "plan", { input: { tags: ["tag:ci"], expiresInSeconds: 3600 } }, ID) as { planId: string }).planId }, ID) as { id: string }
     const told = [1, 2].map(() => mock(`/api/v1/changes/${id}/output`, {})!.json as { value?: unknown })
-    if (known("headscale.key.create")) expect(problems(schemaOf("headscale.key.create", "output"), told[0]!.value)).toEqual([])
+    expect(problems(schemaOf("headscale.key.create", "output"), told[0]!.value)).toEqual([])
     expect(told[1]).toMatchObject({ status: 404 })
     expect((read(mock, "headscale.key.list", {}, ID) as { keys: { id: string }[] }).keys.map((k) => k.id)).toEqual(["6", "4", "3", "2", "1"])
     const { hash } = read(mock, "headscale.policy.get", {}, ID) as { hash: string }
