@@ -343,16 +343,29 @@ becomes of its networks and keys:
 The key of the controller's own host stays when you run
 `darkpanel host enroll-local`.
 
+#### After a restore of the controller
+
 After the controller is [restored from a
 backup](../administration.md#backup-and-restore), the networks are again as they
-were in the backup:
+were in the backup. Every host is brought in line with that within a minute after
+the quarantine is released, and `quarantine list` reminds you of it before:
 
-- A host or device that was removed since is let in again. Look at the hosts and
-  devices of each network and remove them once more.
-- A network that was made since stays on its hosts. Their **WireGuard** tab
+- **A device that was added since is cut off.** Add it again with the same
+  hosts: tick **The device made its own key** and enter the public key that the
+  WireGuard app shows. Nothing has to be changed on the device then. When you use
+  the panel through such a device, have another way to it before the release.
+- **A host that was added since drops out.** Add it again. It need not be removed
+  first, and it keeps its key.
+- **A host or device that was removed since is let in again,** a lost phone too.
+  Look at the hosts and devices of each network and remove them once more.
+- **A network that was made since stays on its hosts.** Their **WireGuard** tab
   lists it under **Not part of a network here**.
-- A host that has another key than the backup says reads "Uses another key" for
-  a day at most, and is then accepted. **Try again** accepts it now.
+- **A host that has another key than the backup says** reads "Uses another key"
+  for a day at most, and is then accepted. **Try again** accepts it now.
+
+Add several hosts or devices in the order in which they were added the first
+time: each then gets the address that it had. The address that the app of a
+device shows tells the order: the lowest comes first.
 
 ## When something goes wrong
 

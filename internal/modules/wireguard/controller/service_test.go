@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/modules/wireguard/controller"
@@ -525,6 +526,50 @@ func TestWaitsApart(t *testing.T) {
 	e.pass()
 	if m := e.member("web-2"); m.State != "firewall" || m.Detail != text || m.Peers[0].State != "connected" {
 		t.Errorf("web-2 is %+v", m)
+	}
+}
+
+// TestAfterRestore: the controller goes back to a backup. Whoever was added
+// since is cut off, and once added again is what he was, so that nothing has to
+// change on a device.
+func TestAfterRestore(t *testing.T) {
+	e := newEnv(t)
+	e.up("web-1", "web-2")
+	tables := []string{"wireguard_networks", "wireguard_members", "wireguard_devices", "wireguard_device_hosts", "wireguard_removals"}
+	for _, table := range tables {
+		e.sql(`CREATE TABLE backup_` + table + ` AS SELECT * FROM ` + table)
+	}
+	e.run("host.add", mesh.HostAddInput{Network: "office", HostID: "web-3"})
+	e.pass()
+	e.run("device.add", phone("web-1", "web-3"))
+	e.pass()
+	was, host, key := e.device("phone"), e.member("web-3").Address, e.held("web-3").key
+
+	e.sql(`DELETE FROM wireguard_networks`)
+	for _, table := range tables {
+		e.sql(`INSERT INTO ` + table + ` SELECT * FROM backup_` + table)
+	}
+	texts, err := coreactions.RestoreReferences(t.Context(), e.db.Read(), t0)
+	if err != nil || len(texts) != 1 || !strings.HasPrefix(texts[0], "The WireGuard network office goes back to the backup of 2026-12-23 12:00 UTC. ") {
+		t.Errorf("the release says %q, %v", texts, err)
+	}
+	e.pass()
+	e.knows("web-1", "web-2")
+	e.hosts["web-3"].check.Networks = []mesh.HeldNetwork{{Network: e.held("web-3").Network, Name: "office"}}
+	e.run("host.add", mesh.HostAddInput{Network: "office", HostID: "web-3"})
+	e.pass()
+	again := phone("web-1", "web-3")
+	again.PublicKey = was.PublicKey
+	e.run("device.add", again)
+	e.pass()
+	e.knows("web-1", "web-2", "web-3", "phone")
+	if is := e.device("phone"); is.Address != was.Address || e.member("web-3").Address != host || e.held("web-3").key != key {
+		t.Errorf("the phone is back at %s and was at %s; web-3 at %s and was at %s; its key is the same: %t", is.Address, was.Address,
+			e.member("web-3").Address, host, e.held("web-3").key == key)
+	}
+	e.sql(`DELETE FROM wireguard_networks`)
+	if texts, err := coreactions.RestoreReferences(t.Context(), e.db.Read(), t0); err != nil || len(texts) > 0 {
+		t.Errorf("without a network the release says %q, %v", texts, err)
 	}
 }
 

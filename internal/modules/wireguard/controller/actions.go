@@ -108,6 +108,7 @@ func Services(deps ext.Deps) []ext.Service {
 		answers: map[question]answer{}, silence: map[string]error{}, busy: map[string]bool{}, copies: map[seat]failure{}}
 	current.Store(g)
 	coreactions.RegisterHostReferrer(moduleID, leaving)
+	coreactions.RegisterRestoreReferrer(moduleID, restored)
 	return []ext.Service{{Name: serviceName, Run: keeper{g}.run}}
 }
 

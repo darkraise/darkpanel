@@ -429,7 +429,7 @@ sudo darkpanel controller quarantine release
 ```
 
 - `darkpanel controller quarantine list` shows whether the quarantine is
-  active and which records it holds.
+  active, which records it holds, and what to look at after the release.
 - `darkpanel controller quarantine resolve <record> <done|never|repair>` settles
   a record by what happened to its work. `done` means the work finished and
   `never` means it was never applied, and both release the record's locks.
@@ -449,6 +449,8 @@ Every `quarantine` command accepts `--json`, which prints the raw answer.
 To bring agents back after a restore, see
 [Re-enroll agents](../runbook.md#re-enroll-agents).
 
-Then look at the hosts and devices of your [WireGuard
-networks](modules/wireguard.md#keys-and-what-happens-to-a-host). One that was
-removed after the backup was taken is let in again, a lost phone too.
+Your [WireGuard networks](modules/wireguard.md#after-a-restore-of-the-controller)
+go back to the backup as well, within a minute after the release. A device that
+was added since is cut off, so do not rely on one for the way to the panel. A
+host or device that was removed since is let in again, a lost phone too. `list`
+and `release` name the networks to look at.

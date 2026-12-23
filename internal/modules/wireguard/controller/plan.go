@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/wireguard/mesh"
@@ -209,4 +210,24 @@ func leaving(ctx context.Context, q querier, hostID string, deleted bool) ([]str
 		out = append(out, text)
 	}
 	return out, nil
+}
+
+// restored says what the restore of a backup of that time means for the
+// networks, whose hosts went on without this controller.
+func restored(ctx context.Context, q querier, at time.Time) ([]string, error) {
+	f, err := read(ctx, q, everything)
+	if err != nil || len(f.networks) == 0 {
+		return nil, err
+	}
+	all := make([]string, len(f.networks))
+	for i, n := range f.networks {
+		all[i] = n.name
+	}
+	what := "The WireGuard networks " + mesh.List(all) + " go"
+	if len(all) == 1 {
+		what = "The WireGuard network " + all[0] + " goes"
+	}
+	return []string{what + " back to the backup of " + at.UTC().Format("2006-01-02 15:04 UTC") + ". " +
+		"Hosts and devices that were added since are cut off within a minute of the release: add them again, in the order of that time and a device with its public key, " +
+		"so that its configuration still fits. Those that were removed since are let in again: remove them once more."}, nil
 }
