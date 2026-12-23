@@ -76,6 +76,8 @@ type HealthNFTInput struct {
 	NFTables bool
 }
 
+const hlNoUnit = "Darkpanel's table is not loaded at boot: its unit is missing or off."
+
 // HealthNFT is Health for a host whose Docker keeps its rules in nftables: the
 // gate, UFW's line for its mark, Docker's own tables and what they need take the
 // place of the block, its chains and FORWARD.
@@ -116,7 +118,7 @@ func HealthNFT(in HealthNFTInput) []Issue {
 		add(Degraded, "UFW lets routed traffic pass by default.", "If Darkpanel's table fails to load, published ports are open.", true)
 	}
 	if in.Table != "" && !in.Unit {
-		add(Degraded, "Darkpanel's table is not loaded at boot: its unit is missing or off.", "After the next start published ports stay closed until the agent runs.", true)
+		add(Degraded, hlNoUnit, "After the next start published ports stay closed until the agent runs.", true)
 	}
 	out = append(out, hlNextStart(in)...)
 	out = append(out, hlSettings(in.HealthInput)...)
@@ -146,8 +148,15 @@ func HealthNFT(in HealthNFTInput) []Issue {
 // next start, which will use nftables, beside what Health says.
 func HealthNext(in HealthNFTInput) []Issue {
 	var out []Issue
-	if in.Table == TableMissing || in.Table == TableDifferent {
-		out = append(out, Issue{Level: Degraded, Reason: "Docker starts with nftables next, and Darkpanel's table is not loaded.", Detail: "Do not restart the host yet.", Repairable: true})
+	reason := ""
+	switch {
+	case in.Table == TableMissing || in.Table == TableDifferent:
+		reason = "Docker starts with nftables next, and Darkpanel's table is not loaded."
+	case in.Table != "" && !in.Unit:
+		reason = hlNoUnit
+	}
+	if reason != "" {
+		out = append(out, Issue{Level: Degraded, Reason: reason, Detail: "Do not restart the host yet.", Repairable: true})
 	}
 	return append(append(out, hlForwardingNow(in)...), hlNextStart(in)...)
 }

@@ -52,7 +52,7 @@ func nbNewHost(t *testing.T) *nbHost {
 	for _, rel := range []string{"/etc/ufw/after.rules", "/etc/ufw/after6.rules", "/etc/ufw/user.rules", "/etc/ufw/user6.rules", "/etc/default/ufw"} {
 		h.write(rel, []byte(nbRecorded(t, "files"+rel)))
 	}
-	for path, content := range map[string]string{"/usr/sbin/nft": "", gateUnit: "", gateWants: "", "/etc/sysctl.d/60-docker-forwarding.conf": nbForwards} {
+	for path, content := range map[string]string{"/usr/sbin/nft": "", gateUnit: gateUnitText, gateWants: "", "/etc/sysctl.d/60-docker-forwarding.conf": nbForwards} {
 		h.write(path, []byte(content))
 	}
 	for _, key := range []string{"net/ipv4/ip_forward", "net/ipv6/conf/all/forwarding", "net/ipv6/conf/default/forwarding"} {
@@ -70,6 +70,7 @@ func nbNewHost(t *testing.T) *nbHost {
 		dockerfw.ContainerRule{ID: "01J00000000000000000000002", Binding: web, Kind: dockerfw.Deny, From: netip.MustParsePrefix("203.0.113.0/24")})
 	h.loaded = fwstate.Loaded{Variant: "nft", V4: nbSave(t, "v4"), V6: nbSave(t, "v6")}
 	h.load(t, h.ip, h.ip6, "")
+	h.write(gatePath, []byte(h.gate(t)))
 	h.load(t, h.ip, h.ip6, h.gate(t))
 	return h
 }
@@ -231,10 +232,18 @@ func TestHealthNFT(t *testing.T) {
 	without := func(text, line string) string {
 		return strings.Join(slices.DeleteFunc(strings.Split(text, "\n"), func(l string) bool { return strings.Contains(l, line) }), "\n")
 	}
+	noUnit := func(detail string) dockerfw.Issue {
+		return degraded("Darkpanel's table is not loaded at boot: its unit is missing or off.", "After the next start "+detail, true, "")
+	}
+	remove := func(t *testing.T, h *nbHost, path string) {
+		if err := os.Remove(filepath.Join(h.root, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	routedRow := degraded("UFW lets routed traffic pass by default.", "If Darkpanel's table fails to load, published ports are open.", true, "")
 
 	healthy := nbNewHost(t).status(t)
-	if !healthy.Supported || !healthy.RawProtection || healthy.DockerVariant != "" || healthy.Backend.Table != dockerfw.TableLoaded {
+	if !healthy.Supported || !healthy.RawProtection || healthy.DockerVariant != "" || healthy.Backend.Table != dockerfw.TableLoaded || !healthy.Backend.AtBoot {
 		t.Fatalf("the recorded host: %+v, %+v; want it supported with Darkpanel's table loaded", healthy, healthy.Backend)
 	}
 	for _, is := range healthy.Issues {
@@ -282,12 +291,10 @@ func TestHealthNFT(t *testing.T) {
 		}, []dockerfw.Issue{broken("IPv4 forwarding is off.", "Containers have no connections.", false, "sudo sysctl -w net.ipv4.ip_forward=1")}},
 		"IPv6 forwarding is off": {func(_ *testing.T, h *nbHost) { h.sysctl["net/ipv6/conf/all/forwarding"] = "0" }, []dockerfw.Issue{
 			broken("IPv6 forwarding is off.", "Containers have no IPv6 connections, and Docker loses its networks with IPv6 at its next start.", false, `printf '%s\n' `+lines6+conf)}},
-		"routed traffic passes": {func(t *testing.T, h *nbHost) { h.routed(t) }, []dockerfw.Issue{routedRow}},
-		"the unit is off": {func(t *testing.T, h *nbHost) {
-			if err := os.Remove(filepath.Join(h.root, gateWants)); err != nil {
-				t.Fatal(err)
-			}
-		}, []dockerfw.Issue{degraded("Darkpanel's table is not loaded at boot: its unit is missing or off.", "After the next start published ports stay closed until the agent runs.", true, "")}},
+		"routed traffic passes":   {func(t *testing.T, h *nbHost) { h.routed(t) }, []dockerfw.Issue{routedRow}},
+		"the unit is off":         {func(t *testing.T, h *nbHost) { remove(t, h, gateWants) }, []dockerfw.Issue{noUnit("published ports stay closed until the agent runs.")}},
+		"the unit is another one": {func(_ *testing.T, h *nbHost) { h.write(gateUnit, []byte("[Service]\nExecStart=/bin/true\n")) }, []dockerfw.Issue{noUnit("published ports stay closed until the agent runs.")}},
+		"the unit has no file":    {func(t *testing.T, h *nbHost) { remove(t, h, gatePath) }, []dockerfw.Issue{noUnit("published ports stay closed until the agent runs.")}},
 		"IPv4 forwarding is off at boot": {func(_ *testing.T, h *nbHost) {
 			h.write(sysctls, []byte(strings.Replace(nbForwards, "ip_forward = 1", "ip_forward = 0", 1)))
 		}, []dockerfw.Issue{degraded("IPv4 forwarding is not turned on at boot.", "After the next start Docker does not start.", false, `printf '%s\n' 'net.ipv4.ip_forward = 1' `+conf)}},
@@ -360,22 +367,37 @@ func TestHealthNFT(t *testing.T) {
 }
 
 // TestHealthBeforeTheMove: a host whose Docker still uses iptables and starts
-// with nftables next has to have Darkpanel's table before that.
+// with nftables next has to have Darkpanel's table before that, loaded and with what
+// loads it at boot.
 func TestHealthBeforeTheMove(t *testing.T) {
 	h := &nbHost{deeHost: deeNewHost(t)}
 	h.write("/usr/sbin/nft", nil)
 	h.write("/etc/docker/daemon.json", []byte(`{"firewall-backend": "nftables"}`))
 	h.store(t, dockerConfig{Enabled: true, Settings: dockerfw.DefaultSettings()})
-	row := dockerfw.Issue{Level: dockerfw.Degraded, Reason: "Docker starts with nftables next, and Darkpanel's table is not loaded.", Detail: "Do not restart the host yet.", Repairable: true}
-	ds := h.status(t)
-	if b := ds.Backend; b.Strategy != dockerfw.BackendIPTables || b.Next != dockerfw.BackendNFTables || b.SetIn != "/etc/docker/daemon.json" || b.Pin != pinNone || b.Table != dockerfw.TableMissing ||
-		!slices.Contains(ds.Issues, row) {
-		t.Errorf("not prepared: %+v, issues %+v", b, ds.Issues)
+	const noTable, noUnit = "Docker starts with nftables next, and Darkpanel's table is not loaded.", "Darkpanel's table is not loaded at boot: its unit is missing or off."
+	check := func(name, table, reason string, atBoot bool) {
+		t.Helper()
+		ds := h.status(t)
+		if b := ds.Backend; b.Strategy != dockerfw.BackendIPTables || b.Next != dockerfw.BackendNFTables || b.SetIn != "/etc/docker/daemon.json" || b.Pin != pinNone || b.Table != table || b.AtBoot != atBoot {
+			t.Errorf("%s: %+v", name, b)
+		}
+		for _, row := range []string{noTable, noUnit} {
+			if slices.Contains(ds.Issues, dockerfw.Issue{Level: dockerfw.Degraded, Reason: row, Detail: "Do not restart the host yet.", Repairable: true}) != (row == reason) {
+				t.Errorf("%s: issues %+v, want %q", name, ds.Issues, reason)
+			}
+		}
 	}
+	check("nothing is there", dockerfw.TableMissing, noTable, false)
 	h.load(t, "", "", h.gate(t))
-	if ds = h.status(t); ds.Backend.Table != dockerfw.TableLoaded || slices.Contains(ds.Issues, row) {
-		t.Errorf("prepared: %+v, issues %+v", ds.Backend, ds.Issues)
-	}
+	check("the table alone", dockerfw.TableLoaded, noUnit, false)
+	h.write(gatePath, []byte(h.gate(t)))
+	check("the table and its file", dockerfw.TableLoaded, noUnit, false)
+	h.write(gateUnit, []byte(gateUnitText))
+	check("a unit that is off", dockerfw.TableLoaded, noUnit, false)
+	h.write(gateWants, nil)
+	check("everything", dockerfw.TableLoaded, "", true)
+	h.write(gatePath, []byte("another table"))
+	check("the file of another table", dockerfw.TableLoaded, "", false)
 }
 
 // TestNamedTwice: a Docker whose backend stands both in its settings and on its command

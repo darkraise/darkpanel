@@ -68,7 +68,7 @@ func gnNewHost(t *testing.T) *gnHost {
 		}
 		h.write(p, data)
 	}
-	for _, p := range []string{gateUnit, gateWants} {
+	for _, p := range []string{gatePath, gateUnit, gateWants} {
 		if err := os.Remove(filepath.Join(h.root, p)); err != nil {
 			t.Fatal(err)
 		}

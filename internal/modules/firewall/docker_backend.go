@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"bytes"
 	"context"
 	"net/netip"
 	"slices"
@@ -24,6 +25,7 @@ type DockerBackend struct {
 	PinBlocked string              `json:"pinBlocked,omitempty" jsonschema_description:"Why Darkpanel cannot keep Docker on iptables."`
 	Against    []string            `json:"against,omitempty" jsonschema_description:"What speaks against moving this host to nftables."`
 	Table      string              `json:"table,omitempty" jsonschema:"enum=loaded,enum=missing,enum=different" jsonschema_description:"Darkpanel's nftables table, where there is or should be one."`
+	AtBoot     bool                `json:"tableAtBoot,omitempty" jsonschema_description:"The next start of the host loads the table that it should have, before Docker starts."`
 	Published  string              `json:"published,omitempty" jsonschema:"enum=darkpanel,enum=closed,enum=some,enum=open" jsonschema_description:"Who decides on published ports while Docker uses nftables: darkpanel, or UFW, which has them all closed, closed but for some that rules of its own open, or all open."`
 	WhenOff    string              `json:"whenOff" jsonschema:"enum=open,enum=some,enum=closed" jsonschema_description:"What published ports are once the integration is off, in the words of published."`
 	Forwarding dockerfw.Forwarding `json:"forwarding"`
@@ -60,7 +62,7 @@ const (
 type dockerSeen struct {
 	pinBlocked string // why Darkpanel cannot keep Docker on iptables
 	forwarding dockerfw.Forwarding
-	gateUnit   bool // gateUnit is there and turned on
+	gateUnit   bool // gateUnit is as Darkpanel writes it and turned on
 	nftables   bool // nftablesUnit runs
 	// open are the published ports that UFW's own rules let somebody in to on a host
 	// whose Docker uses nftables, as long as they decide, and openOff those that they
@@ -72,7 +74,11 @@ type dockerSeen struct {
 // counts as one with nothing to tell.
 func (f fw) dockerSeen(ctx context.Context, env core.Env, cfg fwstate.Config, cur fwstate.Loaded, st dockerState) dockerSeen {
 	s := dockerSeen{pinBlocked: f.pinBlocked(st), forwarding: f.forwarding(env, cfg, cur, st.facts)}
-	s.gateUnit = f.regular(gateUnit) == nil && f.regular(gateWants) == nil
+	if g, err := f.hostGate(); err != nil {
+		env.Log.Warn("firewall: cannot read the unit of Darkpanel's table for Docker", "error", err)
+	} else {
+		s.gateUnit = g.withUnit()
+	}
 	if (st.onNFT() || st.nftNext()) && env.Units != nil {
 		if u, err := env.Units.State(ctx, nftablesUnit); err != nil {
 			env.Log.Warn("firewall: cannot read the state of a unit", "unit", nftablesUnit, "error", err)
@@ -220,6 +226,7 @@ func dockerBackendOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) *Do
 		b.SetIn = st.start.SetIn
 	}
 	b.Table, _ = gateState(cfg, cur, st)
+	b.AtBoot = b.Table != "" && st.seen.gateUnit && st.gateFile != nil && bytes.Equal(st.gateFile, gateText(cfg, st))
 
 	switch {
 	case st.onNFT() || st.nftNext():
@@ -274,7 +281,7 @@ func closedBut(open []opening) string {
 // statusNFTInput is the input of the health checks for Docker's nftables backend.
 func statusNFTInput(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) dockerfw.HealthNFTInput {
 	in := dockerfw.HealthNFTInput{
-		HealthInput: statusHealthInput(cfg, cur, st), Unit: st.seen.gateUnit, Routed: routedPasses(cur),
+		HealthInput: statusHealthInput(cfg, cur, st), Unit: st.seen.gateUnit && st.gateFile != nil, Routed: routedPasses(cur),
 		ForeignRules: statusForeignRules(cfg, cur), Missing: st.nftMissing,
 		Forwarding: st.seen.forwarding, NoIPForward: st.start.NoIPForward, NFTables: st.seen.nftables,
 	}
