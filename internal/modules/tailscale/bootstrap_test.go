@@ -169,6 +169,19 @@ func jnInstallRow(t *testing.T, h *tsHost) (id, version string, ok bool) {
 	return id, version, ok
 }
 
+// TestJnJoinLeavesAnotherServerBehind: the key of an enrolment is Tailscale's, whatever server a login before it named.
+func TestJnJoinLeavesAnotherServerBehind(t *testing.T) {
+	s := jnNewSetup(t)
+	s.h.local.Prefs.ControlURL = "https://hs.example.com"
+	s.local.after = []*tslocal.Status{jnStatus("Running", "100.64.0.7")}
+	if _, err := s.join(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.h.local.Starts[0].UpdatePrefs.ControlURL; got != tslocal.TailscaleControl {
+		t.Errorf("the key went to %s, want %s", got, tslocal.TailscaleControl)
+	}
+}
+
 func TestJnJoinInstallsAndJoins(t *testing.T) {
 	s := jnNewSetup(t)
 	s.local.after = []*tslocal.Status{jnStatus("Starting"), jnStatus("Running", "fd7a:115c:a1e0::7", "100.64.0.7")}

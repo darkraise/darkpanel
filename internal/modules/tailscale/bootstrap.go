@@ -149,8 +149,16 @@ func (t ts) join(ctx context.Context, d JoinDeps, authKey string) ([]netip.Addr,
 	if err != nil {
 		return nil, fail("login", err)
 	}
+	target, err := nodeLoginTarget(LoginInput{AuthKey: authKey}, tslocal.ControlServer(p), false)
+	if err != nil {
+		return nil, redact("login", err)
+	}
 	prefs := *p
 	prefs.WantRunning, prefs.LoggedOut = true, false
+	// A server that an earlier login left behind must not get a key of Tailscale.
+	if target != tslocal.ControlServer(p) {
+		prefs.ControlURL = target
+	}
 	if err := local.Start(ctx, tslocal.StartOptions{AuthKey: authKey, UpdatePrefs: &prefs}); err != nil {
 		return nil, redact("login", err)
 	}
