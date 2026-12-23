@@ -51,8 +51,10 @@ on the firewall's Docker integration, so a port a container publishes stays
 closed until a firewall rule opens it. That change has a 15-minute
 confirmation window: choose Keep to keep the install, or Revert to undo it. If
 you do neither, the whole install is undone, packages and repository files
-included; the packages' configuration files stay. Without the integration the
-install completes at once, and Uninstall removes Docker again.
+included; the packages' configuration files stay. Undoing the install also
+removes the host's sign-ins to container registries, passwords included.
+Without the integration the install completes at once, and Uninstall removes
+Docker again.
 
 The install is refused with:
 
@@ -75,11 +77,14 @@ the installed Docker packages and asks you to type the host's name.
 
 Uninstall runs `system.docker.uninstall` and asks you to type the host's
 name. It removes the Docker packages, keeping their configuration in
-`/etc/docker`, and the repository files Darkpanel wrote. Containers, images
-and volumes stay in `/var/lib/docker` and `/var/lib/containerd`, unless you
-choose to delete the data: then you type `purge docker on <host>`, and both
-directories are deleted. A `data-root` set in `/etc/docker/daemon.json` is
-left alone.
+`/etc/docker`, and the repository files Darkpanel wrote. The host's sign-ins to
+container registries go with them, passwords included; the plan names the
+registries. The copies that the agent keeps of its database from before its
+last updates may still hold the passwords, sealed: to end the use of one,
+revoke it at its registry. Containers, images and volumes stay in
+`/var/lib/docker` and `/var/lib/containerd`, unless you choose to delete the
+data: then you type `purge docker on <host>`, and both directories are
+deleted. A `data-root` set in `/etc/docker/daemon.json` is left alone.
 
 The uninstall is refused with:
 

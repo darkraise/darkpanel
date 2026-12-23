@@ -23,7 +23,7 @@ type EngineUpdateInput struct{}
 func (m module) engineInstallAction() core.ActionDef {
 	return core.DefineTask[EngineInstallInput, Applied](core.ActionSpec{
 		Name: ID + ".docker.engine-install", Version: 1,
-		Summary:      "Install Docker Engine from Docker's repository; undo removes the packages and repository files it added.",
+		Summary:      "Install Docker Engine from Docker's repository; undo removes the packages and repository files it added, and the host's sign-ins to registries.",
 		Class:        core.ClassCompensable,
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
@@ -194,9 +194,10 @@ func (h engineInstallHandler) Observe(ctx context.Context, env core.Env, e core.
 	return installHandler(h).Observe(ctx, env, e)
 }
 
-// Inverse removes a repository file the install wrote, or the packages it installed that are still present.
-// Removing those packages may take the Docker packages, which every other package change protects, but it
-// refuses, having changed nothing, when apt would also remove another package or another protected one.
+// Inverse removes a repository file the install wrote, or the packages it installed that are still present, and
+// the registry sign-ins with them. Removing those packages may take the Docker packages, which every other package
+// change protects, but it refuses, having changed nothing, when apt would also remove another package or another
+// protected one.
 func (h engineInstallHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	if path := repoFilePath(e); path != "" {
 		if err := env.Files.Remove(ctx, ID, path); err != nil {
@@ -213,7 +214,15 @@ func (h engineInstallHandler) Inverse(ctx context.Context, env core.Env, e core.
 		return core.InverseResult{}, core.Definite(err)
 	}
 	if len(present) == 0 {
-		return core.InverseResult{}, nil
+		// Somebody else took the packages off. What is signed in stays for a Docker that came in their place.
+		docker, err := h.m.dockerState(ctx, env)
+		if err != nil {
+			return core.InverseResult{}, core.Definite(err)
+		}
+		if docker.State != "absent" {
+			return core.InverseResult{}, nil
+		}
+		return core.InverseResult{}, h.m.signIns(env).RemoveAll(ctx)
 	}
 	names := make([]string, 0, len(present))
 	for n := range present {
@@ -227,13 +236,16 @@ func (h engineInstallHandler) Inverse(ctx context.Context, env core.Env, e core.
 	if err := h.m.undoRemovalRefusal(ctx, env, names, sim, dockerPackages); err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
+	if err := h.m.signIns(env).RemoveAll(ctx); err != nil {
+		return core.InverseResult{}, core.Definite(err)
+	}
 	if _, _, err := aptRun(ctx, env, "remove", names); err != nil {
 		if errcode.From(err).Code == errcode.SystemAptBusy {
 			return core.InverseResult{}, core.Definite(err)
 		}
 		return core.InverseResult{}, err
 	}
-	return core.InverseResult{}, nil
+	return core.InverseResult{}, h.m.signIns(env).RemoveAll(ctx)
 }
 
 type engineUpdateHandler struct{ m module }

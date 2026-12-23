@@ -39,6 +39,7 @@ type dockerAPI interface {
 type deps struct {
 	readFile      func(name string) ([]byte, error)
 	readHead      func(name string, n int64) ([]byte, error)
+	lstat         func(name string) (fs.FileInfo, error)
 	listDir       func(name string) ([]string, error)
 	modTime       func(name string) (time.Time, error)
 	changeTime    func(name string) (time.Time, error)
@@ -65,6 +66,7 @@ func productionDeps() deps {
 	return deps{
 		readFile: os.ReadFile,
 		readHead: readHead,
+		lstat:    os.Lstat,
 		listDir:  listFiles,
 		modTime: func(name string) (time.Time, error) {
 			st, err := os.Stat(name)

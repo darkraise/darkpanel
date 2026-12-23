@@ -15,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 )
 
 // dockerPurgePaths are the only paths the purge deletes, in this order.
@@ -37,7 +38,7 @@ type DockerUninstalled struct {
 func (m module) dockerUninstallAction() core.ActionDef {
 	return core.DefineTask[DockerUninstallInput, DockerUninstalled](core.ActionSpec{
 		Name: ID + ".docker.uninstall", Version: 1,
-		Summary:      "Remove Docker Engine and the repository files Darkpanel wrote; optionally delete all containers, images and volumes.",
+		Summary:      "Remove Docker Engine, the repository files Darkpanel wrote and the host's sign-ins to registries; optionally delete all containers, images and volumes.",
 		Class:        core.ClassIrreversible,
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
@@ -154,6 +155,23 @@ func (h dockerUninstallHandler) Plan(ctx context.Context, env core.Env, in Docke
 		out.Diff = append(out.Diff, core.DiffLine{Op: "-", Text: "file " + p + " (Darkpanel wrote it)"})
 		state = append(state, "owned="+p)
 	}
+	signIns, err := h.m.signIns(env).List(ctx)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if len(signIns) > 0 {
+		var registries []string
+		for _, l := range signIns {
+			registries = append(registries, registryauth.Name(l.Registry))
+		}
+		// The users are for admins, and an operator can read this plan.
+		text := "the sign-in to " + registries[0] + ", with its password"
+		if last := len(registries) - 1; last > 0 {
+			text = "the sign-ins to " + strings.Join(registries[:last], ", ") + " and " + registries[last] + ", with their passwords"
+		}
+		out.Diff = append(out.Diff, core.DiffLine{Op: "-", Text: text})
+		state = append(state, "sign-ins="+strings.Join(registries, ","))
+	}
 	out.Diff = append(out.Diff, core.DiffLine{Op: " ", Text: "Docker's configuration in /etc/docker stays: the packages are removed, not purged."})
 	host, err := h.m.hostname()
 	if err != nil {
@@ -186,8 +204,15 @@ func (h dockerUninstallHandler) Plan(ctx context.Context, env core.Env, in Docke
 	return out, nil
 }
 
-// Task re-runs the refusals and the plan's simulation, removes the packages, then the repository files the
-// ownership store records as the module's, then, with purge, the two data directories.
+// signIns are the host's sign-ins to container registries. They go with Docker: without it nothing uses them and
+// nobody can remove them. Whatever takes Docker off the host removes them before its packages, so that a removal which
+// fails half-way leaves no password behind, and once more after them, because Docker takes sign-ins until it stops.
+func (m module) signIns(env core.Env) *registryauth.Host {
+	return registryauth.New(env, nil, m.d.lstat, m.d.readFile)
+}
+
+// Task re-runs the refusals and the plan's simulation, removes the registry sign-ins and the packages, then the
+// repository files the ownership store records as the module's, then, with purge, the two data directories.
 func (h dockerUninstallHandler) Task(ctx context.Context, env core.Env, in DockerUninstallInput) (DockerUninstalled, error) {
 	out := DockerUninstalled{Removed: []string{}, Files: []string{}, Purged: []string{}}
 	inv, err := h.inventory(ctx, env, in)
@@ -202,9 +227,15 @@ func (h dockerUninstallHandler) Task(ctx context.Context, env core.Env, in Docke
 	if err != nil {
 		return out, core.Definite(err)
 	}
+	if err := h.m.signIns(env).RemoveAll(ctx); err != nil {
+		return out, err
+	}
 	applied, err := runSet(ctx, env, "remove", names, planned)
 	if len(applied.Removed) > 0 {
 		out.Removed = applied.Removed
+	}
+	if err == nil {
+		err = h.m.signIns(env).RemoveAll(ctx)
 	}
 	if err != nil {
 		return out, err
@@ -228,7 +259,7 @@ func (h dockerUninstallHandler) Task(ctx context.Context, env core.Env, in Docke
 	return out, nil
 }
 
-// Verify checks the five packages and the removed repository files are gone.
+// Verify checks the five packages, the removed repository files and the registry sign-ins are gone.
 func (h dockerUninstallHandler) Verify(ctx context.Context, env core.Env, _ DockerUninstallInput, out DockerUninstalled) error {
 	versions, err := installedVersions(ctx, env)
 	if err != nil {
@@ -244,7 +275,13 @@ func (h dockerUninstallHandler) Verify(ctx context.Context, env core.Env, _ Dock
 			return fmt.Errorf("system: %s is still present", p)
 		}
 	}
-	return nil
+	left, err := h.m.signIns(env).List(ctx)
+	if err == nil && len(left) > 0 {
+		name := registryauth.Name(left[0].Registry)
+		err = errcode.New(errcode.PlanStateChanged, "Docker is removed, but somebody signed the host in to "+name+
+			" meanwhile, and the password is still stored; revoke it at "+name)
+	}
+	return err
 }
 
 // dockerDataRoot returns the data-root daemon.json sets, "" when it sets none or names /var/lib/docker.

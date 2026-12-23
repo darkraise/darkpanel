@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -66,6 +68,7 @@ type sysHost struct {
 
 	writes   int // of files so far, each a nanosecond after the last
 	answers  map[string]shAnswer
+	during   map[string]func() // by vector, what else happens on the host while it runs
 	ran      []string
 	pkgs     map[string]*shPkg
 	files    map[string][]byte // what reads see: file(path) and what WriteFile wrote
@@ -79,6 +82,7 @@ type sysHost struct {
 	journal  *shJournal
 
 	docker  *shDocker
+	signIns error // what keeps the file of the registry sign-ins from being deleted
 	reboot  *shReboot
 	purge   *shPurge
 	keyring []byte
@@ -102,7 +106,7 @@ func newSysHost(t *testing.T) *sysHost {
 	}
 	res, err := store.Migrate(ctx, db, store.MigrateOptions{
 		Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(dir, "backups"), Keep: 5, Now: shStart,
-	}, coreSet, nil)
+	}, coreSet, []store.MigrationSet{{Module: "docker", FS: os.DirFS("../docker/migrations/agent")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +139,7 @@ func (h *sysHost) mod() module {
 			b, err := h.readFile(name)
 			return b[:min(int64(len(b)), n)], err
 		},
+		lstat:      h.lstat,
 		listDir:    h.listDir,
 		modTime:    func(name string) (time.Time, error) { return h.timeOf(h.mtimes, name) },
 		changeTime: func(name string) (time.Time, error) { return h.timeOf(h.ctimes, name) },
@@ -200,6 +205,9 @@ func (h *sysHost) updatesReadable() {
 // Run implements core.Runner: only vectors the production rules allow, and only registered ones.
 func (h *sysHost) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	key := shJoin(cmd.Path, cmd.Args)
+	if other := h.during[key]; other != nil {
+		other()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.ran = append(h.ran, key)
@@ -367,6 +375,18 @@ func (h *sysHost) readFile(name string) ([]byte, error) {
 		return bytes.Clone(b), nil
 	}
 	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+}
+
+// lstat finds the files of the file map and the directories they are in.
+func (h *sysHost) lstat(name string) (fs.FileInfo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for p := range h.files {
+		if p == name || strings.HasPrefix(p, name+"/") {
+			return nil, nil
+		}
+	}
+	return nil, &fs.PathError{Op: "lstat", Path: name, Err: fs.ErrNotExist}
 }
 
 // listDir lists the files of the file map directly under dir.
@@ -670,12 +690,31 @@ func (f shFiles) Restore(ctx context.Context, module string, e core.RestoreEntry
 	return f.Remove(ctx, module, e.Path)
 }
 
-// Owns reports the paths the module wrote, as the ownership store records every write.
+// Owns reports the paths the module wrote, as the ownership store records every write, and the directory of
+// Docker's configuration for the module that has it.
 func (f shFiles) Owns(_ context.Context, module, path string) (bool, error) {
+	if module == "docker" {
+		return path == engine.DockerConfigDir, nil
+	}
 	f.h.mu.Lock()
 	defer f.h.mu.Unlock()
 	_, ok := f.h.wrote[path]
 	return ok && module == ID, nil
+}
+
+func (shFiles) SweepManaged(context.Context, string, string, string) error { return nil }
+
+// RemoveManaged deletes the docker module's file; the system module deletes none of its own this way.
+func (f shFiles) RemoveManaged(_ context.Context, module, dir, name string) error {
+	if module != "docker" || dir != engine.DockerConfigDir {
+		return fmt.Errorf("sysHost: module %s removed %s from %s", module, name, dir)
+	}
+	f.h.mu.Lock()
+	defer f.h.mu.Unlock()
+	if f.h.signIns == nil {
+		delete(f.h.files, dir+"/"+name)
+	}
+	return f.h.signIns
 }
 
 func (f shFiles) Remove(_ context.Context, module, path string) error {

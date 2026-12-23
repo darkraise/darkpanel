@@ -83,7 +83,7 @@ Returned in the `output` field of the response.
 
 ## system.docker.engine-install v1
 
-Install Docker Engine from Docker's repository; undo removes the packages and repository files it added.
+Install Docker Engine from Docker's repository; undo removes the packages and repository files it added, and the host's sign-ins to registries.
 
 | Operation | Request |
 |---|---|
@@ -167,7 +167,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## system.docker.uninstall v1
 
-Remove Docker Engine and the repository files Darkpanel wrote; optionally delete all containers, images and volumes.
+Remove Docker Engine, the repository files Darkpanel wrote and the host's sign-ins to registries; optionally delete all containers, images and volumes.
 
 | Operation | Request |
 |---|---|

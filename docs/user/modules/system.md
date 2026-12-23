@@ -41,10 +41,10 @@ the command line. `--yes` skips the `Apply? [y/N]` question.
 | `system.packages.repair` | `darkpanel system packages repair` | Irreversible | `operate` | Finishes an interrupted package run and fixes broken dependencies. You type the host's name. |
 | `system.autoupdates.set` | `darkpanel system autoupdates set` | Compensable | `operate` | Turns automatic updates on or off. Undo restores the setting it replaced. |
 | `system.host.reboot` | `darkpanel system host reboot` | Irreversible | `operate` | Reboots the host 15 seconds after the change applies. You type the host's name. |
-| `system.docker.engine-install` | `darkpanel system docker engine-install` | Compensable | `operate` | Installs Docker Engine from Docker's repository. Undo removes the packages and repository files it added. |
+| `system.docker.engine-install` | `darkpanel system docker engine-install` | Compensable | `operate` | Installs Docker Engine from Docker's repository. Undo removes the packages and repository files it added, and the host's sign-ins to container registries. |
 | `system.docker.engine-update` | `darkpanel system docker engine-update` | Irreversible | `operate` | Upgrades the Docker Engine packages to the versions Docker's repository offers. You type the host's name. |
 | `system.docker.install` | `darkpanel system docker install` | Composite | `admin` | Installs Docker Engine on the host named by `hostId` and, with `firewallIntegration`, turns on the firewall's Docker integration; see [Docker](docker.md). |
-| `system.docker.uninstall` | `darkpanel system docker uninstall` | Irreversible | `operate` | Removes Docker Engine and the repository files Darkpanel wrote; with `purge`, also deletes every container, image and volume. You type the host's name, or `purge docker on <host>` for a purge. |
+| `system.docker.uninstall` | `darkpanel system docker uninstall` | Irreversible | `operate` | Removes Docker Engine, the repository files Darkpanel wrote and the host's sign-ins to container registries; with `purge`, also deletes every container, image and volume. You type the host's name, or `purge docker on <host>` for a purge. |
 
 Every action that runs apt holds the lock `system.apt`, so two package changes
 on one host never run at once. An upgrade may run for up to 60 minutes, an

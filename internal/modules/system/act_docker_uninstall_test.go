@@ -2,11 +2,19 @@ package system
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/core/schema"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -214,4 +222,220 @@ func TestDockerUninstallPurgeRefusalsTheFakeCanReach(t *testing.T) {
 	if !slices.Contains(h2.calls(), runVec("remove", sortedDockerPackages)) {
 		t.Fatal("the packages were not removed before the purge")
 	}
+}
+
+const signInFile = engine.DockerConfigDir + "/config.json"
+
+// signIn signs the host in to registries. Each has replaced a sign-in before it, whose password its change keeps
+// sealed for an undo.
+func (h *sysHost) signIn(t *testing.T, registries ...string) {
+	t.Helper()
+	for _, registry := range registries {
+		if err := h.mod().signIns(h.env()).Put(context.Background(), registryauth.Login{Registry: registry, Username: "acme-bot", Password: "s3cret", Tag: "t",
+			State: registryauth.Accepted}); err != nil {
+			t.Fatal(err)
+		}
+		id, key := "login-"+registry, registryauth.LockPrefix+registry
+		h.change(id, "docker.registry.login", core.StateCompleted, "")
+		h.exec(`INSERT INTO core_lock_epochs (key, epoch) VALUES (?, 2)`, key)
+		h.exec(`UPDATE core_changes SET lock_epochs = json_object(?, 2) WHERE id = ?`, key, id)
+		h.exec(`INSERT INTO core_effects (change_id, seq, kind, resource, local, inverse_local, before_json, state, secret_ct, created_at, updated_at)
+			VALUES (?, 1, 'modify', ?, 1, 1, '{"state":null}', ?, x'01', '', '')`, id, key, core.EffectMade)
+	}
+	h.file(signInFile, []byte(`{"auths":{"`+strings.Join(registries, `":{"auth":"YWNtZS1ib3Q6czNjcmV0"},"`)+`":{"auth":"YWNtZS1ib3Q6czNjcmV0"}}}`))
+}
+
+// holdsSignIns checks that the host holds n sign-ins and no password but theirs and, once the change engine has made
+// its next purge, those that they replaced.
+func (h *sysHost) holdsSignIns(t *testing.T, n int) {
+	t.Helper()
+	ctx := context.Background()
+	left, err := h.mod().signIns(h.env()).List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := core.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, err := lifecycle.New(lifecycle.Config{Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: &coretest.MemJournal{},
+		Redact: schema.Redact, Base: h.env()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	if err := eng.Purge(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var former int
+	if err := h.db.Read().QueryRow(`SELECT count(*) FROM core_effects WHERE secret_ct IS NOT NULL`).Scan(&former); err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != n || h.exists(signInFile) != (n > 0) || former != n {
+		t.Errorf("%d sign-ins, the file: %t, and %d replaced passwords; want %d of each", len(left), h.exists(signInFile), former, n)
+	}
+}
+
+// TestRegistryDockerUninstall: the host's sign-ins to registries go with Docker. The plan names the registries and
+// not whose sign-ins they are, since an operator reads it.
+func TestRegistryDockerUninstall(t *testing.T) {
+	signedIn := func(t *testing.T, registries ...string) *sysHost {
+		t.Helper()
+		h := dockerUninstallHost(t)
+		h.signIn(t, registries...)
+		return h
+	}
+
+	t.Run("plan", func(t *testing.T) {
+		hashes := map[string]bool{}
+		for want, registries := range map[string][]string{
+			"": nil,
+			"- the sign-in to ghcr.io, with its password\n":                                    {"ghcr.io"},
+			"- the sign-ins to Docker Hub and ghcr.io, with their passwords\n":                 {"ghcr.io", "docker.io"},
+			"- the sign-ins to Docker Hub, ghcr.io and r.example:5000, with their passwords\n": {"r.example:5000", "ghcr.io", "docker.io"},
+		} {
+			plan := signedIn(t, registries...).plan(t, "system.docker.uninstall", `{"purge":false}`)
+			if text := plan.Text(); !strings.Contains(text, want) || strings.Contains(text, "sign-in") != (want != "") || strings.Contains(text, "acme") {
+				t.Errorf("the plan says\n%s\nwant %q and no user", text, want)
+			}
+			hashes[plan.StateHash] = true
+		}
+		if len(hashes) != 4 {
+			t.Errorf("four sets of sign-ins have %d state hashes", len(hashes))
+		}
+	})
+
+	for _, input := range []string{`{"purge":false}`, `{"purge":true}`} {
+		t.Run("task "+input, func(t *testing.T) {
+			h := signedIn(t, "ghcr.io", "docker.io")
+			if _, err := h.applyTask("system.docker.uninstall", input); err != nil {
+				t.Fatal(err)
+			}
+			h.holdsSignIns(t, 0)
+		})
+	}
+
+	t.Run("packages that stay", func(t *testing.T) {
+		h := signedIn(t, "ghcr.io", "docker.io")
+		h.run(runVec("remove", sortedDockerPackages), "E: Sub-process /usr/bin/dpkg returned an error code (1)", 100)
+		if _, err := h.applyTask("system.docker.uninstall", `{"purge":false}`); err == nil {
+			t.Fatal("the task succeeded")
+		}
+		h.holdsSignIns(t, 0)
+	})
+
+	t.Run("refused", func(t *testing.T) {
+		h := signedIn(t, "ghcr.io", "docker.io")
+		h.pendingChange("c-fw", "firewall.docker.enable", "applying")
+		if _, err := h.applyTask("system.docker.uninstall", `{"purge":false}`); errcode.From(err).Code != errcode.SystemFirewallPending {
+			t.Fatalf("err = %v", err)
+		}
+		h.holdsSignIns(t, 2)
+	})
+
+	// The passwords stay in the file, so Docker stays as well.
+	t.Run("a file that stays", func(t *testing.T) {
+		h := signedIn(t, "ghcr.io", "docker.io")
+		h.signIns = errors.New("read-only file system")
+		if _, err := h.applyTask("system.docker.uninstall", `{"purge":false}`); errcode.From(err).Code != errcode.DockerComposeUnavailable ||
+			slices.Contains(h.calls(), runVec("remove", sortedDockerPackages)) {
+			t.Fatalf("err = %v calls=%v", err, h.calls())
+		}
+		h.holdsSignIns(t, 2)
+	})
+
+	// Docker takes sign-ins until it stops, which apt does some seconds into its run.
+	t.Run("a sign-in meanwhile", func(t *testing.T) {
+		h := signedIn(t, "ghcr.io")
+		h.during = map[string]func(){runVec("remove", sortedDockerPackages): func() { h.signIn(t, "quay.io") }}
+		out, err := h.applyTask("system.docker.uninstall", `{"purge":false}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.holdsSignIns(t, 0)
+		a, err := h.action("system.docker.uninstall")
+		if err != nil {
+			t.Fatal(err)
+		}
+		verify := func() error {
+			return a.Handler.Verify(context.Background(), h.env(), json.RawMessage(`{"purge":false}`), json.RawMessage(out))
+		}
+		if err := verify(); err != nil {
+			t.Errorf("Verify = %v", err)
+		}
+		h.signIn(t, "r.example")
+		if err := verify(); errcode.From(err).Code != errcode.PlanStateChanged || !strings.Contains(err.Error(), "r.example") || strings.Contains(err.Error(), "acme") {
+			t.Errorf("Verify with a sign-in that came later = %v, want %s that names its registry", err, errcode.PlanStateChanged)
+		}
+	})
+}
+
+// TestRegistryDockerInstallUndo: the sign-ins go as well when the install of Docker is undone, by hand or because nobody
+// kept it.
+func TestRegistryDockerInstallUndo(t *testing.T) {
+	// installed is a host whose Docker system.docker.engine-install brought.
+	installed := func(t *testing.T) *sysHost {
+		t.Helper()
+		h := newSysHost(t)
+		h.run(aptGet+" "+strings.Join(platform.SystemAptUpdate(dockerListPath), " "), "Hit:1 https://download.docker.com/linux/ubuntu noble InRelease\n", 0)
+		h.run(resimVec("install", dockerPackages), "Inst docker-ce (5:27.3 Docker:noble [amd64])\n0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\n", 0)
+		h.runChanges(runVec("install", dockerPackages), "", 0, append([]string{"bash"}, dockerPackages...)...)
+		if _, err := h.applyTask("system.docker.engine-install", `{}`); err != nil {
+			t.Fatal(err)
+		}
+		h.run(planVec("remove", sortedDockerPackages), removeDockerSim, 0)
+		h.runChanges(runVec("remove", sortedDockerPackages), "", 0, "bash")
+		h.signIn(t, "ghcr.io", "docker.io")
+		return h
+	}
+	removed := func(h *sysHost) bool { return slices.Contains(h.calls(), runVec("remove", sortedDockerPackages)) }
+
+	t.Run("undone", func(t *testing.T) {
+		h := installed(t)
+		h.during = map[string]func(){runVec("remove", sortedDockerPackages): func() {
+			if left, err := h.mod().signIns(h.env()).List(context.Background()); err != nil || len(left) != 0 {
+				t.Errorf("%d sign-ins (%v) while the packages go, want none that a failure could leave behind", len(left), err)
+			}
+			h.signIn(t, "quay.io")
+		}}
+		if err := h.undo("system.docker.engine-install"); err != nil || !removed(h) {
+			t.Fatalf("undo = %v, packages removed: %t", err, removed(h))
+		}
+		h.holdsSignIns(t, 0)
+	})
+
+	for name, c := range map[string]struct {
+		packages []string
+		left     int
+	}{
+		"packages already gone":         {[]string{"bash"}, 0},
+		"another Docker in their place": {[]string{"bash", "docker.io"}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := installed(t)
+			h.installed(c.packages...)
+			if err := h.undo("system.docker.engine-install"); err != nil || removed(h) {
+				t.Fatalf("undo = %v, packages removed: %t", err, removed(h))
+			}
+			h.holdsSignIns(t, c.left)
+		})
+	}
+
+	t.Run("refused", func(t *testing.T) {
+		h := installed(t)
+		h.run(planVec("remove", sortedDockerPackages), "Remv openssh-server [1:9.6]\n"+strings.Replace(removeDockerSim, "5 to remove", "6 to remove", 1), 0)
+		if err := h.undo("system.docker.engine-install"); errcode.From(err).Code != errcode.SystemRemovalRefused || removed(h) {
+			t.Fatalf("undo = %v, packages removed: %t", err, removed(h))
+		}
+		h.holdsSignIns(t, 2)
+	})
+
+	t.Run("a file that stays", func(t *testing.T) {
+		h := installed(t)
+		h.signIns = errors.New("read-only file system")
+		if err := h.undo("system.docker.engine-install"); errcode.From(err).Code != errcode.DockerComposeUnavailable || !core.IsDefinite(err) || removed(h) {
+			t.Fatalf("undo = %v, packages removed: %t; want a definite refusal", err, removed(h))
+		}
+		h.holdsSignIns(t, 2)
+	})
 }
