@@ -248,6 +248,19 @@ const DockerImageGone Code = "docker.image_gone"
 // whose configuration differs from the one its containers run with.
 const DockerComposeConfigChanged Code = "docker.compose_config_changed"
 
+// Codes of what a container registry answered the host's Docker Engine. No
+// detail holds the registry's own words, which may repeat a password.
+const (
+	// DockerRegistryRefused: the registry does not take a sign-in, or keeps an
+	// image from whoever asked.
+	DockerRegistryRefused Code = "docker.registry_refused"
+	// DockerRegistryUnreachable: no answer of the registry's that decides
+	// anything, for now.
+	DockerRegistryUnreachable Code = "docker.registry_unreachable"
+	// DockerRegistryInvalid: what answered is no container registry.
+	DockerRegistryInvalid Code = "docker.registry_invalid"
+)
+
 type info struct {
 	status int
 	title  string
@@ -424,6 +437,9 @@ var registry = map[Code]info{
 	MonitorsUndoRefused:              {http.StatusConflict, "Undo refused"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
+	DockerRegistryRefused:            {http.StatusUnprocessableEntity, "Refused by the registry"},
+	DockerRegistryUnreachable:        {http.StatusConflict, "Registry not reachable"},
+	DockerRegistryInvalid:            {http.StatusUnprocessableEntity, "Not a container registry"},
 }
 
 // Known reports whether c is in the registry.
