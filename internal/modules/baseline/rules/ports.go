@@ -26,8 +26,9 @@ var (
 		text: "Search for ufw and press **Install**. Then, on the page Firewall, add a rule for SSH first and turn the firewall on."}
 )
 
-// gated is what comes of Darkpanel's Docker integration. Docker opens ports past
-// UFW, so that UFW alone closes none of them, and the integration works only
+// gated is what comes of Darkpanel's Docker integration. With iptables Docker opens
+// ports past UFW, so that UFW alone closes none of them. With nftables UFW closes
+// them all, and leaves containers without connections. The integration works only
 // while UFW is on and refuses by default.
 const gated = ": then a published port stays closed until Allow on the container's page opens it."
 
@@ -48,7 +49,7 @@ var (
 	unruled = []remedy{
 		{cause: "docker", page: "firewall", scope: operate, text: "In Compose publish it as {publish}. Or press **Enable integration**" + gated},
 		{cause: "docker_" + ufwOff.cause, page: "firewall", scope: operate,
-			text: "In Compose publish it as {publish}. Or turn the firewall on: press **Add rule** for SSH first, then **Enable**. That alone does not close it, so press **Enable integration** too" + gated},
+			text: "In Compose publish it as {publish}. Or turn the firewall on: press **Add rule** for SSH first, then **Enable**. That alone closes it only where Docker uses nftables, and cuts containers off there, so press **Enable integration** too" + gated},
 		{cause: "docker_" + ufwNotLoaded.cause, scope: admin,
 			text: "In Compose publish it as {publish}. Or load UFW's rules again and press Enable integration on the page Firewall" + gated +
 				" Often nftables.service clears the rules at its start: then turn it off.",
@@ -96,7 +97,7 @@ var portChecks = []Check{
 	{
 		ID: "ports.unplanned", Title: "Open ports without a rule", Group: "Firewall and ports", Since: 1,
 		Expected: "Each open port has a rule",
-		Why:      "Docker opens published ports past the firewall, so this port may be open by accident.",
+		Why:      "Docker can open published ports past the firewall, so this port may be open by accident.",
 		judge:    (*host).unplanned,
 		remedies: unruled,
 	},

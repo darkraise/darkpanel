@@ -47,7 +47,7 @@ const TEXTS = {
     ["firewall.off", "Firewall", "Incoming connections are refused unless a rule allows them", "Every service that listens is open to everybody, also one that somebody installs tomorrow.", "ufw on; incoming refused; forwarded refused"],
     ["ports.no-login-service", "Services that often have no login", "Bound to 127.0.0.1 or a private network", "Programs search the internet for this port and steal or delete what they find. It often runs without a login.", "none of 8 ports is open"],
     ["ports.internal-service", "Internal services open to everybody", "Open to the hosts that need it", "Such services are made for private networks. Passwords are guessed and holes are tried here first.", "5432/tcp bound to 10.0.0.5"],
-    ["ports.unplanned", "Open ports without a rule", "Each open port has a rule", "Docker opens published ports past the firewall, so this port may be open by accident.", "open by a rule: 22/tcp, 80/tcp, 443/tcp"],
+    ["ports.unplanned", "Open ports without a rule", "Each open port has a rule", "Docker can open published ports past the firewall, so this port may be open by accident.", "open by a rule: 22/tcp, 80/tcp, 443/tcp"],
   ],
   Docker: [
     ["docker.api-tcp", "Docker's API on the network", "The local socket only, or client certificates", "Whoever reaches this address controls the host without a password.", "no address outside this host"],
