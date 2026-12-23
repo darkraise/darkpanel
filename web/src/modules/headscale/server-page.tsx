@@ -30,15 +30,24 @@ import { blockedBy, frozen, PROXY_SECTION, stateOf, troublesOf, type Seen } from
 import type { Facts, Registered, Server, ServerStatus } from "./types"
 import { UsersPage } from "./users-page"
 
-// What the controller does not know yet of a server that was just deployed.
-const UNREAD: Omit<Server, keyof Facts | "hostId" | "host" | "online"> = {
+// Known is what only the controller can say of a server, beside its host.
+type Known = Omit<Server, keyof Facts | "hostId" | "host" | "online">
+
+// What it does not know yet of a server that was just deployed.
+const UNREAD: Known = {
   off: false, recorded: false, updateAvailable: "", keptDomain: "", relayDrift: [], public: { state: "unknown", detail: "", checkedAt: null }, checkedAt: null, error: "",
 }
 
-// seenOf is the server of a host, or undefined without one. What the host says now goes
-// before what the controller read of it last.
+function knownOf({ off, recorded, updateAvailable, keptDomain, relayDrift, public: name, checkedAt, error }: Known): Known {
+  return { off, recorded, updateAvailable, keptDomain, relayDrift, public: name, checkedAt, error }
+}
+
+// seenOf is the server of a host, or undefined without one. What the host says of its server
+// now goes before what the controller read of it last. What the controller knows itself goes
+// before both: a host that was broken into may name another one, which the changes of this page
+// would go to then.
 function seenOf(host: Host | undefined, row: Server | undefined, now: ServerStatus | undefined): Seen | undefined {
-  if (host !== undefined && now !== undefined) return now.deployed ? { ...UNREAD, hostId: host.id, host: host.name, ...row, ...now, online: host.online } : undefined
+  if (host !== undefined && now !== undefined) return now.deployed ? { ...now, ...knownOf(row ?? UNREAD), hostId: host.id, host: host.name, online: host.online } : undefined
   return row?.deployed === true ? { ...row, online: host?.online ?? row.online } : undefined
 }
 
