@@ -239,14 +239,18 @@ func (h nodeLoginHandler) Plan(ctx context.Context, env core.Env, in LoginInput)
 	if err := nodeLoginValidate(env, in); err != nil {
 		return core.PlanOutcome{}, err
 	}
-	st, err := nodeLoginStatus(ctx, h.t.d.local())
+	// A join plans this as soon as it has installed tailscaled, and nobody plans again there.
+	st, known, err := nodeUntil(ctx, env, h.t.d.local(), func(st *tslocal.Status) bool {
+		_, known := nodeLoginLoggedIn(st)
+		return known
+	})
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	loggedIn, known := nodeLoginLoggedIn(st)
 	if !known {
 		return core.PlanOutcome{}, nodeLoginNotStarted()
 	}
+	loggedIn, _ := nodeLoginLoggedIn(st)
 	lp, prefs, err := h.t.currentLinkPrefs(ctx)
 	if err != nil {
 		return core.PlanOutcome{}, err

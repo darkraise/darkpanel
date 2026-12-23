@@ -306,11 +306,13 @@ func TestLiLoginRefusals(t *testing.T) {
 				h, tt := liSetup(t, tc.state, tslocal.Prefs{}, 0)
 				def, ctx, raw := tt.nodeLogin(), context.Background(), json.RawMessage(tc.in)
 				var err error
-				if phase == "plan" {
-					_, err = def.Handler.Plan(ctx, h.env(""), raw)
-				} else {
-					_, err = def.Handler.Apply(ctx, h.env("c1"), raw)
-				}
+				liDrive(t, h, func() {
+					if phase == "plan" {
+						_, err = def.Handler.Plan(ctx, h.env(""), raw)
+					} else {
+						_, err = def.Handler.Apply(ctx, h.env("c1"), raw)
+					}
+				})
 				e := errcode.From(err)
 				if e.Code != tc.code || !core.IsDefinite(err) {
 					t.Fatalf("err = %v (definite %v), want %s marked definite", err, core.IsDefinite(err), tc.code)
@@ -323,6 +325,32 @@ func TestLiLoginRefusals(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// startingLocal is a tailscaled that has opened its socket and says for the next few reads that it is not started.
+type startingLocal struct {
+	localAPI
+	reads *int
+}
+
+func (l startingLocal) Status(ctx context.Context) (*tslocal.Status, error) {
+	if *l.reads--; *l.reads >= 0 {
+		return liStatus("NoState"), nil
+	}
+	return l.localAPI.Status(ctx)
+}
+
+func TestLoginPlanWaitsForTheStart(t *testing.T) {
+	h, tt := liSetup(t, "NeedsLogin", tslocal.Prefs{}, 0)
+	inner, reads := tt.d.local, 3
+	tt.d.local = func() localAPI { return startingLocal{inner(), &reads} }
+	var err error
+	liDrive(t, h, func() {
+		_, err = tt.nodeLogin().Handler.Plan(context.Background(), h.env(""), json.RawMessage(`{"authKey":"`+liKey+`"}`))
+	})
+	if err != nil {
+		t.Errorf("a plan while tailscaled starts: %v, want it to wait", err)
 	}
 }
 
