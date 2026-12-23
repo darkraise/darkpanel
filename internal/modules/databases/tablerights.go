@@ -41,8 +41,9 @@ rights AS (
 `
 	// pgRecord are the rows of the record in :rows, which is hexadecimal and so
 	// goes into a statement as it is. A row u is a role the record knows of: one
-	// without other rows had no right. A row m says that a restore made the
-	// database, whose tables then go by the dump.
+	// without other rows had no right. There is none when the database lacks the
+	// schema public, which then comes back with the rights of the dump. A row m
+	// says that a restore made the database, whose tables then go by the dump.
 	pgRecord = `json_to_recordset(convert_from(decode(:'rows', 'hex'), getdatabaseencoding())::json)
     r(key text, id oid, owner oid, who oid, opt boolean, col name, what text)`
 	// pgTableRightsNow answers the database and a record of the rights there, or,
@@ -61,7 +62,8 @@ stale AS (SELECT DISTINCT e.key, e.id, e.owner FROM early e WHERE e.id <> 0 AND 
 record AS (
   SELECT 'm' AS key, NULL::oid AS id, NULL::oid AS owner, NULL::oid AS who, NULL::boolean AS opt, NULL::name AS col, NULL AS what FROM made WHERE anew
   UNION ALL SELECT 'u', NULL, NULL, u.who, NULL, NULL, NULL FROM made CROSS JOIN (SELECT 0::oid UNION ALL SELECT oid FROM pg_roles) u(who)
-    WHERE NOT anew OR EXISTS (SELECT FROM now n WHERE n.id = 0 AND n.who = u.who AND u.who <> 0)
+    WHERE CASE WHEN anew THEN EXISTS (SELECT FROM now n WHERE n.id = 0 AND n.who = u.who AND u.who <> 0)
+      ELSE to_regnamespace('public') IS NOT NULL OR EXISTS (SELECT FROM stale) END
   UNION ALL SELECT n.* FROM now n CROSS JOIN made WHERE (n.id <> 0 OR n.who IS NOT NULL) AND CASE
     WHEN anew THEN n.id = 0 AND n.who <> 0
     WHEN NOT EXISTS (SELECT FROM stale) THEN true
