@@ -67,6 +67,9 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `dockerfw.BlockOf` | the marked block in `after.rules` and `after6.rules` | `./internal/modules/firewall/dockerfw` | `FuzzBlock` | - |
 | `dockerfw.WithBlock` | the marked block in `after.rules` and `after6.rules` | `./internal/modules/firewall/dockerfw` | `FuzzBlock` | - |
 | `dockerfw.WithoutBlock` | the marked block in `after.rules` and `after6.rules` | `./internal/modules/firewall/dockerfw` | `FuzzBlock` | - |
+| `dockerfw.ReadDaemon` | `/etc/docker/daemon.json`, or the file that Docker's command line names | `./internal/modules/firewall/dockerfw` | `FuzzDaemonBackend` | - |
+| `dockerfw.PinBackend` | `/etc/docker/daemon.json` | `./internal/modules/firewall/dockerfw` | `FuzzDaemonBackend` | - |
+| `dockerfw.UnpinBackend` | `/etc/docker/daemon.json` | `./internal/modules/firewall/dockerfw` | `FuzzDaemonBackend` | - |
 | `predict.Edit` | `ufw` command arguments applied to the UFW rule files | `./internal/modules/firewall/predict` | `FuzzEdit` | - |
 | `predict.parseVector` | the rule vector of a `ufw` command | `./internal/modules/firewall/predict` | `FuzzEdit` | - |
 | `predict.ufwDefaults` | the default policies of `/etc/default/ufw` | `./internal/modules/firewall/predict` | `FuzzSetDefault` | - |
