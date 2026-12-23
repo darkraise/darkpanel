@@ -40,10 +40,9 @@ Check the files with `bash scripts/check-adrs.sh --complete`.
   ADR 0021 how a host signs in to container registries and whose rights a
   restored PostgreSQL dump has
 - [ADR 0024: Networking](0024-networking.md); adds locks on DNS names, the names
-  in use and the address an agent dials
-  as well as WireGuard networks that a service keeps on the hosts
-  and Headscale servers; amends ADR 0014 on calls to a local server, and ADR 0018
-  and ADR 0019 on Tailscale identities
+  in use, the address an agent dials, WireGuard networks that a service keeps on
+  the hosts, and Headscale servers; amends ADR 0014 on calls to a local server,
+  and ADR 0018 and ADR 0019 on Tailscale identities
 
 ## Format
 
