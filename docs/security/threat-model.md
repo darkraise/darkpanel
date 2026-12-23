@@ -404,54 +404,6 @@ This page is the written threat model of Darkpanel. It states what the product p
 - Documentation ranges stay allowed as probe targets and there is no allowlist. Only a caller with the `operate` scope can choose the target.
 - Derper itself answers unauthenticated STUN and HTTPS probes from the internet.
 
-### WireGuard networks
-
-The `wireguard` module keeps encrypted networks between hosts, phones and laptops. The controller decides who is in a network, and the agent of each host sets up its own part as root. ADR 0024 records its decisions.
-
-#### Threats
-
-- A member, or a token below `admin`, that reads who is in a network and at which address, or that adds a device.
-- Somebody on the internet who sends packets to the open UDP port of a host.
-- A host that was broken into and reaches the others through the network, poses as one of them, or keeps them and the controller busy with new keys, false addresses and answers without end.
-- A phone that was lost, or a host that was revoked or removed, and that goes on using the network.
-- Whoever has the disk image of a host, the database of the controller or a backup of it, and joins a network with a key from there.
-- A copy of a host that runs with the key of the original.
-- A device that gets through one of its hosts to other hosts, to the networks of containers or to the internet.
-- A change of a network that cuts an agent off from the controller, or the admin from the panel.
-- A network that opens more than its form says: at a host whose firewall is off, or through published container ports.
-
-#### Mitigations
-
-- Every read and every change needs `admin`, also with an API token, and what a change records reads `[redacted]` for everybody else. Tests go over every action of the module (`internal/modules/wireguard/controller/actions.go`, `internal/modules/m14_wireguard_acceptance_test.go`, `internal/controller/api/m14_wireguard_acceptance_test.go`).
-- WireGuard answers nobody who has no key it knows. The port is opened only on a host that others look for at an address (`internal/modules/wireguard/mesh/rules.go`).
-- Each host makes its private key itself. It rests sealed in a file that only root can read, and stands in no answer, plan, error or log; a test looks for it in all of them (`internal/modules/wireguard/record.go`, `internal/modules/wireguard/apply_test.go`). The controller makes the private key of a device for one answer and stores it nowhere, and its database holds public keys only (`internal/modules/wireguard/controller/device.go`).
-- The kernel takes a packet from a peer only when its source is the address of that peer, so nobody in a network can pose as another, and a host has only the peers that the controller names (`internal/platform/wg/apply.go`).
-- A device is a peer of its own hosts alone, and nothing is forwarded for it: the module adds no route, no address translation and no rule for packets that pass through (`internal/modules/wireguard/mesh/rules.go`). It reaches open ports only until an admin allows more.
-- A key that another host has or had, or that a device has, is not taken, nor one that the host itself had before. One that nobody asked for is taken over after a day at the earliest or when an admin says so, so a host cannot keep the others busy with new ones. The audit log names each (`internal/modules/wireguard/controller/keys.go`).
-- Of an answer the controller takes 8 networks and 163 peers of each at most, and checks every key, address and time. An address that a host reports is only proposed to a person (`internal/modules/wireguard/controller/service.go`).
-- A host or device that was removed is dropped before anything else is done, also by a host that refuses the rest of a change or waits after a refusal. The page names every host that still lets a removed device in, and how to stop that by hand (`internal/modules/wireguard/controller/push.go`, `internal/modules/wireguard/apply.go`).
-- The others drop a revoked host within a minute. When it is enrolled again it has to make a new key, also after its disk was put back, and nobody takes the old one (`internal/modules/wireguard/controller/keys.go`).
-- The record of a network names the host it was made for. A copy that was enrolled as another host does not bring the network up, and the controller takes it off (`internal/modules/wireguard/boot.go`, `internal/modules/wireguard/controller/service.go`).
-- A change that would cut an agent off is refused without an override: by the controller, and once more by the host, which goes by its live connection (`internal/modules/wireguard/controller/lockout.go`, `internal/modules/wireguard/way.go`). One that ends the admin's own way to the panel fails the guard `wireguard.lockout`.
-- The rules of a network go through the firewall module with its lockout guard, which the service never overrides. One that a person deleted is not put back unasked (`internal/modules/wireguard/controller/push.go`).
-- The plan names every host whose firewall is off or is not managed, and every one that runs Docker, and the page names what each host lets in as it is (`internal/modules/wireguard/controller/plan.go`).
-- An interface that Darkpanel did not make is listed and left alone. The agent speaks to the kernel itself and starts no program, no read makes the kernel load a module, and the parsers of its answers are fuzzed (`internal/platform/netlink`, `internal/platform/wg/device.go`, `internal/modules/wireguard/check.go`).
-
-#### Residual risk
-
-- Whoever has the controller decides who is in a network, and so reaches every port that the hosts open to it.
-- A new network lets its hosts reach every port of each other. One host that is broken into then reaches all ports of the others, until an admin turns that off.
-- A host that is offline, was revoked or has the module off goes on letting in a host or device that was removed, for as long as it runs.
-- A restored controller lets in again who was removed since the backup. The user guide says to look at the devices.
-- Published container ports follow the Docker integration of the firewall, which lets every private address in by default, those of a network too.
-- A host that forwards packets by its admin's own settings, and whose firewall lets them pass, forwards those of a device or another host too.
-- A copy of a host that runs as the original shares its connections. Every connection still looks right, because each of the two gets a part of the packets.
-- Adding a device asks for no authenticator code. A stolen admin session or API token can let a device of the attacker in; the change stands in the audit log, and the device in the table.
-- An operator of a host can delete the rules of its networks, which only closes ports, and can open ports on the interface of a network as on any other.
-- Darkpanel cannot see a provider's firewall. It cannot know either which range a provider starts to use later, or from where an agent comes that was offline when the network was made.
-- There are no preshared keys. Somebody who records the packets today could read them with a quantum computer later.
-- A fault in the kernel's WireGuard could be reached from the internet at a host with an open port. Updates of the kernel close it.
-
 ### Package management
 
 The `system` module runs apt and dpkg as root on agent hosts, schedules reboots and installs, updates and uninstalls Docker Engine from Docker's repository.
@@ -672,6 +624,54 @@ The `baseline` module reads every host once a day as root, judges on the control
 - Everybody who may read a host sees its findings and why some were accepted, because operators have to act on them. The owner accepted this.
 - The reports lie in clear text in `controller.db`, which only the controller's user can read. Backups of it are sealed.
 - A check that passes says what it looked at and no more. It does not follow what a script starts, sees no firewall in front of the host, and does not look inside images; the user page lists these gaps.
+
+### WireGuard networks
+
+The `wireguard` module keeps encrypted networks between hosts, phones and laptops. The controller decides who is in a network, and the agent of each host sets up its own part as root. ADR 0024 records its decisions.
+
+#### Threats
+
+- A member, or a token below `admin`, that reads who is in a network and at which address, or that adds a device.
+- Somebody on the internet who sends packets to the open UDP port of a host.
+- A host that was broken into and reaches the others through the network, poses as one of them, or keeps them and the controller busy with new keys, false addresses and answers without end.
+- A phone that was lost, or a host that was revoked or removed, and that goes on using the network.
+- Whoever has the disk image of a host, the database of the controller or a backup of it, and joins a network with a key from there.
+- A copy of a host that runs with the key of the original.
+- A device that gets through one of its hosts to other hosts, to the networks of containers or to the internet.
+- A change of a network that cuts an agent off from the controller, or the admin from the panel.
+- A network that opens more than its form says: at a host whose firewall is off, or through published container ports.
+
+#### Mitigations
+
+- Every read and every change needs `admin`, also with an API token, and what a change records reads `[redacted]` for everybody else. Tests go over every action of the module (`internal/modules/wireguard/controller/actions.go`, `internal/modules/m14_wireguard_acceptance_test.go`, `internal/controller/api/m14_wireguard_acceptance_test.go`).
+- WireGuard answers nobody who has no key it knows. The port is opened only on a host that others look for at an address (`internal/modules/wireguard/mesh/rules.go`).
+- Each host makes its private key itself. It rests sealed in a file that only root can read, and stands in no answer, plan, error or log; a test looks for it in all of them (`internal/modules/wireguard/record.go`, `internal/modules/wireguard/apply_test.go`). The controller makes the private key of a device for one answer and stores it nowhere, and its database holds public keys only (`internal/modules/wireguard/controller/device.go`).
+- The kernel takes a packet from a peer only when its source is the address of that peer, so nobody in a network can pose as another, and a host has only the peers that the controller names (`internal/platform/wg/apply.go`).
+- A device is a peer of its own hosts alone, and nothing is forwarded for it: the module adds no route, no address translation and no rule for packets that pass through (`internal/modules/wireguard/mesh/rules.go`). It reaches open ports only until an admin allows more.
+- A key that another host has or had, or that a device has, is not taken, nor one that the host itself had before. One that nobody asked for is taken over after a day at the earliest or when an admin says so, so a host cannot keep the others busy with new ones. The audit log names each (`internal/modules/wireguard/controller/keys.go`).
+- Of an answer the controller takes 8 networks and 163 peers of each at most, and checks every key, address and time. An address that a host reports is only proposed to a person (`internal/modules/wireguard/controller/service.go`).
+- A host or device that was removed is dropped before anything else is done, also by a host that refuses the rest of a change or waits after a refusal. The page names every host that still lets a removed device in, and how to stop that by hand (`internal/modules/wireguard/controller/push.go`, `internal/modules/wireguard/apply.go`).
+- The others drop a revoked host within a minute. When it is enrolled again it has to make a new key, also after its disk was put back, and nobody takes the old one (`internal/modules/wireguard/controller/keys.go`).
+- The record of a network names the host it was made for. A copy that was enrolled as another host does not bring the network up, and the controller takes it off (`internal/modules/wireguard/boot.go`, `internal/modules/wireguard/controller/service.go`).
+- A change that would cut an agent off is refused without an override: by the controller, and once more by the host, which goes by its live connection (`internal/modules/wireguard/controller/lockout.go`, `internal/modules/wireguard/way.go`). One that ends the admin's own way to the panel fails the guard `wireguard.lockout`.
+- The rules of a network go through the firewall module with its lockout guard, which the service never overrides. One that a person deleted is not put back unasked (`internal/modules/wireguard/controller/push.go`).
+- The plan names every host whose firewall is off or is not managed, and every one that runs Docker, and the page names what each host lets in as it is (`internal/modules/wireguard/controller/plan.go`).
+- An interface that Darkpanel did not make is listed and left alone. The agent speaks to the kernel itself and starts no program, no read makes the kernel load a module, and the parsers of its answers are fuzzed (`internal/platform/netlink`, `internal/platform/wg/device.go`, `internal/modules/wireguard/check.go`).
+
+#### Residual risk
+
+- Whoever has the controller decides who is in a network, and so reaches every port that the hosts open to it.
+- A new network lets its hosts reach every port of each other. One host that is broken into then reaches all ports of the others, until an admin turns that off.
+- A host that is offline, was revoked or has the module off goes on letting in a host or device that was removed, for as long as it runs.
+- A restored controller lets in again who was removed since the backup. The user guide says to look at the devices.
+- Published container ports follow the Docker integration of the firewall, which lets every private address in by default, those of a network too.
+- A host that forwards packets by its admin's own settings, and whose firewall lets them pass, forwards those of a device or another host too.
+- A copy of a host that runs as the original shares its connections. Every connection still looks right, because each of the two gets a part of the packets.
+- Adding a device asks for no authenticator code. A stolen admin session or API token can let a device of the attacker in; the change stands in the audit log, and the device in the table.
+- An operator of a host can delete the rules of its networks, which only closes ports, and can open ports on the interface of a network as on any other.
+- Darkpanel cannot see a provider's firewall. It cannot know either which range a provider starts to use later, or from where an agent comes that was offline when the network was made.
+- There are no preshared keys. Somebody who records the packets today could read them with a quantum computer later.
+- A fault in the kernel's WireGuard could be reached from the internet at a host with an open port. Updates of the kernel close it.
 
 ## Known residual risks
 

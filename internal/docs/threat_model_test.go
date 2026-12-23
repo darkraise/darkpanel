@@ -33,12 +33,12 @@ var w10tmOutline = []string{
 	"### Cloud credentials",
 	"### Exposure",
 	"### DERP host",
-	"### WireGuard networks",
 	"### Package management",
 	"### Host administration",
 	"### Data services",
 	"### Monitoring",
 	"### Security check",
+	"### WireGuard networks",
 	"## Known residual risks",
 }
 
@@ -63,14 +63,14 @@ var w10tmFacts = map[string][]string{
 	"Cloud credentials":            {"sealed", "write-only", "uncertain", "token"},
 	"Exposure":                     {"X-Darkpanel-Client", "revoked", "port 81", "banner", "unreadable"},
 	"DERP host":                    {"-verify-clients", "darkpanel-derp", "tailscaled", "pinned", "signature"},
-	"WireGuard networks":           {"public keys only", "revoked", "[redacted]", "163 peers", "wireguard.lockout", "without an override", "restored controller", "authenticator code", "preshared"},
 	"Host administration":          {"step-up", "TOTP", "compromised controller", "agent-policy.json", "audit", "openat2", "users.no_way_in"},
 	"Data services": {
 		"temporary user", "forged archive", "superuser rights", "act as each other", "separate instances", "by closing it to connections", "`pg_restore`",
 		"recovery kit", "step-up", "stacks.restricted", "provider", "env_file", "darkpanel.module", "SCRAM-SHA-256", "[redacted]", "system:auto-deploy",
 	},
-	"Monitoring":     {"not_found", "metadata", "redirect", "expected text", "without a trace", "60 messages an hour", "recover", "in clear text"},
-	"Security check": {"not_found", "fingerprint", "single quotes", "1 MiB", "the host's own word", "API token", "clear text"},
+	"Monitoring":         {"not_found", "metadata", "redirect", "expected text", "without a trace", "60 messages an hour", "recover", "in clear text"},
+	"Security check":     {"not_found", "fingerprint", "single quotes", "1 MiB", "the host's own word", "API token", "clear text"},
+	"WireGuard networks": {"public keys only", "revoked", "[redacted]", "163 peers", "wireguard.lockout", "without an override", "restored controller", "authenticator code", "preshared"},
 }
 
 // w10tmMitigationPaths are the repository paths an area's mitigations name.
@@ -84,14 +84,14 @@ var w10tmMitigationPaths = map[string][]string{
 	"Cloud credentials":            {"internal/controller/cloud"},
 	"Exposure":                     {"internal/controller/listen", "internal/modules/npm/npmapi", "web/src/modules/npm/banner.tsx"},
 	"DERP host":                    {"internal/modules/derp/artifact", "release/releasetool"},
-	"WireGuard networks":           {"internal/platform/wg", "internal/modules/wireguard/way.go", "internal/modules/wireguard/controller/keys.go", "internal/modules/wireguard/controller/push.go"},
 	"Host administration":          {"internal/controller/auth", "internal/platform", "internal/agent/runtime", "internal/modules/console"},
 	"Data services": {
 		"internal/modules/backups/controller", "internal/modules/databases", "internal/modules/stacks/policy.go", "internal/modules/docker/owned.go",
 		"internal/modules/databases/pgload.go", "internal/modules/backups/restore_pgload.go", "internal/modules/backups/restore_recover.go",
 	},
-	"Monitoring":     {"internal/netguard", "internal/modules/monitors/check", "internal/modules/monitors/controller", "internal/controller/api/leak_test.go"},
-	"Security check": {"internal/modules/baseline/facts", "internal/modules/baseline/rules", "internal/modules/baseline/controller", "internal/controller/api/leak_test.go", "internal/modules/notify"},
+	"Monitoring":         {"internal/netguard", "internal/modules/monitors/check", "internal/modules/monitors/controller", "internal/controller/api/leak_test.go"},
+	"Security check":     {"internal/modules/baseline/facts", "internal/modules/baseline/rules", "internal/modules/baseline/controller", "internal/controller/api/leak_test.go", "internal/modules/notify"},
+	"WireGuard networks": {"internal/platform/wg", "internal/modules/wireguard/way.go", "internal/modules/wireguard/controller/keys.go", "internal/modules/wireguard/controller/push.go"},
 }
 
 // w10tmOpen are the terms the open security questions use; each appears in
