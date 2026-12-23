@@ -92,16 +92,27 @@ func runOwner(slug string) string { return "backup-run:" + slug }
 // running containers stopped while it is read.
 func (r *runner) volumes(ctx context.Context) {
 	for _, v := range r.plan.Sources.Volumes {
-		if v.StopContainers {
-			r.snaps = append(r.snaps, r.stoppedVolume(ctx, v.Name))
+		if !v.StopContainers {
+			continue
 		}
+		r.locked = false
+		snap := r.stoppedVolume(ctx, v.Name)
+		if r.locked {
+			// Another host took the repository once the containers were down. They
+			// run again while this waits for it.
+			snap = r.stoppedVolume(ctx, v.Name)
+		}
+		// Now that the containers run again: this can wait for another host too.
+		r.markLacking(ctx, &snap)
+		r.snaps = append(r.snaps, snap)
 	}
 }
 
-// stoppedVolume holds compose:<project> for every project that uses volume
-// name, lists the containers that have to go down in the plan's stop-state
-// file before stopping any, stops them, takes the snapshot, then starts them
-// again, clears the file and releases the rows (spec 2.4 step 4).
+// stoppedVolume waits until the repository is free, holds compose:<project> for
+// every project that uses volume name, lists the containers that have to go down
+// in the plan's stop-state file before stopping any, stops them, takes the
+// snapshot, then starts them again, clears the file and releases the rows (spec
+// 2.4 step 4).
 func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	source := "volume " + name
 	failed := func(err error) SnapshotRun {
@@ -129,6 +140,9 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 			return failed(fmt.Errorf("containers stopped earlier for plan %s did not start again, so volume %s was not read: %w", r.plan.Slug, name, err))
 		}
 	}
+	if err := awaitRepository(ctx, r.rc); err != nil {
+		return failed(err)
+	}
 	use, err := r.holdProjects(ctx, name, owner)
 	if err != nil {
 		r.release(ctx, owner)
@@ -155,7 +169,7 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 		if err := quiet.look(ctx, "volume "+name+" was not read"); err != nil {
 			snap = failed(err)
 		} else {
-			snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []place{from})
+			snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []place{from}, lockWaitDown)
 		}
 	}
 	// also records what else went wrong; the snapshot's own failure stays first.
@@ -170,7 +184,6 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	if snap.ID != "" {
 		if err := quiet.look(ctx, "the files of volume "+name+" may not fit together"); err != nil {
 			also(err)
-			// Retention marks it, so that it takes the place of no whole one.
 			snap.Incomplete = true
 		}
 	}

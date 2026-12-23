@@ -295,9 +295,10 @@ func existingTargets(targets []string) ([]string, error) {
 // with no plan: tag, so no plan's keep rules touch it and a run forgets it
 // after 30 days, and no run tag, so the recovery kit does not restore it.
 // Anything short of a complete snapshot is an error, since the restore that
-// follows overwrites what it should hold.
-func preRestore(ctx context.Context, rc resticCtx, secrets []string, hostID, slug, kindTags string, targets []string) (string, error) {
-	args := []string{"backup", "--json", "--tag", "darkpanel,pre-restore,restore-of:" + slug + "," + kindTags, "--host", hostID, "--retry-lock", "30m"}
+// follows overwrites what it should hold. wait is how long it waits for a lock of
+// another host.
+func preRestore(ctx context.Context, rc resticCtx, secrets []string, hostID, slug, kindTags string, targets []string, wait string) (string, error) {
+	args := []string{"backup", "--json", "--tag", "darkpanel,pre-restore,restore-of:" + slug + "," + kindTags, "--host", hostID, "--retry-lock", wait}
 	fixed, err := fixedExcludeArgs()
 	if err != nil {
 		return "", err
@@ -546,7 +547,7 @@ func (r inplaceRun) files(ctx context.Context) (RestoredInplace, error) {
 	case begun:
 		out.PreRestoreSnapshot = pre
 	case len(existing) > 0:
-		if out.PreRestoreSnapshot, err = preRestore(ctx, r.rc, r.secrets, r.env.HostID, r.t.slug, "kind:files", existing); err != nil {
+		if out.PreRestoreSnapshot, err = preRestore(ctx, r.rc, r.secrets, r.env.HostID, r.t.slug, "kind:files", existing, lockWait); err != nil {
 			return RestoredInplace{}, err
 		}
 	}
@@ -778,7 +779,10 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		}
 		defer func() { _ = dir.Close() }()
 	}
-	// Listed last: the check before can take minutes, and a container that is
+	if err := awaitRepository(ctx, r.rc); err != nil {
+		return RestoredInplace{}, core.Definite(resticFailure("reach the repository, so nothing was restored", err, r.secrets))
+	}
+	// Listed last: the checks before can take minutes, and a container that is
 	// stopped by hand meanwhile is not one to start again.
 	use, err := stoppable(ctx, docker, t.volume)
 	if err != nil {
@@ -814,7 +818,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		}
 		if !begun {
 			var err error
-			if pre, err = preRestore(ctx, r.rc, r.secrets, env.HostID, t.slug, "kind:volume,volume:"+t.volume, []string{t.mount}); err != nil {
+			if pre, err = preRestore(ctx, r.rc, r.secrets, env.HostID, t.slug, "kind:volume,volume:"+t.volume, []string{t.mount}, lockWaitDown); err != nil {
 				return err
 			}
 		}

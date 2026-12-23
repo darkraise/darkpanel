@@ -28,6 +28,9 @@ func (l lockedRepo) run(cmd core.Cmd) (core.CmdResult, error) {
 	case "list":
 		return core.CmdResult{Stdout: []byte(strings.Join(slices.Sorted(maps.Keys(l)), "\n") + "\n")}, nil
 	case "cat":
+		if cmd.Args[1] == "config" {
+			return core.CmdResult{}, nil
+		}
 		if file, ok := l[cmd.Args[2]]; ok {
 			return core.CmdResult{Stdout: []byte(file)}, nil
 		}

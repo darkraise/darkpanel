@@ -336,7 +336,7 @@ func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file
 	}()
 	var out summaryWriter
 	rerr := resticPipe(ctx, rc, pr, &out, "backup", "--json", "--stdin", "--stdin-filename", file,
-		"--tag", tags, "--host", hostID, "--retry-lock", "30m")
+		"--tag", tags, "--host", hostID, "--retry-lock", lockWait)
 	// A feed still writing after restic ended has nowhere to write to.
 	_ = pr.CloseWithError(errResticEnded)
 	stop()
@@ -362,7 +362,7 @@ func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file
 	}
 	snap.State = RunFailed
 	if ok {
-		if _, err := resticRun(ctx, rc, "forget", "--retry-lock", "30m", sum.SnapshotID); err != nil {
+		if _, err := resticRun(ctx, rc, "forget", "--retry-lock", lockWait, sum.SnapshotID); err != nil {
 			_, why := failureIn(ctx, err, secrets)
 			snap.Cause = clip(snap.Cause + "; the snapshot restic wrote from the cut stream was not removed: " + why)
 			return snap, true

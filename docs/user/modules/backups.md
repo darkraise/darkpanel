@@ -463,10 +463,21 @@ is left alone until it is 30 minutes old, because restic would send that
 program a signal; until then a run can end `partial`, and a restore can
 fail.
 
+Another host with the same repository has it to itself while it removes unneeded
+data or checks it, at most once in 7 days for each of the two. Every step of a
+run, and the pre-restore snapshot of a restore in place, waits up to 30 minutes
+for that. The containers of a volume with "Stop containers while reading" run
+meanwhile: they are stopped once the repository is free. When the other host
+takes it in just that moment, the run starts them again after a minute, waits
+once more and reads the volume then; a restore in place fails, having changed
+nothing.
+
 When restic cannot read every file, the snapshot lacks those files. It is then
 tagged `incomplete` too, the run ends `partial`, and its record names a file and
 the reason. This happens when a file goes away while restic reads its directory,
-as on a busy system, and when a disk fails.
+as on a busy system, and when a disk fails. The snapshot of a volume that a
+container used meanwhile is tagged so as well. A run sets the tag right after the
+snapshot, or once the volume's containers run again.
 
 A volume with "Stop containers while reading" gets a snapshot of its own,
 tagged `kind:volume` and `volume:<name>`. The run stops the running containers

@@ -280,6 +280,8 @@ type runner struct {
 	snaps []SnapshotRun
 	// series are the tags of the series that the run added a snapshot to.
 	series []string
+	// locked says that the last snapshot found the repository locked.
+	locked bool
 	// code and cause are the run's own failure, before any snapshot.
 	code, cause string
 	// keepCode and keepCause are why retention or the check failed.
@@ -376,7 +378,9 @@ func (r *runner) files(ctx context.Context) {
 	if len(from) == 0 {
 		return
 	}
-	r.snaps = append(r.snaps, r.snapshot(ctx, "files", "", strings.Join(names, ", "), from))
+	snap := r.snapshot(ctx, "files", "", strings.Join(names, ", "), from, lockWait)
+	r.markLacking(ctx, &snap)
+	r.snaps = append(r.snaps, snap)
 }
 
 // sourceNames are the sources that the source of a run's files snapshot
@@ -386,8 +390,9 @@ func sourceNames(source string) []string { return strings.Split(source, ", ") }
 // snapshot takes one restic backup of from, tagged kind and the extra tags
 // (each with a leading comma), with the plan's and the fixed excludes. The
 // tag run is on every snapshot of a run and on no other: the recovery kit
-// finds a run's files by it.
-func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from []place) SnapshotRun {
+// finds a run's files by it. One that is Incomplete is left to markLacking. wait
+// is how long it waits for a lock of another host.
+func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from []place, wait string) SnapshotRun {
 	holds := sourceNames(source)
 	for _, p := range from {
 		// It counts like a source that is not there: a disk that is not
@@ -398,7 +403,7 @@ func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from [
 	}
 	series := r.plan.series(kind, holds...)
 	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",run,kind:" + kind + tags + "," + series,
-		"--host", r.d.HostID, "--retry-lock", "30m"}
+		"--host", r.d.HostID, "--retry-lock", wait}
 	args = append(args, planExcludeArgs(r.plan.Excludes, from)...)
 	targets := make([]string, len(from))
 	for i, p := range from {
@@ -413,6 +418,7 @@ func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from [
 	}
 	var out summaryWriter
 	err = resticPipe(ctx, r.rc, nil, &out, slices.Concat(args, fixed, targets)...)
+	r.locked = exitCode(err) == resticLocked
 	sum, ok := out.summary()
 	switch {
 	case err == nil && ok:
@@ -431,16 +437,20 @@ func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from [
 	if ok {
 		snap.ID, snap.Files, snap.BytesAdded = sum.SnapshotID, sum.TotalFilesProcessed, sum.DataAdded
 	}
-	if snap.Incomplete {
-		// Retention marks it before its keep rules when this fails.
-		if id, err := markIncomplete(ctx, r.rc, snap.ID); err == nil {
-			snap.ID = id
-		}
-	}
 	if snap.State != RunFailed {
 		r.stored(series)
 	}
 	return snap
+}
+
+// markLacking marks the snapshot of snap in the repository when it is
+// Incomplete. When that fails, retention does it before its keep rules.
+func (r *runner) markLacking(ctx context.Context, snap *SnapshotRun) {
+	if snap.Incomplete {
+		if id, err := markIncomplete(ctx, r.rc, snap.ID); err == nil {
+			snap.ID = id
+		}
+	}
 }
 
 // stored notes that the run added a snapshot to series.
@@ -451,14 +461,15 @@ func (r *runner) stored(series string) {
 }
 
 // tagIncomplete is on a snapshot that lacks files restic could not read, and on
-// one of a volume that a container used meanwhile. The keep rules count such snapshots by themselves, so they never take the place
-// of a whole one, and every host that has the repository can tell them.
+// one of a volume that a container used meanwhile. The keep rules count such
+// snapshots by themselves, so they never take the place of a whole one, and
+// every host that has the repository can tell them.
 const tagIncomplete = "incomplete"
 
 // markIncomplete gives snapshot id tagIncomplete and answers the id it has
 // then: restic stores the changed snapshot as a new one.
 func markIncomplete(ctx context.Context, rc resticCtx, id string) (string, error) {
-	out, err := resticRun(ctx, rc, "tag", "--json", "--add", tagIncomplete, "--retry-lock", "30m", id)
+	out, err := resticRun(ctx, rc, "tag", "--json", "--add", tagIncomplete, "--retry-lock", lockWait, id)
 	if err != nil {
 		return "", err
 	}
@@ -756,8 +767,26 @@ func (d RunDeps) stillRecorded(ctx context.Context, dumped map[string]time.Time)
 	return out
 }
 
-// restic's exit code for a snapshot saved without some unreadable files.
-const resticIncomplete = 3
+// restic's exit codes for a snapshot saved without some unreadable files, and
+// for a repository that another program has to itself.
+const (
+	resticIncomplete = 3
+	resticLocked     = 11
+)
+
+// How long restic waits for a repository that another host prunes or checks: a
+// call that nobody else waits for, and one that containers are down for.
+const (
+	lockWait     = "30m"
+	lockWaitDown = "1m"
+)
+
+// awaitRepository waits, before containers go down for a backup, until no other
+// host has the repository to itself.
+func awaitRepository(ctx context.Context, rc resticCtx) error {
+	_, err := resticRun(ctx, rc, "cat", "config", "--retry-lock", lockWait)
+	return err
+}
 
 func exitCode(err error) int {
 	var x *resticExit

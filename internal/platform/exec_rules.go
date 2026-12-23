@@ -536,9 +536,11 @@ var resticGlobalFlags = map[string]resticFlag{
 
 var (
 	resticRetryLock = resticFlag{value: func(v string) bool { return v == "30m" }}
-	resticNoLock    = resticFlag{}
-	resticTags      = resticFlag{value: resticTagList, repeat: true}
-	resticHostFlag  = resticFlag{value: resticHost.MatchString}
+	// The shorter wait is for a backup of what is out of use until it ends.
+	resticBackupRetryLock = resticFlag{value: func(v string) bool { return v == "1m" || v == "30m" }}
+	resticNoLock          = resticFlag{}
+	resticTags            = resticFlag{value: resticTagList, repeat: true}
+	resticHostFlag        = resticFlag{value: resticHost.MatchString}
 	// restic reads an --include value as a pattern, so one holding a
 	// pattern character names more than the one path its caller checked.
 	resticIncludes = resticFlag{value: func(v string) bool { return execCleanAbs(v) && !strings.ContainsAny(v, `*?[\`) }, repeat: true}
@@ -553,12 +555,16 @@ var resticCommands = map[string]struct {
 }{
 	"init": {check: resticNoOperands},
 	"cat": {
-		flags: map[string]resticFlag{"--no-lock": resticNoLock},
+		flags: map[string]resticFlag{"--no-lock": resticNoLock, "--retry-lock": resticRetryLock},
 		check: func(ops []string, given map[string][]string) error {
 			if len(ops) == 2 && ops[0] == "lock" && resticSnapshotID.MatchString(ops[1]) {
 				return resticWith(given, "--no-lock", nil)
 			}
-			return resticWith(given, "--no-lock", execOneOf(ops, []string{"config"}))
+			// With the lock it waits until the repository is free.
+			if (given["--no-lock"] == nil) == (given["--retry-lock"] == nil) {
+				return errExecVector
+			}
+			return execOneOf(ops, []string{"config"})
 		},
 	},
 	"list": {check: func(ops []string, _ map[string][]string) error {
@@ -568,7 +574,7 @@ var resticCommands = map[string]struct {
 	"unlock": {check: resticNoOperands},
 	"backup": {
 		flags: map[string]resticFlag{
-			"--tag": resticTags, "--host": resticHostFlag, "--retry-lock": resticRetryLock, "--stdin": {},
+			"--tag": resticTags, "--host": resticHostFlag, "--retry-lock": resticBackupRetryLock, "--stdin": {},
 			"--stdin-filename": {value: resticFileName.MatchString},
 			"--exclude":        {value: func(v string) bool { return v != "" && !strings.HasPrefix(v, "-") }, repeat: true},
 		},

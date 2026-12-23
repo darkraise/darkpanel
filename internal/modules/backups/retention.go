@@ -87,7 +87,7 @@ func (r *runner) retain(ctx context.Context) error {
 		for _, tag := range r.series {
 			args = append(args, "--tag", tag)
 		}
-		args = slices.Concat(args, []string{"--group-by", "tags"}, keepArgs(r.plan.Retention), []string{"--retry-lock", "30m"})
+		args = slices.Concat(args, []string{"--group-by", "tags"}, keepArgs(r.plan.Retention), []string{"--retry-lock", lockWait})
 		if _, err := resticRun(ctx, r.rc, args...); err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func (r *runner) retain(ctx context.Context) error {
 	// removed no snapshot: a plan with none to remove would then take the
 	// week's prune from those that forgot some.
 	if due(lastPrune, now, pruneEvery) {
-		if _, err := resticRun(ctx, r.rc, "prune", "--retry-lock", "30m"); err != nil {
+		if _, err := resticRun(ctx, r.rc, "prune", "--retry-lock", lockWait); err != nil {
 			return err
 		}
 		if err := r.mark(ctx, now, `UPDATE backups_repos SET last_prune = ? WHERE destination_id = ?`); err != nil {
@@ -109,7 +109,7 @@ func (r *runner) retain(ctx context.Context) error {
 	if !due(lastCheck, now, checkEvery) {
 		return nil
 	}
-	if _, err := resticRun(ctx, r.rc, "check", "--retry-lock", "30m"); err != nil {
+	if _, err := resticRun(ctx, r.rc, "check", "--retry-lock", lockWait); err != nil {
 		return err
 	}
 	return r.mark(ctx, now, `UPDATE backups_repos SET last_check = ? WHERE destination_id = ?`)
@@ -132,7 +132,7 @@ func (r *runner) forgetIDs(ctx context.Context, ids []string) error {
 		return nil
 	}
 	slices.Sort(ids)
-	_, err := resticRun(ctx, r.rc, append([]string{"forget", "--retry-lock", "30m"}, ids...)...)
+	_, err := resticRun(ctx, r.rc, append([]string{"forget", "--retry-lock", lockWait}, ids...)...)
 	return err
 }
 
