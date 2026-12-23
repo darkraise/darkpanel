@@ -89,7 +89,8 @@ export function RecordFields({ id, zone, draft, record, errors, onChange, below 
               note={unproxiable ? "Cloudflare cannot proxy this record." : zone.paused ? "Takes effect when the domain is no longer paused at Cloudflare." : "HTTP and HTTPS only. Hides the server address."}
               error={errors.proxied}
               checked={proxied}
-              disabled={unproxiable}
+              // A tick from another value that was tried has to come off.
+              disabled={unproxiable && !proxied}
               onChange={(on) => onChange({ proxied: on })}
             />
           )}

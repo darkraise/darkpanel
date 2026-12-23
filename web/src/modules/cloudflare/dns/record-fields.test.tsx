@@ -135,10 +135,16 @@ describe("a record that is changed", () => {
   })
 
   test("whose value cannot be proxied can be once it has another", async () => {
-    show({ record: recordOf("A", "*.dev.example.com") })
+    const { typed } = show({ record: recordOf("A", "*.dev.example.com") })
     expect([field("Send traffic through Cloudflare").disabled, noteOf("Send traffic through Cloudflare")]).toEqual([true, "Cloudflare cannot proxy this record."])
     await userEvent.type(field("IPv4 address"), "0")
-    expect(field("Send traffic through Cloudflare").disabled).toBe(false)
+    await userEvent.click(field("Send traffic through Cloudflare"))
+    expect(typed().proxied).toBe(true)
+    // With the old value again, the tick has to come off.
+    await userEvent.type(field("IPv4 address"), "{Backspace}")
+    expect(noteOf("Send traffic through Cloudflare")).toBe("Cloudflare cannot proxy this record.")
+    await userEvent.click(field("Send traffic through Cloudflare"))
+    expect([typed().proxied, field("Send traffic through Cloudflare").disabled]).toEqual([false, true])
   })
 
   test("keeps the authority it has while another use of the record is tried", async () => {
