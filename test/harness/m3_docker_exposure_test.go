@@ -602,8 +602,8 @@ func m3dExpoCheck(ctx context.Context, t *testing.T, f *fleet, raw []byte, view 
 
 // m3dExpoScan requires the exposure view to equal the scan: a partial rule
 // scanned from inside and outside it, UDP, and IPv6 published to an
-// IPv4-only bridge.
-func m3dExpoScan(ctx context.Context, t *testing.T, f *fleet) {
+// IPv4-only bridge. Of hosts, agent and controller, it scans every port.
+func m3dExpoScan(ctx context.Context, t *testing.T, f *fleet, hosts ...string) {
 	m3dDockEnable(ctx, t, f)
 	m3dAddSource(ctx, t, f.scanner, netip.MustParsePrefix(m3dTrafficSrcB+"/32"), m3dTrafficIface)
 	m3dAddSource(ctx, t, f.scanner, netip.MustParsePrefix(m3dExpoSrcB6+"/128"), m3dTrafficIface)
@@ -648,20 +648,24 @@ func m3dExpoScan(ctx context.Context, t *testing.T, f *fleet) {
 	// challenge test server answers, makes the allowed port scan as open.
 	m3dExpoUDPAnswers(ctx, t, f, 18304, true)
 	m3dExpoUDPAnswers(ctx, t, f, 18305, false)
-	m3dExpoFullScan(ctx, t, f)
+	m3dExpoFullScan(ctx, t, f, hosts...)
 }
 
 // m3dExpoFullScan is spec S2's full-range check: a TCP scan of every port of
-// the agent's and the controller host's internet addresses, IPv4 and IPv6,
-// must agree with that host's firewall.exposure in both directions. It runs
-// while m3dExpoScan's containers are published, since ports Docker publishes
-// outside UFW's INPUT chain are where an under-reporting view is most likely.
-func m3dExpoFullScan(ctx context.Context, t *testing.T, f *fleet) {
+// the internet addresses, IPv4 and IPv6, of the hosts named, agent and
+// controller, must agree with that host's firewall.exposure in both
+// directions. It runs while m3dExpoScan's containers are published, since ports
+// Docker publishes outside UFW's INPUT chain are where an under-reporting view
+// is most likely.
+func m3dExpoFullScan(ctx context.Context, t *testing.T, f *fleet, names ...string) {
 	hosts := []struct{ name, id, inet4, inet6 string }{
 		{"agent", f.agentID, agentIPv4, agentIPv6},
 		{"controller", f.localID, targetIPv4, targetIPv6},
 	}
 	for _, h := range hosts {
+		if !slices.Contains(names, h.name) {
+			continue
+		}
 		families := []struct{ name, flag, addr string }{
 			{"v4", "-4", h.inet4},
 			{"v6", "-6", h.inet6},

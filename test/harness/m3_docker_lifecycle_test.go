@@ -936,20 +936,16 @@ fi
 exec -a @NAME@ /usr/sbin/@NAME@.distrib "$@"
 `
 
-// m3dDockForeignCleanup (spec 2.6, an interrupted cleanup): a foreign rule
-// added while the cleanup of a disable is stalled, and an agent killed
-// there, still lets startup recovery revert the change.
-func m3dDockForeignCleanup(ctx context.Context, t *testing.T, f *fleet) {
-	const foreign = "-s 192.0.2.80/32 -j DROP"
-	m3dDockEnable(ctx, t, f)
-	st, err := f.api.m3dDockRead(ctx, f.agentID)
-	if err != nil {
-		t.Fatal(err)
+// m3dDockKilled applies action with input on the agent host and kills the agent
+// while the change's first load of firewall rules, by the restore programs of
+// iptables' variant, hangs. during runs before the kill. It returns once startup
+// recovery has reverted the change.
+func m3dDockKilled(ctx context.Context, t *testing.T, f *fleet, variant, action string, input any, during func()) {
+	t.Helper()
+	if variant != "nft" && variant != "legacy" {
+		t.Fatalf("iptables variant %q, want nft or legacy", variant)
 	}
-	if st.DockerVariant != "nft" && st.DockerVariant != "legacy" {
-		t.Fatalf("docker variant %q, want nft or legacy", st.DockerVariant)
-	}
-	for _, name := range []string{"iptables-" + st.DockerVariant + "-restore", "ip6tables-" + st.DockerVariant + "-restore"} {
+	for _, name := range []string{"iptables-" + variant + "-restore", "ip6tables-" + variant + "-restore"} {
 		path := "/usr/sbin/" + name
 		t.Cleanup(func() {
 			_, _ = f.agent.Run(ctx, "sudo sh -c 'if [ -e "+path+".distrib ]; then rm -f "+path+" && dpkg-divert --local --rename --remove "+path+"; fi'")
@@ -976,35 +972,58 @@ func m3dDockForeignCleanup(ctx context.Context, t *testing.T, f *fleet) {
 	t.Cleanup(func() {
 		_, _ = f.agent.Run(ctx, "sudo sh -c 'touch /run/m3d-abort; sleep 2; rm -f /run/m3d-stall /run/m3d-stalled /run/m3d-abort'")
 	})
+	var answer error
 	go func() {
 		defer close(applied)
-		_, _ = f.api.m3Apply(ctx, f.agentID, "firewall.docker.disable", map[string]any{}, 120)
+		_, answer = f.api.m3Apply(ctx, f.agentID, action, input, 120)
 	}()
-	err = eventually(ctx, 2*time.Minute, func(ctx context.Context) error {
+	err := eventually(ctx, 2*time.Minute, func(ctx context.Context) error {
 		_, err := f.agent.Run(ctx, "test -e /run/m3d-stalled")
+		if err != nil {
+			select {
+			case <-applied:
+				err = errors.Join(errors.New("harness: the request has ended, and nothing hangs"), answer)
+			default:
+			}
+		}
 		return err
 	})
 	if err != nil {
-		t.Fatalf("the cleanup of the disable never reached its restore load: %v", err)
+		t.Fatalf("%s never reached its first load of firewall rules: %v", action, err)
 	}
-	m3dDockForeign(ctx, t, f.agent, foreign)
+	during()
 	if err := f.agent.KillProcess(ctx, "darkpanel"); err != nil {
 		t.Fatal(err)
 	}
 	m3Run(ctx, t, f.agent, "sudo touch /run/m3d-abort")
 	waitHosts(ctx, t, f, 3*time.Minute, hostsAt(versionN, f.agentID))
-	// The status below already holds before startup recovery has reverted
-	// the disable, so the chain is read, and the rule deleted, only once the
-	// revert has ended; a revert still running would load the rule again.
-	var disable m3dChange
+	var ch m3dChange
 	if err := eventually(ctx, time.Minute, func(ctx context.Context) error {
 		var err error
-		disable, err = f.api.m3dLatestChange(ctx, f.agentID, "firewall.docker.disable")
+		ch, err = f.api.m3dLatestChange(ctx, f.agentID, action)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	m3WaitChange(ctx, t, f.api, disable.ID, core.StateReverted, 4*time.Minute)
+	m3WaitChange(ctx, t, f.api, ch.ID, core.StateReverted, 4*time.Minute)
+}
+
+// m3dDockForeignCleanup (spec 2.6, an interrupted cleanup): a foreign rule
+// added while the cleanup of a disable is stalled, and an agent killed
+// there, still lets startup recovery revert the change.
+func m3dDockForeignCleanup(ctx context.Context, t *testing.T, f *fleet) {
+	const foreign = "-s 192.0.2.80/32 -j DROP"
+	m3dDockEnable(ctx, t, f)
+	st, err := f.api.m3dDockRead(ctx, f.agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It returns only once the revert has ended. The status below already holds
+	// before that, and a revert still running would load the rule again after
+	// it is deleted.
+	m3dDockKilled(ctx, t, f, st.DockerVariant, "firewall.docker.disable", map[string]any{}, func() {
+		m3dDockForeign(ctx, t, f.agent, foreign)
+	})
 	m3dDockWait(ctx, t, f.api, f.agentID, 4*time.Minute, func(st m3dDockStatus) error {
 		if !st.Enabled {
 			return errors.New("harness: the integration is not enabled")
