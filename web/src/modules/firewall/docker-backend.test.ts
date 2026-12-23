@@ -19,6 +19,7 @@ const ROWS: [text: string | null, button: string | undefined, fits: (host: Host)
   ["Docker uses nftables. Darkpanel's rules decide who reaches published ports.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "darkpanel"],
   [CLOSED, undefined, ({ b, docker }) => b.strategy === "nftables" && b.published === "closed" && docker.enabled],
   ["Docker uses nftables. UFW closes published ports and cuts containers off.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "closed"],
+  ["Docker uses nftables. UFW closes published ports but for those that its own rules open.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "some"],
   ["Docker uses nftables. Published ports are open to everyone.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "open"],
   ["Docker starts with nftables next. Turn on UFW and the integration before that.", undefined, ({ b, docker, ufw }) => b.next === "nftables" && (!docker.enabled || !ufw)],
   ["Docker starts with nftables next. Do not restart the host yet.", "prepare", ({ b }) => b.next === "nftables" && b.table !== "loaded"],
@@ -34,7 +35,7 @@ const HOSTS = (["iptables", "nftables"] as const).flatMap((strategy) =>
   (["iptables", "nftables"] as const).flatMap((next) =>
     (["darkpanel", "other", "unset", "blocked", "none"] as const).flatMap((pin) =>
       ([undefined, "loaded", "missing", "different"] as const).flatMap((table) =>
-        (strategy === "iptables" ? [undefined] : (["darkpanel", "closed", "open"] as const)).flatMap((published) =>
+        (strategy === "iptables" ? [undefined] : (["darkpanel", "closed", "some", "open"] as const)).flatMap((published) =>
           both.flatMap((enabled) => both.flatMap((ufw) => both.flatMap((available) => both.map((now): Host => {
             const b = fwBackend({ strategy, next, pin, table, published, setIn: "/etc/docker/daemon.json", forwarding: { ipv4: { now, atBoot: true } } })
             return { b, ufw, docker: fwDocker({ available, enabled, backend: b }) }

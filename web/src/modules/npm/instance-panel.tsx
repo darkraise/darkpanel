@@ -93,7 +93,11 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
                       <p>Ports 80 and 443 will be open to everyone.</p>
                     ) : (
                       <>
-                        <p>Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host.</p>
+                        <p>
+                          {docker.data.backend?.published === "some"
+                            ? "Turn the integration on before you deploy: UFW opens 80 and 443 only where a rule says so."
+                            : "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host."}
+                        </p>
                         <Link to={`/hosts/${encodeURIComponent(hostId)}/firewall`} className="self-start underline underline-offset-4">
                           Open the firewall
                         </Link>

@@ -36,6 +36,7 @@ export function backendLine({ available, enabled, backend }: DockerStatus, ufwOn
     if (next === "iptables") return { text: "Docker starts with iptables next. Darkpanel then changes its rules by itself." }
     if (published === "darkpanel") return { text: "Docker uses nftables. Darkpanel's rules decide who reaches published ports." }
     if (published === "open") return { text: "Docker uses nftables. Published ports are open to everyone." }
+    if (published === "some") return { text: "Docker uses nftables. UFW closes published ports but for those that its own rules open." }
     return {
       text: enabled ? "Docker uses nftables. Published ports are closed, containers have no connections." : "Docker uses nftables. UFW closes published ports and cuts containers off.",
     }

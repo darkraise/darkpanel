@@ -259,6 +259,14 @@ test("on nftables foreign rules cannot be discarded, and manual denials stand ap
   expect(screen.queryByRole("button", { name: "Repair and discard foreign rules" })).toBeNull()
 })
 
+test("without Darkpanel's table the rules that open container ports stand in a list of their own", async () => {
+  dpRender(dockerStates.nftablesSome)
+  const rules = within(await screen.findByRole("list", { name: "Manual rules that open container ports" })).getAllByRole("listitem")
+  expect(rules.map((li) => li.textContent)).toEqual(["allow route in on eth0 out on docker0 (manual)"])
+  expect(screen.getByText("These manual rules open container ports while Darkpanel's table is not loaded:")).toBeTruthy()
+  expect(screen.queryByRole("list", { name: "Manual route rules" })).toBeNull()
+})
+
 test("an older agent offers its update to an admin and no guide", async () => {
   const hosts = { "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: "h1" })] } } } }
   const { unmount } = dpRender(dockerStates.oldAgent, hosts)

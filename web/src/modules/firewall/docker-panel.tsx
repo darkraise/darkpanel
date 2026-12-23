@@ -178,6 +178,7 @@ function Networks({ networks }: { networks: DockerNetwork[] }) {
 function Findings({ docker }: { docker: DockerStatus }) {
   const issues = docker.issues ?? []
   const foreignRules = docker.foreignRules ?? []
+  const manualAllowances = docker.manualAllowances ?? []
   const manualDenials = docker.manualDenials ?? []
   const manualRoutes = docker.manualRoutes ?? []
   return (
@@ -208,9 +209,15 @@ function Findings({ docker }: { docker: DockerStatus }) {
           </AlertDescription>
         </Alert>
       )}
+      {manualAllowances.length > 0 && (
+        <div>
+          <p>These manual rules open container ports while Darkpanel&apos;s table is not loaded:</p>
+          <Rules label="Manual rules that open container ports" rules={manualAllowances} />
+        </div>
+      )}
       {manualDenials.length > 0 && (
         <div>
-          <p>These manual rules close container ports, whatever Darkpanel allows:</p>
+          <p>These manual rules close container ports to those they name, whatever Darkpanel allows:</p>
           <Rules label="Manual rules that close container ports" rules={manualDenials} />
         </div>
       )}

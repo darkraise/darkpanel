@@ -212,8 +212,9 @@ export interface DockerBackend {
   pinBlocked?: string
   against?: string[] // on iptables: why the host cannot go to nftables
   table?: "loaded" | "missing" | "different" // Darkpanel's own; absent when none is needed
-  published?: "darkpanel" | "closed" | "open" // on nftables: who decides on published ports
-  whenOff: "open" | "closed" // what they are once the integration is off
+  // On nftables: who decides on published ports. "some" is closed but for what a rule of UFW opens.
+  published?: "darkpanel" | "closed" | "some" | "open"
+  whenOff: "open" | "some" | "closed" // what they are once the integration is off
   forwarding: {
     ipv4: Forwarding
     ipv6?: Forwarding // when a Docker network has IPv6
@@ -238,6 +239,7 @@ export interface DockerStatus {
   foreignRules?: string[]
   foreignForwards?: Exemption[] // proposed exemptions for uncovered foreign DNAT rules
   manualRoutes?: string[] // manual route rules to containers: no effect without a Darkpanel binding
+  manualAllowances?: string[] // on nftables without Darkpanel's table: manual route rules that open container ports
   manualDenials?: string[] // on nftables: manual route rules that close container ports
   backend?: DockerBackend // absent from an older agent
   networks: DockerNetwork[]

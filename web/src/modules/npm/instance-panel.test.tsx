@@ -142,6 +142,7 @@ test.each([
 
 test.each([
   ["closes them", dockerStates.nftablesOff, "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host.", true],
+  ["closes them unless a rule opens them", dockerStates.nftablesSome, "Turn the integration on before you deploy: UFW opens 80 and 443 only where a rule says so.", true],
   ["leaves them open", dockerStates.nftablesOpen, "Ports 80 and 443 will be open to everyone.", false],
 ])("asks for no UFW rule while Docker uses nftables without the integration, which %s", async (_, docker, text, link) => {
   const { calls } = ipRender(ipNotDeployed(), { [IP_DOCKER]: { body: docker } })

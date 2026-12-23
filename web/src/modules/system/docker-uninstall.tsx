@@ -8,7 +8,7 @@ import { HOSTS_QUERY_KEY } from "@/api/client"
 import type { Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { InfoTip } from "@/components/visual/info-tip"
-import { FIREWALL_ACTION_VERSION, FIREWALL_MODULE } from "@/modules/firewall/types"
+import { FIREWALL_ACTION_VERSION, FIREWALL_MODULE, type DockerBackend } from "@/modules/firewall/types"
 import { SYSTEM_ACTION_VERSION, SYSTEM_MODULE, type DockerState } from "./types"
 
 type Open = null | "firewall" | "uninstall"
@@ -16,6 +16,13 @@ type Open = null | "firewall" | "uninstall"
 function counts(d: DockerState): string {
   const n = (k: number | undefined, one: string, many: string) => `${k ?? 0} ${(k ?? 0) === 1 ? one : many}`
   return `${n(d.containers, "container", "containers")}, ${n(d.images, "image", "images")}, ${n(d.volumes, "volume", "volumes")}`
+}
+
+// What published ports are between the end of the integration and that of Docker.
+const AFTERWARDS: Record<DockerBackend["whenOff"], string> = {
+  open: "Published ports stay reachable until Docker is removed",
+  some: "Ports close unless a UFW rule opens them, and containers lose their connections at once.",
+  closed: "Published ports close and containers lose their connections at once.",
 }
 
 // DockerUninstall removes Docker Engine (UX-6): the firewall integration
@@ -26,7 +33,7 @@ export function DockerUninstall({ host, docker, integrationOn, whenOff }: {
   host: Host
   docker: DockerState
   integrationOn: boolean
-  whenOff?: "open" | "closed" // what published ports are once the integration is off
+  whenOff?: DockerBackend["whenOff"]
 }) {
   const [open, setOpen] = useState<Open>(null)
   const [purge, setPurge] = useState(false)
@@ -52,7 +59,7 @@ export function DockerUninstall({ host, docker, integrationOn, whenOff }: {
         <Alert variant="warning">
           <AlertTitle as="h4">Turn off the firewall integration first</AlertTitle>
           <AlertDescription>
-            {whenOff === "closed" ? "Published ports close and containers lose their connections at once." : "Published ports stay reachable until Docker is removed"}
+            {AFTERWARDS[whenOff ?? "open"]}
           </AlertDescription>
         </Alert>
         <div>

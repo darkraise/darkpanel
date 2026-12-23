@@ -16,14 +16,16 @@ test("UX-6: integration on offers the firewall step first and warns about publis
 
 test("the step that turns the integration off says what published ports are after it", () => {
   stubFetch({})
-  const says = (whenOff?: "open" | "closed") => {
+  const says = (whenOff?: "open" | "some" | "closed") => {
     const { unmount } = renderWithProviders(<DockerUninstall host={host} docker={{ state: "docker-ce", running: true, labelled: [] }} integrationOn whenOff={whenOff} />)
-    const text = screen.getByText(/^Published ports/).textContent
+    const text = screen.getByText(/^(Published p|P)orts/).textContent
     unmount()
     return text
   }
   const stay = "Published ports stay reachable until Docker is removed"
-  expect([says("closed"), says("open"), says()]).toEqual(["Published ports close and containers lose their connections at once.", stay, stay])
+  expect([says("closed"), says("some"), says("open"), says()]).toEqual([
+    "Published ports close and containers lose their connections at once.", "Ports close unless a UFW rule opens them, and containers lose their connections at once.", stay, stay,
+  ])
 })
 
 test("UX-6: labelled containers are named with links to their pages", () => {

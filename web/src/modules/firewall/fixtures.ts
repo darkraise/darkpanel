@@ -107,6 +107,7 @@ const worst = onNftables(
       repairable: i % 2 === 1,
     })),
     foreignRules: Array.from({ length: 12 }, (_, i) => `v4 -A DOCKER-USER -s 203.0.113.${i}/32 -m comment --comment ${long("placed-by-hand-", 120)} -j DROP`),
+    manualAllowances: Array.from({ length: 12 }, (_, i) => `allow route proto tcp from 2001:db8:85a3:8d3:1319:8a2e:${i}:0/112 to 2001:db8:2::${i} port ${9000 + i}`),
     manualDenials: Array.from({ length: 12 }, (_, i) => `deny route proto tcp from 2001:db8:85a3:8d3:1319:8a2e:${i}:0/112 to 2001:db8:1::${i} port ${8000 + i}`),
     networks: Array.from({ length: 64 }, (_, i) => ({
       name: long(`tenant-${i}-`, 64), id: `net-${i}`, bridge: `br-${String(i).padStart(12, "0")}`, subnets: [`10.${i}.0.0/16`, `fd00:${i}:85a3:8d3:1319:8a2e:370:0/112`],
@@ -160,6 +161,10 @@ export const dockerStates = {
     },
   ),
   nftablesOff: onNftables({ table: undefined, published: "closed" }, isOff),
+  nftablesSome: onNftables(
+    { table: undefined, published: "some", whenOff: "some" },
+    { ...isOff, manualAllowances: ["allow route in on eth0 out on docker0 (manual)"] },
+  ),
   nftablesOpen: onNftables({ table: undefined, published: "open", whenOff: "open" }, isOff),
   nextIptables: onNftables({ next: "iptables" }),
   unsupported: onNftables(
