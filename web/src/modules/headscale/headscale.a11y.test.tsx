@@ -110,6 +110,26 @@ describe("the page of a server", () => {
     await expectNoAxeViolations(container)
   })
 
+  test.each([
+    ["behind a proxy of the admin's", behindOwn(servers.fine), "Publish it through Nginx Proxy Manager, or remove it and deploy it again on its data."],
+    ["published before", servers.fine, "Remove it, and deploy it again on its data."],
+  ])("one %s that only its host tells of takes no host", async (_, { server, status }, how) => {
+    const { container } = page(ok({ servers: [{ ...server, recorded: false }] }), ok(status))
+    const note = await screen.findByRole("note", { name: "Not deployed by this controller" })
+    expect(within(note).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["This controller neither deployed nor published this server, so it adds no host to it.", how])
+    expect(screen.queryByRole("button", { name: "Add host" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Add device" }).hasAttribute("disabled")).toBe(false)
+    await expectNoAxeViolations(container)
+  })
+
+  test("before the controller has looked nobody knows whether it takes a host", async () => {
+    page(ok(serverLists.empty), ok(servers.fine.status))
+    await screen.findByText("Name not checked yet")
+    expect(screen.getByRole("button", { name: "Add device" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Add host" })).toBeNull()
+    expect(screen.queryByRole("note", { name: "Not deployed by this controller" })).toBeNull()
+  })
+
   test("a failed refresh keeps the last facts", async () => {
     let list: StubHandler = ok(serverLists.one)
     const { client } = page(() => list as StubResponse, ok(servers.fine.status))

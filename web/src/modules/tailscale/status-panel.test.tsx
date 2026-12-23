@@ -1,6 +1,7 @@
-import { screen, within } from "@testing-library/react"
-import { expect, test } from "vitest"
+import { screen, waitFor, within } from "@testing-library/react"
+import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
+import { servers } from "@/modules/headscale/fixtures"
 import { renderWithProviders, stubFetch } from "@/test/utils"
 import { StatusPanel } from "./status-panel"
 import type { TailscaleStatus } from "./types"
@@ -64,6 +65,20 @@ test("a logged-out node shows its state and dashes where it has no value", async
     expect(spFact(list, label, "—")).toBe("—")
   }
   expect(within(list).getByText("Tailscale SSH off").textContent).toBe("Tailscale SSH off")
+})
+
+test.each([
+  ["leads to the page of a server that was deployed from here", true, `/headscale/${servers.fine.server.hostId}`],
+  ["leads nowhere when only another host tells of that server", false, undefined],
+])("the control server %s", async (_, recorded, to) => {
+  const list = vi.fn(() => ({ body: { output: { servers: [{ ...servers.fine.server, recorded }] } } }))
+  stubFetch({ [SP_STATUS]: { body: spStatus({ controlServer: "https://hs.example.com" }) }, "POST /api/v1/actions/headscale.server.list/v1/read": list })
+  renderWithProviders(<StatusPanel hostId="h1" />)
+  const facts = await screen.findByLabelText("Tailscale status")
+  await waitFor(() => expect(list).toHaveBeenCalled())
+  if (to !== undefined) await within(facts).findByRole("link", { name: "hs.example.com" })
+  expect(within(facts).queryByRole("link")?.getAttribute("href")).toBe(to)
+  expect(within(facts).getByText("hs.example.com")).toBeTruthy()
 })
 
 test("health warnings are listed, and none shows no list", async () => {

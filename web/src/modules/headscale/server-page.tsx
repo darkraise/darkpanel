@@ -169,11 +169,25 @@ function Pages({ hostId }: { hostId: string }) {
   )
 }
 
+const notOurs = ({ proxy }: Seen) => [
+  "This controller neither deployed nor published this server, so it adds no host to it.",
+  proxy === "own" ? "Publish it through Nginx Proxy Manager, or remove it and deploy it again on its data." : "Remove it, and deploy it again on its data.",
+]
+
 // What is open on the page: a dialog that adds a host or another device, the one with the
 // relays, or the one that removes the server, as the second step when it was published before.
 type Open = { kind: "join" | "device" } | { kind: "relays"; outdated: boolean } | { kind: "remove"; second: boolean }
 
-function RunningServer({ server, docker, page }: { server: Seen; docker: boolean; page: Page }) {
+interface RunningServerProps {
+  server: Seen
+  // Whether this controller deployed or published it; not known while the controller has not
+  // read it.
+  ours: boolean | undefined
+  docker: boolean
+  page: Page
+}
+
+function RunningServer({ server, ours, docker, page }: RunningServerProps) {
   usePageTitle(page === "" ? `${server.domain} · Headscale` : `${PAGES[page]} · ${server.domain}`)
   const navigate = useNavigate()
   const cloudflare = useCloudflare()
@@ -237,10 +251,13 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
         status={state}
         actions={
           <>
-            <Button variant="outline" disabled={blocked !== null} {...fallback} onClick={() => setOpen({ kind: "join" })}>
-              Add host
-            </Button>
-            <Button variant="outline" disabled={blocked !== null} onClick={() => setOpen({ kind: "device" })}>
+            {/* The controller sends no host to a name that only another host tells. */}
+            {ours === true && (
+              <Button variant="outline" disabled={blocked !== null} {...fallback} onClick={() => setOpen({ kind: "join" })}>
+                Add host
+              </Button>
+            )}
+            <Button variant="outline" disabled={blocked !== null} {...(ours !== true && fallback)} onClick={() => setOpen({ kind: "device" })}>
               Add device
             </Button>
             <DialogMenu of={server.domain} disabled={still} items={items} />
@@ -250,6 +267,7 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
       <News lines={[`${server.domain}: ${state.label}. ${state.line}`]} />
       <Pages hostId={server.hostId} />
       {page === "" && still && server.checkedAt !== null && <AsOf at={server.checkedAt} />}
+      {page === "" && ours === false && <Warning label="Not deployed by this controller" lines={notOurs(server)} />}
       <Troubles
         troubles={troubles}
         checking={check.isPending}
@@ -327,7 +345,7 @@ function HostServer({ hostId, page }: { hostId: string; page: Page }) {
       {server !== undefined ? (
         <>
           {asked && status.isError && <ReadState what="what the server says now" read={status} />}
-          <RunningServer server={server} docker={docker} page={page} />
+          <RunningServer server={server} ours={row?.recorded} docker={docker} page={page} />
         </>
       ) : open !== undefined ? (
         <ReadState what="the server" read={{ ...open, isPending: true }} />
