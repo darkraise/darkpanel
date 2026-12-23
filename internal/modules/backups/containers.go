@@ -56,9 +56,9 @@ func (c container) mounts(volume string) bool {
 	return slices.ContainsFunc(c.Mounts, func(m dockerapi.MountPoint) bool { return m.Type == "volume" && m.Name == volume })
 }
 
-// changes says how a stop and a start would not leave c as it was, "" when
+// unstoppable says how a stop and a start would not leave c as it was, "" when
 // they do. running has the containers that run, by id and by name.
-func (c container) changes(running map[string]int) string {
+func (c container) unstoppable(running map[string]int) string {
 	switch {
 	case c.HostConfig.AutoRemove:
 		return "was started with --rm, so stopping it would remove it"
@@ -191,7 +191,7 @@ func goingDown(running []container, volume string) (down []container, cannot str
 			continue
 		}
 		down = append(down, c)
-		if why := c.changes(at); why != "" {
+		if why := c.unstoppable(at); why != "" {
 			reasons = append(reasons, "container "+c.name()+" "+why)
 		}
 	}
