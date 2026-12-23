@@ -18,7 +18,7 @@ export interface Review {
   plan?: Plan
   // What follows once the change went through, such as the next step of a flow:
   // called in place of the toast, unless the dialog was closed before.
-  next?: () => void
+  next?: (change: Change) => void
 }
 
 export interface ReviewsOptions<R> {
@@ -30,13 +30,15 @@ export interface ReviewsOptions<R> {
   // Answers true for a completed change whose end the page tells itself, such as in
   // a dialog of its own; any other one is told in a toast.
   onCompleted?: (id: string, review: R) => boolean
+  // Called when a change has ended, whatever came of it.
+  onEnded?: (review: R) => void
   // What to expect of a change whose dialog closes while it runs.
   later?: (review: R) => string | undefined
 }
 
 // useReviews holds the change a page reviews and follows each one it applied
 // until it ends, also after its dialog was closed. ReviewDialog renders it.
-export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, later }: ReviewsOptions<R>) {
+export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, onEnded, later }: ReviewsOptions<R>) {
   const client = useQueryClient()
   const [review, setReview] = useState<R | null>(null)
   // The change the open dialog applied, and all that still run.
@@ -56,6 +58,7 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, l
   function ended(change: Change, of: R) {
     setRunning((all) => all.filter((a) => a.id !== change.id))
     void client.invalidateQueries({ queryKey })
+    onEnded?.(of)
     const failure = changeError(change)
     if (failure !== null) {
       if (shown !== change.id) toast.error(`Failed: ${of.title}`, { description: failure })
@@ -64,7 +67,7 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, l
     if (change.state !== "completed") return
     if (of.next !== undefined && shown === change.id) {
       close()
-      of.next()
+      of.next(change)
       return
     }
     if (onCompleted?.(change.id, of) !== true) {

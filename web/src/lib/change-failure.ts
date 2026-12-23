@@ -11,6 +11,8 @@ export interface Failure {
   fields: FieldError[]
   // Where it happened, for a change: a composite's own may name no host.
   hostId?: string | null
+  // The state that a change ended in; a refused plan or apply has none.
+  state?: string
 }
 
 export function failureOf(err: unknown): Failure {
@@ -47,5 +49,5 @@ export function useChangeFailure(change: Change): Failure | null | undefined {
   if (message === null) return null
   if (composite && end.isPending) return undefined
   const { error, hostId } = end.data ?? change
-  return { code: "", message, ...error, fields: [], hostId }
+  return { code: "", message, ...error, fields: [], hostId, state: change.state }
 }
