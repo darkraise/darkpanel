@@ -201,6 +201,13 @@ func TestUpdateRollsBack(t *testing.T) {
 			r.docker.change(func() { r.docker.lacks = dataDir + "noise_private.key" })
 			return func(string) error { return nil }
 		}, "Docker did not copy all of the server's data"},
+		{"a link in the data", func(r *rig) func(string) error {
+			r.docker.change(func() { r.docker.link = dataDir + "evil" })
+			return r.newRelease(func(step string) error {
+				t.Errorf("the update went on to %s", step)
+				return nil
+			})
+		}, `the server's data has "data/evil", which is no file or directory of its own and could not be put back; delete it from the volume darkpanel-headscale-data first`},
 		{"no container", func(r *rig) func(string) error {
 			made := false
 			return func(step string) error {
@@ -241,7 +248,7 @@ func TestUpdateRollsBack(t *testing.T) {
 				t.Errorf("the update ended %s: %+v, want failed with %q", c.State, c.Error, tt.why)
 			}
 			r.setStep(nil)
-			r.docker.change(func() { r.docker.lacks = "" })
+			r.docker.change(func() { r.docker.lacks, r.docker.link = "", "" })
 			r.serves(older, "laptop", "web-1", "web-2")
 			if got := r.copies(); !slices.Equal(got, []string{c.ID + ".tar"}) && !slices.Equal(got, []string{"01EARLIER.tar"}) {
 				t.Errorf("the copies are %q, want the last one alone", got)

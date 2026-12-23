@@ -1,7 +1,13 @@
 package headscale
 
 import (
+	"archive/tar"
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -100,6 +106,42 @@ func FuzzMarker(f *testing.F) {
 		}
 		if err := checkRelays(m.Relays); err != nil {
 			t.Errorf("%q has the relays %+v: %v", text, m.Relays, err)
+		}
+	})
+}
+
+// FuzzCopy: a copy of the data counts as whole only when all of it can be put back into a new volume.
+func FuzzCopy(f *testing.F) {
+	good := []file{{name: dataDir, mode: 0o700}, {name: dataDir + "db.sqlite", text: "x"}, {name: dataDir + "noise_private.key", text: "y"}}
+	for _, more := range []file{{name: dataDir + "db.sqlite-wal", text: "z"}, {name: "../evil", text: "z"}, {name: dataDir + "../../evil", text: "z"}, {name: "/etc/shadow", text: "z"}} {
+		packed, err := archive(append(slices.Clone(good), more), rigT0)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(packed.Bytes())
+		f.Add(packed.Bytes()[:packed.Len()/2])
+	}
+	f.Add([]byte{})
+	f.Fuzz(func(t *testing.T, packed []byte) {
+		if whole(packed) != nil {
+			return
+		}
+		has := map[string]bool{}
+		for r := tar.NewReader(bytes.NewReader(packed)); ; {
+			h, err := r.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			has[h.Name] = true
+			if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir || !strings.HasPrefix(path.Clean("/x/"+h.Name)+"/", "/x/data/") {
+				t.Errorf("%q of type %c is taken for the server's data", h.Name, h.Typeflag)
+			}
+		}
+		if !has[dataDir+"db.sqlite"] || !has[dataDir+"noise_private.key"] {
+			t.Errorf("a copy of %v is taken for whole", has)
 		}
 	})
 }

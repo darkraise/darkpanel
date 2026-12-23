@@ -289,7 +289,7 @@ func (h updateHandler) copyData(ctx context.Context, env core.Env) (name, sum st
 		return "", "", refuse(errcode.InvalidInput, "the server's data has grown over %s, the most that an update copies", megabytes(maxCopy))
 	}
 	if err := whole(data); err != nil {
-		return "", "", errcode.Wrap(errcode.Unavailable, err, "Docker did not copy all of the server's data")
+		return "", "", err
 	}
 	name = env.ChangeID + ".tar"
 	if err := env.Files.WriteManaged(ctx, ID, h.m.d.copies, name, data, 0o600, 0, 0); err != nil {
@@ -303,8 +303,9 @@ func (h updateHandler) copyData(ctx context.Context, env core.Env) (name, sum st
 	return name, sum, nil
 }
 
-// whole checks that an archive of the data directory can be read to its end and has the two files without which every
-// device would have to sign in again.
+// whole checks that an archive of the data directory can be put back: it can be read to its end, has the two files without
+// which every device would have to sign in again, and has nothing that Docker might refuse to unpack. The server can have
+// put anything there, as can whoever wrote a backup that was restored.
 func whole(archive []byte) error {
 	missing := []string{dataDir + "db.sqlite", dataDir + "noise_private.key"}
 	for r := tar.NewReader(bytes.NewReader(archive)); ; {
@@ -312,12 +313,16 @@ func whole(archive []byte) error {
 		if errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return fmt.Errorf("headscale: read the copy of the data: %w", err)
+			return errcode.Wrap(errcode.Unavailable, err, "Docker did not copy all of the server's data")
+		}
+		if plain := f.Typeflag == tar.TypeReg || f.Typeflag == tar.TypeDir; !plain || !strings.HasPrefix(f.Name, dataDir) || !fs.ValidPath(strings.TrimSuffix(f.Name, "/")) {
+			return refuse(errcode.InvalidInput, "the server's data has %q, which is no file or directory of its own and could not be put back; delete it from the volume %s first",
+				hsapi.Line(f.Name), volumeName)
 		}
 		missing = slices.DeleteFunc(missing, func(name string) bool { return name == f.Name && f.Size > 0 })
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("headscale: the copy of the data lacks %s", strings.Join(missing, " and "))
+		return refuse(errcode.Unavailable, "Docker did not copy all of the server's data: the copy lacks %s", strings.Join(missing, " and "))
 	}
 	return nil
 }

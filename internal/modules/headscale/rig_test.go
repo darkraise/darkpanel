@@ -91,6 +91,7 @@ type fakeDocker struct {
 	requests   int
 	saved      map[string]*fake.Server // the data that was copied out of a volume, by what stands for it in the copy
 	lacks      string                  // the file that such a copy lacks
+	link       string                  // a symbolic link that somebody put into the data, "" for none
 }
 
 func newFakeDocker(t *testing.T) *fakeDocker {
@@ -376,6 +377,11 @@ func (d *fakeDocker) CopyFromContainer(_ context.Context, name, path string) (io
 	content := []file{{name: dataDir, mode: 0o700, owner: serverUser}, {name: dataDir + "db.sqlite", text: id, mode: 0o600, owner: serverUser},
 		{name: dataDir + "noise_private.key", text: "privkey", mode: 0o600, owner: serverUser}}
 	packed, err := archive(slices.DeleteFunc(content, func(f file) bool { return f.name == d.lacks }), rigT0)
+	if err == nil && d.link != "" {
+		packed.Truncate(packed.Len() - 1024) // the end of the archive
+		w := tar.NewWriter(packed)
+		err = errors.Join(w.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: d.link, Linkname: "../../../../../../etc/shadow"}), w.Close())
+	}
 	return io.NopCloser(packed), err
 }
 

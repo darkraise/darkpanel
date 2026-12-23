@@ -500,7 +500,10 @@ The undo runs the old release on the present data, so devices that joined since
 stay. It works until the server is next restarted, updated or given other
 relays, and as long as the host still has the old image. An update is refused
 when the server holds more than 64 MB of data, or runs another minor release
-than the new one.
+than the new one. It fails before it changes anything when the directory `data`
+in the server's volume has a link or anything else that is no plain file: the
+copy could not be put back. The server makes no such thing, so find out where
+it came from before you delete it.
 
 ### The key to the server
 
