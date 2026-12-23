@@ -204,7 +204,14 @@ export const DEFAULT_TAG = "tag:server"
 
 const DNS_NAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/
 
-const nameProblem = (name: string, example: string) => (name.length <= 253 && DNS_NAME.test(name) ? undefined : `Enter a lower-case DNS name, such as ${example}.`)
+const isName = (name: string) => name.length <= 253 && DNS_NAME.test(name)
+
+const HTTPS = "https://"
+
+// isAddress tells whether url is where a server can be, https and a name, and nothing else.
+export const isAddress = (url: string) => url.startsWith(HTTPS) && isName(url.slice(HTTPS.length))
+
+const nameProblem = (name: string, example: string) => (isName(name) ? undefined : `Enter a lower-case DNS name, such as ${example}.`)
 
 export const baseProblem = (base: string) => nameProblem(base, DEFAULT_BASE)
 

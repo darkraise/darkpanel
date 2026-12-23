@@ -18,11 +18,11 @@ import { AddDevice } from "./add-device"
 import { AddHost } from "./add-host"
 import { DevicesPage } from "./devices-page"
 import {
-  addLineOf, CONTAINER, devicesText, dockerAnswers, guideAt, hostPath, moduleOf, PORT, publishOf, readPolicy, renewKeyOf, restartOf, serverPath, unpublishOf, updateOf, useCheck, useCloudflare, useHosts, useServerReviews, useServers, useStatus, VOLUME, type ServerReview,
+  addLineOf, CONTAINER, devicesText, dockerAnswers, guideAt, hostPath, isAddress, moduleOf, PORT, publishOf, readPolicy, renewKeyOf, restartOf, serverPath, unpublishOf, updateOf, useCheck, useCloudflare, useHosts, useServerReviews, useServers, useStatus, VOLUME, type ServerReview,
 } from "./headscale"
 import { KeysPage } from "./keys-page"
 import { inNetwork } from "./manage"
-import { AsOf, DialogMenu, News, ReviewServer, Troubles, type Opened } from "./parts"
+import { AsOf, DialogMenu, News, ReviewServer, Troubles, Warning, type Opened } from "./parts"
 import { PolicyPage } from "./policy-page"
 import { RelaysDialog } from "./relays-dialog"
 import { RemoveDialog } from "./remove-dialog"
@@ -72,6 +72,29 @@ function ServerFacts({ server }: { server: Seen }) {
   )
 }
 
+const ADDRESS = /^\d{1,3}(\.\d{1,3}){3}$/
+
+// ProxyValues are what goes into the settings of a proxy. Its host sends two of them, so they
+// are shown only when they are what they should be.
+function ProxyValues({ server: { host, url, address } }: { server: Seen }) {
+  if (!isAddress(url) || !ADDRESS.test(address)) return <Warning lines={[`${host} reports no valid address of this server.`, "It is not shown, because it would go into the settings of your proxy."]} />
+  const target = `http://${address}:${PORT}`
+  return (
+    <>
+      <ul className="flex min-w-0 list-disc flex-col gap-1 ps-5 text-sm">
+        <li className="wrap-anywhere">{`Forward ${url} to ${target} over HTTP/1.1.`}</li>
+        <li>Pass the Upgrade and Connection headers, also of POST requests.</li>
+        <li className="wrap-anywhere">{`In a container, join it to the external network ${CONTAINER}.`}</li>
+      </ul>
+      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
+        <CopyField id="hs-proxy-from" label="Server address" value={url} />
+        <CopyField id="hs-proxy-to" label="Forward to" value={target} />
+        <CopyField id="hs-proxy-network" label="Docker network" value={CONTAINER} />
+      </div>
+    </>
+  )
+}
+
 // YourProxy says what a proxy of the admin's has to do.
 function YourProxy({ server, disabled, onPublish }: { server: Seen; disabled: boolean; onPublish: () => void }) {
   const { hash, key } = useLocation()
@@ -79,22 +102,12 @@ function YourProxy({ server, disabled, onPublish }: { server: Seen; disabled: bo
   useEffect(() => {
     if (hash === `#${PROXY_SECTION}`) heading.current?.focus()
   }, [hash, key])
-  const target = `http://${server.address}:${PORT}`
   return (
     <section aria-label="Your proxy" className="flex min-w-0 flex-col gap-3">
       <div ref={heading} id={PROXY_SECTION} tabIndex={-1} className="outline-none">
         <SectionHeader title="Your proxy" />
       </div>
-      <ul className="flex min-w-0 list-disc flex-col gap-1 ps-5 text-sm">
-        <li className="wrap-anywhere">{`Forward ${server.url} to ${target} over HTTP/1.1.`}</li>
-        <li>Pass the Upgrade and Connection headers, also of POST requests.</li>
-        <li className="wrap-anywhere">{`In a container, join it to the external network ${CONTAINER}.`}</li>
-      </ul>
-      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
-        <CopyField id="hs-proxy-from" label="Server address" value={server.url} />
-        <CopyField id="hs-proxy-to" label="Forward to" value={target} />
-        <CopyField id="hs-proxy-network" label="Docker network" value={CONTAINER} />
-      </div>
+      <ProxyValues server={server} />
       <div className="flex flex-wrap items-center gap-3">
         <a href={guideAt("before-you-start")} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4">
           Examples for nginx and Caddy

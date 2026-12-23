@@ -9,7 +9,8 @@ import { ReadState } from "@/components/section"
 import { CopyField } from "@/components/secret-clipboard"
 import { useFormPlan } from "@/lib/form-plan"
 import { DEFAULT_TAG, refusedWhole, useUsers, type ServerReview } from "./headscale"
-import { CREATE_KEY, loginCommand } from "./manage"
+import { CREATE_KEY, isKey, loginCommand } from "./manage"
+import { NoCommand } from "./no-command"
 import { TagsField, useTags } from "./tags-field"
 import type { NewJoinKey, Server } from "./types"
 
@@ -123,6 +124,7 @@ export interface MadeKey {
 // NewKey shows a key the one time that it can be read.
 export function NewKey({ server, made: { key, error }, onRetry, onClose }: { server: Server; made: MadeKey; onRetry: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false)
+  const command = key === null ? undefined : loginCommand(server, key.key)
 
   async function retry() {
     setBusy(true)
@@ -139,8 +141,8 @@ export function NewKey({ server, made: { key, error }, onRetry, onClose }: { ser
         </DialogHeader>
         {key !== null && (
           <div className="flex min-w-0 flex-col gap-4">
-            <CopyField id="hs-key" label="Key" value={key.key} />
-            <CommandBlock label="Sign a device in with it" text={loginCommand(server, key.key)} />
+            {isKey(key.key) && <CopyField id="hs-key" label="Key" value={key.key} />}
+            {command === undefined ? <NoCommand host={server.host} what={isKey(key.key) ? "address" : "key"} /> : <CommandBlock label="Sign a device in with it" text={command} />}
           </div>
         )}
         {error !== undefined && (

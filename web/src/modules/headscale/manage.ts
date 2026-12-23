@@ -1,6 +1,6 @@
 import { formatAgo, formatDay } from "@/lib/format"
 import type { DerpServerView } from "@/modules/derp/types"
-import { RESTARTS, type ServerReview } from "./headscale"
+import { isAddress, RESTARTS, type ServerReview } from "./headscale"
 import type { State } from "./states"
 import type { Device, HostOption, JoinKey, Registered, Relay, RelayChoice, Server, User } from "./types"
 
@@ -100,8 +100,15 @@ export function keyPill(key: JoinKey): Pill {
 
 export const revokeOf = (on: On, { id, prefix }: JoinKey) => change(on, "headscale.key.revoke", `Revoke the key ${prefix}…`, { key: id }, "The key is revoked")
 
-// loginCommand signs a laptop in at a server, with a key when there is one.
-export const loginCommand = ({ url }: Pick<Server, "url">, key?: string) => `tailscale login --login-server ${url}${key === undefined ? "" : ` --auth-key ${key}`}`
+export const isKey = (key: string) => /^hskey-auth-[A-Za-z0-9_-]+$/.test(key)
+
+// loginCommand signs a laptop in at a server, with a key when there is one. Whoever copies it
+// runs what the server's host sent, so a host that sent anything but an address and a key gets
+// no command: one that was broken into would take the laptop with it.
+export function loginCommand({ url }: Pick<Server, "url">, key?: string): string | undefined {
+  if (!isAddress(url) || (key !== undefined && !isKey(key))) return undefined
+  return `tailscale login --login-server ${url}${key === undefined ? "" : ` --auth-key ${key}`}`
+}
 
 // ---- Relays
 

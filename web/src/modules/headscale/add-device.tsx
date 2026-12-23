@@ -5,6 +5,7 @@ import { ReadState } from "@/components/section"
 import { useFormPlan } from "@/lib/form-plan"
 import { guideAt, useUsers, type ServerReview } from "./headscale"
 import { loginCommand, userNameProblem } from "./manage"
+import { NoCommand } from "./no-command"
 import type { Server } from "./types"
 
 const REGISTER = "headscale.node.register"
@@ -33,6 +34,7 @@ export function AddDevice({ server, hidden, onCancel, onReview }: AddDeviceProps
   const [only = NEW, ...others] = names
   const owner = chosen !== "" ? chosen : users.data === undefined || others.length > 0 ? "" : only
   const createUser = owner === NEW
+  const command = loginCommand(server)
 
   const plan = useFormPlan({
     action: REGISTER,
@@ -76,7 +78,7 @@ export function AddDevice({ server, hidden, onCancel, onReview }: AddDeviceProps
     >
       <ol className="flex min-w-0 list-decimal flex-col gap-4 ps-5 marker:text-sm">
         <li>
-          <CommandBlock label="Sign the device in at this address" text={loginCommand(server)} />
+          {command === undefined ? <NoCommand host={server.host} what="address" /> : <CommandBlock label="Sign the device in at this address" text={command} />}
           <p className="mt-2 text-xs text-muted-foreground">Your other network stays. Go back with tailscale switch.</p>
           <a href={guideAt("add-a-laptop-or-phone")} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4">
             How to do it on a phone
