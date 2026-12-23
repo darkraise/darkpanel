@@ -72,8 +72,8 @@ func (e *env) holds(host string) mesh.HostStatus {
 		rule := func(kind string) string {
 			rid := mesh.RuleID(id, kind)
 			known[rid] = true
-			switch _, is := m.rules[rid]; {
-			case is:
+			switch r, is := m.rules[rid]; {
+			case is && (kind != mesh.KindPort || r.ToPort == fmt.Sprint(h.Port)):
 				return mesh.RuleHeld
 			case slices.Contains(m.manual, rid):
 				return mesh.RuleOther

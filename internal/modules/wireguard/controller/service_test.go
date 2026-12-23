@@ -432,7 +432,13 @@ func TestRulesPush(t *testing.T) {
 			}
 		}
 	}
-	want("new", "port hosts", "hosts", "hosts") // a person has opened the port of web-3
+	want("new", "port hosts", "hosts", "hosts")                                // a person has opened the port of web-3
+	e.sql(`UPDATE wireguard_members SET port = 51821 WHERE host_id = 'web-1'`) // as when it is removed and added again at once
+	e.pass()
+	want("on another port", "port hosts", "hosts", "hosts")
+	if r := e.hosts["web-1"].rules[mesh.RuleID(id, mesh.KindPort)]; r.ToPort != "51821" {
+		t.Errorf("web-1 opens the port %s", r.ToPort)
+	}
 	if m := e.member("web-3"); m.PortRule != "other" || m.PortState != "other" || m.State != "current" {
 		t.Errorf("web-3 is %+v", m)
 	}
