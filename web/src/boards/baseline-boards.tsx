@@ -1,9 +1,8 @@
-import { lazy, useLayoutEffect, useState, type FormEvent, type ReactNode } from "react"
-import { useSearchParams } from "react-router"
-import { ShieldCheck, X } from "lucide-react"
+import { lazy, useState, type FormEvent, type ReactNode } from "react"
+import { ShieldCheck } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { DialogFooter, DialogHeader } from "darkraise-ui/components/dialog"
+import { DialogFooter } from "darkraise-ui/components/dialog"
 import { SheetFooter, SheetHeader } from "darkraise-ui/components/sheet"
 import { ApiError } from "@/api/client"
 import type { Host, Plan, Scope } from "@/api/types"
@@ -21,20 +20,13 @@ import type { Report, Row } from "@/modules/baseline/types"
 import * as fx from "@/modules/baseline-fixtures"
 import { ModuleOff } from "@/modules/module-off"
 import { HostScope } from "@/session/can"
+import { Boards, Bubble, Close, DialogFrame, FRAME, PAGE, Tag, type Views } from "./frames"
 
 // The boards of the security check: the tab, the sheet, the dialogs and the page
-// Security in every state, made of the parts the pages are made of and fed by the
-// fixtures. Sheets and dialogs are drawn open in place, as frames.
+// Security in every state, fed by the fixtures.
 
 const NOW = Date.parse(fx.baselineNow)
 const nothing = () => undefined
-
-// The width that the sidebar and the frame of the page leave to a page.
-const PAGE = "flex w-[calc(100vw-66px)] max-w-[1126px] flex-col gap-6 max-md:mx-[33px] md:w-[calc(100vw-314px)]"
-
-function Tag({ children }: { children: string }) {
-  return <span className="font-mono text-xs text-muted-foreground max-md:mx-[33px]">{children}</span>
-}
 
 // ---- The tab
 
@@ -78,23 +70,7 @@ function Off({ scope }: { scope: Scope }) {
   )
 }
 
-// Bubble draws an open info tip, or, with a title, a toast.
-function Bubble({ title, children }: { title?: string; children?: ReactNode }) {
-  return (
-    <div className="flex w-[309px] flex-col gap-1 rounded-md border border-border bg-popover px-4 py-3 text-sm shadow-md max-md:mx-[33px]">
-      {title !== undefined && <span className="font-medium">{title}</span>}
-      {children !== undefined && <span className={title === undefined ? undefined : "text-muted-foreground"}>{children}</span>}
-    </div>
-  )
-}
-
 // ---- The sheet and the dialogs
-
-const FRAME = "relative flex flex-col gap-4 overflow-hidden border-(--dialog-border) bg-(--dialog-fill) p-6 shadow-md"
-
-function Close() {
-  return <X aria-hidden className="absolute end-5 top-5 size-4 text-muted-foreground" />
-}
 
 function SheetFrame({ item, scope = "admin", report = fx.reportDefault }: { item: Item; scope?: Scope; report?: Report }) {
   return (
@@ -115,19 +91,6 @@ function SheetFrame({ item, scope = "admin", report = fx.reportDefault }: { item
         )}
       </div>
     </HostScope>
-  )
-}
-
-function DialogFrame({ title, description, children }: { title: string; description: string; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={title} className={`${FRAME} w-[min(100vw,32rem)] rounded-lg border`}>
-      <DialogHeader>
-        <h3 className="dr-dialog-title px-6 sm:ps-0">{title}</h3>
-        <p className="dr-overlay-description">{description}</p>
-      </DialogHeader>
-      <Close />
-      {children}
-    </div>
   )
 }
 
@@ -199,8 +162,6 @@ function Hosts({ rows, offline = [], filter = "" }: { rows: Row[]; offline?: str
     </Fleet>
   )
 }
-
-type Views = Record<string, [heading: string, view: ReactNode]>
 
 const BOARDS: Record<string, Views> = {
   report: {
@@ -381,40 +342,4 @@ const BOARDS: Record<string, Views> = {
   },
 }
 
-export function BaselineBoards() {
-  const [params] = useSearchParams()
-  const only = params.get("board") ?? ""
-  // The kit pins html and body to the viewport for its app shell; a board
-  // taller than the viewport would be screenshotted blank below the fold.
-  useLayoutEffect(() => {
-    const els = [document.documentElement, document.body]
-    const saved = els.map((el) => [el.style.height, el.style.overflow] as const)
-    for (const el of els) {
-      el.style.height = "auto"
-      el.style.overflow = "visible"
-    }
-    return () =>
-      els.forEach((el, i) => {
-        el.style.height = saved[i]![0]
-        el.style.overflow = saved[i]![1]
-      })
-  }, [])
-  const boards = only in BOARDS ? [only] : Object.keys(BOARDS)
-  return (
-    <main className="min-h-screen bg-background text-foreground md:p-6">
-      <h1 className="sr-only">Security check boards</h1>
-      {boards.map((board) => (
-        <div key={board} data-testid={`baseline-board-${board}`} className="mx-auto mb-6 flex max-w-[1176px] flex-col items-start gap-6">
-          {Object.entries(BOARDS[board]!).map(([state, [heading, view]]) => (
-            <section key={state} id={`${board}-${state}`} aria-labelledby={`${board}-${state}-title`} className="flex w-full max-w-full flex-col gap-4 border-border bg-primary/8 py-6 max-md:border-y md:w-fit md:rounded-lg md:border md:px-6">
-              <h2 id={`${board}-${state}-title`} className="text-sm font-semibold tracking-wide text-muted-foreground uppercase max-md:mx-[33px]">
-                {heading}
-              </h2>
-              {view}
-            </section>
-          ))}
-        </div>
-      ))}
-    </main>
-  )
-}
+export const BaselineBoards = () => <Boards name="baseline" title="Security check boards" boards={BOARDS} />
