@@ -229,6 +229,10 @@ func ProductionRules() []ExecRule {
 	rules = append(rules, ExecRule{Path: ResticPath(), Match: execMatchRestic, SecretEnv: resticSecretEnv},
 		ExecRule{Path: GitPath, Match: execMatchGit, Env: gitEnv, SecretEnv: gitSecretEnv})
 	rules = append(rules, systemRules()...)
+	// Debian's docker.io has the daemon in /usr/sbin, the other packages in /usr/bin.
+	for _, dockerd := range []string{"/usr/bin/dockerd", "/usr/sbin/dockerd"} {
+		rules = append(rules, ExecRule{Path: dockerd, Match: exactly([]string{"--validate", "--config-file=/etc/docker/daemon.json"})})
+	}
 	for _, family := range []string{"iptables", "ip6tables"} {
 		for _, variant := range []string{"", "-legacy", "-nft"} {
 			rules = append(rules,

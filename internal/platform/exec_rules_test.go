@@ -126,6 +126,15 @@ func TestProductionRules(t *testing.T) {
 		},
 		"/usr/bin/systemctl": {{[]string{"restart", "tailscaled.service"}, false}},
 	}
+	for _, dockerd := range []string{"/usr/bin/dockerd", "/usr/sbin/dockerd"} {
+		tests[dockerd] = []vec{
+			{[]string{"--validate", "--config-file=/etc/docker/daemon.json"}, true},
+			{[]string{"--validate", "--config-file=/tmp/daemon.json"}, false},
+			{[]string{"--validate"}, false},
+			{[]string{"--config-file=/etc/docker/daemon.json"}, false},
+			{nil, false},
+		}
+	}
 	for _, family := range []string{"iptables", "ip6tables"} {
 		for _, variant := range []string{"", "-legacy", "-nft"} {
 			tests["/usr/sbin/"+family+variant+"-save"] = []vec{
