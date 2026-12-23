@@ -3,10 +3,11 @@ import { CommandBlock } from "@/components/command-block"
 import { FormDialog, Picker, TextField } from "@/components/form-dialog"
 import { ReadState } from "@/components/section"
 import { useFormPlan } from "@/lib/form-plan"
-import { guideAt, useUsers, type ServerReview } from "./headscale"
+import { guideAt, type ServerReview } from "./headscale"
 import { loginCommand, userNameProblem } from "./manage"
 import { NoCommand } from "./no-command"
 import type { Server } from "./types"
+import { useOwner } from "./use-owner"
 
 const REGISTER = "headscale.node.register"
 const FIRST = "hs-device-code"
@@ -24,15 +25,10 @@ export interface AddDeviceProps {
 // AddDevice lets a laptop or a phone in that waits at the server, by the code it shows.
 export function AddDevice({ server, hidden, onCancel, onReview }: AddDeviceProps) {
   const { hostId, domain } = server
-  const users = useUsers(hostId)
+  const { users, names, owner, setOwner, gone } = useOwner(hostId, NEW)
   const [code, setCode] = useState("")
-  const [chosen, setChosen] = useState("")
   const [name, setName] = useState("")
   const [submitted, setSubmitted] = useState(false)
-  const names = (users.data?.users ?? []).map((u) => u.name)
-  // One is proposed only where there is no other.
-  const [only = NEW, ...others] = names
-  const owner = chosen !== "" ? chosen : users.data === undefined || others.length > 0 ? "" : only
   const createUser = owner === NEW
   const command = loginCommand(server)
 
@@ -44,7 +40,7 @@ export function AddDevice({ server, hidden, onCancel, onReview }: AddDeviceProps
   })
   const problems = {
     code: code.trim() === "" ? "Enter the link or the code that the device shows." : undefined,
-    user: owner === "" ? "Choose a user." : undefined,
+    user: owner === "" ? "Choose a user." : gone,
     name: createUser ? userNameProblem(name) : undefined,
   }
 
@@ -103,8 +99,8 @@ export function AddDevice({ server, hidden, onCancel, onReview }: AddDeviceProps
                 label="Whose device is it?"
                 value={owner}
                 options={[...names.map((n): [string, string] => [n, n]), [NEW, "New user"]]}
-                error={(submitted ? problems.user : undefined) ?? (createUser ? undefined : plan.refused.user)}
-                onChange={changing(setChosen)}
+                error={(submitted ? problems.user : gone) ?? (createUser ? undefined : plan.refused.user)}
+                onChange={changing(setOwner)}
               />
               {createUser && (
                 <TextField

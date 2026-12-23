@@ -27,9 +27,9 @@ function parse<K extends string>(event: MessageEvent, fields: readonly K[]): Rec
   return fields.every((field) => typeof record[field] === "string") ? (record as Record<K, string>) : null
 }
 
-// Refetching a plan posts a new one, and what a WireGuard form asked the hosts holds
-// what somebody is choosing from.
-const NOT_REFETCHED = ["plan", "wireguard-ask"]
+// Refetching a plan posts a new one, and what a WireGuard or Headscale form asked the
+// hosts holds what somebody is choosing from.
+const NOT_REFETCHED = ["plan", "wireguard-ask", "headscale-ask"]
 
 // cloudflareKeys names what was read at Cloudflare when a change that may have
 // written there has ended. Any other event leaves it alone, because Cloudflare

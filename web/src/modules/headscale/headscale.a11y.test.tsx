@@ -201,7 +201,7 @@ describe("the dialog that deploys a server", () => {
     const said = undone ? "Let's Encrypt did not issue a certificate for hs.example.com. Its DNS record must point at this host, and port 80 must be reachable from the internet." : certificateRefused
     expect((await screen.findByText(said)).closest("[role=alert]")).toBeTruthy()
     expect(screen.queryByText(NOTHING_LEFT) !== null).toBe(undone)
-    await expectNoAxeViolations(await dialog("Deploy hs.example.com"))
+    await expectNoAxeViolations(await dialog("Deploy hs.example.com on web-1"))
     // The form comes back with what was typed.
     await userEvent.setup().keyboard("{Escape}")
     expect((await screen.findByLabelText<HTMLInputElement>("Server name")).value).toBe("hs.example.com")

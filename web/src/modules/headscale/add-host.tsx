@@ -10,7 +10,7 @@ import { askHosts, askKey, atFields, beforeJoining, DEFAULT_TAG, leftOut, readyF
 import { ReviewServer, Warning } from "./parts"
 import { stateOf } from "./states"
 import { TagsField, useTags } from "./tags-field"
-import type { HostOption, Joined, Server } from "./types"
+import type { Joined, Server } from "./types"
 
 const JOIN = "headscale.host.join"
 const FIRST = "hs-join-host"
@@ -24,12 +24,15 @@ interface JoinFormProps {
   // Hidden while its change is reviewed.
   hidden: boolean
   onCancel: () => void
-  onReview: (review: ServerReview, host: string) => void
+  onReview: (review: ServerReview, server: Server, host: string) => void
 }
 
 function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps) {
-  const [serverId, setServerId] = useState((servers.find((s) => silent(s) === undefined) ?? servers[0]!).hostId)
-  const server = servers.find((s) => s.hostId === serverId) ?? servers[0]!
+  // What was chosen stays when it can be chosen no more, and says why: the form never goes on
+  // with another server or host by itself.
+  const [entered, setEntered] = useState(servers.find((s) => silent(s) === undefined) ?? servers[0]!)
+  const offered = servers.find((s) => s.hostId === entered.hostId)
+  const server = offered ?? entered
   // It asks once, so that nothing changes under whoever fills in the form.
   const ask = useQuery({ queryKey: askKey(server.hostId, "join"), queryFn: () => askHosts(server.hostId), staleTime: Infinity, gcTime: 0 })
   const choice = useTags(server.hostId, [DEFAULT_TAG])
@@ -39,10 +42,13 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
 
   // The page of a host offers this host alone.
   const hosts = readyFirst((ask.data?.hosts ?? []).filter((h) => hostId === undefined || h.hostId === hostId))
-  const free = hosts.filter((h) => leftOut(h, server) === undefined)
-  const host: HostOption | undefined = free.find((h) => h.hostId === chosen) ?? free[0]
-  const notes = host === undefined ? [] : beforeJoining(host)
-  const several = servers.length > 1
+  const proposed = hosts.find((h) => leftOut(h, server) === undefined)
+  if (chosen === "" && proposed !== undefined) setChosen(proposed.hostId)
+  const host = hosts.find((h) => h.hostId === chosen)
+  const reason = host && leftOut(host, server)
+  const lost = host === undefined ? "This host is gone. Choose another one." : reason && `${host.name}: ${reason}`
+  const notes = host === undefined || reason !== undefined ? [] : beforeJoining(host)
+  const several = servers.length > 1 || offered === undefined
 
   const plan = useFormPlan({
     action: JOIN,
@@ -54,6 +60,7 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
           hostId: server.hostId, action: JOIN, title: `Add ${host!.name} to ${server.domain}`, input, plan: made, done: `${host!.name} is in the network`, unchanged: `${host!.name} is as it was before.`,
           doing: host!.state === "missing" ? "Installing Tailscale, then signing the host in." : "Signing the host in.",
         },
+        server,
         host!.name,
       ),
   })
@@ -77,14 +84,26 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
       description={`Signs the host in with a key that works once. The server runs on ${server.host}.`}
       hidden={hidden}
       busy={plan.busy}
-      refused={plan.refused[""] ?? refusedWhole(plan.refused, "tags") ?? (submitted && host === undefined ? "Choose a host." : undefined)}
+      refused={plan.refused[""] ?? refusedWhole(plan.refused, "tags") ?? (submitted && chosen === "" ? "Choose a host." : undefined)}
       onCancel={onCancel}
       onSubmit={(form) => {
         setSubmitted(true)
-        plan.submit(form, host === undefined || tags.length === 0 ? null : { serverHostId: server.hostId, hostId: host.hostId, tags, ...(host.state === "missing" && { install: true }) })
+        plan.submit(form, offered === undefined || host === undefined || lost !== undefined || tags.length === 0 ? null : { serverHostId: server.hostId, hostId: host.hostId, tags, ...(host.state === "missing" && { install: true }) })
       }}
     >
-      {several && <Picker id="hs-join-server" label="Network" value={server.hostId} options={servers.map((s): [string, string, string?] => [s.hostId, s.domain, silent(s)])} onChange={changing(setServerId)} />}
+      {several && (
+        <Picker
+          id="hs-join-server"
+          label="Network"
+          value={server.hostId}
+          options={servers.map((s): [string, string, string?] => [s.hostId, s.domain, silent(s)])}
+          error={offered === undefined ? `${server.domain} is gone. Choose another network.` : undefined}
+          onChange={changing((id: string) => {
+            setEntered(servers.find((s) => s.hostId === id)!)
+            setChosen("")
+          })}
+        />
+      )}
       <ReadState
         what="the hosts"
         read={ask}
@@ -94,7 +113,7 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
           </p>
         }
       />
-      {ask.data !== undefined && host === undefined && (
+      {ask.data !== undefined && chosen === "" && (
         <div className="flex flex-col gap-1 text-sm">
           <p>{hostId === undefined ? "No host can be added" : "This host cannot be added"}</p>
           <ul aria-label="Why no host can be added" className="flex flex-col gap-1 text-muted-foreground">
@@ -106,18 +125,18 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
           </ul>
         </div>
       )}
-      {host !== undefined && (
+      {ask.data !== undefined && chosen !== "" && (
         <div className="flex min-w-0 flex-col gap-2">
           <Picker
             id={FIRST}
             label="Host"
-            value={host.hostId}
+            value={chosen}
             options={hosts.map((h): [string, string, string?] => [h.hostId, h.name, leftOut(h, server)])}
-            error={plan.refused.hostId}
+            error={lost ?? plan.refused.hostId}
             onChange={changing(setChosen)}
           />
-          {host.state === "missing" && <p className="text-xs text-muted-foreground">Tailscale will be installed first.</p>}
-          {notes.length > 0 && <Warning lines={notes} label={`Before ${host.name} joins`} />}
+          {host?.state === "missing" && <p className="text-xs text-muted-foreground">Tailscale will be installed first.</p>}
+          {notes.length > 0 && <Warning lines={notes} label={`Before ${host!.name} joins`} />}
         </div>
       )}
       <TagsField id="hs-join-tags" of={choice} submitted={submitted} refused={plan.refused} onChange={plan.forget} />
@@ -177,8 +196,7 @@ export function AddHost({ open, servers, hostId, onClose }: AddHostProps) {
     onClose()
   }
 
-  function review(next: ServerReview, host: string) {
-    const server = servers.find((s) => s.hostId === next.hostId)!
+  function review(next: ServerReview, server: Server, host: string) {
     reviews.open({
       ...next,
       next: (change) => {

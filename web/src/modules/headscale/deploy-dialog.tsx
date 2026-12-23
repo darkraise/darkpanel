@@ -37,7 +37,8 @@ function PageLink({ to, text }: { to: string; text: string }) {
 }
 
 export interface DeployDialogProps {
-  servers: Server[]
+  // undefined until they are read.
+  servers: Server[] | undefined
   // The host whose kept data it was opened for.
   from?: Server
   // Hidden while its change is reviewed.
@@ -58,11 +59,15 @@ export function DeployDialog({ servers, from, hidden, onCancel, onReview }: Depl
   const [useKept, setUseKept] = useState(from !== undefined)
   const [submitted, setSubmitted] = useState(false)
 
-  const all = (hosts.data?.hosts ?? []).filter((h) => h.state === "enrolled").map((h) => ({ host: h, reason: whyNotDeploy(h, servers.find((s) => s.hostId === h.id)) }))
+  const all = (hosts.data?.hosts ?? []).filter((h) => h.state === "enrolled").map((h) => ({ host: h, reason: whyNotDeploy(h, servers?.find((s) => s.hostId === h.id)) }))
   const free = all.filter((h) => h.reason === undefined).map((h) => h.host)
-  // The controller's host is proposed: whoever controls it has the fleet anyway.
-  const host = free.find((h) => h.id === chosen) ?? free.find((h) => h.isLocal) ?? free[0]
-  const status = useStatus(host?.id ?? "", host !== undefined)
+  // The controller's host is proposed: whoever controls it has the fleet anyway. From then on
+  // nothing but a choice changes the host.
+  const proposed = free.find((h) => h.isLocal) ?? free[0]
+  if (chosen === "" && servers !== undefined && proposed !== undefined) setChosen(proposed.id)
+  const { host, reason } = all.find((h) => h.host.id === chosen) ?? {}
+  const lost = chosen === "" || hosts.data === undefined ? undefined : host === undefined ? "This host is gone. Choose another one." : reason && `${host.name}: ${reason}`
+  const status = useStatus(chosen, host !== undefined && reason === undefined)
   const kept = status.data?.keptData ?? null
   const unfit = kept === null ? undefined : misfit(kept, domain)
   const using = kept !== null && useKept && unfit === undefined
@@ -74,14 +79,14 @@ export function DeployDialog({ servers, from, hidden, onCancel, onReview }: Depl
     explain: atFields({ "headscale.already_deployed": "hostId", "headscale.name_taken": "domain", "headscale.name_proxied": "domain", "npm.not_public": "proxy", "headscale.data_exists": "useExisting" }),
     onPlanned: (made, input) =>
       onReview({
-        hostId: host!.id, action: DEPLOY, title: `Deploy ${domain}`, input, plan: made, done: `Headscale runs at https://${domain}`, unchanged: "Nothing was left behind.",
+        hostId: host!.id, action: DEPLOY, title: `Deploy ${domain} on ${host!.name}`, input, plan: made, done: `Headscale runs at https://${domain}`, unchanged: "Nothing was left behind.",
         doing: proxy === "npm" ? "Starting Headscale, then requesting the certificate." : "Starting Headscale.",
       }),
   })
   // The ending that kept data has already stays, so it is not asked for then.
   const ending = ownBase && !using ? base : DEFAULT_BASE
   const problems = {
-    host: host === undefined ? "Choose a host." : undefined,
+    host: host === undefined && lost === undefined ? "Choose a host." : lost,
     domain: domainProblem(domain, ending),
     proxy: proxy === "npm" ? notPublic : undefined,
     base: ownBase && !using ? baseProblem(base) : undefined,
@@ -114,9 +119,9 @@ export function DeployDialog({ servers, from, hidden, onCancel, onReview }: Depl
         <Picker
           id="hs-host"
           label="Host"
-          value={host?.id ?? ""}
-          options={all.map(({ host: h, reason }): [string, string, string?] => [h.id, h.name, reason])}
-          error={(submitted ? problems.host : undefined) ?? plan.refused.hostId}
+          value={chosen}
+          options={all.map(({ host: h, reason: why }): [string, string, string?] => [h.id, h.name, why])}
+          error={(submitted ? problems.host : lost) ?? plan.refused.hostId}
           onChange={changing(setChosen)}
         />
         <p className="text-xs text-muted-foreground">Whoever controls this host controls the network of every host that joins.</p>

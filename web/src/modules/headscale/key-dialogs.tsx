@@ -8,11 +8,12 @@ import { CheckField, FormDialog, Picker } from "@/components/form-dialog"
 import { ReadState } from "@/components/section"
 import { CopyField } from "@/components/secret-clipboard"
 import { useFormPlan } from "@/lib/form-plan"
-import { DEFAULT_TAG, refusedWhole, useUsers, type ServerReview } from "./headscale"
+import { DEFAULT_TAG, refusedWhole, type ServerReview } from "./headscale"
 import { CREATE_KEY, isKey, loginCommand } from "./manage"
 import { NoCommand } from "./no-command"
 import { TagsField, useTags } from "./tags-field"
 import type { NewJoinKey, Server } from "./types"
+import { useOwner } from "./use-owner"
 
 type For = "tags" | "user"
 
@@ -32,16 +33,13 @@ export interface KeyFormProps {
 }
 
 export function KeyForm({ server: { hostId, domain }, hidden, onCancel, onReview }: KeyFormProps) {
-  const users = useUsers(hostId)
+  const { users, names, owner, setOwner, gone } = useOwner(hostId)
   const choice = useTags(hostId, [DEFAULT_TAG])
   const [kind, setKind] = useState<For>("tags")
-  const [user, setUser] = useState("")
   const [reusable, setReusable] = useState(false)
   const [life, setLife] = useState(LIVES[0]![0])
   const [ephemeral, setEphemeral] = useState(false)
   const [submitted, setSubmitted] = useState(false)
-  const names = (users.data?.users ?? []).map((u) => u.name)
-  const owner = names.length === 1 ? names[0]! : names.includes(user) ? user : ""
 
   const plan = useFormPlan({
     action: CREATE_KEY,
@@ -59,7 +57,7 @@ export function KeyForm({ server: { hostId, domain }, hidden, onCancel, onReview
   }
 
   function input() {
-    const whose = kind === "tags" ? choice.tags.length > 0 && { tags: choice.tags } : owner !== "" && { user: owner }
+    const whose = kind === "tags" ? choice.tags.length > 0 && { tags: choice.tags } : owner !== "" && gone === undefined && { user: owner }
     return whose === false ? null : { ...whose, ...(reusable && { reusable }), ...(ephemeral && { ephemeral }), expiresInSeconds: Number(life) }
   }
 
@@ -92,7 +90,7 @@ export function KeyForm({ server: { hostId, domain }, hidden, onCancel, onReview
         <>
           <ReadState what="the users" read={users} />
           {users.data !== undefined && (
-            <Picker id="hs-key-user" label="User" value={owner} options={names.map((n): [string, string] => [n, n])} error={(submitted && owner === "" ? "Choose a user." : undefined) ?? plan.refused.user} onChange={changing(setUser)} />
+            <Picker id="hs-key-user" label="User" value={owner} options={names.map((n): [string, string] => [n, n])} error={(submitted && owner === "" ? "Choose a user." : gone) ?? plan.refused.user} onChange={changing(setOwner)} />
           )}
         </>
       )}

@@ -154,7 +154,7 @@ export function ServersPage() {
       </div>
       {deploying !== null && (
         <DeployDialog
-          servers={list.data?.servers ?? []}
+          servers={list.data?.servers}
           from={deploying.from}
           hidden={reviews.review !== null}
           onCancel={() => setDeploying(null)}

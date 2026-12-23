@@ -19,10 +19,11 @@ const cached: QueryKey[] = [
   ["cloudflare", "zones"],
   ["wireguard", "networks"],
   ["wireguard-ask", "hosts", ""],
+  ["headscale-ask", "h1", "join"],
   ["plan", "core.token.revoke", "t1"],
 ]
 
-const refetched = cached.filter((key) => key[0] !== "plan" && key[0] !== "wireguard-ask")
+const refetched = cached.filter((key) => !["plan", "wireguard-ask", "headscale-ask"].includes(String(key[0])))
 
 // evtConnect connects a client whose cache holds every key of cached, and
 // returns it with the fake stream it opened.
