@@ -474,7 +474,7 @@ func (e *Engine) runComposite(id string, run *compositeRun) {
 		default:
 			e.cfg.Base.Log.Error("lifecycle: composite runner", "change", id, "error", err)
 			if failures++; failures >= compositeFailLimit && ctx.Err() == nil {
-				err := e.compositeGiveUp(ctx, id, failures)
+				err := e.compositeGiveUp(ctx, id, failures, errcode.From(err))
 				if errors.Is(err, errCompositeDone) {
 					return
 				}
@@ -487,8 +487,9 @@ func (e *Engine) runComposite(id string, run *compositeRun) {
 
 // compositeGiveUp stops a runner whose passes keep failing: the composite
 // goes needs_repair at its cursor step, so an operator can repair or
-// release it. The errors themselves are only logged.
-func (e *Engine) compositeGiveUp(ctx context.Context, id string, failures int) error {
+// release it. It says what the last pass failed with when that has a code; the
+// other errors are only logged.
+func (e *Engine) compositeGiveUp(ctx context.Context, id string, failures int, last *errcode.Error) error {
 	unlock := e.compositeLock(id)
 	defer unlock()
 	c, steps, err := loadComposite(ctx, e.cfg.Base.DB.Read(), id)
@@ -499,8 +500,12 @@ func (e *Engine) compositeGiveUp(ctx context.Context, id string, failures int) e
 		return errCompositeDone
 	}
 	s := steps[max(0, min(c.Cursor, len(steps)-1))]
-	return e.compositeNeedsRepair(ctx, c, s, &core.ChangeError{Code: string(errcode.Internal), Message: fmt.Sprintf(
-		"step %s: the composite runner failed %d times in a row; the controller log has each error", s.ID, failures)})
+	why := ""
+	if last.Code != errcode.Internal && last.Detail != "" {
+		why = last.Detail + "; "
+	}
+	return e.compositeNeedsRepair(ctx, c, s, &core.ChangeError{Code: string(last.Code), Message: fmt.Sprintf(
+		"step %s: %sthe composite runner failed %d times in a row; the controller log has each error", s.ID, why, failures)})
 }
 
 // compositeStep is one pass of the runner, under the composite's lock. That

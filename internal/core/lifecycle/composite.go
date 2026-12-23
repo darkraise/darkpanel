@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
 // StepsGrace is added to the sum of a composite's step deadlines to bound
@@ -55,52 +57,66 @@ func (b boundChildren) handler(a core.ActionRef) time.Duration {
 	return childHandler + def.Spec.AnswerLimit()
 }
 
-func bounded[T any](ctx context.Context, d time.Duration, call func(ctx context.Context) (T, error)) (T, error) {
-	ctx, cancel := context.WithTimeout(ctx, d)
+// bounded makes call, which side has d to answer. The error of one that ran out
+// of time names both.
+func bounded[T any](ctx context.Context, side string, d time.Duration, call func(ctx context.Context) (T, error)) (T, error) {
+	cut, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	return call(ctx)
+	v, err := call(cut)
+	var coded *errcode.Error
+	if err != nil && !errors.As(err, &coded) && ctx.Err() == nil && errors.Is(cut.Err(), context.DeadlineExceeded) {
+		err = errcode.Wrap(errcode.DeadlineExceeded, err, side+" did not answer within "+d.String())
+	}
+	return v, err
+}
+
+func sideOf(hostID string) string {
+	if hostID == "" {
+		return "the controller"
+	}
+	return "host " + hostID
 }
 
 func (b boundChildren) Plan(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage, opts core.PlanOptions) (core.PlanView, error) {
-	return bounded(ctx, b.handler(a), func(ctx context.Context) (core.PlanView, error) { return b.c.Plan(ctx, p, hostID, a, input, opts) })
+	return bounded(ctx, sideOf(hostID), b.handler(a), func(ctx context.Context) (core.PlanView, error) { return b.c.Plan(ctx, p, hostID, a, input, opts) })
 }
 
 func (b boundChildren) Read(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
-	return bounded(ctx, b.handler(a), func(ctx context.Context) (json.RawMessage, error) { return b.c.Read(ctx, p, hostID, a, input) })
+	return bounded(ctx, sideOf(hostID), b.handler(a), func(ctx context.Context) (json.RawMessage, error) { return b.c.Read(ctx, p, hostID, a, input) })
 }
 
 func (b boundChildren) Apply(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, planID string, opts core.ApplyOptions) (core.ChangeView, error) {
-	return bounded(ctx, b.handler(a)+childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Apply(ctx, p, hostID, a, planID, opts) })
+	return bounded(ctx, sideOf(hostID), b.handler(a)+childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Apply(ctx, p, hostID, a, planID, opts) })
 }
 
 func (b boundChildren) Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	return bounded(ctx, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Confirm(ctx, p, changeID) })
+	return bounded(ctx, "the host of change "+changeID, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Confirm(ctx, p, changeID) })
 }
 
 func (b boundChildren) Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	return bounded(ctx, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Revert(ctx, p, changeID) })
+	return bounded(ctx, "the host of change "+changeID, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Revert(ctx, p, changeID) })
 }
 
 func (b boundChildren) Undo(ctx context.Context, p core.Principal, hostID, changeID string, call *core.CallContext) (core.ChangeView, error) {
-	return bounded(ctx, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Undo(ctx, p, hostID, changeID, call) })
+	return bounded(ctx, sideOf(hostID), childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Undo(ctx, p, hostID, changeID, call) })
 }
 
 func (b boundChildren) Release(ctx context.Context, p core.Principal, hostID, changeID, reason string, call *core.CallContext) (core.ReleaseResult, error) {
-	return bounded(ctx, childAnswer, func(ctx context.Context) (core.ReleaseResult, error) {
+	return bounded(ctx, sideOf(hostID), childAnswer, func(ctx context.Context) (core.ReleaseResult, error) {
 		return b.c.Release(ctx, p, hostID, changeID, reason, call)
 	})
 }
 
 func (b boundChildren) Lookup(ctx context.Context, hostID, planID string, private bool) (core.PlanLookup, error) {
-	return bounded(ctx, childAnswer, func(ctx context.Context) (core.PlanLookup, error) { return b.c.Lookup(ctx, hostID, planID, private) })
+	return bounded(ctx, sideOf(hostID), childAnswer, func(ctx context.Context) (core.PlanLookup, error) { return b.c.Lookup(ctx, hostID, planID, private) })
 }
 
 func (b boundChildren) Retire(ctx context.Context, hostID, planID string) (core.PlanLookup, error) {
-	return bounded(ctx, childAnswer, func(ctx context.Context) (core.PlanLookup, error) { return b.c.Retire(ctx, hostID, planID) })
+	return bounded(ctx, sideOf(hostID), childAnswer, func(ctx context.Context) (core.PlanLookup, error) { return b.c.Retire(ctx, hostID, planID) })
 }
 
 func (b boundChildren) AckPrivate(ctx context.Context, hostID, changeID string, final bool) error {
-	_, err := bounded(ctx, childAnswer, func(ctx context.Context) (struct{}, error) {
+	_, err := bounded(ctx, sideOf(hostID), childAnswer, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, b.c.AckPrivate(ctx, hostID, changeID, final)
 	})
 	return err

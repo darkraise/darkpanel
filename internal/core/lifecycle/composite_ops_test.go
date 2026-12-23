@@ -708,7 +708,9 @@ func TestCompositeWithAHostThatNeverAnswers(t *testing.T) {
 	f := newCfxFixture(t, cfuModule{})
 	v, _ := held(t, f)
 	f.kids.setHanging(true)
-	f.await(v.ID, core.StateNeedsRepair)
+	if v = f.await(v.ID, core.StateNeedsRepair); v.Error == nil || !strings.Contains(v.Error.Message, "host "+testHost+" did not answer within 20ms") {
+		t.Errorf("the composite's error is %+v; want the host and the time named", v.Error)
+	}
 	if _, err := f.ctrl.Release(context.Background(), cfxRoot, v.ID, "it does not answer", nil); err != nil {
 		t.Errorf("Release: %v", err)
 	}
