@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -372,6 +373,19 @@ func TestCtrChangeIntegrationOn(t *testing.T) {
 		c, err := containerChange(env, ctrFiles(t, nil), st, nil, true)
 		if err != nil || len(c.files) != 2 || !c.reload || len(c.ops) != 1 || len(c.rowsAdd) != 0 {
 			t.Errorf("change %+v, %v; want the block and the rule written with no row change", c, err)
+		}
+	})
+
+	t.Run("a Docker on nftables that is not supported is refused", func(t *testing.T) {
+		nftables := func(s *dockerState) { s.det.Version, s.det.Driver = "29.4.1", "nftables" }
+		st := ctrState(func(s *dockerState) { on(s); nftables(s) })
+		c, err := containerChange(env, ctrFiles(t, nil), st, []ContainerOp{ctrOp("allow", b, "")}, false)
+		var refused *errcode.Error
+		if !errors.As(err, &refused) || refused.Code != errcode.FirewallUnsupportedIntegration || !strings.Contains(refused.Detail, "nftables") || !ctrEmpty(c) {
+			t.Errorf("change %+v, %v; want a refusal with the reason", c, err)
+		}
+		if _, err := containerChange(env, ctrFiles(t, nil), ctrState(nftables), []ContainerOp{ctrOp("allow", b, "")}, false); err != nil {
+			t.Errorf("with the integration off the rule is only stored: %v", err)
 		}
 	})
 

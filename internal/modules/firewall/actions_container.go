@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -126,6 +127,14 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 	if st.cfg.Enabled && !st.available {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
 			"container rules cannot change while the integration is on and Docker is unavailable: "+st.reason)
+	}
+	// The rules that are made for a Docker on iptables would open ports there
+	// that nothing closes again.
+	if st.cfg.Enabled && strings.HasPrefix(st.det.Driver, string(dockerfw.BackendNFTables)) {
+		if reasons := dockerUnsupported(st); len(reasons) > 0 {
+			return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
+				"the Docker integration is not supported on this host: "+strings.Join(reasons, "; "))
+		}
 	}
 	newID := newULID(env)
 	rows := slices.Clone(st.rows)
