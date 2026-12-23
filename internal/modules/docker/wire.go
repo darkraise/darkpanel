@@ -111,7 +111,7 @@ type Project struct {
 	EnvFiles    []string   `json:"envFiles"`
 	Profiles    []string   `json:"profiles"`
 	ConfigHash  string     `json:"configHash"`  // "" when the files cannot be read
-	HashChanged bool       `json:"hashChanged"` // differs from the hash of the last run
+	HashChanged bool       `json:"hashChanged"` // differs from the hash of the last up
 	Containers  []string   `json:"containers"`  // names, current
 	Running     int        `json:"running"`
 	FirstSeen   time.Time  `json:"firstSeen"`

@@ -94,6 +94,9 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		return core.PlanOutcome{}, err
 	}
 	diff := planCompose(r, strings.Join(v.args, " "))
+	if v.word != "up" {
+		diff = planKept(r, strings.Join(v.args, " "), "a "+v.word)
+	}
 	var services []core.DiffLine
 	switch v.word {
 	case "up":
@@ -243,8 +246,13 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		}
 	}
 
+	// Only an up gives the containers what the files declare.
+	hash := r.Project.RunHash
+	if v.word == "up" {
+		hash = r.Hash
+	}
 	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
-		return setProjectRun(ctx, tx, name, r.Profiles, r.Hash, env.Clock.Now())
+		return setProjectRun(ctx, tx, name, r.Profiles, hash, env.Clock.Now())
 	})
 	if err != nil {
 		return ComposeResult{}, fmt.Errorf("docker: compose %s: %w", v.word, err)

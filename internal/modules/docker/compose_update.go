@@ -387,10 +387,7 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	diff := planFiles(r.composeRun, "pull, then up -d --no-build of "+strings.Join(r.Services, ", "))
-	if r.Changed {
-		diff = append(diff, core.DiffLine{Op: " ", Text: "the project's files changed since Darkpanel last ran them: docker.compose.up applies them, not an update"})
-	}
+	diff := planKept(r.composeRun, "pull, then up -d --no-build of "+strings.Join(r.Services, ", "), "an update")
 	for _, s := range r.Services {
 		// The containers run the configuration the files declare, or
 		// prepareUpdate had refused, so their reference is the one pulled.

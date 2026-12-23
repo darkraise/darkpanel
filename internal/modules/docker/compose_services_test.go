@@ -253,6 +253,17 @@ func TestComposeUpdateHoldsValuesAgainstTheLastRun(t *testing.T) {
 	up()
 	w.h.files["/srv/shop/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("services: {web: {image: nginx:1.27}}\n")}
 	refused()
+	// Neither gives the container the value that the files have now.
+	for run, def := range map[string]core.ActionDef{"restart": w.h.dk().composeRestart(), "pull": w.h.dk().composePull()} {
+		out, err := w.plan(def)
+		if line := "the project's files changed since Darkpanel last ran them: docker.compose.up applies them, not a " + run; err != nil || !cuHasLine(out.Diff, " ", line) {
+			t.Errorf("the plan %+v of a %s (%v) lacks %q", out.Diff, run, err, line)
+		}
+		if _, err := def.Handler.Apply(context.Background(), w.env("chg-"+run, ""), json.RawMessage(cuInput)); err != nil {
+			t.Fatal(err)
+		}
+		refused()
+	}
 	up()
 }
 

@@ -351,6 +351,8 @@ func TestCUUpWritesTheDockerConfigThenRuns(t *testing.T) {
 	}
 }
 
+// Only an up gives the containers what the files declare, so no other verb takes
+// them for run.
 func TestCUOtherVerbsRunTheirVectorAndRecordTheRun(t *testing.T) {
 	tests := []struct {
 		name string
@@ -376,8 +378,8 @@ func TestCUOtherVerbsRunTheirVectorAndRecordTheRun(t *testing.T) {
 			if got := h.managed[dockerConfigDir+"/config.json"]; string(got) != "{}\n" {
 				t.Errorf("docker-config/config.json = %q, want \"{}\\n\"", got)
 			}
-			if row := cuRow(t, h); row.RunHash != h.dk().configHash(p) {
-				t.Errorf("run hash %q, want %q", row.RunHash, h.dk().configHash(p))
+			if row := cuRow(t, h); row.RunHash != p.RunHash || !row.LastRun.Equal(h.clock.Now()) {
+				t.Errorf("the run is recorded as %+v, want one now and the hash %q of the last up", row, p.RunHash)
 			}
 		})
 	}

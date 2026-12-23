@@ -148,8 +148,8 @@ func listProjects(ctx context.Context, db *store.DB) ([]projectRow, error) {
 	return out, nil
 }
 
-// setProjectRun records a run of project name: its profiles, the hash of its
-// configuration and the time of the run.
+// setProjectRun records a run of project name: its profiles, the hash of the
+// files that its containers were given last, and the time of the run.
 func setProjectRun(ctx context.Context, tx *sql.Tx, name string, profiles []string, runHash string, at time.Time) error {
 	if profiles == nil {
 		profiles = []string{}
@@ -208,7 +208,7 @@ func (k dk) configHash(p projectRow) string {
 }
 
 // filesChanged reports whether the files of p, of which hash is the configHash
-// now, changed since Darkpanel last ran them. Up to v1.0.0-rc.5 a run was
+// now, changed since Darkpanel last ran an up of them. Up to v1.0.0-rc.5 a run was
 // recorded without the .env that no label names. Whether that one changed since
 // is not known then, and it counts as unchanged here.
 func (k dk) filesChanged(p projectRow, hash string) bool {

@@ -275,8 +275,10 @@ Compose profiles are not stored in the labels. Each project has a `profile`
 list of its own that you set, empty by default. Every run passes it as
 `--profile`, and the plan shows it. The projects tab has a Profiles field. The
 list `projects` also shows the config hash, and whether the project's files, its
-environment files included, changed since the last run, which the plan shows
-too. A file that one of them names in `include` is not compared. Versions up to
+environment files included, changed since the last `up`, which the plan shows
+too. The other commands do not give the containers what the files say now, so
+after a `restart` or a `pull` the files stay marked as changed. A file that one
+of them names in `include` is not compared. Versions up to
 1.0.0-rc.5 kept no record of a `.env` that no label names, so a change of that
 file alone shows only after the next run.
 
@@ -425,7 +427,7 @@ with `scale: 0`, and a container of a service that the files no longer declare
 stay as they are, and the plan names them. A service that was scaled by hand, or
 whose number of replicas was edited since, keeps the containers it has. An
 update does not count as a run of the project's files: those that changed since
-the last run stay marked as changed. While no service of the project runs, the
+the last `up` stay marked as changed. While no service of the project runs, the
 update is refused with `docker.compose_unavailable`: start the project first.
 
 The update applies no configuration you have not reviewed. It refuses with
@@ -437,8 +439,8 @@ The update applies no configuration you have not reviewed. It refuses with
 - a network, volume, config or secret of a service is another one than the
   files declare now, or a network has another definition;
 - a config or secret has its value in the project's files or in a variable, and
-  Darkpanel has no record of running the files as they are now: they or the
-  project's `.env` changed since, it never ran them, or a version up to
+  Darkpanel has no record of an `up` of the files as they are now: they or the
+  project's `.env` changed since, it never ran one, or a version up to
   1.0.0-rc.5 did, which kept no record of that `.env`. Docker keeps nothing that
   tells whether the value is still the same;
 - a service does not run that another one needs: because it uses its network,
