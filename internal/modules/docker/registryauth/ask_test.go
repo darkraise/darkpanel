@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -96,14 +99,29 @@ func TestRegistryAsk(t *testing.T) {
 	}
 }
 
-// A yes of a registry that may take anything is not worth asking for.
+// A registry that takes any password says nothing by a yes. A refusal shows that
+// it does look at them.
 func TestRegistryAskUnchecked(t *testing.T) {
-	p := newRig(t).process()
-	l := login("ghcr.io", Unchecked)
-	p.put(t, l)
-	ok(t, p.askAbout(t.Context(), l, 0))
-	if got, err := p.Get(t.Context(), "ghcr.io"); err != nil || *got != l || len(p.engine.asked) != 0 {
-		t.Errorf("after %d questions the row is %+v, %v; want none and %+v", len(p.engine.asked), got, err, l)
+	refusal := &dockerapi.APIError{StatusCode: 401, Message: "unauthorized"}
+	proxy := &dockerapi.APIError{StatusCode: 500, Message: `Get "https://ghcr.io/v2/": Forbidden`}
+	for name, c := range map[string]struct {
+		answer, want error
+		now          string
+	}{
+		"taken": {nil, nil, Unchecked}, "refused": {refusal, errRefused, Refused}, "no verdict": {proxy, proxy, Unchecked},
+	} {
+		r := newRig(t)
+		p := r.process()
+		l := login("ghcr.io", Unchecked)
+		p.put(t, l)
+		ok(t, p.Sync(t.Context()))
+		p.engine.answer = func(context.Context, dockerapi.RegistryAuth) error { return c.answer }
+		if err := p.askAbout(t.Context(), l, 0); !errors.Is(err, c.want) || (err == nil) != (c.want == nil) || len(p.engine.asked) != 1 {
+			t.Errorf("%s: askAbout = %v after %d questions, want %v after one", name, err, len(p.engine.asked), c.want)
+		}
+		if got := p.states(t)["ghcr.io"]; got != c.now || (len(r.entries()) == 1) != (c.now == Unchecked) {
+			t.Errorf("%s: it is %s with %d entries, want %s", name, got, len(r.entries()), c.now)
+		}
 	}
 }
 
@@ -214,5 +232,239 @@ func TestRegistryAskFileFails(t *testing.T) {
 	}
 	if log := p.log.String(); !strings.Contains(log, "no space left on device") || strings.Contains(log, "pw of") {
 		t.Errorf("log %q, want why the file was not written", log)
+	}
+}
+
+// What becomes of a request for an image, by what is stored and by what the
+// registry says of the image and of the sign-in.
+func TestRegistryRequest(t *testing.T) {
+	const (
+		ref  = "ghcr.io/acme/app:1"
+		tab  = " under Registries on the host's Docker tab"
+		who  = "ghcr.io refused ghcr.io/acme/app:1: "
+		lost = "it no longer accepts the sign-in stored on this host; an admin can replace it" + tab + ", and Check now there asks ghcr.io again"
+	)
+	// It repeats the password each time.
+	says := func(status int, message string) error {
+		return &dockerapi.APIError{StatusCode: status, Message: message + " pw of ghcr.io"}
+	}
+	refusal := says(500, `Head "https://ghcr.io/v2/acme/app/manifests/1": denied:`)
+	wrong := says(500, `Get "https://ghcr.io/v2/": unauthorized: incorrect username or password`)
+	locked := says(429, "toomanyrequests: too many failed login attempts for username or IP address")
+	proxy := says(500, `Get "https://ghcr.io/v2/": Forbidden`)
+	const long, short = 48 * time.Hour, time.Minute
+	const auth, none = "pw of ghcr.io", ""
+
+	type answers map[string]error // to a request, by the password it was made with
+	for name, c := range map[string]struct {
+		state     string // "" is no sign-in
+		asked     time.Duration
+		image     answers
+		signIn    error
+		requests  []string
+		questions int
+		now       string
+		code      errcode.Code // "" is no error
+		reason    string
+		text      string
+	}{
+		"nothing stored, a public image":     {"", long, answers{}, nil, []string{none}, 0, "", "", "", ""},
+		"nothing stored, a private image":    {"", long, answers{none: refusal}, nil, []string{none}, 0, "", errcode.DockerRegistryRefused, imagecheck.ReasonSignIn, who + "it asks for a sign-in, or has no such image; an admin can sign in" + tab},
+		"accepted":                           {Accepted, long, answers{none: refusal}, nil, []string{auth}, 0, Accepted, "", "", ""},
+		"accepted, but not for this image":   {Accepted, long, answers{auth: refusal}, nil, []string{auth}, 1, Accepted, errcode.DockerRegistryRefused, imagecheck.ReasonNoAccess, who + "the stored sign-in may not read it, or there is no such image; a token may lack the permission; an admin can replace the sign-in" + tab},
+		"no longer accepted, public":         {Accepted, long, answers{auth: wrong}, wrong, []string{auth, none}, 1, Refused, "", "", ""},
+		"no longer accepted, private":        {Accepted, long, answers{auth: wrong, none: refusal}, wrong, []string{auth, none}, 1, Refused, errcode.DockerRegistryRefused, imagecheck.ReasonSignInRefused, who + lost},
+		"locked out":                         {Accepted, long, answers{auth: locked}, locked, []string{auth, none}, 1, Refused, "", "", ""},
+		"locked out of this request only":    {Accepted, long, answers{auth: locked}, nil, []string{auth}, 1, Accepted, errcode.DockerRegistryUnreachable, imagecheck.ReasonRateLimited, "ghcr.io has locked this user or this host's address out for some minutes after too many wrong sign-ins; try again later"},
+		"accepted, and a proxy in between":   {Accepted, long, answers{auth: refusal}, proxy, []string{auth}, 1, Accepted, errcode.DockerRegistryUnreachable, imagecheck.ReasonUnreachable, "a proxy or firewall between this host and ghcr.io refused the request; check the proxy that Docker uses on this host"},
+		"refused, public":                    {Refused, long, answers{auth: wrong}, wrong, []string{none}, 0, Refused, "", "", ""},
+		"refused, private":                   {Refused, long, answers{auth: wrong, none: refusal}, wrong, []string{none}, 1, Refused, errcode.DockerRegistryRefused, imagecheck.ReasonSignInRefused, who + lost},
+		"refused a minute ago":               {Refused, short, answers{none: refusal}, nil, []string{none}, 0, Refused, errcode.DockerRegistryRefused, imagecheck.ReasonSignInRefused, who + lost},
+		"refused, and accepted again":        {Refused, long, answers{none: refusal}, nil, []string{none, auth}, 1, Accepted, "", "", ""},
+		"accepted again, not for this image": {Refused, long, answers{none: refusal, auth: refusal}, nil, []string{none, auth}, 1, Accepted, errcode.DockerRegistryRefused, imagecheck.ReasonNoAccess, who + "the stored sign-in may not read it, or there is no such image; a token may lack the permission; an admin can replace the sign-in" + tab},
+		"unchecked":                          {Unchecked, long, answers{none: refusal}, nil, []string{auth}, 0, Unchecked, "", "", ""},
+		"unchecked, but not for this image":  {Unchecked, long, answers{auth: refusal}, nil, []string{auth}, 1, Unchecked, errcode.DockerRegistryRefused, imagecheck.ReasonNoAccess, who + "the stored sign-in may not read it or its password is wrong, or there is no such image; a token may lack the permission; an admin can replace the sign-in" + tab},
+		"unchecked, public":                  {Unchecked, long, answers{auth: refusal}, wrong, []string{auth, none}, 1, Refused, "", "", ""},
+		"unreadable, public":                 {Unreadable, long, answers{}, nil, []string{none}, 0, Unreadable, "", "", ""},
+		"unreadable, private":                {Unreadable, long, answers{none: refusal}, nil, []string{none}, 0, Unreadable, errcode.DockerRegistryRefused, imagecheck.ReasonSignIn, who + "the sign-in stored on this host cannot be read; an admin can sign in again" + tab},
+		"no such image":                      {Accepted, long, answers{auth: says(404, "manifest unknown")}, nil, []string{auth}, 0, Accepted, errcode.NotFound, imagecheck.ReasonNotFound, "ghcr.io has no image ghcr.io/acme/app:1"},
+		"a rate limit":                       {Accepted, long, answers{auth: says(429, "toomanyrequests")}, nil, []string{auth}, 0, Accepted, errcode.DockerRegistryUnreachable, imagecheck.ReasonRateLimited, "ghcr.io takes no more requests for now; try again later"},
+		"the disk is full":                   {Accepted, long, answers{auth: says(500, "write /var/lib/docker/tmp/x: no space left on device")}, nil, []string{auth}, 0, Accepted, errcode.DockerRegistryUnreachable, imagecheck.ReasonUnreachable, "Docker could not ask ghcr.io; the agent's log has its answer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			p := r.process()
+			at := rigStart.Add(-c.asked)
+			if c.state != "" {
+				l := login("ghcr.io", c.state)
+				l.StateAt, l.AskedAt = at, at
+				if c.state == Unreadable {
+					l.State = Accepted
+				}
+				p.put(t, l)
+				if c.state == Unreadable {
+					p.spoil(t, "ghcr.io")
+				}
+			}
+			p.put(t, login("quay.io", Accepted))
+			p.engine.answer = func(context.Context, dockerapi.RegistryAuth) error { return c.signIn }
+			var requests []string
+			err := p.Ask(t.Context(), ref, func(auth dockerapi.RegistryAuth) error {
+				if auth != (dockerapi.RegistryAuth{}) && (auth.Username != "acme" || auth.ServerAddress != "ghcr.io") {
+					t.Errorf("a request was made as %s at %s", auth.Username, auth.ServerAddress)
+				}
+				requests = append(requests, auth.Password)
+				return c.image[auth.Password]
+			})
+			if c.code == "" {
+				if err != nil {
+					t.Errorf("Ask = %v, want the image", err)
+				}
+			} else if e := errcode.From(err); e.Code != c.code || e.Detail != c.text || imagecheck.ReasonOf(err) != c.reason {
+				t.Errorf("Ask = %s %q (%s)\nwant %s %q (%s)", e.Code, e.Detail, imagecheck.ReasonOf(err), c.code, c.text, c.reason)
+			}
+			if err != nil && strings.Contains(err.Error(), "pw of") || strings.Contains(p.log.String(), "pw of") {
+				t.Errorf("the password is in the error %v or in the log %s", err, p.log)
+			}
+			if !slices.Equal(requests, c.requests) || len(p.engine.asked) != c.questions || p.states(t)["ghcr.io"] != c.now {
+				t.Errorf("requests with %q, %d questions about the sign-in, which is now %q; want %q, %d and %q",
+					requests, len(p.engine.asked), p.states(t)["ghcr.io"], c.requests, c.questions, c.now)
+			}
+			// A use that worked says that the registry takes the sign-in.
+			l, getErr := p.Get(t.Context(), "ghcr.io")
+			ok(t, getErr)
+			moved := err == nil && c.requests[len(c.requests)-1] == auth || c.questions > 0 && (c.now == Accepted && c.signIn == nil || c.now == Refused)
+			if l != nil && l.StateAt.Equal(rigStart) != moved {
+				t.Errorf("the registry's last verdict is of %v, want it new: %t", l.StateAt, moved)
+			}
+		})
+	}
+}
+
+// An action makes many requests: it notes one use, and asks about a sign-in once
+// however many images the registry refuses.
+func TestRegistryRequestMany(t *testing.T) {
+	r := newRig(t)
+	p := r.process()
+	p.put(t, login("ghcr.io", Accepted))
+	refusal := &dockerapi.APIError{StatusCode: 403, Message: "denied"}
+	for _, image := range []string{"a", "b", "c"} {
+		ok(t, p.Ask(t.Context(), "ghcr.io/acme/"+image, func(dockerapi.RegistryAuth) error { return nil }))
+		r.clock.Advance(time.Second)
+		if err := p.Ask(t.Context(), "ghcr.io/other/"+image, func(dockerapi.RegistryAuth) error { return refusal }); imagecheck.ReasonOf(err) != imagecheck.ReasonNoAccess {
+			t.Errorf("%s: %v, want %s", image, err, imagecheck.ReasonNoAccess)
+		}
+	}
+	l, err := p.Get(t.Context(), "ghcr.io")
+	ok(t, err)
+	if len(p.engine.asked) != 1 || !l.StateAt.Equal(rigStart.Add(time.Second)) {
+		t.Errorf("%d questions, the last verdict at %v; want the one question at %v", len(p.engine.asked), l.StateAt, rigStart.Add(time.Second))
+	}
+}
+
+// Neither the Engine's end nor that of the caller is a registry's answer.
+func TestRegistryRequestCutOff(t *testing.T) {
+	p := newRig(t).process()
+	p.put(t, login("ghcr.io", Accepted))
+	gone := &unavailableError{}
+	if err := p.Ask(t.Context(), "ghcr.io/acme/app", func(dockerapi.RegistryAuth) error { return gone }); !errors.Is(err, dockerapi.ErrUnavailable) {
+		t.Errorf("without the Engine: %v", err)
+	}
+	for _, during := range []string{"the request", "the question"} {
+		ctx, cancel := context.WithCancel(t.Context())
+		p.engine.answer = func(context.Context, dockerapi.RegistryAuth) error { cancel(); return context.Canceled }
+		err := p.Ask(ctx, "ghcr.io/acme/app", func(dockerapi.RegistryAuth) error {
+			if during == "the request" {
+				cancel()
+			}
+			return &dockerapi.APIError{StatusCode: 403, Message: "denied"}
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("an end during %s: %v, want %v", during, err, context.Canceled)
+		}
+		cancel()
+	}
+	if got := p.states(t)["ghcr.io"]; got != Accepted {
+		t.Errorf("the sign-in is %s, want it as it was", got)
+	}
+}
+
+type unavailableError struct{}
+
+func (*unavailableError) Error() string { return "no socket" }
+func (*unavailableError) Unwrap() error { return dockerapi.ErrUnavailable }
+
+// An image check asks about the refused sign-ins first: in the check of every
+// day after most of a day, in one that somebody asked for after a quarter of an
+// hour.
+func TestRegistryRecheck(t *testing.T) {
+	refusal := &dockerapi.APIError{StatusCode: 401, Message: "unauthorized"}
+	for name, c := range map[string]struct {
+		force bool
+		wait  time.Duration
+	}{"every day": {false, 23 * time.Hour}, "forced": {true, 15 * time.Minute}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			first := r.process()
+			at := func(registry, state string) Login {
+				l := login(registry, state)
+				l.AskedAt = rigStart
+				return l
+			}
+			first.put(t, at("a.example", Refused), at("b.example", Refused), at("ghcr.io", Accepted), at("quay.io", Unchecked), at("z.example", Refused))
+			first.spoil(t, "z.example")
+			// Each is an action of its own.
+			check := func() *process {
+				p := r.process()
+				p.engine.answer = func(context.Context, dockerapi.RegistryAuth) error { return refusal }
+				ok(t, p.Recheck(t.Context(), c.force))
+				return p
+			}
+			r.clock.Advance(c.wait - time.Nanosecond)
+			p := check()
+			if err := p.Ask(t.Context(), "a.example/app", func(dockerapi.RegistryAuth) error { return refusal }); imagecheck.ReasonOf(err) != imagecheck.ReasonSignInRefused {
+				t.Errorf("a request in this check: %v", err)
+			}
+			if n := len(p.engine.asked); n != 0 {
+				t.Errorf("%v later: %d questions, want none", c.wait-time.Nanosecond, n)
+			}
+			r.clock.Advance(time.Nanosecond)
+			var asked []string
+			for _, a := range check().engine.asked {
+				asked = append(asked, a.ServerAddress)
+			}
+			slices.Sort(asked)
+			if !slices.Equal(asked, []string{"a.example", "b.example"}) {
+				t.Errorf("%v later: asked %q, want the refused ones", c.wait, asked)
+			}
+			if n := len(check().engine.asked); n != 0 {
+				t.Errorf("right after that: %d questions, want none", n)
+			}
+		})
+	}
+}
+
+// Registries that hang do not hold a check up one after the other.
+func TestRegistryRecheckTogether(t *testing.T) {
+	r := newRig(t)
+	p := r.process()
+	for _, registry := range []string{"a.example", "b.example", "c.example"} {
+		p.put(t, login(registry, Refused))
+	}
+	all := make(chan struct{}, 3)
+	p.engine.answer = func(ctx context.Context, _ dockerapi.RegistryAuth) error {
+		all <- struct{}{}
+		for len(all) < cap(all) {
+			if ctx.Err() != nil {
+				t.Error("a registry was not asked while another had not answered")
+				return ctx.Err()
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return nil
+	}
+	ok(t, p.Recheck(t.Context(), true))
+	if got := p.states(t); got["a.example"] != Accepted || got["b.example"] != Accepted || got["c.example"] != Accepted {
+		t.Errorf("states %v, want them accepted", got)
 	}
 }

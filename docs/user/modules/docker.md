@@ -351,7 +351,9 @@ keeps those with an update, or those whose state is unknown.
 | Update available | The registry has another image for the tag. |
 | Pinned | The image is named by its digest or ID, so there is no newer one to look for. |
 | Built locally | The host built the image itself, and no registry is asked for it. |
-| Unknown: needs registry sign-in | The registry answers only to a user, and Darkpanel stores no sign-in for a registry. |
+| Unknown: needs registry sign-in | The registry gives the image only to a user, and this host has no sign-in to the registry that Darkpanel can read. An image that does not exist can look the same. |
+| Unknown: registry sign-in refused | The registry no longer takes the host's sign-in, so nothing uses it. |
+| Unknown: registry sign-in lacks access | The registry takes the host's sign-in, but does not give it this image. |
 | Unknown: not found | The registry has no such image or tag. |
 | Unknown: rate limited | The registry takes no more requests for now. The tab says when it is asked again. |
 | Unknown: unreachable | The registry did not answer. |

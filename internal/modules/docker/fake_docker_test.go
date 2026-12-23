@@ -329,6 +329,10 @@ type fakeDocker struct {
 	// onAuth, when set, answers CheckAuth in place of authErr.
 	onAuth func(context.Context, dockerapi.RegistryAuth) error
 
+	// onRequest, when set, is whether ref's registry gives it to a check or a
+	// pull that sends auth.
+	onRequest func(ref string, auth dockerapi.RegistryAuth) error
+
 	pulls map[string][]dockerapi.PullMessage
 	logs  map[string][]dockerapi.LogFrame
 	stats map[string][]dockerapi.Stats
@@ -755,14 +759,26 @@ func (f *fakeDocker) CheckAuth(ctx context.Context, auth dockerapi.RegistryAuth)
 	return err
 }
 
+// request records a call that asks ref's registry with auth and returns why it
+// fails.
+func (f *fakeDocker) request(method, ref string, auth dockerapi.RegistryAuth) error {
+	f.mu.Lock()
+	err, answer := f.enter(method), f.onRequest
+	f.mu.Unlock()
+	if err == nil && answer != nil {
+		err = answer(ref, auth)
+	}
+	return err
+}
+
 // DistributionInspect answers the failure or digest scripted for ref, and
 // 404 for a reference with neither.
-func (f *fakeDocker) DistributionInspect(_ context.Context, ref string, _ dockerapi.RegistryAuth) (dockerapi.Descriptor, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.enter("DistributionInspect"); err != nil {
+func (f *fakeDocker) DistributionInspect(_ context.Context, ref string, auth dockerapi.RegistryAuth) (dockerapi.Descriptor, error) {
+	if err := f.request("DistributionInspect", ref, auth); err != nil {
 		return dockerapi.Descriptor{}, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if err := f.regErr[ref]; err != nil {
 		return dockerapi.Descriptor{}, err
 	}
@@ -773,12 +789,12 @@ func (f *fakeDocker) DistributionInspect(_ context.Context, ref string, _ docker
 	return d, nil
 }
 
-func (f *fakeDocker) PullImage(_ context.Context, ref string, _ dockerapi.RegistryAuth) (pullStream, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.enter("PullImage"); err != nil {
+func (f *fakeDocker) PullImage(_ context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
+	if err := f.request("PullImage", ref, auth); err != nil {
 		return nil, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	msgs, ok := f.pulls[ref]
 	if !ok {
 		return nil, dkAPIError(404, "pull access denied for %s, repository does not exist", ref)

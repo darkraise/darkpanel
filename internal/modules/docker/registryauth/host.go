@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -56,12 +57,18 @@ type Host struct {
 	engine   Engine
 	lstat    func(string) (fs.FileInfo, error)
 	readFile func(string) ([]byte, error)
+
+	wait time.Duration // between two questions about a refused sign-in
+
+	mu     sync.Mutex
+	judged map[string]verdict // of each sign-in that a registry was sent and asked about in this call, by tag
+	used   map[string]bool    // the tags of the sign-ins that a registry took in this call
 }
 
 // New returns the host's sign-ins. engine is nil for a caller that asks no
 // registry.
 func New(env core.Env, engine Engine, lstat func(string) (fs.FileInfo, error), readFile func(string) ([]byte, error)) *Host {
-	return &Host{env: env, engine: engine, lstat: lstat, readFile: readFile}
+	return &Host{env: env, engine: engine, lstat: lstat, readFile: readFile, wait: askAgain, judged: map[string]verdict{}, used: map[string]bool{}}
 }
 
 func passwordAD(registry string) string { return "docker_registry_logins.password_ct." + registry }
@@ -167,6 +174,28 @@ func (h *Host) Put(ctx context.Context, l Login) error {
 }
 
 func stamp(t time.Time) string { return t.UTC().Format(timeFormat) }
+
+// Versions is, by registry, which sign-in is stored and since when it can be
+// used. A registry whose version changed may answer otherwise than before.
+func Versions(ctx context.Context, q querier) (map[string]string, error) {
+	rows, err := q.QueryContext(ctx, "SELECT registry, tag || ' ' || usable_since FROM docker_registry_logins")
+	if err != nil {
+		return nil, fmt.Errorf("registryauth: read the versions of the sign-ins: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var registry, version string
+		if err := rows.Scan(&registry, &version); err != nil {
+			return nil, fmt.Errorf("registryauth: read the versions of the sign-ins: %w", err)
+		}
+		out[registry] = version
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("registryauth: read the versions of the sign-ins: %w", err)
+	}
+	return out, nil
+}
 
 // markDue has the next image check ask registry about each of its images, and
 // the controller start that check at its next look at the host.

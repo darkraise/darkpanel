@@ -28,8 +28,8 @@ import (
 // plans, results and errors of the update and the update window, and checks
 // that no value comes back in an answer, a plan, an error, an effect, the
 // journal or the log (M12 A3, A7). The same goes for the passwords of registry
-// sign-ins, which the registry repeats in what it answers, and no table holds
-// them unsealed.
+// sign-ins, which the registry repeats in what it answers to a sign-in, a check
+// and a pull, and no table holds them unsealed.
 func TestM12NoSecretsAnywhere(t *testing.T) {
 	ctx := context.Background()
 	secrets := []string{"m12-env-value-one", "m12-env-value-two", "m12-registry-first", "m12-registry-second"}
@@ -220,6 +220,56 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 	if !strings.Contains(log.String(), "odd: [redacted]") {
 		t.Error("the log has nothing of an answer that the refusal sends the reader there for")
 	}
+	// Once it is stored, the registry repeats it to whatever uses it, and takes it no
+	// more or says nothing that the Engine knows.
+	icImage(h, "r.example/app:1", icDigest('3'), icDigest('3'))
+	icContainer(h, "private-1", "r.example/app:1", nil)
+	h.docker.pulls["r.example/app:1"] = []dockerapi.PullMessage{{Status: "Pull complete"}}
+	said := func(words string) string { return words + " " + secrets[2] + ", " + secrets[4] }
+	h.docker.onRequest = func(ref string, auth dockerapi.RegistryAuth) error {
+		if !strings.HasPrefix(ref, "r.example/") || auth.Password == "" {
+			return nil
+		}
+		return dkAPIError(500, "%s", said("denied:"))
+	}
+	for words, code := range map[string]errcode.Code{"unauthorized:": errcode.DockerRegistryRefused, "strange:": errcode.DockerRegistryUnreachable} {
+		for action, in := range map[string]string{"images.check": `{"force":true}`, "image.pull": `{"image":"r.example/app:1"}`} {
+			if v := signIn(secrets[2], nil); v.State != core.StateCompleted {
+				t.Fatalf("the sign-in ended %s: %+v", v.State, v.Error)
+			}
+			h.docker.onAuth = func(context.Context, dockerapi.RegistryAuth) error { return dkAPIError(500, "%s", said(words)) }
+			if action == "images.check" {
+				raw, err := eng.Read(ctx, admin, ref(action), json.RawMessage(in))
+				keep(string(raw), err)
+				if want := map[errcode.Code]string{errcode.DockerRegistryRefused: "current", errcode.DockerRegistryUnreachable: "unreachable"}[code]; !strings.Contains(string(raw), want) {
+					t.Errorf("a registry that says %q: the check answers %s, %v, want r.example/app:1 %s", words, raw, err, want)
+				}
+				continue
+			}
+			pv, err := eng.Plan(ctx, admin, ref(action), json.RawMessage(in), core.PlanOptions{})
+			keep(pv, err)
+			v, err := eng.Apply(ctx, admin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+			for err == nil && v.State == core.StateApplying {
+				time.Sleep(time.Millisecond)
+				v, err = eng.Change(ctx, v.ID)
+			}
+			keep(v, err)
+			feed, stop := mod.pulls.subscribe(ctx, v.ID)
+			if action == "image.pull" {
+				keep(plDrain(t, feed), nil)
+			}
+			stop()
+			// The pull goes on without a sign-in that is refused.
+			if goesOn := action == "image.pull" && code == errcode.DockerRegistryRefused; goesOn != (v.State == core.StateCompleted) ||
+				!goesOn && (v.Error == nil || v.Error.Code != string(code)) {
+				t.Errorf("a registry that says %q: docker.%s ended %s: %+v, want %s", words, action, v.State, v.Error, code)
+			}
+		}
+	}
+	if !strings.Contains(log.String(), "strange: [redacted]") {
+		t.Error("the log has nothing of an answer that the Engine does not know")
+	}
+	h.docker.onRequest = nil
 	first, second := signIn(secrets[2], nil), signIn(secrets[3], nil)
 	if first.State != core.StateCompleted || second.State != core.StateCompleted {
 		t.Fatalf("the sign-ins ended %s and %s", first.State, second.State)

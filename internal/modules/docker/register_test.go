@@ -202,7 +202,7 @@ var errRegEnough = errors.New("enough events")
 // TestRegPullHubIsShared: the hub the module creates is the one docker.image.pull
 // publishes to and the docker.pull stream reads from.
 func TestRegPullHubIsShared(t *testing.T) {
-	h := newDKHost(t)
+	h, _ := icHost(t)
 	const ref = "alpine:3.20"
 	h.docker.putImage(dkImage(ref, 1000))
 	if h.docker.pulls == nil {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
@@ -909,6 +911,238 @@ func TestRegistryInUpdates(t *testing.T) {
 	if got := icUpdates(t, h, k).RefusedSignIns; !slices.Equal(got, []string{"ghcr.io", "quay.io"}) {
 		t.Errorf("refused sign-ins %q, want ghcr.io and quay.io", got)
 	}
+}
+
+// Without a sign-in a private image says that it needs one, however its registry
+// and the Engine put it.
+func TestRegistryCheckNeedsSignIn(t *testing.T) {
+	r := newRegistryRig(t)
+	answers := map[string]error{
+		"ghcr.io/acme/a:1": &dockerapi.RegistryError{Status: 401, Message: "unauthorized"},
+		"ghcr.io/acme/b:1": &dockerapi.RegistryError{Status: 403, Message: "denied"},
+		"r.example/c:1":    dkAPIError(500, `Head "https://r.example/v2/c/manifests/1": no basic auth credentials`),
+		"ghcr.io/acme/d:1": dkAPIError(500, `Head "https://ghcr.io/v2/acme/d/manifests/1": denied: denied`),
+	}
+	r.uses(slices.Collect(maps.Keys(answers))...)
+	r.h.docker.regErr = answers
+	got := r.check(false)
+	for ref, answer := range answers {
+		if got[ref] != "needs registry sign-in" {
+			t.Errorf("%s: %q after %v, want that it needs a sign-in", ref, got[ref], answer)
+		}
+	}
+	if n := r.questions(); n != 0 {
+		t.Errorf("%d questions about a sign-in that nobody made", n)
+	}
+}
+
+// A sign-in that its registry takes no more is asked about once in a check, set
+// aside for whatever comes, and missed only by the private images.
+func TestRegistryCheckSetsAside(t *testing.T) {
+	r := newRegistryRig(t)
+	r.signIn("ghcr.io", "acme", "old")
+	r.uses("ghcr.io/acme/app:1", "ghcr.io/acme/site:1", "ghcr.io/acme/tool:1", "nginx:1.27")
+	requests := r.serves("ghcr.io", "new", "ghcr.io/acme/app:1", "ghcr.io/acme/tool:1")
+	want := map[string]string{"ghcr.io/acme/app:1": "registry sign-in refused", "ghcr.io/acme/tool:1": "registry sign-in refused",
+		"ghcr.io/acme/site:1": "current", "nginx:1.27": "current"}
+	if got := r.check(false); !maps.Equal(got, want) {
+		t.Errorf("the check says %v, want %v", got, want)
+	}
+	if got, want := requests(), []string{"ghcr.io/acme/app:1 old", "ghcr.io/acme/app:1", "ghcr.io/acme/site:1", "ghcr.io/acme/tool:1"}; !slices.Equal(got, want) {
+		t.Errorf("requests %q, want %q", got, want)
+	}
+	if state, entry := r.state("ghcr.io"); state != registryauth.Refused || entry || r.questions() != 1 {
+		t.Errorf("the sign-in is %s, in the file: %t, after %d questions; want it refused, gone from there, and one", state, entry, r.questions())
+	}
+	if got := icUpdates(t, r.h, r.k).RefusedSignIns; !slices.Equal(got, []string{"ghcr.io"}) {
+		t.Errorf("refused sign-ins %q, want ghcr.io", got)
+	}
+}
+
+// One set aside that is taken again is used in the check that finds it out.
+func TestRegistryCheckTakesBack(t *testing.T) {
+	for name, c := range map[string]struct {
+		force bool
+		wait  time.Duration
+	}{"every day": {false, 23 * time.Hour}, "forced": {true, 15 * time.Minute}} {
+		r := newRegistryRig(t)
+		r.signIn("ghcr.io", "acme", "right")
+		r.uses("ghcr.io/acme/app:1", "ghcr.io/acme/tool:1")
+		private := []string{"ghcr.io/acme/app:1", "ghcr.io/acme/tool:1"}
+		r.serves("ghcr.io", "locked for now", private...)
+		if got := r.check(true); got[private[0]] != "registry sign-in refused" {
+			t.Fatalf("%s: the check says %v", name, got)
+		}
+		r.h.clock.Advance(c.wait)
+		requests := r.serves("ghcr.io", "right", private...)
+		if got := r.check(c.force); got[private[0]] != "current" || got[private[1]] != "current" {
+			t.Errorf("%s: the check says %v, want both current", name, got)
+		}
+		if got, want := requests(), []string{private[0] + " right", private[1] + " right"}; !slices.Equal(got, want) || r.questions() != 1 {
+			t.Errorf("%s: requests %q after %d questions, want %q after one", name, got, r.questions(), want)
+		}
+		if state, entry := r.state("ghcr.io"); state != registryauth.Accepted || !entry {
+			t.Errorf("%s: the sign-in is %s, in the file: %t", name, state, entry)
+		}
+	}
+}
+
+// Docker Hub locks a user out after ten wrong sign-ins in five minutes: nothing
+// that repeats asks about a refused one more often than it may.
+func TestRegistryAsksRarely(t *testing.T) {
+	const app = "ghcr.io/acme/app:1"
+	r := newRegistryRig(t)
+	r.signIn("ghcr.io", "acme", "old")
+	r.uses(app)
+	r.serves("ghcr.io", "new", app)
+	if got := r.check(false); got[app] != "registry sign-in refused" || r.questions() != 1 {
+		t.Fatalf("the check says %v after %d questions", got, r.questions())
+	}
+	// Two days of checks that fail and are tried again.
+	for hour := 1; hour <= 46; hour++ {
+		r.h.clock.Advance(time.Hour)
+		if hour%2 == 0 {
+			r.h.docker.fail("ListContainers", errDKBoom)
+		}
+		if _, err := r.checked(false); (err != nil) != (hour%2 == 0) {
+			t.Fatalf("hour %d: %v", hour, err)
+		}
+		if want := 1 + hour/23; r.questions() != want {
+			t.Fatalf("hour %d: %d questions, want %d", hour, r.questions(), want)
+		}
+	}
+	// Then somebody presses Check now and pulls every minute.
+	before := r.questions()
+	for minute := 1; minute <= 45; minute++ {
+		r.h.clock.Advance(time.Minute)
+		if got := r.check(true); got[app] != "registry sign-in refused" {
+			t.Fatalf("minute %d: the check says %v", minute, got)
+		}
+		_, err := r.k.imagePull(newPullHub(r.h.clock)).Handler.Apply(context.Background(), r.h.env("chg1"), plInput(app))
+		if e := errcode.From(err); e.Code != errcode.DockerRegistryRefused || !strings.Contains(e.Detail, "it no longer accepts the sign-in") {
+			t.Fatalf("minute %d: the pull: %v", minute, err)
+		}
+		if want := minute / 15; r.questions()-before != want {
+			t.Fatalf("minute %d: %d questions, want %d", minute, r.questions()-before, want)
+		}
+	}
+}
+
+// A sign-in that is good and may not read an image stays what it is.
+func TestRegistryCheckLacksAccess(t *testing.T) {
+	for _, unchecked := range []bool{false, true} {
+		r := newRegistryRig(t)
+		r.signIn("ghcr.io", "acme", "right")
+		want := registryauth.Accepted
+		if unchecked {
+			want = registryauth.Unchecked
+			if _, err := r.h.db.Writer().Exec("UPDATE docker_registry_logins SET state = 'unchecked'"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.uses("ghcr.io/other/a:1", "ghcr.io/other/b:1")
+		r.asks(nil)
+		r.h.docker.onRequest = func(string, dockerapi.RegistryAuth) error {
+			return &dockerapi.RegistryError{Status: 403, Message: "denied"}
+		}
+		const lacks = "registry sign-in lacks access"
+		if got, want := r.check(false), map[string]string{"ghcr.io/other/a:1": lacks, "ghcr.io/other/b:1": lacks}; !maps.Equal(got, want) {
+			t.Errorf("the check says %v, want %v", got, want)
+		}
+		if state, entry := r.state("ghcr.io"); state != want || !entry || r.questions() != 1 {
+			t.Errorf("the sign-in is %s, in the file: %t, after %d questions; want it %s, there, and one", state, entry, r.questions(), want)
+		}
+	}
+}
+
+// Without a verdict of the registry's own nothing changes, whoever answers.
+func TestRegistryCheckNoVerdict(t *testing.T) {
+	for name, answer := range map[string]error{
+		"no answer":  dkAPIError(500, `Get "https://ghcr.io/v2/": dial tcp 192.0.2.7:443: i/o timeout`),
+		"a proxy":    dkAPIError(500, `Get "https://ghcr.io/v2/": Forbidden`),
+		"a firewall": dkAPIError(403, `Get "https://ghcr.io/v2/": denied: <html>Access denied</html>`),
+		"busy":       dkAPIError(500, `Get "https://ghcr.io/v2/": received unexpected HTTP status: 503 Service Unavailable`),
+	} {
+		for state, reason := range map[string]string{registryauth.Accepted: "unreachable", registryauth.Refused: "registry sign-in refused"} {
+			r := newRegistryRig(t)
+			r.signIn("ghcr.io", "acme", "right")
+			r.uses("ghcr.io/acme/app:1")
+			if state == registryauth.Refused {
+				r.serves("ghcr.io", "locked for now", "ghcr.io/acme/app:1")
+				r.check(false)
+				r.h.clock.Advance(23 * time.Hour)
+			}
+			before := *r.stored("ghcr.io")
+			r.asks(func(context.Context, dockerapi.RegistryAuth) error { return answer })
+			r.h.docker.onRequest = func(string, dockerapi.RegistryAuth) error { return dkAPIError(500, "denied: denied") }
+			if got := r.check(false)["ghcr.io/acme/app:1"]; got != reason || r.questions() != 1 {
+				t.Errorf("%s about an %s one: %q after %d questions, want %q after one", name, state, got, r.questions(), reason)
+			}
+			after := *r.stored("ghcr.io")
+			if before.AskedAt = after.AskedAt; after != before {
+				t.Errorf("%s: the row is %+v, want %+v", name, after, before)
+			}
+			if _, entry := r.state("ghcr.io"); entry != (state == registryauth.Accepted) {
+				t.Errorf("%s: an %s sign-in is in the file: %t", name, state, entry)
+			}
+		}
+	}
+}
+
+// Whatever changes the sign-in to a registry has the next check ask about that
+// registry's images, and about no others, before a day is over. A check that was
+// under way knew the sign-in of before.
+func TestRegistryImagesDue(t *testing.T) {
+	r := newRegistryRig(t)
+	const app, tool = "ghcr.io/acme/app:1", "ghcr.io/acme/tool:1"
+	r.uses(app, tool, "quay.io/acme/db:1", "nginx:1.27")
+	var asked []string
+	during := func() {}
+	answer := func(ref string, _ dockerapi.RegistryAuth) error {
+		asked = append(asked, ref)
+		if ref == tool {
+			first := during
+			during = func() {}
+			first()
+		}
+		return nil
+	}
+	r.h.docker.onRequest = answer
+	r.check(false)
+	due := func(what string) {
+		t.Helper()
+		if !icUpdates(t, r.h, r.k).RetryDue {
+			t.Errorf("after %s no check is due", what)
+		}
+		asked = nil
+		r.check(false)
+		if want := []string{app, tool}; !slices.Equal(asked, want) {
+			t.Errorf("after %s the check asked about %q, want %q", what, asked, want)
+		}
+		if icUpdates(t, r.h, r.k).RetryDue {
+			t.Errorf("a check is still due after the one that followed %s", what)
+		}
+	}
+	first := r.signIn("ghcr.io", "acme", "right")
+	due("a sign-in")
+	if v := r.undo(first.ID); v.State != core.StateReverted {
+		t.Fatalf("the undo ended %s: %+v", v.State, v.Error)
+	}
+	due("its undo")
+	r.signIn("ghcr.io", "acme", "right")
+	due("another sign-in")
+	r.change("logout", RegistryLogoutInput{Registry: "ghcr.io"})
+	due("a sign-out")
+
+	during = func() { r.signIn("ghcr.io", "acme", "right") }
+	r.check(true)
+	due("a sign-in while a check ran")
+	during = func() { r.signIn("ghcr.io", "acme", "newer") }
+	r.check(true)
+	due("a replacement while a check ran")
+	during = func() { r.change("logout", RegistryLogoutInput{Registry: "ghcr.io"}) }
+	r.check(true)
+	due("a sign-out while a check ran")
 }
 
 // tzif is a time zone file with the one offset hours east of UTC.

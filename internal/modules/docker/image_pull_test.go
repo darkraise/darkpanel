@@ -13,6 +13,8 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -170,9 +172,9 @@ func TestPLPlanRefusals(t *testing.T) {
 }
 
 func TestPLApplyPullsPublishesProgressAndReportsTheImage(t *testing.T) {
-	h := newDKHost(t)
+	h, k := icHost(t)
 	hub := newPullHub(h.clock)
-	def := h.dk().imagePull(hub)
+	def := k.imagePull(hub)
 	img := plImage(plRef)
 	h.docker.putImage(img)
 	h.docker.pulls = map[string][]dockerapi.PullMessage{plRef: {
@@ -211,56 +213,162 @@ func TestPLApplyPullsPublishesProgressAndReportsTheImage(t *testing.T) {
 	}
 }
 
+// However a pull fails, its feed ends with what the change says, in Darkpanel's
+// words.
 func TestPLApplyRefusalsFinishTheChange(t *testing.T) {
 	for name, c := range map[string]struct {
 		err  error
 		want errcode.Code
+		text string
 	}{
-		"registry refuses": {&dockerapi.APIError{StatusCode: 404, Message: "pull access denied"}, errcode.NotFound},
-		"engine down":      {dockerapi.ErrUnavailable, errcode.DockerEngineUnavailable},
+		"registry refuses": {&dockerapi.APIError{StatusCode: 404, Message: "pull access denied for busybox"}, errcode.DockerRegistryRefused,
+			"Docker Hub refused busybox:1.37: it asks for a sign-in, or has no such image; an admin can sign in under Registries on the host's Docker tab"},
+		"no such image": {&dockerapi.APIError{StatusCode: 404, Message: "manifest unknown"}, errcode.NotFound, "Docker Hub has no image busybox:1.37"},
+		"engine down":   {dockerapi.ErrUnavailable, errcode.DockerEngineUnavailable, "the Docker Engine is not reachable"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newDKHost(t)
+			h, k := icHost(t)
 			hub := newPullHub(h.clock)
-			def := h.dk().imagePull(hub)
 			h.docker.fail("PullImage", c.err)
-			_, err := def.Handler.Apply(context.Background(), h.env("chg1"), plInput(plRef))
+			_, err := k.imagePull(hub).Handler.Apply(context.Background(), h.env("chg1"), plInput(plRef))
 			if got := plCode(t, err); got != c.want {
 				t.Errorf("code %s, want %s", got, c.want)
 			}
 			ch, stop := hub.subscribe(context.Background(), "chg1")
 			defer stop()
-			if got := plDrain(t, ch); len(got) != 0 {
-				t.Errorf("events %v, want none from a pull that never started", plStatuses(got))
+			if got, want := plDrain(t, ch), []PullEvent{{Error: c.text}}; !reflect.DeepEqual(got, want) {
+				t.Errorf("events %+v, want %+v", got, want)
 			}
 		})
 	}
 }
 
 func TestPLApplyReportsAFailureInsideTheStream(t *testing.T) {
-	h := newDKHost(t)
+	h, k := icHost(t)
 	hub := newPullHub(h.clock)
-	k := h.dk()
+	refused := dockerapi.PullMessage{Error: "unauthorized: the token m1-secret has expired"}
 	d := &plDocker{fakeDocker: h.docker, steps: []plStep{
 		{msg: dockerapi.PullMessage{Status: "Pulling from library/busybox", ID: "1.37"}},
-		{msg: dockerapi.PullMessage{Status: "Downloading"}, err: errors.New("dockerapi: pull: unauthorized")},
+		{msg: refused, err: refused.Err()},
 	}}
 	k.d.docker = d
 	_, err := k.imagePull(hub).Handler.Apply(context.Background(), h.env("chg1"), plInput(plRef))
-	if err == nil || !strings.Contains(err.Error(), "unauthorized") {
-		t.Fatalf("Apply = %v, want an error naming the registry's message", err)
+	if got := plCode(t, err); got != errcode.DockerRegistryRefused || strings.Contains(err.Error(), "m1-secret") {
+		t.Fatalf("Apply = %v, want %s without the registry's words", err, errcode.DockerRegistryRefused)
 	}
 	if !d.closed {
 		t.Error("the pull stream was not closed")
 	}
 	ch, stop := hub.subscribe(context.Background(), "chg1")
 	defer stop()
-	want := []PullEvent{
-		{Status: "Pulling from library/busybox", ID: "1.37"},
-		{Status: "Downloading", Error: "dockerapi: pull: unauthorized"},
-	}
+	want := []PullEvent{{Status: "Pulling from library/busybox", ID: "1.37"}, {Error: errcode.From(err).Detail}}
 	if got := plDrain(t, ch); !reflect.DeepEqual(got, want) {
 		t.Errorf("events\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// lateRefusals is an Engine that has begun its answer when the registry refuses.
+type lateRefusals struct{ *fakeDocker }
+
+func (d lateRefusals) PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
+	s, err := d.fakeDocker.PullImage(ctx, ref, auth)
+	var refused *dockerapi.APIError
+	if errors.As(err, &refused) {
+		m := dockerapi.PullMessage{Error: refused.Message}
+		return &plStream{steps: []plStep{{msg: dockerapi.PullMessage{Status: "Pulling from acme"}}, {msg: m, err: m.Err()}}, closed: new(bool)}, nil
+	}
+	return s, err
+}
+
+// A pull uses the host's sign-in, goes on without one that its registry takes no
+// more, uses one that it takes again, and says in its feed what it does.
+func TestRegistryPull(t *testing.T) {
+	const (
+		ref     = "ghcr.io/acme/app:1"
+		who     = "ghcr.io refused " + ref + ": "
+		tab     = " under Registries on the host's Docker tab"
+		lost    = who + "it no longer accepts the sign-in stored on this host; "
+		without = "the sign-in to ghcr.io was refused; pulling without it"
+		again   = "ghcr.io accepts the sign-in again; pulling with it"
+	)
+	for name, c := range map[string]struct {
+		password string // of the sign-in, "" is none; the registry takes "right"
+		state    string
+		private  bool
+		requests []string
+		feed     []string
+		now      string
+		text     string // "" is a pull that works
+		off      string // the text while the docker module is off
+	}{
+		"public":                  {"", "", false, []string{ref}, nil, "", "", ""},
+		"private":                 {"", "", true, []string{ref}, nil, "", who + "it asks for a sign-in, or has no such image; an admin can sign in" + tab, who + "it asks for a sign-in, or has no such image; turn the docker module on to change its sign-ins"},
+		"private, signed in":      {"right", registryauth.Accepted, true, []string{ref + " right"}, nil, registryauth.Accepted, "", ""},
+		"public, no longer":       {"old", registryauth.Accepted, false, []string{ref + " old", ref}, []string{without}, registryauth.Refused, "", ""},
+		"private, no longer":      {"old", registryauth.Accepted, true, []string{ref + " old", ref}, []string{without}, registryauth.Refused, lost + "an admin can replace it" + tab + ", and Check now there asks ghcr.io again", lost + "turn the docker module on to change its sign-ins"},
+		"public, set aside":       {"old", registryauth.Refused, false, []string{ref}, nil, registryauth.Refused, "", ""},
+		"private, set aside":      {"old", registryauth.Refused, true, []string{ref}, nil, registryauth.Refused, lost + "an admin can replace it" + tab + ", and Check now there asks ghcr.io again", lost + "turn the docker module on to change its sign-ins"},
+		"private, accepted again": {"right", registryauth.Refused, true, []string{ref, ref + " right"}, []string{again}, registryauth.Accepted, "", ""},
+	} {
+		for _, late := range []bool{false, true} {
+			for _, off := range []bool{false, true} {
+				if off && c.off == "" {
+					continue
+				}
+				r := newRegistryRig(t)
+				if c.password != "" {
+					registryauthtest.SignIn(t, r.h.env(""), "ghcr.io", c.password)
+				}
+				if off {
+					if _, err := r.h.db.Writer().Exec("INSERT INTO core_meta (key, value) VALUES ('module_enabled.docker', '0')"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, err := r.h.db.Writer().Exec("UPDATE docker_registry_logins SET state = ?", c.state); err != nil && c.state != "" {
+					t.Fatal(err)
+				}
+				r.h.clock.Advance(time.Hour)
+				var private []string
+				if c.private {
+					private = []string{ref}
+				}
+				requests := r.serves("ghcr.io", "right", private...)
+				r.h.docker.pulls[ref] = []dockerapi.PullMessage{{Status: "Pull complete"}}
+				if late {
+					r.k.d.docker = lateRefusals{r.h.docker}
+				}
+				hub := newPullHub(r.h.clock)
+				_, err := r.k.imagePull(hub).Handler.Apply(context.Background(), r.h.env("chg1"), plInput(ref))
+				want := c.text
+				if off {
+					want = c.off
+				}
+				if e := errcode.From(err); want == "" && err != nil || want != "" && (e.Code != errcode.DockerRegistryRefused || e.Detail != want) {
+					t.Errorf("%s (late %t, off %t): %v, want %q", name, late, off, err, want)
+				}
+				if got := requests(); !slices.Equal(got, c.requests) {
+					t.Errorf("%s (late %t): requests %q, want %q", name, late, got, c.requests)
+				}
+				if got, _ := r.state("ghcr.io"); got != c.now {
+					t.Errorf("%s (late %t): the sign-in is %q, want %q", name, late, got, c.now)
+				}
+				ch, stop := hub.subscribe(context.Background(), "chg1")
+				feed := slices.DeleteFunc(plDrain(t, ch), func(e PullEvent) bool { return e.Status == "Pulling from acme" })
+				stop()
+				var wantFeed []PullEvent
+				for _, s := range c.feed {
+					wantFeed = append(wantFeed, PullEvent{Status: s})
+				}
+				if want == "" {
+					wantFeed = append(wantFeed, PullEvent{Status: "Pull complete"})
+				} else {
+					wantFeed = append(wantFeed, PullEvent{Error: want})
+				}
+				if !reflect.DeepEqual(feed, wantFeed) {
+					t.Errorf("%s (late %t): feed %+v, want %+v", name, late, feed, wantFeed)
+				}
+			}
+		}
 	}
 }
 

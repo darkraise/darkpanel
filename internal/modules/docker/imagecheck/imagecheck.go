@@ -6,7 +6,6 @@ package imagecheck
 import (
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -26,14 +25,40 @@ const (
 
 // The reasons of an Unknown status.
 const (
-	ReasonSignIn      = "needs registry sign-in"
-	ReasonNotFound    = "not found"
-	ReasonRateLimited = "rate limited"
-	ReasonUnreachable = "unreachable"
+	ReasonSignIn        = "needs registry sign-in"
+	ReasonSignInRefused = "registry sign-in refused"
+	ReasonNoAccess      = "registry sign-in lacks access"
+	ReasonNotFound      = "not found"
+	ReasonRateLimited   = "rate limited"
+	ReasonUnreachable   = "unreachable"
 	// These two are about the host: no registry was asked.
 	ReasonUnreadable          = "Docker cannot read the image"
 	ReasonUnreadableContainer = "Docker cannot read the container"
 )
+
+// Reason is an error of a DistributionInspect that names the reason of the
+// Unknown status it leads to.
+type Reason string
+
+func (r Reason) Error() string { return string(r) }
+
+// ReasonOf is the reason of the Unknown status of a reference whose registry
+// answered err: the one in its chain, or else what the answer says.
+func ReasonOf(err error) string {
+	var known Reason
+	if errors.As(err, &known) {
+		return string(known)
+	}
+	switch answer, _ := dockerapi.ClassifyRegistry(err); answer {
+	case dockerapi.AnswerRefused:
+		return ReasonSignIn
+	case dockerapi.AnswerNotFound:
+		return ReasonNotFound
+	case dockerapi.AnswerRateLimited, dockerapi.AnswerLockedOut:
+		return ReasonRateLimited
+	}
+	return ReasonUnreachable
+}
 
 // The image stores, as Store names them.
 const (
@@ -180,7 +205,7 @@ type Result struct {
 	LocalDigest, RegistryDigest string
 	Images                      []string  // the IDs of the images the host has had for the reference up to the registry's answer
 	CheckedAt                   time.Time // the last registry request, or the check of a pinned or local image
-	RetryAfter                  time.Time // zero unless the registry rate-limited the reference
+	RetryAfter                  time.Time // zero unless the registry rate-limited the reference, or the sign-in to it changed since
 }
 
 // API is the part of the Engine a check reads.
@@ -244,8 +269,8 @@ func known(now, before []string) []string {
 }
 
 // due reports whether a check of ref asks the registry: always with force,
-// otherwise when no registry answer stands, a rate limit's wait is over, or
-// the last answer is older than Interval.
+// otherwise when no registry answer stands, a rate limit's wait is over, the
+// sign-in to the registry changed, or the last answer is older than Interval.
 func due(prev Result, havePrev bool, now time.Time, force bool) bool {
 	switch {
 	case force || !havePrev || prev.Status == Pinned || prev.Status == Local:
@@ -302,17 +327,9 @@ func Check(ctx context.Context, api API, ref string, running []string, store str
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return Result{}, false, err
 		}
-		r.Status, r.Reason, r.Images = Unknown, ReasonUnreachable, prev.Images
-		var re *dockerapi.RegistryError
-		if errors.As(err, &re) {
-			switch re.Status {
-			case http.StatusUnauthorized, http.StatusForbidden:
-				r.Reason = ReasonSignIn
-			case http.StatusNotFound:
-				r.Reason = ReasonNotFound
-			case http.StatusTooManyRequests:
-				r.Reason, r.RetryAfter = ReasonRateLimited, now.Add(RateLimitWait)
-			}
+		r.Status, r.Reason, r.Images = Unknown, ReasonOf(err), prev.Images
+		if r.Reason == ReasonRateLimited {
+			r.RetryAfter = now.Add(RateLimitWait)
 		}
 		return r, true, nil
 	}

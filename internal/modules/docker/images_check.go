@@ -113,17 +113,22 @@ type NoInput struct{}
 type imagesCheckHandler struct{ k dk }
 
 // Read checks each reference in use, writes the answers to
-// docker_image_checks and answers what docker.images.updates would. A
-// reference whose image the Engine cannot show is unknown for that reason, one
-// the Engine refuses gets no row, and what a container it cannot show was made
-// from is not checked. When the Engine or the time is gone, the check fails, and
-// what it did not get to keeps its last row. A failed check stores its answers
-// too, so the next one asks no registry again.
+// docker_image_checks and answers what docker.images.updates would. The refused
+// sign-ins come first: a registry that takes its one again is asked about each
+// of its images. A reference whose image the Engine cannot show is unknown for
+// that reason, one the Engine refuses gets no row, and what a container it
+// cannot show was made from is not checked. When the Engine or the time is gone,
+// the check fails, and what it did not get to keeps its last row. A failed check
+// stores its answers too, so the next one asks no registry again.
 func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesCheckInput) (ImageUpdates, error) {
 	k := h.k
 	info, err := k.d.docker.Info(ctx)
 	if err != nil {
 		return ImageUpdates{}, engineError("engine", "", err)
+	}
+	signIns := k.signIns(env)
+	if err := signIns.Recheck(ctx, in.Force); err != nil {
+		return ImageUpdates{}, err
 	}
 	st := imagecheck.Store(info)
 	containers, err := k.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true})
@@ -138,6 +143,11 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 	if err != nil {
 		return ImageUpdates{}, err
 	}
+	// Before the rows: a sign-in that is stored in between makes them due.
+	versions, err := registryauth.Versions(ctx, env.DB.Read())
+	if err != nil {
+		return ImageUpdates{}, err
+	}
 	prev, err := loadChecks(ctx, env.DB)
 	if err != nil {
 		return ImageUpdates{}, err
@@ -148,7 +158,7 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 	)
 	for _, ref := range slices.Sorted(maps.Keys(users)) {
 		p, ok := prev[ref]
-		r, present, err := imagecheck.Check(ctx, checkEngine{k.d.docker}, ref, users[ref].images, st, p.Result, ok, now, in.Force)
+		r, present, err := imagecheck.Check(ctx, checkEngine{k.d.docker, signIns}, ref, users[ref].images, st, p.Result, ok, now, in.Force)
 		switch {
 		case refusedReference(err):
 			env.Log.Warn("docker: the Engine refuses an image reference", "reference", ref, "error", err)
@@ -171,7 +181,7 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 	if failed != nil {
 		ended = time.Time{}
 	}
-	if err := storeChecks(context.WithoutCancel(ctx), env.DB, results, users, ended); err != nil {
+	if err := storeChecks(context.WithoutCancel(ctx), env, results, users, versions, ended); err != nil {
 		return ImageUpdates{}, err
 	}
 	if failed != nil {
@@ -180,11 +190,20 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 	return k.updates(context.WithoutCancel(ctx), env)
 }
 
-// checkEngine is the Engine as an image check asks it, without a sign-in.
-type checkEngine struct{ dockerAPI }
+// checkEngine is the Engine as an image check asks it, with the host's sign-ins,
+// which a read that asks no registry leaves out.
+type checkEngine struct {
+	dockerAPI
+	signIns *registryauth.Host
+}
 
 func (e checkEngine) DistributionInspect(ctx context.Context, ref string) (dockerapi.Descriptor, error) {
-	return e.dockerAPI.DistributionInspect(ctx, ref, dockerapi.RegistryAuth{})
+	var d dockerapi.Descriptor
+	err := e.signIns.Ask(ctx, ref, func(auth dockerapi.RegistryAuth) (err error) {
+		d, err = e.dockerAPI.DistributionInspect(ctx, ref, auth)
+		return err
+	})
+	return d, err
 }
 
 // refusedReference reports whether err refuses the image reference itself.
@@ -410,7 +429,7 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		}
 		cu := ContainerUpdate{Name: name, Ref: ref, Project: project, Updatable: service && projectUpdatable(project, c.Labels[projectLabelDir])}
 		if chk, ok := checks[ref]; ok {
-			status, digest, err := chk.Image(ctx, checkEngine{k.d.docker}, c.ImageID, st)
+			status, digest, err := chk.Image(ctx, checkEngine{dockerAPI: k.d.docker}, c.ImageID, st)
 			switch {
 			case unreadable(err):
 				status = imagecheck.Unknown
@@ -534,7 +553,7 @@ func (k dk) taggedImage(ctx context.Context, c storedCheck, st string) (status, 
 		return c.Status, c.LocalDigest, nil
 	}
 	if err == nil {
-		status, digest, err = c.Image(ctx, checkEngine{k.d.docker}, img.ID, st)
+		status, digest, err = c.Image(ctx, checkEngine{dockerAPI: k.d.docker}, img.ID, st)
 	}
 	switch {
 	case unreadable(err):
@@ -645,13 +664,22 @@ func loadChecks(ctx context.Context, db *store.DB) (map[string]storedCheck, erro
 
 // storeChecks replaces docker_image_checks with results, so a reference no
 // longer in use leaves the table, and records when the pass ended, unless
-// at is zero.
-func storeChecks(ctx context.Context, db *store.DB, results []imagecheck.Result, users map[string]*refUsers, at time.Time) error {
-	err := db.Write(ctx, func(tx *sql.Tx) error {
+// at is zero. versions are those of the sign-ins at the start of the pass: a
+// sign-in that changed since has made the rows of its registry due, and so they
+// stay.
+func storeChecks(ctx context.Context, env core.Env, results []imagecheck.Result, users map[string]*refUsers, versions map[string]string, at time.Time) error {
+	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		now, err := registryauth.Versions(ctx, tx)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM docker_image_checks`); err != nil {
 			return err
 		}
 		for _, r := range results {
+			if registry := registryauth.Of(r.Ref); versions[registry] != now[registry] && r.Status != imagecheck.Pinned && r.Status != imagecheck.Local {
+				r.RetryAfter = env.Clock.Now()
+			}
 			projects, err := projectJSON(append([]string{}, slices.Sorted(maps.Keys(users[r.Ref].projects))...))
 			if err != nil {
 				return err
@@ -669,7 +697,7 @@ func storeChecks(ctx context.Context, db *store.DB, results []imagecheck.Result,
 		if at.IsZero() {
 			return nil
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO docker_image_check_pass (id, at) VALUES (1, ?)
+		_, err = tx.ExecContext(ctx, `INSERT INTO docker_image_check_pass (id, at) VALUES (1, ?)
 			ON CONFLICT (id) DO UPDATE SET at = excluded.at`, checkTime(at))
 		return err
 	})

@@ -1,11 +1,11 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -93,27 +94,50 @@ func (h imagePullHandler) Apply(ctx context.Context, env core.Env, in ImagePullI
 		return PulledImage{}, errors.New("docker: an image pull needs a change id")
 	}
 	defer h.hub.finish(env.ChangeID)
-	s, err := h.k.d.docker.PullImage(ctx, in.Image, dockerapi.RegistryAuth{})
+	publish := func(e PullEvent) { h.hub.publish(env.ChangeID, e) }
+	registry, repeated := registryauth.Name(registryauth.Of(in.Image)), false
+	err := h.k.signIns(env).Ask(ctx, in.Image, func(auth dockerapi.RegistryAuth) error {
+		switch {
+		case !repeated:
+		case auth == dockerapi.RegistryAuth{}:
+			publish(PullEvent{Status: "the sign-in to " + registry + " was refused; pulling without it"})
+		default:
+			publish(PullEvent{Status: registry + " accepts the sign-in again; pulling with it"})
+		}
+		repeated = true
+		return h.pull(ctx, in.Image, auth, publish)
+	})
 	if err != nil {
-		return PulledImage{}, engineError("image", in.Image, err)
-	}
-	defer func() { _ = s.Close() }()
-	for {
-		m, err := s.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			h.hub.publish(env.ChangeID, PullEvent{Status: m.Status, ID: m.ID, Error: err.Error()})
-			return PulledImage{}, fmt.Errorf("docker: pull %s: %w", in.Image, err)
-		}
-		h.hub.publish(env.ChangeID, pullEventOf(m))
+		err = engineError("image", in.Image, err)
+		e := errcode.From(err)
+		publish(PullEvent{Error: cmp.Or(e.Detail, e.Code.Title())})
+		return PulledImage{}, err
 	}
 	img, err := h.k.d.docker.InspectImage(ctx, in.Image)
 	if err != nil {
 		return PulledImage{}, engineError("image", in.Image, err)
 	}
 	return PulledImage{Image: in.Image, ID: img.ID, Digests: append([]string{}, img.RepoDigests...)}, nil
+}
+
+// pull has the Engine pull ref with auth and publishes its progress. Its error is
+// the registry's, which is for Ask alone.
+func (h imagePullHandler) pull(ctx context.Context, ref string, auth dockerapi.RegistryAuth, publish func(PullEvent)) error {
+	s, err := h.k.d.docker.PullImage(ctx, ref, auth)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = s.Close() }()
+	for {
+		m, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		publish(pullEventOf(m))
+	}
 }
 
 func pullEventOf(m dockerapi.PullMessage) PullEvent {

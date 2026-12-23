@@ -179,6 +179,89 @@ func takesOnly(password string) func(context.Context, dockerapi.RegistryAuth) er
 	}
 }
 
+// serves has registry take password alone, and give the images in private to
+// nobody without it. Its refusals repeat the password of a request. asked are the
+// requests for its images, each with the password it was made with.
+func (r *registryRig) serves(registry, password string, private ...string) (asked func() []string) {
+	r.asks(takesOnly(password))
+	var requests []string
+	r.h.docker.onRequest = func(ref string, auth dockerapi.RegistryAuth) error {
+		if registryauth.Of(ref) != registry {
+			return nil
+		}
+		r.h.docker.mu.Lock()
+		requests = append(requests, strings.TrimSpace(ref+" "+auth.Password))
+		r.h.docker.mu.Unlock()
+		switch {
+		case auth.Password == password:
+			return nil
+		case auth.Password != "":
+			return dkAPIError(500, `Get "https://%s/v2/": unauthorized: incorrect username or password %s`, registry, auth.Password)
+		case slices.Contains(private, ref):
+			return dkAPIError(500, `Head "https://%s/v2/manifests/1": denied: denied`, registry)
+		}
+		return nil
+	}
+	return func() []string {
+		r.h.docker.mu.Lock()
+		defer r.h.docker.mu.Unlock()
+		return slices.Clone(requests)
+	}
+}
+
+// uses puts a container of each image on the host, which its registry has
+// unchanged.
+func (r *registryRig) uses(refs ...string) {
+	for i, ref := range refs {
+		icImage(r.h, ref, icDigest(byte('1'+i)), icDigest(byte('1'+i)))
+		icContainer(r.h, fmt.Sprintf("uses-%d", i), ref, nil)
+	}
+}
+
+// check runs an image check and returns the reason of each unknown reference,
+// or else its status.
+func (r *registryRig) check(force bool) map[string]string {
+	r.t.Helper()
+	u, err := r.checked(force)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, ref := range u.References {
+		if out[ref.Ref] = ref.Reason; ref.Reason == "" {
+			out[ref.Ref] = ref.Status
+		}
+	}
+	return out
+}
+
+func (r *registryRig) checked(force bool) (ImageUpdates, error) {
+	r.t.Helper()
+	raw, err := r.eng.Read(context.Background(), registryAdmin, core.ActionRef{Name: "docker.images.check", Version: 1}, json.RawMessage(fmt.Sprintf(`{"force":%t}`, force)))
+	var out ImageUpdates
+	if err == nil {
+		err = json.Unmarshal(raw, &out)
+	}
+	return out, err
+}
+
+// state is that of the sign-in to registry, "" without one, and whether the file
+// has an entry for it.
+func (r *registryRig) state(registry string) (state string, entry bool) {
+	r.t.Helper()
+	if l := r.stored(registry); l != nil {
+		state = l.State
+	}
+	return state, strings.Contains(string(r.h.files[registryFile].Data), `"`+registryauth.Key(registry)+`"`)
+}
+
+// questions is how often a registry was asked about a sign-in.
+func (r *registryRig) questions() int {
+	r.h.docker.mu.Lock()
+	defer r.h.docker.mu.Unlock()
+	return len(r.h.docker.asked)
+}
+
 // wantProblem holds err to one definite refusal beside the field at path.
 func wantProblem(t *testing.T, what string, err error, code errcode.Code, path, text string) {
 	t.Helper()
@@ -931,5 +1014,53 @@ func TestRegistryLoginVerify(t *testing.T) {
 	r.h.files[registryFile] = dkFile{Mode: 0o600, Data: []byte("{}\n")}
 	if err := verify(good); err == nil {
 		t.Error("a file without the entry passes")
+	}
+}
+
+// A sign-in changes no container: it does not wait for a pull, which holds the
+// module's lock for as long as it takes, nor does it close the undo of the change
+// before it.
+func TestRegistryLoginBesideAPull(t *testing.T) {
+	r := newRegistryRig(t)
+	ctx := context.Background()
+	apply := func(action, in string) core.ChangeView {
+		t.Helper()
+		pv, err := r.eng.Plan(ctx, registryAdmin, core.ActionRef{Name: action, Version: 1}, json.RawMessage(in), core.PlanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := r.eng.Apply(ctx, registryAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	r.h.docker.put(dkContainer("web", dkRunning))
+	stop := apply("docker.container.stop", `{"container":"web"}`)
+	r.signIn("ghcr.io", "acme", "right")
+	if v := r.undo(stop.ID); v.State != core.StateReverted {
+		t.Errorf("the undo of the change before a sign-in ended %s: %+v", v.State, v.Error)
+	}
+
+	pulling, done := make(chan struct{}), make(chan struct{})
+	r.h.docker.pulls["busybox:1.37"] = []dockerapi.PullMessage{{Status: "Pulling from library/busybox"}}
+	r.h.docker.onRequest = func(string, dockerapi.RegistryAuth) error {
+		close(pulling)
+		<-done
+		return nil
+	}
+	pull := apply("docker.image.pull", `{"image":"busybox:1.37"}`)
+	select {
+	case <-pulling:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pull did not start")
+	}
+	if n := r.count("SELECT count(*) FROM core_locks WHERE key = 'docker'"); n != 1 {
+		t.Errorf("%d changes hold the module's lock, want the pull", n)
+	}
+	r.signIn("quay.io", "acme", "right")
+	close(done)
+	if v := r.ended(pull.ID); v.State != core.StateCompleted {
+		t.Errorf("the pull ended %s: %+v", v.State, v.Error)
 	}
 }

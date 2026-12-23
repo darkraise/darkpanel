@@ -20,10 +20,13 @@ const maxLogged = 200
 
 var addressPattern = lazyregexp.New(`[A-Za-z][A-Za-z0-9+.-]*://\S*`)
 
-// Name is what a message calls registry.
+// Name is what a message calls registry, which is "" when Of finds none.
 func Name(registry string) string {
-	if registry == Hub {
+	switch registry {
+	case Hub:
 		return "Docker Hub"
+	case "":
+		return "the registry"
 	}
 	return registry
 }
