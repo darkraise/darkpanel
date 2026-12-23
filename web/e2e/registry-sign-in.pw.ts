@@ -95,7 +95,7 @@ const theDialog = (page: Page, name: string) => page.getByRole("dialog", { name,
 
 // typeCode answers the code dialog, under which the form does not say that it asks.
 async function typeCode(page: Page, form: Locator) {
-  await expect(page.getByLabel("Authenticator code")).toBeFocused()
+  await expect(page.getByRole("textbox", { name: "Authenticator code" })).toBeFocused()
   await expect(form.getByText(/^Asking /)).toHaveCount(0)
   await page.keyboard.type("123456")
   await page.keyboard.press("Enter")
@@ -119,7 +119,7 @@ test("an admin signs in after a refused password, replaces the sign-in and remov
   const password = form.getByLabel("Password or token")
   await expect(form.getByText(host.refusal.detail)).toBeVisible()
   await expect(password).toBeFocused()
-  expect(await form.getByRole("textbox").evaluateAll((all) => all.map((el) => (el as HTMLInputElement).value))).toEqual(["ghcr.io", "acme-bot"])
+  expect(await form.getByRole("textbox").evaluateAll((all) => all.map((el) => (el as HTMLInputElement).value))).toEqual(["ghcr.io", "acme-bot", "wrong"])
 
   host.refusal = null
   await page.keyboard.press("ControlOrMeta+a")
