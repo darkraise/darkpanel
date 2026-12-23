@@ -64,6 +64,7 @@ type flow struct {
 	span       string       // "<From>-<To>" of the cell this copy of the flow is checked in
 	standIn    bool         // a missing route skips it rather than failing: a wild destination with no route of its family, or a wild source in a cell of a route without a path that no reply reaches, has nothing to protect
 	blackhole  bool         // the cell lies in a blackhole route, whose lookup the kernel answers with EINVAL
+	pathless   bool         // no routing table has a path to the cell, so no policy rule can route a reply there
 	fwdReplies []netip.Addr // the DNAT targets that answer this flow; their replies are routed with those sources, arriving on panelBridge
 	unicast    bool         // the wild end ranges over the whole unicast space, private and special-purpose ranges included, rather than the internet's
 	compared   bool         // compared with the before-state as a wild-source flow is: a flow the rules already cut does not refuse a change

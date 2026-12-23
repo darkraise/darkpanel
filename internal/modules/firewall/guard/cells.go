@@ -83,6 +83,7 @@ func (r *router) cellFlows(fl flow, before *fwstate.Loaded) []flow {
 	for _, c := range cells {
 		cf := fl
 		path := longestContaining(routes.paths, c.Rep)
+		cf.pathless = path < 0
 		if fl.wild == wildSrc {
 			cf.pkt.Src = c.Rep
 			if n := longestContaining(routes.noPath, c.Rep); n >= 0 && n >= path {

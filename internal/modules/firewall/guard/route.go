@@ -157,10 +157,13 @@ func (r *router) noReply(fl flow, src netip.Addr, mark uint32, from netip.Addr) 
 	// A reply's destination port is the client's and its TOS the socket's,
 	// both unknown here, and these lookups carry no uid. A mark set on the
 	// reply may select a policy route that no lookup here carries. A policy
-	// rule selecting by any of these may route a reply that the lookups miss.
-	for _, rule := range r.routeCuts(fl.pkt.Family == fwstate.V6).rules {
-		if rule.DstPort || rule.TOS || rule.UID || (rule.Mark && r.marksReplies(fl)) {
-			return false
+	// rule selecting by any of these may route a reply that the lookups miss,
+	// if any table has a path for it.
+	if !fl.pathless {
+		for _, rule := range r.routeCuts(fl.pkt.Family == fwstate.V6).rules {
+			if rule.DstPort || rule.TOS || rule.UID || (rule.Mark && r.marksReplies(fl)) {
+				return false
+			}
 		}
 	}
 	if from.IsValid() {

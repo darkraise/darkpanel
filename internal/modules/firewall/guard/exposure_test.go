@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
@@ -91,6 +93,41 @@ func TestW11b09IPv6LegOfADualStackBinding(t *testing.T) {
 	}
 	if g := check(v1r21HostRoutes(), v6Drop); !g.OK {
 		t.Errorf("guard = %+v, want OK: a host without an IPv6 route has nothing to protect on that leg", g)
+	}
+}
+
+// v6ByMark is a host whose IPv6 packets find a route only with a mark.
+type v6ByMark struct{ v1r21Fib }
+
+func (h v6ByMark) RouteGet(q netstat.RouteQuery) (netstat.Route, error) {
+	if q.Dst.Is6() && q.Mark == 0 {
+		return netstat.Route{}, netstat.ErrNoRoute
+	}
+	return h.v1r21Fib.RouteGet(q)
+}
+
+// TestIPv6LegOnATailnetHost: tailscaled marks replies and has policy rules
+// that select by the mark. A reply may then take a route that a lookup misses,
+// but not where no table of the host has one.
+func TestIPv6LegOnATailnetHost(t *testing.T) {
+	const marks = "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n" +
+		"-A PREROUTING -m conntrack --ctstate RELATED,ESTABLISHED -m connmark ! --mark 0x0/0xff0000 -j CONNMARK --restore-mark --nfmask 0xff0000 --ctmask 0xff0000\nCOMMIT\n"
+	check := func(routes ...netstat.Route) core.Guard {
+		t.Helper()
+		h := v6ByMark{v1r21Fib{&gHost{ifaces: ckIfaces(), table: append(v1r21HostRoutes(), routes...), rules: []netstat.Rule{
+			{Family: netstat.IPv6, Priority: 5210, Table: 254, Action: unix.FR_ACT_TO_TBL, Mark: true},
+			{Family: netstat.IPv6, Priority: 5270, Table: 52, Action: unix.FR_ACT_TO_TBL},
+		}}}}
+		st := v1r21State(t, w11b09Nat+v1r21Table(), marks+v1r21Table("-A INPUT -p tcp -m tcp --dport 443 -j DROP"))
+		return v1r21CheckHost(t, h, st, w11b09Plan("[::]:443"))
+	}
+	tailnet := v1r21Route("unicast", "fd7a:115c:a1e0::/48", "tailscale0", "fd7a:115c:a1e0::1", 52)
+	if g := check(tailnet); !g.OK {
+		t.Errorf("guard = %+v, want OK: no table has a route to the IPv6 internet", g)
+	}
+	const want = "exposure exp1 public from 2000::-3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff to [::]:443: unknown (the route back to 2000:: cannot be resolved"
+	if g := check(tailnet, v1r21Route("unicast", "::/0", "eth0", "2001:db8::1", 200)); g.OK || !strings.Contains(g.Message, want) {
+		t.Errorf("guard = %+v, want a refusal containing %q: a marked reply may take the route of table 200", g, want)
 	}
 }
 
