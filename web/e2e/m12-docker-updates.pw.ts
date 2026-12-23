@@ -49,8 +49,8 @@ async function boot(page: Page, scope: true | "operate"): Promise<Sent[]> {
 const change = (id: string, action: string) => ({ id, hostId: HOST_ID, action, version: 1, class: "compensable", state: "completed", actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null })
 
 async function projects(page: Page) {
-  await page.getByRole("tab", { name: "Containers" }).focus()
-  await page.keyboard.press("End")
+  await page.getByRole("tab", { name: "Projects" }).focus()
+  await page.keyboard.press("Enter")
   await expect(page.getByRole("list", { name: "Compose projects" })).toBeVisible()
 }
 

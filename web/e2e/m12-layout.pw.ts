@@ -1308,6 +1308,71 @@ for (const theme of THEMES) {
       }
     })
 
+    // The registry sign-ins: their tab in every state, the form, and the offers beside
+    // the images that a registry keeps back.
+    test(`docker-registries ${vp.width} ${theme}`, async ({ page }) => {
+      const shot = (state: string) => snap(page, here, "docker-registries", state)
+      const open = async (tab: string, output?: unknown) => {
+        if (output !== undefined) await answerRead(page, "docker.registry.list", output)
+        await page.goto(url(`/hosts/${HOST_ID}/docker?tab=${tab}`))
+      }
+      await boot(page, here, true)
+      await answerImages(page, m12.imagesRefused)
+      const LIST = /\/actions\/docker\.registry\.list\/v1\/read$/
+
+      await open("registries", "hang")
+      await expect(page.getByLabel("Loading the registry sign-ins")).toBeVisible()
+      await expect(page.getByRole("tab", { name: "Registries" }), "the chosen tab is in sight").toBeInViewport({ ratio: 1 })
+      await shot("loading")
+      await open("registries", "error")
+      await expect(page.getByText("Couldn't load the registry sign-ins")).toBeVisible()
+      await shot("error")
+      await page.unroute(LIST)
+      await page.route(LIST, (r) => r.fulfill(json({ type: "about:blank", title: "Unavailable", status: 409, detail: "action docker.registry.list/v1 is unavailable on this host: agent schema unknown", code: "module.unavailable" }, 409)))
+      await open("registries")
+      await expect(page.getByText("Update the agent on this host to use registry sign-ins.")).toBeVisible()
+      await shot("old-agent")
+      await open("registries", { registries: [] })
+      await expect(page.getByText("No registry sign-ins")).toBeVisible()
+      await shot("empty")
+      await open("registries", { registries: m12.signInsWorst })
+      await expect(page.getByRole("table", { name: "Registry sign-ins" }).getByRole("row")).toHaveCount(21)
+      await shot("worst")
+      await open("registries", { registries: m12.signInsDefault })
+      await expect(page.getByText("Unreadable")).toBeVisible()
+      await shot("default")
+
+      await page.getByRole("button", { name: "Sign in to a registry" }).click()
+      const form = page.getByRole("dialog", { name: "Sign in to a registry" })
+      await expect(form.getByLabel("Registry")).toBeFocused()
+      await shot("form")
+      await form.getByRole("button", { name: "Review change" }).click()
+      await expect(form.getByText("Name the registry")).toBeVisible()
+      await shot("form-missing")
+      await page.route(/\/actions\/docker\.registry\.login\/v1\/plan$/, (r) => {
+        const { detail, code, errors } = m12.signInRefusals.certificate
+        return r.fulfill(json({ type: "about:blank", title: detail, status: 409, detail, code, errors }, 409))
+      })
+      await form.getByLabel("Registry").fill("registry.internal.example:5000")
+      await form.getByLabel("User").fill("web-1")
+      await form.getByLabel("Password or token").fill("a-token")
+      await form.getByRole("button", { name: "Review change" }).click()
+      await expect(form.getByLabel("Registry")).toBeFocused()
+      await shot("form-refused")
+      await form.getByRole("button", { name: "Cancel" }).click()
+      await expect(form).toBeHidden()
+
+      for (const [updates, state] of [[m12.imagesRefused, "offers"], [m12.imagesAskedAgain, "offers-again"], [m12.imagesRefusedWorst, "offers-worst"]] as const) {
+        await answerImages(page, updates)
+        await open("containers")
+        await expect(page.getByRole("table", { name: "Docker containers" }).getByRole("button", { name: /^Replace the sign-in to / }).first()).toBeVisible()
+        await shot(state)
+        await open("projects")
+        await expect(page.getByRole("list", { name: "Compose projects" }).getByRole("button", { name: /^Replace the sign-in to / }).first()).toBeVisible()
+        await shot(`${state}-projects`)
+      }
+    })
+
     // UX-1: what a viewer, an operator and an admin of this host only see of
     // the Backups tab.
     test(`backups roles ${vp.width} ${theme}`, async ({ page }) => {
