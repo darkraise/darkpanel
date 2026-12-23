@@ -1,6 +1,6 @@
 import { useId, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { MoreHorizontal } from "lucide-react"
+import { ExternalLink, MoreHorizontal } from "lucide-react"
 import { Link } from "react-router"
 import { Alert, AlertDescription, type AlertVariant } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
@@ -76,6 +76,16 @@ export function Warning({ lines, label }: { lines: string[]; label?: string }) {
         </ul>
       </AlertDescription>
     </Alert>
+  )
+}
+
+// NewTab leads out of a form that keeps what was typed.
+export function NewTab({ to, children }: { to: string; children: string }) {
+  return (
+    <Link to={to} target="_blank" className="inline-flex max-w-full items-center gap-1 self-start text-sm underline underline-offset-4">
+      <span className="min-w-0 wrap-anywhere">{children}</span> <span className="sr-only">in a new tab</span>
+      <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+    </Link>
   )
 }
 

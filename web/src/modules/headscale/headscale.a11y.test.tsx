@@ -148,7 +148,7 @@ describe("the dialog that deploys a server", () => {
     await open()
     await pick("Host", host)
     await screen.findByText(said)
-    expect(screen.getByRole("link", { name: `Nginx Proxy Manager of ${host}` }).getAttribute("href")).toBe(`/hosts/${hostIdOf(host)}/npm`)
+    expect(screen.getByRole("link", { name: `Nginx Proxy Manager of ${host} in a new tab` }).getAttribute("href")).toBe(`/hosts/${hostIdOf(host)}/npm`)
     await sound()
     await pick("Publish through", "My own proxy on this host")
     expect(screen.queryByText(said)).toBeNull()

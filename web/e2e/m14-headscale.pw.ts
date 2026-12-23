@@ -120,7 +120,7 @@ inEveryView("a server is deployed and hosts are signed in to it", async (page, h
   await button(page, "Deploy server").click()
   const form = dialog(page, DEPLOY)
   await expect(field(form, "Host"), "the controller's host is proposed").toHaveText("web-1")
-  await expect(link(form, "DNS records")).toHaveAttribute("href", "/cloudflare/dns")
+  await expect(link(form, "DNS records in a new tab")).toHaveAttribute("href", "/cloudflare/dns")
   await pick(page, form, "Host", "web-3")
   await expect(form.getByText("Nginx Proxy Manager is not deployed on web-3.")).toBeVisible()
   await pick(page, form, "Host", "web-1")

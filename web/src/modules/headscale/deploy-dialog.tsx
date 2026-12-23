@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "react-router"
 import { readAction } from "@/api/client"
 import type { Host } from "@/api/types"
 import { CheckField, FormDialog, Picker, TextField } from "@/components/form-dialog"
@@ -8,14 +7,16 @@ import { ReadState } from "@/components/section"
 import { useFormPlan } from "@/lib/form-plan"
 import { NPM_ACTION_VERSION, npmFleetKey, type InstancesOutput } from "@/modules/npm/types"
 import { asSentences, atFields, baseProblem, DEFAULT_BASE, domainProblem, hostPath, useCloudflare, useHosts, useStatus, whyNotDeploy, type ServerReview } from "./headscale"
+import { NewTab } from "./parts"
 import type { KeptData, Server } from "./types"
 
 const DEPLOY = "headscale.server.deploy"
 type Proxy = "npm" | "own"
 
 // useNotPublic is why a host cannot publish a server through Nginx Proxy Manager, or nothing.
+// The form links to where that is mended, so it is read again when somebody comes back.
 function useNotPublic(host: Host | undefined): string | undefined {
-  const list = useQuery({ queryKey: npmFleetKey, queryFn: () => readAction<InstancesOutput>("npm.instance.list", NPM_ACTION_VERSION, {}) })
+  const list = useQuery({ queryKey: npmFleetKey, queryFn: () => readAction<InstancesOutput>("npm.instance.list", NPM_ACTION_VERSION, {}), refetchOnWindowFocus: true })
   const status = list.data?.instances.find((i) => i.hostId === host?.id)?.status
   if (host === undefined || status === undefined) return undefined
   if (!status.deployed) return `Nginx Proxy Manager is not deployed on ${host.name}.`
@@ -26,14 +27,6 @@ function useNotPublic(host: Host | undefined): string | undefined {
 function misfit({ domain, usable, reason }: KeptData, wanted: string): string | undefined {
   if (!usable) return asSentences(reason)
   return wanted === "" || wanted === domain ? undefined : `It belongs to the server ${domain}.`
-}
-
-function PageLink({ to, text }: { to: string; text: string }) {
-  return (
-    <Link to={to} className="self-start text-sm wrap-anywhere underline underline-offset-4">
-      {text}
-    </Link>
-  )
 }
 
 export interface DeployDialogProps {
@@ -135,7 +128,7 @@ export function DeployDialog({ servers, from, hidden, onCancel, onReview }: Depl
           note="A name whose DNS record points at this host. It cannot be changed later."
           onChange={changing((name: string) => setDomain(name.trim().toLowerCase()))}
         />
-        {cloudflare && <PageLink to="/cloudflare/dns" text="DNS records" />}
+        {cloudflare && <NewTab to="/cloudflare/dns">DNS records</NewTab>}
       </div>
       {kept !== null && (
         <CheckField
@@ -163,7 +156,7 @@ export function DeployDialog({ servers, from, hidden, onCancel, onReview }: Depl
           error={problems.proxy ?? plan.refused.proxy}
           onChange={changing((to: string) => setProxy(to as Proxy))}
         />
-        {host !== undefined && (problems.proxy ?? plan.refused.proxy) !== undefined && <PageLink to={hostPath(host.id, "/npm")} text={`Nginx Proxy Manager of ${host.name}`} />}
+        {host !== undefined && (problems.proxy ?? plan.refused.proxy) !== undefined && <NewTab to={hostPath(host.id, "/npm")}>{`Nginx Proxy Manager of ${host.name}`}</NewTab>}
       </div>
       {!using && (
         <CheckField id="hs-own-base" label="Change the ending of device names" note={`Otherwise they end in ${DEFAULT_BASE}.`} checked={ownBase} onChange={changing(setOwnBase)}>

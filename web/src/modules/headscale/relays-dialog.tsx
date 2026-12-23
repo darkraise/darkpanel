@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "react-router"
 import { ApiError, readAction } from "@/api/client"
 import { CheckField, FormDialog } from "@/components/form-dialog"
 import { ReadState } from "@/components/section"
@@ -8,6 +7,7 @@ import { useFormPlan } from "@/lib/form-plan"
 import type { DerpServers, DerpServerView, ServerStatus as DerpStatus } from "@/modules/derp/types"
 import { askHosts, askKey, refusedWhole, type ServerReview } from "./headscale"
 import { relayChoices, relaysOf } from "./manage"
+import { NewTab } from "./parts"
 import type { Seen } from "./states"
 
 // Option is a DERP server of the fleet, and why the devices of a server cannot use it.
@@ -45,8 +45,12 @@ export interface RelaysDialogProps {
 
 // RelaysDialog asks which relays the devices of a server may use.
 export function RelaysDialog({ server, outdated, hidden, onCancel, onReview }: RelaysDialogProps) {
-  // It asks once, so that nothing changes under whoever fills in the form.
-  const ask = useQuery({ queryKey: askKey(server.hostId, "relays"), queryFn: () => askRelays(server.hostId), staleTime: Infinity, gcTime: 0 })
+  // It asks once, so that nothing changes under whoever fills in the form, and again only when
+  // somebody who found no relay comes back.
+  const ask = useQuery({
+    queryKey: askKey(server.hostId, "relays"), queryFn: () => askRelays(server.hostId), staleTime: Infinity, gcTime: 0,
+    refetchOnWindowFocus: ({ state }) => state.data?.length === 0 && "always",
+  })
   const [tailscale, setTailscale] = useState(server.relaysFrom !== null)
   const [chosen, setChosen] = useState(server.relays.map((r) => r.hostId))
   const [submitted, setSubmitted] = useState(false)
@@ -107,10 +111,7 @@ export function RelaysDialog({ server, outdated, hidden, onCancel, onReview }: R
         ))}
         {ask.data?.length === 0 && (
           <p className="text-sm">
-            <span>No host runs a DERP server.</span>{" "}
-            <Link to="/derp" className="underline underline-offset-4">
-              DERP servers
-            </Link>
+            <span>No host runs a DERP server.</span> <NewTab to="/derp">DERP servers</NewTab>
           </p>
         )}
         {options.map((option) => {

@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest"
 import { focusedName } from "@/test/a11y"
 import { field, ok, onController, onHost, pick, press, showHeadscale, type, WEB_1, WITHOUT } from "@/test/headscale-stubs"
 import { makePlan, type FetchCall } from "@/test/utils"
-import { deployPlan, hostIdOf, hostLists, hosts, joinPlan, serverLists, userLists } from "./fixtures"
+import { deployPlan, derpServers, hostIdOf, hostLists, hosts, instances, joinPlan, serverLists, userLists } from "./fixtures"
 import { headscaleKey } from "./headscale"
 import type { HostOptions, Users } from "./types"
 
@@ -53,6 +53,19 @@ describe("the host to deploy on", () => {
     await act(async () => told!())
     await waitFor(() => expect(field("Host").textContent).toBe("web-2"))
   })
+
+  test("the pages that the form names open beside it, and what was mended there counts on the way back", async () => {
+    let found = instances
+    await open({ [onController("npm.instance.list")]: () => ok(found) })
+    await pick("Host", "web-3")
+    for (const name of ["DNS records in a new tab", "Nginx Proxy Manager of web-3 in a new tab"]) expect((await screen.findByRole("link", { name })).getAttribute("target"), name).toBe("_blank")
+    const why = "Nginx Proxy Manager is not deployed on web-3."
+    expect(screen.getByText(why)).toBeTruthy()
+    const [onWeb1] = instances.instances
+    found = { ...instances, instances: instances.instances.map((i) => (i.hostName === "web-3" ? { ...i, status: onWeb1!.status } : i)) }
+    act(() => void window.dispatchEvent(new Event("visibilitychange")))
+    await waitFor(() => expect(screen.queryByText(why)).toBeNull())
+  })
 })
 
 describe("the host to add", () => {
@@ -92,6 +105,17 @@ describe("the host to add", () => {
     await waitFor(() => expect(field("Host").textContent).toBe("web-1"))
     expect(focusedName()).toBe("tag:web")
   })
+})
+
+test("a relay that was made beside the form is offered on the way back", async () => {
+  let found: typeof derpServers = { ...derpServers, servers: [] }
+  showHeadscale(`/headscale/${WEB_1}`, { [onController("derp.server.list")]: () => ok(found) })
+  await press("Actions for hs.example.com")
+  await press("Relays", "menuitem")
+  expect((await screen.findByRole("link", { name: "DERP servers in a new tab" })).getAttribute("target")).toBe("_blank")
+  found = derpServers
+  act(() => void window.dispatchEvent(new Event("visibilitychange")))
+  expect(await screen.findByRole("checkbox", { name: "edge-1" })).toBeTruthy()
 })
 
 describe("whose device or key it is", () => {
