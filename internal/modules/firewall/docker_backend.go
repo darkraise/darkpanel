@@ -76,7 +76,7 @@ type dockerSeen struct {
 // dockerSeen reads those parts for the state st. A part that cannot be read
 // counts as one with nothing to tell.
 func (f fw) dockerSeen(ctx context.Context, env core.Env, cfg fwstate.Config, cur fwstate.Loaded, st dockerState) dockerSeen {
-	s := dockerSeen{pinBlocked: f.pinBlocked(st), forwarding: f.forwarding(env, cfg, cur, st.facts)}
+	s := dockerSeen{pinBlocked: f.pinBlocked(env, st), forwarding: f.forwarding(env, cfg, cur, st.facts)}
 	if g, err := f.hostGate(); err != nil {
 		env.Log.Warn("firewall: cannot read the unit of Darkpanel's table for Docker", "error", err)
 	} else {

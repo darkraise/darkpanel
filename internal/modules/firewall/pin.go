@@ -89,7 +89,7 @@ func (f fw) pinNow(ctx context.Context, env core.Env) (pinState, error) {
 // pinBlocked says why Darkpanel cannot write the pin, "" when it can. It asks
 // Docker nothing, so Docker may still refuse the file (daemonRefuses). The text
 // reads behind pinFailed.
-func (f fw) pinBlocked(st dockerState) string {
+func (f fw) pinBlocked(env core.Env, st dockerState) string {
 	switch {
 	case !st.available:
 		return st.reason
@@ -98,12 +98,12 @@ func (f fw) pinBlocked(st dockerState) string {
 	case !dockerfw.PinnedFrom(st.det.Version):
 		return "Docker knows this setting from 29.0 on, and this host has " + st.det.Version
 	}
-	return f.pinObstacle(st.start, st.startErr)
+	return f.pinObstacle(env, st.start, st.startErr)
 }
 
 // pinObstacle is the part of pinBlocked that needs no running Docker: its
 // settings and its file.
-func (f fw) pinObstacle(start dockerread.Start, startErr error) string {
+func (f fw) pinObstacle(env core.Env, start dockerread.Start, startErr error) string {
 	switch {
 	case startErr != nil:
 		return strings.TrimPrefix(startErr.Error(), dockerfw.DaemonFile+": ")
@@ -125,6 +125,14 @@ func (f fw) pinObstacle(start dockerread.Start, startErr error) string {
 	}
 	if _, err := dockerfw.PinBackend(file.Data); err != nil {
 		return err.Error()
+	}
+	if w, ok := env.Files.(core.WriteChecker); ok {
+		switch err := w.MayWrite(ID, dockerfw.DaemonFile); {
+		case errors.Is(err, syscall.ELOOP):
+			return "its directory is a link"
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
+			return strings.TrimPrefix(err.Error(), "platform: ")
+		}
 	}
 	if f.dockerd() == "" {
 		return "dockerd is neither in /usr/bin nor in /usr/sbin, so nothing can check the file with " + pinCheck
@@ -158,13 +166,14 @@ func (f fw) daemonRefuses(ctx context.Context, env core.Env) string {
 
 // pinReason is pinBlocked with Docker's judgement of the file as it is.
 func (f fw) pinReason(ctx context.Context, env core.Env, st dockerState) string {
-	return f.withJudgement(ctx, env, f.pinBlocked(st))
+	return f.withJudgement(ctx, env, f.pinBlocked(env, st))
 }
 
 // repinReason is pinReason for a pin that was there before: whether Docker
 // answers now does not matter.
 func (f fw) repinReason(ctx context.Context, env core.Env) string {
-	return f.withJudgement(ctx, env, f.pinObstacle(dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))))
+	start, err := dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))
+	return f.withJudgement(ctx, env, f.pinObstacle(env, start, err))
 }
 
 func (f fw) withJudgement(ctx context.Context, env core.Env, reason string) string {
@@ -173,6 +182,10 @@ func (f fw) withJudgement(ctx context.Context, env core.Env, reason string) stri
 	}
 	return f.daemonRefuses(ctx, env)
 }
+
+// pinWish is what a change does to the pin: it writes it (on) or takes it out. With
+// spare the change goes on where the file cannot be written after all.
+type pinWish struct{ on, spare bool }
 
 // withPin is c with the pin, or with a line that gives the reason against it.
 func withPin(c change, reason string) change {
@@ -195,7 +208,7 @@ func (f fw) withoutPin(ctx context.Context, env core.Env, c change) (change, err
 		return c, err
 	}
 	if !now.Darkpanel {
-		c.pin = &now.Darkpanel
+		c.pin = &pinWish{}
 		return c, nil
 	}
 	return c.pinned(false), nil
@@ -206,7 +219,7 @@ func (c change) pinned(on bool) change {
 	if on {
 		line = core.DiffLine{Op: "+", Text: pinLine}
 	}
-	c.pin, c.notes = &on, append(slices.Clone(c.notes), line)
+	c.pin, c.notes = &pinWish{on: on}, append(slices.Clone(c.notes), line)
 	return c
 }
 
@@ -219,13 +232,38 @@ func (f fw) pinChange(ctx context.Context, env core.Env, st dockerState) (change
 	return c.pinned(true), nil
 }
 
-// pinOp writes the pin (on) or takes it out.
-func (f fw) pinOp(on bool) dockerOp {
+// pinOp does what w says.
+func (f fw) pinOp(w pinWish) dockerOp {
 	op := dockerOp{Kind: core.EffectModify, Resource: deResourcePin, After: pinState{}, apply: f.unpin}
-	if on {
+	if w.on {
 		op.After, op.apply = pinState{Value: string(dockerfw.BackendIPTables), Darkpanel: true}, f.pin
 	}
+	if w.spare {
+		op.apply = f.pinOrNot
+	}
 	return op
+}
+
+// errPinWrite is in the errors of pin that say that the host did not take a file.
+var errPinWrite = errors.New("firewall: a file for Docker was not written")
+
+// unwritten is that error with what err says for the one who asked.
+func unwritten(err error) error {
+	return fmt.Errorf("%w: %w", errPinWrite, errcode.New(errcode.FirewallUnsupportedIntegration, pinFailed+strings.TrimPrefix(err.Error(), "platform: ")))
+}
+
+// pinOrNot is pin for a change that goes on without it where the host does not take
+// the file. The effect is then as before, and the status goes on to offer the pin.
+func (f fw) pinOrNot(ctx context.Context, env core.Env) error {
+	err := f.pin(ctx, env)
+	if !errors.Is(err, errPinWrite) {
+		return err
+	}
+	if now, nowErr := f.pinNow(ctx, env); nowErr != nil || now.Darkpanel {
+		return err
+	}
+	env.Log.Warn("firewall: the Docker integration is on, but nothing keeps Docker on iptables", "error", err)
+	return nil
 }
 
 // pin puts the setting into Docker's file and has Docker check the result. When
@@ -253,7 +291,7 @@ func (f fw) pin(ctx context.Context, env core.Env) error {
 			return errors.New("firewall: the file writer cannot make " + dir)
 		}
 		if err := maker.MakeDir(ctx, ID, dir); err != nil {
-			return fmt.Errorf("firewall: make %s: %w", dir, err)
+			return unwritten(err)
 		}
 	}
 	after := before
@@ -262,7 +300,7 @@ func (f fw) pin(ctx context.Context, env core.Env) error {
 		return err
 	}
 	if err = env.Files.Restore(ctx, ID, file); err != nil {
-		err = fmt.Errorf("firewall: write %s: %w", dockerfw.DaemonFile, err)
+		err = unwritten(err)
 	} else if f.daemonRefuses(ctx, env) != "" {
 		err = errcode.New(errcode.FirewallUnsupportedIntegration, pinFailed+"Docker does not accept the file with this setting in it. The file is as it was")
 	}

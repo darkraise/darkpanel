@@ -54,6 +54,7 @@ type e2eHost struct {
 	sysctl map[string]string
 	ran    []string // the ufw argument vectors run, in order
 	clock  *coretest.FakeClock
+	mayNot error // why the host does not take Docker's file
 }
 
 // newE2EHost builds a host from the golden scenario files (UFW's files and

@@ -56,6 +56,7 @@ var (
 	_ core.FileWriter     = (*Files)(nil)
 	_ core.DirMaker       = (*Files)(nil)
 	_ core.ManagedSweeper = (*Files)(nil)
+	_ core.WriteChecker   = (*Files)(nil)
 	_ core.UnitSetWriter  = (*Files)(nil)
 )
 
@@ -171,7 +172,10 @@ func (f *Files) openDir(dir string) (int, error) {
 		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_NO_SYMLINKS,
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, unix.ELOOP):
+		return -1, fmt.Errorf("platform: directory %s has a symbolic link in its path: %w", dir, err)
+	case err != nil:
 		return -1, fmt.Errorf("platform: open directory %s: %w", dir, err)
 	}
 	var st unix.Stat_t
@@ -468,6 +472,32 @@ func (f *Files) WriteFile(ctx context.Context, module, path string, data []byte,
 		return err
 	}
 	return f.edit(ctx, module, path, op.Kind, "", uint32(mode.Perm()), func([]byte) ([]byte, error) { return data, nil })
+}
+
+// MayWrite returns why WriteFile and Restore would refuse path, which module must
+// declare as a file or a unit file: the checks they make themselves, and a file
+// system or an attribute of the file (chattr +i) that lets nobody write.
+func (f *Files) MayWrite(module, path string) error {
+	if _, err := f.declaredFile(module, path); err != nil {
+		return err
+	}
+	dir, name := filepath.Split(path)
+	fd, err := f.openDir(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	if err := checkFileAt(fd, name, path); err != nil {
+		return err
+	}
+	if err := unix.Faccessat(fd, ".", unix.W_OK, 0); err != nil {
+		return fmt.Errorf("platform: directory %s cannot be written: %w", dir, err)
+	}
+	// The file is replaced, so its own mode does not matter.
+	if err := unix.Faccessat(fd, name, unix.W_OK, 0); err != nil && !errors.Is(err, unix.ENOENT) && !errors.Is(err, unix.EACCES) {
+		return fmt.Errorf("platform: %s cannot be written: %w", path, err)
+	}
+	return nil
 }
 
 // ReplaceBlock sets the content of block blockID in path, appending the block

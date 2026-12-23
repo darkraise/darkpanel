@@ -37,7 +37,7 @@ type change struct {
 	// DiscardForeign and Manual both set); prepare then skips
 	// dockerUserInUse.
 	discardForeign bool
-	pin            *bool       // the setting that keeps Docker on iptables: written, or taken out; nil leaves it
+	pin            *pinWish    // what becomes of the setting that keeps Docker on iptables; nil leaves it
 	pinOnly        bool        // the change is that setting alone
 	gate           *gateChange // what becomes of Darkpanel's nftables table for Docker; nil leaves it
 	gateOnly       bool        // the change is that table alone

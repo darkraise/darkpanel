@@ -68,7 +68,9 @@ func (f fw) dockerEnable() core.ActionDef {
 					return c, nil
 				}
 				c = withPin(c, f.pinReason(ctx, env, st))
-				c.pinOnly = st.cfg.Enabled && c.pin != nil
+				if c.pin != nil {
+					c.pinOnly, c.pin.spare = c.flag == nil, c.flag != nil
+				}
 				return c, nil
 			}
 		},

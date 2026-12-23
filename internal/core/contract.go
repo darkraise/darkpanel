@@ -1082,6 +1082,13 @@ type DirMaker interface {
 	MakeDir(ctx context.Context, module, dir string) error
 }
 
+// WriteChecker is implemented by the agent's FileWriter. MayWrite writes nothing and
+// returns why a write of the declared file path would be refused; it is
+// fs.ErrNotExist while the file's directory is missing.
+type WriteChecker interface {
+	MayWrite(module, path string) error
+}
+
 // ManagedSweeper is implemented by the agent's FileWriter. A write that is
 // killed leaves a temporary file beside the one it was to replace, with the
 // same content. SweepManaged removes those of the file name in the managed

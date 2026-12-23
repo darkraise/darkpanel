@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -34,7 +35,8 @@ type pkHost struct {
 	*deeHost
 	refuses string // what Docker does not take in the file
 	checked int    // how often dockerd ran
-	fail    int    // so many writes of the file fail
+	let     int    // so many writes of the file pass before some fail
+	fail    int    // so many fail then
 }
 
 func pkNewHost(t *testing.T, file string) *pkHost {
@@ -63,9 +65,13 @@ func (h *pkHost) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) 
 }
 
 func (h *pkHost) Restore(ctx context.Context, module string, e core.RestoreEntry) error {
-	if e.Path == pkFile && h.fail > 0 {
+	switch {
+	case e.Path != pkFile:
+	case h.let > 0:
+		h.let--
+	case h.fail > 0:
 		h.fail--
-		return errors.New("pk: the agent was killed")
+		return errors.New("pk: the disk is full")
 	}
 	return h.deeHost.Restore(ctx, module, e)
 }
@@ -73,6 +79,14 @@ func (h *pkHost) Restore(ctx context.Context, module string, e core.RestoreEntry
 // MakeDir makes a directory below the root, as platform.Files does.
 func (h *e2eHost) MakeDir(_ context.Context, _, dir string) error {
 	return os.MkdirAll(filepath.Join(h.root, dir), 0o750)
+}
+
+// MayWrite says what the test has the host say about Docker's file.
+func (h *e2eHost) MayWrite(module, path string) error {
+	if module != ID || path != pkFile {
+		return fmt.Errorf("pk: may %s write %s", module, path)
+	}
+	return h.mayNot
 }
 
 func (h *pkHost) env() core.Env {
@@ -275,11 +289,15 @@ func TestPinBlocked(t *testing.T) {
 			h.write(pkUnit, []byte(unit("--config-file=/srv/d.json")))
 			h.write("/srv/d.json", []byte("{}"))
 		}, "Docker reads /srv/d.json instead", false},
-		"the key is there":       {`{"firewall-backend": "iptables"}`, nil, `"firewall-backend" is set to "iptables" already in /etc/docker/daemon.json`, false},
-		"an empty value":         {`{"firewall-backend": ""}`, nil, `"firewall-backend" has an empty value in /etc/docker/daemon.json`, false},
-		"a file Docker refuses":  {`{"s3cret": 1}`, func(_ *testing.T, h *pkHost) { h.refuses = "s3cret" }, "Docker refuses the file; " + check + " says why", true},
-		"a link":                 {"", func(t *testing.T, h *pkHost) { h.write("/srv/d.json", []byte("{}")); pkLink(t, h) }, "it is not a regular file", false},
-		"no dockerd to check it": {pkBefore, func(t *testing.T, h *pkHost) { pkRemove(t, h, "/usr/bin/dockerd") }, "dockerd is neither in /usr/bin nor in /usr/sbin, so nothing can check the file with " + check, false},
+		"the key is there":      {`{"firewall-backend": "iptables"}`, nil, `"firewall-backend" is set to "iptables" already in /etc/docker/daemon.json`, false},
+		"an empty value":        {`{"firewall-backend": ""}`, nil, `"firewall-backend" has an empty value in /etc/docker/daemon.json`, false},
+		"a file Docker refuses": {`{"s3cret": 1}`, func(_ *testing.T, h *pkHost) { h.refuses = "s3cret" }, "Docker refuses the file; " + check + " says why", true},
+		"a link":                {"", func(t *testing.T, h *pkHost) { h.write("/srv/d.json", []byte("{}")); pkLink(t, h) }, "it is not a regular file", false},
+		"a directory that others can write": {pkBefore, func(_ *testing.T, h *pkHost) {
+			h.mayNot = errors.New("platform: directory /etc/docker/ is writable by group or others")
+		}, "directory /etc/docker/ is writable by group or others", false},
+		"a directory that is a link": {pkBefore, func(_ *testing.T, h *pkHost) { h.mayNot = fmt.Errorf("platform: a link: %w", syscall.ELOOP) }, "its directory is a link", false},
+		"no dockerd to check it":     {pkBefore, func(t *testing.T, h *pkHost) { pkRemove(t, h, "/usr/bin/dockerd") }, "dockerd is neither in /usr/bin nor in /usr/sbin, so nothing can check the file with " + check, false},
 	} {
 		h := pkNewHost(t, tt.file)
 		if tt.cause != nil {
@@ -352,6 +370,31 @@ func TestPinRefused(t *testing.T) {
 		h.is(t, "refused", before, false)
 		if c, err := readDockerConfig(t.Context(), h.db); err != nil || c.Enabled {
 			t.Errorf("the integration is on: %t, %v; want everything as before", c.Enabled, err)
+		}
+	}
+}
+
+// TestPinNotWritten: a host that does not take Docker's file costs the integration
+// nothing but the setting, and the repair that asks for it alone fails.
+func TestPinNotWritten(t *testing.T) {
+	for _, before := range []string{pkBefore, ""} {
+		for _, fail := range []int{1} {
+			h := pkNewHost(t, before)
+			h.fail = fail
+			deeConfirm(t, h.engine(t), pkOn, pkEnable)
+			h.is(t, fmt.Sprintf("enabled, %d writes fail", fail), before, false)
+			if c, err := readDockerConfig(t.Context(), h.db); err != nil || !c.Enabled || h.fail > 0 {
+				t.Errorf("%d writes fail: the integration is on: %t, %v", fail, c.Enabled, err)
+			}
+			if b := deeRead[DockerStatus](t, h.deeHost, "firewall.docker").Backend; b.Pin != pinUnset {
+				t.Errorf("the status says %q, want the setting offered again", b.Pin)
+			}
+			h.fail = fail
+			_, cv, err := deePlanApply(t, h.engine(t), pkRepair, pkEnable)
+			if text := fmt.Sprintf("%+v", cv.Error); err != nil || cv.State != core.StateReverted || !strings.Contains(text, "Docker's backend cannot be kept in /etc/docker/daemon.json: pk: the disk is full") {
+				t.Errorf("the repair, %d writes fail: %s, %s, %v; want it failed", fail, cv.State, text, err)
+			}
+			h.is(t, fmt.Sprintf("the repair, %d writes fail", fail), before, false)
 		}
 	}
 }
