@@ -65,9 +65,9 @@ type deps struct {
 	// firewallIntegration reports whether the firewall's Docker integration
 	// is on.
 	firewallIntegration func(ctx context.Context, env core.Env) (bool, error)
-	// backendUnpinned reports whether an update of Docker may change the
-	// firewall backend of a host with that integration.
-	backendUnpinned func(ctx context.Context, env core.Env) (bool, error)
+	// updateNotice is what the plan of an update of Docker says about its
+	// firewall backend, "" for nothing.
+	updateNotice func(ctx context.Context, env core.Env) (string, error)
 }
 
 type module struct{ d deps }
@@ -98,7 +98,7 @@ func productionDeps() deps {
 		purge:         platform.NewPurge(),
 
 		firewallIntegration: firewallDockerFlag,
-		backendUnpinned:     firewall.BackendUnpinned,
+		updateNotice:        firewall.UpdateNotice,
 	}
 }
 

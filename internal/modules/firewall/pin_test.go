@@ -527,30 +527,39 @@ func TestPinOnly(t *testing.T) {
 	}
 }
 
-// TestBackendUnpinned: an update of Docker can change its backend only where the
-// integration is on and nothing names one, and an admin can prevent it only on
-// iptables from Docker 29.0 on.
-func TestBackendUnpinned(t *testing.T) {
+// TestUpdateNotice: an update of Docker can change its backend only where the
+// integration is on and nothing names one, on iptables from Docker 29.0 on. Its plan
+// then names the way to prevent it, or what is in the way.
+func TestUpdateNotice(t *testing.T) {
+	const (
+		may   = "Docker may change its firewall backend with this update. "
+		offer = may + `To stay on iptables, choose "Keep iptables" on the Firewall page first`
+		not   = may + "Docker's backend cannot be kept in /etc/docker/daemon.json: "
+	)
+	unit := func(option string) []byte { return []byte("[Service]\nExecStart=/usr/bin/dockerd " + option + "\n") }
 	for name, tt := range map[string]struct {
 		off   bool
 		cause func(h *pkHost)
-		want  bool
+		want  string
 	}{
-		"nothing names a backend": {false, func(*pkHost) {}, true},
-		"Docker does not answer":  {false, func(h *pkHost) { h.docker.err = dockerapi.ErrUnavailable }, true},
-		"the integration is off":  {true, func(*pkHost) {}, false},
-		"daemon.json names one":   {false, func(h *pkHost) { h.write(pkFile, []byte(pkAfter)) }, false},
-		"an option names one": {false, func(h *pkHost) {
-			h.write(pkUnit, []byte("[Service]\nExecStart=/usr/bin/dockerd --firewall-backend iptables\n"))
-		}, false},
-		"Docker uses nftables":     {false, func(h *pkHost) { h.docker.info.FirewallBackend.Driver = "nftables" }, false},
-		"the setting is not known": {false, func(h *pkHost) { h.docker.info.ServerVersion = "28.5.2" }, false},
+		"nothing names a backend":  {false, func(*pkHost) {}, offer},
+		"Docker does not answer":   {false, func(h *pkHost) { h.docker.err = dockerapi.ErrUnavailable }, offer},
+		"the integration is off":   {true, func(*pkHost) {}, ""},
+		"daemon.json names one":    {false, func(h *pkHost) { h.write(pkFile, []byte(pkAfter)) }, ""},
+		"an option names one":      {false, func(h *pkHost) { h.write(pkUnit, unit("--firewall-backend iptables")) }, ""},
+		"Docker uses nftables":     {false, func(h *pkHost) { h.docker.info.FirewallBackend.Driver = "nftables" }, ""},
+		"the setting is not known": {false, func(h *pkHost) { h.docker.info.ServerVersion = "28.5.2" }, ""},
+		"Docker reads another file": {false, func(h *pkHost) {
+			h.write(pkUnit, unit("--config-file=/srv/d.json"))
+			h.write("/srv/d.json", []byte("{}"))
+		}, not + "Docker reads /srv/d.json instead"},
+		"an empty value names none": {false, func(h *pkHost) { h.write(pkFile, []byte(`{"firewall-backend": ""}`)) }, not + `"firewall-backend" has an empty value in /etc/docker/daemon.json`},
 	} {
 		h := pkNewHost(t, "")
 		(&nbHost{deeHost: h.deeHost}).store(t, dockerConfig{Enabled: !tt.off, Settings: dockerfw.DefaultSettings()})
 		tt.cause(h)
-		if got, err := h.fw().backendUnpinned(t.Context(), h.env()); err != nil || got != tt.want {
-			t.Errorf("%s: %t, %v; want %t", name, got, err, tt.want)
+		if got, err := h.fw().updateNotice(t.Context(), h.env()); err != nil || got != tt.want {
+			t.Errorf("%s: %q, %v; want %q", name, got, err, tt.want)
 		}
 	}
 }

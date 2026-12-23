@@ -440,22 +440,31 @@ func (f fw) dockerHash() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// BackendUnpinned reports whether an update of Docker may change its firewall
-// backend and an admin can still prevent that on the Firewall page: the Docker
-// integration is on, Docker uses iptables, and nothing names a backend.
-func BackendUnpinned(ctx context.Context, env core.Env) (bool, error) {
-	return productionFW().backendUnpinned(ctx, env)
+// UpdateNotice is what the plan of an update of Docker says when the update may
+// change Docker's firewall backend: the Docker integration is on, Docker uses
+// iptables, and nothing names a backend. It names the way to prevent that on the
+// Firewall page, or what is in its way, and is "" elsewhere.
+func UpdateNotice(ctx context.Context, env core.Env) (string, error) {
+	return productionFW().updateNotice(ctx, env)
 }
 
-func (f fw) backendUnpinned(ctx context.Context, env core.Env) (bool, error) {
+func (f fw) updateNotice(ctx context.Context, env core.Env) (string, error) {
 	cfg, err := readDockerConfig(ctx, env.DB)
 	if err != nil || !cfg.Enabled {
-		return false, err
+		return "", err
 	}
-	if start, _ := dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root)); start.SetIn != "" {
-		return false, nil
+	start, startErr := dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))
+	if start.Backend != "" {
+		return "", nil
 	}
-	// Without an answer nobody knows better than that nothing names a backend.
+	// Without an answer nobody knows better than that Docker uses iptables.
 	info, err := f.d.docker.Info(ctx)
-	return err != nil || dockerread.Driver(info) == string(dockerfw.BackendIPTables) && dockerfw.PinnedFrom(info.ServerVersion), nil
+	if err == nil && (dockerread.Driver(info) != string(dockerfw.BackendIPTables) || !dockerfw.PinnedFrom(info.ServerVersion)) {
+		return "", nil
+	}
+	const notice = "Docker may change its firewall backend with this update. "
+	if reason := f.pinObstacle(env, start, startErr); reason != "" {
+		return notice + pinFailed + reason, nil
+	}
+	return notice + `To stay on iptables, choose "Keep iptables" on the Firewall page first`, nil
 }

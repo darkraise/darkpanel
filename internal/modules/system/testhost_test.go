@@ -81,15 +81,15 @@ type sysHost struct {
 	uname    string
 	journal  *shJournal
 
-	docker   *shDocker
-	signIns  error // what keeps the file of the registry sign-ins from being deleted
-	reboot   *shReboot
-	purge    *shPurge
-	keyring  []byte
-	fwOn     bool
-	unpinned bool              // an update of Docker may change its firewall backend
-	changes  int               //nolint:unused // shared helper of the system module's action tests
-	last     map[string]string // action → id of its last successful applyTask
+	docker  *shDocker
+	signIns error // what keeps the file of the registry sign-ins from being deleted
+	reboot  *shReboot
+	purge   *shPurge
+	keyring []byte
+	fwOn    bool
+	notice  string            // what the firewall has to say about an update of Docker
+	changes int               //nolint:unused // shared helper of the system module's action tests
+	last    map[string]string // action → id of its last successful applyTask
 }
 
 func newSysHost(t *testing.T) *sysHost {
@@ -162,7 +162,7 @@ func (h *sysHost) mod() module {
 			defer h.mu.Unlock()
 			return h.fwOn, nil
 		},
-		backendUnpinned: func(context.Context, core.Env) (bool, error) { return h.unpinned, nil },
+		updateNotice: func(context.Context, core.Env) (string, error) { return h.notice, nil },
 	}}
 }
 
