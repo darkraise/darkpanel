@@ -566,7 +566,7 @@ func TestRepoInitLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := controller.Kit{Location: location, Password: pw, ResticVersion: version,
-		RestoreCommand: "RESTIC_PASSWORD=<password> restic -r " + location + " restore latest --tag run,kind:files --target /restore",
+		RestoreCommand: "RESTIC_PASSWORD='<password>' restic -r " + location + " restore latest --tag run,kind:files --target /restore",
 		AlsoNeeded: "the access key AKIA1 and its secret key for https://minio:9000; the command restores one snapshot, the newest of files. " +
 			"Each backup plan has files snapshots of its own, and volumes and database dumps have theirs: to list them, put snapshots --tag run " +
 			"in place of restore and what follows it; to restore another, put its id in place of latest --tag run,kind:files"}

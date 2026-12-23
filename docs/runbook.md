@@ -535,8 +535,8 @@ keep their owners.
 1. Install restic from its
    [releases](https://github.com/restic/restic/releases), at least the version
    the kit names.
-2. Set the password from the kit and, for S3 or B2, the destination's
-   credentials:
+2. Set the password from the kit, inside the quotes so that the shell reads
+   nothing in it, and, for S3 or B2, the destination's credentials:
 
 ```sh
 export RESTIC_PASSWORD='<password>'

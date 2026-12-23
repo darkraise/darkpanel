@@ -132,7 +132,7 @@ export const recoveryKit = {
   location: "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1",
   password: "tide-ochre-lantern-48-frost-velvet-quarry-91",
   resticVersion: "0.20.0",
-  restoreCommand: "RESTIC_PASSWORD=<password> restic -r s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1 restore latest --tag run,kind:files --target /restore",
+  restoreCommand: "RESTIC_PASSWORD='<password>' restic -r s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1 restore latest --tag run,kind:files --target /restore",
   alsoNeeded: "the access key AKIAIOSFODNN7EXAMPLE and its secret key for https://s3.eu-central-1.amazonaws.com; the command restores one snapshot, the newest of files. Each backup plan has files snapshots of its own, and volumes and database dumps have theirs: to list them, put snapshots --tag run in place of restore and what follows it; to restore another, put its id in place of latest --tag run,kind:files",
 }
 

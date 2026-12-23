@@ -105,15 +105,16 @@ const latestRunFiles = "latest --tag run,kind:files"
 // KitOf is the recovery kit of the repository at location of the
 // destination t, opened with password, made with restic version. Its
 // restore command names the password as the literal text <password>, so
-// Password is the kit's only secret. The kit is made before any backup plan,
-// so it names none: it tells how to find what each of them stored.
+// Password is the kit's only secret, and in quotes, since a host can choose the
+// one it reveals and it is pasted into a shell. The kit is made before any
+// backup plan, so it names none: it tells how to find what each of them stored.
 func KitOf(t Target, location, password, version string) Kit {
 	repo := location
 	if strings.Contains(repo, "[") {
 		// A shell reads the brackets of an IPv6 address as a file pattern.
 		repo = "'" + repo + "'"
 	}
-	restic, needed := "RESTIC_PASSWORD=<password> restic -r "+repo, t.alsoNeeded()
+	restic, needed := "RESTIC_PASSWORD='<password>' restic -r "+repo, t.alsoNeeded()
 	if t.Kind == KindSFTP && t.Port != defaultSFTPPort {
 		// No location names the port: only restic's URL form could.
 		port := strconv.Itoa(t.Port)

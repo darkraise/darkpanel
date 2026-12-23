@@ -249,11 +249,12 @@ sends it with the destination's credentials to the host, which seals its own
 copy and runs `restic init`. The result is the **recovery kit**, shown once:
 the location, the password, the restic version, a one-line restore command
 and what else a restore needs, the provider's credentials for S3 and B2 or
-SSH access to the SFTP path, with its port when that is not 22. The command
-restores one snapshot: the newest of files that a backup plan took, never what
-a restore in place overwrote. Each plan has files snapshots of its own, and
-volumes and database dumps have theirs: the kit says how to list them and
-restore another, and the
+SSH access to the SFTP path, with its port when that is not 22. Put the
+password in place of `<password>` in the command and keep the quotes around it,
+so that the shell reads nothing in it. The command restores one snapshot: the
+newest of files that a backup plan took, never what a restore in place
+overwrote. Each plan has files snapshots of its own, and volumes and database
+dumps have theirs: the kit says how to list them and restore another, and the
 [runbook](../../runbook.md#restoring-a-host-from-its-backups) goes through them
 all. Copy the kit or download it as
 `<host>-recovery-kit.txt`, and keep it outside Darkpanel. When you close the

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os/exec"
 	"path"
 	"strings"
 	"testing"
@@ -93,7 +94,7 @@ func TestKitOf(t *testing.T) {
 	} {
 		location := c.target.Location("web-1")
 		kit := controller.KitOf(c.target, location, "pw", "0.20.0")
-		if want := "RESTIC_PASSWORD=<password> restic -r " + c.command; kit.RestoreCommand != want {
+		if want := "RESTIC_PASSWORD='<password>' restic -r " + c.command; kit.RestoreCommand != want {
 			t.Errorf("%s: restore command\n%s\nwant\n%s", c.name, kit.RestoreCommand, want)
 		}
 		if kit.AlsoNeeded != c.needed {
@@ -102,6 +103,19 @@ func TestKitOf(t *testing.T) {
 		if kit.Location != location || strings.Contains(location, "23") {
 			t.Errorf("%s: location %q, want it as the host recorded it", c.name, kit.Location)
 		}
+	}
+}
+
+// The password in a kit can be a host's own word, and it is pasted into the
+// command. The shell hands restic whatever RelayKit lets through as it is.
+func TestKitCommandTakesAnyPassword(t *testing.T) {
+	const pasted = "$(echo run) `echo run`; echo run \\ \"$HOME\" #"
+	target := controller.Target{Kind: controller.KindS3, Endpoint: "https://minio:9000", Bucket: "b", AccessKeyID: "AKIA1"}
+	command := controller.KitOf(target, target.Location("web-1"), pasted, "0.20.0").RestoreCommand
+	out, err := exec.CommandContext(t.Context(), "/bin/sh", "-c", //nolint:gosec // G204: the shell is what the test is about
+		`restic() { printf %s "$RESTIC_PASSWORD"; }; `+strings.Replace(command, "<password>", pasted, 1)).CombinedOutput()
+	if err != nil || string(out) != pasted {
+		t.Errorf("restic gets the password %q, %v; want %q", out, err, pasted)
 	}
 }
 
