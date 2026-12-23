@@ -358,7 +358,7 @@ func (p *pass) takeDown(ctx context.Context) error {
 }
 
 func (p *pass) drop(ctx context.Context, r removal) error {
-	if err := p.change(ctx, r.id, refRemove, mesh.InterfaceRemoveInput{Network: r.network}, &mesh.InterfaceRemoved{}); err != nil {
+	if err := p.change(ctx, r.id, refRemove, mesh.InterfaceRemoveInput{Network: r.network, Name: r.name}, &mesh.InterfaceRemoved{}); err != nil {
 		return err
 	}
 	if r.noFirewall || !p.said[r.id].Firewall.Installed {

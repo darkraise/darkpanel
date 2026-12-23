@@ -356,6 +356,7 @@ type InterfaceApplied struct {
 type InterfaceRemoveInput struct {
 	core.Guarded
 	Network string `json:"network" jsonschema:"pattern=^[0-9A-HJKMNP-TV-Z]{26}$" jsonschema_description:"The network's id."`
+	Name    string `json:"name,omitempty" jsonschema:"pattern=^[a-z]([a-z0-9-]{0\\,10}[a-z0-9])?$" jsonschema_description:"The network's name, by which the host finds it when its own record cannot be read."`
 }
 
 // InterfaceRemoved is the output of wireguard.interface.remove.

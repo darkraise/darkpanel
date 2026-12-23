@@ -364,7 +364,7 @@ func (m *machine) set(in mesh.InterfaceApplyInput) (string, error) {
 }
 
 func (m *machine) drop() (string, error) {
-	diff, _, err := change(m, interfaceRemove{m.h}, mesh.InterfaceRemoveInput{Network: testNetwork})
+	diff, _, err := change(m, interfaceRemove{m.h}, mesh.InterfaceRemoveInput{Network: testNetwork, Name: "office"})
 	return diff, err
 }
 

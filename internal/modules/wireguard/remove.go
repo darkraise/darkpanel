@@ -13,42 +13,59 @@ import (
 
 type interfaceRemove struct{ h host }
 
-// holding is what this host has of the network with that id. It is asked by the
-// record, whose removal therefore comes last.
-func (r interfaceRemove) holding(ctx context.Context, env core.Env, in mesh.InterfaceRemoveInput) (present, error) {
+// find is the name under which this host has the network of in, empty when it has
+// nothing of it, and what it has. Its record says so, whose removal therefore
+// comes last. Without one that can be read the name has to do: only Darkpanel
+// makes a record or a unit of that name, and nobody else would take the interface
+// down.
+func (r interfaceRemove) find(ctx context.Context, env core.Env, in mesh.InterfaceRemoveInput) (name string, p present, err error) {
 	records, err := r.h.records(env)
 	if err != nil {
-		return present{}, err
+		return "", p, err
 	}
-	i := slices.IndexFunc(records, func(o record) bool { return o.Network == in.Network })
-	if i < 0 {
-		return present{}, nil
+	name = in.Name
+	if i := slices.IndexFunc(records, func(o record) bool { return o.Network == in.Network }); i >= 0 {
+		name = records[i].Name
+	} else if name == "" || slices.ContainsFunc(records, func(o record) bool { return o.Name == name }) {
+		return "", p, nil
 	}
-	p, err := r.h.present(ctx, env, records[i].Name)
-	if err != nil || p.record == nil || p.device == nil {
-		return p, err
+	if p, err = r.h.present(ctx, env, name); err == nil && p.file == nil && p.unit.text == "" {
+		return "", present{}, nil
+	}
+	return name, p, err
+}
+
+// holding is find for a network that this host may let go of.
+func (r interfaceRemove) holding(ctx context.Context, env core.Env, in mesh.InterfaceRemoveInput) (string, present, error) {
+	name, p, err := r.find(ctx, env, in)
+	if err != nil || p.device == nil {
+		return name, p, err
 	}
 	sockets, err := r.h.sockets()
 	if err != nil {
-		return p, fmt.Errorf("wireguard: read the sockets: %w", err)
+		return name, p, fmt.Errorf("wireguard: read the sockets: %w", err)
 	}
-	return p, r.h.keepsAgents(ctx, env, in.Guarded, sockets, loss{record: p.record, name: p.record.Name, device: *p.device, gone: true, whole: true})
+	return name, p, r.h.keepsAgents(ctx, env, in.Guarded, sockets, loss{record: p.record, name: name, device: *p.device, gone: true, whole: true})
 }
 
 func (r interfaceRemove) Plan(ctx context.Context, env core.Env, in mesh.InterfaceRemoveInput) (core.PlanOutcome, error) {
-	p, err := r.holding(ctx, env, in)
+	name, p, err := r.holding(ctx, env, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
 	out := core.PlanOutcome{Diff: []core.DiffLine{}, Guards: []core.Guard{}, StateHash: p.hash()}
-	if old := p.record; old != nil {
-		if p.device != nil {
-			out.Diff = append(out.Diff, line("-", "%s: %s, port %d, %d peers", mesh.Interface(old.Name), old.Address, old.Port, len(old.Peers)))
+	if d := p.device; d != nil {
+		is := fmt.Sprintf("port %d, %s", d.Port, mesh.Count(len(d.Peers), "peer"))
+		for _, a := range d.Addresses {
+			is = a.String() + ", " + is
 		}
-		if p.unit.text != "" {
-			out.Diff = append(out.Diff, line("-", "%s", unitName(old.Name)))
-		}
-		out.Diff = append(out.Diff, line("-", "this host's record of the network %s and its key", old.Name))
+		out.Diff = append(out.Diff, line("-", "%s: %s", mesh.Interface(name), is))
+	}
+	if p.unit.text != "" {
+		out.Diff = append(out.Diff, line("-", "%s", unitName(name)))
+	}
+	if p.file != nil {
+		out.Diff = append(out.Diff, line("-", "this host's record of the network %s and its key", name))
 	}
 	return out, nil
 }
@@ -58,11 +75,10 @@ func (r interfaceRemove) Plan(ctx context.Context, env core.Env, in mesh.Interfa
 // change completes one that was cut off.
 func (r interfaceRemove) Apply(ctx context.Context, env core.Env, in mesh.InterfaceRemoveInput) (mesh.InterfaceRemoved, error) {
 	out := mesh.InterfaceRemoved{Network: in.Network}
-	p, err := r.holding(ctx, env, in)
-	if err != nil || p.record == nil {
+	name, p, err := r.holding(ctx, env, in)
+	if err != nil || name == "" {
 		return out, err
 	}
-	name := p.record.Name
 	if err := stop(ctx, env, name, p.unit); err != nil {
 		return out, err
 	}
@@ -72,7 +88,7 @@ func (r interfaceRemove) Apply(ctx context.Context, env core.Env, in mesh.Interf
 	}
 	defer release()
 	if err := r.h.remove(mesh.Interface(name)); err != nil && !errors.Is(err, wg.ErrForeign) {
-		return out, r.h.refused(*p.record, err)
+		return out, r.h.refused(record{Name: name}, err)
 	}
 	if err := dropUnit(ctx, env, name); err != nil {
 		return out, err
@@ -80,11 +96,10 @@ func (r interfaceRemove) Apply(ctx context.Context, env core.Env, in mesh.Interf
 	return out, errors.Join(env.Files.RemoveManaged(ctx, ID, recordDir, seenFile(name)), env.Files.RemoveManaged(ctx, ID, recordDir, recordFile(name)))
 }
 
-// Verify looks for the record alone: the rest went before it.
-func (r interfaceRemove) Verify(_ context.Context, env core.Env, in mesh.InterfaceRemoveInput, _ mesh.InterfaceRemoved) error {
-	records, err := r.h.records(env)
-	if err == nil && slices.ContainsFunc(records, func(o record) bool { return o.Network == in.Network }) {
-		err = fmt.Errorf("wireguard: the record of the network %s is still there", in.Network)
+func (r interfaceRemove) Verify(ctx context.Context, env core.Env, in mesh.InterfaceRemoveInput, _ mesh.InterfaceRemoved) error {
+	name, _, err := r.find(ctx, env, in)
+	if err == nil && name != "" {
+		err = fmt.Errorf("wireguard: the network %s is still there", name)
 	}
 	return err
 }

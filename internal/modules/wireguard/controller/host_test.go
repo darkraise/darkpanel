@@ -199,6 +199,9 @@ func (e *env) hostApply(_ context.Context, _ core.Principal, host string, a core
 		if err := json.Unmarshal(o.input, &in); err != nil {
 			return v, err
 		}
+		if h := m.networks[in.Network]; h != nil && h.Name != in.Name {
+			e.Errorf("%s drops the network %s, and is told %q", host, h.Name, in.Name)
+		}
 		delete(m.networks, in.Network)
 		out = mesh.InterfaceRemoved{Network: in.Network}
 	default:
