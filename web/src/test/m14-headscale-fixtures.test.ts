@@ -4,6 +4,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
 import * as fx from "@/modules/headscale/fixtures"
+import * as changes from "@/modules/headscale/headscale"
+import * as manage from "@/modules/headscale/manage"
 import { headscaleMock } from "../../e2e/headscale-fixtures"
 import { problems, schemaOf, type Schema } from "./schema-check"
 
@@ -58,6 +60,34 @@ describe("the Headscale pages' fixtures", () => {
     expect(hosts).toEqual([...enumOf("headscale.host.list", "Host", "state")!].sort())
     const containers = [...new Set(Object.values(fx.servers).map(({ server }) => server.container as string))]
     expect(containers.sort()).toEqual(enumOf("headscale.server.status", "Status", "container")!.filter((c) => c !== "").sort())
+  })
+})
+
+describe("what the Headscale pages send", () => {
+  const { server } = fx.servers.updateAvailable
+  const [device] = fx.deviceLists.default.nodes
+  const [user] = fx.userLists.default.users
+  const [key] = fx.keyLists.default.keys
+  const { startOf, enableOf, publishOf, unpublishOf, websocketsOf, updateOf, renewKeyOf, addLineOf, removeOf, deleteDataOf } = changes
+  const reviews = [
+    ...[startOf, enableOf, publishOf, unpublishOf, websocketsOf, updateOf, renewKeyOf, deleteDataOf].map((of) => of(server)),
+    addLineOf(server, "5d41402abc4b2a76"), removeOf(server, false), removeOf(server, true),
+    manage.renameOf(server, device!, "macbook"), manage.tagsOf(server, device!, ["tag:server"]), manage.routesOf(server, device!, ["10.0.0.0/24", "0.0.0.0/0"]), manage.expiryOf(server, device!, null),
+    manage.expiryOf(server, device!, fx.headscaleNow), manage.signOutOf(server, device!), manage.deleteOf(server, device!), manage.deleteUserOf(server, user!), manage.revokeOf(server, key!),
+    manage.relaysOf(server, true, []), manage.relaysOf(server, false, [{ hostId: "h1", regionId: 900, code: "home", name: "edge-1" }]),
+  ]
+  // The forms' own tests hold them to these.
+  const forms: [action: string, input: object][] = [
+    ["headscale.server.deploy", { hostId: "h1", domain: "hs.example.com", proxy: "own" }],
+    ["headscale.host.join", { serverHostId: "h1", hostId: "h2", tags: ["tag:server"], install: true }],
+    ["headscale.node.register", { code: "hskey-authreq-abcdefghijklmnopqrstuvwx", user: "dora", createUser: true }],
+    ["headscale.key.create", { user: "alice", expiresInSeconds: 3600 }],
+    ["headscale.policy.set", { base: "5d41402abc4b2a76", text: "{}" }],
+    ["tailscale.node.login", { authKey: "hskey-auth-example", loginServer: "https://hs.example.com" }],
+  ]
+
+  test.each([...reviews.map(({ action, input }): [string, object] => [action, input]), ...forms])("%s takes %j", (action, input) => {
+    expect(problems(schemaOf(action, "input"), input)).toEqual([])
   })
 })
 
