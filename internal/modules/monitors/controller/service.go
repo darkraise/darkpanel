@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/core/store"
@@ -39,9 +40,11 @@ var (
 	running    atomic.Bool             // whether it takes checks: it waits for a clock it can trust first
 )
 
-// Services returns the service that takes the checks.
+// Services returns the service that takes the checks. It also registers what the plans of the hosts' actions say about
+// monitors.
 func Services(deps ext.Deps) []ext.Service {
 	dispatcher.Store(&deps.Dispatch)
+	coreactions.RegisterHostReferrer(moduleID+".monitors", referrer)
 	return []ext.Service{{Name: ServiceName, Run: func(ctx context.Context) error { return newService(deps, kernelSynced).run(ctx) }}}
 }
 

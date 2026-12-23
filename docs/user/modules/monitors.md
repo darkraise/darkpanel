@@ -175,6 +175,20 @@ A check that began in the last 5 seconds counts as one, and a paused monitor is
 refused. `monitor test` leaves an entry in the audit log with the hosts and ports
 that were tested, and nothing else.
 
+### Suggested websites
+
+`suggestion list` offers the names Darkpanel knows already: that of the panel, of
+DERP servers, of Cloudflare tunnels, and those that Nginx Proxy Manager serves on
+any host. A name that several of them know is offered once, with the address that
+the first of these has for it. It belongs to the host they name, or to none when
+they name two. Behind an access list the proxy answers 401 or 403 to a check, so
+both are accepted there.
+
+Names that begin with `*.` are left out. So are names that an `http` monitor
+watches already and proxy hosts that are turned off, which the answer counts. A
+host that does not answer within 10 seconds is listed as `unreadable`; the whole
+read takes 40 seconds at most.
+
 A member sees the monitors of the hosts they may read and no others: a monitor
 of another host or of no host answers `not_found`, as an unknown one does. The
 place is named only to those who may read that host.
@@ -211,6 +225,11 @@ accepted certificate, the timeout or the place, the monitor starts over: it
 waits for its first check, and its alert ends without a message. Any other
 change keeps its state and its alert, and a new interval counts from the change
 on.
+
+A monitor outlives its hosts. The plan that revokes a host names the monitors it
+checks: they are not measured until it is enrolled again or you choose another
+place. Once a host is deleted its monitors belong to no host, and those it
+checked need another place.
 
 A pause ends by itself after `minutes`, from 5 to 10,080, or lasts until you
 resume the monitor. It ends the alerts of the monitor without a message. An

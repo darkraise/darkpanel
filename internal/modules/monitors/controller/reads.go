@@ -280,12 +280,6 @@ type Suggestion struct {
 	Sources         []string `json:"sources" jsonschema_description:"Where Darkpanel knows it from, in words, such as: Nginx Proxy Manager on web-1."`
 }
 
-type suggestionList struct{}
-
-func (suggestionList) Read(context.Context, core.Env, NoInput) (SuggestionList, error) {
-	return SuggestionList{}, errNotRunning()
-}
-
 // known is a stored monitor with what is known of it.
 type known struct {
 	monitor
