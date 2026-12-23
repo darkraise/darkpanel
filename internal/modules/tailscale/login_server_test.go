@@ -356,6 +356,39 @@ func TestLoginErrorMustStand(t *testing.T) {
 	}
 }
 
+// lsSlow is a tailscaled that takes its time over the start of a login.
+type lsSlow struct {
+	localAPI
+	h *tsHost
+	d time.Duration
+}
+
+func (l lsSlow) Start(ctx context.Context, o tslocal.StartOptions) error {
+	if o.AuthKey != "" {
+		l.h.clock.Advance(l.d)
+	}
+	return l.localAPI.Start(ctx, o)
+}
+
+// TestLoginStaysInItsTime: a slow tailscaled, a server that is silent, a sign-in that slips through as it is taken back and
+// a logout that nobody answers do not leave a login in doubt.
+func TestLoginStaysInItsTime(t *testing.T) {
+	for _, start := range []time.Duration{0, 16 * time.Second, 21 * time.Second} {
+		h, tt, f := liSetupFlow(t, "NeedsLogin", tslocal.Prefs{ControlURL: lsServer}, -1)
+		f.slips, f.silent = 1, true
+		inner := tt.d.local
+		tt.d.local = func() localAPI { return lsSlow{inner(), h, start} }
+		_, took, err := lsApply(t, h, tt, LoginInput{AuthKey: lsKey})
+		lsRefused(t, err, errcode.TailscaleLoginFailed, "")
+		if limit := tt.nodeLogin().Spec.ApplyTimeout; took < max(start, nodeLoginWait) || took >= limit-5*time.Second {
+			t.Errorf("with a start of %s the login took %s of its %s", start, took, limit)
+		}
+		if effects := liEffects(t, h); len(effects) != 1 || effects[0].State != core.EffectSkipped {
+			t.Errorf("effects %+v, want one skipped", effects)
+		}
+	}
+}
+
 // The control server is gone, refuses, or takes the logout and says nothing.
 func TestLogoutWithoutServer(t *testing.T) {
 	ctx := context.Background()

@@ -27,7 +27,10 @@ const (
 	// nodeLoginCommitWait is how long a login whose answer was lost may still complete: tailscaled keeps trying
 	// the control server after the call returns.
 	nodeLoginCommitWait = 2 * time.Minute
-	// nodeLoginWait keeps a login inside the default 30 s apply budget.
+	// nodeLoginTime is what a login has, with nodeLoginWait and then twice nodeSettleWait and a logout to take back one that
+	// went through too late. It is the most that an action may have without being a long one.
+	nodeLoginTime = 45 * time.Second
+	// nodeLoginWait is how long after its start a login may still go through.
 	nodeLoginWait = 20 * time.Second
 	nodeLoginPoll = 500 * time.Millisecond
 	// nodeLoginErrorStands is how long tailscaled must report the same error before a login ends with it: it tries again
@@ -57,6 +60,7 @@ func (t ts) nodeLogin() core.ActionDef {
 		Guards:        []core.GuardSpec{{ID: link.GuardID, Overridable: true}},
 		Available:     t.available,
 		AnswerTimeout: nodeLoginAnswer,
+		ApplyTimeout:  nodeLoginTime,
 	}, nodeLoginHandler{t: t})
 }
 
@@ -295,6 +299,7 @@ func (h nodeLoginHandler) Plan(ctx context.Context, env core.Env, in LoginInput)
 
 // nodeBefore is a node as a login finds it.
 type nodeBefore struct {
+	at       time.Time
 	loggedIn bool
 	key      string // its public key
 	server   string // the control server its preferences name
@@ -308,6 +313,7 @@ func (h nodeLoginHandler) Apply(ctx context.Context, env core.Env, in LoginInput
 	if err := nodeLoginValidate(env, in); err != nil {
 		return LoginResult{}, err
 	}
+	began := env.Clock.Now()
 	local := h.t.d.local()
 	st, err := nodeLoginStatus(ctx, local)
 	if err != nil {
@@ -323,7 +329,7 @@ func (h nodeLoginHandler) Apply(ctx context.Context, env core.Env, in LoginInput
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("tailscale: read the preferences: %w", err)
 	}
-	before := nodeBefore{loggedIn: was, key: nodeKey(st.Self), server: tslocal.ControlServer(p), prefs: p, failure: loginError(st.Health)}
+	before := nodeBefore{at: began, loggedIn: was, key: nodeKey(st.Self), server: tslocal.ControlServer(p), prefs: p, failure: loginError(st.Health)}
 	target, err := nodeLoginTarget(in, before.server, was)
 	if err != nil {
 		return LoginResult{}, err
@@ -403,10 +409,9 @@ func nodeSignIn(ctx context.Context, env core.Env, local localAPI, key string, p
 	return st, why, nil
 }
 
-// nodeLoginAwait polls the status until the node is signed in, for at most nodeLoginWait, or until the same error has
-// stood for nodeLoginErrorStands. A node that was signed in reads Running throughout; there a new public key tells.
+// nodeLoginAwait polls the status until the node is signed in, until nodeLoginWait after the login began, or until the same
+// error has stood for nodeLoginErrorStands. A node that was signed in reads Running throughout; there a new public key tells.
 func nodeLoginAwait(ctx context.Context, env core.Env, local localAPI, before nodeBefore) (*tslocal.Status, string) {
-	start := env.Clock.Now()
 	var failure string
 	var since time.Time
 	for {
@@ -428,7 +433,7 @@ func nodeLoginAwait(ctx context.Context, env core.Env, local localAPI, before no
 		if failure != "" && failure != before.failure && now.Sub(since) >= nodeLoginErrorStands {
 			return nil, "tailscaled could not sign in: " + failure
 		}
-		if now.Sub(start) >= nodeLoginWait {
+		if now.Sub(before.at) >= nodeLoginWait {
 			if failure == "" {
 				failure = "tailscaled is still in the state " + st.BackendState
 			}
