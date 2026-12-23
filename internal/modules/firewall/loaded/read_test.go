@@ -1,6 +1,7 @@
 package loaded
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
@@ -37,8 +39,8 @@ type ldResult struct {
 }
 
 // ldRunner is a fake core.Runner keyed by "<path> <args...>". It refuses a
-// vector the agent's exec allowlist would refuse and any vector it has no
-// answer for, and records every call.
+// vector the agent's exec allowlist would refuse, an answer longer than that
+// allows and any vector it has no answer for, and records every call.
 type ldRunner struct {
 	answers map[string]ldResult
 	calls   []string
@@ -47,18 +49,21 @@ type ldRunner struct {
 func (r *ldRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	key := strings.Join(append([]string{cmd.Path}, cmd.Args...), " ")
 	r.calls = append(r.calls, key)
-	allowed := false
+	limit := 0
 	for _, rule := range platform.ProductionRules() {
-		if rule.Path == cmd.Path && rule.Match(cmd.Args) == nil {
-			allowed = true
+		if limit == 0 && rule.Path == cmd.Path && rule.Match(cmd.Args) == nil {
+			limit = cmp.Or(rule.MaxOutput, 4<<20)
 		}
 	}
-	if !allowed {
+	if limit == 0 {
 		return core.CmdResult{}, fmt.Errorf("ldRunner: %q is not in the exec allowlist", key)
 	}
 	a, ok := r.answers[key]
 	if !ok {
 		return core.CmdResult{}, fmt.Errorf("ldRunner: unexpected command %q", key)
+	}
+	if len(a.out) > limit {
+		return core.CmdResult{}, errcode.New(errcode.ExecOutputTooLarge, fmt.Sprintf("%s wrote more than %d MiB", cmd.Path, limit>>20))
 	}
 	return core.CmdResult{Stdout: []byte(a.out), Stderr: []byte(a.stderr), ExitCode: a.code}, a.err
 }

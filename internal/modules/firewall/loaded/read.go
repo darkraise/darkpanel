@@ -77,8 +77,10 @@ func (r Reader) nftLoaded() bool {
 // V4 and V6 from that variant's save tools, Sysctl from env.Files, and
 // Unsupported naming what makes the host unpredictable, foreign netfilter
 // hooks included. A table the save tool does not print is absent;
-// ip6tables not being installed leaves V6 nil. Every other failure to run
-// or parse a tool or to read a value is an error, never an empty firewall.
+// ip6tables not being installed leaves V6 nil. NFT is what nft lists of
+// Docker's tables and of Darkpanel's own, of which one that cannot be read
+// says so itself. Every other failure to run or parse a tool or to read a
+// value is an error, never an empty firewall.
 func (r Reader) Read(ctx context.Context, env core.Env) (fwstate.Loaded, error) {
 	return r.read(ctx, env, procNet)
 }
@@ -152,12 +154,12 @@ func (r Reader) read(ctx context.Context, env core.Env, procNet string) (fwstate
 		}
 		fams = append(fams, famState{f: f, variant: v, rs: rs})
 	}
-	reasons, neighbours, refuses, err := foreign(ctx, env.Exec, procNet, r.nftLoaded(), fams)
+	reasons, native, err := foreign(ctx, env.Exec, procNet, r.nftLoaded(), fams)
 	if err != nil {
 		return fwstate.Loaded{}, err
 	}
 	st.Unsupported = append(st.Unsupported, reasons...)
-	st.Neighbours, st.Refuses = neighbours, refuses
+	st.Neighbours, st.Refuses, st.NFT = native.neighbours, native.refuses, native.docker
 	interfaces := r.Interfaces
 	if interfaces == nil {
 		interfaces = netstat.Interfaces
