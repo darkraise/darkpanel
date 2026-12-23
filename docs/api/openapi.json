@@ -28361,6 +28361,10 @@
             },
             "type": "array"
           },
+          "enabled": {
+            "description": "Whether NPM serves it; a proxy host can be turned off there.",
+            "type": "boolean"
+          },
           "forwardHost": {
             "type": "string"
           },
@@ -28391,6 +28395,7 @@
         },
         "required": [
           "id",
+          "enabled",
           "domains",
           "forwardScheme",
           "forwardHost",
@@ -28444,6 +28449,10 @@
             },
             "type": "array"
           },
+          "enabled": {
+            "description": "Whether NPM serves it; a proxy host can be turned off there.",
+            "type": "boolean"
+          },
           "forwardHost": {
             "type": "string"
           },
@@ -28474,6 +28483,7 @@
         },
         "required": [
           "id",
+          "enabled",
           "domains",
           "forwardScheme",
           "forwardHost",
@@ -28520,6 +28530,10 @@
             },
             "type": "array"
           },
+          "enabled": {
+            "description": "Whether NPM serves it; a proxy host can be turned off there.",
+            "type": "boolean"
+          },
           "forwardHost": {
             "type": "string"
           },
@@ -28550,6 +28564,7 @@
         },
         "required": [
           "id",
+          "enabled",
           "domains",
           "forwardScheme",
           "forwardHost",
@@ -28636,6 +28651,10 @@
             },
             "type": "array"
           },
+          "enabled": {
+            "description": "Whether NPM serves it; a proxy host can be turned off there.",
+            "type": "boolean"
+          },
           "forwardHost": {
             "type": "string"
           },
@@ -28666,6 +28685,7 @@
         },
         "required": [
           "id",
+          "enabled",
           "domains",
           "forwardScheme",
           "forwardHost",
@@ -28716,6 +28736,10 @@
             },
             "type": "array"
           },
+          "enabled": {
+            "description": "Whether NPM serves it; a proxy host can be turned off there.",
+            "type": "boolean"
+          },
           "forwardHost": {
             "type": "string"
           },
@@ -28746,6 +28770,7 @@
         },
         "required": [
           "id",
+          "enabled",
           "domains",
           "forwardScheme",
           "forwardHost",

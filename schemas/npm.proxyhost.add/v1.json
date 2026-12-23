@@ -67,6 +67,10 @@
           "id": {
             "type": "integer"
           },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether NPM serves it; a proxy host can be turned off there."
+          },
           "domains": {
             "items": {
               "type": "string"
@@ -107,6 +111,7 @@
         "type": "object",
         "required": [
           "id",
+          "enabled",
           "domains",
           "forwardScheme",
           "forwardHost",

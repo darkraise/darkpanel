@@ -93,11 +93,11 @@ func TestLsProxyHostsAreMarkedReservedAndUnclaimed(t *testing.T) {
 	}
 	want := []ProxyHostView{
 		{
-			ID: plain.ID, Domains: []string{"web.example.com"}, ForwardScheme: "https", ForwardHost: "web", ForwardPort: 8443,
+			ID: plain.ID, Enabled: true, Domains: []string{"web.example.com"}, ForwardScheme: "https", ForwardHost: "web", ForwardPort: 8443,
 			CertificateID: cert.ID, AccessListID: list.ID, SSLForced: true, HSTS: true, Websockets: true,
 		},
-		{ID: reserved.ID, Domains: []string{"admin.example.com"}, ForwardScheme: "http", ForwardHost: "127.0.0.1", ForwardPort: 81, Reserved: "npm.admin.expose"},
-		{ID: lost.ID, Domains: []string{"z.example.com", "y.example.com"}, ForwardScheme: "http", ForwardHost: "app", ForwardPort: 80, Unclaimed: true},
+		{ID: reserved.ID, Enabled: true, Domains: []string{"admin.example.com"}, ForwardScheme: "http", ForwardHost: "127.0.0.1", ForwardPort: 81, Reserved: "npm.admin.expose"},
+		{ID: lost.ID, Enabled: true, Domains: []string{"z.example.com", "y.example.com"}, ForwardScheme: "http", ForwardHost: "app", ForwardPort: 80, Unclaimed: true},
 	}
 	if !reflect.DeepEqual(out.Items, want) {
 		t.Errorf("items = %+v\nwant   %+v", out.Items, want)

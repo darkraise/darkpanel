@@ -710,6 +710,7 @@ Returned in the `output` field of the change that apply returns.
 | `accessListId` | integer | yes |  |
 | `certificateId` | integer | yes |  |
 | `domains` | array of string | yes |  |
+| `enabled` | boolean | yes | Whether NPM serves it; a proxy host can be turned off there. |
 | `forwardHost` | string | yes |  |
 | `forwardPort` | integer | yes |  |
 | `forwardScheme` | string | yes |  |
@@ -746,6 +747,7 @@ Returned in the `output` field of the response.
 | `items[].accessListId` | integer | yes |  |
 | `items[].certificateId` | integer | yes |  |
 | `items[].domains` | array of string | yes |  |
+| `items[].enabled` | boolean | yes | Whether NPM serves it; a proxy host can be turned off there. |
 | `items[].forwardHost` | string | yes |  |
 | `items[].forwardPort` | integer | yes |  |
 | `items[].forwardScheme` | string | yes |  |
@@ -785,6 +787,7 @@ Returned in the `output` field of the change that apply returns.
 | `accessListId` | integer | yes |  |
 | `certificateId` | integer | yes |  |
 | `domains` | array of string | yes |  |
+| `enabled` | boolean | yes | Whether NPM serves it; a proxy host can be turned off there. |
 | `forwardHost` | string | yes |  |
 | `forwardPort` | integer | yes |  |
 | `forwardScheme` | string | yes |  |
@@ -832,6 +835,7 @@ Returned in the `output` field of the change that apply returns.
 | `accessListId` | integer | yes |  |
 | `certificateId` | integer | yes |  |
 | `domains` | array of string | yes |  |
+| `enabled` | boolean | yes | Whether NPM serves it; a proxy host can be turned off there. |
 | `forwardHost` | string | yes |  |
 | `forwardPort` | integer | yes |  |
 | `forwardScheme` | string | yes |  |
@@ -871,6 +875,7 @@ Returned in the `output` field of the change that apply returns.
 | `accessListId` | integer | yes |  |
 | `certificateId` | integer | yes |  |
 | `domains` | array of string | yes |  |
+| `enabled` | boolean | yes | Whether NPM serves it; a proxy host can be turned off there. |
 | `forwardHost` | string | yes |  |
 | `forwardPort` | integer | yes |  |
 | `forwardScheme` | string | yes |  |

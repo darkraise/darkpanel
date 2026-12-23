@@ -129,7 +129,8 @@ func proxyHostEditKey(domains []string) string {
 // proxyHostEditView is a proxy host as the actions return it; reserved is the owning action or "".
 func proxyHostEditView(h npmapi.ProxyHost, reserved string) ProxyHostView {
 	return ProxyHostView{
-		ID: h.ID, Domains: append([]string{}, h.DomainNames...), ForwardScheme: h.ForwardScheme, ForwardHost: h.ForwardHost,
+		ID: h.ID, Enabled: bool(h.Enabled), Domains: append([]string{}, h.DomainNames...),
+		ForwardScheme: h.ForwardScheme, ForwardHost: h.ForwardHost,
 		ForwardPort: h.ForwardPort, CertificateID: h.CertificateID, AccessListID: h.AccessListID, SSLForced: h.SSLForced,
 		HSTS: h.HSTSEnabled, Websockets: h.AllowWebsocketUpgrade, Reserved: reserved,
 	}

@@ -153,7 +153,7 @@ func (n nm) listProxyHostItems(ctx context.Context, env core.Env, api npmAPI) ([
 			return nil, err
 		}
 		items = append(items, ProxyHostView{
-			ID: h.ID, Domains: append([]string{}, h.DomainNames...),
+			ID: h.ID, Enabled: bool(h.Enabled), Domains: append([]string{}, h.DomainNames...),
 			ForwardScheme: h.ForwardScheme, ForwardHost: h.ForwardHost, ForwardPort: h.ForwardPort,
 			CertificateID: h.CertificateID, AccessListID: h.AccessListID,
 			SSLForced: h.SSLForced, HSTS: h.HSTSEnabled, Websockets: h.AllowWebsocketUpgrade,

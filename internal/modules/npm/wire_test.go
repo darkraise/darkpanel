@@ -61,8 +61,8 @@ func TestSdWireJSON(t *testing.T) {
 			`{"id":5,"domains":["a.example.org"],"forwardScheme":"http","forwardHost":"web","forwardPort":8080}`},
 		{"proxy host remove by id", ProxyHostRemoveInput{ID: 5}, `{"id":5}`},
 		{"proxy host remove by domain", ProxyHostRemoveInput{Domain: "a.example.org"}, `{"domain":"a.example.org"}`},
-		{"proxy host view", ProxyHostView{ID: 5, Domains: hosts, ForwardScheme: "http", ForwardHost: "web", ForwardPort: 80, CertificateID: 3, SSLForced: true, HSTS: true},
-			`{"id":5,"domains":["a.example.org"],"forwardScheme":"http","forwardHost":"web","forwardPort":80,"certificateId":3,"accessListId":0,` +
+		{"proxy host view", ProxyHostView{ID: 5, Enabled: true, Domains: hosts, ForwardScheme: "http", ForwardHost: "web", ForwardPort: 80, CertificateID: 3, SSLForced: true, HSTS: true},
+			`{"id":5,"enabled":true,"domains":["a.example.org"],"forwardScheme":"http","forwardHost":"web","forwardPort":80,"certificateId":3,"accessListId":0,` +
 				`"sslForced":true,"hsts":true,"websockets":false,"reserved":"","unclaimed":false}`},
 		{"access list input", AccessListInput{SatisfyAny: true, Clients: clients}, `{"satisfyAny":true,"clients":[{"address":"10.0.0.0/8","directive":"allow"}]}`},
 		{"access list input without satisfyAny", AccessListInput{Clients: clients}, `{"clients":[{"address":"10.0.0.0/8","directive":"allow"}]}`},

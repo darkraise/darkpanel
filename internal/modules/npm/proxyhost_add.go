@@ -615,7 +615,8 @@ func (h proxyhostAddHandler) Apply(ctx context.Context, env core.Env, in ProxyHo
 		}
 	}
 	return ProxyHostView{
-		ID: created.ID, Domains: proxyhostAddSorted(created.DomainNames), ForwardScheme: created.ForwardScheme, ForwardHost: created.ForwardHost,
+		ID: created.ID, Enabled: bool(created.Enabled), Domains: proxyhostAddSorted(created.DomainNames),
+		ForwardScheme: created.ForwardScheme, ForwardHost: created.ForwardHost,
 		ForwardPort: created.ForwardPort, CertificateID: created.CertificateID, AccessListID: created.AccessListID, SSLForced: created.SSLForced,
 		HSTS: created.HSTSEnabled, Websockets: created.AllowWebsocketUpgrade, Reserved: reserved,
 	}, nil

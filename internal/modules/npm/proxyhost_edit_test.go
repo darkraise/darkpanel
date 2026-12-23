@@ -256,7 +256,7 @@ func TestPuUpdateAppliesTheInput(t *testing.T) {
 	if err := json.Unmarshal(out, &view); err != nil {
 		t.Fatal(err)
 	}
-	wantView := ProxyHostView{ID: host.ID, Domains: []string{puDomain}, ForwardScheme: "http", ForwardHost: "app", ForwardPort: 9090, Websockets: true}
+	wantView := ProxyHostView{ID: host.ID, Enabled: true, Domains: []string{puDomain}, ForwardScheme: "http", ForwardHost: "app", ForwardPort: 9090, Websockets: true}
 	if !reflect.DeepEqual(view, wantView) {
 		t.Errorf("view %+v, want %+v", view, wantView)
 	}

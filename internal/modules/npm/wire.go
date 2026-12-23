@@ -104,6 +104,7 @@ type ProxyHostRemoveInput struct {
 // Unclaimed marks a proxy host whose domain set a skipped creation watched.
 type ProxyHostView struct {
 	ID            int      `json:"id"`
+	Enabled       bool     `json:"enabled" jsonschema_description:"Whether NPM serves it; a proxy host can be turned off there."`
 	Domains       []string `json:"domains"`
 	ForwardScheme string   `json:"forwardScheme"`
 	ForwardHost   string   `json:"forwardHost"`
