@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 // fz5Head returns at most the first 64 bytes of s, for a failure message.
@@ -72,5 +74,29 @@ func FuzzCompareVersions(f *testing.F) {
 		if ab != -ba || ab < -1 || ab > 1 || (a == b && ab != 0) {
 			t.Fatalf("compareVersions(%q, %q) = %d, swapped %d", fz5Head(a), fz5Head(b), ab, ba)
 		}
+	})
+}
+
+// FuzzRegistryAnswer feeds an arbitrary status and text to ClassifyRegistry and
+// the text to RegistryDenied: neither panics, only a busy server and one that
+// is no registry have a status of their own, which says so, and a text without
+// a letter under status 500 says nothing of a registry.
+func FuzzRegistryAnswer(f *testing.F) {
+	for _, a := range registryAnswers {
+		f.Add(a.statuses[0], a.text)
+	}
+	f.Add(500, " Image a/b:1 Error Error response from daemon: status: 599")
+	f.Fuzz(func(t *testing.T, status int, text string) {
+		answer, code := ClassifyRegistry(&APIError{StatusCode: status, Message: text})
+		first := map[RegistryAnswer]int{AnswerBusy: 5, AnswerNotRegistry: 4}[answer]
+		if code/100 != first {
+			t.Fatalf("%q with HTTP %d for %d %q", answer, code, status, fz5Head(text))
+		}
+		if !strings.ContainsFunc(text, unicode.IsLetter) {
+			if got, _ := ClassifyRegistry(&APIError{StatusCode: 500, Message: text}); got != AnswerOther {
+				t.Fatalf("%q for %q, which has no letter", got, fz5Head(text))
+			}
+		}
+		RegistryDenied(text)
 	})
 }

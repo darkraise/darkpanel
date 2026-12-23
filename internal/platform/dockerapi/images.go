@@ -80,14 +80,19 @@ type ErrorDetail struct {
 	Message string `json:"message"`
 }
 
+// pullError is a failure the daemon reported inside a pull's stream.
+type pullError struct{ message string }
+
+func (e *pullError) Error() string { return "dockerapi: pull: " + e.message }
+
 // Err returns the failure the message reports, or nil. A pull that fails
 // after it started answers 200 and reports the failure in the stream.
 func (m PullMessage) Err() error {
 	switch {
 	case m.ErrorDetail != nil && m.ErrorDetail.Message != "":
-		return fmt.Errorf("dockerapi: pull: %s", m.ErrorDetail.Message)
+		return &pullError{m.ErrorDetail.Message}
 	case m.Error != "":
-		return fmt.Errorf("dockerapi: pull: %s", m.Error)
+		return &pullError{m.Error}
 	}
 	return nil
 }
