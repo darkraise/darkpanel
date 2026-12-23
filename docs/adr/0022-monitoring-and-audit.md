@@ -73,6 +73,12 @@ For the monitors:
   none answers any more, the place is cut off: its monitors are not measured,
   and one alert names the place. Where no other monitor can tell, the monitor
   goes down, and its message says so. No third party is asked to find out.
+- **Every address of a name keeps its certificate.** Several servers can stand
+  behind one name or one address, and a message that the certificate was renewed
+  says that the work is done. So the controller remembers what up to 8 addresses
+  showed, and the certificate that ends first counts. An address has a later one
+  after two checks in a row, but after 60 checks and an hour once it has gone back
+  to the earlier one.
 - **The time is checked before it is used.** After a start the service takes no
   checks until the kernel calls the clock synchronised or the time is close to
   that of the newest stored check. It waits 10 minutes at most, and not at all
@@ -193,6 +199,9 @@ For the monitors:
 - A place can tell its own lost line from dead targets only when it checks two
   or more that it reaches in the same way. When all of these die together it
   takes that for a lost line.
+- Where the certificate of an address with several servers behind it is renewed on
+  one of them only, "was renewed" can be told once too early: nothing tells such
+  an address from a single server before it goes back.
 - While the controller is down nothing is checked and nobody is told. The user
   guide says how to watch the panel from outside.
 - A host that checks monitors is not idle, and its agent may use more memory

@@ -76,10 +76,13 @@ site too, and the check ends before it asks for the page.
   with any certificate and still watches its end, but anybody in between could
   answer for the service.
 - **Several servers behind one name.** A check reaches one of them, and the
-  certificate that ends first counts. So the alert stays while only one of two
-  servers has the new one. It ends when the address that showed the old one
-  shows the new one in two checks in a row, or when the old one has not been
-  shown for an hour.
+  certificate that ends first counts, of those that the addresses of the name
+  have shown lately. So the alert stays while only one of two servers has the new
+  one. An address has the new one once it shows it in two checks in a row. If it
+  goes back to the old one, there are several servers behind it, as with a load
+  balancer. Then, and at an address that no check reaches any more, the old one
+  counts until 60 checks and an hour have not seen it. To forget it at once,
+  pause the monitor and resume it.
 - **Redirects.** The certificate of a host that a redirect leads to has to be
   valid too, but its end is not watched. Add a monitor for that host.
 - **Revoked ones.** Nobody is asked whether a certificate was revoked.

@@ -273,7 +273,9 @@ function CertificatePart({ certificate: { issuer, notAfter, warnsAt, newer, faul
       {newer !== null && (
         <p className="flex items-center text-sm">
           {`The last check showed one that ends on ${formatDay(newer)}.`}
-          <InfoTip label="Why the earlier one counts">The earlier one counts until it has not been seen for an hour.</InfoTip>
+          <InfoTip label="Why the earlier one counts">
+            A server behind this name may still use the earlier one. It counts until its address shows a later one twice in a row, or until 60 checks and an hour have not seen it.
+          </InfoTip>
         </p>
       )}
     </Part>

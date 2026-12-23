@@ -68,7 +68,7 @@ func (s *service) straighten(ctx context.Context, tx *sql.Tx, now int64) error {
 		`UPDATE monitors_places SET problem_since = min(problem_since, ?1), cuts = (SELECT json_group_object(key, json_patch(value,
 			json_object('since', min(value ->> 'since', ?1), 'found', min(value ->> 'found', ?1)))) FROM json_each(cuts))`,
 		`UPDATE monitors_state SET since = min(since, ?1), checked_at = min(checked_at, ?1), passed_at = min(passed_at, ?1),
-			first_at = min(first_at, ?1), cert_seen_at = min(cert_seen_at, ?1),
+			first_at = min(first_at, ?1),
 			counts_until = min(counts_until, ?1 + ?2 + (SELECT interval_s FROM monitors_monitors WHERE n = monitor))`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, now, resultSlack); err != nil {

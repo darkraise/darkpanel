@@ -66,10 +66,8 @@ CREATE TABLE monitors_state (
     cert_issuer      TEXT NOT NULL DEFAULT '',
     cert_faults      TEXT NOT NULL DEFAULT '', -- joined by commas
     cert_level       TEXT NOT NULL DEFAULT '' CHECK (cert_level IN ('', 'fine', 'warning', 'critical', 'ended')),
-    cert_address     TEXT NOT NULL DEFAULT '', -- the IP address that showed it
-    cert_seen_at     INTEGER NOT NULL DEFAULT 0,
     cert_newer       INTEGER NOT NULL DEFAULT 0, -- the later end that the last check showed, 0: none
-    cert_newer_count INTEGER NOT NULL DEFAULT 0  -- in how many checks in a row
+    cert_servers     TEXT NOT NULL DEFAULT ''  -- JSON: what each address of the name showed lately, as the type server says
 ) STRICT;
 
 -- One row for each check of the last 24 hours. There is no foreign key: a cascade would read the whole table.

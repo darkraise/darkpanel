@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -336,18 +337,22 @@ type shows struct {
 	mu        sync.Mutex
 	certs     map[string][]check.Certificate // by the id of the monitor
 	addresses map[string]string              // of the first server of each
-	n         int
+	turns     map[string]int
+	orders    map[string]*rand.Rand // of the monitors whose servers answer in any order
 }
 
 func (f *fleet) shows() *shows {
-	s := &shows{certs: map[string][]check.Certificate{}, addresses: map[string]string{}}
+	s := &shows{certs: map[string][]check.Certificate{}, addresses: map[string]string{}, turns: map[string]int{}, orders: map[string]*rand.Rand{}}
 	f.answers(func(_ string, c check.Check, at time.Time) (check.Result, time.Duration) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		r := passed()
 		if list := s.certs[c.ID]; len(list) > 0 {
-			s.n++
-			cert := list[s.n%len(list)]
+			s.turns[c.ID]++
+			cert := list[s.turns[c.ID]%len(list)]
+			if order := s.orders[c.ID]; order != nil {
+				cert = list[order.IntN(len(list))]
+			}
 			if at.After(cert.NotAfter) {
 				cert.Faults = append([]string{check.Expired}, cert.Faults...)
 			}
@@ -374,20 +379,44 @@ func (s *shows) set(id string, life time.Duration, faults []string, ends ...time
 	}
 }
 
+// shuffle lets the servers of monitor id answer in any order.
+func (s *shows) shuffle(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.orders[id] = rand.New(rand.NewPCG(1, uint64(len(s.orders)))) //nolint:gosec // G404: a play that can be repeated
+}
+
+// TestTwoServersOneName renews one of the two servers behind each name, and later the other one.
 func TestTwoServersOneName(t *testing.T) {
 	inFleet(t, func(f *fleet) {
 		s := f.shows()
-		d := website("shop")
-		d.IntervalSeconds = 300
-		id := f.add(d)
-		const life = 90 * 24 * time.Hour
-		old, renewed := f.wall.Now().UTC().Truncate(time.Second).Add(10*24*time.Hour), f.wall.Now().UTC().Truncate(time.Second).Add(80*24*time.Hour)
-		s.set(id, life, nil, old, renewed)
-		f.pass(24 * time.Hour)
-		f.wantHeard("beside a server that was not renewed", "firing warning - | The certificate of shop ends in 10 days | It is valid until "+date(old)+".")
-		s.set(id, life, nil, renewed, renewed)
-		f.pass(time.Hour + 10*time.Minute)
-		f.wantHeard("once both were renewed", "resolved warning - | The certificate of shop was renewed | It is valid until "+date(renewed)+".")
+		ids := map[string]string{}
+		for _, interval := range []int{300, 900, 3600} {
+			for _, order := range []string{"turn", "any"} {
+				d := website(fmt.Sprintf("%s-%d", order, interval))
+				d.IntervalSeconds = interval
+				ids[d.Name] = f.add(d)
+				if order == "any" {
+					s.shuffle(ids[d.Name])
+				}
+			}
+		}
+		now := f.wall.Now().UTC().Truncate(time.Second)
+		old, renewed := now.Add(10*24*time.Hour), now.Add(80*24*time.Hour)
+		play := func(what string, first, second time.Time, d time.Duration, want string) {
+			t.Helper()
+			var each []string
+			for name, id := range ids {
+				if s.set(id, 90*24*time.Hour, nil, first, second); want != "" {
+					each = append(each, strings.ReplaceAll(want, "NAME", name))
+				}
+			}
+			f.pass(d)
+			f.wantHeard(what, each...)
+		}
+		play("before a renewal", old, old, 6*time.Hour, "firing warning - | The certificate of NAME ends in 10 days | It is valid until "+date(old)+".")
+		play("beside a server that was not renewed", old, renewed, 16*time.Hour, "")
+		play("once both were renewed", renewed, renewed, 10*time.Hour, "resolved warning - | The certificate of NAME was renewed | It is valid until "+date(renewed)+".")
 	})
 }
 

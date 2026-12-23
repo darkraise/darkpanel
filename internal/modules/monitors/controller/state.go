@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -28,55 +30,56 @@ const (
 	// resultSlack is how much longer than its interval a result counts: a restart of the controller fits in it.
 	resultSlack = 120 // seconds
 
-	unseenFor = hour // after which a certificate that ends first no longer counts
+	// A certificate that an address has not shown for so long, in so many checks, counts no longer there. A check that is
+	// answered by one of several servers misses another one by chance, and more often the more there are.
+	unseenFor    = hour // seconds
+	unseenChecks = 60
+
+	maxServers = 8 // addresses of a name whose certificates are remembered
 )
 
 // standing is where a monitor stands, a row of monitors_state.
 type standing struct {
-	state          string
-	reason         int
-	detailStatus   int
-	detailFault    string
-	since          int64
-	settled        string
-	alone          bool
-	checkedAt      int64
-	countsUntil    int64
-	code           int
-	ms             int
-	status         int
-	fault          string
-	answered       string
-	address        string
-	network        string
-	finalHost      string
-	passedAt       int64
-	miss           int
-	failures       int
-	successes      int
-	firstAt        int64
-	certFrom       int64
-	certUntil      int64
-	certIssuer     string
-	certFaults     string
-	certLevel      string
-	certAddress    string
-	certSeenAt     int64
-	certNewer      int64
-	certNewerCount int
+	state        string
+	reason       int
+	detailStatus int
+	detailFault  string
+	since        int64
+	settled      string
+	alone        bool
+	checkedAt    int64
+	countsUntil  int64
+	code         int
+	ms           int
+	status       int
+	fault        string
+	answered     string
+	address      string
+	network      string
+	finalHost    string
+	passedAt     int64
+	miss         int
+	failures     int
+	successes    int
+	firstAt      int64
+	certFrom     int64
+	certUntil    int64
+	certIssuer   string
+	certFaults   string
+	certLevel    string
+	certNewer    int64
+	certServers  string
 }
 
 const standingColumns = `s.state, s.reason, s.detail_status, s.detail_fault, s.since, s.settled, s.alone, s.checked_at, s.counts_until,
 	s.code, s.ms, s.status, s.fault, s.answered, s.address, s.network, s.final_host, s.passed_at, s.miss, s.failures, s.successes, s.first_at,
-	s.cert_from, s.cert_until, s.cert_issuer, s.cert_faults, s.cert_level, s.cert_address, s.cert_seen_at, s.cert_newer,
-	s.cert_newer_count`
+	s.cert_from, s.cert_until, s.cert_issuer, s.cert_faults, s.cert_level, s.cert_newer, s.cert_servers`
 
 // fields are where a row of standingColumns goes, and what is written to one.
 func (s *standing) fields() []any {
 	return []any{&s.state, &s.reason, &s.detailStatus, &s.detailFault, &s.since, &s.settled, &s.alone, &s.checkedAt, &s.countsUntil,
 		&s.code, &s.ms, &s.status, &s.fault, &s.answered, &s.address, &s.network, &s.finalHost, &s.passedAt, &s.miss, &s.failures, &s.successes, &s.firstAt,
-		&s.certFrom, &s.certUntil, &s.certIssuer, &s.certFaults, &s.certLevel, &s.certAddress, &s.certSeenAt, &s.certNewer,
-		&s.certNewerCount}
+		&s.certFrom, &s.certUntil, &s.certIssuer, &s.certFaults, &s.certLevel, &s.certNewer, &s.certServers}
 }
 
 // change is a state that a monitor came into, and why.
@@ -130,28 +133,72 @@ func (k *known) take(r check.Result, at int64) {
 	}
 }
 
-// show notes the certificate that a check which began at at saw. The one that ends first counts, because several servers
-// can stand behind one name and one of them may not have been renewed. A later end replaces it when the address that
-// showed it shows the later one twice in a row, or when nobody has shown it for an hour. A stranger's counts only until
-// another is seen.
+// server is what an address behind the name of a monitor shows: of the certificates that it may still show the one that
+// ends first.
+type server struct {
+	From   int64  `json:"from"`
+	Until  int64  `json:"until"`
+	Issuer string `json:"issuer"`
+	Faults string `json:"faults,omitempty"` // joined by commas
+
+	Seen   int64 `json:"seen"`             // when it showed that for the last time
+	Since  int   `json:"since,omitempty"`  // how many checks have seen a certificate since, at any address
+	Later  bool  `json:"later,omitempty"`  // whether the last one here ended later
+	Before int64 `json:"before,omitempty"` // the end of the one it showed until then
+	Both   bool  `json:"both,omitempty"`   // it has gone back to an earlier one, so several servers stand behind it
+}
+
+// isGone reports whether the address no longer shows that certificate, or nobody reaches it any more.
+func (s server) isGone(at int64) bool { return s.Since >= unseenChecks && at-s.Seen >= unseenFor }
+
+// show notes the certificate that a check which began at at saw. Several servers can stand behind one name, each with a
+// certificate of its own, and one of them may not have been renewed. So the one that ends first counts, of those that the
+// addresses of the name have shown lately. An address has a later one instead when it shows that twice in a row, unless
+// it has gone back before: then it waits until the earlier one is gone. A stranger's counts only until another is seen.
 func (k *known) show(c check.Certificate, at int64) {
-	until, faults := c.NotAfter.Unix(), strings.Join(c.Faults, ",")
-	strange, wasStrange := k.isStrange(faults), k.isStrange(k.certFaults)
-	switch {
-	case k.certUntil == 0 || wasStrange && !strange:
-	case strange && !wasStrange:
+	now := server{From: c.NotBefore.Unix(), Until: c.NotAfter.Unix(), Issuer: c.Issuer, Faults: strings.Join(c.Faults, ","), Seen: at}
+	servers := map[string]server{}
+	switch strange, wasStrange := k.isStrange(now.Faults), k.isStrange(k.certFaults); {
+	case strange && !wasStrange && k.certUntil != 0:
 		return
-	case until > k.certUntil && at-k.certSeenAt < unseenFor:
-		k.certNewer = until
-		if c.Address == k.certAddress {
-			k.certNewerCount++
-		}
-		if k.certNewerCount < 2 {
-			return
+	case strange == wasStrange && k.certServers != "":
+		_ = json.Unmarshal([]byte(k.certServers), &servers) // which nothing but this function writes
+	}
+	for a, s := range servers {
+		s.Since, s.Seen = s.Since+1, min(s.Seen, at) // a clock that was ahead may have dated it
+		if servers[a] = s; a != c.Address && s.isGone(at) {
+			delete(servers, a)
 		}
 	}
-	k.certFrom, k.certUntil, k.certIssuer, k.certFaults = c.NotBefore.Unix(), until, c.Issuer, faults
-	k.certAddress, k.certSeenAt, k.certNewer, k.certNewerCount = c.Address, at, 0, 0
+	shown := now.Until
+	switch was, known := servers[c.Address]; {
+	case !known:
+	case now.Until == was.Until:
+		now.Before, now.Both = was.Before, was.Both || was.Later
+	case now.Until < was.Until:
+		now.Both = was.Both || now.Until == was.Before
+	case was.isGone(at):
+		now.Both = was.Both
+	case was.Later && !was.Both:
+		now.Before = was.Until
+	default:
+		now = was
+		now.Later = true
+	}
+	servers[c.Address] = now
+	order := slices.SortedFunc(maps.Keys(servers), func(a, b string) int {
+		return cmp.Or(cmp.Compare(servers[a].Until, servers[b].Until), cmp.Compare(servers[b].Seen, servers[a].Seen), cmp.Compare(a, b))
+	})
+	for _, a := range order[min(len(order), maxServers):] {
+		delete(servers, a)
+	}
+	first := servers[order[0]]
+	k.certFrom, k.certUntil, k.certIssuer, k.certFaults, k.certNewer = first.From, first.Until, first.Issuer, first.Faults, 0
+	if shown > first.Until {
+		k.certNewer = shown
+	}
+	text, _ := json.Marshal(servers) // servers always marshal
+	k.certServers = string(text)
 }
 
 // isStrange reports whether a certificate with these faults may be a stranger's, such as that of a router which answers
