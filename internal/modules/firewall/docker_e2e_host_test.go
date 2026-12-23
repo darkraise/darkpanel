@@ -27,6 +27,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
 // deeCapture is the capture the Docker end-to-end tests start from: the
@@ -251,6 +252,7 @@ func (h *deeHost) fw() fw {
 	f.d.readVariant = h.readVariant
 	f.d.sockets = h.sockets
 	f.d.interfaces = h.interfaces
+	f.d.wireguards = func() ([]wg.Device, error) { return nil, nil }
 	f.d.routes = e2eNet{}.Routes
 	f.d.routeGet = h.routeGet
 	f.d.shieldsUp = func(context.Context) (bool, bool, error) { return false, false, nil }
