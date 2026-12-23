@@ -32,8 +32,8 @@ var hrIn = json.RawMessage(`{"hostname":"app.example.com"}`)
 // hrOpts varies the state hrNew builds; an empty field keeps what a clean
 // hostname.add leaves.
 type hrOpts struct {
-	service, content, comment, phase, hash string
-	noAccount                              bool
+	service, name, content, comment, phase, hash string
+	noAccount                                    bool
 }
 
 // hrWorld is an active hostname: its tunnel, its ingress rule between
@@ -51,7 +51,7 @@ type hrWorld struct {
 func hrNew(t *testing.T, mods ...func(*hrOpts)) *hrWorld {
 	t.Helper()
 	ctx := context.Background()
-	o := hrOpts{service: hrService, phase: "active"}
+	o := hrOpts{service: hrService, name: hrHostname, phase: "active"}
 	for _, m := range mods {
 		m(&o)
 	}
@@ -92,7 +92,7 @@ func hrNew(t *testing.T, mods ...func(*hrOpts)) *hrWorld {
 	if hash == "" {
 		hash = ingress.Hash(live)
 	}
-	rec, err := pa.CreateDNSRecord(ctx, zone, DNSRecord{Type: "CNAME", Name: hrHostname, Content: content, Proxied: true, Comment: comment})
+	rec, err := pa.CreateDNSRecord(ctx, zone, DNSRecord{Type: "CNAME", Name: o.name, Content: content, Proxied: true, Comment: comment})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,6 +379,7 @@ func TestHRRefusals(t *testing.T) {
 	}{
 		{"record content changed", func(o *hrOpts) { o.content = "other.cfargotunnel.com" }, errcode.CloudConflict, "active"},
 		{"record comment changed", func(o *hrOpts) { o.comment = "darkpanel:someone-else" }, errcode.CloudConflict, "active"},
+		{"record renamed", func(o *hrOpts) { o.name = "web.example.com" }, errcode.CloudConflict, "active"},
 		{"configuration drift", func(o *hrOpts) { o.hash = "deadbeef" }, errcode.CloudConflict, "active"},
 		{"added mid-phase", func(o *hrOpts) { o.phase = "adding_record" }, errcode.CloudConflict, "adding_record"},
 		{"no account", func(o *hrOpts) { o.noAccount = true }, errcode.CloudNotConnected, "active"},

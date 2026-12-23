@@ -222,7 +222,7 @@ func hostnameHealth(ctx context.Context, a *api, cfg ingress.Config, r hostnameR
 		return "", fmt.Errorf("cloudflare: check hostname %s: %w", r.Hostname, err)
 	case err != nil:
 		return "unknown", nil
-	case rec.Content != hostnameTarget(r.TunnelID) || !rec.Proxied || rec.Comment != hostnameMarker(r.ChangeID):
+	case !r.matches(rec) || !rec.Proxied:
 		return "record_changed", nil
 	}
 	return "ok", nil

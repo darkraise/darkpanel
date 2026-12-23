@@ -109,19 +109,15 @@ func (h hostnameRemoveHandler) inspectRow(ctx context.Context, env core.Env, row
 	if row.RecordID == "" {
 		return r, nil
 	}
-	records, err := a.DNSRecords(ctx, row.ZoneID, row.Hostname, "")
-	if err != nil {
+	switch rec, err := a.DNSRecord(ctx, row.ZoneID, row.RecordID); {
+	case hostnameAbsent(err):
+	case err != nil:
 		return hostnameRemoval{}, core.Definite(err)
-	}
-	for i := range records {
-		if records[i].ID != row.RecordID {
-			continue
-		}
-		if records[i].Content != hostnameTarget(tunnel.ID) || records[i].Comment != hostnameMarker(row.ChangeID) {
-			return hostnameRemoval{}, hostnameConflict("DNS record %s of %s was changed by someone else; it was left in place",
-				row.RecordID, row.Hostname)
-		}
-		r.record = &records[i]
+	case !row.matches(rec):
+		return hostnameRemoval{}, hostnameConflict("DNS record %s of %s was changed by someone else and left in place; "+
+			"change it back or delete it at Cloudflare, then remove the hostname again", row.RecordID, row.Hostname)
+	default:
+		r.record = &rec
 	}
 	return r, nil
 }

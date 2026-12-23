@@ -200,8 +200,9 @@ tunnel configuration ends with, and creates a proxied CNAME to
 `<tunnel id>.cfargotunnel.com`, with the comment `darkpanel:<change id>`.
 `hostname remove` deletes only the record and the rule that Darkpanel recorded.
 It refuses with `cloud.conflict` when the record no longer matches what Darkpanel
-made, when the hostname is still being added, and when the tunnel's
-configuration has drifted.
+made, its name included, when the hostname is still being added, and when the
+tunnel's configuration has drifted. Change such a record back or delete it at
+Cloudflare, then remove the hostname again.
 
 ### Expose a container
 

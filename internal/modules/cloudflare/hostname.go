@@ -18,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/ingress"
+	"github.com/darkraise/darkpanel/internal/modules/cloudflare/records"
 )
 
 // panelNetwork is the address range of the panel network (spec 8). Only the
@@ -150,6 +151,13 @@ func hostnameMarker(changeID string) string { return "darkpanel:" + changeID }
 
 // hostnameTarget is the CNAME content that routes a hostname to a tunnel.
 func hostnameTarget(tunnelID string) string { return tunnelID + ".cfargotunnel.com" }
+
+// matches reports whether rec is still the record that the add of h made, the
+// proxy left aside.
+func (h hostnameRow) matches(rec DNSRecord) bool {
+	return rec.Type == "CNAME" && records.FoldName(rec.Name) == h.Hostname && rec.Content == hostnameTarget(h.TunnelID) &&
+		rec.Comment == hostnameMarker(h.ChangeID)
+}
 
 // hostnameViewOf is the client-facing form of a hostname row.
 func hostnameViewOf(h hostnameRow) HostnameView {

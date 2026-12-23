@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -244,6 +245,52 @@ func TestHSCheckReportsAChangedRecordContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.pass()
+	if a, b := f.health("a.example.com"), f.health("b.example.com"); a != "record_changed" || b != "ok" {
+		t.Errorf("health = %q and %q, want record_changed and ok", a, b)
+	}
+}
+
+// TestHSCheckReportsARenamedRecord: a record that kept its content, proxy and
+// comment does not answer the hostname any more under another name.
+func TestHSCheckReportsARenamedRecord(t *testing.T) {
+	f := newHSFixture(t)
+	rename := func(to string) {
+		t.Helper()
+		z := Zone{ID: f.a.ZoneID}
+		was, err := f.api.Record(t.Context(), z, f.a.RecordID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := was
+		now.Name = to
+		if _, err := f.api.PatchRecord(t.Context(), z, was, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename("c.example.com")
+	f.pass()
+	if a, b := f.health("a.example.com"), f.health("b.example.com"); a != "record_changed" || b != "ok" {
+		t.Errorf("health = %q and %q, want record_changed and ok", a, b)
+	}
+	rename("a.example.com")
+	f.pass()
+	if a := f.health("a.example.com"); a != "ok" {
+		t.Errorf("health = %q under the old name, want ok", a)
+	}
+}
+
+// TestHSCheckReportsAnotherKind: only a CNAME leads to the tunnel, whatever else
+// a record of another kind has in common with it.
+func TestHSCheckReportsAnotherKind(t *testing.T) {
+	f := newHSFixture(t)
+	list := f.srv.Records(f.a.ZoneID)
+	rec := list[slices.IndexFunc(list, func(r fake.Record) bool { return r.ID == f.a.RecordID })]
+	if err := f.api.DeleteDNSRecord(t.Context(), f.a.ZoneID, rec.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec.Type = "NS"
+	f.srv.AddRecord(f.a.ZoneID, rec)
 	f.pass()
 	if a, b := f.health("a.example.com"), f.health("b.example.com"); a != "record_changed" || b != "ok" {
 		t.Errorf("health = %q and %q, want record_changed and ok", a, b)
