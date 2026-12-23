@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -162,6 +163,53 @@ func TestResolveOutcomes(t *testing.T) {
 				t.Errorf("Resolved calls = %v, want %v", u.store.resolved, want)
 			}
 		})
+	}
+}
+
+// TestResolutionNamesWhatWasMade: a call whose answer never came leaves the
+// journal without the object it made. A resolution that finds it adds it: the
+// object of a creation as the effect's resource, and the one that the inverse
+// of a deletion made as the undo resource, beside the deleted one.
+func TestResolutionNamesWhatWasMade(t *testing.T) {
+	was, other, gone := core.StateDoc{State: ufxState("1")}, core.StateDoc{State: ufxState("2")}, core.StateDoc{State: json.RawMessage("null")}
+	created := core.Effect{Seq: 1, Kind: core.EffectCreate, Resource: "ufx.item:?a", Before: gone}
+	deleted := core.Effect{Seq: 1, Kind: core.EffectDelete, Resource: "ufx.item:a", Before: was}
+	const accept, reconcile = core.ResolutionAccept, core.ResolutionReconcile
+	for _, tc := range []struct {
+		name           string
+		eff            core.Effect
+		obs            core.Observation
+		how            []string
+		resource, undo string // what is added, "" for nothing
+	}{
+		{"a deleted object under a new identity", deleted, core.Observation{Current: was, Resource: "ufx.item:b"}, []string{accept, reconcile}, "", "ufx.item:b"},
+		{"it differs from the deleted one", deleted, core.Observation{Current: other, Resource: "ufx.item:b"}, []string{accept, reconcile}, "", "ufx.item:b"},
+		{"it is gone as well", deleted, core.Observation{Current: gone, Resource: "ufx.item:b"}, []string{accept, reconcile}, "", "ufx.item:b"},
+		{"the object that was never deleted", deleted, core.Observation{Current: was, Resource: "ufx.item:a"}, []string{accept, reconcile}, "", ""},
+		{"a deletion, and an observation that names nothing", deleted, core.Observation{Current: was}, []string{accept, reconcile}, "", ""},
+		{"a created object", created, core.Observation{Current: was, Resource: "ufx.item:a", Matches: 1, Exclusive: true}, []string{accept, reconcile}, "ufx.item:a", ""},
+		{"one that may be somebody else's, kept", created, core.Observation{Current: was, Resource: "ufx.item:a", Matches: 1}, []string{accept}, "", ""},
+		{"one that may be somebody else's, taken for its own", created, core.Observation{Current: was, Resource: "ufx.item:a", Matches: 1}, []string{reconcile}, "ufx.item:a", ""},
+		{"an object that was never created", created, core.Observation{Current: gone, Exclusive: true}, []string{accept, reconcile}, "", ""},
+	} {
+		for _, how := range tc.how {
+			t.Run(tc.name+", "+how, func(t *testing.T) {
+				u, err := resolution(tc.eff, tc.obs, core.ResolveRequest{Resolution: how})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var resource, undo string
+				if u.Resource != nil && *u.Resource != tc.eff.Resource {
+					resource = *u.Resource
+				}
+				if u.UndoResource != nil {
+					undo = *u.UndoResource
+				}
+				if resource != tc.resource || undo != tc.undo {
+					t.Errorf("resource %q and undo resource %q, want %q and %q", resource, undo, tc.resource, tc.undo)
+				}
+			})
+		}
 	}
 }
 

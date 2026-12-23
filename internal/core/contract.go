@@ -645,14 +645,14 @@ type Effect struct {
 	ChangeID        string
 	Seq             int // 1, 2, ... in the order intended
 	Kind            EffectKind
-	Resource        string        // "<module>.<noun>:<identity>"; a creation: "<module>.<noun>:?<recovery value>" until made
+	Resource        string        // "<module>.<noun>:<identity>"; a creation: "<module>.<noun>:?<recovery value>" until its object is known
 	Recovery        *RecoveryID   // creations only
 	Local           bool          // the forward call ends with the process that makes it
 	InverseLocal    bool          // the same for the inverse call
 	CommitWait      time.Duration // a call that is not Local: how long the other side may still commit it
 	CommitBy        time.Time     // no resolution before this time: the forward call's (or, while undoing, the inverse's) start plus CommitWait
 	InverseRecovery *RecoveryID   // an inverse that creates (the undo of a deletion): how an observation finds the recreated object
-	UndoResource    string        // the object the inverse left, as Inverse returned it
+	UndoResource    string        // the object the inverse left, as Inverse returned it or a resolution found it
 	Before          StateDoc      // the state the call expects to find
 	After           *StateDoc     // the state the call leaves; nil when it cannot be known before the call
 	Post            *StateDoc     // made: the state an undo must still find
@@ -685,7 +685,7 @@ type EffectJournal interface {
 // Observation is what an Observer found for one effect.
 type Observation struct {
 	Current    StateDoc
-	Resource   string      // a creation: the matched object's identity when Matches is 1
+	Resource   string      // a creation: the matched object's identity when Matches is 1; an undone deletion: that of the recreated object
 	Matches    int         // a creation: objects its RecoveryID finds; 1 for modify and delete
 	Candidates []Candidate // a creation with Matches > 1: every match, for the operator
 	Exclusive  bool        // the identity tells this object apart from every other

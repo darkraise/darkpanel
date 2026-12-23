@@ -234,11 +234,23 @@ func resolution(eff core.Effect, obs core.Observation, req core.ResolveRequest) 
 			"resolution %s is not allowed for effect %d; allowed: %s", req.Resolution, eff.Seq, strings.Join(allowed, ", ")))
 	}
 	cur := obs.Current
+	// The object that a call without an answer made is named where one with an
+	// answer would have named it: that of a creation as the resource, once it
+	// can be no other's, and that of the inverse of a deletion beside the
+	// deleted one.
+	var made, again *string
+	switch {
+	case obs.Resource == "":
+	case eff.Kind == core.EffectCreate && obs.Exclusive:
+		made = &obs.Resource
+	case eff.Kind == core.EffectDelete && obs.Resource != eff.Resource:
+		again = &obs.Resource
+	}
 	if req.Resolution == core.ResolutionAccept {
-		return effectUpdate{State: core.EffectAccepted, Current: &cur}, nil
+		return effectUpdate{State: core.EffectAccepted, Current: &cur, Resource: made, UndoResource: again}, nil
 	}
 	if stateEqual(cur, undoTo(eff)) {
-		return effectUpdate{State: core.EffectSkipped}, nil
+		return effectUpdate{State: core.EffectSkipped, UndoResource: again}, nil
 	}
 	resource, post := obs.Resource, obs.Current
 	switch {
@@ -253,8 +265,8 @@ func resolution(eff core.Effect, obs core.Observation, req core.ResolveRequest) 
 		return effectUpdate{}, errcode.New(errcode.InvalidInput,
 			fmt.Sprintf("resource %s is not the observed object", req.Resource))
 	}
-	u := effectUpdate{State: core.EffectMade, Post: &post}
-	if resource != "" {
+	u := effectUpdate{State: core.EffectMade, Post: &post, UndoResource: again}
+	if resource != "" && again == nil {
 		u.Resource = &resource
 	}
 	return u, nil
