@@ -107,12 +107,12 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (
 		return composeRun{}, refuse(errcode.DockerOwned, "project %s is reserved for Darkpanel", in.Project)
 	}
 
-	row, ok, err := loadProject(ctx, env.DB, in.Project)
+	row, ok, err := k.findProject(ctx, env, in.Project)
 	if err != nil {
 		return composeRun{}, err
 	}
 	if !ok {
-		return composeRun{}, composeUnavailable("project %s is not known on this host; start it once so that discovery records it", in.Project)
+		return composeRun{}, composeUnavailable("project %s is not known on this host, and no container on it belongs to one of that name", in.Project)
 	}
 	if owner := projectOwner(row.Directory); owner != "" {
 		return composeRun{}, refuse(errcode.DockerOwned, "project %s belongs to module %s", row.Name, owner)

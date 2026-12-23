@@ -263,8 +263,8 @@ Darkpanel finds projects from the labels Compose puts on containers, such as
 files those labels name. It records each one the first time it sees it, so a
 project stays in the list after `down` has removed its containers. The project
 of a stack leaves the list when the stack is deleted. A project that Darkpanel
-has never seen cannot be run: start it once with Compose yourself so that
-discovery finds it.
+has never seen, and that has no container on the host now, cannot be run: start
+it once with Compose yourself.
 
 Compose profiles are not stored in the labels. Each project has a `profile`
 list of its own that you set, empty by default. Every run passes it as

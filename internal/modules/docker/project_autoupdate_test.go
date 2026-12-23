@@ -3,11 +3,36 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 )
+
+// A project has no record until its containers were listed once. Nobody may have
+// done that since it was started.
+func TestProjectStartedAMomentAgoIsKnown(t *testing.T) {
+	ctx := context.Background()
+	h, k := icHost(t)
+	icImage(h, "nginx:1.27", icDigest('d'), icDigest('d'))
+	icContainer(h, "shop-web-1", "nginx:1.27", icLabels("shop"))
+	in := json.RawMessage(`{"project":"shop","start":"23:30","end":"01:00"}`)
+	if _, err := k.projectAutoUpdate().Handler.Plan(ctx, h.env(""), in); err != nil {
+		t.Errorf("plan the update window: %v", err)
+	}
+	if _, ok, err := loadProject(ctx, h.db, "shop"); err != nil || !ok {
+		t.Errorf("the project is not recorded (%v)", err)
+	}
+
+	icContainer(h, "blog-web-1", "nginx:1.27", icLabels("blog"))
+	if _, err := k.prepareCompose(ctx, h.env(""), ComposeInput{Project: "blog"}); strings.Contains(errcode.From(err).Detail, "not known") {
+		t.Errorf("prepare a Compose run: %v", err)
+	}
+	if _, err := k.prepareCompose(ctx, h.env(""), ComposeInput{Project: "ghost"}); !strings.Contains(errcode.From(err).Detail, "not known") {
+		t.Errorf("prepare a Compose run of no project: %v, want it refused as not known", err)
+	}
+}
 
 func TestProjectAutoUpdateSetting(t *testing.T) {
 	ctx := context.Background()

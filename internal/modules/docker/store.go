@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -99,6 +100,23 @@ func loadProject(ctx context.Context, db *store.DB, name string) (projectRow, bo
 		return projectRow{}, false, fmt.Errorf("docker: read project %s: %w", name, err)
 	}
 	return p, true, nil
+}
+
+// findProject is loadProject for an action on project name. One that was started
+// since the containers were last listed has no row yet, so they are listed now.
+func (k dk) findProject(ctx context.Context, env core.Env, name string) (projectRow, bool, error) {
+	p, ok, err := loadProject(ctx, env.DB, name)
+	if err != nil || ok {
+		return p, ok, err
+	}
+	containers, err := k.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true})
+	if err != nil {
+		return projectRow{}, false, engineError("containers", "", err)
+	}
+	if err := discoverProjects(ctx, env.DB, env.Clock.Now(), containers); err != nil {
+		return projectRow{}, false, err
+	}
+	return loadProject(ctx, env.DB, name)
 }
 
 // ProjectDir returns the directory project name is recorded in; ok is false
