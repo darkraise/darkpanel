@@ -90,7 +90,7 @@ type Facts struct {
 	Healthy     bool       `json:"healthy" jsonschema_description:"Whether the server answers on its host."`
 	ServerKey   string     `json:"serverKey" jsonschema_description:"The server's public key. A name leads to this server only when it shows this key."`
 	Version     string     `json:"version" jsonschema_description:"The release of Headscale it runs, such as 0.29.9."`
-	Key         string     `json:"key" jsonschema:"enum=,enum=ok,enum=expiring,enum=refused,enum=unknown" jsonschema_description:"The API key that Darkpanel holds and renews by itself; unknown while the server does not answer."`
+	Key         string     `json:"key" jsonschema:"enum=,enum=ok,enum=expiring,enum=refused,enum=unknown" jsonschema_description:"The API key that Darkpanel holds and renews by itself. expiring: a renewal is due, since it ends soon or an older key is still to be deleted; unknown: the server does not answer."`
 	KeyExpires  *time.Time `json:"keyExpires" jsonschema:"nullable" jsonschema_description:"When that key expires."`
 	Nodes       *int       `json:"nodes" jsonschema:"nullable" jsonschema_description:"How many devices it knows; null while it does not answer."`
 	NodesOnline *int       `json:"nodesOnline" jsonschema:"nullable" jsonschema_description:"How many of them are connected; null while it does not answer."`

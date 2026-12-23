@@ -764,7 +764,7 @@ Returned in the `output` field of the response.
 | `host` | string | yes | The host's name. |
 | `hostId` | string | yes | Id of the host. |
 | `keptDomain` | string | yes | The name of the server whose data the host kept; empty without any. |
-| `key` | string | yes | The API key that Darkpanel holds and renews by itself; unknown while the server does not answer. Values: , ok, expiring, refused, unknown. |
+| `key` | string | yes | The API key that Darkpanel holds and renews by itself. expiring: a renewal is due, since it ends soon or an older key is still to be deleted; unknown: the server does not answer. Values: , ok, expiring, refused, unknown. |
 | `keyExpires` | string (date-time) or null | yes |  |
 | `nodes` | integer or null | yes |  |
 | `nodesOnline` | integer or null | yes |  |
@@ -861,7 +861,7 @@ Returned in the `output` field of the response.
 | `servers[].host` | string | yes | The host's name. |
 | `servers[].hostId` | string | yes | Id of the host. |
 | `servers[].keptDomain` | string | yes | The name of the server whose data the host kept; empty without any. |
-| `servers[].key` | string | yes | The API key that Darkpanel holds and renews by itself; unknown while the server does not answer. Values: , ok, expiring, refused, unknown. |
+| `servers[].key` | string | yes | The API key that Darkpanel holds and renews by itself. expiring: a renewal is due, since it ends soon or an older key is still to be deleted; unknown: the server does not answer. Values: , ok, expiring, refused, unknown. |
 | `servers[].keyExpires` | string (date-time) or null | yes |  |
 | `servers[].nodes` | integer or null | yes |  |
 | `servers[].nodesOnline` | integer or null | yes |  |
@@ -980,7 +980,7 @@ Returned in the `output` field of the change that apply returns.
 | `healthy` | boolean | yes | Whether the server answers on its host. |
 | `image` | string | yes | The image it runs. |
 | `keptData` | object or null | yes |  |
-| `key` | string | yes | The API key that Darkpanel holds and renews by itself; unknown while the server does not answer. Values: , ok, expiring, refused, unknown. |
+| `key` | string | yes | The API key that Darkpanel holds and renews by itself. expiring: a renewal is due, since it ends soon or an older key is still to be deleted; unknown: the server does not answer. Values: , ok, expiring, refused, unknown. |
 | `keyExpires` | string (date-time) or null | yes |  |
 | `lastError` | string | yes | Why the server does not run, such as the last line of its log; at most 300 characters. |
 | `network` | string | yes | The Docker network of the server, which a proxy in a container has to join. |
@@ -1070,7 +1070,7 @@ Returned in the `output` field of the response.
 | `healthy` | boolean | yes | Whether the server answers on its host. |
 | `image` | string | yes | The image it runs. |
 | `keptData` | object or null | yes |  |
-| `key` | string | yes | The API key that Darkpanel holds and renews by itself; unknown while the server does not answer. Values: , ok, expiring, refused, unknown. |
+| `key` | string | yes | The API key that Darkpanel holds and renews by itself. expiring: a renewal is due, since it ends soon or an older key is still to be deleted; unknown: the server does not answer. Values: , ok, expiring, refused, unknown. |
 | `keyExpires` | string (date-time) or null | yes |  |
 | `lastError` | string | yes | Why the server does not run, such as the last line of its log; at most 300 characters. |
 | `network` | string | yes | The Docker network of the server, which a proxy in a container has to join. |

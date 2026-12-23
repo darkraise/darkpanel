@@ -322,10 +322,11 @@ func (h runHandler) deploy(ctx context.Context, env core.Env, r *row, d deployme
 	if err := h.m.awaitHealthy(ctx, r); err != nil {
 		return err
 	}
+	r.OldKeyPrefix = everyOther
 	if err := h.m.makeKey(ctx, env, r); err != nil {
 		return err
 	}
-	if err := h.m.soleKey(ctx, env, r); err != nil {
+	if err := h.m.dropKeys(ctx, env, r); err != nil {
 		return err
 	}
 	if err := h.ensurePolicy(ctx, env, r); err != nil {

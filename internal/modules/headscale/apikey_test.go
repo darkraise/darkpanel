@@ -36,8 +36,9 @@ func (r *rig) row() *row {
 	return s
 }
 
-// TestAPIKeyRenew: a key with more than 30 days left stays, any other gives way to a new one and is deleted, now or by
-// the next renewal. Where the server refuses the key, as on data from an older copy, no other key survives.
+// TestAPIKeyRenew: a key with more than 30 days left stays, any other gives way to a new one and is deleted. A renewal
+// that does not get there fails, says so in the status, and is repeated by the next one before that makes a key. Where
+// the server refuses the key, as on data from an older copy, no other key survives.
 func TestAPIKeyRenew(t *testing.T) {
 	r := newRig(t)
 	r.deploy(wire.RunInput{Domain: rigDomain})
@@ -72,30 +73,63 @@ func TestAPIKeyRenew(t *testing.T) {
 		t.Errorf("after the renewal the server is %+v, want a key for 90 days and the relay list of now", s)
 	}
 
-	r.setStep(func(step string) error {
-		if strings.HasPrefix(step, "DELETE ") {
-			return errSilent
+	// kept has a renewal fail, since a key that has to go stays, and the server's status say that another is due.
+	kept := func(in wire.APIKeyInput, why string) {
+		t.Helper()
+		c := r.apply("apikey.renew", in)
+		if c.State != core.StateFailed || !strings.HasPrefix(c.Error.Message, "an API key that has to go is still there, and the next renewal deletes it: ") || !strings.Contains(c.Error.Message, why) {
+			t.Errorf("the renewal ended %s: %+v", c.State, c.Error)
 		}
-		return nil
-	})
-	renews(wire.APIKeyInput{Force: true}, made, gone)
-	if got := r.apiKeys(); !slices.Contains(got, second) || r.row().OldKeyPrefix != second {
-		t.Errorf("the key %s was not to be deleted: %q", second, got)
+		if s := r.status(); s.Key != wire.KeyExpiring || !s.KeyExpires.Equal(r.row().APIKeyExpires) {
+			t.Errorf("while an older key is there the server is %+v", s)
+		}
 	}
-	r.setStep(nil)
-	renews(wire.APIKeyInput{}, "- the API key before the present one, which could not be deleted the last time")
-	if got := r.apiKeys(); slices.Contains(got, second) || r.row().OldKeyPrefix != "" {
+	// fail has the next deletions of a key end without an answer or refused.
+	fail := func(times int, err error) {
+		r.setStep(func(step string) error {
+			if strings.HasPrefix(step, "DELETE ") && times > 0 {
+				times--
+				return err
+			}
+			return nil
+		})
+	}
+	const left = ", which could not be deleted the last time"
+	fail(2, errSilent)
+	kept(wire.APIKeyInput{Force: true}, "does not answer")
+	third, keys := r.row().APIKeyPrefix, len(r.docker.keys)
+	kept(wire.APIKeyInput{Force: true}, "does not answer")
+	if got := r.apiKeys(); r.row().APIKeyPrefix != third || r.row().OldKeyPrefix != second || len(r.docker.keys) != keys || !slices.Contains(got, second) || !slices.Contains(got, third) {
+		t.Errorf("a renewal before the older key is gone made another: %+v, %q", r.row(), got)
+	}
+	fail(1, errors.New("database or disk is full (13)"))
+	kept(wire.APIKeyInput{}, "disk is full")
+	renews(wire.APIKeyInput{Force: true}, made, "- the API key before the present one"+left, gone)
+	if got := r.apiKeys(); slices.Contains(got, second) || slices.Contains(got, third) || r.row().OldKeyPrefix != "" || r.status().Key != wire.KeyOK {
 		t.Errorf("the next renewal left the keys %q", got)
 	}
 
 	// The data of an older copy knows keys that were deleted since, and not the present one.
+	old := r.docker.server()
+	for range 2 {
+		old.NewAPIKey(time.Hour)
+	}
 	if err := r.somebody().DeleteAPIKey(t.Context(), r.row().APIKeyPrefix); err != nil {
 		t.Fatal(err)
 	}
 	if s := r.status(); s.Key != wire.KeyRefused {
 		t.Fatalf("the server is %+v, want one that refuses the key", s)
 	}
-	renews(wire.APIKeyInput{}, made, "- every other API key of the server, since it refuses the present one: its data may be an older copy")
+	const all = "- every other API key of the server"
+	if p, err := r.plan("apikey.renew", wire.APIKeyInput{}); err != nil || text(p) != made+"\n"+all+", since it refuses the present one: its data may be an older copy\n" {
+		t.Errorf("the plan for a refused key is %v\n%s", err, text(p))
+	}
+	fail(1, errors.New("database or disk is full (13)"))
+	kept(wire.APIKeyInput{}, "disk is full")
+	if got := r.apiKeys(); len(got) != 2 || got[1] != r.row().APIKeyPrefix {
+		t.Errorf("beside the one that the server did not delete it has %q, want the new one alone", got)
+	}
+	renews(wire.APIKeyInput{}, all+left)
 	if got := r.apiKeys(); !slices.Equal(got, []string{r.row().APIKeyPrefix}) || r.status().Key != wire.KeyOK {
 		t.Errorf("after the renewal of a refused key the server has %q", got)
 	}

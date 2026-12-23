@@ -236,7 +236,8 @@ For Headscale:
 - **Darkpanel renews its own key.** The key to the API lives 90 days and is made
   inside the container. That needs no older key, so one that has ended or is
   refused repairs itself. The controller's service `headscale.servers` has it
-  renewed, at most once in six hours.
+  renewed, at most once in six hours. A renewal fails while a key that has to go
+  is still there, and the next one deletes that before it makes another.
 
 For every feature:
 

@@ -127,7 +127,7 @@ func (m module) status(ctx context.Context, env core.Env, r *row) (wire.Status, 
 		out.Key = wire.KeyRefused
 	} else if err != nil {
 		out.LastError = said(m.answer(ctx, env, r, err))
-	} else if out.Key = wire.KeyOK; r.APIKeyExpires.Sub(env.Clock.Now()) < keySpare {
+	} else if out.Key = wire.KeyOK; r.OldKeyPrefix != "" || r.APIKeyExpires.Sub(env.Clock.Now()) < keySpare {
 		out.Key = wire.KeyExpiring
 	}
 	return out, nil

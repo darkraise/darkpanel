@@ -514,6 +514,10 @@ fails, the page and `error` in `server list` say why. **Renew key** does it now.
 A key is refused after an older copy of the data was restored: every other API
 key in that data is then deleted, your own included.
 
+A renewal that cannot delete a key that has to go fails and says so. Until the
+next one has deleted it, `headscale server status` shows the key as `expiring`,
+and the controller tries again by itself.
+
 ### Back up the server
 
 Everything the server knows is in the Docker volume `darkpanel-headscale-data`.

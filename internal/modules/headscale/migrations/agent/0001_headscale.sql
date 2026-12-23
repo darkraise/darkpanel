@@ -7,11 +7,11 @@
 -- Tailscale's public relays was read, null when they use none of those.
 -- api_key_ct is the key to the server's API, sealed with associated data
 -- "headscale_server.api_key_ct.1"; old_key_prefix names the key before it while
--- that is not deleted. failure is why the last deployment, update or change of
--- the relays failed, until that was told. made_network and
--- made_volume say that the change change_id made these, not an earlier server,
--- and found_ran that the container of an earlier server ran when that change
--- began to take it away.
+-- that is not deleted, and is '*' while every other key of the server has to be.
+-- failure is why the last deployment, update or change of the relays failed,
+-- until that was told. made_network and made_volume say that the change
+-- change_id made these, not an earlier server, and found_ran that the container
+-- of an earlier server ran when that change began to take it away.
 CREATE TABLE headscale_server (
     id                 INTEGER PRIMARY KEY CHECK (id = 1),
     domain             TEXT NOT NULL,

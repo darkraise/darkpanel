@@ -243,7 +243,7 @@
               "refused",
               "unknown"
             ],
-            "description": "The API key that Darkpanel holds and renews by itself; unknown while the server does not answer."
+            "description": "The API key that Darkpanel holds and renews by itself. expiring: a renewal is due, since it ends soon or an older key is still to be deleted; unknown: the server does not answer."
           },
           "keyExpires": {
             "oneOf": [

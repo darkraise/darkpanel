@@ -58,7 +58,7 @@ type row struct {
 	APIKeyCT             []byte    // sealed with keyAD
 	APIKeyPrefix         string
 	APIKeyExpires        time.Time
-	OldKeyPrefix         string
+	OldKeyPrefix         string // of the key before, or everyOther, while that is to be deleted
 	Phase, Failure       string
 	MadeNetwork          bool
 	MadeVolume           bool

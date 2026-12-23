@@ -75,20 +75,32 @@ func (m module) makeKey(ctx context.Context, env core.Env, r *row) error {
 	return saveKey(ctx, env.DB, now, r)
 }
 
-// soleKey deletes every API key of the server but the one that Darkpanel holds. Whoever took one from a lost host would
-// otherwise keep the power over the network.
-func (m module) soleKey(ctx context.Context, env core.Env, r *row) error {
+// everyOther stands in the record for each API key of the server but the one that Darkpanel holds: whoever took one from
+// a lost host or an old backup would otherwise keep the power over the network.
+const everyOther = "*"
+
+// dropKeys deletes the API keys of the server that r says have to go. Past one that stays it goes on, and fails then; r
+// goes on saying so until none is left.
+func (m module) dropKeys(ctx context.Context, env core.Env, r *row) error {
+	if r.OldKeyPrefix == "" {
+		return nil
+	}
 	api, err := m.client(env, r)
 	if err != nil {
 		return err
 	}
 	keys, err := api.APIKeys(ctx)
+	errs := []error{err}
 	for _, k := range keys {
-		if err == nil && k.Prefix != r.APIKeyPrefix {
-			err = api.DeleteAPIKey(ctx, k.Prefix)
+		if k.Prefix == r.OldKeyPrefix || r.OldKeyPrefix == everyOther && k.Prefix != r.APIKeyPrefix {
+			errs = append(errs, api.DeleteAPIKey(ctx, k.Prefix))
 		}
 	}
-	return m.answer(ctx, env, r, err)
+	if err := errors.Join(errs...); err != nil {
+		return m.answer(ctx, env, r, err)
+	}
+	r.OldKeyPrefix = ""
+	return saveKey(ctx, env.DB, env.Clock.Now(), r)
 }
 
 func (m module) keyRenew() core.ActionDef {
@@ -133,17 +145,21 @@ func (h keyRenewal) Plan(ctx context.Context, env core.Env, in wire.APIKeyInput)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	const left = ", which could not be deleted the last time"
 	var diff []core.DiffLine
 	if c.due {
 		diff = append(diff, line("+", "API key that works for 90 days, sealed on this host"))
 	}
-	switch {
+	switch old := c.r.OldKeyPrefix; {
 	case c.refused:
 		diff = append(diff, line("-", "every other API key of the server, since it refuses the present one: its data may be an older copy"))
-	case c.due:
+	case old == everyOther:
+		diff = append(diff, line("-", "every other API key of the server%s", left))
+	case old != "":
+		diff = append(diff, line("-", "the API key before the present one%s", left))
+	}
+	if c.due && !c.refused {
 		diff = append(diff, line("-", "the API key that Darkpanel held before"))
-	case c.r.OldKeyPrefix != "":
-		diff = append(diff, line("-", "the API key before the present one, which could not be deleted the last time"))
 	}
 	return core.PlanOutcome{Diff: diff, StateHash: stateHash(c.r.ChangeID, c.r.APIKeyPrefix, c.r.OldKeyPrefix, c.refused, c.due)}, nil
 }
@@ -154,8 +170,16 @@ func (h keyRenewal) Apply(ctx context.Context, env core.Env, in wire.APIKeyInput
 		return wire.APIKey{}, err
 	}
 	r := c.r
+	// Another key first would leave nobody who knows of these.
+	if !c.refused {
+		if err := h.m.dropKeys(ctx, env, r); err != nil {
+			return wire.APIKey{}, keysLeft(err)
+		}
+	}
 	if c.due {
-		r.OldKeyPrefix = r.APIKeyPrefix
+		if r.OldKeyPrefix = r.APIKeyPrefix; c.refused {
+			r.OldKeyPrefix = everyOther
+		}
 		if err := h.m.makeKey(ctx, env, r); err != nil {
 			return wire.APIKey{}, err
 		}
@@ -164,39 +188,20 @@ func (h keyRenewal) Apply(ctx context.Context, env core.Env, in wire.APIKeyInput
 	if err := h.Verify(ctx, env, in, out); err != nil {
 		return wire.APIKey{}, err
 	}
-	// A key that stays ends by itself, and the next renewal deletes it.
-	if err := h.retire(ctx, env, r, c.refused); err != nil {
-		env.Log.Warn("headscale: an API key that is no longer used could not be deleted", "error", err)
-	}
 	if c.due && !r.RelaysFrom.IsZero() {
 		if err := h.m.refreshRelays(ctx, env); err != nil {
 			env.Log.Warn("headscale: the relay list stays as it is", "error", err)
 		}
 	}
+	if err := h.m.dropKeys(ctx, env, r); err != nil {
+		return wire.APIKey{}, keysLeft(err)
+	}
 	return out, nil
 }
 
-// retire deletes the key before the one of r, or every other one.
-func (h keyRenewal) retire(ctx context.Context, env core.Env, r *row, all bool) error {
-	switch {
-	case all:
-		if err := h.m.soleKey(ctx, env, r); err != nil {
-			return err
-		}
-	case r.OldKeyPrefix == "":
-		return nil
-	default:
-		api, err := h.m.client(env, r)
-		if err != nil {
-			return err
-		}
-		// The server refuses to delete only a key that it does not know.
-		if err := api.DeleteAPIKey(ctx, r.OldKeyPrefix); err != nil && !hsapi.Answered(err) {
-			return h.m.answer(ctx, env, r, err)
-		}
-	}
-	r.OldKeyPrefix = ""
-	return saveKey(ctx, env.DB, env.Clock.Now(), r)
+// keysLeft is why a renewal failed that could not delete each key that has to go. The next one repeats that alone.
+func keysLeft(err error) error {
+	return errcode.Wrap(errcode.From(err).Code, err, "an API key that has to go is still there, and the next renewal deletes it: "+said(err))
 }
 
 // refreshRelays gives the running server Tailscale's present relay list, which it reads again by itself. A change that
