@@ -164,7 +164,7 @@ type Network struct {
 	Connected   int       `json:"connected" jsonschema_description:"How many pairs of hosts are connected."`
 	Pairs       int       `json:"pairs" jsonschema_description:"How many pairs of hosts there are, without those that cannot reach each other."`
 	State       string    `json:"state" jsonschema:"enum=attention,enum=working,enum=waiting,enum=ok" jsonschema_description:"attention: something needs a step; working: a host is being set up; waiting: a host is not there."`
-	StateDetail string    `json:"stateDetail" jsonschema_description:"The state in words."`
+	StateDetail string    `json:"stateDetail" jsonschema_description:"What the state is about, in words; empty when there is nothing to add."`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
@@ -205,6 +205,7 @@ type Member struct {
 	Since           *time.Time   `json:"since" jsonschema:"nullable" jsonschema_description:"Since when it has been offline; null in every other state."`
 	Detail          string       `json:"detail" jsonschema_description:"The state in words, with what the host said."`
 	RetryAt         *time.Time   `json:"retryAt" jsonschema:"nullable" jsonschema_description:"When it is told again after it refused; null otherwise."`
+	Firewall        string       `json:"firewall" jsonschema:"enum=,enum=on,enum=off,enum=unmanaged" jsonschema_description:"What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered."`
 	PortState       string       `json:"portState" jsonschema:"enum=open,enum=other,enum=closed,enum=unknown,enum=off,enum=unmanaged,enum=none" jsonschema_description:"Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to."`
 	PortRule        string       `json:"portRule" jsonschema:"enum=placed,enum=other,enum=deleted,enum=refused,enum=none" jsonschema_description:"The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule."`
 	HostsRule       string       `json:"hostsRule" jsonschema:"enum=placed,enum=other,enum=deleted,enum=refused,enum=none" jsonschema_description:"The rule that lets the other hosts in to every port."`
@@ -375,6 +376,7 @@ type HostCheck struct {
 	Families  []string       `json:"families" jsonschema:"enum=ipv4,enum=ipv6" jsonschema_description:"The address families it has a default route for."`
 	UDPPorts  []uint16       `json:"udpPorts" jsonschema:"maxItems=64" jsonschema_description:"The UDP ports in use from the asked one on."`
 	Docker    string         `json:"docker" jsonschema:"enum=absent,enum=present,enum=silent"`
+	Firewall  FirewallState  `json:"firewall"`
 	Taken     []netip.Prefix `json:"taken" jsonschema_description:"The networks it uses, and as /32 the addresses it has to go on reaching."`
 	Problems  []Problem      `json:"problems" jsonschema_description:"What keeps it from joining the asked network."`
 	Networks  []HeldNetwork  `json:"networks" jsonschema_description:"The networks it holds."`
