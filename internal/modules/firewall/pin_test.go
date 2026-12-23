@@ -144,19 +144,23 @@ const (
 )
 
 // TestPinUndo: what a change did to the setting in Docker's file goes back with
-// the change, and what others wrote there stays.
+// the change, and what others wrote there stays. So it does when somebody has edited
+// a file of UFW's meanwhile, which has the change undone effect by effect.
 func TestPinUndo(t *testing.T) {
+	const before = "/etc/ufw/before.rules"
 	edited := func(s string) string { return strings.Replace(s, `"debug": true`, `"debug": false`, 1) }
 	for _, action := range []string{pkOn, pkRepair} {
 		for name, tt := range map[string]struct {
 			before, pinned string
-			edit           bool
+			edit, ufw      bool
 		}{
-			"a file":               {pkBefore, pkAfter, false},
-			"no file":              {"", pkAlone, false},
-			"an edit in between":   {pkBefore, pkAfter, true},
-			"an empty file":        {"\n", pkAlone + "\n", false},
-			"a file of one object": {"{}", `{"firewall-backend": "iptables"}`, false},
+			"a file":                      {pkBefore, pkAfter, false, false},
+			"no file":                     {"", pkAlone, false, false},
+			"an edit in between":          {pkBefore, pkAfter, true, false},
+			"an edit of UFW's in between": {pkBefore, pkAfter, false, true},
+			"both, and no file":           {"", pkAlone, true, true},
+			"an empty file":               {"\n", pkAlone + "\n", false, false},
+			"a file of one object":        {"{}", `{"firewall-backend": "iptables"}`, false, false},
 		} {
 			h := pkNewHost(t, tt.before)
 			if action == pkRepair {
@@ -169,7 +173,16 @@ func TestPinUndo(t *testing.T) {
 					h.write(pkFile, []byte(edited(h.file(t))))
 					after = edited(tt.before)
 				}
+				if tt.ufw {
+					h.write(before, append(h.config().Files[before].Data, "# an admin's\n"...))
+				}
 			})
+			if cfg := h.config(); strings.HasSuffix(string(cfg.Files[before].Data), "# an admin's\n") != tt.ufw {
+				t.Errorf("%s, %s: the edit of UFW's file has gone", action, name)
+			}
+			if c, err := readDockerConfig(t.Context(), h.db); err != nil || c.Enabled != (action == pkRepair) {
+				t.Errorf("%s, %s: the integration is on: %t, %v", action, name, c.Enabled, err)
+			}
 			if !slices.Contains(pv.Diff, core.DiffLine{Op: "+", Text: "/etc/docker/daemon.json: firewall-backend = iptables"}) {
 				t.Errorf("%s, %s: plan %+v", action, name, pv.Diff)
 			}
