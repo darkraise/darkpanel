@@ -1,6 +1,7 @@
-import { screen, waitFor } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, test } from "vitest"
 import type { Change, Host, Scope, Session } from "@/api/types"
+import { fleetOne } from "@/modules/baseline-fixtures"
 import { fwDocker, fwStatus } from "@/modules/firewall/fixtures"
 import { StateControls } from "@/modules/firewall/state-controls"
 import { npInstance } from "@/modules/npm/fixtures"
@@ -44,13 +45,13 @@ describe("member navigation", () => {
   test("an admin sees the admin settings, the Network pages and API tokens", async () => {
     renderApp(adminSession, "/", hostWith("admin"))
     await screen.findAllByRole("link", { name: "Users" })
-    for (const name of [...ADMIN_ENTRIES, ...NETWORK, "API tokens", "Hosts", "Alerts", "Audit log", "Rollouts"]) expect(link(name), name).toBe(true)
+    for (const name of [...ADMIN_ENTRIES, ...NETWORK, "API tokens", "Hosts", "Alerts", "Security", "Audit log", "Rollouts"]) expect(link(name), name).toBe(true)
   })
 
-  test("a member sees Hosts, Alerts, Audit, Rollouts and API tokens, no Network or admin settings", async () => {
+  test("a member sees Hosts, Alerts, Security, Audit, Rollouts and API tokens, no Network or admin settings", async () => {
     renderApp(memberSession(), "/")
     await screen.findAllByRole("link", { name: "API tokens" })
-    for (const name of ["Hosts", "Alerts", "Audit log", "Rollouts", "API tokens"]) expect(link(name), name).toBe(true)
+    for (const name of ["Hosts", "Alerts", "Security", "Audit log", "Rollouts", "API tokens"]) expect(link(name), name).toBe(true)
     for (const name of [...ADMIN_ENTRIES, ...NETWORK]) expect(link(name), name).toBe(false)
     expect(screen.queryByRole("button", { name: "Add host" })).toBeNull()
   })
@@ -84,6 +85,12 @@ describe("member navigation", () => {
     expect(screen.queryByText("This page is not built yet.")).toBeNull()
   })
 
+
+  test("a member reads the page Security, which names the hosts of the grant", async () => {
+    renderApp(memberSession(), "/security", hostWith("read"), { "POST /api/v1/actions/baseline.report.list/v1/read": { body: { output: { hosts: fleetOne } } } })
+    expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeTruthy()
+    expect(within(await screen.findByRole("table", { name: "Hosts" })).getByRole("link", { name: "web-1" }).getAttribute("href")).toBe("/hosts/web-1/baseline")
+  })
 
   test("a member's rollouts page has no start button", async () => {
     renderApp(memberSession(), "/rollouts")

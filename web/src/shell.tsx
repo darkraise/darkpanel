@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Outlet } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Archive, Bell, BellRing, Boxes, History, KeyRound, Laptop, LogIn, RefreshCw, Server, Users } from "lucide-react"
+import { Archive, Bell, BellRing, Boxes, History, KeyRound, Laptop, LogIn, RefreshCw, Server, ShieldCheck, Users } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Toaster } from "darkraise-ui/components/sonner"
 import { SidebarLayout, type NavGroup, type NavItem } from "darkraise-ui/layout"
@@ -54,6 +54,7 @@ function navigation(hosts: Host[], admin: boolean): NavGroup[] {
       items: [
         { label: "Hosts", href: "/", icon: Server, children: hostItems },
         { label: "Alerts", href: "/alerts", icon: BellRing },
+        { label: "Security", href: "/security", icon: ShieldCheck },
         { label: "Audit log", href: "/audit", icon: History },
         { label: "Rollouts", href: "/rollouts", icon: RefreshCw },
       ],

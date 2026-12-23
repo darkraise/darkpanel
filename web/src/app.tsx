@@ -34,6 +34,8 @@ const TailnetDevicesBoards = import.meta.env.DEV
 const BaselineBoards = import.meta.env.DEV ? lazy(() => import("@/boards/baseline-boards").then((m) => ({ default: m.BaselineBoards }))) : null
 const RegistryBoards = import.meta.env.DEV ? lazy(() => import("@/boards/registry-boards").then((m) => ({ default: m.RegistryBoards }))) : null
 
+const SECURITY: GlobalPage = { path: "security", label: "Security", routes: lazy(() => import("@/pages/security").then((m) => ({ default: m.SecurityPage }))) }
+
 function GlobalPageView({ page }: { page: GlobalPage }) {
   const PageRoutes = page.routes
   return (
@@ -124,6 +126,7 @@ export function App() {
           <Route path="hosts/:hostId" element={<HostPage />} />
           <Route path="hosts/:hostId/:moduleId/*" element={<HostPage />} />
           <Route path="alerts" element={<AlertsPage />} />
+          <Route path={SECURITY.path} element={<GlobalPageView page={SECURITY} />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="rollouts" element={<RolloutsPage />} />
           <Route path="changes/:changeId" element={<ChangePage />} />
