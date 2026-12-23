@@ -292,7 +292,9 @@ func newAgentRunCmd() *cobra.Command {
 				cfg.Runtime.Shell = nil
 				cfg.Runtime.ConsoleFS = nil
 			}
-			return errors.Join(startupCancelled(ctx, daemonRun(ctx, cfg)), host.Close())
+			return endInTime(ctx, log, func() error {
+				return errors.Join(startupCancelled(ctx, daemonRun(ctx, cfg)), host.Close())
+			})
 		},
 	}
 	addDevFlag(cmd, &dev)

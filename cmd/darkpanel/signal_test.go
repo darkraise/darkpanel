@@ -7,13 +7,19 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/agent/daemon"
 	"github.com/darkraise/darkpanel/internal/cli"
 	"github.com/darkraise/darkpanel/internal/controller/server"
+	"github.com/darkraise/darkpanel/internal/install"
+	"github.com/darkraise/darkpanel/internal/update"
 )
 
 const hungServeEnv = "DARKPANEL_TEST_HUNG_SERVE"
@@ -112,5 +118,74 @@ func TestSecondInterruptKillsServe(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("a second interrupt did not end the hung serve")
 		}
+	}
+}
+
+// TestUnitsGiveTheServicesTheirTime: systemd kills a service that has not ended
+// TimeoutStopSec after it was asked to. That is a failure, which starts the
+// rollback of an update that runs.
+func TestUnitsGiveTheServicesTheirTime(t *testing.T) {
+	units, err := install.Units(install.Production(), install.RoleController, nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{update.ControllerUnit, update.AgentUnit} {
+		i := slices.IndexFunc(units, func(u install.UnitFile) bool { return filepath.Base(u.Path) == name })
+		if i < 0 {
+			t.Fatalf("no unit %s", name)
+		}
+		m := regexp.MustCompile(`(?m)^TimeoutStopSec=(\S+)$`).FindSubmatch(units[i].Content)
+		if m == nil {
+			t.Fatalf("%s has no TimeoutStopSec", name)
+		}
+		kill, err := time.ParseDuration(string(m[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stopTimeout > kill-2*time.Second {
+			t.Errorf("%s may take %v to end, and systemd kills it after %v", name, stopTimeout, kill)
+		}
+	}
+	if server.ShutdownTimeout >= stopTimeout {
+		t.Errorf("the controller's own shutdown may take %v and is cut off after %v", server.ShutdownTimeout, stopTimeout)
+	}
+}
+
+// TestServicesEndInTime: a service that something holds up ends all the same,
+// with the exit code of a stop.
+func TestServicesEndInTime(t *testing.T) {
+	defer func(d time.Duration) { stopTimeout = d }(stopTimeout)
+	stopTimeout = 100 * time.Millisecond
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	hung := func(ctx context.Context) error {
+		w10csInterrupt(ctx, t)
+		<-release
+		return errors.New("nobody waits for this")
+	}
+	for _, args := range [][]string{{"serve", "--dev"}, {"agent", "run"}} {
+		t.Run(args[0], func(t *testing.T) {
+			fakeAgent(t, 0)
+			fakeServe(t, 0, nil)
+			serveRun = func(ctx context.Context, _ server.Options) error { return hung(ctx) }
+			daemonRun = func(ctx context.Context, _ daemon.Config) error { return hung(ctx) }
+			type end struct {
+				out  string
+				code int
+			}
+			ended := make(chan end, 1)
+			go func() {
+				out, code := runArgs(args...)
+				ended <- end{out, code}
+			}()
+			select {
+			case e := <-ended:
+				if e.code != cli.ExitOK || !strings.Contains(e.out, "level=WARN") {
+					t.Errorf("exit %d, output %q; want exit 0 and a warning", e.code, e.out)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the service that hangs did not end")
+			}
+		})
 	}
 }
