@@ -18,13 +18,21 @@
           },
           "existing": {
             "type": "boolean"
+          },
+          "credentialsVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "givenUp": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "hostId",
-          "destination"
+          "destination",
+          "credentialsVersion"
         ]
       }
     }

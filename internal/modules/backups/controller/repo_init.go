@@ -135,11 +135,15 @@ type Stored struct {
 }
 
 // SecretInput is the input of backups.repo.secret. Existing asks for the
-// password of a repository that is there.
+// password of a repository that is there. CredentialsVersion is the one the
+// setup is planned for. GivenUp is givenUp of then: with it in a step's input, a
+// setup planned before its repository was given up has to be planned again.
 type SecretInput struct {
-	HostID      string `json:"hostId"`
-	Destination string `json:"destination"`
-	Existing    bool   `json:"existing,omitempty"`
+	HostID             string `json:"hostId"`
+	Destination        string `json:"destination"`
+	Existing           bool   `json:"existing,omitempty"`
+	CredentialsVersion int    `json:"credentialsVersion" jsonschema:"minimum=1"`
+	GivenUp            string `json:"givenUp,omitempty"`
 }
 
 // RepoSecrets are what a host needs to open its repository: the
@@ -420,6 +424,12 @@ func (initComposer) Steps(ctx context.Context, env core.Env, in InitInput) ([]co
 	if err != nil {
 		return nil, err
 	}
+	by, err := givenUp(ctx, env.DB.Read(), in.HostID, hr.dest.ID)
+	if err != nil {
+		return nil, err
+	}
+	secret := map[string]any{"hostId": in.HostID, "destination": hr.dest.ID, "existing": in.Existing,
+		"credentialsVersion": hr.dest.Version, "givenUp": by}
 	attach := map[string]any{
 		"destination": hr.dest.ID, "destinationName": hr.dest.Name, "target": hr.dest.target(), "location": hr.location,
 		"credentialsVersion": hr.dest.Version, "existing": in.Existing, "resticVersion": platform.ToolPins["restic"].Version,
@@ -449,7 +459,7 @@ func (initComposer) Steps(ctx context.Context, env core.Env, in InitInput) ([]co
 		{ID: "attach", Host: in.HostID, Action: refAttach, After: []string{"keep"}},
 		{ID: "store", Action: refStore, After: []string{"attach"}},
 	}
-	for i, m := range []map[string]any{{"hostId": in.HostID, "destination": hr.dest.ID, "existing": in.Existing}, keep, attach, store} {
+	for i, m := range []map[string]any{secret, keep, attach, store} {
 		if steps[i].Input, err = json.Marshal(m); err != nil {
 			return nil, fmt.Errorf("backups: encode a step input: %w", err)
 		}
@@ -511,6 +521,11 @@ func repoSecret(ctx context.Context, env core.Env, in SecretInput) (core.Reveale
 	// seen, and one that is stored later has another secret.
 	if err := hr.goesOn(ctx, env.DB.Read(), setup.Change, in.HostID); err != nil {
 		return core.Revealed[RepoSecrets]{}, err
+	}
+	// The attach step has the settings that belong to the secret from the plan.
+	if hr.dest.Version != in.CredentialsVersion {
+		return core.Revealed[RepoSecrets]{}, errcode.New(errcode.PlanStateChanged,
+			"destination "+hr.dest.Name+" changed since this setup was planned; set the repository up again")
 	}
 	pw, err := setupPassword(ctx, env, in, hr, secret)
 	if err != nil {

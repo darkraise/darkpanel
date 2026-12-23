@@ -1426,6 +1426,42 @@ func TestOutageWhileTheHostIsAskedForThePassword(t *testing.T) {
 	}
 }
 
+// A setup was planned for a key id and a version, which belong to the secret of
+// then. It hands out no other one with them.
+func TestCredentialsChangedWhileASetupWaits(t *testing.T) {
+	r := newRepoRig(t)
+	cv := r.waitingForItsHost()
+	r.updateMeanwhile(updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	r.disp.setOffline(repoHost, false)
+	cv = r.awaitWhile(cv.ID, core.StateRecovering, core.StateApplying)
+	if cv.State != core.StateFailed || cv.Error == nil || !strings.Contains(cv.Error.Message, string(errcode.PlanStateChanged)) || len(r.run.envs) != 0 {
+		t.Errorf("the setup ends %s, error %+v; the host was handed %v; want it refused, and nothing handed out", cv.State, cv.Error, r.run.envs)
+	}
+	r.setUp(repoHost, true)
+	if got := r.hostSecret(repoHost); got != "S3CRET-new" {
+		t.Errorf("set up again the host holds %q, want the credentials of now", got)
+	}
+}
+
+// A repository that is given up after its setup was planned is not set up again
+// by that plan.
+func TestSetupPlannedBeforeAForget(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	for _, times := range []string{"once", "twice"} {
+		image := r.image(repoHost)
+		pv, err := r.plan(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination, Existing: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.forget(repoHost)
+		_, err = r.ctrl.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+		wantCode(t, "a setup planned before the repository was given up "+times, err, errcode.PlanStateChanged)
+		r.putBack(repoHost, image)
+	}
+}
+
 // Where a repository lies the admin says, from its kit. What was recorded wrong
 // is put right by another adoption.
 func TestAdoptionPutsThePlaceRight(t *testing.T) {
@@ -1594,7 +1630,7 @@ func TestSecretAndStoreOnlyAsInitSteps(t *testing.T) {
 	_, err := r.plan(admin, "store", controller.StoreInput{HostID: repoHost, Destination: r.destination,
 		Location: "s3:https://minio:9000/b/p/web-1", CredentialsVersion: 1, Password: "planted"})
 	wantCode(t, "store outside init", err, errcode.Forbidden)
-	in := json.RawMessage(`{"hostId":"` + repoHost + `","destination":"` + r.destination + `"}`)
+	in := json.RawMessage(`{"hostId":"` + repoHost + `","destination":"` + r.destination + `","credentialsVersion":1}`)
 	_, err = r.ctrl.ReadInternal(context.Background(), admin, repoRef("secret"), in)
 	wantCode(t, "secret outside init", err, errcode.Forbidden)
 	if _, err := r.ctrl.Read(context.Background(), admin, repoRef("secret"), in); errcode.From(err).Code != errcode.ActionUnknown {

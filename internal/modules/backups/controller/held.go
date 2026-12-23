@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -186,15 +187,19 @@ func setRepo(ctx context.Context, tx *sql.Tx, hostID, destID, location, attachme
 	return nil
 }
 
-// givenUp names what in force takes the credentials of destination destID from
-// host hostID, "" when nothing does.
+// givenUp is "" as long as nothing in force takes the credentials of destination
+// destID from host hostID, and changes with whatever does. That is hashed, since
+// a host chooses the ids of its plans.
 func givenUp(ctx context.Context, q querier, hostID, destID string) (string, error) {
 	var by string
 	if err := q.QueryRowContext(ctx, `SELECT coalesce(group_concat(origin || ' ' || at, ', ' ORDER BY at, origin), '') FROM backups_given_up
 		WHERE host_id = ? AND destination_id = ? AND at != ''`, hostID, destID).Scan(&by); err != nil {
 		return "", fmt.Errorf("backups: read whether %s gave its repository up: %w", hostID, err)
 	}
-	return by, nil
+	if by == "" {
+		return "", nil
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(by))), nil
 }
 
 // ForgetPlanned records that plan planID asks host hostID to forget its
