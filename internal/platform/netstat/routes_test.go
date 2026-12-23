@@ -2,6 +2,7 @@ package netstat
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -50,11 +51,11 @@ func TestParseRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Route{
+	want := []Route{{
 		Type: "unicast", Table: 1000, Protocol: RouteProtoRA, Dst: netip.MustParsePrefix("::/0"),
 		Gateway: netip.MustParseAddr("fe80::1"), OutIndex: 2, Priority: 1024,
-	}
-	if r != want {
+	}}
+	if !slices.Equal(r, want) {
 		t.Fatalf("route = %+v, want %+v", r, want)
 	}
 
@@ -62,9 +63,10 @@ func TestParseRoute(t *testing.T) {
 		nlAttr(unix.RTA_DST, netip.MustParseAddr("127.0.0.1").AsSlice()),
 		nlAttr(unix.RTA_PREFSRC, netip.MustParseAddr("127.0.0.1").AsSlice()),
 	)
-	if r, err = parseRoute(m); err != nil || r.Type != "local" || r.Dst != netip.MustParsePrefix("127.0.0.1/32") ||
-		r.Table != unix.RT_TABLE_LOCAL || r.PrefSrc != netip.MustParseAddr("127.0.0.1") {
-		t.Fatalf("lookup answer = %+v, %v", r, err)
+	want = []Route{{Type: "local", Table: unix.RT_TABLE_LOCAL, Protocol: RouteProtoKernel, Dst: netip.MustParsePrefix("127.0.0.1/32"),
+		PrefSrc: netip.MustParseAddr("127.0.0.1")}}
+	if r, err = parseRoute(m); err != nil || !slices.Equal(r, want) {
+		t.Fatalf("lookup answer = %+v, %v; want %+v", r, err, want)
 	}
 
 	for name, bad := range map[string][]byte{
@@ -72,9 +74,42 @@ func TestParseRoute(t *testing.T) {
 		"attr too long":  append(rtRoute(unix.AF_INET, 0, 254, 0, 1), 0xff, 0, 1, 0),
 		"attr too short": append(rtRoute(unix.AF_INET, 0, 254, 0, 1), 2, 0, 1, 0),
 		"dst length":     rtRoute(unix.AF_INET, 33, 254, 0, 1),
+		"hop too long":   rtRoute(unix.AF_INET, 0, 254, 0, 1, nlAttr(unix.RTA_MULTIPATH, []byte{12, 0, 0, 0, 2, 0, 0, 0})),
+		"hop too short":  rtRoute(unix.AF_INET, 0, 254, 0, 1, nlAttr(unix.RTA_MULTIPATH, []byte{4, 0, 0, 0, 2, 0, 0, 0})),
+		"hop's gateway":  rtRoute(unix.AF_INET, 0, 254, 0, 1, nlAttr(unix.RTA_MULTIPATH, []byte{12, 0, 0, 0, 2, 0, 0, 0, 9, 0, 5, 0})),
 	} {
 		if _, err := parseRoute(bad); err == nil {
 			t.Errorf("%s: parsed", name)
+		}
+	}
+}
+
+// TestParseRouteNextHops: a route with several next hops is listed once for
+// each of them. The messages are Linux 7.0's for `ip route add default nexthop
+// via <gateway> dev eth0 nexthop via <gateway> dev eth1`.
+func TestParseRouteNextHops(t *testing.T) {
+	for _, tt := range []struct {
+		msg, dst string
+		priority uint32
+		gateways [2]string
+	}{
+		{"02000000fe0300010000000008000f00fe00000024000900100000000300000008000500c6120001100000000500000008000500c6120101",
+			"0.0.0.0/0", 0, [2]string{"198.18.0.1", "198.18.1.1"}},
+		{"0a000000fe0300010000000008000f00fe00000008000600000400003c0009001c000000030000001400050020010db80000000000000000000000011c00000005000000" +
+			"14000500fe80000000000000000000000000000124000c0000000000000000000000000000000000000000000000000000000000000000000500140000000000",
+			"::/0", 1024, [2]string{"2001:db8::1", "fe80::1"}},
+	} {
+		m, err := hex.DecodeString(tt.msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []Route
+		for i, index := range []int{3, 5} {
+			want = append(want, Route{Type: "unicast", Table: unix.RT_TABLE_MAIN, Protocol: unix.RTPROT_BOOT, Dst: netip.MustParsePrefix(tt.dst),
+				Gateway: netip.MustParseAddr(tt.gateways[i]), OutIndex: index, Priority: tt.priority})
+		}
+		if got, err := parseRoute(m); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %+v, %v; want %+v", tt.dst, got, err, want)
 		}
 	}
 }

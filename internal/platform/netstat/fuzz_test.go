@@ -65,16 +65,18 @@ func FuzzParseSocketLine(f *testing.F) {
 	})
 }
 
-// fz5CheckRoute fails when parseRoute accepts m with a prefix length other
-// than the header's rtm_dst_len.
+// fz5CheckRoute fails when parseRoute accepts m without a route, or with a
+// prefix length other than the header's rtm_dst_len.
 func fz5CheckRoute(t *testing.T, m []byte) {
 	t.Helper()
-	r, err := parseRoute(m)
-	if err != nil {
-		return
+	rs, err := parseRoute(m)
+	if err == nil && len(rs) == 0 {
+		t.Fatalf("no route in %q", fz5Head(string(m)))
 	}
-	if r.Dst.Bits() != int(m[1]) {
-		t.Fatalf("route of %q has prefix length %d, header says %d", fz5Head(string(m)), r.Dst.Bits(), m[1])
+	for _, r := range rs {
+		if r.Dst.Bits() != int(m[1]) {
+			t.Fatalf("route of %q has prefix length %d, header says %d", fz5Head(string(m)), r.Dst.Bits(), m[1])
+		}
 	}
 }
 
@@ -107,6 +109,9 @@ func FuzzParseNetlink(f *testing.F) {
 		nlAttr(unix.RTA_DST, netip.MustParseAddr("2001:db8::").AsSlice()), nlAttr(unix.RTA_GATEWAY, netip.MustParseAddr("fe80::1").AsSlice()))
 	f.Add(append(rtMessage(unix.RTM_NEWROUTE, 7, route4), rtMessage(unix.NLMSG_DONE, 7, nlUint32(0))...))
 	f.Add(rtMessage(unix.RTM_NEWROUTE, 7, route6))
+	f.Add(rtRoute(unix.AF_INET, 0, unix.RT_TABLE_MAIN, unix.RTPROT_BOOT, unix.RTN_UNICAST,
+		nlAttr(unix.RTA_MULTIPATH, []byte("\x10\x00\x00\x00\x03\x00\x00\x00\x08\x00\x05\x00\xc6\x12\x00\x01\x08\x00\x00\x00\x05\x00\x00\x00"))))
+	f.Add(rtRoute(unix.AF_INET, 0, unix.RT_TABLE_MAIN, unix.RTPROT_BOOT, unix.RTN_UNICAST, nlAttr(unix.RTA_MULTIPATH, nil)))
 	f.Add(rtMessage(unix.NLMSG_ERROR, 7, nlUint32(1<<32-101)))
 	f.Add(rtMessage(unix.RTM_NEWROUTE, 7, append(rtRoute(unix.AF_INET, 0, 254, 0, 1), 0xff, 0, 1, 0)))
 	f.Add(rtMessage(unix.RTM_NEWROUTE, 7, rtRoute(unix.AF_INET, 33, 254, 0, 1)))

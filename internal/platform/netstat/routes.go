@@ -50,9 +50,9 @@ type RouteQuery struct {
 }
 
 // Route is a route entry, or the answer to a lookup (whose Dst is the
-// looked-up address as a host prefix). OutIface is empty for a multipath
-// route, or when the interface vanished before its name was read; OutIndex
-// still holds the kernel's answer.
+// looked-up address as a host prefix). OutIface is empty for a route without
+// an interface, such as a blackhole, or when the interface vanished before its
+// name was read; OutIndex still holds the kernel's answer.
 type Route struct {
 	Type string
 	// Table is the entry's table, or the table a lookup matched. While no
@@ -109,7 +109,11 @@ func routeLookupResult(dst netip.Addr, msgs [][]byte, err error) (Route, error) 
 	if len(msgs) != 1 {
 		return Route{}, fmt.Errorf("netstat: route lookup answered %d messages", len(msgs))
 	}
-	return parseRoute(msgs[0])
+	rs, err := parseRoute(msgs[0])
+	if err != nil {
+		return Route{}, err
+	}
+	return rs[0], nil
 }
 
 // routeRequest encodes q as an RTM_GETROUTE body: struct rtmsg, then the
@@ -165,7 +169,8 @@ func retryDump(dump func() ([][]byte, error)) ([][]byte, error) {
 	return msgs, err
 }
 
-// Routes lists every route of every table for one family.
+// Routes lists every route of every table for one family, a route with several
+// next hops once for each of them.
 func Routes(family Family) ([]Route, error) {
 	return routesFrom(family, netlinkRequest)
 }
@@ -187,12 +192,14 @@ func routesFrom(family Family, request netlinkDump) ([]Route, error) {
 	}
 	out := make([]Route, 0, len(msgs))
 	for _, m := range msgs {
-		r, err := parseRoute(m)
+		rs, err := parseRoute(m)
 		if err != nil {
 			return nil, err
 		}
-		r.OutIface = ifaceName(r.OutIndex, names)
-		out = append(out, r)
+		for _, r := range rs {
+			r.OutIface = ifaceName(r.OutIndex, names)
+			out = append(out, r)
+		}
 	}
 	return out, nil
 }
@@ -308,10 +315,10 @@ func nlAttr(typ uint16, payload []byte) []byte {
 func nlAlign(n int) int { return (n + 3) &^ 3 }
 
 // parseRoute decodes an RTM_NEWROUTE payload: struct rtmsg, then
-// attributes.
-func parseRoute(m []byte) (Route, error) {
+// attributes. A route with several next hops gives one Route for each.
+func parseRoute(m []byte) ([]Route, error) {
 	if len(m) < unix.SizeofRtMsg {
-		return Route{}, fmt.Errorf("netstat: route message of %d bytes", len(m))
+		return nil, fmt.Errorf("netstat: route message of %d bytes", len(m))
 	}
 	family, dstLen := m[0], int(m[1])
 	r := Route{Table: uint32(m[4]), Protocol: m[5], Type: "unknown"}
@@ -319,14 +326,8 @@ func parseRoute(m []byte) (Route, error) {
 		r.Type = routeTypes[m[7]]
 	}
 	var dst netip.Addr
-	attrs := m[unix.SizeofRtMsg:]
-	for len(attrs) >= unix.SizeofRtAttr {
-		l := int(binary.NativeEndian.Uint16(attrs[0:]))
-		typ := binary.NativeEndian.Uint16(attrs[2:])
-		if l < unix.SizeofRtAttr || l > len(attrs) {
-			return Route{}, fmt.Errorf("netstat: route attribute of length %d in %d bytes", l, len(attrs))
-		}
-		v := attrs[unix.SizeofRtAttr:l]
+	var hops []byte
+	err := eachAttr(m[unix.SizeofRtMsg:], func(typ uint16, v []byte) {
 		switch typ {
 		case unix.RTA_DST:
 			dst, _ = netip.AddrFromSlice(v)
@@ -346,8 +347,12 @@ func parseRoute(m []byte) (Route, error) {
 			if len(v) == 4 {
 				r.Table = binary.NativeEndian.Uint32(v)
 			}
+		case unix.RTA_MULTIPATH:
+			hops = v
 		}
-		attrs = attrs[min(nlAlign(l), len(attrs)):]
+	})
+	if err != nil {
+		return nil, err
 	}
 	if !dst.IsValid() {
 		dst = netip.IPv4Unspecified()
@@ -355,12 +360,47 @@ func parseRoute(m []byte) (Route, error) {
 			dst = netip.IPv6Unspecified()
 		}
 	}
-	p, err := dst.Prefix(dstLen)
-	if err != nil {
-		return Route{}, fmt.Errorf("netstat: route destination %s/%d: %w", dst, dstLen, err)
+	if r.Dst, err = dst.Prefix(dstLen); err != nil {
+		return nil, fmt.Errorf("netstat: route destination %s/%d: %w", dst, dstLen, err)
 	}
-	r.Dst = p
-	return r, nil
+	var out []Route
+	// A struct rtnexthop is its length, two bytes of flags and weight and the
+	// interface, with attributes of its own behind it.
+	for len(hops) >= unix.SizeofRtNexthop {
+		l := int(binary.NativeEndian.Uint16(hops[0:]))
+		if l < unix.SizeofRtNexthop || l > len(hops) {
+			return nil, fmt.Errorf("netstat: next hop of length %d in %d bytes", l, len(hops))
+		}
+		hop := r
+		hop.OutIndex = int(binary.NativeEndian.Uint32(hops[4:]))
+		err := eachAttr(hops[unix.SizeofRtNexthop:l], func(typ uint16, v []byte) {
+			if typ == unix.RTA_GATEWAY {
+				hop.Gateway, _ = netip.AddrFromSlice(v)
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, hop)
+		hops = hops[min(nlAlign(l), len(hops)):]
+	}
+	if out == nil {
+		out = []Route{r}
+	}
+	return out, nil
+}
+
+// eachAttr calls f with the type and the value of each attribute in b.
+func eachAttr(b []byte, f func(typ uint16, v []byte)) error {
+	for len(b) >= unix.SizeofRtAttr {
+		l := int(binary.NativeEndian.Uint16(b[0:]))
+		if l < unix.SizeofRtAttr || l > len(b) {
+			return fmt.Errorf("netstat: route attribute of length %d in %d bytes", l, len(b))
+		}
+		f(binary.NativeEndian.Uint16(b[2:]), b[unix.SizeofRtAttr:l])
+		b = b[min(nlAlign(l), len(b)):]
+	}
+	return nil
 }
 
 // netlinkTimeout bounds the whole answer to one request, however many
