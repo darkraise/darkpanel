@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import qrcode from "qrcode-generator"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
@@ -10,6 +9,7 @@ import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { ApiError, beginEnrollment, errorMessage, finishEnrollment } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
+import { QrCode } from "@/components/qr-code"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { usePageTitle } from "@/lib/page-title"
 import { useSession } from "@/session/use-session"
@@ -37,25 +37,6 @@ function EnrollFrame({ children }: { children: ReactNode }) {
         <CardContent className="flex flex-col gap-4">{children}</CardContent>
       </Card>
     </main>
-  )
-}
-
-// QrCode draws the otpauth URI as modules of an SVG path. Scanners need dark
-// modules on a light ground, so it keeps white and black in both themes.
-function QrCode({ value }: { value: string }) {
-  const { size, path } = useMemo(() => {
-    const qr = qrcode(0, "M")
-    qr.addData(value)
-    qr.make()
-    const n = qr.getModuleCount()
-    let d = ""
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + 4} ${r + 4}h1v1h-1z`
-    return { size: n + 8, path: d }
-  }, [value])
-  return (
-    <svg role="img" aria-label="QR code for your authenticator app" viewBox={`0 0 ${size} ${size}`} className="size-44 self-center rounded-md bg-white text-black">
-      <path d={path} fill="currentColor" />
-    </svg>
   )
 }
 
@@ -190,7 +171,7 @@ export function EnrollPage() {
             </p>
           )}
         </div>
-        <QrCode value={data.uri} />
+        <QrCode value={data.uri} label="QR code for your authenticator app" className="size-44" />
         <p className="text-sm">
           Or enter this key: <code className="font-mono break-all">{groupKey(data.secret)}</code>
         </p>
