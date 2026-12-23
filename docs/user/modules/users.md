@@ -48,7 +48,7 @@ key**.
 
 The **SSH daemon** card shows the values sshd runs with now: **Password
 login**, **Root login**, **Login attempts**, **Login grace time**, **Allowed
-users** and **Allowed groups**. **Edit SSH hardening** opens a form that starts
+users** and **Allowed groups**. **Edit hardening** opens a form that starts
 from those values; **Review change** plans it. The change applies, then waits
 for your confirmation with a countdown and reverts by itself at the deadline:
 open a new SSH session before you confirm, so you know you can still sign in.
