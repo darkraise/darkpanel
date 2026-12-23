@@ -200,6 +200,10 @@ const (
 	BackupsKitRefused       Code = "backups.kit_refused"
 	// BackupsResticFailed carries restic's own words.
 	BackupsResticFailed Code = "backups.restic_failed"
+	// BackupsSuperuserNeeded refuses a dump that the users who own what it
+	// holds cannot load, or tells what PostgreSQL refused them of it.
+	BackupsSuperuserNeeded Code = "backups.superuser_needed"
+	BackupsLoadRefused     Code = "backups.load_refused"
 )
 
 // Action-level codes of the databases module.
@@ -399,6 +403,8 @@ var registry = map[Code]info{
 	BackupsWithheld:                  {http.StatusConflict, "Credentials withheld"},
 	BackupsKitRefused:                {http.StatusConflict, "Recovery kit refused"},
 	BackupsResticFailed:              {http.StatusConflict, "restic failed"},
+	BackupsSuperuserNeeded:           {http.StatusUnprocessableEntity, "Superuser rights needed"},
+	BackupsLoadRefused:               {http.StatusConflict, "Dump cannot be loaded"},
 	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
 	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},
 	DatabasesUserHasRights:           {http.StatusConflict, "Database user has other rights"},
@@ -445,7 +451,7 @@ func (c Code) Title() string {
 // AdminDetail reports whether an error's detail under c is for admins of the
 // host only: it quotes a program that says what the module's reads show to
 // admins only. Below admin a change's error shows the code's title instead.
-func (c Code) AdminDetail() bool { return c == DatabasesEngineRefused }
+func (c Code) AdminDetail() bool { return c == DatabasesEngineRefused || c == BackupsSuperuserNeeded }
 
 // FieldError is one validation failure, reported in a problem's "errors".
 type FieldError struct {

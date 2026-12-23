@@ -247,9 +247,12 @@ func TestAdminErrorDetail(t *testing.T) {
 		Access: core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin, "h2": core.ScopeOperate}}}
 	const words = `ERROR:  database "payroll" is being accessed by other users`
 	engine, repair := string(errcode.DatabasesEngineRefused), string(errcode.NeedsRepair)
+	rights := string(errcode.BackupsSuperuserNeeded)
 	for _, tc := range []struct{ host, code, cause, want string }{
 		{"h1", engine, "", words},
 		{"h2", engine, "", errcode.DatabasesEngineRefused.Title()},
+		{"h1", rights, "", words},
+		{"h2", rights, "", errcode.BackupsSuperuserNeeded.Title()},
 		{"h1", repair, engine, words},
 		{"h2", repair, engine, errcode.DatabasesEngineRefused.Title()},
 		{"h2", string(errcode.Unavailable), "", words},

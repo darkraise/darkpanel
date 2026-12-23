@@ -209,6 +209,8 @@ func TestSection11Codes(t *testing.T) {
 		{MonitorsLimit, "monitors.limit", 409, "Monitor limit reached"},
 		{MonitorsNotRunning, "monitors.not_running", 409, "Checks are not running"},
 		{MonitorsUndoRefused, "monitors.undo_refused", 409, "Undo refused"},
+		{BackupsSuperuserNeeded, "backups.superuser_needed", 422, "Superuser rights needed"},
+		{BackupsLoadRefused, "backups.load_refused", 409, "Dump cannot be loaded"},
 	}
 	for _, tt := range tests {
 		if string(tt.code) != tt.value || !Known(tt.code) || tt.code.Status() != tt.status || tt.code.Title() != tt.title {
@@ -220,7 +222,7 @@ func TestSection11Codes(t *testing.T) {
 
 func TestAdminDetail(t *testing.T) {
 	for code := range registry {
-		if got, want := code.AdminDetail(), code == DatabasesEngineRefused; got != want {
+		if got, want := code.AdminDetail(), code == DatabasesEngineRefused || code == BackupsSuperuserNeeded; got != want {
 			t.Errorf("%s.AdminDetail() = %t, want %t", code, got, want)
 		}
 	}
