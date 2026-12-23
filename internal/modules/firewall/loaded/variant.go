@@ -46,11 +46,7 @@ func (r Reader) readVariant(ctx context.Context, env core.Env, procNet string, f
 	}
 	switch variant {
 	case variantNFT:
-		nftLoaded := r.NFTablesLoaded
-		if nftLoaded == nil {
-			nftLoaded = nfTablesLoaded
-		}
-		if !nftLoaded() {
+		if !r.nftLoaded() {
 			return nil, nil
 		}
 	case variantLegacy:

@@ -59,6 +59,18 @@ type famState struct {
 type Reader struct {
 	Interfaces     func() ([]netstat.Interface, error) // nil: netstat.Interfaces
 	NFTablesLoaded func() bool                         // nil: /sys/module/nf_tables exists
+	// Bare reads a host where UFW may be missing. A family without its
+	// iptables tool, or any family while nf_tables is not loaded, has the
+	// legacy tables that exist and no others. No program runs that would make
+	// the kernel load a module: iptables-nft does so even for its version.
+	Bare bool
+}
+
+func (r Reader) nftLoaded() bool {
+	if r.NFTablesLoaded != nil {
+		return r.NFTablesLoaded()
+	}
+	return nfTablesLoaded()
 }
 
 // Read returns the loaded state: Variant from /usr/sbin/iptables --version,
@@ -77,9 +89,30 @@ func (r Reader) read(ctx context.Context, env core.Env, procNet string) (fwstate
 		fams []famState
 	)
 	for _, f := range families {
-		v, ok, err := toolVariant(ctx, env.Exec, f.tool)
-		if err != nil {
-			return fwstate.Loaded{}, err
+		var (
+			v   string
+			ok  bool
+			err error
+		)
+		if !r.Bare || r.nftLoaded() {
+			if v, ok, err = toolVariant(ctx, env.Exec, f.tool); err != nil {
+				return fwstate.Loaded{}, err
+			}
+		}
+		if r.Bare && !ok {
+			rs, reason, err := legacyRules(ctx, env.Exec, procNet, f)
+			if err != nil {
+				return fwstate.Loaded{}, err
+			}
+			if reason != "" {
+				st.Unsupported = append(st.Unsupported, reason)
+			}
+			if f.fam == fwstate.V4 {
+				st.Variant, st.V4 = variantLegacy, rs
+			} else {
+				st.V6 = rs
+			}
+			continue
 		}
 		if !ok {
 			if f.fam == fwstate.V4 {
@@ -89,15 +122,11 @@ func (r Reader) read(ctx context.Context, env core.Env, procNet string) (fwstate
 		}
 		if f.fam == fwstate.V4 {
 			st.Variant = v
-		} else if v != st.Variant {
+		} else if v != st.Variant && !r.Bare {
 			st.Unsupported = append(st.Unsupported, fmt.Sprintf("ip6tables uses the %s variant but iptables uses the %s variant", v, st.Variant))
-			haveNFT := nfTablesLoaded
-			if r.NFTablesLoaded != nil {
-				haveNFT = r.NFTablesLoaded
-			}
 			// Under the legacy variant, ip6tables-nft-save would make the kernel
 			// load nf_tables; the host is unsupported already, so V6 stays nil.
-			if v == variantNFT && !haveNFT() {
+			if v == variantNFT && !r.nftLoaded() {
 				continue
 			}
 		}
@@ -123,16 +152,12 @@ func (r Reader) read(ctx context.Context, env core.Env, procNet string) (fwstate
 		}
 		fams = append(fams, famState{f: f, variant: v, rs: rs})
 	}
-	nftLoaded := r.NFTablesLoaded
-	if nftLoaded == nil {
-		nftLoaded = nfTablesLoaded
-	}
-	reasons, neighbours, err := foreign(ctx, env.Exec, procNet, nftLoaded(), fams)
+	reasons, neighbours, refuses, err := foreign(ctx, env.Exec, procNet, r.nftLoaded(), fams)
 	if err != nil {
 		return fwstate.Loaded{}, err
 	}
 	st.Unsupported = append(st.Unsupported, reasons...)
-	st.Neighbours = neighbours
+	st.Neighbours, st.Refuses = neighbours, refuses
 	interfaces := r.Interfaces
 	if interfaces == nil {
 		interfaces = netstat.Interfaces
@@ -194,6 +219,20 @@ func legacyTables(procNet string, f family) ([]string, error) {
 		return slices.Index(netfilter.Tables(), a) - slices.Index(netfilter.Tables(), b)
 	})
 	return out, nil
+}
+
+// legacyRules reads the legacy tables of f that exist. reason says why they
+// cannot be read, when the tool that lists them is not installed.
+func legacyRules(ctx context.Context, x core.Runner, procNet string, f family) (rs *netfilter.Ruleset, reason string, err error) {
+	tables, err := legacyTables(procNet, f)
+	if err != nil {
+		return nil, "", err
+	}
+	rs, err = saveTables(ctx, x, f.tool, variantLegacy, tables)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &netfilter.Ruleset{}, fmt.Sprintf("the kernel holds legacy %[1]s rules, and /usr/sbin/%[1]s-legacy-save is not installed to read them", f.tool), nil
+	}
+	return rs, "", err
 }
 
 // saveTables runs /usr/sbin/<tool>-<variant>-save -t <table> for each table

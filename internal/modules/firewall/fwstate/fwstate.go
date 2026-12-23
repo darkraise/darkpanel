@@ -61,6 +61,15 @@ type Loaded struct {
 	Sysctl      map[string]string  // supported keys in /proc/sys form to value, global and per present interface
 	Unsupported []string           // foreign netfilter hooks found (2.1)
 	Neighbours  []Neighbour        // foreign tables known to be harmless, left out of Unsupported
+	Refuses     []Refusal          // the hooks at which a native base chain drops by default
+}
+
+// Refusal is a hook at which a native nftables base chain drops by default,
+// and before that lets in only the sources, the ports and the protocols
+// without ports that its rules name.
+type Refusal struct {
+	Hook   string   // "ip input", "ip6 forward"
+	Trusts []string // the interfaces, "wg0" or "wg*", from which it lets in more
 }
 
 // Neighbour is a foreign nftables table the firewall recognises and leaves

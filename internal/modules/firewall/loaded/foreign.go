@@ -51,8 +51,7 @@ func otherVariant(v string) string {
 // exist, since it reads the same kernel list, and then only the listed
 // ones. Nothing nftables is read while nf_tables is not loaded: there is
 // nothing to read, and asking would make the kernel load the module.
-func foreign(ctx context.Context, x core.Runner, procNet string, nftLoaded bool, fams []famState) ([]string, []fwstate.Neighbour, error) {
-	var reasons []string
+func foreign(ctx context.Context, x core.Runner, procNet string, nftLoaded bool, fams []famState) (reasons []string, neighbours []fwstate.Neighbour, refuses []fwstate.Refusal, err error) {
 	covered := map[nftTable]bool{}
 	for _, s := range fams {
 		other := otherVariant(s.variant)
@@ -61,7 +60,7 @@ func foreign(ctx context.Context, x core.Runner, procNet string, nftLoaded bool,
 		case other == variantLegacy && s.rs.LegacyPresent:
 			t, err := legacyTables(procNet, s.f)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			tables = t
 		case other == variantNFT && nftLoaded:
@@ -74,18 +73,18 @@ func foreign(ctx context.Context, x core.Runner, procNet string, nftLoaded bool,
 		}
 		rs, err := saveTables(ctx, x, s.f.tool, other, tables)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		reasons = append(reasons, foreignTables(s.f.tool+"-"+other, s.variant, rs)...)
 	}
 	if !nftLoaded {
-		return reasons, nil, nil
+		return reasons, nil, nil, nil
 	}
-	native, neighbours, err := nativeTables(ctx, x, covered)
+	native, neighbours, refuses, err := nativeTables(ctx, x, covered)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return append(reasons, native...), neighbours, nil
+	return append(reasons, native...), neighbours, refuses, nil
 }
 
 // foreignTables names every table, chain and policy of the other variant
@@ -98,11 +97,11 @@ func foreignTables(tool, variant string, rs *netfilter.Ruleset) []string {
 		}
 		for _, c := range t.Chains {
 			if len(c.Rules) > 0 {
-				reasons = append(reasons, fmt.Sprintf("%s table %s chain %s holds %d rule(s) outside the %s variant UFW uses",
+				reasons = append(reasons, fmt.Sprintf("%s table %s chain %s holds %d rule(s) outside the %s variant in use",
 					tool, t.Name, c.Name, len(c.Rules), variant))
 			}
 			if c.Builtin && c.Policy != "ACCEPT" {
-				reasons = append(reasons, fmt.Sprintf("%s table %s chain %s has policy %s outside the %s variant UFW uses",
+				reasons = append(reasons, fmt.Sprintf("%s table %s chain %s has policy %s outside the %s variant in use",
 					tool, t.Name, c.Name, c.Policy, variant))
 			}
 		}
@@ -112,17 +111,16 @@ func foreignTables(tool, variant string, rs *netfilter.Ruleset) []string {
 
 // nativeTables lists the nftables tables and reads each one that no save
 // tool has read. A name nft could take for an option is never passed to it.
-func nativeTables(ctx context.Context, x core.Runner, covered map[nftTable]bool) ([]string, []fwstate.Neighbour, error) {
+// refuses is fwstate.Loaded.Refuses.
+func nativeTables(ctx context.Context, x core.Runner, covered map[nftTable]bool) (reasons []string, neighbours []fwstate.Neighbour, refuses []fwstate.Refusal, err error) {
 	out, err := run(ctx, x, "/usr/sbin/nft", "list", "tables")
 	if errors.Is(err, fs.ErrNotExist) {
-		return []string{nftMissing}, nil, nil
+		return []string{nftMissing}, nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	var neighbours []fwstate.Neighbour
 	tables, bad := parseNFTTables(out)
-	var reasons []string
 	for _, line := range bad {
 		reasons = append(reasons, fmt.Sprintf("nft list tables printed %q, which Darkpanel cannot read", truncate(line)))
 	}
@@ -136,7 +134,7 @@ func nativeTables(ctx context.Context, x core.Runner, covered map[nftTable]bool)
 		}
 		out, err := run(ctx, x, "/usr/sbin/nft", "list", "table", t.Family, t.Name)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if t == f2bTable {
 			if n, ok := parseF2B(out); ok {
@@ -144,7 +142,7 @@ func nativeTables(ctx context.Context, x core.Runner, covered map[nftTable]bool)
 				continue
 			}
 		}
-		chains, err := parseNFTTable(out)
+		chains, dormant, err := parseNFTTable(out)
 		if err != nil {
 			reasons = append(reasons, fmt.Sprintf("nft table %s %s: %v", t.Family, t.Name, err))
 			continue
@@ -158,7 +156,16 @@ func nativeTables(ctx context.Context, x core.Runner, covered map[nftTable]bool)
 				reasons = append(reasons, fmt.Sprintf("nft table %s %s: base chain %q on hook %q has %d rule(s) and policy %s",
 					t.Family, t.Name, c.Name, c.Hook, c.Rules, policy))
 			}
+			if c.Base && c.Policy == "drop" && !dormant && !slices.Contains(c.Trusts, "*") {
+				families := []string{t.Family}
+				if t.Family == "inet" {
+					families = []string{"ip", "ip6"}
+				}
+				for _, f := range families {
+					refuses = append(refuses, fwstate.Refusal{Hook: f + " " + c.Hook, Trusts: c.Trusts})
+				}
+			}
 		}
 	}
-	return reasons, neighbours, nil
+	return reasons, neighbours, refuses, nil
 }

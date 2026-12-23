@@ -87,8 +87,8 @@ func TestForeignLegacyRules(t *testing.T) {
 		x.answers["/usr/sbin/iptables-legacy-save -t raw"] = ldResult{out: strings.Replace(ldLegacyRaw, ":PREROUTING ACCEPT", ":PREROUTING DROP", 1)}
 		got := fhRead(t, x, false, fhProcNet(t, "filter\nraw\n", "filter\n"))
 		fhWant(t, got, []string{
-			"iptables-legacy table filter chain INPUT holds 1 rule(s) outside the nft variant UFW uses",
-			"iptables-legacy table raw chain PREROUTING has policy DROP outside the nft variant UFW uses",
+			"iptables-legacy table filter chain INPUT holds 1 rule(s) outside the nft variant in use",
+			"iptables-legacy table raw chain PREROUTING has policy DROP outside the nft variant in use",
 		})
 	}
 }
@@ -120,8 +120,8 @@ func TestForeignNFTUnderLegacy(t *testing.T) {
 	x.answers["/usr/sbin/ip6tables-nft-save -t filter"] = ldResult{out: strings.Replace(fhEmpty("filter"), ":FORWARD ACCEPT", ":FORWARD DROP", 1)}
 	got := fhRead(t, x, true, fhProcNet(t, "filter\n", ""))
 	fhWant(t, got, []string{
-		"iptables-nft table nat chain PREROUTING holds 1 rule(s) outside the legacy variant UFW uses",
-		"ip6tables-nft table filter chain FORWARD has policy DROP outside the legacy variant UFW uses",
+		"iptables-nft table nat chain PREROUTING holds 1 rule(s) outside the legacy variant in use",
+		"ip6tables-nft table filter chain FORWARD has policy DROP outside the legacy variant in use",
 	})
 	if slices.ContainsFunc(x.calls, func(c string) bool { return strings.HasPrefix(c, "/usr/sbin/nft list table ") }) {
 		t.Errorf("listed a table the save tools read: %q", x.calls)

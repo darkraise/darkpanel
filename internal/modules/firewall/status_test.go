@@ -102,7 +102,7 @@ func TestStatusOutOfSyncAndUnsupported(t *testing.T) {
 	}
 
 	h = newFakeHost(t)
-	h.loaded.Unsupported = []string{"iptables-legacy table filter chain INPUT holds 1 rule(s) outside the nft variant UFW uses"}
+	h.loaded.Unsupported = []string{"iptables-legacy table filter chain INPUT holds 1 rule(s) outside the nft variant in use"}
 	h.writeFile("/etc/default/ufw", []byte(strings.Replace(string(h.state().files()["/etc/default/ufw"]), "MANAGE_BUILTINS=no", "MANAGE_BUILTINS=yes", 1)))
 	st = suStatus(t, h)
 	if st.Supported || st.InSync || len(h.keeps) != 0 || len(st.Unsupported) != 2 ||
