@@ -3,6 +3,8 @@ package secret
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +55,28 @@ func TestLoadOrCreateKeyCreates(t *testing.T) {
 	again, err := LoadOrCreateKey(path)
 	if err != nil || !bytes.Equal(again, key) {
 		t.Errorf("second call = %x, %v; want the same key", again, err)
+	}
+}
+
+// TestLoadKey: LoadKey reads a key as LoadOrCreateKey does and never makes
+// one, so what it opens later was sealed with the key that is there.
+func TestLoadKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "agent.key")
+	if key, err := LoadKey(path); !errors.Is(err, fs.ErrNotExist) || key != nil {
+		t.Errorf("LoadKey without a key = %x, %v; want it to say that there is none", key, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("LoadKey left %v, %v in the directory", entries, err)
+	}
+	want := bytes.Repeat([]byte{7}, KeySize)
+	writeKeyFile(t, path, KeyPrefix+base64.StdEncoding.EncodeToString(want)+"\n", 0o600)
+	if key, err := LoadKey(path); err != nil || !bytes.Equal(key, want) {
+		t.Errorf("LoadKey = %x, %v; want the key of the file", key, err)
+	}
+	writeKeyFile(t, path, KeyPrefix+base64.StdEncoding.EncodeToString(want)+"\n", 0o640)
+	if _, err := LoadKey(path); err == nil || !strings.Contains(err.Error(), "mode") {
+		t.Errorf("LoadKey of a file the group may read: %v, want a mode error", err)
 	}
 }
 

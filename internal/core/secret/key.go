@@ -27,9 +27,7 @@ const maxKeyFile = 1024
 // LoadOrCreateKey returns the role key at path, creating it first when the
 // file does not exist. Creation never replaces an existing key: the new key is
 // written to a temporary file and hard-linked to path, so a concurrent creator
-// or an existing file wins and is loaded instead. Loading refuses a symlink, a
-// file group or other can access, a file another user owns and any content
-// other than one KeyPrefix line holding KeySize bytes in standard base64.
+// or an existing file wins and is loaded instead, as LoadKey loads it.
 func LoadOrCreateKey(path string) ([]byte, error) {
 	_, err := os.Lstat(path)
 	switch {
@@ -40,7 +38,7 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 	case err != nil:
 		return nil, fmt.Errorf("secret: key %s: %w", path, err)
 	}
-	return loadKey(path)
+	return LoadKey(path)
 }
 
 func createKey(path string) (err error) {
@@ -98,7 +96,11 @@ var syncDir = func(dir string) error {
 	return nil
 }
 
-func loadKey(path string) ([]byte, error) {
+// LoadKey returns the role key at path and never creates one. It refuses a
+// symlink, a file group or other can access, a file another user owns and any
+// content other than one KeyPrefix line holding KeySize bytes in standard
+// base64.
+func LoadKey(path string) ([]byte, error) {
 	// O_NONBLOCK keeps the open of a FIFO from waiting for a writer, so the
 	// regular-file check below refuses it; reads of a regular file ignore it.
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: the key path comes from paths.Paths, never from a request
