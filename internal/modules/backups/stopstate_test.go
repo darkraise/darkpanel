@@ -60,6 +60,8 @@ type stopDocker struct {
 	// that have never run, and paused those that a stop thaws.
 	// Those in gone were removed.
 	stopped, idle, paused, gone map[string]bool
+	// crashing is one that ends again and again, which Docker says runs.
+	crashing string
 	// silent, when set, is a daemon that answers no list of containers, and
 	// stuck a container it cannot get hold of, whose inspection never ends.
 	silent bool
@@ -203,7 +205,7 @@ func (d *stopDocker) inspect(id string) (dockerapi.ContainerJSON, bool) {
 	if i := slices.IndexFunc(d.containers, func(c dockerapi.ContainerJSON) bool { return c.ID == id }); i >= 0 {
 		c = d.containers[i]
 	}
-	c.State.Running, c.State.Paused = runs, runs && d.paused[id]
+	c.State.Running, c.State.Paused, c.State.Restarting = runs, runs && d.paused[id], runs && d.crashing == id
 	if d.health != nil && d.health(id) != "" {
 		c.State.Health = &dockerapi.ContainerHealth{Status: d.health(id)}
 	}
@@ -226,7 +228,9 @@ func (d *stopDocker) list(volumes []string, all bool) []dockerapi.ContainerSumma
 			continue
 		}
 		state := "exited"
-		if runs {
+		if runs && c.ID == d.crashing {
+			state = "restarting"
+		} else if runs {
 			state = "running"
 		}
 		out = append(out, dockerapi.ContainerSummary{ID: c.ID, State: state, Labels: c.Config.Labels, Mounts: c.Mounts})

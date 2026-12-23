@@ -136,6 +136,50 @@ func changed(c dockerapi.ContainerJSON, change func(*dockerapi.ContainerJSON)) d
 	return c
 }
 
+// A server whose data is broken is what a backup is restored for. Docker starts
+// it again and again, so it has to be stopped like one that runs, and its module
+// kept off.
+func TestCrashingContainerIsStopped(t *testing.T) {
+	broken := changed(dockerContainer("hs", "", "pgdata"), func(c *dockerapi.ContainerJSON) {
+		c.Config.Labels = map[string]string{core.LabelModule: "headscale"}
+	})
+	check := func(t *testing.T, d *stopDocker, rows func() []string, restic string) {
+		t.Helper()
+		if got, want := d.take(), []string{"stop hs t=60", restic}; len(got) < 3 || !slices.Equal(got[:2], want) || got[len(got)-1] != "start hs" {
+			t.Errorf("events %q, want %q first and a start at the end", got, want)
+		}
+		if left := rows(); len(left) != 0 {
+			t.Errorf("lock rows %q are left", left)
+		}
+	}
+	held := func(t *testing.T, rows func() []string) func(string) {
+		return func(string) {
+			if got := rows(); !slices.ContainsFunc(got, func(row string) bool { return strings.HasPrefix(row, "container:hs ") }) {
+				t.Errorf("lock rows %q while the container stops, want its key held", got)
+			}
+		}
+	}
+	t.Run("a run", func(t *testing.T) {
+		r := newRunRig(t)
+		d := r.useStopDocker()
+		d.has(broken)
+		d.crashing, d.onStop = "hs", held(t, r.lockRows)
+		r.apply("create", stopPlan("a"))
+		if rec := r.mustRun("a"); rec.State != RunSucceeded {
+			t.Errorf("record %+v", rec)
+		}
+		check(t, d, r.lockRows, "restic darkpanel,plan:a,run,kind:volume,volume:pgdata")
+	})
+	t.Run("a restore", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		r.docker.has(broken)
+		r.docker.crashing, r.docker.onStop = "hs", held(t, r.lockRows)
+		r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+		check(t, r.docker, r.lockRows, "restic backup")
+	})
+}
+
 // A container that a stop and a start would not leave as it was is not
 // stopped: the volume is not read or restored, and its plan says so.
 func TestContainersThatCannotStop(t *testing.T) {
