@@ -55,7 +55,7 @@ its place while any is open.
 | A security update that waits | Low at once, medium after 2 days, high after 7 days. |
 | A security update that waited when Darkpanel first looked | Like one that has waited for 2 days, or for 7 where automatic updates do not run, because nobody knows its age. |
 | Automatic security updates | When no run ended well for their interval and 2 days more. |
-| Package lists | When they are more than 3 days old, or the list of the security archive is more than 7 days old by its own date. |
+| Package lists | Medium when they are more than 3 days old, high when the list of the security archive is more than 7 days old by its own date. On the first day after a start, lists from before it are medium: a new host begins with those of its image, and apt reads them once a day. |
 | A restart that is due | Medium at once, high after 14 days. |
 | An update of another vendor, such as Docker | Medium 30 days after Darkpanel first saw it. |
 | The end of a release | Low in the 180 days before its last day, critical after it. |

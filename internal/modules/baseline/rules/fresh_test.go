@@ -127,11 +127,12 @@ func TestFreshSystems(t *testing.T) {
 			}
 			fixes := slices.ContainsFunc(updates.Upgradable, func(u Upgradable) bool { return u.Security && u.From != "" }) ||
 				slices.ContainsFunc(updates.HeldBack, func(h Held) bool { return h.Security })
+			archive, dated := moment(updates.SecurityArchiveAt)
 			setUp := func(installed bool) map[string]string {
 				out := maps.Clone(want)
 				neglected := report.SeverityMedium
 				switch {
-				case updates.SecurityArchiveAt == nil: // apt has not run yet
+				case !dated || f.now.Sub(archive) > archiveOld: // apt has not run yet, and the image may hold old lists
 					out["apt.stale"], out["updates.security"] = report.SeverityMedium, report.OutcomeUnknown
 				case fixes && installed:
 					out["updates.security"] = report.SeverityMedium

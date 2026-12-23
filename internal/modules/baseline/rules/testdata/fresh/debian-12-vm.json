@@ -1,0 +1,1585 @@
+{
+ "baseline.host.facts": {
+  "accounts": [
+   {
+    "expired": false,
+    "groups": [
+     "root"
+    ],
+    "login": true,
+    "name": "root",
+    "password": "locked",
+    "scheme": "",
+    "uid": 0
+   },
+   {
+    "expired": false,
+    "groups": [
+     "daemon"
+    ],
+    "login": false,
+    "name": "daemon",
+    "password": "locked",
+    "scheme": "",
+    "uid": 1
+   },
+   {
+    "expired": false,
+    "groups": [
+     "bin"
+    ],
+    "login": false,
+    "name": "bin",
+    "password": "locked",
+    "scheme": "",
+    "uid": 2
+   },
+   {
+    "expired": false,
+    "groups": [
+     "sys"
+    ],
+    "login": false,
+    "name": "sys",
+    "password": "locked",
+    "scheme": "",
+    "uid": 3
+   },
+   {
+    "expired": false,
+    "groups": [
+     "nogroup"
+    ],
+    "login": false,
+    "name": "sync",
+    "password": "locked",
+    "scheme": "",
+    "uid": 4
+   },
+   {
+    "expired": false,
+    "groups": [
+     "games"
+    ],
+    "login": false,
+    "name": "games",
+    "password": "locked",
+    "scheme": "",
+    "uid": 5
+   },
+   {
+    "expired": false,
+    "groups": [
+     "man"
+    ],
+    "login": false,
+    "name": "man",
+    "password": "locked",
+    "scheme": "",
+    "uid": 6
+   },
+   {
+    "expired": false,
+    "groups": [
+     "lp"
+    ],
+    "login": false,
+    "name": "lp",
+    "password": "locked",
+    "scheme": "",
+    "uid": 7
+   },
+   {
+    "expired": false,
+    "groups": [
+     "mail"
+    ],
+    "login": false,
+    "name": "mail",
+    "password": "locked",
+    "scheme": "",
+    "uid": 8
+   },
+   {
+    "expired": false,
+    "groups": [
+     "news"
+    ],
+    "login": false,
+    "name": "news",
+    "password": "locked",
+    "scheme": "",
+    "uid": 9
+   },
+   {
+    "expired": false,
+    "groups": [
+     "uucp"
+    ],
+    "login": false,
+    "name": "uucp",
+    "password": "locked",
+    "scheme": "",
+    "uid": 10
+   },
+   {
+    "expired": false,
+    "groups": [
+     "proxy"
+    ],
+    "login": false,
+    "name": "proxy",
+    "password": "locked",
+    "scheme": "",
+    "uid": 13
+   },
+   {
+    "expired": false,
+    "groups": [
+     "www-data"
+    ],
+    "login": false,
+    "name": "www-data",
+    "password": "locked",
+    "scheme": "",
+    "uid": 33
+   },
+   {
+    "expired": false,
+    "groups": [
+     "backup"
+    ],
+    "login": false,
+    "name": "backup",
+    "password": "locked",
+    "scheme": "",
+    "uid": 34
+   },
+   {
+    "expired": false,
+    "groups": [
+     "list"
+    ],
+    "login": false,
+    "name": "list",
+    "password": "locked",
+    "scheme": "",
+    "uid": 38
+   },
+   {
+    "expired": false,
+    "groups": [
+     "irc"
+    ],
+    "login": false,
+    "name": "irc",
+    "password": "locked",
+    "scheme": "",
+    "uid": 39
+   },
+   {
+    "expired": false,
+    "groups": [
+     "nogroup"
+    ],
+    "login": false,
+    "name": "_apt",
+    "password": "locked",
+    "scheme": "",
+    "uid": 42
+   },
+   {
+    "expired": false,
+    "groups": [
+     "uuidd"
+    ],
+    "login": false,
+    "name": "uuidd",
+    "password": "locked",
+    "scheme": "",
+    "uid": 100
+   },
+   {
+    "expired": false,
+    "groups": [
+     "messagebus"
+    ],
+    "login": false,
+    "name": "messagebus",
+    "password": "locked",
+    "scheme": "",
+    "uid": 101
+   },
+   {
+    "expired": false,
+    "groups": [
+     "tcpdump"
+    ],
+    "login": false,
+    "name": "tcpdump",
+    "password": "locked",
+    "scheme": "",
+    "uid": 102
+   },
+   {
+    "expired": false,
+    "groups": [
+     "nogroup"
+    ],
+    "login": false,
+    "name": "sshd",
+    "password": "locked",
+    "scheme": "",
+    "uid": 103
+   },
+   {
+    "expired": false,
+    "groups": [
+     "polkitd"
+    ],
+    "login": false,
+    "name": "polkitd",
+    "password": "locked",
+    "scheme": "",
+    "uid": 995
+   },
+   {
+    "expired": false,
+    "groups": [
+     "systemd-resolve"
+    ],
+    "login": false,
+    "name": "systemd-resolve",
+    "password": "locked",
+    "scheme": "",
+    "uid": 996
+   },
+   {
+    "expired": false,
+    "groups": [
+     "systemd-timesync"
+    ],
+    "login": false,
+    "name": "systemd-timesync",
+    "password": "locked",
+    "scheme": "",
+    "uid": 997
+   },
+   {
+    "expired": false,
+    "groups": [
+     "systemd-network"
+    ],
+    "login": false,
+    "name": "systemd-network",
+    "password": "locked",
+    "scheme": "",
+    "uid": 998
+   },
+   {
+    "expired": false,
+    "groups": [
+     "harness"
+    ],
+    "login": true,
+    "name": "harness",
+    "password": "locked",
+    "scheme": "",
+    "uid": 1000
+   },
+   {
+    "expired": false,
+    "groups": [
+     "nogroup"
+    ],
+    "login": false,
+    "name": "nobody",
+    "password": "locked",
+    "scheme": "",
+    "uid": 65534
+   }
+  ],
+  "apt": {
+   "settings": [],
+   "unsigned": []
+  },
+  "cut": [],
+  "docker": {
+   "containers": [],
+   "present": false,
+   "warned": []
+  },
+  "exposure": {
+   "defaults": [
+    {
+     "family": "v4",
+     "forward": "open",
+     "in": "open"
+    },
+    {
+     "family": "v6",
+     "forward": "open",
+     "in": "open"
+    }
+   ],
+   "dockerUnavailable": "the Docker daemon is not reachable",
+   "notes": [
+    "Docker is unavailable (the Docker daemon is not reachable): published ports are not listed"
+   ],
+   "rows": [
+    {
+     "addr": "0.0.0.0",
+     "classes": [
+      {
+       "class": "internet",
+       "origin": "policy",
+       "stranger": "open",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "10.0.0.0/8",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "172.16.0.0/12",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "192.168.0.0/16",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "100.64.0.0/10",
+       "verdict": "open"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v4",
+     "port": 22,
+     "process": "sshd",
+     "proto": "tcp"
+    },
+    {
+     "addr": "::",
+     "classes": [
+      {
+       "class": "internet",
+       "origin": "policy",
+       "stranger": "open",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "fc00::/7",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "fe80::/10",
+       "verdict": "open"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v6",
+     "port": 22,
+     "process": "sshd",
+     "proto": "tcp"
+    },
+    {
+     "addr": "127.0.0.53",
+     "classes": [
+      {
+       "class": "internet",
+       "decidedBy": "bound to loopback",
+       "stranger": "unreachable",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "10.0.0.0/8",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "172.16.0.0/12",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "192.168.0.0/16",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "100.64.0.0/10",
+       "verdict": "closed"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v4",
+     "port": 53,
+     "process": "systemd-resolve",
+     "proto": "tcp"
+    },
+    {
+     "addr": "127.0.0.54",
+     "classes": [
+      {
+       "class": "internet",
+       "decidedBy": "bound to loopback",
+       "stranger": "unreachable",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "10.0.0.0/8",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "172.16.0.0/12",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "192.168.0.0/16",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "100.64.0.0/10",
+       "verdict": "closed"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v4",
+     "port": 53,
+     "process": "systemd-resolve",
+     "proto": "tcp"
+    },
+    {
+     "addr": "127.0.0.53",
+     "classes": [
+      {
+       "class": "internet",
+       "decidedBy": "bound to loopback",
+       "stranger": "unreachable",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "10.0.0.0/8",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "172.16.0.0/12",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "192.168.0.0/16",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "100.64.0.0/10",
+       "verdict": "closed"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v4",
+     "port": 53,
+     "process": "systemd-resolve",
+     "proto": "udp"
+    },
+    {
+     "addr": "127.0.0.54",
+     "classes": [
+      {
+       "class": "internet",
+       "decidedBy": "bound to loopback",
+       "stranger": "unreachable",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "10.0.0.0/8",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "172.16.0.0/12",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "192.168.0.0/16",
+       "verdict": "closed"
+      },
+      {
+       "class": "private",
+       "decidedBy": "bound to loopback",
+       "range": "100.64.0.0/10",
+       "verdict": "closed"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v4",
+     "port": 53,
+     "process": "systemd-resolve",
+     "proto": "udp"
+    },
+    {
+     "addr": "10.0.2.15",
+     "classes": [
+      {
+       "class": "internet",
+       "origin": "policy",
+       "stranger": "inside",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "10.0.0.0/8",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "172.16.0.0/12",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "192.168.0.0/16",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "100.64.0.0/10",
+       "verdict": "open"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v4",
+     "port": 68,
+     "process": "systemd-network",
+     "proto": "udp"
+    },
+    {
+     "addr": "0.0.0.0",
+     "classes": [
+      {
+       "class": "internet",
+       "origin": "policy",
+       "stranger": "open",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "10.0.0.0/8",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "172.16.0.0/12",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "192.168.0.0/16",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "100.64.0.0/10",
+       "verdict": "open"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v4",
+     "port": 5355,
+     "process": "systemd-resolve",
+     "proto": "tcp"
+    },
+    {
+     "addr": "::",
+     "classes": [
+      {
+       "class": "internet",
+       "origin": "policy",
+       "stranger": "open",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "fc00::/7",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "fe80::/10",
+       "verdict": "open"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v6",
+     "port": 5355,
+     "process": "systemd-resolve",
+     "proto": "tcp"
+    },
+    {
+     "addr": "0.0.0.0",
+     "classes": [
+      {
+       "class": "internet",
+       "origin": "policy",
+       "stranger": "open",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "10.0.0.0/8",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "172.16.0.0/12",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "192.168.0.0/16",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "100.64.0.0/10",
+       "verdict": "open"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v4",
+     "port": 5355,
+     "process": "systemd-resolve",
+     "proto": "udp"
+    },
+    {
+     "addr": "::",
+     "classes": [
+      {
+       "class": "internet",
+       "origin": "policy",
+       "stranger": "open",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "fc00::/7",
+       "verdict": "open"
+      },
+      {
+       "class": "private",
+       "range": "fe80::/10",
+       "verdict": "open"
+      },
+      {
+       "class": "localhost",
+       "verdict": "open"
+      }
+     ],
+     "family": "v6",
+     "port": 5355,
+     "process": "systemd-resolve",
+     "proto": "udp"
+    }
+   ],
+   "ufw": "missing"
+  },
+  "failed": [],
+  "files": [],
+  "kernel": {
+   "appArmor": true,
+   "clockSet": true,
+   "profiles": 11
+  },
+  "keys": {
+   "keys": [],
+   "unread": []
+  },
+  "listeners": [
+   {
+    "addr": "0.0.0.0",
+    "own": false,
+    "port": 22,
+    "process": "sshd",
+    "proto": "tcp",
+    "systemd": false
+   },
+   {
+    "addr": "::",
+    "own": false,
+    "port": 22,
+    "process": "sshd",
+    "proto": "tcp",
+    "systemd": false
+   },
+   {
+    "addr": "127.0.0.53",
+    "own": false,
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "tcp",
+    "systemd": false
+   },
+   {
+    "addr": "127.0.0.54",
+    "own": false,
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "tcp",
+    "systemd": false
+   },
+   {
+    "addr": "0.0.0.0",
+    "own": false,
+    "port": 5355,
+    "process": "systemd-resolve",
+    "proto": "tcp",
+    "systemd": false
+   },
+   {
+    "addr": "::",
+    "own": false,
+    "port": 5355,
+    "process": "systemd-resolve",
+    "proto": "tcp",
+    "systemd": false
+   },
+   {
+    "addr": "127.0.0.53",
+    "own": false,
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "udp",
+    "systemd": false
+   },
+   {
+    "addr": "127.0.0.54",
+    "own": false,
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "udp",
+    "systemd": false
+   },
+   {
+    "addr": "10.0.2.15",
+    "own": false,
+    "port": 68,
+    "process": "systemd-network",
+    "proto": "udp",
+    "systemd": false
+   },
+   {
+    "addr": "0.0.0.0",
+    "own": false,
+    "port": 5355,
+    "process": "systemd-resolve",
+    "proto": "udp",
+    "systemd": false
+   },
+   {
+    "addr": "::",
+    "own": false,
+    "port": 5355,
+    "process": "systemd-resolve",
+    "proto": "udp",
+    "systemd": false
+   }
+  ],
+  "os": {
+   "codename": "bookworm",
+   "container": "",
+   "id": "debian",
+   "pro": false,
+   "uptimeSeconds": 44,
+   "version": "12"
+  },
+  "packages": [
+   {
+    "name": "isc-dhcp-client",
+    "version": "4.4.3-P1-2"
+   },
+   {
+    "name": "systemd-timesyncd",
+    "version": "252.39-1~deb12u2"
+   }
+  ],
+  "secrets": [
+   {
+    "group": "shadow",
+    "members": [],
+    "mode": "0640",
+    "owner": "root",
+    "path": "/etc/shadow"
+   },
+   {
+    "group": "shadow",
+    "members": [],
+    "mode": "0640",
+    "owner": "root",
+    "path": "/etc/shadow-"
+   },
+   {
+    "group": "shadow",
+    "members": [],
+    "mode": "0640",
+    "owner": "root",
+    "path": "/etc/gshadow"
+   },
+   {
+    "group": "shadow",
+    "members": [],
+    "mode": "0640",
+    "owner": "root",
+    "path": "/etc/gshadow-"
+   },
+   {
+    "group": "root",
+    "members": [
+     "root"
+    ],
+    "mode": "0440",
+    "owner": "root",
+    "path": "/etc/sudoers"
+   },
+   {
+    "group": "root",
+    "members": [
+     "root"
+    ],
+    "mode": "0600",
+    "owner": "root",
+    "path": "/etc/ssh/ssh_host_ed25519_key"
+   }
+  ],
+  "setuid": {
+   "files": [
+    {
+     "package": "openssh-client",
+     "path": "/usr/lib/openssh/ssh-keysign"
+    },
+    {
+     "package": "polkitd",
+     "path": "/usr/lib/polkit-1/polkit-agent-helper-1"
+    },
+    {
+     "package": "dbus",
+     "path": "/usr/lib/dbus-1.0/dbus-daemon-launch-helper"
+    },
+    {
+     "package": "util-linux",
+     "path": "/usr/bin/su"
+    },
+    {
+     "package": "mount",
+     "path": "/usr/bin/umount"
+    },
+    {
+     "package": "sudo",
+     "path": "/usr/bin/sudo"
+    },
+    {
+     "package": "passwd",
+     "path": "/usr/bin/chsh"
+    },
+    {
+     "package": "mount",
+     "path": "/usr/bin/mount"
+    },
+    {
+     "package": "login",
+     "path": "/usr/bin/newgrp"
+    },
+    {
+     "package": "passwd",
+     "path": "/usr/bin/chfn"
+    },
+    {
+     "package": "passwd",
+     "path": "/usr/bin/passwd"
+    },
+    {
+     "package": "passwd",
+     "path": "/usr/bin/gpasswd"
+    }
+   ],
+   "unfinished": []
+  },
+  "ssh": {
+   "hostKeys": [
+    {
+     "bits": 256,
+     "file": "/etc/ssh/ssh_host_ed25519_key",
+     "type": "ssh-ed25519"
+    }
+   ],
+   "installed": true,
+   "passwords": [],
+   "ports": [
+    22
+   ],
+   "settings": {
+    "authenticationmethods": [
+     "any"
+    ],
+    "authorizedkeysfile": [
+     ".ssh/authorized_keys .ssh/authorized_keys2"
+    ],
+    "ciphers": [
+     "chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com"
+    ],
+    "gatewayports": [
+     "no"
+    ],
+    "hostbasedauthentication": [
+     "no"
+    ],
+    "hostkey": [
+     "/etc/ssh/ssh_host_ed25519_key"
+    ],
+    "hostkeyalgorithms": [
+     "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256"
+    ],
+    "ignorerhosts": [
+     "yes"
+    ],
+    "kbdinteractiveauthentication": [
+     "no"
+    ],
+    "kexalgorithms": [
+     "sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256"
+    ],
+    "logingracetime": [
+     "120"
+    ],
+    "loglevel": [
+     "INFO"
+    ],
+    "macs": [
+     "umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1"
+    ],
+    "maxauthtries": [
+     "6"
+    ],
+    "passwordauthentication": [
+     "no"
+    ],
+    "permitemptypasswords": [
+     "no"
+    ],
+    "permitrootlogin": [
+     "without-password"
+    ],
+    "permittunnel": [
+     "no"
+    ],
+    "permituserenvironment": [
+     "no"
+    ],
+    "port": [
+     "22"
+    ],
+    "pubkeyacceptedalgorithms": [
+     "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256"
+    ],
+    "pubkeyauthentication": [
+     "yes"
+    ],
+    "requiredrsasize": [
+     "1024"
+    ],
+    "strictmodes": [
+     "yes"
+    ],
+    "usepam": [
+     "yes"
+    ],
+    "x11forwarding": [
+     "yes"
+    ]
+   }
+  },
+  "sudo": [
+   {
+    "file": "/etc/sudoers",
+    "password": true,
+    "who": [
+     "root"
+    ]
+   },
+   {
+    "file": "/etc/sudoers",
+    "password": true,
+    "who": [
+     "%sudo"
+    ]
+   },
+   {
+    "file": "/etc/sudoers.d/90-cloud-init-users",
+    "password": false,
+    "who": [
+     "harness"
+    ]
+   }
+  ],
+  "sysctls": [
+   {
+    "interface": "",
+    "key": "net/ipv4/ip_forward",
+    "value": "0"
+   },
+   {
+    "interface": "",
+    "key": "net/ipv6/conf/all/forwarding",
+    "value": "0"
+   },
+   {
+    "interface": "",
+    "key": "kernel/randomize_va_space",
+    "value": "2"
+   },
+   {
+    "interface": "",
+    "key": "kernel/unprivileged_bpf_disabled",
+    "value": "2"
+   },
+   {
+    "interface": "",
+    "key": "fs/protected_symlinks",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "fs/protected_hardlinks",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "fs/protected_fifos",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "fs/protected_regular",
+    "value": "2"
+   },
+   {
+    "interface": "",
+    "key": "fs/suid_dumpable",
+    "value": "0"
+   },
+   {
+    "interface": "",
+    "key": "net/ipv4/tcp_syncookies",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "kernel/dmesg_restrict",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "kernel/yama/ptrace_scope",
+    "value": "0"
+   },
+   {
+    "interface": "",
+    "key": "kernel/kptr_restrict",
+    "value": "0"
+   },
+   {
+    "interface": "",
+    "key": "kernel/apparmor_restrict_unprivileged_userns",
+    "value": null
+   },
+   {
+    "interface": "all",
+    "key": "net/ipv4/conf/all/accept_redirects",
+    "value": "1"
+   },
+   {
+    "interface": "dpmgmt",
+    "key": "net/ipv4/conf/dpmgmt/accept_redirects",
+    "value": "1"
+   },
+   {
+    "interface": "all",
+    "key": "net/ipv4/conf/all/accept_source_route",
+    "value": "0"
+   },
+   {
+    "interface": "dpmgmt",
+    "key": "net/ipv4/conf/dpmgmt/accept_source_route",
+    "value": "1"
+   },
+   {
+    "interface": "all",
+    "key": "net/ipv4/conf/all/forwarding",
+    "value": "0"
+   },
+   {
+    "interface": "dpmgmt",
+    "key": "net/ipv4/conf/dpmgmt/forwarding",
+    "value": "0"
+   },
+   {
+    "interface": "all",
+    "key": "net/ipv4/conf/all/rp_filter",
+    "value": "0"
+   },
+   {
+    "interface": "dpmgmt",
+    "key": "net/ipv4/conf/dpmgmt/rp_filter",
+    "value": "0"
+   }
+  ]
+ },
+ "fail2ban.status.get": {
+  "crowdsec": false,
+  "ignoreFixed": [
+   "127.0.0.1/8",
+   "::1",
+   "10.77.0.10",
+   "100.64.0.0/10",
+   "fd7a:115c:a1e0::/48"
+  ],
+  "installed": false,
+  "jails": [],
+  "service": ""
+ },
+ "failed": {
+  "firewall.exposure": {
+   "code": "module.unavailable",
+   "detail": "module firewall is unavailable on host 01MAHT6MNSCB7QWRP766F9RV5V: install UFW: /usr/sbin/ufw is missing"
+  }
+ },
+ "recordedAt": "2026-12-23T16:02:21Z",
+ "system.autoupdates": {
+  "enabled": true,
+  "installed": true,
+  "intervalDays": 1,
+  "lastRunAt": null,
+  "setAt": "2026-10-18T04:43:54Z",
+  "timers": true
+ },
+ "system.reboot": {
+  "kernel": null,
+  "packages": [],
+  "required": false,
+  "services": []
+ },
+ "system.updates": {
+  "dpkgInterrupted": false,
+  "failedSources": [],
+  "heldBack": [],
+  "refreshedAt": "2026-12-23T16:02:18Z",
+  "removals": [],
+  "securityArchiveAt": "2026-12-23T12:52:35Z",
+  "upgradable": [
+   {
+    "from": "2.6.1",
+    "name": "apt",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.6.2"
+   },
+   {
+    "from": "2.6.1",
+    "name": "apt-utils",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.6.2"
+   },
+   {
+    "from": "1:9.18.49-1~deb12u2",
+    "name": "bind9-host",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1:9.18.49-1~deb12u3"
+   },
+   {
+    "from": "1:9.18.49-1~deb12u2",
+    "name": "bind9-libs",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1:9.18.49-1~deb12u3"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "bsdextrautils",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "1:2.38.1-5+deb12u3",
+    "name": "bsdutils",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1:2.38.1-5+deb12u4"
+   },
+   {
+    "from": "20250419~deb12u1",
+    "name": "ca-certificates",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "20250419~deb12u2"
+   },
+   {
+    "from": "1.14.10-1~deb12u1",
+    "name": "dbus",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.14.10-1~deb12u2"
+   },
+   {
+    "from": "1.14.10-1~deb12u1",
+    "name": "dbus-bin",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.14.10-1~deb12u2"
+   },
+   {
+    "from": "1.14.10-1~deb12u1",
+    "name": "dbus-daemon",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.14.10-1~deb12u2"
+   },
+   {
+    "from": "1.14.10-1~deb12u1",
+    "name": "dbus-session-bus-common",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.14.10-1~deb12u2"
+   },
+   {
+    "from": "1.14.10-1~deb12u1",
+    "name": "dbus-system-bus-common",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.14.10-1~deb12u2"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "eject",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "fdisk",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "",
+    "name": "firmware-linux-free",
+    "origin": "Debian:12.15/oldstable",
+    "security": false,
+    "to": "20200122-1"
+   },
+   {
+    "from": "2.6.1",
+    "name": "libapt-pkg6.0",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.6.2"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "libblkid1",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "1.0.9-2+b6",
+    "name": "libbrotli1",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.0.9-2+deb12u1"
+   },
+   {
+    "from": "2.36-9+deb12u14",
+    "name": "libc-bin",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.36-9+deb12u15"
+   },
+   {
+    "from": "2.36-9+deb12u14",
+    "name": "libc-l10n",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.36-9+deb12u15"
+   },
+   {
+    "from": "2.36-9+deb12u14",
+    "name": "libc6",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.36-9+deb12u15"
+   },
+   {
+    "from": "1.14.10-1~deb12u1",
+    "name": "libdbus-1-3",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.14.10-1~deb12u2"
+   },
+   {
+    "from": "2.5.0-1+deb12u4",
+    "name": "libexpat1",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.5.0-1+deb12u6"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "libfdisk1",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "libmount1",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "1.5.2-6+deb12u2",
+    "name": "libpam-modules",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.5.2-6+deb12u3"
+   },
+   {
+    "from": "1.5.2-6+deb12u2",
+    "name": "libpam-modules-bin",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.5.2-6+deb12u3"
+   },
+   {
+    "from": "1.5.2-6+deb12u2",
+    "name": "libpam-runtime",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.5.2-6+deb12u3"
+   },
+   {
+    "from": "1.5.2-6+deb12u2",
+    "name": "libpam0g",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.5.2-6+deb12u3"
+   },
+   {
+    "from": "2.1.28+dfsg-10",
+    "name": "libsasl2-2",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.1.28+dfsg-10+deb12u1"
+   },
+   {
+    "from": "2.1.28+dfsg-10",
+    "name": "libsasl2-modules-db",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.1.28+dfsg-10+deb12u1"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "libsmartcols1",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "3.0.22-1~deb12u1",
+    "name": "libssl3",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "3.0.22-1~deb12u2"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "libuuid1",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "1.5.4+dfsg2-5",
+    "name": "libzstd1",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.5.4+dfsg2-5+deb12u1"
+   },
+   {
+    "from": "",
+    "name": "linux-image-6.1.0-59-cloud-amd64",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "6.1.195-1"
+   },
+   {
+    "from": "6.1.190-1",
+    "name": "linux-image-cloud-amd64",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "6.1.195-1"
+   },
+   {
+    "from": "2.36-9+deb12u14",
+    "name": "locales",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.36-9+deb12u15"
+   },
+   {
+    "from": "1:4.13+dfsg1-1+deb12u2",
+    "name": "login",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1:4.13.1+dfsg1-0+deb12u1"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "mount",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "3.0.22-1~deb12u1",
+    "name": "openssl",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "3.0.22-1~deb12u2"
+   },
+   {
+    "from": "1:4.13+dfsg1-1+deb12u2",
+    "name": "passwd",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1:4.13.1+dfsg1-0+deb12u1"
+   },
+   {
+    "from": "3.2.2-1",
+    "name": "python3-oauthlib",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "3.2.2-1+deb12u1"
+   },
+   {
+    "from": "2026c-0+deb12u1",
+    "name": "tzdata",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2026f-0+deb12u1"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "util-linux",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "util-linux-extra",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "2.38.1-5+deb12u3",
+    "name": "uuid-runtime",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "2.38.1-5+deb12u4"
+   },
+   {
+    "from": "1:1.2.13.dfsg-1",
+    "name": "zlib1g",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1:1.2.13.dfsg-1+deb12u1"
+   },
+   {
+    "from": "1.5.4+dfsg2-5",
+    "name": "zstd",
+    "origin": "Debian-Security:12/oldstable-security",
+    "security": true,
+    "to": "1.5.4+dfsg2-5+deb12u1"
+   }
+  ]
+ }
+}

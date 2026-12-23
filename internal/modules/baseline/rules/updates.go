@@ -464,7 +464,7 @@ func (h *host) restart() verdict {
 	if !r.Required {
 		return passed("no restart required")
 	}
-	started := h.now.Add(-time.Duration(h.Facts.OS.UptimeSeconds) * time.Second)
+	started, _ := h.started()
 	since := h.now
 	for _, k := range h.rows.Findings {
 		if k.Check == "updates.reboot" {
@@ -539,7 +539,7 @@ func (h *host) staleLists() verdict {
 		looked = append(looked, "failed "+list(failed))
 	}
 	d := Data{Read: read(looked...), Cause: "refresh"}
-	severity := report.SeverityMedium
+	severity, sure := report.SeverityMedium, ""
 	switch {
 	case !lists:
 		d.Title, d.Value = "The package lists were never read", "never"
@@ -547,7 +547,17 @@ func (h *host) staleLists() verdict {
 		severity, d.Title, d.Value = report.SeverityHigh, "The package lists hold no security archive", "no security archive"
 		d.Cause, d.Args = h.archiveLine()
 	case h.now.Sub(archive) > archiveOld:
-		severity, d.Title, d.Value = report.SeverityHigh, "The security archive was last read on "+h.dayOf(archive), "security archive old"
+		d.Title, d.Value = "The security archive was last read on "+h.dayOf(archive), "security archive old"
+		switch started, known := h.started(); {
+		case !known:
+			severity, sure = report.SeverityHigh, report.SeverityMedium
+		case h.now.Sub(started) < day && refreshed.Before(started):
+			// apt reads the lists once a day and has not had its turn: a new host
+			// starts with those of the image it was made from.
+			d.Title = "apt has not read the package lists since this host started"
+		default:
+			severity = report.SeverityHigh
+		}
 	case h.now.Sub(refreshed) > listsOld:
 		d.Title, d.Value = "The package lists are "+count(days(h.now, refreshed), "day")+" old", "old"
 	case failed != nil:
@@ -555,7 +565,15 @@ func (h *host) staleLists() verdict {
 	default:
 		return passed(looked...)
 	}
-	return found(Finding{Severity: severity, Data: d})
+	return found(Finding{Severity: severity, Sure: sure, Data: d})
+}
+
+// started is when the host's kernel began to run.
+func (h *host) started() (at time.Time, known bool) {
+	if h.gap(facts.PartOS).all {
+		return time.Time{}, false
+	}
+	return h.now.Add(-time.Duration(h.Facts.OS.UptimeSeconds) * time.Second), true
 }
 
 // dayOf is a day of a sentence, without the year when it is this one.

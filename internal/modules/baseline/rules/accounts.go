@@ -180,7 +180,11 @@ func (h *host) passwordless() verdict {
 		if a.UID == 0 {
 			return
 		}
-		groups := slices.DeleteFunc(sorted(a.Groups), func(g string) bool { return !slices.Contains(rootGroups, g) })
+		// The account that a group's own service brings, as LXD's on Ubuntu, runs
+		// that service, and nobody signs in with it.
+		groups := slices.DeleteFunc(sorted(a.Groups), func(g string) bool {
+			return !slices.Contains(rootGroups, g) || g == a.Name && !a.Login
+		})
 		rule, ruled := h.sudoRule(a)
 		free := ruled && !rule.Password
 		reached, why := h.takenOver(a)

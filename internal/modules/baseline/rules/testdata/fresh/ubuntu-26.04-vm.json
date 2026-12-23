@@ -1,0 +1,2284 @@
+{
+ "baseline.host.facts": {
+  "accounts": [
+   {
+    "expired": false,
+    "groups": [
+     "root"
+    ],
+    "login": true,
+    "name": "root",
+    "password": "locked",
+    "scheme": "",
+    "uid": 0
+   },
+   {
+    "expired": false,
+    "groups": [
+     "daemon"
+    ],
+    "login": false,
+    "name": "daemon",
+    "password": "locked",
+    "scheme": "",
+    "uid": 1
+   },
+   {
+    "expired": false,
+    "groups": [
+     "bin"
+    ],
+    "login": false,
+    "name": "bin",
+    "password": "locked",
+    "scheme": "",
+    "uid": 2
+   },
+   {
+    "expired": false,
+    "groups": [
+     "sys"
+    ],
+    "login": false,
+    "name": "sys",
+    "password": "locked",
+    "scheme": "",
+    "uid": 3
+   },
+   {
+    "expired": false,
+    "groups": [
+     "nogroup"
+    ],
+    "login": false,
+    "name": "sync",
+    "password": "locked",
+    "scheme": "",
+    "uid": 4
+   },
+   {
+    "expired": false,
+    "groups": [
+     "games"
+    ],
+    "login": false,
+    "name": "games",
+    "password": "locked",
+    "scheme": "",
+    "uid": 5
+   },
+   {
+    "expired": false,
+    "groups": [
+     "man"
+    ],
+    "login": false,
+    "name": "man",
+    "password": "locked",
+    "scheme": "",
+    "uid": 6
+   },
+   {
+    "expired": false,
+    "groups": [
+     "lp"
+    ],
+    "login": false,
+    "name": "lp",
+    "password": "locked",
+    "scheme": "",
+    "uid": 7
+   },
+   {
+    "expired": false,
+    "groups": [
+     "mail"
+    ],
+    "login": false,
+    "name": "mail",
+    "password": "locked",
+    "scheme": "",
+    "uid": 8
+   },
+   {
+    "expired": false,
+    "groups": [
+     "news"
+    ],
+    "login": false,
+    "name": "news",
+    "password": "locked",
+    "scheme": "",
+    "uid": 9
+   },
+   {
+    "expired": false,
+    "groups": [
+     "uucp"
+    ],
+    "login": false,
+    "name": "uucp",
+    "password": "locked",
+    "scheme": "",
+    "uid": 10
+   },
+   {
+    "expired": false,
+    "groups": [
+     "proxy"
+    ],
+    "login": false,
+    "name": "proxy",
+    "password": "locked",
+    "scheme": "",
+    "uid": 13
+   },
+   {
+    "expired": false,
+    "groups": [
+     "www-data"
+    ],
+    "login": false,
+    "name": "www-data",
+    "password": "locked",
+    "scheme": "",
+    "uid": 33
+   },
+   {
+    "expired": false,
+    "groups": [
+     "backup"
+    ],
+    "login": false,
+    "name": "backup",
+    "password": "locked",
+    "scheme": "",
+    "uid": 34
+   },
+   {
+    "expired": false,
+    "groups": [
+     "list"
+    ],
+    "login": false,
+    "name": "list",
+    "password": "locked",
+    "scheme": "",
+    "uid": 38
+   },
+   {
+    "expired": false,
+    "groups": [
+     "irc"
+    ],
+    "login": false,
+    "name": "irc",
+    "password": "locked",
+    "scheme": "",
+    "uid": 39
+   },
+   {
+    "expired": false,
+    "groups": [
+     "nogroup"
+    ],
+    "login": false,
+    "name": "_apt",
+    "password": "locked",
+    "scheme": "",
+    "uid": 42
+   },
+   {
+    "expired": false,
+    "groups": [
+     "syslog",
+     "adm"
+    ],
+    "login": false,
+    "name": "syslog",
+    "password": "locked",
+    "scheme": "",
+    "uid": 100
+   },
+   {
+    "expired": false,
+    "groups": [
+     "uuidd"
+    ],
+    "login": false,
+    "name": "uuidd",
+    "password": "locked",
+    "scheme": "",
+    "uid": 101
+   },
+   {
+    "expired": false,
+    "groups": [
+     "landscape"
+    ],
+    "login": false,
+    "name": "landscape",
+    "password": "locked",
+    "scheme": "",
+    "uid": 102
+   },
+   {
+    "expired": false,
+    "groups": [
+     "polkitd"
+    ],
+    "login": false,
+    "name": "polkitd",
+    "password": "locked",
+    "scheme": "",
+    "uid": 983
+   },
+   {
+    "expired": false,
+    "groups": [
+     "fwupd-refresh"
+    ],
+    "login": false,
+    "name": "fwupd-refresh",
+    "password": "locked",
+    "scheme": "",
+    "uid": 984
+   },
+   {
+    "expired": true,
+    "groups": [
+     "tcpdump"
+    ],
+    "login": false,
+    "name": "tcpdump",
+    "password": "locked",
+    "scheme": "",
+    "uid": 985
+   },
+   {
+    "expired": false,
+    "groups": [
+     "nogroup"
+    ],
+    "login": false,
+    "name": "sshd",
+    "password": "locked",
+    "scheme": "",
+    "uid": 986
+   },
+   {
+    "expired": false,
+    "groups": [
+     "tss"
+    ],
+    "login": false,
+    "name": "tss",
+    "password": "locked",
+    "scheme": "",
+    "uid": 987
+   },
+   {
+    "expired": false,
+    "groups": [
+     "_chrony"
+    ],
+    "login": false,
+    "name": "_chrony",
+    "password": "locked",
+    "scheme": "",
+    "uid": 988
+   },
+   {
+    "expired": true,
+    "groups": [
+     "systemd-resolve"
+    ],
+    "login": false,
+    "name": "systemd-resolve",
+    "password": "locked",
+    "scheme": "",
+    "uid": 989
+   },
+   {
+    "expired": false,
+    "groups": [
+     "messagebus"
+    ],
+    "login": false,
+    "name": "messagebus",
+    "password": "locked",
+    "scheme": "",
+    "uid": 995
+   },
+   {
+    "expired": true,
+    "groups": [
+     "dhcpcd"
+    ],
+    "login": false,
+    "name": "dhcpcd",
+    "password": "locked",
+    "scheme": "",
+    "uid": 996
+   },
+   {
+    "expired": true,
+    "groups": [
+     "systemd-network"
+    ],
+    "login": false,
+    "name": "systemd-network",
+    "password": "locked",
+    "scheme": "",
+    "uid": 998
+   },
+   {
+    "expired": false,
+    "groups": [
+     "harness"
+    ],
+    "login": true,
+    "name": "harness",
+    "password": "locked",
+    "scheme": "",
+    "uid": 1000
+   },
+   {
+    "expired": false,
+    "groups": [
+     "nogroup"
+    ],
+    "login": false,
+    "name": "nobody",
+    "password": "locked",
+    "scheme": "",
+    "uid": 65534
+   }
+  ],
+  "apt": {
+   "settings": [],
+   "unsigned": []
+  },
+  "cut": [],
+  "docker": {
+   "containers": [],
+   "present": false,
+   "warned": []
+  },
+  "exposure": null,
+  "failed": [],
+  "files": [],
+  "kernel": {
+   "appArmor": true,
+   "clockSet": true,
+   "profiles": 179
+  },
+  "keys": {
+   "keys": [],
+   "unread": []
+  },
+  "listeners": [
+   {
+    "addr": "0.0.0.0",
+    "own": false,
+    "port": 22,
+    "process": "systemd, sshd",
+    "proto": "tcp",
+    "systemd": true
+   },
+   {
+    "addr": "::",
+    "own": false,
+    "port": 22,
+    "process": "systemd, sshd",
+    "proto": "tcp",
+    "systemd": true
+   },
+   {
+    "addr": "127.0.0.53",
+    "own": false,
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "tcp",
+    "systemd": false
+   },
+   {
+    "addr": "127.0.0.54",
+    "own": false,
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "tcp",
+    "systemd": false
+   },
+   {
+    "addr": "127.0.0.53",
+    "own": false,
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "udp",
+    "systemd": false
+   },
+   {
+    "addr": "127.0.0.54",
+    "own": false,
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "udp",
+    "systemd": false
+   },
+   {
+    "addr": "10.0.2.15",
+    "own": false,
+    "port": 68,
+    "process": "systemd-network",
+    "proto": "udp",
+    "systemd": false
+   },
+   {
+    "addr": "127.0.0.1",
+    "own": false,
+    "port": 323,
+    "process": "chronyd",
+    "proto": "udp",
+    "systemd": false
+   },
+   {
+    "addr": "::1",
+    "own": false,
+    "port": 323,
+    "process": "chronyd",
+    "proto": "udp",
+    "systemd": false
+   }
+  ],
+  "os": {
+   "codename": "resolute",
+   "container": "",
+   "id": "ubuntu",
+   "pro": false,
+   "uptimeSeconds": 196,
+   "version": "26.04"
+  },
+  "packages": [
+   {
+    "name": "chrony",
+    "version": "4.8-2ubuntu1"
+   }
+  ],
+  "secrets": [
+   {
+    "group": "shadow",
+    "members": [],
+    "mode": "0640",
+    "owner": "root",
+    "path": "/etc/shadow"
+   },
+   {
+    "group": "shadow",
+    "members": [],
+    "mode": "0640",
+    "owner": "root",
+    "path": "/etc/shadow-"
+   },
+   {
+    "group": "shadow",
+    "members": [],
+    "mode": "0640",
+    "owner": "root",
+    "path": "/etc/gshadow"
+   },
+   {
+    "group": "shadow",
+    "members": [],
+    "mode": "0640",
+    "owner": "root",
+    "path": "/etc/gshadow-"
+   },
+   {
+    "group": "root",
+    "members": [
+     "root"
+    ],
+    "mode": "0440",
+    "owner": "root",
+    "path": "/etc/sudoers"
+   },
+   {
+    "group": "root",
+    "members": [
+     "root"
+    ],
+    "mode": "0600",
+    "owner": "root",
+    "path": "/etc/ssh/ssh_host_ed25519_key"
+   }
+  ],
+  "setuid": {
+   "files": [
+    {
+     "package": "passwd",
+     "path": "/usr/bin/chfn"
+    },
+    {
+     "package": "ntfs-3g",
+     "path": "/usr/bin/ntfs-3g"
+    },
+    {
+     "package": "passwd",
+     "path": "/usr/bin/passwd"
+    },
+    {
+     "package": "passwd",
+     "path": "/usr/bin/chsh"
+    },
+    {
+     "package": "passwd",
+     "path": "/usr/bin/gpasswd"
+    },
+    {
+     "package": "sudo",
+     "path": "/usr/bin/sudo.ws"
+    },
+    {
+     "package": "fuse3",
+     "path": "/usr/bin/fusermount3"
+    },
+    {
+     "package": "util-linux",
+     "path": "/usr/bin/su"
+    },
+    {
+     "package": "util-linux-extra",
+     "path": "/usr/bin/newgrp"
+    },
+    {
+     "package": "mount",
+     "path": "/usr/bin/umount"
+    },
+    {
+     "package": "mount",
+     "path": "/usr/bin/mount"
+    },
+    {
+     "package": "dbus",
+     "path": "/usr/lib/dbus-1.0/dbus-daemon-launch-helper"
+    },
+    {
+     "package": "openssh-client",
+     "path": "/usr/lib/openssh/ssh-keysign"
+    },
+    {
+     "package": "sudo-rs",
+     "path": "/usr/lib/cargo/bin/sudo"
+    },
+    {
+     "package": "sudo-rs",
+     "path": "/usr/lib/cargo/bin/su"
+    }
+   ],
+   "unfinished": []
+  },
+  "ssh": {
+   "hostKeys": [
+    {
+     "bits": 256,
+     "file": "/etc/ssh/ssh_host_ed25519_key",
+     "type": "ssh-ed25519"
+    }
+   ],
+   "installed": true,
+   "passwords": [],
+   "ports": [
+    22
+   ],
+   "settings": {
+    "authenticationmethods": [
+     "any"
+    ],
+    "authorizedkeysfile": [
+     ".ssh/authorized_keys .ssh/authorized_keys2"
+    ],
+    "ciphers": [
+     "chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr"
+    ],
+    "gatewayports": [
+     "no"
+    ],
+    "hostbasedauthentication": [
+     "no"
+    ],
+    "hostkey": [
+     "/etc/ssh/ssh_host_ed25519_key"
+    ],
+    "hostkeyalgorithms": [
+     "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256"
+    ],
+    "ignorerhosts": [
+     "yes"
+    ],
+    "kbdinteractiveauthentication": [
+     "no"
+    ],
+    "kexalgorithms": [
+     "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521"
+    ],
+    "logingracetime": [
+     "120"
+    ],
+    "loglevel": [
+     "INFO"
+    ],
+    "macs": [
+     "umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1"
+    ],
+    "maxauthtries": [
+     "6"
+    ],
+    "passwordauthentication": [
+     "no"
+    ],
+    "permitemptypasswords": [
+     "no"
+    ],
+    "permitrootlogin": [
+     "prohibit-password"
+    ],
+    "permittunnel": [
+     "no"
+    ],
+    "permituserenvironment": [
+     "no"
+    ],
+    "persourcepenalties": [
+     "crash:90 authfail:5 noauth:1 grace-exceeded:10 refuseconnection:10 max:600 min:15 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive"
+    ],
+    "port": [
+     "22"
+    ],
+    "pubkeyacceptedalgorithms": [
+     "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256"
+    ],
+    "pubkeyauthentication": [
+     "yes"
+    ],
+    "requiredrsasize": [
+     "1024"
+    ],
+    "strictmodes": [
+     "yes"
+    ],
+    "usepam": [
+     "yes"
+    ],
+    "x11forwarding": [
+     "yes"
+    ]
+   }
+  },
+  "sudo": [
+   {
+    "file": "/etc/sudoers",
+    "password": true,
+    "who": [
+     "root"
+    ]
+   },
+   {
+    "file": "/etc/sudoers",
+    "password": true,
+    "who": [
+     "%admin"
+    ]
+   },
+   {
+    "file": "/etc/sudoers",
+    "password": true,
+    "who": [
+     "%sudo"
+    ]
+   },
+   {
+    "file": "/etc/sudoers.d/90-cloud-init-users",
+    "password": false,
+    "who": [
+     "harness"
+    ]
+   }
+  ],
+  "sysctls": [
+   {
+    "interface": "",
+    "key": "net/ipv4/ip_forward",
+    "value": "0"
+   },
+   {
+    "interface": "",
+    "key": "net/ipv6/conf/all/forwarding",
+    "value": "0"
+   },
+   {
+    "interface": "",
+    "key": "kernel/randomize_va_space",
+    "value": "2"
+   },
+   {
+    "interface": "",
+    "key": "kernel/unprivileged_bpf_disabled",
+    "value": "2"
+   },
+   {
+    "interface": "",
+    "key": "fs/protected_symlinks",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "fs/protected_hardlinks",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "fs/protected_fifos",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "fs/protected_regular",
+    "value": "2"
+   },
+   {
+    "interface": "",
+    "key": "fs/suid_dumpable",
+    "value": "2"
+   },
+   {
+    "interface": "",
+    "key": "net/ipv4/tcp_syncookies",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "kernel/dmesg_restrict",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "kernel/yama/ptrace_scope",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "kernel/kptr_restrict",
+    "value": "1"
+   },
+   {
+    "interface": "",
+    "key": "kernel/apparmor_restrict_unprivileged_userns",
+    "value": "1"
+   },
+   {
+    "interface": "all",
+    "key": "net/ipv4/conf/all/accept_redirects",
+    "value": "1"
+   },
+   {
+    "interface": "enp0s2",
+    "key": "net/ipv4/conf/enp0s2/accept_redirects",
+    "value": "1"
+   },
+   {
+    "interface": "all",
+    "key": "net/ipv4/conf/all/accept_source_route",
+    "value": "0"
+   },
+   {
+    "interface": "enp0s2",
+    "key": "net/ipv4/conf/enp0s2/accept_source_route",
+    "value": "0"
+   },
+   {
+    "interface": "all",
+    "key": "net/ipv4/conf/all/forwarding",
+    "value": "0"
+   },
+   {
+    "interface": "enp0s2",
+    "key": "net/ipv4/conf/enp0s2/forwarding",
+    "value": "0"
+   },
+   {
+    "interface": "all",
+    "key": "net/ipv4/conf/all/rp_filter",
+    "value": "2"
+   },
+   {
+    "interface": "enp0s2",
+    "key": "net/ipv4/conf/enp0s2/rp_filter",
+    "value": "2"
+   }
+  ]
+ },
+ "fail2ban.status.get": {
+  "crowdsec": false,
+  "ignoreFixed": [
+   "127.0.0.1/8",
+   "::1",
+   "10.77.0.10",
+   "100.64.0.0/10",
+   "fd7a:115c:a1e0::/48"
+  ],
+  "installed": false,
+  "jails": [],
+  "service": ""
+ },
+ "firewall.exposure": {
+  "defaults": [
+   {
+    "family": "v4",
+    "forward": "open",
+    "in": "open"
+   },
+   {
+    "family": "v6",
+    "forward": "open",
+    "in": "open"
+   }
+  ],
+  "dockerUnavailable": "the Docker daemon is not reachable",
+  "notes": [
+   "Docker is unavailable (the Docker daemon is not reachable): published ports are not listed"
+  ],
+  "rows": [
+   {
+    "addr": "0.0.0.0",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "origin": "policy",
+      "stranger": "open",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "10.0.0.0/8",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "172.16.0.0/12",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "192.168.0.0/16",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "100.64.0.0/10",
+      "verdict": "open"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v4",
+    "port": 22,
+    "process": "systemd, sshd",
+    "proto": "tcp"
+   },
+   {
+    "addr": "::",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "origin": "policy",
+      "stranger": "open",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "fc00::/7",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "fe80::/10",
+      "verdict": "open"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v6",
+    "port": 22,
+    "process": "systemd, sshd",
+    "proto": "tcp"
+   },
+   {
+    "addr": "127.0.0.53",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "bound to loopback",
+      "stranger": "unreachable",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "10.0.0.0/8",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "172.16.0.0/12",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "192.168.0.0/16",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "100.64.0.0/10",
+      "verdict": "closed"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v4",
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "tcp"
+   },
+   {
+    "addr": "127.0.0.54",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "bound to loopback",
+      "stranger": "unreachable",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "10.0.0.0/8",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "172.16.0.0/12",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "192.168.0.0/16",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "100.64.0.0/10",
+      "verdict": "closed"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v4",
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "tcp"
+   },
+   {
+    "addr": "127.0.0.53",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "bound to loopback",
+      "stranger": "unreachable",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "10.0.0.0/8",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "172.16.0.0/12",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "192.168.0.0/16",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "100.64.0.0/10",
+      "verdict": "closed"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v4",
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "udp"
+   },
+   {
+    "addr": "127.0.0.54",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "bound to loopback",
+      "stranger": "unreachable",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "10.0.0.0/8",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "172.16.0.0/12",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "192.168.0.0/16",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "100.64.0.0/10",
+      "verdict": "closed"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v4",
+    "port": 53,
+    "process": "systemd-resolve",
+    "proto": "udp"
+   },
+   {
+    "addr": "10.0.2.15",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "origin": "policy",
+      "stranger": "inside",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "10.0.0.0/8",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "172.16.0.0/12",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "192.168.0.0/16",
+      "verdict": "open"
+     },
+     {
+      "class": "private",
+      "decidedBy": "filter/INPUT policy ACCEPT",
+      "range": "100.64.0.0/10",
+      "verdict": "open"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v4",
+    "port": 68,
+    "process": "systemd-network",
+    "proto": "udp"
+   },
+   {
+    "addr": "127.0.0.1",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "bound to loopback",
+      "stranger": "unreachable",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "10.0.0.0/8",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "172.16.0.0/12",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "192.168.0.0/16",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "100.64.0.0/10",
+      "verdict": "closed"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v4",
+    "port": 323,
+    "process": "chronyd",
+    "proto": "udp"
+   },
+   {
+    "addr": "::1",
+    "classes": [
+     {
+      "class": "internet",
+      "decidedBy": "bound to loopback",
+      "stranger": "unreachable",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "fc00::/7",
+      "verdict": "closed"
+     },
+     {
+      "class": "private",
+      "decidedBy": "bound to loopback",
+      "range": "fe80::/10",
+      "verdict": "closed"
+     },
+     {
+      "class": "localhost",
+      "decidedBy": "filter/OUTPUT policy ACCEPT",
+      "verdict": "open"
+     }
+    ],
+    "family": "v6",
+    "port": 323,
+    "process": "chronyd",
+    "proto": "udp"
+   }
+  ],
+  "ufw": "off"
+ },
+ "recordedAt": "2026-12-23T16:00:19Z",
+ "system.autoupdates": {
+  "enabled": true,
+  "installed": true,
+  "intervalDays": 1,
+  "lastRunAt": null,
+  "setAt": "2026-11-08T16:28:22Z",
+  "timers": true
+ },
+ "system.reboot": {
+  "kernel": null,
+  "packages": [],
+  "required": false,
+  "services": []
+ },
+ "system.updates": {
+  "dpkgInterrupted": false,
+  "failedSources": [],
+  "heldBack": [],
+  "refreshedAt": "2026-12-23T16:00:18Z",
+  "removals": [],
+  "securityArchiveAt": "2026-12-23T04:53:01Z",
+  "upgradable": [
+   {
+    "from": "3.2.1ubuntu0.1",
+    "name": "apt",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "3.2.2ubuntu0.1"
+   },
+   {
+    "from": "2.46-3ubuntu2",
+    "name": "binutils",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.46-3ubuntu2.2"
+   },
+   {
+    "from": "2.46-3ubuntu2",
+    "name": "binutils-common",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.46-3ubuntu2.2"
+   },
+   {
+    "from": "2.46-3ubuntu2",
+    "name": "binutils-x86-64-linux-gnu",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.46-3ubuntu2.2"
+   },
+   {
+    "from": "7.7.0+7.0.0-43.43",
+    "name": "bpftool",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": true,
+    "to": "7.7.0+7.0.0-56.56"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "bsdextrautils",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "1:2.41.3-3ubuntu2.2",
+    "name": "bsdutils",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1:2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "20260816ubuntu0.26.04.2",
+    "name": "ca-certificates",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "20261130ubuntu0.26.04.1"
+   },
+   {
+    "from": "26.2-0ubuntu1~26.04.1",
+    "name": "cloud-init",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "26.2-0ubuntu1~26.04.3"
+   },
+   {
+    "from": "26.2-0ubuntu1~26.04.1",
+    "name": "cloud-init-base",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "26.2-0ubuntu1~26.04.3"
+   },
+   {
+    "from": "8.18.0-1ubuntu2.8",
+    "name": "curl",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "8.18.0-1ubuntu2.9"
+   },
+   {
+    "from": "1.16.2-2ubuntu4",
+    "name": "dbus",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.16.2-2ubuntu4.1"
+   },
+   {
+    "from": "1.16.2-2ubuntu4",
+    "name": "dbus-bin",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.16.2-2ubuntu4.1"
+   },
+   {
+    "from": "1.16.2-2ubuntu4",
+    "name": "dbus-daemon",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.16.2-2ubuntu4.1"
+   },
+   {
+    "from": "1.16.2-2ubuntu4",
+    "name": "dbus-session-bus-common",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.16.2-2ubuntu4.1"
+   },
+   {
+    "from": "1.16.2-2ubuntu4",
+    "name": "dbus-system-bus-common",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.16.2-2ubuntu4.1"
+   },
+   {
+    "from": "1.16.2-2ubuntu4",
+    "name": "dbus-user-session",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.16.2-2ubuntu4.1"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "dirmngr",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "1.15",
+    "name": "distro-info",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "1.15ubuntu0.1"
+   },
+   {
+    "from": "1.23.7ubuntu1",
+    "name": "dpkg",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.23.7ubuntu1.1"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "eject",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "fdisk",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "2.1.1-1ubuntu3.1",
+    "name": "fwupd",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.1.6-3ubuntu4~26.04.1"
+   },
+   {
+    "from": "16-20260322-1ubuntu1",
+    "name": "gcc-16-base",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "16-20260322-1ubuntu1.1"
+   },
+   {
+    "from": "1:2.53.0-1ubuntu1.1",
+    "name": "git",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1:2.53.0-1ubuntu1.2"
+   },
+   {
+    "from": "1:2.53.0-1ubuntu1.1",
+    "name": "git-man",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1:2.53.0-1ubuntu1.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gnupg",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gnupg-l10n",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gnupg-utils",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gpg",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gpg-agent",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gpg-wks-client",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gpgconf",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gpgsm",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "2.4.8-4ubuntu3.1",
+    "name": "gpgv",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.8-4ubuntu3.2"
+   },
+   {
+    "from": "1.8.1-4ubuntu2",
+    "name": "jq",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.8.1-4ubuntu2.2"
+   },
+   {
+    "from": "1.22.1-2ubuntu4.1",
+    "name": "krb5-locales",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.22.1-2ubuntu4.4"
+   },
+   {
+    "from": "3.2.1ubuntu0.1",
+    "name": "libapt-pkg7.0",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "3.2.2ubuntu0.1"
+   },
+   {
+    "from": "16-20260322-1ubuntu1",
+    "name": "libatomic1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "16-20260322-1ubuntu1.1"
+   },
+   {
+    "from": "2.46-3ubuntu2",
+    "name": "libbinutils",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.46-3ubuntu2.2"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "libblkid1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "2.43-2ubuntu2.4",
+    "name": "libc-bin",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.43-2ubuntu2.8"
+   },
+   {
+    "from": "2.43-2ubuntu2.4",
+    "name": "libc-dev-bin",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.43-2ubuntu2.8"
+   },
+   {
+    "from": "2.43-2ubuntu2.4",
+    "name": "libc-gconv-modules-extra",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.43-2ubuntu2.8"
+   },
+   {
+    "from": "2.43-2ubuntu2.4",
+    "name": "libc6",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.43-2ubuntu2.8"
+   },
+   {
+    "from": "2.43-2ubuntu2.4",
+    "name": "libc6-dev",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.43-2ubuntu2.8"
+   },
+   {
+    "from": "2.46-3ubuntu2",
+    "name": "libctf-nobfd0",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.46-3ubuntu2.2"
+   },
+   {
+    "from": "2.46-3ubuntu2",
+    "name": "libctf0",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.46-3ubuntu2.2"
+   },
+   {
+    "from": "8.18.0-1ubuntu2.8",
+    "name": "libcurl3t64-gnutls",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "8.18.0-1ubuntu2.9"
+   },
+   {
+    "from": "8.18.0-1ubuntu2.8",
+    "name": "libcurl4t64",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "8.18.0-1ubuntu2.9"
+   },
+   {
+    "from": "1.16.2-2ubuntu4",
+    "name": "libdbus-1-3",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.16.2-2ubuntu4.1"
+   },
+   {
+    "from": "2.4.131-1",
+    "name": "libdrm-amdgpu1",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.134-3~ubuntu0.26.04.1"
+   },
+   {
+    "from": "2.4.131-1",
+    "name": "libdrm-common",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.134-3~ubuntu0.26.04.1"
+   },
+   {
+    "from": "2.4.131-1",
+    "name": "libdrm2",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.4.134-3~ubuntu0.26.04.1"
+   },
+   {
+    "from": "0.17030-1",
+    "name": "liberror-perl",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "0.17030-1ubuntu0.26.04.1"
+   },
+   {
+    "from": "2.1.12-stable-10ubuntu0.2",
+    "name": "libevent-core-2.1-7t64",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.1.12-stable-10ubuntu0.3"
+   },
+   {
+    "from": "2.7.4-1ubuntu0.2",
+    "name": "libexpat1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.7.4-1ubuntu0.5"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "libfdisk1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "2.1.1-1ubuntu3.1",
+    "name": "libfwupd3",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.1.6-3ubuntu4~26.04.1"
+   },
+   {
+    "from": "16-20260322-1ubuntu1",
+    "name": "libgcc-s1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "16-20260322-1ubuntu1.1"
+   },
+   {
+    "from": "2.0.1-2build1",
+    "name": "libgpgme45",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.0.1-2ubuntu0.1"
+   },
+   {
+    "from": "2.46-3ubuntu2",
+    "name": "libgprofng0",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.46-3ubuntu2.2"
+   },
+   {
+    "from": "1.22.1-2ubuntu4.1",
+    "name": "libgssapi-krb5-2",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.22.1-2ubuntu4.4"
+   },
+   {
+    "from": "1.28.2-1",
+    "name": "libgstreamer1.0-0",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.28.2-1ubuntu0.2"
+   },
+   {
+    "from": "78.2-2ubuntu1",
+    "name": "libicu78",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "78.2-2ubuntu1.1"
+   },
+   {
+    "from": "1.8.1-4ubuntu2",
+    "name": "libjq1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.8.1-4ubuntu2.2"
+   },
+   {
+    "from": "1.22.1-2ubuntu4.1",
+    "name": "libk5crypto3",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.22.1-2ubuntu4.4"
+   },
+   {
+    "from": "1.22.1-2ubuntu4.1",
+    "name": "libkrb5-3",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.22.1-2ubuntu4.4"
+   },
+   {
+    "from": "1.22.1-2ubuntu4.1",
+    "name": "libkrb5support0",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.22.1-2ubuntu4.4"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "liblastlog2-2",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "2.6.10+dfsg-1ubuntu5",
+    "name": "libldap-common",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.6.13+dfsg-0ubuntu0.26.04.1"
+   },
+   {
+    "from": "2.6.10+dfsg-1ubuntu5",
+    "name": "libldap2",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.6.13+dfsg-0ubuntu0.26.04.1"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "libmount1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "1.68.0-2ubuntu0.2",
+    "name": "libnghttp2-14",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.68.0-2ubuntu0.3"
+   },
+   {
+    "from": "2.1.11-3ubuntu3.1",
+    "name": "libopeniscsiusr",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.1.11-3ubuntu3.2"
+   },
+   {
+    "from": "3.6-6",
+    "name": "libparted2t64",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.6-6ubuntu0.1"
+   },
+   {
+    "from": "1.10.6-1ubuntu1.1",
+    "name": "libpcap0.8t64",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.10.6-1ubuntu1.2"
+   },
+   {
+    "from": "5.40.1-7ubuntu0.3",
+    "name": "libperl5.40",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "5.40.1-7ubuntu0.7"
+   },
+   {
+    "from": "1.19+dfsg-2build1",
+    "name": "libpopt0",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.19+dfsg-2ubuntu0.26.04.1"
+   },
+   {
+    "from": "2.1.28+dfsg1-9ubuntu3",
+    "name": "libsasl2-2",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.1.28+dfsg1-9ubuntu3.1"
+   },
+   {
+    "from": "2.1.28+dfsg1-9ubuntu3",
+    "name": "libsasl2-modules",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.1.28+dfsg1-9ubuntu3.1"
+   },
+   {
+    "from": "2.1.28+dfsg1-9ubuntu3",
+    "name": "libsasl2-modules-db",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.1.28+dfsg1-9ubuntu3.1"
+   },
+   {
+    "from": "2.46-3ubuntu2",
+    "name": "libsframe3",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.46-3ubuntu2.2"
+   },
+   {
+    "from": "2.3.3-5build1",
+    "name": "libslang2",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.3.3-5ubuntu0.1"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "libsmartcols1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "3.46.1-9ubuntu0.3",
+    "name": "libsqlite3-0",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.46.1-9ubuntu0.5"
+   },
+   {
+    "from": "3.5.5-1ubuntu3.7",
+    "name": "libssl3t64",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.5.5-1ubuntu3.8"
+   },
+   {
+    "from": "16-20260322-1ubuntu1",
+    "name": "libstdc++6",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "16-20260322-1ubuntu1.1"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "libuuid1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "1.5.7+dfsg-3",
+    "name": "libzstd1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.5.7+dfsg-3ubuntu0.1"
+   },
+   {
+    "from": "",
+    "name": "linux-headers-7.0.0-56",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "",
+    "name": "linux-headers-7.0.0-56-generic",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "7.0.0-43.43",
+    "name": "linux-headers-generic",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": true,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "7.0.0-43.43",
+    "name": "linux-headers-virtual",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": true,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "",
+    "name": "linux-image-7.0.0-56-generic",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "7.0.0-43.43",
+    "name": "linux-image-virtual",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": true,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "7.0.0-43.43",
+    "name": "linux-libc-dev",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": true,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "",
+    "name": "linux-main-modules-v4l2loopback-7.0.0-56-generic",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "",
+    "name": "linux-main-modules-zfs-7.0.0-56-generic",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "",
+    "name": "linux-modules-7.0.0-56-generic",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "7.0.0-43.43",
+    "name": "linux-perf",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": true,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "",
+    "name": "linux-tools-7.0.0-56",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "",
+    "name": "linux-tools-7.0.0-56-generic",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "7.0.0-43.43",
+    "name": "linux-tools-common",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": true,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "7.0.0-43.43",
+    "name": "linux-virtual",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": true,
+    "to": "7.0.0-56.56"
+   },
+   {
+    "from": "2.43-2ubuntu2.4",
+    "name": "locales",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.43-2ubuntu2.8"
+   },
+   {
+    "from": "1:4.16.0-2+really2.41.3-3ubuntu2.2",
+    "name": "login",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1:4.16.0-2+really2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "1:4.17.4-2ubuntu3",
+    "name": "login.defs",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1:4.17.4-2ubuntu3.2"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "mount",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "3.11-1ubuntu2",
+    "name": "needrestart",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.11-1ubuntu2.26.04.1"
+   },
+   {
+    "from": "2.1.11-3ubuntu3.1",
+    "name": "open-iscsi",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.1.11-3ubuntu3.2"
+   },
+   {
+    "from": "3.5.5-1ubuntu3.7",
+    "name": "openssl",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.5.5-1ubuntu3.8"
+   },
+   {
+    "from": "3.5.5-1ubuntu3.7",
+    "name": "openssl-provider-legacy",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.5.5-1ubuntu3.8"
+   },
+   {
+    "from": "3.6-6",
+    "name": "parted",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.6-6ubuntu0.1"
+   },
+   {
+    "from": "1:4.17.4-2ubuntu3",
+    "name": "passwd",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1:4.17.4-2ubuntu3.2"
+   },
+   {
+    "from": "2.8-2build1",
+    "name": "patch",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.8-2ubuntu0.26.04.2"
+   },
+   {
+    "from": "5.40.1-7ubuntu0.3",
+    "name": "perl",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "5.40.1-7ubuntu0.7"
+   },
+   {
+    "from": "5.40.1-7ubuntu0.3",
+    "name": "perl-base",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "5.40.1-7ubuntu0.7"
+   },
+   {
+    "from": "5.40.1-7ubuntu0.3",
+    "name": "perl-modules-5.40",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "5.40.1-7ubuntu0.7"
+   },
+   {
+    "from": "1.15",
+    "name": "python3-distro-info",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "1.15ubuntu0.1"
+   },
+   {
+    "from": "2.10.1-4ubuntu1.3",
+    "name": "python3-jwt",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.10.1-4ubuntu1.5"
+   },
+   {
+    "from": "3.3.1-1build1",
+    "name": "python3-oauthlib",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.3.1-1ubuntu0.1"
+   },
+   {
+    "from": "78.1.1-0.1build1",
+    "name": "python3-pkg-resources",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "78.1.1-0.1ubuntu0.26.04.1"
+   },
+   {
+    "from": "0.6.3-1ubuntu0.1",
+    "name": "python3-pyasn1",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "0.6.3-1ubuntu0.2"
+   },
+   {
+    "from": "78.1.1-0.1build1",
+    "name": "python3-setuptools",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "78.1.1-0.1ubuntu0.26.04.1"
+   },
+   {
+    "from": "0.120.1",
+    "name": "python3-software-properties",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "0.120.2"
+   },
+   {
+    "from": "3.4.1+ds1-7ubuntu0.3",
+    "name": "rsync",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "3.5.2+ds1-2ubuntu0.26.04.1"
+   },
+   {
+    "from": "8.2512.0-1ubuntu4.2",
+    "name": "rsyslog",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "8.2512.0-1ubuntu4.5"
+   },
+   {
+    "from": "0.10.0-1ubuntu2~26.04.1",
+    "name": "rust-coreutils",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "0.10.0-1ubuntu2~26.04.2"
+   },
+   {
+    "from": "2.77.1+ubuntu26.04.2",
+    "name": "snapd",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "2.78+ubuntu26.04"
+   },
+   {
+    "from": "0.120.1",
+    "name": "software-properties-common",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "0.120.2"
+   },
+   {
+    "from": "4.11.2-0ubuntu0.1",
+    "name": "sos",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "4.11.2-0ubuntu0.2"
+   },
+   {
+    "from": "1.9.17p2-1ubuntu3.2",
+    "name": "sudo",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.9.17p2-1ubuntu3.3"
+   },
+   {
+    "from": "0.2.13-0ubuntu1.2",
+    "name": "sudo-rs",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "0.2.13-0ubuntu1.3"
+   },
+   {
+    "from": "1.35+dfsg-4ubuntu0.4",
+    "name": "tar",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.35+dfsg-4ubuntu0.5"
+   },
+   {
+    "from": "3.6a-2ubuntu0.2",
+    "name": "tmux",
+    "origin": "Ubuntu:26.04/resolute-updates",
+    "security": false,
+    "to": "3.6a-2ubuntu0.3"
+   },
+   {
+    "from": "2026e-0ubuntu0.26.04.1",
+    "name": "tzdata",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2026f-0ubuntu0.26.04.1"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "util-linux",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "util-linux-extra",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "2.41.3-3ubuntu2.2",
+    "name": "uuid-runtime",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2.41.3-3ubuntu2.4"
+   },
+   {
+    "from": "2:9.1.2141-1ubuntu4.10",
+    "name": "vim",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2:9.1.2141-1ubuntu4.12"
+   },
+   {
+    "from": "2:9.1.2141-1ubuntu4.10",
+    "name": "vim-common",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2:9.1.2141-1ubuntu4.12"
+   },
+   {
+    "from": "2:9.1.2141-1ubuntu4.10",
+    "name": "vim-runtime",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2:9.1.2141-1ubuntu4.12"
+   },
+   {
+    "from": "2:9.1.2141-1ubuntu4.10",
+    "name": "vim-tiny",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2:9.1.2141-1ubuntu4.12"
+   },
+   {
+    "from": "1.25.0-2ubuntu4.4",
+    "name": "wget",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.25.0-2ubuntu4.5"
+   },
+   {
+    "from": "2:9.1.2141-1ubuntu4.10",
+    "name": "xxd",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "2:9.1.2141-1ubuntu4.12"
+   },
+   {
+    "from": "1.5.7+dfsg-3",
+    "name": "zstd",
+    "origin": "Ubuntu:26.04/resolute-security",
+    "security": true,
+    "to": "1.5.7+dfsg-3ubuntu0.1"
+   }
+  ]
+ }
+}

@@ -165,14 +165,17 @@ func (p port) heldBy(name string) bool {
 }
 
 // everyday reports whether a port is one that nobody holds against a host:
-// SSH's, the web's, those every DHCP client listens on, the UDP ports that
-// programs take at random, and Darkpanel's own. why is why it could be one all
-// the same.
+// SSH's, the web's, those every DHCP client listens on, the one at which
+// systemd's resolver tells neighbours the host's name, as on Debian's images,
+// the UDP ports that programs take at random, and Darkpanel's own. why is why it
+// could be one all the same.
 func (h *host) everyday(p port) (yes bool, why string) {
 	switch {
 	case p.proto == "tcp" && h.ssh[p.number], p.number == 80, p.number == 443:
 		return true, ""
 	case p.proto == "udp" && (p.number == 68 || p.number == 546 || p.number >= firstRandom):
+		return true, ""
+	case p.number == 5355 && p.heldBy("systemd-resolve"):
 		return true, ""
 	case p.row.Container != nil:
 		return false, ""
