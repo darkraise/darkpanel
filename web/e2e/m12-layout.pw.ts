@@ -154,7 +154,8 @@ for (const theme of THEMES) {
         await page.getByRole("button", { name: `Actions for ${name}` }).click()
         await page.getByRole("menuitem", { name: item, exact: true }).click()
       }
-      await boot(page, here)
+      // The page links to a host of the fleet, such as one whose repository is elsewhere.
+      await boot(page, here, undefined, (h) => (h.name === "db-1" ? { ...h, name: "app-2" } : h))
 
       await list("hang")
       await expect(page.getByLabel("Loading the destinations")).toBeVisible()
@@ -191,6 +192,7 @@ for (const theme of THEMES) {
 
       await list({ destinations: m12.destinationsRestored })
       await expect(page.getByRole("link", { name: "Set up again on web-1" })).toHaveCount(2)
+      await expect(page.getByRole("link", { name: "Compare the location on app-2" })).toBeVisible()
       await shot("hosts")
       await page.getByRole("button", { name: "About: No new credentials for web-1" }).first().click()
       await expect(page.getByText(/Revoke a host you do not know/).first()).toBeVisible()
