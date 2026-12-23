@@ -103,8 +103,8 @@ export function useReopenFocus(hidden: boolean) {
 // holderOf is what holds el: the labelled group around it, or the heading it
 // stands under, in its dialog or on the page.
 function holderOf(el: HTMLElement): HTMLElement | null {
-  const group = el.closest<HTMLElement>("section[aria-label], section[aria-labelledby], [role=group], [role=tabpanel]")
-  if (group !== null) return group
+  const group = el.parentElement?.closest<HTMLElement>("section[aria-label], section[aria-labelledby], [role=group], [role=tabpanel]")
+  if (group) return group
   const headings = (el.closest("[role=dialog]") ?? document).querySelectorAll<HTMLElement>("h1, h2, h3")
   const above = (h: HTMLElement) => (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
   // Not the heading of another section, or of a notice.
@@ -122,7 +122,8 @@ function handOver(el: HTMLElement, target: () => HTMLElement | null) {
     const first = target()
     const to = first?.isConnected === true ? first : last()
     if (to === null || (document.activeElement ?? document.body) !== document.body) return
-    if (!to.hasAttribute("tabindex")) to.tabIndex = -1
+    // A link or a button takes it as it is, and stays among those that Tab reaches.
+    if (to.tabIndex < 0) to.tabIndex = -1
     to.focus({ preventScroll: true })
   })
 }
