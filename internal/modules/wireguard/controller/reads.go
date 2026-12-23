@@ -158,11 +158,18 @@ func (n *network) suggestEndpoint(m *member, views []mesh.Host, now time.Time) s
 	return slices.MaxFunc(places, func(a, b netip.AddrPort) int { return cmp.Compare(seen[a], seen[b]) }).String()
 }
 
-// at is d as it is attached to m. It is not when m has dropped it since it was
-// removed; one that is revoked is not waited for.
+// letsIn reports whether m may have d as a peer: by its last answer, or because
+// it was told since and nobody knows whether it took that.
+func (m *member) letsIn(d *device) bool {
+	unsure := m.tried != m.confirmed && !m.pushedAt.Before(m.observedAt) && !m.pushedAt.Before(d.createdAt)
+	return m.observed.peer(d.publicKey).PublicKey != "" || unsure
+}
+
+// at is d as it is attached to m. One that was removed is only where a host may
+// still let it in; one that is revoked is not waited for.
 func (d *device) at(m *member) (mesh.Attached, bool) {
 	seen, ok := d.hosts[m.id]
-	if d.removed() && (m.revoked() || m.observedAt.After(d.removedAt) && m.observed.peer(d.publicKey).PublicKey == "") {
+	if d.removed() && (m.revoked() || !m.letsIn(d)) {
 		ok = false
 	}
 	return mesh.Attached{PublicKey: d.publicKey, Created: d.createdAt, Removed: d.removed(), SeenAt: later(seen, fromUnix(m.observed.peer(d.publicKey).Handshake))}, ok

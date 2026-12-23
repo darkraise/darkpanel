@@ -3,6 +3,7 @@ package controller_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -241,6 +242,11 @@ func TestNameAfterDelete(t *testing.T) {
 	e.run("host.add", mesh.HostAddInput{Network: "office", HostID: "web-1"})
 }
 
+// byHand is how a plan says to cut a device off at a host that cannot be told.
+func byHand(host string) string {
+	return " To cut it there by hand: systemctl disable --now darkpanel-wg-office. That takes " + host + " out of the whole network until Darkpanel sets it up again"
+}
+
 func TestDeviceRemoval(t *testing.T) {
 	e := newEnv(t)
 	e.up("web-1", "web-2", "web-3")
@@ -254,9 +260,8 @@ func TestDeviceRemoval(t *testing.T) {
 	delete(e.sessions, "web-1")
 	module(0)
 	remove := mesh.DeviceRemoveInput{Network: "office", Name: "phone"}
-	const byHand = " To cut it there by hand: systemctl disable --now darkpanel-wg-office"
 	p := e.planned("device.remove", remove)
-	e.says(p, "  web-1 is offline and lets phone in until it is back."+byHand, "  web-2 has WireGuard turned off and lets phone in until it is on again."+byHand)
+	e.says(p, "  web-1 is offline and lets phone in until it is back."+byHand("web-1"), "  web-2 has WireGuard turned off and lets phone in until it is on again."+byHand("web-2"))
 	if v, err := e.apply(p); err != nil || v.State != core.StateCompleted {
 		t.Fatalf("%v, %+v", err, v.Error)
 	}
@@ -297,6 +302,48 @@ func TestDeviceRemoval(t *testing.T) {
 	want("with web-1 offline again", "Removed; web-1 still lets it in")
 	e.sql(`UPDATE core_hosts SET state = 'revoked' WHERE id = 'web-1'`)
 	gone("the last one that lets it in is revoked")
+}
+
+// TestDeviceNeverTold: a host that never heard of a device does not let it in,
+// and nobody has to cut it off there.
+func TestDeviceNeverTold(t *testing.T) {
+	e := newEnv(t)
+	e.up("web-1", "web-2")
+	from := e.sessions["web-1"]
+	delete(e.sessions, "web-1")
+	e.run("device.add", phone("web-1", "web-2"))
+	e.pass()
+	remove := mesh.DeviceRemoveInput{Network: "office", Name: "phone"}
+	p := e.planned("device.remove", remove)
+	for _, l := range lines(p) {
+		if strings.Contains(l, "web-1 is offline") || strings.Contains(l, "systemctl") {
+			t.Errorf("the plan says %q", l)
+		}
+	}
+	if v, err := e.apply(p); err != nil || v.State != core.StateCompleted {
+		t.Fatalf("%v, %+v", err, v.Error)
+	}
+	if got := e.device("phone"); got.Detail != "Removed; web-2 still lets it in" {
+		t.Errorf("the device reads %q", got.Detail)
+	}
+	e.pass()
+	e.pass()
+	if left := e.column(`SELECT name FROM wireguard_devices`); left != "" {
+		t.Errorf("%s is still there", left)
+	}
+
+	// One that was told and gave no answer may let it in.
+	e.sessions["web-1"] = from
+	e.pass()
+	e.run("device.add", phone("web-1"))
+	e.hosts["web-1"].loses = "web-1 apply"
+	e.hosts["web-1"].refuses = func(string) error {
+		e.hosts["web-1"].fails = errors.New("connection reset by peer")
+		return nil
+	}
+	e.pass()
+	delete(e.sessions, "web-1")
+	e.says(e.planned("device.remove", remove), "  web-1 is offline and lets phone in until it is back."+byHand("web-1"))
 }
 
 func TestDeviceState(t *testing.T) {

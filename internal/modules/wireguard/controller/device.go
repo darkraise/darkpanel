@@ -216,8 +216,9 @@ func (r deviceRemove) Plan(ctx context.Context, env core.Env, in mesh.DeviceRemo
 	reachesPanel := false
 	for _, m := range hosts {
 		reachesPanel = reachesPanel || m.local
-		if why := m.keeps("lets " + d.name + " in"); why != "" {
-			lines = append(lines, line(" ", "%s. To cut it there by hand: systemctl disable --now darkpanel-%s", why, mesh.Interface(n.name)))
+		if why := m.keeps("lets " + d.name + " in"); why != "" && m.letsIn(d) {
+			lines = append(lines, line(" ", "%s. To cut it there by hand: systemctl disable --now darkpanel-%s. That takes %s out of the whole network until Darkpanel sets it up again",
+				why, mesh.Interface(n.name), m.name))
 		}
 	}
 	return outcome(d.identity(n), lines, panelGuard(ctx, in.Guarded, n, func(client netip.Addr) bool {
