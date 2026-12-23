@@ -277,6 +277,7 @@ func TestExamineNamesInUse(t *testing.T) {
 		"it leaves the wildcard":                      {[]core.UsedName{agentName}, "* A 203.0.113.10", `+ agents TXT "text"`, agents},
 		"it leaves the wildcard for a tunnel": {[]core.UsedName{agentName}, "* A 203.0.113.10", "+ agents CNAME 6ff42ae2.cfargotunnel.com. proxied",
 			agents},
+		"a CNAME beside which no copy can stand": {[]core.UsedName{panelName}, "* A 203.0.113.10", "+ panel CNAME shop.example.net.", panelLoss + panelPage},
 		"a name above it leaves the wildcard":    {[]core.UsedName{at("a.b", agentName)}, "* A 203.0.113.10", "+ b A 203.0.113.10", deep},
 		"other name servers get a name above it": {[]core.UsedName{at("a.b", agentName)}, "a.b A 203.0.113.10", "+ b NS ns1.example.org.", deep},
 		"the name servers that answer it go":     {[]core.UsedName{at("a.b", agentName)}, "b NS ns1.example.org.", "- b NS ns1.example.org.", deep},
@@ -376,6 +377,54 @@ func TestExamineNamesInUse(t *testing.T) {
 		z.InUse.Names = tc.used
 		if got := findings(t, name, z, change(t, z, tc.change)); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: findings\n%s\nwant\n%s", name, strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+		}
+	}
+}
+
+// TestExamineNames: the rules on names in use are asked alone, and what is
+// wrong with the change besides does not matter to them.
+func TestExamineNames(t *testing.T) {
+	const tunnel = "+ agents CNAME 6ff42ae2.cfargotunnel.com. proxied"
+	const unsaid = "vps-1 and db-1 do not say which address they dial; if it is this name they go offline, so update their agents first"
+	large := func(z *Zone) { z.Total = 5001 }
+	silent := func(z *Zone) { z.InUse.Silent = []string{"vps-1", "db-1"} }
+	for name, tc := range map[string]struct {
+		used         []core.UsedName
+		with         func(*Zone)
+		zone, change string
+		want         []string
+		refused      string
+	}{
+		"a name that nobody uses":       {nil, nil, "* A 203.0.113.10", tunnel, nil, ""},
+		"it leaves the wildcard":        {[]core.UsedName{agentName}, nil, "* A 203.0.113.10", tunnel, nil, "agents.example.com is in use by the agents of db-1 and vps-1, and this change would take its address away; " + dialAdvice},
+		"the domain has another reason": {[]core.UsedName{agentName}, func(z *Zone) { z.Status = "pending" }, "", "+ www A 203.0.113.10", nil, ""},
+		"offline and new agents": {[]core.UsedName{idle(agentName), newAgents}, nil, "* A 203.0.113.10", tunnel,
+			[]string{"agents.example.com is in use by the agents of db-1 and vps-1, now offline. An agent comes back only when this name leads to this controller."}, ""},
+		"other guards say nothing": {[]core.UsedName{panelName}, nil, "@ MX 10 www\n* A 203.0.113.10", "+ www CNAME 6ff42ae2.cfargotunnel.com. proxied", nil, ""},
+		"a source that cannot be read": {nil, func(z *Zone) { z.InUse.Unread = []string{"the DERP module"} }, "", tunnel, nil,
+			"Darkpanel cannot read which names the DERP module uses, so it changes no record; the controller's log says why"},
+		"the name itself in a large domain": {[]core.UsedName{panelName}, large, "", "+ panel CNAME 6ff42ae2.cfargotunnel.com. proxied", nil,
+			"panel.example.com is in use by the panel, and example.com holds 5001 records, too many to see what this change would do to it; " + panelPage},
+		"another one there":                         {[]core.UsedName{panelName, at("a.agents", agentName)}, large, "* A 203.0.113.10", tunnel, nil, ""},
+		"new agents there":                          {[]core.UsedName{newAgents}, large, "", tunnel, []string{"New agents are told to dial agents.example.com (--agent-advertise)."}, ""},
+		"hosts that do not say what they dial":      {nil, silent, "* A 203.0.113.10", tunnel, []string{unsaid}, ""},
+		"they are not answered under this name now": {nil, silent, "", tunnel, nil, ""},
+		"such hosts in a large domain":              {nil, func(z *Zone) { large(z); silent(z) }, "", tunnel, []string{unsaid}, ""},
+		"such hosts beside new agents": {[]core.UsedName{newAgents}, silent, "* A 203.0.113.10", tunnel,
+			[]string{"New agents are told to dial agents.example.com (--agent-advertise).", unsaid}, ""},
+	} {
+		z := zone(t, tc.zone)
+		z.InUse.Names = tc.used
+		if tc.with != nil {
+			tc.with(&z)
+		}
+		got, err := ExamineNames(z, change(t, z, tc.change))
+		var e *errcode.Error
+		switch {
+		case tc.refused == "" && err != nil || !slices.Equal(got, tc.want):
+			t.Errorf("%s: %q, %v; want %q", name, got, err, tc.want)
+		case tc.refused != "" && (!errors.As(err, &e) || e.Code != errcode.CloudflareRecordLocked || e.Detail != tc.refused):
+			t.Errorf("%s: %v\nwant %s: %s", name, err, errcode.CloudflareRecordLocked, tc.refused)
 		}
 	}
 }

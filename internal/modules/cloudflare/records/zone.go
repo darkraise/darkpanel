@@ -94,8 +94,12 @@ func (z Zone) Closed() (reason, text string) {
 	case z.Total > MaxRecords:
 		return "large", fmt.Sprintf("%s holds %d records; a domain with more than %d is shown only", z.Name, z.Total, MaxRecords)
 	case len(z.InUse.Unread) > 0:
-		return "names", fmt.Sprintf("Darkpanel cannot read which names %s %s, so it changes no record; the controller's log says why",
-			some(z.InUse.Unread), plural(z.InUse.Unread, "uses", "use"))
+		return "names", z.unread()
 	}
 	return "", ""
+}
+
+func (z Zone) unread() string {
+	return fmt.Sprintf("Darkpanel cannot read which names %s %s, so it changes no record; the controller's log says why",
+		some(z.InUse.Unread), plural(z.InUse.Unread, "uses", "use"))
 }

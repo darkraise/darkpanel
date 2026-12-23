@@ -37,7 +37,7 @@ func (h *cfHost) env(changeID string) core.Env {
 	env := core.Env{
 		Principal: core.Principal{Actor: "user:u1", Scope: core.ScopeAdmin},
 		ChangeID:  changeID, DB: h.db, Sealer: coretest.Sealer{}, Clock: h.clock,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Names: &dnsNames{},
 	}
 	if changeID != "" {
 		h.journal.changeID = changeID

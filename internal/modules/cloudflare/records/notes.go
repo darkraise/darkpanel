@@ -19,10 +19,7 @@ func (e *examination) notes() {
 	if e.to != nil && e.changed() {
 		e.noteProxy()
 	}
-	if hosts := z.InUse.Silent; len(hosts) > 0 && e.moves() {
-		e.note("%s %s not say which address %s; if it is this name %s offline, so update %s first", some(hosts), plural(hosts, "does", "do"),
-			plural(hosts, "it dials", "they dial"), plural(hosts, "it goes", "they go"), plural(hosts, "its agent", "their agents"))
-	}
+	e.noteSilent()
 	e.noteCaches()
 	if e.externalDNS() {
 		e.note("external-dns manages this name and can write its own record back")
@@ -52,6 +49,19 @@ func (e *examination) notes() {
 	}
 	e.noteUndo()
 	e.note("a change made at Cloudflare between this check and the write is not detected")
+}
+
+// noteSilent names the hosts that may dial a name whose answer changes.
+func (e *examination) noteSilent() {
+	if hosts := e.zone.InUse.Silent; len(hosts) > 0 && e.moves() {
+		e.note("%s", unsaid(hosts))
+	}
+}
+
+// unsaid is what is known of hosts whose agents may dial any name.
+func unsaid(hosts []string) string {
+	return fmt.Sprintf("%s %s not say which address %s; if it is this name %s offline, so update %s first", some(hosts), plural(hosts, "does", "do"),
+		plural(hosts, "it dials", "they dial"), plural(hosts, "it goes", "they go"), plural(hosts, "its agent", "their agents"))
 }
 
 // noteUndo says when an undo would not simply bring back what was there.

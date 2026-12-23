@@ -4,13 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/fake"
 )
 
@@ -44,6 +47,162 @@ func (r *dnsRig) addHostname(input string) core.ChangeView {
 		r.Fatalf("add %s: %s", input, dnsOutcome(cv, err))
 	}
 	return cv
+}
+
+// TestHANameInUse: a tunnel host name takes its name out of the wildcard that
+// answers it, so nobody may need that answer.
+func TestHANameInUse(t *testing.T) {
+	const (
+		loss    = "cloudflare.record_locked: agents.example.com is in use by the agent of vps-1, and this change would take its address away; "
+		proxied = "cloudflare.record_locked: agents.example.com is in use by the agent of vps-1, which cannot pass Cloudflare's proxy; "
+		panel   = `cloudflare.record_locked: panel.example.com is in use by the panel, and this change would take its address away; managed on the page "Panel exposure" (/hosts/01J/panel)`
+		large   = "cloudflare.record_locked: agents.example.com is in use by the agent of vps-1, and example.com holds 5001 records, too many to see what this change would do to it"
+		away    = "agents.example.com is in use by the agent of vps-1, now offline. An agent comes back only when this name leads to this controller."
+		unsaid  = "vps-1 and db-1 do not say which address they dial; if it is this name they go offline, so update their agents first"
+	)
+	exposure, container := "panel.exposure.add", "cloudflare.expose.container"
+	idle := dnsAgents
+	idle.Idle = true
+	below := dnsAgents
+	below.Name = "a.app.example.com"
+	silent := core.UsedNames{Silent: []string{"vps-1", "db-1"}}
+	wildcard := fake.Record{Type: "A", Name: "*.example.com", Content: "203.0.113.10"}
+	filled := make([]fake.Record, 5001)
+	for i := range filled {
+		filled[i] = fake.Record{Type: "A", Name: fmt.Sprintf("h%04d.example.com", i), Content: "203.0.113.10"}
+	}
+	for name, tc := range map[string]struct {
+		used     core.UsedNames
+		records  []fake.Record
+		hostname string
+		parents  []string // who asks: nobody else, or a composite
+		want     string   // the refusal, or "" and
+		line     string   // what the plan says besides
+	}{
+		"only a wildcard answers it":           {dnsInUse(dnsAgents), []fake.Record{wildcard}, "agents.example.com", []string{"", container, exposure}, loss + dnsAgents.Advice, ""},
+		"nothing answers it here":              {dnsInUse(dnsAgents), nil, "agents.example.com", []string{"", container, exposure}, proxied + dnsAgents.Advice, ""},
+		"it hides a name below it":             {dnsInUse(below), []fake.Record{wildcard}, "app.example.com", []string{"", container}, strings.Replace(loss, "agents.", "a.app.", 1) + dnsAgents.Advice, ""},
+		"the panel's name":                     {dnsInUse(dnsPanel), []fake.Record{wildcard}, "panel.example.com", []string{"", container}, panel, ""},
+		"the panel's name, for the panel":      {dnsInUse(dnsPanel), []fake.Record{wildcard}, "panel.example.com", []string{exposure}, "", ""},
+		"nobody reaches it now":                {dnsInUse(idle), []fake.Record{wildcard}, "agents.example.com", []string{"", container}, "", away},
+		"another name":                         {dnsInUse(dnsAgents, dnsPanel), []fake.Record{wildcard}, "app.example.com", []string{""}, "", ""},
+		"in a large domain":                    {dnsInUse(dnsAgents), filled, "agents.example.com", []string{""}, large, ""},
+		"in a large domain, nobody reaches it": {dnsInUse(idle), filled, "agents.example.com", []string{""}, "", away},
+		"another name in a large domain":       {dnsInUse(dnsAgents, below), filled, "app.example.com", []string{""}, "", ""},
+		"hosts that do not say what they dial": {silent, []fake.Record{wildcard}, "app.example.com", []string{"", container}, "", unsaid},
+		"they are not answered here now":       {silent, nil, "app.example.com", []string{""}, "", ""},
+		"a record of a large domain that was not read": {dnsInUse(), append(slices.Clone(filled), fake.Record{Type: "TXT", Name: "zz.example.com", Content: `"x"`}), "zz.example.com", []string{""},
+			"request.invalid_input: zone example.com already has 1 DNS records for zz.example.com", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDNSRig(t)
+			tunnel := trTunnel(t, r.h, r.srv, "darkpanel-a")
+			r.add(tc.records...)
+			r.names.set(tc.used)
+			for _, parent := range tc.parents {
+				pv, err := r.planHostname("add", haInputWith(tunnel.Name, tc.hostname, haService), parent)
+				if tc.want != "" {
+					if got := errcode.From(err); err == nil || string(got.Code)+": "+got.Detail != tc.want || !core.IsDefinite(err) {
+						t.Errorf("for %q: %v\nwant %s", parent, err, tc.want)
+					}
+					continue
+				}
+				if err != nil {
+					t.Errorf("for %q: %v", parent, err)
+					continue
+				}
+				var said []string
+				for _, l := range pv.Diff[2 : len(pv.Diff)-1] { // beside the rule, the record and the last word
+					said = append(said, l.Text)
+				}
+				if got := strings.Join(said, "\n"); got != tc.line {
+					t.Errorf("for %q the plan says %q, want %q", parent, got, tc.line)
+				}
+			}
+			if got := r.writes(); len(got) != 0 {
+				t.Errorf("the plans wrote %v", got)
+			}
+		})
+	}
+}
+
+// dnsSteps plans the steps of a composite: one of the controller as the
+// dispatcher does, and one on a host as if there were nothing to say.
+type dnsSteps struct {
+	lifecycle.Children
+	eng *lifecycle.Engine
+}
+
+func (s dnsSteps) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, input json.RawMessage, opts core.PlanOptions) (core.PlanView, error) {
+	if host != "" {
+		return core.PlanView{PlanID: "p1"}, nil
+	}
+	return s.eng.Plan(ctx, p, a, input, opts)
+}
+
+// TestHANameInUseOfAContainer: a container is not exposed at a name in use
+// either, and the plan of its exposure has what the step says.
+func TestHANameInUseOfAContainer(t *testing.T) {
+	r := newDNSRig(t)
+	r.eng.SetChildren(dnsSteps{eng: r.eng})
+	tunnel := trTunnel(t, r.h, r.srv, "darkpanel-a")
+	r.add(fake.Record{Type: "A", Name: "*.example.com", Content: "203.0.113.10"})
+	plan := func() (core.PlanView, error) {
+		return r.eng.Plan(t.Context(), acAdmin, core.ActionRef{Name: "cloudflare.expose.container", Version: 1}, json.RawMessage(fmt.Sprintf(
+			`{"hostId":"h1","tunnel":%q,"container":"web","network":"app","port":8080,"hostname":"agents.example.com"}`, tunnel.Name)), core.PlanOptions{})
+	}
+	r.names.set(dnsInUse(dnsAgents))
+	_, err := plan()
+	if e := apWantCode(t, err, errcode.CloudflareRecordLocked); !strings.HasPrefix(e.Detail, "agents.example.com is in use by the agent of vps-1") {
+		t.Errorf("refused with %q", e.Detail)
+	}
+	idle := dnsAgents
+	idle.Idle = true
+	r.names.set(core.UsedNames{Names: []core.UsedName{idle}, Silent: []string{"db-1"}})
+	pv, err := plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"[hostname] agents.example.com is in use by the agent of vps-1, now offline. An agent comes back only when this name leads to this controller.",
+		"[hostname] db-1 does not say which address it dials; if it is this name it goes offline, so update its agent first",
+	} {
+		if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return l.Text == want }) {
+			t.Errorf("the plan %+v does not say %q", pv.Diff, want)
+		}
+	}
+}
+
+// TestHANamesUnread: without all names in use nothing is taken over, and a name
+// that comes into use after the plan stops the apply.
+func TestHANamesUnread(t *testing.T) {
+	r := newDNSRig(t)
+	tunnel := trTunnel(t, r.h, r.srv, "darkpanel-a")
+	r.add(fake.Record{Type: "A", Name: "*.example.com", Content: "203.0.113.10"})
+	idle := dnsAgents
+	idle.Idle = true
+	r.names.set(dnsInUse(idle))
+	pv := r.mustPlanHostname("add", haInputWith(tunnel.Name, "agents.example.com", haService))
+	for name, tc := range map[string]struct {
+		now  core.UsedNames
+		want errcode.Code
+	}{
+		"nobody is told to dial it any more": {core.UsedNames{}, errcode.PlanStateChanged},
+		"an agent came back":                 {dnsInUse(dnsAgents), errcode.CloudflareRecordLocked},
+		"a source cannot be read":            {core.UsedNames{Unread: []string{"the DERP module"}}, errcode.CloudflareRecordLocked},
+	} {
+		r.names.set(tc.now)
+		if _, err := r.apply(pv); dnsCode(err) != tc.want {
+			t.Errorf("%s: %v, want %s", name, err, tc.want)
+		}
+	}
+	if got := r.writes(); len(got) != 0 {
+		t.Errorf("wrote %v", got)
+	}
+	r.names.set(dnsInUse(idle))
+	if cv, err := r.apply(pv); err != nil || cv.State != core.StateCompleted {
+		t.Errorf("as it was planned: %s", dnsOutcome(cv, err))
+	}
 }
 
 // TestHADNSLock: a tunnel host name and a DNS record of the same name do not

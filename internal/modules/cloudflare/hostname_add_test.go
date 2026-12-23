@@ -103,7 +103,7 @@ func haEngine(t *testing.T, h *cfHost, c cf) *lifecycle.Engine {
 	eng, err := lifecycle.New(lifecycle.Config{
 		Side: core.SideController, Registry: reg, Validator: schema.NewValidator(), Journal: &coretest.MemJournal{},
 		Redact: schema.Redact,
-		Base:   core.Env{DB: h.db, Sealer: coretest.Sealer{}, Clock: h.clock, Log: slog.New(slog.DiscardHandler)},
+		Base:   core.Env{DB: h.db, Sealer: coretest.Sealer{}, Clock: h.clock, Log: slog.New(slog.DiscardHandler), Names: &dnsNames{}},
 	})
 	if err != nil {
 		t.Fatal(err)

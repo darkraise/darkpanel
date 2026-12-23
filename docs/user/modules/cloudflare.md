@@ -197,6 +197,16 @@ manages, a hostname that no zone of the account holds, a hostname that the
 tunnel already has a rule for, and a hostname for which its zone already has a
 DNS record. It checks for drift first.
 
+A new hostname takes its name out of the wildcard record that answers it, such
+as `*.example.com`, and puts it behind Cloudflare's proxy. So the add refuses
+with `cloudflare.record_locked` a hostname that agents dial, that a DERP server
+has, or that the panel is exposed at, and one that would take the address away
+from such a name below it. It also refuses while it cannot read which names are
+in use. A name that only offline hosts dial can be taken, and the plan says so.
+It also names the hosts whose agents do not say which address they dial. The
+[panel exposure](panel.md) shows no such lines, so it refuses a name of offline
+hosts as well.
+
 The add then inserts the rule before the catch-all `http_status:404` that every
 tunnel configuration ends with, and creates a proxied CNAME to
 `<tunnel id>.cfargotunnel.com`, with the comment `darkpanel:<change id>`.
@@ -264,9 +274,10 @@ before you uninstall.
 | `cloud.permission_missing` | Cloudflare answered 403: the token lacks a permission this change needs. | Add the permission to the token in Cloudflare, or disconnect and connect with a token that has it. |
 | `cloud.rate_limited` | Cloudflare was asked too often and refuses for a while: it answered 429, or its error 971. Or Darkpanel itself has sent 600 requests in 5 minutes to read domains, records and tunnels: that is half of what Cloudflare allows, and the other half stays free for changes and for you. | Wait 5 minutes, then try again. If a change needs repair, run `darkpanel change repair <id>` then instead. |
 | `cloud.unavailable` | Cloudflare could not be reached or answered with an error, for a read or a delete, after retries. | Try again later. |
-| `cloud.conflict` | The state at Cloudflare is not what Darkpanel expects: a tunnel's configuration changed outside Darkpanel; a tunnel you delete still has hostnames or connectors; a record or rule that an undo or a removal would change was changed by someone else; or Cloudflare answered 409 or 412. | Read the message. For drift, check the configuration at Cloudflare, then accept it with `cloudflare tunnel adopt`. |
+| `cloud.conflict` | The state at Cloudflare is not what Darkpanel expects: a tunnel's configuration changed outside Darkpanel; a tunnel you delete still has hostnames or connectors; a record or rule that an undo or a removal would change was changed by someone else; the undo of a DNS change would hit something that came after it; or Cloudflare answered 409 or 412. | Read the message. For drift, check the configuration at Cloudflare, then accept it with `cloudflare tunnel adopt`. |
 | `cloud.uncertain_outcome` | A write failed in a way that leaves its result unknown: it may still have committed. | Wait for the commit window of 10 minutes, then run `darkpanel change effects <id>` and `darkpanel change resolve`, and end the change with `darkpanel change repair <id>`. For a DNS record, `reconcile` takes the change back, and `accept` keeps what is there now. Only `accept` is left once somebody else has changed the record, or made a deleted one again with other values: `reconcile` would undo their work. |
 | `cloud.cleanup_pending` | Darkpanel still has cleanup pending on the account. The refusal lists each item. | Finish the items, or add `--abandon-cleanup` to give them up. |
+| `cloudflare.record_locked` | A DNS record cannot be changed here, or a hostname cannot be taken: Cloudflare or something in Darkpanel depends on it, the domain cannot be changed here, or the token may not write to it. | Read the message. It names who needs the record or the hostname, and what helps. |
 | `cloudflare.reserved` | The service of a hostname is in the panel network, and the change is not the panel exposure's. | Use the panel exposure, or another service. |
 | `cloudflare.unsupported_target` | The network is not a user-defined bridge network, or the container is not on it. | Connect the container to a user-defined network. |
 | `cloudflare.connector_missing` | No connector of the tunnel is deployed on the host, or its container does not exist. For the panel exposure, it also means that the container is not the module's or is not running. | Run `cloudflare connector deploy` for that host. |

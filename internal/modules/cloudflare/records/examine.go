@@ -14,8 +14,8 @@ import (
 const (
 	// maxNameServers is how many NS records Cloudflare takes on one name.
 	maxNameServers = 10
-	// panelModule is the source of the panel's own name among the names in use.
-	panelModule = "panel"
+	// PanelModule is the source of the panel's own name among the names in use.
+	PanelModule = "panel"
 )
 
 // The targets Cloudflare does not proxy: those that mail and certificate
@@ -95,7 +95,7 @@ func (z Zone) managed(r Record) (Lock, bool) {
 func (z Zone) tunnelLock(t TunnelName) Lock {
 	l := Lock{Scope: LockAll, Reason: t.Name + " is a tunnel host name", Page: "/cloudflare/hostnames", PageTitle: "Hostnames"}
 	for _, n := range z.InUse.Names {
-		if n.Source == panelModule && n.Name == t.Name {
+		if n.Source == PanelModule && n.Name == t.Name {
 			l.Page, l.PageTitle = n.Page, n.PageTitle
 		}
 	}
@@ -154,8 +154,9 @@ func (r *Resolver) newAddress(answer Answer, c Change) string {
 	}
 	from, to := c.Before, c.After
 	if from == nil || to != nil && to.Name != from.Name && !slices.Contains(answer.IDs, from.ID) {
-		// The record that arrives takes the address away.
-		if wildcard, _ := r.source(to.Name); isWildcard(wildcard) && to.Type != "NS" {
+		// The record that arrives takes the address away, and no copy can stand
+		// beside every kind.
+		if wildcard, _ := r.source(to.Name); isWildcard(wildcard) && to.Type != "NS" && to.Type != "CNAME" {
 			return copied(wildcard)
 		}
 		return ""
@@ -205,6 +206,43 @@ func Examine(z Zone, c Change) (Report, error) {
 	e.guards()
 	e.notes()
 	return e.report, nil
+}
+
+// ExamineNames asks the rules on names in use alone about c, which adds a
+// record: it refuses c for them, and otherwise gives the sentences of their
+// guard and the note on hosts that have not said which name they dial.
+func ExamineNames(z Zone, c Change) ([]string, error) {
+	if len(z.InUse.Unread) > 0 {
+		return nil, Lock{Reason: z.unread()}.refusal()
+	}
+	var said []string
+	if z.Total > MaxRecords {
+		// Not all of its records are known, so only the name itself is compared.
+		for _, n := range z.InUse.Names {
+			switch {
+			case n.Name != c.After.Name:
+			case n.Idle:
+				said = append(said, whyIdle(n))
+			default:
+				harm := fmt.Sprintf(", and %s holds %d records, too many to see what this change would do to it", z.Name, z.Total)
+				return nil, usedLock(n, harm, "").refusal()
+			}
+		}
+		if hosts := z.InUse.Silent; len(hosts) > 0 {
+			said = append(said, unsaid(hosts))
+		}
+		return said, nil
+	}
+	e := newExamination(z, c)
+	if l, ok := z.cutOff(e.before, e.after, c); ok {
+		return nil, l.refusal()
+	}
+	e.usedNames()
+	e.noteSilent()
+	for _, f := range e.report.Findings {
+		said = append(said, f.Message)
+	}
+	return append(said, e.report.Notes...), nil
 }
 
 // Hits are the keys of what c would hit in z, also when it is refused.

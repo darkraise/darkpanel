@@ -354,8 +354,14 @@ func fdEnv(t *testing.T, db *store.DB, l core.Listeners, call core.CallContext) 
 		Clock:     coretest.NewFakeClock(fdNow),
 		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Listeners: l,
+		Names:     fdNames{},
 	}
 }
+
+// fdNames are the names in use that a test sets; the zero value answers none.
+type fdNames core.UsedNames
+
+func (n fdNames) InUse(context.Context) core.UsedNames { return core.UsedNames(n) }
 
 func fdExec(t *testing.T, db *store.DB, query string, args ...any) {
 	t.Helper()

@@ -61,7 +61,7 @@ func exposureLabel(hostname string) string {
 }
 
 // addRefuse refuses an exposure the controller cannot take: a host other than its own, a user still to enrol TOTP,
-// or an exposure that is still live.
+// an exposure that is still live, or a tunnel's hostname that something else needs.
 func addRefuse(ctx context.Context, env core.Env, in ExposeInput) error {
 	db := env.DB.Read()
 	var local string
@@ -89,6 +89,27 @@ func addRefuse(ctx context.Context, env core.Env, in ExposeInput) error {
 	}
 	if live {
 		return errcode.New(errcode.PanelAlreadyExposed, fmt.Sprintf("the panel is already exposed at %s", row.Hostname))
+	}
+	if in.Via == ViaTunnel {
+		return addNameRefuse(ctx, env, in.Hostname)
+	}
+	return nil
+}
+
+// addNameRefuse refuses a tunnel's hostname that agents or a DERP server need: it leads to Cloudflare's proxy, which
+// they cannot pass. The step that takes the hostname would refuse it only after others have run. It takes a name that
+// offline agents dial and says so in its own plan, which nobody reads here.
+func addNameRefuse(ctx context.Context, env core.Env, hostname string) error {
+	for _, n := range env.Names.InUse(ctx).Names {
+		agents := n.Source == core.ModuleIDCore && n.User != core.NewAgents
+		if n.Name != hostname || !n.Direct || n.Idle && !agents {
+			continue
+		}
+		why := fmt.Sprintf("%s is in use by %s, which cannot pass Cloudflare's proxy", hostname, n.User)
+		if n.Advice != core.AdviceNewAddress { // no address helps against the proxy
+			why += "; " + n.Advice
+		}
+		return errcode.New(errcode.CloudflareRecordLocked, why)
 	}
 	return nil
 }

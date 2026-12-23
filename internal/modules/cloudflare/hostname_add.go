@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/ingress"
+	"github.com/darkraise/darkpanel/internal/modules/cloudflare/records"
 )
 
 // exposureParent is the one composite whose steps may route a hostname into
@@ -38,12 +40,14 @@ func (c cf) hostnameAdd() core.ActionDef {
 type hostnameAddHandler struct{ hostnameHandler }
 
 // hostnameAddition is what an add found: the account's api, the tunnel row,
-// the hostname's zone, and the configuration read and the one to write.
+// the hostname's zone, the configuration read and the one to write, and what
+// the plan has to say about names in use.
 type hostnameAddition struct {
 	a         *api
 	tunnel    tunnelRow
 	zone      Zone
 	cfg, next ingress.Config
+	said      []string
 }
 
 // hostnameInvalid is the Definite refusal of an input field.
@@ -175,22 +179,54 @@ func (h hostnameAddHandler) inspect(ctx context.Context, env core.Env, in Hostna
 	if err != nil {
 		return hostnameAddition{}, hostnameInvalid("/hostname", "the ingress rule for "+in.Hostname+" cannot be added: "+err.Error())
 	}
-	records, err := a.DNSRecords(ctx, zone.ID, in.Hostname, "")
+	said, err := takeName(ctx, env, a, zone, in.Hostname, hostnameTarget(tunnel.ID))
 	if err != nil {
 		return hostnameAddition{}, err
 	}
-	if len(records) > 0 {
-		return hostnameAddition{}, hostnameInvalid("/hostname",
-			fmt.Sprintf("zone %s already has %d DNS records for %s", zone.Name, len(records), in.Hostname))
+	return hostnameAddition{a: a, tunnel: tunnel, zone: zone, cfg: cfg, next: next, said: said}, nil
+}
+
+// takeName checks that hostname may lead to target: no record stands on it,
+// and nobody who needs a name of the zone would lose it. It answers what else
+// is known of these names.
+func takeName(ctx context.Context, env core.Env, a *api, zone Zone, hostname, target string) ([]string, error) {
+	d, err := readDomain(ctx, env, a, zone.ID, false)
+	if err != nil {
+		return nil, err
 	}
-	return hostnameAddition{a: a, tunnel: tunnel, zone: zone, cfg: cfg, next: next}, nil
+	n := 0
+	for _, r := range d.Records {
+		if r.Name == hostname {
+			n++
+		}
+	}
+	if d.Total > records.MaxRecords {
+		// The rest of so large a zone was not read.
+		onName, err := a.DNSRecords(ctx, zone.ID, hostname, "")
+		if err != nil {
+			return nil, err
+		}
+		n = len(onName)
+	}
+	if n > 0 {
+		return nil, hostnameInvalid("/hostname", fmt.Sprintf("zone %s already has %d DNS records for %s", zone.Name, n, hostname))
+	}
+	if env.Call.ParentAction == exposureParent {
+		// The panel stored its own name before this step.
+		d.InUse.Names = slices.DeleteFunc(slices.Clone(d.InUse.Names), func(u core.UsedName) bool { return u.Source == records.PanelModule })
+	}
+	said, err := records.ExamineNames(d.Zone, records.Change{After: &records.Record{Type: "CNAME", Name: hostname, Content: target, Proxied: true}})
+	if err != nil {
+		return nil, core.Definite(visibleError(err))
+	}
+	return said, nil
 }
 
 // stateHash is the hex SHA-256 of what the add read, so an apply after
-// another client changed the configuration or the records fails with
-// plan.state_changed.
+// another client changed the configuration or the records, or after the names
+// in use changed, fails with plan.state_changed.
 func (ad hostnameAddition) stateHash() string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{ad.tunnel.ID, ingress.Hash(ad.cfg), ad.zone.ID}, "|")))
+	sum := sha256.Sum256([]byte(strings.Join(append([]string{ad.tunnel.ID, ingress.Hash(ad.cfg), ad.zone.ID}, ad.said...), "|")))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -206,14 +242,17 @@ func (h hostnameAddHandler) Plan(ctx context.Context, env core.Env, in HostnameA
 	if in.NoTLSVerify {
 		rule += " (noTLSVerify)"
 	}
+	diff := []core.DiffLine{
+		{Op: "+", Text: rule},
+		{Op: "+", Text: "dns record: CNAME " + in.Hostname + " -> " + hostnameTarget(ad.tunnel.ID) +
+			" (proxied, comment darkpanel:<change id>)"},
+	}
+	for _, s := range ad.said {
+		diff = append(diff, core.DiffLine{Op: " ", Text: visible(s)})
+	}
 	return core.PlanOutcome{
-		Diff: []core.DiffLine{
-			{Op: "+", Text: rule},
-			{Op: "+", Text: "dns record: CNAME " + in.Hostname + " -> " + hostnameTarget(ad.tunnel.ID) +
-				" (proxied, comment darkpanel:<change id>)"},
-			{Op: " ", Text: "the configuration and the DNS record are written after reading them; " +
-				"a change another client makes in between is not detected"},
-		},
+		Diff: append(diff, core.DiffLine{Op: " ", Text: "the configuration and the DNS record are written after reading them; " +
+			"a change another client makes in between is not detected"}),
 		StateHash: ad.stateHash(),
 	}, nil
 }

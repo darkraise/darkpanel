@@ -35,7 +35,12 @@ Only one exposure exists at a time. Every panel action needs the `admin` scope.
   connector of that tunnel runs on the host. If the connector's container does
   not exist, is not the cloudflare module's or is not running, the add refuses
   with `cloudflare.connector_missing`. The hostname must belong to a zone of the
-  connected Cloudflare account. `--tunnel` is refused with `--via npm`.
+  connected Cloudflare account. The add refuses with `cloudflare.record_locked` a
+  hostname that an agent dials, also while its host is offline, and one that a
+  DERP server has, because neither passes Cloudflare's proxy. It does not warn
+  you of two others: an agent of an older version does not say which address it
+  dials, and new agents cannot reach the hostname when `--agent-advertise` names
+  it. `--tunnel` is refused with `--via npm`.
 - The hostname is lower case, at most 253 bytes, with at least two labels of
   letters, digits and hyphens that neither start nor end with a hyphen, and its
   last label starts with a letter.
@@ -202,5 +207,6 @@ leftovers. Remove the exposure with `panel exposure remove` first.
 | `panel.not_exposed` | There is no exposure to remove or revoke. | Nothing to do. |
 | `npm.not_public` | The host has no deployed NPM instance, or it is not confirmed public. | Deploy NPM and confirm that ports 80 and 443 are public; see the NPM page. |
 | `cloudflare.connector_missing` | The tunnel's connector does not exist on the host, is not the cloudflare module's, or is not running. | Deploy or start the connector on the controller's host. |
+| `cloudflare.record_locked` | For a tunnel: agents or a DERP server need the hostname, or a name below it, or the controller cannot read which names are in use. | Use another hostname, or read in the message what helps. |
 | `request.invalid_input` | An input is wrong: the route, the hostname, the tunnel ID or the port. | The message names the field. Correct it. |
 | `docker.owned` | A network named `darkpanel-panel` exists that the panel module did not label, and the removal refuses to delete it. | Remove that network yourself, or rename it. |

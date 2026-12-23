@@ -389,6 +389,44 @@ func TestEaRefusals(t *testing.T) {
 	})
 }
 
+// TestEaNameInUse: a tunnel puts the hostname behind Cloudflare's proxy, so the exposure takes no name of those who
+// cannot pass it. Agents that are offline count, since they come back under no other name.
+func TestEaNameInUse(t *testing.T) {
+	agents := core.UsedName{Name: eaName, User: "the agents of db-1 and web-2", Direct: true, Source: core.ModuleIDCore, Advice: "enroll them again first"}
+	offline, elsewhere, fresh, perhaps := agents, agents, agents, agents
+	offline.Idle, elsewhere.Name = true, "agents.example.com"
+	fresh.User, fresh.Idle, fresh.Advice = core.NewAgents, true, ""
+	perhaps.User, perhaps.Advice = core.NewAgents+" and perhaps db-1", "update its agent first"
+	derp := core.UsedName{Name: eaName, User: "the DERP server of vps-1", Direct: true, Source: "derp", Advice: core.AdviceNewAddress}
+	revoked := derp
+	revoked.Idle = true
+	const proxied = ", which cannot pass Cloudflare's proxy"
+	for _, tc := range []struct {
+		name string
+		used core.UsedName
+		in   ExposeInput
+		want string // "" when the exposure can start
+	}{
+		{"connected agents", agents, eaTunnelInput(0), "the agents of db-1 and web-2" + proxied + "; enroll them again first"},
+		{"offline agents", offline, eaTunnelInput(0), "the agents of db-1 and web-2" + proxied + "; enroll them again first"},
+		{"agents that dial another name", elsewhere, eaTunnelInput(0), ""},
+		{"new agents alone", fresh, eaTunnelInput(0), ""},
+		{"new agents, and a connected one that does not say what it dials", perhaps, eaTunnelInput(0),
+			perhaps.User + proxied + "; update its agent first"},
+		{"a DERP server", derp, eaTunnelInput(0), "the DERP server of vps-1" + proxied},
+		{"the DERP server of a revoked host", revoked, eaTunnelInput(0), ""},
+		{"agents, and no proxy of Cloudflare", agents, eaNPMInput(0), ""},
+	} {
+		env, _ := eaEnv(t)
+		env.Names = fdNames{Names: []core.UsedName{tc.used}}
+		_, err := eaSteps(t, env, tc.in)
+		if e := errcode.From(err); tc.want == "" && err != nil ||
+			tc.want != "" && (e.Code != errcode.CloudflareRecordLocked || e.Detail != eaName+" is in use by "+tc.want) {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
+		}
+	}
+}
+
 // eaExposure is an exposure through NPM with the given id, state and removal change.
 func eaExposure(id, state, removal string) exposureRow {
 	return exposureRow{

@@ -246,7 +246,7 @@ func (e *examination) usedNames() {
 		if harm := parted(before, after); harm != "" && !n.Idle {
 			find("used", n.Name+" is in use by "+n.User+". "+harm)
 		}
-		if n.Source == panelModule && getsProxied(e.before, e.after, n.Name) {
+		if n.Source == PanelModule && getsProxied(e.before, e.after, n.Name) {
 			find("proxied", "The panel would see Cloudflare's addresses instead of its visitors', and its sign-in limit counts by address.")
 		}
 	}
