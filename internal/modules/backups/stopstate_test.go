@@ -56,7 +56,10 @@ type stopDocker struct {
 	failStop  map[string]bool
 	// stopped are the containers a stop left exited until a start, idle those
 	// that have never run, and paused those that a stop thaws.
-	stopped, idle, paused map[string]bool
+	// Those in gone were removed.
+	stopped, idle, paused, gone map[string]bool
+	// silent, when set, is a daemon that answers no list of containers.
+	silent bool
 	// stopping are those a stop is still taking down, which a start leaves
 	// as they are, each with a channel that its end closes.
 	stopping map[string]chan struct{}
@@ -102,6 +105,22 @@ func (d *stopDocker) stop(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.stopped[id] = true
+}
+
+// create is container c made by somebody else, who also starts it or not.
+func (d *stopDocker) create(c dockerapi.ContainerJSON, start bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.containers = append([]dockerapi.ContainerJSON{c}, d.containers...)
+	d.idle[c.ID] = !start
+}
+
+// remove is container id removed by somebody else.
+func (d *stopDocker) remove(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.containers = slices.DeleteFunc(slices.Clone(d.containers), func(c dockerapi.ContainerJSON) bool { return c.ID == id })
+	d.gone[id] = true
 }
 
 // start is container id started by somebody else.
@@ -168,7 +187,7 @@ func (d *stopDocker) down() []string {
 }
 
 // inspect is container id as the daemon describes it. One that the host's
-// list lacks is a running one without a project, but for the one named gone.
+// list lacks is a running one without a project, unless it is gone.
 func (d *stopDocker) inspect(id string) (dockerapi.ContainerJSON, bool) {
 	runs := d.runs(id)
 	d.mu.Lock()
@@ -182,7 +201,7 @@ func (d *stopDocker) inspect(id string) (dockerapi.ContainerJSON, bool) {
 	if d.idle[id] {
 		c.State.StartedAt = "0001-01-01T00:00:00Z"
 	}
-	return c, id != "gone"
+	return c, !d.gone[id]
 }
 
 // list answers a list of the containers that o asks for.
@@ -231,7 +250,7 @@ func serveDocker(t *testing.T, mux *http.ServeMux) string {
 func (r *runRig) useStopDocker() *stopDocker {
 	r.t.Helper()
 	d := &stopDocker{failStart: map[string]bool{}, failStop: map[string]bool{}, stopped: map[string]bool{}, idle: map[string]bool{"c3": true},
-		paused: map[string]bool{}, stopping: map[string]chan struct{}{}, starts: map[string]int{}}
+		paused: map[string]bool{}, gone: map[string]bool{"gone": true}, stopping: map[string]chan struct{}{}, starts: map[string]int{}}
 	d.has(dockerContainer("c1", "shop", "pgdata"), dockerContainer("c2", "shop", "pgdata"), dockerContainer("c3", "shop", "pgdata"), dockerContainer("c5", "web", "cache"))
 	d.volumes = map[string]string{
 		"pgdata":   `{"Name":"pgdata","Driver":"local","Mountpoint":"` + pgdataPath + `"}`,
@@ -262,6 +281,14 @@ func (r *runRig) useStopDocker() *stopDocker {
 			if err := json.Unmarshal([]byte(q.Get("filters")), &f); err != nil || len(f["volume"]) != 1 {
 				r.t.Errorf("container list %s, want a filter by one volume or none", req.URL.RawQuery)
 			}
+		}
+		d.mu.Lock()
+		silent := d.silent
+		d.mu.Unlock()
+		if silent {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"no answer"}`)
+			return
 		}
 		_ = json.NewEncoder(w).Encode(d.list(f["volume"], q.Get("all") == "1"))
 	})

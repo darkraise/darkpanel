@@ -493,6 +493,16 @@ processes or IPC of a container that does not run, or is linked to it, and so
 would not start again. While such a container would have to go down, the volume
 is not read: it fails with `docker.in_use`, and the cause names the container.
 
+Nothing keeps a container down that somebody starts with Docker or Compose on
+the host, or that Docker itself starts after a restart of its daemon. A run
+therefore looks at the containers of the volume once they have stopped, and
+again after the snapshot. When one of them runs or has run meanwhile, a volume
+that restic has not read yet is left out; a snapshot is kept, and the run ends
+`partial` with `docker.in_use`, naming the container. It is `partial` as well
+when a container the run stopped was removed before it could start it again. A
+container that was made, ran and was removed between two looks is not noticed,
+nor is one that reaches the volume's directory through a path of the host.
+
 A managed database instance is dumped database by database, each dump
 streamed into a snapshot of its own tagged `kind:db`, `instance:<name>` and
 `db:<database>`: PostgreSQL in `pg_dump`'s custom format as
@@ -757,7 +767,12 @@ link, the restore and its pre-restore snapshot go to where that leads.
   volume; when another project has begun to use it since the plan, the
   restore fails with `plan.state_changed`, having changed nothing. While a
   container that a run would not stop either (see [Runs](#runs)) would have to
-  go down, the restore is refused with `docker.in_use`. A volume
+  go down, the restore is refused with `docker.in_use`. The restore looks at the
+  volume's containers as a run does, right before it replaces the first file and
+  once it has replaced the last: when one runs or has run by then, the change
+  fails with `docker.in_use`, naming it. Nothing was replaced in the first
+  case; in the second, keep that container down and restore again, or restore
+  the pre-restore snapshot the error names. A volume
   that is a host directory holding Darkpanel's or the system's state is
   refused. So is the data volume of a managed database instance when the
   instance was created after the snapshot was taken: the old data has the
@@ -876,7 +891,7 @@ the undo of an earlier one.
 | `backups.wrong_password` | restic refused the password, or the controller keeps none for the repository that is there. Paste the recovery kit's password of this repository. |
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore held the host's backup lock for an hour: the run is skipped and saves nothing. Or a change held a project or instance for 10 minutes: the run is partial and lacks it. The next run tries again. |
-| `docker.in_use` | A container would have to be stopped to read or restore a volume, and a stop and a start would not leave it as it was; the message says why. Stop it yourself, or start it another way than with `--rm`. |
+| `docker.in_use` | A container would have to be stopped to read or restore a volume, and a stop and a start would not leave it as it was; the message says why. Stop it yourself, or start it another way than with `--rm`. Or a container of the volume ran while it was read or restored: keep it down until the run or the restore has ended, then run or restore again. |
 | `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
 | `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot, or release the setup. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller, and when it would bring back those of the backup the controller was restored from. See [Destinations](#destinations). |
 | `backups.restic_failed` | restic failed for another reason, which the message ends with: the destination refuses the key, does not answer or is damaged. Check it from the host with **Test** on the destination. |

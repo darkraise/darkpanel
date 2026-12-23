@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -185,12 +186,61 @@ func goingDown(running []container, volume string) (down []container, cannot str
 	return down, strings.Join(reasons, "; ")
 }
 
+// missing says that the containers of stop with ids, which somebody else
+// removed while they were down, are gone.
+func (u volumeUse) missing(ids []string) string {
+	var out []string
+	for _, c := range u.stop {
+		if slices.Contains(ids, c.ID) {
+			out = append(out, "container "+c.name()+" no longer exists")
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
 // down are the containers of stop in the order they go down in: one that needs
 // another first.
 func (u volumeUse) down() []container {
 	out := slices.Clone(u.stop)
 	slices.SortStableFunc(out, func(a, b container) int { return cmp.Compare(b.level, a.level) })
 	return out
+}
+
+// neverStarted is when Docker says a container was started that never was.
+const neverStarted = "0001-01-01T00:00:00Z"
+
+// watch tells whether the containers that mount volume stay down once a run or
+// a restore has stopped them. Nothing keeps somebody from starting one with
+// Docker, or Docker itself, which follows its restart policy.
+type watch struct {
+	docker *dockerapi.Client
+	volume string
+	// started is when each container was last started, at the first look.
+	started map[string]string
+}
+
+// look fails when a container runs or, since the first look, was started, or
+// when Docker does not say, in words that begin with result. One that was
+// made, ran and was removed between two looks is not noticed.
+func (w *watch) look(ctx context.Context, result string) error {
+	list, err := mounting(ctx, w.docker, w.volume)
+	if err != nil {
+		return errcode.New(errcode.Unavailable, result+": Docker did not say which containers ran meanwhile: "+err.Error())
+	}
+	if w.started == nil {
+		w.started = map[string]string{}
+		for _, c := range list {
+			w.started[c.ID] = c.State.StartedAt
+		}
+	}
+	// The two times are only compared: the clock may have been set meanwhile.
+	ran := slices.DeleteFunc(list, func(c container) bool {
+		return !c.State.Running && c.State.StartedAt == cmp.Or(w.started[c.ID], neverStarted)
+	})
+	if len(ran) > 0 {
+		return errcode.New(errcode.DockerInUse, result+": containers that use it ran meanwhile: "+named(ran))
+	}
+	return nil
 }
 
 // projectKeys are the compose:<project> keys of the containers' projects,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -215,6 +216,120 @@ func TestContainersThatCannotStop(t *testing.T) {
 				t.Errorf("the plan does not say %q:%s", want, planText(pv))
 			}
 		})
+	}
+}
+
+// meddling is what somebody else does to the containers of volume pgdata
+// while they are down, and what a run or a restore says of it, "" for nothing.
+var meddling = map[string]struct {
+	does func(d *stopDocker)
+	says string
+}{
+	"starts one":                         {func(d *stopDocker) { d.start("c1") }, "containers that use it ran meanwhile: c1"},
+	"starts one and stops it again":      {func(d *stopDocker) { d.start("c1"); d.stop("c1") }, "containers that use it ran meanwhile: c1"},
+	"starts one that did not run":        {func(d *stopDocker) { d.start("c3") }, "containers that use it ran meanwhile: c3"},
+	"makes and starts one":               {func(d *stopDocker) { d.create(dockerContainer("c9", "blog", "pgdata"), true) }, "containers that use it ran meanwhile: c9"},
+	"makes one and does not start it":    {func(d *stopDocker) { d.create(dockerContainer("c9", "blog", "pgdata"), false) }, ""},
+	"starts one that uses other volumes": {func(d *stopDocker) { d.stop("c5"); d.start("c5") }, ""},
+	"removes one":                        {func(d *stopDocker) { d.remove("c2") }, "container c2 no longer exists"},
+	"removes one that did not run":       {func(d *stopDocker) { d.remove("c3") }, ""},
+	"leaves Docker without an answer":    {func(d *stopDocker) { d.mu.Lock(); d.silent = true; d.mu.Unlock() }, "Docker did not say which containers ran meanwhile"},
+}
+
+// A run does not call a snapshot succeeded that a container may have written
+// under, and puts the containers it stopped back all the same.
+func TestRunWhileSomebodyMeddles(t *testing.T) {
+	for name, m := range meddling {
+		t.Run(name, func(t *testing.T) {
+			r := newRunRig(t)
+			d := r.useStopDocker()
+			r.apply("create", stopPlan("a"))
+			backup := r.pipe.backup
+			r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+				m.does(d)
+				return backup(cmd, stdout)
+			}
+			rec := r.mustRun("a")
+			want := RunSucceeded
+			if m.says != "" {
+				want = RunPartial
+			}
+			if s := rec.Snapshots; rec.State != want || len(s) != 1 || s[0].State != want || s[0].ID == "" || !strings.Contains(s[0].Cause, m.says) || (s[0].Cause == "") != (m.says == "") {
+				t.Errorf("record %+v, want %s and the cause %q", rec, want, m.says)
+			}
+			if !d.runs("c1") || !d.gone["c2"] && !d.runs("c2") {
+				t.Errorf("c1 runs: %t, c2 runs: %t; want them started again", d.runs("c1"), d.runs("c2"))
+			}
+			if rows, files := r.lockRows(), r.stopFiles(); len(rows) != 0 || len(files) != 0 {
+				t.Errorf("lock rows %q and stop-state files %q left behind", rows, files)
+			}
+		})
+	}
+
+	// Before restic has read anything there is nothing to keep.
+	t.Run("while the containers stop", func(t *testing.T) {
+		r := newRunRig(t)
+		d := r.useStopDocker()
+		r.apply("create", stopPlan("a"))
+		d.onStop = func(id string) {
+			if id == "c2" {
+				d.start("c1")
+			}
+		}
+		rec := r.mustRun("a")
+		if s := rec.Snapshots; len(s) != 1 || s[0].State != RunFailed || s[0].ErrorCode != string(errcode.DockerInUse) ||
+			s[0].Cause != "volume pgdata was not read: containers that use it ran meanwhile: c1" {
+			t.Errorf("record %+v, want the volume not read for container c1", rec)
+		}
+		if got := d.take(); !slices.Equal(got, []string{"stop c1 t=60", "stop c2 t=60", "start c1", "start c2"}) {
+			t.Errorf("events %q, want no snapshot and both containers started again", got)
+		}
+	})
+}
+
+// A restore looks at the containers right before it replaces the volume's
+// files and once it has, and never completes over one that may have written.
+func TestRestoreWhileSomebodyMeddles(t *testing.T) {
+	in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
+	for name, m := range meddling {
+		for _, during := range []string{"the pre-restore snapshot", "the restore"} {
+			t.Run(name+" during "+during, func(t *testing.T) {
+				r := newInplaceRig(t)
+				r.volumeSnapshot(pgdataPath)
+				before := during == "the pre-restore snapshot"
+				r.fake.backup = func(cmd core.Cmd, stdout io.Writer) error {
+					if before {
+						m.does(r.docker)
+					}
+					return preRestoreSummary(cmd, stdout)
+				}
+				r.fake.restore = func(core.Cmd) error {
+					if !before {
+						m.does(r.docker)
+					}
+					return nil
+				}
+				cv, err := r.act("inplace", in)
+				says := fmt.Sprint(err)
+				switch {
+				case m.says == "":
+					if cv.State != core.StateCompleted || err != nil {
+						t.Errorf("the restore ends %s, %v; want it completed", cv.State, err)
+					}
+				case cv.State != core.StateFailed || !strings.Contains(says, m.says):
+					t.Errorf("the restore ends %s, %v; want it failed and %q", cv.State, err, m.says)
+				case before && !strings.Contains(m.says, "no longer exists"):
+					if len(r.fake.ran("restore")) != 0 || !strings.Contains(says, "volume pgdata was not restored") {
+						t.Errorf("restic restored %d times and the restore says %q; want nothing replaced", len(r.fake.ran("restore")), says)
+					}
+				case !strings.Contains(says, preRestoreID):
+					t.Errorf("the restore says %q, want it to name snapshot %s", says, preRestoreID)
+				}
+				if !r.docker.runs("c1") || !r.docker.gone["c2"] && !r.docker.runs("c2") || len(r.stopFiles()) != 0 {
+					t.Errorf("c1 runs: %t, c2 runs: %t, stop-state files %q; want both started again", r.docker.runs("c1"), r.docker.runs("c2"), r.stopFiles())
+				}
+			})
+		}
 	}
 }
 

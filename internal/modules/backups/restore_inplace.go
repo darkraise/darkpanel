@@ -750,7 +750,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	if left, ok, err := readStopState(tree, file); err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	} else if ok {
-		if err := putBackNow(ctx, d, tree, file, left); err != nil {
+		if _, err := putBackNow(ctx, d, tree, file, left); err != nil {
 			return RestoredInplace{}, core.Definite(fmt.Errorf(
 				"backups: containers an earlier attempt of this restore stopped did not start again, so nothing was restored: %w", err))
 		}
@@ -802,15 +802,10 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 				return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s did not stop, so nothing was restored: %v", c.name(), err))
 			}
 		}
-		// A container started since the list would write to the volume
-		// while restic replaces its files.
-		now, err := usersOf(ctx, docker, t.volume)
-		if err != nil {
-			return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not list the containers of volume %s again, so nothing was restored: %v", t.volume, err))
-		}
-		if len(now.stop) > 0 {
-			return errcode.New(errcode.BackupsBusy, fmt.Sprintf(
-				"containers that use volume %s started while the restore stopped the others, so nothing was restored: %s", t.volume, named(now.stop)))
+		quiet := watch{docker: docker, volume: t.volume}
+		untouched := "volume " + t.volume + " was not restored"
+		if err := quiet.look(ctx, untouched); err != nil {
+			return err
 		}
 		if !begun {
 			var err error
@@ -822,21 +817,31 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		if err := r.lookAgain(ctx, onHost); err != nil {
 			return err
 		}
+		// The snapshot before can have taken hours.
+		if err := quiet.look(ctx, untouched); err != nil {
+			return err
+		}
 		overwrite := r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"})
 		return r.restore(ctx, out, t.mount, size, func(ctx context.Context) error {
-			if err := overwrite(ctx); err != nil || dir == nil {
+			if err := overwrite(ctx); err != nil {
 				return err
 			}
-			// restic leaves the target of <id>:<path> itself as it finds it,
-			// and a volume made anew is root's.
-			if err := giveDir(dir, top); err != nil {
-				return fmt.Errorf("backups: the volume's directory did not get the owner and mode it has in the snapshot: %w", err)
+			if dir != nil {
+				// restic leaves the target of <id>:<path> itself as it finds it,
+				// and a volume made anew is root's.
+				if err := giveDir(dir, top); err != nil {
+					return fmt.Errorf("backups: the volume's directory did not get the owner and mode it has in the snapshot: %w", err)
+				}
 			}
-			return nil
+			return quiet.look(ctx, "volume "+t.volume+" may not be as the snapshot holds it")
 		})
 	}()
 	if len(use.stop) > 0 {
-		if backErr := putBackNow(ctx, d, tree, file, st); backErr != nil {
+		gone, backErr := putBackNow(ctx, d, tree, file, st)
+		if backErr == nil && len(gone) > 0 {
+			backErr = errors.New(use.missing(gone))
+		}
+		if backErr != nil {
 			msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
 			if out.PreRestoreSnapshot != "" {
 				msg += "; snapshot " + out.PreRestoreSnapshot + " holds the volume as it was before the restore"
