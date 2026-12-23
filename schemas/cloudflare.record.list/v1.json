@@ -1,0 +1,299 @@
+{
+  "name": "cloudflare.record.list",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RecordListInput",
+    "$defs": {
+      "RecordListInput": {
+        "properties": {
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The domain: its name or its id at Cloudflare."
+          },
+          "name": {
+            "type": "string",
+            "description": "Only the records of this full name."
+          },
+          "type": {
+            "type": "string",
+            "description": "Only the records of this kind, such as A."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "zone"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RecordList",
+    "$defs": {
+      "RecordList": {
+        "properties": {
+          "zone": {
+            "$ref": "#/$defs/ZoneView",
+            "description": "The domain."
+          },
+          "records": {
+            "items": {
+              "$ref": "#/$defs/RecordView"
+            },
+            "type": "array",
+            "description": "Its records in the order of their names, at most 5,000."
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many records the domain holds."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The domain holds more records than were read."
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When Cloudflare answered."
+          }
+        },
+        "type": "object",
+        "required": [
+          "zone",
+          "records",
+          "total",
+          "truncated",
+          "readAt"
+        ]
+      },
+      "RecordLock": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "value"
+            ],
+            "description": "all: nothing of it; value: not its value, name or proxy, nor may it be deleted, while its TTL and comment can be changed."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The reason, and what helps."
+          },
+          "page": {
+            "type": "string",
+            "description": "The path of the page that manages the record; empty when none does."
+          },
+          "pageTitle": {
+            "type": "string",
+            "description": "That page's title."
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "reason",
+          "page",
+          "pageTitle"
+        ]
+      },
+      "RecordView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The record's id at Cloudflare."
+          },
+          "type": {
+            "type": "string",
+            "description": "Its kind, such as A."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its full name."
+          },
+          "content": {
+            "type": "string",
+            "description": "Its value as text. That of a TXT record is quoted strings."
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The priority of an MX, SRV or URI record."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weight": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The weight of an SRV record."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "port": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The port of an SRV record."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "type": "string",
+            "description": "The host of an SRV record."
+          },
+          "flags": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The flags of a CAA record."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tag": {
+            "type": "string",
+            "description": "The tag of a CAA record."
+          },
+          "value": {
+            "type": "string",
+            "description": "The value of a CAA record."
+          },
+          "ttl": {
+            "type": "integer",
+            "description": "How many seconds resolvers may keep it; 1 is automatic."
+          },
+          "proxied": {
+            "type": "boolean",
+            "description": "Whether the record asks for Cloudflare's proxy."
+          },
+          "throughProxy": {
+            "type": "boolean",
+            "description": "Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name."
+          },
+          "proxiable": {
+            "type": "boolean",
+            "description": "Whether Cloudflare can proxy the value the record has."
+          },
+          "comment": {
+            "type": "string",
+            "description": "The comment, without the mark that Darkpanel puts on its own records."
+          },
+          "changeId": {
+            "type": "string",
+            "description": "The change that made the record here; empty when none did."
+          },
+          "hiddenBy": {
+            "type": "string",
+            "description": "The delegated name whose name servers answer instead of this record; empty when none does."
+          },
+          "createdOn": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was made."
+          },
+          "modifiedOn": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was changed last."
+          },
+          "lock": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/RecordLock",
+                "description": "Why the record cannot be changed here; null when it can."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "name",
+          "content",
+          "priority",
+          "weight",
+          "port",
+          "target",
+          "flags",
+          "tag",
+          "value",
+          "ttl",
+          "proxied",
+          "throughProxy",
+          "proxiable",
+          "comment",
+          "changeId",
+          "hiddenBy",
+          "createdOn",
+          "modifiedOn",
+          "lock"
+        ]
+      },
+      "ZoneView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The domain's id at Cloudflare."
+          },
+          "name": {
+            "type": "string",
+            "description": "The domain's name; an international one in Punycode, as in the names of its records."
+          },
+          "status": {
+            "type": "string",
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved."
+          },
+          "type": {
+            "type": "string",
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Cloudflare answers for the domain, but proxies none of its records."
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether records of the domain can be changed here."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ]
+      }
+    }
+  }
+}

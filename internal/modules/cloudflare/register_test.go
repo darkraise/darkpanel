@@ -36,8 +36,8 @@ func regDefs(t *testing.T) map[string]core.ActionDef {
 	return defs
 }
 
-// TestRegActions: the manifest declares exactly the nineteen actions of the
-// account, tunnel, hostname, connector and exposure surface at version 1, each
+// TestRegActions: the manifest declares exactly the actions of the account,
+// tunnel, hostname, domain, connector and exposure surface at version 1, each
 // on its side with the class, lock key, deadline, unwind policy and lifecycle
 // handlers of the table.
 func TestRegActions(t *testing.T) {
@@ -63,6 +63,10 @@ func TestRegActions(t *testing.T) {
 		{name: "cloudflare.hostname.add", class: core.ClassCompensable, undo: true, recover: true},
 		{name: "cloudflare.hostname.remove", class: core.ClassCompensable, compensatedBy: "cloudflare.hostname.add", converges: true, recover: true},
 		{name: "cloudflare.hostname.list", class: core.ClassRead},
+		{name: "cloudflare.zone.list", class: core.ClassRead},
+		{name: "cloudflare.zone.get", class: core.ClassRead},
+		{name: "cloudflare.zone.export", class: core.ClassRead},
+		{name: "cloudflare.record.list", class: core.ClassRead},
 		{name: "cloudflare.connector.run", class: core.ClassCompensable, agent: true, undo: true, apply: 10 * time.Minute},
 		{name: "cloudflare.connector.stop", class: core.ClassCompensable, agent: true, compensatedBy: "cloudflare.connector.run", converges: true},
 		{name: "cloudflare.connector.list", class: core.ClassRead, agent: true},
@@ -193,6 +197,14 @@ func TestRegInputs(t *testing.T) {
 		{"cloudflare.hostname.remove", `{}`, "/hostname"},
 		{"cloudflare.hostname.list", `{}`, ""},
 		{"cloudflare.hostname.list", `{"x":1}`, "/x"},
+		{"cloudflare.zone.list", `{}`, ""},
+		{"cloudflare.zone.list", `{"zone":"example.com"}`, "/zone"},
+		{"cloudflare.zone.get", `{"zone":"example.com"}`, ""},
+		{"cloudflare.zone.get", `{}`, "/zone"},
+		{"cloudflare.zone.export", `{"zone":"example.com"}`, ""},
+		{"cloudflare.zone.export", `{"zone":""}`, "/zone"},
+		{"cloudflare.record.list", `{"zone":"example.com","name":"www.example.com","type":"A"}`, ""},
+		{"cloudflare.record.list", `{"name":"www.example.com"}`, "/zone"},
 		{"cloudflare.connector.run", `{"tunnel":"` + regTunnelID + `","token":"x"}`, ""},
 		{"cloudflare.connector.run", `{"tunnel":"` + regTunnelID + `"}`, "/token"},
 		{"cloudflare.connector.run", `{"token":"x"}`, "/tunnel"},

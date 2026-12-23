@@ -192,6 +192,14 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 	// The inputs of the reads of one monitor.
 	ofMonitor := map[string]string{"monitors.monitor.get": `{"id": "m-away"}`, "monitors.monitor.events": `{"id": "m-away"}`,
 		"monitors.monitor.history": `{"id": "m-away", "range": "24h"}`}
+	ask := func(credential func(*http.Request) *http.Request, action, input string) (int, string) {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/actions/"+action+"/v1/read", strings.NewReader(`{"input": `+input+`}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.RemoteAddr = "192.0.2.10:1234"
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, credential(r))
+		return rec.Code, rec.Body.String()
+	}
 	for how, credential := range creds {
 		served := map[string]bool{}
 		for _, def := range reg.Actions() {
@@ -199,15 +207,7 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 			if s.Class != core.ClassRead || s.Side != core.SideController || s.Internal || s.BreakGlass || s.Reveal {
 				continue
 			}
-			read := func(input string) (int, string) {
-				r := httptest.NewRequest(http.MethodPost, "/api/v1/actions/"+s.Name+"/v1/read",
-					strings.NewReader(`{"input": `+input+`}`))
-				r.Header.Set("Content-Type", "application/json")
-				r.RemoteAddr = "192.0.2.10:1234"
-				rec := httptest.NewRecorder()
-				srv.Handler().ServeHTTP(rec, credential(r))
-				return rec.Code, rec.Body.String()
-			}
+			read := func(input string) (int, string) { return ask(credential, s.Name, input) }
 			input := `{}`
 			if s.HostData == core.HostDataInput {
 				input = `{"hostId": "h-in"}`
@@ -251,6 +251,31 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 		for name := range wantIn {
 			if !served[name] {
 				t.Errorf("%s: %s was not served to the member", how, name)
+			}
+		}
+	}
+
+	// No grant makes up for the access to the whole fleet, which is an admin's.
+	if _, err := db.Writer().Exec(`UPDATE core_user_grants SET target = '*', role = 'operator'`); err != nil {
+		t.Fatal(err)
+	}
+	for how, credential := range creds {
+		if code, body := ask(credential, "core.host.list", `{}`); code != http.StatusOK || !strings.Contains(body, "h-out") {
+			t.Fatalf("%s, core.host.list as an operator of every host: %d %s, want h-out in it", how, code, body)
+		}
+		refused := map[string]bool{}
+		for _, def := range reg.Actions() {
+			if def.Spec.HostData != core.HostDataFleet {
+				continue
+			}
+			if code, body := ask(credential, def.Spec.Name, `{}`); code != http.StatusForbidden || !strings.Contains(body, "auth.forbidden") {
+				t.Errorf("%s, %s as an operator of every host: %d %s, want 403 auth.forbidden", how, def.Spec.Name, code, body)
+			}
+			refused[def.Spec.Name] = true
+		}
+		for _, name := range []string{"cloudflare.zone.list", "cloudflare.zone.get", "cloudflare.record.list", "cloudflare.zone.export"} {
+			if !refused[name] {
+				t.Errorf("%s: %s is open to members", how, name)
 			}
 		}
 	}

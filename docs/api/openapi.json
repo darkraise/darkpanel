@@ -6767,6 +6767,292 @@
         ],
         "type": "object"
       },
+      "cloudflare.record.list.v1.input": {
+        "$ref": "#/components/schemas/cloudflare.record.list.v1.input.RecordListInput"
+      },
+      "cloudflare.record.list.v1.input.RecordListInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Only the records of this full name.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Only the records of this kind, such as A.",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The domain: its name or its id at Cloudflare.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.list.v1.output": {
+        "$ref": "#/components/schemas/cloudflare.record.list.v1.output.RecordList"
+      },
+      "cloudflare.record.list.v1.output.RecordList": {
+        "properties": {
+          "readAt": {
+            "description": "When Cloudflare answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "records": {
+            "description": "Its records in the order of their names, at most 5,000.",
+            "items": {
+              "$ref": "#/components/schemas/cloudflare.record.list.v1.output.RecordView"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many records the domain holds.",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "The domain holds more records than were read.",
+            "type": "boolean"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/cloudflare.record.list.v1.output.ZoneView",
+            "description": "The domain."
+          }
+        },
+        "required": [
+          "zone",
+          "records",
+          "total",
+          "truncated",
+          "readAt"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.list.v1.output.RecordLock": {
+        "properties": {
+          "page": {
+            "description": "The path of the page that manages the record; empty when none does.",
+            "type": "string"
+          },
+          "pageTitle": {
+            "description": "That page's title.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "The reason, and what helps.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "all: nothing of it; value: not its value, name or proxy, nor may it be deleted, while its TTL and comment can be changed.",
+            "enum": [
+              "all",
+              "value"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "reason",
+          "page",
+          "pageTitle"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.list.v1.output.RecordView": {
+        "properties": {
+          "changeId": {
+            "description": "The change that made the record here; empty when none did.",
+            "type": "string"
+          },
+          "comment": {
+            "description": "The comment, without the mark that Darkpanel puts on its own records.",
+            "type": "string"
+          },
+          "content": {
+            "description": "Its value as text. That of a TXT record is quoted strings.",
+            "type": "string"
+          },
+          "createdOn": {
+            "description": "When it was made.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "flags": {
+            "oneOf": [
+              {
+                "description": "The flags of a CAA record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hiddenBy": {
+            "description": "The delegated name whose name servers answer instead of this record; empty when none does.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The record's id at Cloudflare.",
+            "type": "string"
+          },
+          "lock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/cloudflare.record.list.v1.output.RecordLock",
+                "description": "Why the record cannot be changed here; null when it can."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modifiedOn": {
+            "description": "When it was changed last.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its full name.",
+            "type": "string"
+          },
+          "port": {
+            "oneOf": [
+              {
+                "description": "The port of an SRV record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "description": "The priority of an MX, SRV or URI record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proxiable": {
+            "description": "Whether Cloudflare can proxy the value the record has.",
+            "type": "boolean"
+          },
+          "proxied": {
+            "description": "Whether the record asks for Cloudflare's proxy.",
+            "type": "boolean"
+          },
+          "tag": {
+            "description": "The tag of a CAA record.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The host of an SRV record.",
+            "type": "string"
+          },
+          "throughProxy": {
+            "description": "Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name.",
+            "type": "boolean"
+          },
+          "ttl": {
+            "description": "How many seconds resolvers may keep it; 1 is automatic.",
+            "type": "integer"
+          },
+          "type": {
+            "description": "Its kind, such as A.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value of a CAA record.",
+            "type": "string"
+          },
+          "weight": {
+            "oneOf": [
+              {
+                "description": "The weight of an SRV record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "name",
+          "content",
+          "priority",
+          "weight",
+          "port",
+          "target",
+          "flags",
+          "tag",
+          "value",
+          "ttl",
+          "proxied",
+          "throughProxy",
+          "proxiable",
+          "comment",
+          "changeId",
+          "hiddenBy",
+          "createdOn",
+          "modifiedOn",
+          "lock"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.list.v1.output.ZoneView": {
+        "properties": {
+          "editable": {
+            "description": "Whether records of the domain can be changed here.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The domain's id at Cloudflare.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The domain's name; an international one in Punycode, as in the names of its records.",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Cloudflare answers for the domain, but proxies none of its records.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ],
+        "type": "object"
+      },
       "cloudflare.tunnel.adopt.v1.input": {
         "$ref": "#/components/schemas/cloudflare.tunnel.adopt.v1.input.TunnelInput"
       },
@@ -6955,6 +7241,333 @@
           "drift",
           "hostnames",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.export.v1.input": {
+        "$ref": "#/components/schemas/cloudflare.zone.export.v1.input.ZoneInput"
+      },
+      "cloudflare.zone.export.v1.input.ZoneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "zone": {
+            "description": "The domain: its name or its id at Cloudflare.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.export.v1.output": {
+        "$ref": "#/components/schemas/cloudflare.zone.export.v1.output.ZoneExport"
+      },
+      "cloudflare.zone.export.v1.output.ZoneExport": {
+        "properties": {
+          "readAt": {
+            "description": "When Cloudflare answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "description": "Its records as a BIND zone file, without the SOA record and the domain's own NS records.",
+            "type": "string"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/cloudflare.zone.export.v1.output.ZoneView",
+            "description": "The domain."
+          }
+        },
+        "required": [
+          "zone",
+          "text",
+          "readAt"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.export.v1.output.ZoneView": {
+        "properties": {
+          "editable": {
+            "description": "Whether records of the domain can be changed here.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The domain's id at Cloudflare.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The domain's name; an international one in Punycode, as in the names of its records.",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Cloudflare answers for the domain, but proxies none of its records.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.get.v1.input": {
+        "$ref": "#/components/schemas/cloudflare.zone.get.v1.input.ZoneInput"
+      },
+      "cloudflare.zone.get.v1.input.ZoneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "zone": {
+            "description": "The domain: its name or its id at Cloudflare.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.get.v1.output": {
+        "$ref": "#/components/schemas/cloudflare.zone.get.v1.output.ZoneDetails"
+      },
+      "cloudflare.zone.get.v1.output.RecordChange": {
+        "properties": {
+          "at": {
+            "description": "When it was made.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "changeId": {
+            "description": "The change's id.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What it does to the record.",
+            "enum": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The record's name after the change, or before its deletion.",
+            "type": "string"
+          },
+          "state": {
+            "description": "The state of the change.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The kind of the record, such as A.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changeId",
+          "kind",
+          "type",
+          "name",
+          "state",
+          "at"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.get.v1.output.ZoneDetails": {
+        "properties": {
+          "changes": {
+            "description": "The 10 newest changes of the domain's records made here, newest first, those of tunnel host names included.",
+            "items": {
+              "$ref": "#/components/schemas/cloudflare.zone.get.v1.output.RecordChange"
+            },
+            "type": "array"
+          },
+          "dnssec": {
+            "description": "The state of DNSSEC: active, pending, pending-disabled, disabled, error or unknown.",
+            "type": "string"
+          },
+          "nameServers": {
+            "description": "The name servers Cloudflare gave the domain.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "description": "How many it may hold; null when that is not known.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "readAt": {
+            "description": "When Cloudflare answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "records": {
+            "oneOf": [
+              {
+                "description": "How many records the domain holds; null when that could not be read.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zone": {
+            "$ref": "#/components/schemas/cloudflare.zone.get.v1.output.ZoneView",
+            "description": "The domain."
+          }
+        },
+        "required": [
+          "zone",
+          "nameServers",
+          "records",
+          "quota",
+          "dnssec",
+          "changes",
+          "readAt"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.get.v1.output.ZoneView": {
+        "properties": {
+          "editable": {
+            "description": "Whether records of the domain can be changed here.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The domain's id at Cloudflare.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The domain's name; an international one in Punycode, as in the names of its records.",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Cloudflare answers for the domain, but proxies none of its records.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.list.v1.input": {
+        "$ref": "#/components/schemas/cloudflare.zone.list.v1.input.ZoneListInput"
+      },
+      "cloudflare.zone.list.v1.input.ZoneListInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "cloudflare.zone.list.v1.output": {
+        "$ref": "#/components/schemas/cloudflare.zone.list.v1.output.ZoneList"
+      },
+      "cloudflare.zone.list.v1.output.ZoneList": {
+        "properties": {
+          "readAt": {
+            "description": "When Cloudflare answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "zones": {
+            "description": "The domains the token may read, in the order of their names.",
+            "items": {
+              "$ref": "#/components/schemas/cloudflare.zone.list.v1.output.ZoneView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "zones",
+          "readAt"
+        ],
+        "type": "object"
+      },
+      "cloudflare.zone.list.v1.output.ZoneView": {
+        "properties": {
+          "editable": {
+            "description": "Whether records of the domain can be changed here.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The domain's id at Cloudflare.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The domain's name; an international one in Punycode, as in the names of its records.",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Cloudflare answers for the domain, but proxies none of its records.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
         ],
         "type": "object"
       },
@@ -36376,6 +36989,62 @@
         "summary": "Remove a public hostname's DNS record and ingress rule."
       }
     },
+    "/api/v1/actions/cloudflare.record.list/v1/read": {
+      "post": {
+        "operationId": "cloudflare.record.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/cloudflare.record.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/cloudflare.record.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the DNS records of a domain."
+      }
+    },
     "/api/v1/actions/cloudflare.tunnel.adopt/v1/apply": {
       "post": {
         "operationId": "cloudflare.tunnel.adopt.v1.apply",
@@ -36691,6 +37360,174 @@
           }
         ],
         "summary": "List the managed Cloudflare tunnels."
+      }
+    },
+    "/api/v1/actions/cloudflare.zone.export/v1/read": {
+      "post": {
+        "operationId": "cloudflare.zone.export.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/cloudflare.zone.export.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/cloudflare.zone.export.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Export the DNS records of a domain as a BIND zone file."
+      }
+    },
+    "/api/v1/actions/cloudflare.zone.get/v1/read": {
+      "post": {
+        "operationId": "cloudflare.zone.get.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/cloudflare.zone.get.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/cloudflare.zone.get.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a domain of the connected Cloudflare account and the last changes of its records."
+      }
+    },
+    "/api/v1/actions/cloudflare.zone.list/v1/read": {
+      "post": {
+        "operationId": "cloudflare.zone.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/cloudflare.zone.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/cloudflare.zone.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the domains of the connected Cloudflare account."
       }
     },
     "/api/v1/actions/core.audit.list/v1/read": {

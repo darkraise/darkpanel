@@ -21,9 +21,12 @@ import (
 )
 
 // cf carries the module's provider and agent dependencies; tests replace them.
+// The value an engine's actions come from is one of productionCF, whose reads
+// they share.
 type cf struct {
-	d deps
-	a agentDeps
+	d     deps
+	a     agentDeps
+	reads *readLimit
 }
 
 // deps say where and how the module reaches Cloudflare.
@@ -35,7 +38,7 @@ type deps struct {
 }
 
 func productionCF() cf {
-	return cf{d: deps{baseURL: "https://api.cloudflare.com/client/v4"}, a: productionAgentDeps()}
+	return cf{d: deps{baseURL: "https://api.cloudflare.com/client/v4"}, a: productionAgentDeps(), reads: &readLimit{}}
 }
 
 // apiVersion is the release of Cloudflare's API the requests to zones were
@@ -54,6 +57,7 @@ const (
 type api struct {
 	c       *cloud.Client
 	account string
+	reads   *readLimit // counts every request when it is set
 }
 
 // newAPI builds the api of one account. The token is held only by the
@@ -66,10 +70,17 @@ func (c cf) newAPI(accountID string, token []byte, clock core.Clock) (*api, erro
 		return nil, errors.New("cloudflare: an API token is required")
 	}
 	bearer := "Bearer " + string(token)
+	a := &api{account: accountID}
 	client, err := cloud.New(cloud.Config{
 		Provider: "cloudflare",
 		BaseURL:  c.d.baseURL,
+		// Every attempt passes here, and Cloudflare counts each of them.
 		Auth: func(r *http.Request) error {
+			if a.reads != nil {
+				if err := a.reads.take(clock.Now()); err != nil {
+					return err
+				}
+			}
 			r.Header.Set("Authorization", bearer)
 			return nil
 		},
@@ -81,7 +92,8 @@ func (c cf) newAPI(accountID string, token []byte, clock core.Clock) (*api, erro
 	if err != nil {
 		return nil, fmt.Errorf("cloudflare: %w", err)
 	}
-	return &api{c: client, account: accountID}, nil
+	a.c = client
+	return a, nil
 }
 
 // errorCode is the decimal text of the error code in a Cloudflare answer, or

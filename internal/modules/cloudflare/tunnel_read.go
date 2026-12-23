@@ -2,6 +2,7 @@ package cloudflare
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -25,7 +26,8 @@ type tunnelReader struct{ c cf }
 // Read answers every stored tunnel sorted by name. Each provider read fails
 // on its own and leaves its part of the view unknown: the status "unknown"
 // and the connections null. Without an account every part is unknown. A
-// read whose context ends fails as a whole.
+// read whose context ends, or for which the module's reads have no request
+// left, fails as a whole.
 func (r tunnelReader) Read(ctx context.Context, env core.Env, _ TunnelListInput) (TunnelList, error) {
 	// The rows are tied to no host, so only fleet principals see them.
 	if !env.Principal.HostAccess().Fleet {
@@ -44,7 +46,7 @@ func (r tunnelReader) Read(ctx context.Context, env core.Env, _ TunnelListInput)
 		hostnames[h.TunnelID]++
 	}
 	// Without an account a is nil and every status stays unknown.
-	a, _, err := r.c.connected(ctx, env.DB, env.Sealer, env.Clock)
+	a, err := r.c.reader(ctx, env)
 	if err != nil && errcode.From(err).Code != errcode.CloudNotConnected {
 		return TunnelList{}, err
 	}
@@ -58,7 +60,11 @@ func (r tunnelReader) Read(ctx context.Context, env core.Env, _ TunnelListInput)
 			if t, err := a.Tunnel(ctx, row.ID); err == nil {
 				v.Status = t.Status
 			}
-			if conns, err := a.Connections(ctx, row.ID); err == nil {
+			conns, err := a.Connections(ctx, row.ID)
+			if errors.Is(err, errReadsSpent) {
+				return TunnelList{}, err
+			}
+			if err == nil {
 				v.Connections = []ConnectionView{}
 				for _, cn := range conns {
 					v.Connections = append(v.Connections, ConnectionView{

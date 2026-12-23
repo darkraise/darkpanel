@@ -51,6 +51,17 @@ func (c cf) connected(ctx context.Context, db *store.DB, s core.Sealer, clock co
 	return a, acct, nil
 }
 
+// reader is connected for a read action: its requests count towards what the
+// module's reads may send.
+func (c cf) reader(ctx context.Context, env core.Env) (*api, error) {
+	a, _, err := c.connected(ctx, env.DB, env.Sealer, env.Clock)
+	if err != nil {
+		return nil, err
+	}
+	a.reads = c.reads
+	return a, nil
+}
+
 // cloudEffect is the effect of one provider write: not local, so it may
 // still commit for cloud.CommitWait after the call. An empty before is the
 // state of an absent resource.

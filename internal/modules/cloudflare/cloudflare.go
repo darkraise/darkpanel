@@ -1,5 +1,6 @@
-// Package cloudflare is the Cloudflare Tunnel module (spec section 7): the
-// account, tunnels, connectors and public hostnames.
+// Package cloudflare is the Cloudflare module (spec section 7): the account,
+// its tunnels with their connectors and public hostnames, and the DNS records
+// of its domains.
 package cloudflare
 
 import (
@@ -13,11 +14,11 @@ const ID = "cloudflare"
 
 type module struct{ c cf }
 
-// Module returns the Cloudflare Tunnel module.
+// Module returns the Cloudflare module.
 func Module() core.Module { return module{c: productionCF()} }
 
-// Manifest declares the module: its controller-side account, tunnel and
-// hostname actions, its agent-side connector actions (run, stop, list) and
+// Manifest declares the module: its controller-side account, tunnel, hostname
+// and domain actions, its agent-side connector actions (run, stop, list) and
 // attachment claims (attach, detach), the controller composites that deploy a
 // connector and expose a container through a tunnel, the controller
 // migrations that hold the account, tunnel and hostname rows, the agent
@@ -43,7 +44,8 @@ func (m module) Manifest() core.Manifest {
 // and hostname actions, the agent-side connector actions (run, stop, list)
 // and attachment claims (attach, detach), each mutating one under the
 // cloudflare lock, and the controller composites that deploy a connector and
-// expose a container through a tunnel or remove that exposure.
+// expose a container through a tunnel or remove that exposure. The reads of
+// the domains and their records stand between them.
 func (c cf) actions() []core.ActionDef {
 	return []core.ActionDef{
 		c.accountConnect(),
@@ -57,6 +59,10 @@ func (c cf) actions() []core.ActionDef {
 		c.hostnameAdd(),
 		c.hostnameRemove(),
 		c.hostnameList(),
+		c.zoneList(),
+		c.zoneGet(),
+		c.zoneExport(),
+		c.recordList(),
 		c.connectorRun(),
 		c.connectorStop(),
 		c.connectorList(),
