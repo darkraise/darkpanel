@@ -10,6 +10,7 @@ import type { DockerState, InstalledPackage, Updates } from "../src/modules/syst
 import * as baseline from "../src/modules/baseline-fixtures"
 import * as m11 from "../src/modules/m11-fixtures"
 import * as m12 from "../src/modules/m12-fixtures"
+import * as monitors from "../src/modules/monitors/fixtures"
 import { dnsMock, type DnsState } from "./dns-fixtures"
 
 export const HOST_ID = "01JE00000000000000000000H1"
@@ -782,6 +783,9 @@ const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemCo
   "tuning.swap.get": () => m11.swapDefault,
   "tuning.sysctl.get": () => m11.sysctlDefault,
   ...M12_READS,
+  "monitors.monitor.list": (worstCase) => (worstCase ? monitors.lists.worst : monitors.lists.default),
+  "monitors.alert.list": (worstCase) => (worstCase ? monitors.alerts.worst : monitors.alerts.none),
+  "monitors.suggestion.list": (worstCase) => (worstCase ? monitors.suggestions.worst : monitors.suggestions.default),
   "baseline.report.get": (worstCase, applied) => ({ ...(worstCase ? baseline.reportWorst : applied.baseline === "admin" ? baseline.reportDefault : baseline.reportMember), hostId: HOST_ID }),
   "baseline.report.list": (worstCase) => ({ hosts: worstCase ? baseline.fleetWorst : baseline.fleetDefault }),
   "core.audit.list": (worstCase) => ({ entries: worstCase ? worstAudit : worstAudit.slice(0, 3), nextBefore: null }),

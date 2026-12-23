@@ -73,7 +73,7 @@ const LINK = "underline-offset-4 hover:underline"
 function AlertsTable({ label, alerts, when }: { label: string; alerts: AlertRow[]; when: string }) {
   return (
     <div className={STACKED_FRAME}>
-      <Table aria-label={label} className={STACKED_TABLE}>
+      <Table aria-label={label} className={`${STACKED_TABLE} @3xl:@max-5xl:[&_td]:px-2 @3xl:@max-5xl:[&_th]:px-2`}>
         <TableHeader className={STACKED_HEAD}>
           <TableRow>
             <TableHead>Severity</TableHead>
@@ -90,7 +90,7 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: AlertRow[
                 <SeverityBadge level={a.severity} />
               </TableCell>
               <TableCell data-label="Host" className={`font-medium ${STACKED_CELL}`}>
-                <div className={`max-w-[18cqi] ${WRAPPED}`}>
+                <div className={`max-w-[13cqi] ${WRAPPED}`}>
                   {a.hostId === "" ? (
                     "—"
                   ) : (
@@ -101,7 +101,7 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: AlertRow[
                 </div>
               </TableCell>
               <TableCell data-label="Alert" className={STACKED_CELL}>
-                <div className={`max-w-[32cqi] ${WRAPPED}`}>
+                <div className={`max-w-[27cqi] ${WRAPPED}`}>
                   {a.to === undefined ? (
                     a.title
                   ) : (
@@ -113,7 +113,7 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: AlertRow[
                 </div>
               </TableCell>
               <TableCell data-label="Value" className={`${a.words ? "" : "text-right tabular-nums"} ${STACKED_CELL}`}>
-                {a.words ? <div className={`max-w-[26cqi] ${WRAPPED}`}>{a.value}</div> : a.value}
+                {a.words ? <div className={`max-w-[23cqi] ${WRAPPED}`}>{a.value}</div> : a.value}
               </TableCell>
               <TableCell data-label={when} className={`tabular-nums ${STACKED_CELL}`}>{formatTime(a.since)}</TableCell>
             </TableRow>

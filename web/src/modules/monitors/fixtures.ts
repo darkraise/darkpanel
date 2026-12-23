@@ -106,13 +106,14 @@ const DEFAULT = [shop, api, wiki, blog, database, mail, portal, router, status, 
 
 type Trouble = Pick<Place, "problem" | "detail" | "since">
 const trouble = (problem: string, detail: string, ago: number): Trouble => ({ problem, detail, since: at(ago) })
+const NO_TROUBLE: Trouble = { problem: "", detail: "", since: null }
 
 // list counts the monitors of each place, as the controller does.
 function list(monitors: Monitor[], troubles: Record<string, Trouble> = {}, over: Partial<MonitorList> = {}): MonitorList {
   const places = new Map<string, Place>()
   for (const { placeId, placeName, state } of monitors) {
     if (placeId === "") continue
-    const p = places.get(placeId) ?? { id: placeId, name: placeName, problem: "", detail: "", since: null, ...troubles[placeId], monitors: 0, unmeasured: 0 }
+    const p = places.get(placeId) ?? { id: placeId, name: placeName, ...(troubles[placeId] ?? NO_TROUBLE), monitors: 0, unmeasured: 0 }
     places.set(placeId, { ...p, monitors: p.monitors + 1, unmeasured: p.unmeasured + (state === "unmeasured" ? 1 : 0) })
   }
   const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1)

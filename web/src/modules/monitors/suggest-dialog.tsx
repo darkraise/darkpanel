@@ -31,6 +31,7 @@ const AT_PLACE = 200
 const IN_FLEET = 500
 
 const TEST_TIMEOUT = 10 // seconds, as the monitors get it
+const TESTED = ["placeId", "checks"]
 
 const TEXTS = { title: "Suggest monitors", description: "Names Darkpanel knows. Nothing is added until you choose." }
 
@@ -127,7 +128,7 @@ function Result({ tested, testing }: { tested: Tested | undefined; testing: bool
   const status = tested.passed ? "ok" : "error"
   const Icon = statusIcon[status]
   return (
-    <span className={`flex items-start gap-1.5 max-w-[16cqi] ${WRAPPED}`}>
+    <span className={`flex max-w-[19cqi] items-start gap-1.5 ${WRAPPED}`}>
       <Icon aria-hidden className={`size-3.5 shrink-0 translate-y-0.5 ${statusText[status]}`} />
       {tested.passed ? answerText(tested) : sentence(tested.detail)}
     </span>
@@ -160,7 +161,7 @@ function Row({ id, suggestion: s, ticked, full, testing, tested, error, onTick }
             aria-describedby={error !== undefined ? `${id}-note` : undefined}
             onCheckedChange={(on) => onTick(on === true)}
           />
-          <div className={`max-w-[20cqi] ${WRAPPED}`}>
+          <div className={`max-w-[18cqi] ${WRAPPED}`}>
             <Label htmlFor={id}>{s.name}</Label>
             {error !== undefined && (
               <p id={`${id}-note`} className="text-sm text-destructive-text">
@@ -171,10 +172,10 @@ function Row({ id, suggestion: s, ticked, full, testing, tested, error, onTick }
         </div>
       </TableCell>
       <TableCell data-label="Address" className={STACKED_CELL}>
-        <div className={`max-w-[24cqi] font-mono text-xs ${WRAPPED}`}>{s.target}</div>
+        <div className={`max-w-[20cqi] font-mono text-xs ${WRAPPED}`}>{s.target}</div>
       </TableCell>
       <TableCell data-label="Found in" className={STACKED_CELL}>
-        <div className={`max-w-[18cqi] ${WRAPPED}`}>{s.sources.join(", ")}</div>
+        <div className={`max-w-[16cqi] ${WRAPPED}`}>{s.sources.join(", ")}</div>
       </TableCell>
       <TableCell data-label="Belongs to" className={STACKED_CELL}>
         <div className={`max-w-[12cqi] ${WRAPPED}`}>{s.hostName || "—"}</div>
@@ -212,7 +213,7 @@ function Suggestions({ known, hosts, list, hidden, onCancel, onReview }: FramePr
       }),
   })
   const asked = test.variables ?? []
-  const untested = test.error === null ? {} : refusedFields(test.error, ["placeId", "checks"])
+  const untested = test.error === null ? {} : refusedFields(test.error, TESTED)
   let said = ""
   if (test.isPending) said = `Testing ${asked.length === 1 ? "1 name" : `${asked.length} names`} from ${place}…`
   else if (test.data !== undefined && test.data.problem !== "") said = `The test could not run: ${test.data.problem}.`
@@ -246,7 +247,9 @@ function Suggestions({ known, hosts, list, hidden, onCancel, onReview }: FramePr
     if (!ready(form)) return
     test.mutate(chosen, {
       onSuccess: (answer) => setResults((old) => ({ ...old, ...Object.fromEntries(answer.results.map((r) => [r.id, r])) })),
-      onError: () => focusFirstInvalid(form),
+      onError: (err) => {
+        if (refusedFields(err, TESTED)[""] === undefined) focusFirstInvalid(form)
+      },
     })
   }
 
@@ -293,7 +296,7 @@ function Suggestions({ known, hosts, list, hidden, onCancel, onReview }: FramePr
         {suggestions.length > most && <p className="min-w-0 text-sm wrap-anywhere text-muted-foreground">{why}</p>}
       </div>
       <div className={STACKED_FRAME}>
-        <Table aria-label="Suggestions" className={STACKED_TABLE}>
+        <Table aria-label="Suggestions" className={`${STACKED_TABLE} @3xl:[&_td]:px-2 @3xl:[&_th]:px-2`}>
           <TableHeader className={STACKED_HEAD}>
             <TableRow>
               <TableHead>Name</TableHead>

@@ -136,7 +136,11 @@ function Settings({ monitor, definition, hosts, hidden, onCancel, onReview }: Mo
       focusFirstInvalid(form)
       return
     }
-    test.mutate(asked, { onError: () => focusFirstInvalid(form) })
+    test.mutate(asked, {
+      onError: (err) => {
+        if (refusedFields(err, FIELDS)[""] === undefined) focusFirstInvalid(form)
+      },
+    })
   }
 
   return (
