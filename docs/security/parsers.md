@@ -21,6 +21,8 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `wg.parseLink` | the kernel's answer about a network interface | `./internal/platform/wg` | `FuzzParseDevice` | - |
 | `wg.parseDevice` | the kernel's answer about a WireGuard interface | `./internal/platform/wg` | `FuzzParseDevice` | - |
 | `wg.ParseKey` | a WireGuard key, as a person typed it | `./internal/platform/wg` | `FuzzParseKey` | - |
+| `wireguard.readRecord` | the record of a WireGuard network on its host | `./internal/modules/wireguard` | `FuzzRecord` | - |
+| `wireguard.readSeen` | the saved addresses of a WireGuard network's peers | `./internal/modules/wireguard` | `FuzzRecord` | - |
 | `platform.scanMarkers` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.replaceBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.removeBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
