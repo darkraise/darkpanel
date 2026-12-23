@@ -1026,7 +1026,7 @@
           },
           "stranger": {
             "type": "string",
-            "description": "For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in, but the host has private addresses only), refused, unreachable (the port is bound to an address the internet does not reach) or unknown (note says why)."
+            "description": "For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in at a private address that a default route leaves from), refused, unreachable (the port is bound to no address that the internet could reach) or unknown (note says why)."
           },
           "origin": {
             "type": "string",

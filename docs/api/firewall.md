@@ -538,7 +538,7 @@ Returned in the `output` field of the response.
 | `rows[].classes[].note` | string | no |  |
 | `rows[].classes[].origin` | string | no | Where the rule that decides about a stranger comes from: policy, ufw, ufw-framework, darkpanel, docker, tailscale or other. |
 | `rows[].classes[].range` | string | no |  |
-| `rows[].classes[].stranger` | string | no | For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in, but the host has private addresses only), refused, unreachable (the port is bound to an address the internet does not reach) or unknown (note says why). |
+| `rows[].classes[].stranger` | string | no | For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in at a private address that a default route leaves from), refused, unreachable (the port is bound to no address that the internet could reach) or unknown (note says why). |
 | `rows[].classes[].verdict` | string | yes |  |
 | `rows[].container` | object or null | no |  |
 | `rows[].family` | string | yes |  |

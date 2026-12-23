@@ -24,6 +24,8 @@ const (
 	evUnknown  = "unknown"
 )
 
+const evTooMany = "too many partitions"
+
 // Input is everything one exposure evaluation reads: one family's ruleset and
 // the host's interfaces. It holds no host state of its own.
 type Input struct {
@@ -60,7 +62,7 @@ type Verdict struct {
 	DecidedBy string    `json:"decidedBy,omitempty"`
 	Allowed   []Allowed `json:"allowed,omitempty"`
 	Note      string    `json:"note,omitempty"`
-	Stranger  string    `json:"stranger,omitempty" jsonschema_description:"For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in, but the host has private addresses only), refused, unreachable (the port is bound to an address the internet does not reach) or unknown (note says why)."`
+	Stranger  string    `json:"stranger,omitempty" jsonschema_description:"For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in at a private address that a default route leaves from), refused, unreachable (the port is bound to no address that the internet could reach) or unknown (note says why)."`
 	Origin    string    `json:"origin,omitempty" jsonschema_description:"Where the rule that decides about a stranger comes from: policy, ufw, ufw-framework, darkpanel, docker, tailscale or other."`
 }
 
@@ -81,9 +83,11 @@ type evRun struct {
 }
 
 // evPoint is where a class's packets enter: a probe interface with the
-// destination its packets carry, or the loopback output path.
+// destination its packets carry, or the loopback output path. A point with an
+// out-interface is one of packets that the host forwards.
 type evPoint struct {
 	iface string
+	out   string
 	dst   netip.Addr
 	local bool
 }
@@ -98,19 +102,43 @@ type evProbe struct {
 // Evaluate returns one verdict per source class of in.Family that applies to
 // the host, in the order Classes lists them.
 func Evaluate(in Input, t Target) []Verdict {
+	r := newRun(in, t)
+	var out []Verdict
+	for _, c := range Classes(in.Private, in.Family) {
+		if v, ok := r.class(c); ok {
+			if c.Name == "internet" {
+				r.stranger(&v)
+			}
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func newRun(in Input, t Target) evRun {
 	r := evRun{in: in, t: t, ports: PortAtoms(nil), maxProbes: cmp.Or(in.MaxProbes, DefaultMaxProbes)}
 	if in.Rules != nil {
 		var sports []PortRange
 		r.srcs, _, sports = Cuts(in.Rules)
 		r.ports = PortAtoms(sports)
 	}
-	var out []Verdict
-	for _, c := range Classes(in.Private, in.Family) {
-		if v, ok := r.class(c); ok {
-			out = append(out, v)
-		}
+	return r
+}
+
+// packet is the first packet of a new connection from src for the target.
+func (r *evRun) packet(src netip.Addr, sport uint16, pt evPoint) fwstate.Packet {
+	p := fwstate.Packet{
+		Family: r.in.Family, Path: "input", InIface: pt.iface,
+		Src: src, Dst: pt.dst, SrcPort: sport, DstPort: r.t.Port,
+		Proto: strings.ToLower(r.t.Proto), CtState: "NEW",
 	}
-	return out
+	switch {
+	case pt.local:
+		p.Path, p.InIface, p.OutIface = "output", "", "lo"
+	case pt.out != "":
+		p.Path, p.OutIface = "forward", pt.out
+	}
+	return p
 }
 
 func (r *evRun) class(c Class) (Verdict, bool) {
@@ -147,27 +175,19 @@ func (r *evRun) decide(c Class, v *Verdict) {
 	atoms, points := r.atoms(c), r.points(c)
 	count := len(atoms) * len(points) * len(r.ports)
 	if count > r.maxProbes {
-		v.Verdict, v.Note = evUnknown, "too many partitions"
+		v.Verdict, v.Note = evUnknown, evTooMany
 		return
 	}
 	if count == 0 {
 		v.Verdict, v.Note = evUnknown, "no interface to probe"
 		return
 	}
-	proto := strings.ToLower(r.t.Proto)
 	probes := make([]evProbe, 0, count)
 	for _, a := range atoms {
 		for _, pt := range points {
 			for _, pr := range r.ports {
-				pkt := fwstate.Packet{
-					Family: r.in.Family, Path: "input", InIface: pt.iface,
-					Src: a.From, Dst: pt.dst, SrcPort: pr.From, DstPort: r.t.Port,
-					Proto: proto, CtState: "NEW",
-				}
-				if pt.local {
-					pkt.Path, pkt.InIface, pkt.OutIface = "output", "", "lo"
-				}
-				probes = append(probes, evProbe{atom: a, point: pt, port: pr, res: eval.Evaluate(r.in.Rules, pkt, r.in.Route)})
+				res := eval.Evaluate(r.in.Rules, r.packet(a.From, pr.From, pt), r.in.Route)
+				probes = append(probes, evProbe{atom: a, point: pt, port: pr, res: res})
 			}
 		}
 	}
@@ -335,14 +355,11 @@ func (r *evRun) points(c Class) []evPoint {
 	concrete := r.t.Addr.IsValid() && !r.t.Addr.IsUnspecified()
 	var out []evPoint
 	for _, i := range r.in.Ifaces {
-		if !i.Up {
-			continue
-		}
+		in := i.entry()
 		if c.Name == "tailnet" {
-			if !i.Tailnet {
-				continue
-			}
-		} else if i.Loopback || i.Tailnet || i.Bridge || i.BridgePort {
+			in = i.Up && i.Tailnet
+		}
+		if !in {
 			continue
 		}
 		if concrete {

@@ -25,7 +25,36 @@ type Iface struct {
 	// BridgePort is an interface enslaved to a bridge, such as a container's
 	// veth: the IP layer sees its packets arrive on the bridge, never on it.
 	BridgePort bool
+	Default    bool // a default route of the family leaves through it
 	Addrs      []netip.Addr
+}
+
+// entry reports whether packets of other hosts arrive on i, those of the
+// tailnet aside. A Docker bridge is no way in for them, unless a default
+// route leaves through it: then it is the host's own bridge, which its
+// containers share.
+func (i Iface) entry() bool {
+	return i.Up && !i.Loopback && !i.Tailnet && !i.BridgePort && (!i.Bridge || i.Default)
+}
+
+// Outside returns the interfaces that strangers come in by: those that a
+// default route leaves through or, without one, all that packets of other
+// hosts arrive on.
+func Outside(ifaces []Iface) []Iface {
+	var entries, uplinks []Iface
+	for _, i := range ifaces {
+		if !i.entry() {
+			continue
+		}
+		entries = append(entries, i)
+		if i.Default {
+			uplinks = append(uplinks, i)
+		}
+	}
+	if uplinks == nil {
+		return entries
+	}
+	return uplinks
 }
 
 // Class is one source class a port can be reached from.
@@ -71,7 +100,7 @@ func Cuts(rs *netfilter.Ruleset) (srcs []netip.Prefix, ifaces []string, sports [
 				for _, m := range r.Matches {
 					for _, o := range m.Options {
 						if (o.Name == "sport" || o.Name == "sports") && len(o.Values) > 0 {
-							sports = append(sports, ptSportRanges(o.Values[0])...)
+							sports = append(sports, ptPortRanges(o.Values[0])...)
 						}
 					}
 				}
@@ -88,10 +117,10 @@ func Cuts(rs *netfilter.Ruleset) (srcs []netip.Prefix, ifaces []string, sports [
 	return slices.Compact(srcs), slices.Compact(ifaces), slices.Compact(sports)
 }
 
-// ptSportRanges reads a comma list of the items n, a:b, :b and a:. An open
+// ptPortRanges reads a comma list of the items n, a:b, :b and a:. An open
 // start is 0 and an open end is 65535, as iptables reads them. An item that
 // is not a number, or that runs backwards, is skipped.
-func ptSportRanges(list string) []PortRange {
+func ptPortRanges(list string) []PortRange {
 	var out []PortRange
 	for item := range strings.SplitSeq(list, ",") {
 		from, to, isRange := strings.Cut(item, ":")
