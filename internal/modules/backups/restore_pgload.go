@@ -693,11 +693,17 @@ func (l *pgRestore) afterWhole(ctx context.Context, end pgEnd, dumpErr error) *p
 		return nil
 	}
 	text := "database " + l.t.db + " holds the whole dump, but " + why + l.withoutRows()
-	if l.noRights != nil {
+	switch {
+	case l.noRights != nil:
 		text += giveAgain
+	case l.noLater != nil:
+		text += openLater
 	}
 	return &pgFailure{code: code, why: why, text: text}
 }
+
+// openLater is what to do about laterClosed.
+const openLater = "; to open them, drop the database and restore again"
 
 // laterClosed says what is missing while noLater is set.
 func (l *pgRestore) laterClosed() string {
@@ -827,8 +833,9 @@ func (l *pgRestore) endNew(ctx context.Context, end pgEnd, dumpErr error) *pgFai
 	// The rights come last in a dump, so a load that broke off leaves tables
 	// without them, and the next one over this database takes them from its dump.
 	if end.whole {
-		l.settled(ctx)
-		l.noLater = l.tidy.giveLater(ctx, l.t.db, l.load.choice.Later)
+		if l.noLater = l.tidy.giveLater(ctx, l.t.db, l.load.choice.Later); l.noLater == nil {
+			l.settled(ctx)
+		}
 	}
 	if end.whole && end.code == 0 {
 		return l.afterWhole(ctx, end, dumpErr)
@@ -895,7 +902,7 @@ func (l *pgRestore) endNew(ctx context.Context, end pgEnd, dumpErr error) *pgFai
 	}
 	if l.noLater != nil {
 		_, cause := failure(l.noLater, l.secrets)
-		text += "; " + l.laterClosed() + ": " + cause
+		text += "; " + l.laterClosed() + ": " + cause + openLater
 	}
 	text += l.withoutRows()
 	code = errcode.DatabasesEngineRefused

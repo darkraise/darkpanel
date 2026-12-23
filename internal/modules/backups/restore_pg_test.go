@@ -967,8 +967,12 @@ func TestLoadFailsNew(t *testing.T) {
 		"database shop_copy holds the whole dump, but " + closed:     nil,
 		"database shop_copy holds the dump except for: x; " + closed: {onPG(stderr("pg_restore: error: x\n" + ignored(1)))},
 	} {
-		if _, msg := newPGRig(t, slices.Concat(works, more)...).text(intoCopy, errcode.DatabasesEngineRefused); msg != says {
-			t.Errorf("the error says %q, want %q", msg, says)
+		r := newPGRig(t, slices.Concat(works, more)...)
+		if _, msg := r.text(intoCopy, errcode.DatabasesEngineRefused); msg != says+openLater {
+			t.Errorf("the error says %q, want %q", msg, says+openLater)
+		}
+		if owed := r.tableRights(); owed == "" {
+			t.Errorf("%s: the next restore does not know that a restore made the database", says)
 		}
 	}
 }
