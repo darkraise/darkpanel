@@ -28,6 +28,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/npm"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale"
+	"github.com/darkraise/darkpanel/internal/modules/tailscale/link"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/update"
 	"github.com/darkraise/darkpanel/test/harness/release"
@@ -415,10 +416,11 @@ func (r *m14hRun) joinInput(h *m14hPeer, install bool) wire.JoinInput {
 	return wire.JoinInput{ServerHostID: r.own.id, HostID: h.id, Tags: []string{m14hTag}, Install: install}
 }
 
-// logout is the button "Log out" of a host's Tailscale tab.
+// logout is the button "Log out" of a host's Tailscale tab. The panel listens at the address that the controller's host
+// has in the network, so its guard refuses that until a person overrides it.
 func (r *m14hRun) logout(t *testing.T, h *m14hPeer) {
 	t.Helper()
-	r.change(t, h.id, "tailscale.node.logout", tailscale.LogoutInput{})
+	r.change(t, h.id, "tailscale.node.logout", tailscale.LogoutInput{Guarded: core.Guarded{Overrides: []string{link.GuardID}}})
 	if n := r.node(t, h); n.BackendState != "NeedsLogin" || n.Self != nil {
 		t.Fatalf("after its logout %s is %s", h.name, m3JSON(n))
 	}
@@ -432,12 +434,13 @@ func (r *m14hRun) node(t *testing.T, h *m14hPeer) (n m14hNode) {
 	return n
 }
 
-// key makes a key that signs devices in. Its text comes with the answer to the change and never again.
+// key makes a key that signs devices in. Its text is taken once, after the change has ended.
 func (r *m14hRun) key(t *testing.T, in wire.KeyCreateInput) string {
 	t.Helper()
 	var k wire.NewJoinKey
-	if _, err := r.f.api.Apply(r.ctx, r.own.id, "headscale.key.create/v1", in, &k); err != nil || k.Key == "" {
-		t.Fatalf("headscale.key.create: %v, and a key of %d characters", err, len(k.Key))
+	r.b.take(t, r.change(t, r.own.id, "headscale.key.create", in).ID, &k)
+	if k.Key == "" {
+		t.Fatal("headscale.key.create ended without a key")
 	}
 	return k.Key
 }
