@@ -189,9 +189,10 @@ flow would be dropped, rejected or cannot be decided, the plan fails the guard
 
 On a WireGuard interface, whoever made it, only the addresses that its peers may
 use can arrive. The guard asks about no others there, and checks a session that
-comes through the tunnel on that interface alone. A session whose tunnel or
-address is gone protects nothing any more. When the guard cannot read the peers,
-it takes every address for one that could arrive.
+comes through the tunnel on that interface alone. A listener at an address that
+only such interfaces have is checked for their peers alone. A session whose
+tunnel or address is gone protects nothing any more. When the guard cannot read
+the peers, it takes every address for one that could arrive.
 
 You can override the guard when you know better, for example when you reach
 the host another way. On the command line, add `--override firewall.lockout`.
