@@ -22,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/stacks"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/update"
 )
 
 const (
@@ -140,6 +141,7 @@ func (r *m12Run) stacks(t *testing.T) {
 		// Before the steps that freeze a task unit: this deploy is one.
 		{"auto", false, func(t *testing.T) { r.stackAuto(t, pushed, data) }},
 		{"agent-restart", false, func(t *testing.T) { r.stackAgentRestart(t, file) }},
+		{"silent-server", false, r.stackSilentServer},
 	})
 }
 
@@ -375,6 +377,37 @@ func (r *m12Run) stackAgentRestart(t *testing.T, file string) {
 		t.Errorf("the update across the restart answers %s and runs version %s, want app changed to 2", m3JSON(u), r.version(t, m12App+"-app-1"))
 	}
 	r.stackKept(t, "the update across an agent restart", commit)
+}
+
+// stackSilentServer: a Git server that takes connections and never answers
+// keeps a fetch running for minutes, and the controller waiting for it. That
+// holds up neither the controller nor the agent when a rollout replaces them.
+func (r *m12Run) stackSilentServer(t *testing.T) {
+	const name, unit = "m12-silent", "m12-silent.service"
+	r.root(t, "systemd-run --quiet --collect --unit="+unit+" python3 -c "+m3Quote(`import socket
+server, held = socket.create_server(("127.0.0.1", 2222)), []
+while True: held.append(server.accept())`))
+	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl stop "+unit) })
+	r.apply(t, "stacks.stack.create", stacks.CreateInput{Name: name, URL: "ssh://m12git@127.0.0.1:2222/home/m12git/silent.git", Auth: "key"}, nil)
+	fetching := func(ctx context.Context) error { return r.inUnit(ctx, update.AgentUnit, "/git") }
+	r.eventually(t, 2*time.Minute, fetching)
+	// 0.3.3 is as good as versionGood, which another step may have rolled out.
+	ro := followRollout(r.ctx, t, r.f, startRollout(r.ctx, t, r.f, versionReboot).ID, pollInterval, nil)
+	if ro.State != core.RolloutSucceeded {
+		t.Fatalf("the rollout to %s beside a fetch that hangs ended %s, want %s: %s", versionReboot, ro.State, core.RolloutSucceeded, m3JSON(ro))
+	}
+	requireFleetVersion(r.ctx, t, r.f, versionReboot)
+
+	// The fetch that was cut off is made again, and ends with its server.
+	r.eventually(t, 2*time.Minute, fetching)
+	r.root(t, "systemctl stop "+unit)
+	r.eventually(t, time.Minute, func(context.Context) error {
+		if got := r.detail(t, name).FetchResult; got != "unreachable" {
+			return fmt.Errorf("harness: the fetch from the stopped server is recorded as %q, want unreachable", got)
+		}
+		return nil
+	})
+	r.apply(t, "stacks.stack.delete", stacks.DeleteInput{Name: name}, nil)
 }
 
 // images checks, updates and undoes a project's image from a registry under
