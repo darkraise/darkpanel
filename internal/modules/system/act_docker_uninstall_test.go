@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
@@ -19,7 +20,12 @@ func TestDockerUninstallRefusals(t *testing.T) {
 		text  string
 	}{
 		{"integration on", `{"purge":false}`, func(h *sysHost) { h.firewallDockerIntegration(true) }, "system.firewall_integration_on", "firewall.docker.disable"},
-		{"firewall change pending", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-fw", "firewall.rules.apply", "awaiting_confirmation") }, "system.firewall_pending", "c-fw"},
+		{"firewall change pending", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-fw", "firewall.rules.apply", core.StatePending) }, "system.firewall_pending", "c-fw"},
+		{"firewall change to repair", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-fw", "firewall.docker.disable", core.StateNeedsRepair) }, "system.firewall_pending", "c-fw"},
+		{"stack being deployed", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-st", "stacks.stack.deploy", core.StateApplying) }, "system.change_pending", "c-st (stacks.stack.deploy, applying)"},
+		{"update being undone", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-up", "docker.compose.update", core.StateUndoing) }, "system.change_pending", "c-up"},
+		{"update to repair", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-up", "docker.compose.update", core.StateNeedsRepair) }, "system.change_pending", "c-up"},
+		{"backup run", `{"purge":false}`, func(h *sysHost) { h.hold("compose:shop", "backup-run:nightly") }, "system.change_pending", "backup run nightly"},
 		{"labelled containers", `{"purge":false}`, func(h *sysHost) {
 			h.dockerDaemon(true)
 			h.dockerCounts(2, 1, 1, map[string]string{"npm-1": "npm", "derp-1": "derp"})
@@ -135,9 +141,11 @@ func TestDockerUninstallStillRefusesOtherProtectedRemovals(t *testing.T) {
 func TestDockerUninstallTaskRechecksTheRefusals(t *testing.T) {
 	h := dockerUninstallHost(t)
 	h.plan(t, "system.docker.uninstall", `{"purge":false}`)
-	h.pendingChange("c-fw", "firewall.docker.enable", "applying")
+	h.pendingChange("c1", "system.docker.uninstall", "applying") // the uninstall's own change: applyTask names it c1
+	h.pendingChange("c-st", "stacks.stack.deploy", "applying")
 	_, err := h.applyTask("system.docker.uninstall", `{"purge":false}`)
-	if errcode.From(err).Code != errcode.SystemFirewallPending || slices.Contains(h.calls(), runVec("remove", sortedDockerPackages)) {
+	if d := errcode.From(err); d.Code != errcode.SystemChangePending || !strings.Contains(d.Detail, "c-st") || strings.Contains(d.Detail, "c1 ") ||
+		slices.Contains(h.calls(), runVec("remove", sortedDockerPackages)) {
 		t.Fatalf("err = %v calls=%v", err, h.calls())
 	}
 }

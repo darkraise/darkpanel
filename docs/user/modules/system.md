@@ -122,7 +122,7 @@ package or apt would remove it as a consequence. Protected are:
 | `system.protected_package` | The change would remove a protected package. | Remove it by hand only if you mean to. |
 | `system.removal_refused` | The change would remove packages you did not name. | Remove them by hand first if that is intended. |
 | `system.unattended_absent` | `unattended-upgrades` is not installed. | Install it, then switch automatic updates on. |
-| `system.change_pending` | A change on the host is still applying or awaiting confirmation. | Finish or settle it before rebooting. |
+| `system.change_pending` | Something on the host has not ended: a change that is being applied or undone, goes on after a restart of the agent or awaits its confirmation, or a backup run that has containers stopped or dumps a database. The message names each. | Wait for it, or confirm or revert the change, before rebooting. A change that needs a repair does not hold a reboot back, but it does hold back the removal of Docker. |
 | `system.logind_refused` | logind refused the reboot. | The error names logind's reason, such as an inhibitor. |
 | `system.apt_failed` | apt failed for another reason. | The error quotes the failing package and the end of apt's output. |
 

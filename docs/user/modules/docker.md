@@ -85,8 +85,11 @@ The uninstall is refused with:
 
 - `system.firewall_integration_on` while the firewall's Docker integration is
   on: turn it off first with `firewall.docker.disable`;
-- `system.firewall_pending` while a firewall change still awaits its
-  confirmation: keep or revert it first;
+- `system.firewall_pending` while a firewall change awaits its confirmation or
+  needs a repair: keep, revert or repair it first;
+- `system.change_pending` while any other change on the host has not ended, such
+  as the deploy of a stack, or a backup run has containers stopped or dumps a
+  database: wait for it, and settle a change that waits for you;
 - `system.docker_labelled` while a container belongs to another Darkpanel
   module, such as Nginx Proxy Manager: remove it on that module's page first;
 - `system.purge_refused` for a purge when the Docker daemon does not answer,

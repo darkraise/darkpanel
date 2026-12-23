@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -46,31 +48,29 @@ func (m module) rebootAction() core.ActionDef {
 
 type rebootHandler struct{ m module }
 
-// pendingChanges refuses while another change on the host is applying or
-// awaiting confirmation: a reboot would cut it off or revert it.
+// pendingChanges refuses while a reboot would cut something on the host off,
+// or revert a change that awaits its confirmation. Of a change that needs a
+// repair nothing runs.
 func pendingChanges(ctx context.Context, env core.Env) error {
-	rows, err := env.DB.Read().QueryContext(ctx,
-		`SELECT id, action, state FROM core_changes WHERE state IN (?, ?) AND id != ? ORDER BY id`,
-		core.StateApplying, core.StateAwaitingConfirmation, env.ChangeID)
+	open, err := lifecycle.Holders(ctx, env.DB, env.ChangeID)
 	if err != nil {
-		return fmt.Errorf("system: read the pending changes: %w", err)
+		return fmt.Errorf("system: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	var pending []string
-	for rows.Next() {
-		var id, action, state string
-		if err := rows.Scan(&id, &action, &state); err != nil {
-			return fmt.Errorf("system: read the pending changes: %w", err)
-		}
-		pending = append(pending, fmt.Sprintf("%s (%s, %s)", id, action, state))
+	open = slices.DeleteFunc(open, func(h lifecycle.Holder) bool { return h.State == core.StateNeedsRepair })
+	return refuseOpen(errcode.SystemChangePending, "finish or settle these before rebooting: ", open)
+}
+
+// refuseOpen refuses with code and detail, naming each of open, unless there
+// is none.
+func refuseOpen(code errcode.Code, detail string, open []lifecycle.Holder) error {
+	if len(open) == 0 {
+		return nil
 	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("system: read the pending changes: %w", err)
+	names := make([]string, len(open))
+	for i, h := range open {
+		names[i] = h.String()
 	}
-	if len(pending) > 0 {
-		return errcode.New(errcode.SystemChangePending, "finish or settle these changes before rebooting: "+strings.Join(pending, ", "))
-	}
-	return nil
+	return errcode.New(code, detail+strings.Join(names, ", "))
 }
 
 func (h rebootHandler) Plan(ctx context.Context, env core.Env, _ RebootInput) (core.PlanOutcome, error) {

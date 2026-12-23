@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -125,6 +126,31 @@ func TestReserveRefusals(t *testing.T) {
 				t.Errorf("lock rows = %d, want %d", n, before)
 			}
 		})
+	}
+}
+
+// A guard asks who has not finished on this host: a change until it ended, by
+// the states that an agent's engine gives it, and a backup run while it holds a
+// lock.
+func TestHolders(t *testing.T) {
+	f := newFixture(t)
+	f.apply(alice, f.plan(alice, refAdd, `{"name":"done","value":"1"}`).PlanID, core.ApplyOptions{})
+	own := f.holds(core.ClassIrreversible, core.StateApplying, "own")
+	var want []Holder
+	for _, state := range []string{core.StateApplying, core.StateUndoing, core.StateRecovering, core.StateNeedsRepair} {
+		want = append(want, Holder{Owner: f.holds(core.ClassCompensable, state, "key "+state), Action: refAdd.Name, State: state})
+	}
+	v := f.pending(`{"name":"a","value":"1"}`)
+	want = append(want, Holder{Owner: v.ID, Action: v.Action, State: core.StatePending}, Holder{Owner: "backup-run:nightly"}, Holder{Owner: opA})
+	f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly'), ('compose:blog', 'backup-run:nightly'), ('*', ?)", opA)
+	got, err := Holders(context.Background(), f.db, own)
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Holders = %+v, %v\nwant %+v", got, err, want)
+	}
+	for i, says := range map[int]string{0: want[0].Owner + " (fix.item.add, applying)", 5: "backup run nightly", 6: "update operation 01OPA"} {
+		if s := want[i].String(); s != says {
+			t.Errorf("%+v says %q, want %q", want[i], s, says)
+		}
 	}
 }
 

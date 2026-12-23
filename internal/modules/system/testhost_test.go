@@ -432,8 +432,17 @@ func (h *sysHost) exec(query string, args ...any) { //nolint:unused // shared he
 	}
 }
 
-// pendingChange inserts a change of action in state into the agent DB's core_changes.
-func (h *sysHost) pendingChange(id, action, state string) { h.change(id, action, state, "") } //nolint:unused // shared helper of the system module's action tests
+// pendingChange inserts a change of action in state into the agent DB's core_changes, with the lock that the
+// engine keeps for it until it has ended.
+func (h *sysHost) pendingChange(id, action, state string) { //nolint:unused // shared helper of the system module's action tests
+	h.change(id, action, state, "")
+	h.hold("key of "+id, id)
+}
+
+// hold gives the lock key to owner.
+func (h *sysHost) hold(key, owner string) { //nolint:unused // shared helper of the system module's action tests
+	h.exec(`INSERT INTO core_locks (key, owner) VALUES (?, ?)`, key, owner)
+}
 
 func (h *sysHost) change(id, action, state, output string) { //nolint:unused // shared helper of the system module's action tests
 	at := h.clock.Now().UTC().Format(time.RFC3339Nano)
@@ -449,6 +458,7 @@ func (h *sysHost) change(id, action, state, output string) { //nolint:unused // 
 }
 
 func (h *sysHost) clearChanges() { //nolint:unused // shared helper of the system module's action tests
+	h.exec(`DELETE FROM core_locks`)
 	h.exec(`DELETE FROM core_changes`)
 	h.exec(`DELETE FROM core_plans`)
 }

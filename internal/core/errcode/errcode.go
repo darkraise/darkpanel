@@ -363,7 +363,7 @@ var registry = map[Code]info{
 	SystemProtectedPackage:           {http.StatusConflict, "Protected package"},
 	SystemRemovalRefused:             {http.StatusConflict, "Removal refused"},
 	SystemUnattendedAbsent:           {http.StatusConflict, "unattended-upgrades is not installed"},
-	SystemChangePending:              {http.StatusConflict, "Another system change is pending"},
+	SystemChangePending:              {http.StatusConflict, "The host has unfinished work"},
 	SystemDockerPresent:              {http.StatusConflict, "Docker already installed"},
 	SystemDockerRepoConflict:         {http.StatusConflict, "Conflicting Docker repository"},
 	SystemDockerKeyring:              {http.StatusConflict, "Conflicting Docker keyring"},

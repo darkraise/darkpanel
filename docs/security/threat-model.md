@@ -386,7 +386,7 @@ The `system` module runs apt and dpkg as root on agent hosts, schedules reboots 
 - A hostile or failed package source, including Docker's repository, or a second Docker source that overrides it.
 - Docker data loss: a purge that follows a symlink, crosses onto another mount, deletes a custom `data-root`, or runs while Darkpanel-managed containers still exist.
 - A Docker uninstall that leaves the firewall's Docker integration on, or that a pending firewall revert turns back on, for a host without Docker.
-- A reboot while another change is applying or awaiting confirmation, which cuts the change off or reverts it.
+- A reboot or a removal of Docker while another change or a backup run has not ended, which cuts it off or reverts it.
 
 #### Mitigations
 
@@ -395,8 +395,8 @@ The `system` module runs apt and dpkg as root on agent hosts, schedules reboots 
 - Every change is a planned, audited action; irreversible ones need the typed host name, a purging uninstall `purge docker on <host>` (`internal/modules/system`).
 - Docker's keyring is embedded and pinned by fingerprint, another `download.docker.com` entry refuses the install, Docker's list is refreshed alone and any fetch or signature failure refuses it, and the uninstall removes only the files the ownership store records as Darkpanel's (`internal/modules/system/docker_repo.go`, `internal/modules/system/act_docker_uninstall.go`).
 - The purge deletes only `/var/lib/docker` and `/var/lib/containerd`, through directory descriptors, never following a symlink or crossing a mount, and the plan runs the same checks; a custom `data-root` is named and left alone; the purge is refused when the daemon cannot list containers and volumes (`internal/platform/purge.go`).
-- The Docker uninstall refuses while the firewall's Docker integration is on, while a firewall change is applying or awaiting confirmation, and while a container carries Darkpanel's module label (`internal/modules/system/act_docker_uninstall.go`).
-- A reboot goes through logind's `ScheduleShutdown` 15 seconds ahead, honours inhibitor locks and is refused while another change on the host is applying or awaiting confirmation (`internal/platform/reboot.go`, `internal/modules/system/act_reboot.go`).
+- The Docker uninstall refuses while the firewall's Docker integration is on, while a change on the host has not ended or a backup run holds a lock, and while a container carries Darkpanel's module label (`internal/modules/system/act_docker_uninstall.go`).
+- A reboot goes through logind's `ScheduleShutdown` 15 seconds ahead, honours inhibitor locks and is refused while another change on the host is being applied or undone, goes on after a restart of the agent or awaits its confirmation, and while a backup run holds a lock. The engine's locks say so (`internal/platform/reboot.go`, `internal/modules/system/act_reboot.go`, `internal/core/lifecycle/reserve.go`).
 
 #### Residual risk
 

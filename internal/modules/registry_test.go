@@ -74,6 +74,12 @@ func TestRegistrationRules(t *testing.T) {
 			if s.Class == core.ClassRevertible && s.Side != core.SideAgent {
 				t.Errorf("action %s: revertible but %s-side", a.Ref(), s.Side)
 			}
+			// lifecycle.Holders tells by the locks what has not ended on a host. An
+			// update of Darkpanel takes them all as an operation of its own.
+			if s.Side == core.SideAgent && s.Class != core.ClassRead && len(s.LockKeys) == 0 && s.LockKeysFor == nil &&
+				!strings.HasPrefix(s.Name, "core.update.") {
+				t.Errorf("action %s: changes a host and has no lock key", a.Ref())
+			}
 			if def, ok := reg.Action(a.Ref()); !ok || def.Spec.Name != s.Name {
 				t.Errorf("action %s of module %s is not in the registry", a.Ref(), m.ID)
 			}

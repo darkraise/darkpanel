@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 )
 
 // dockerPurgePaths are the only paths the purge deletes, in this order.
@@ -57,8 +59,8 @@ type dockerInventory struct {
 	dataRoot                   string   // a data-root daemon.json sets, "" when none
 }
 
-// inventory refuses, in this order, while the firewall's Docker integration is on, while a firewall change is
-// unsettled, when Docker Engine is not installed, while a container carries a Darkpanel module label, and for a
+// inventory refuses, in this order, while the firewall's Docker integration is on, while something on the host has
+// not ended, when Docker Engine is not installed, while a container carries a Darkpanel module label, and for a
 // purge the daemon cannot inventory or a data path the purge would refuse.
 func (h dockerUninstallHandler) inventory(ctx context.Context, env core.Env, in DockerUninstallInput) (dockerInventory, error) {
 	var inv dockerInventory
@@ -77,7 +79,7 @@ func (h dockerUninstallHandler) inventory(ctx context.Context, env core.Env, in 
 		}
 		return inv, errcode.New(errcode.SystemFirewallIntegrationOn, detail)
 	}
-	if err := pendingFirewallChanges(ctx, env); err != nil {
+	if err := unfinished(ctx, env); err != nil {
 		return inv, err
 	}
 	versions, err := installedVersions(ctx, env)
@@ -268,32 +270,20 @@ func (m module) dockerDataRoot() (string, error) {
 	return "", nil
 }
 
-// pendingFirewallChanges refuses while a firewall change on the host is applying or awaiting confirmation: its
-// automatic revert could turn the Docker integration back on for a host without Docker.
-func pendingFirewallChanges(ctx context.Context, env core.Env) error {
-	rows, err := env.DB.Read().QueryContext(ctx,
-		`SELECT id, action, state FROM core_changes WHERE action LIKE 'firewall.%' AND state IN (?, ?) ORDER BY id`,
-		core.StateApplying, core.StateAwaitingConfirmation)
+// unfinished refuses while something on the host has not ended, since what uses Docker then fails and can be
+// neither undone nor repaired without it. The revert of a firewall change could turn the Docker integration back
+// on for a host without Docker.
+func unfinished(ctx context.Context, env core.Env) error {
+	open, err := lifecycle.Holders(ctx, env.DB, env.ChangeID)
 	if err != nil {
-		return fmt.Errorf("system: read the pending firewall changes: %w", err)
+		return fmt.Errorf("system: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	var pending []string
-	for rows.Next() {
-		var id, action, state string
-		if err := rows.Scan(&id, &action, &state); err != nil {
-			return fmt.Errorf("system: read the pending firewall changes: %w", err)
-		}
-		pending = append(pending, fmt.Sprintf("%s (%s, %s)", id, action, state))
+	firewall := slices.DeleteFunc(slices.Clone(open), func(h lifecycle.Holder) bool { return !strings.HasPrefix(h.Action, "firewall.") })
+	if err := refuseOpen(errcode.SystemFirewallPending,
+		"keep, revert or repair these firewall changes first; a revert could turn the Docker integration back on: ", firewall); err != nil {
+		return err
 	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("system: read the pending firewall changes: %w", err)
-	}
-	if len(pending) > 0 {
-		return errcode.New(errcode.SystemFirewallPending,
-			"keep or revert these firewall changes first; a revert could turn the Docker integration back on: "+strings.Join(pending, ", "))
-	}
-	return nil
+	return refuseOpen(errcode.SystemChangePending, "finish or settle these before removing Docker: ", open)
 }
 
 // firewallDockerFlag reads the firewall module's stored Docker integration flag from the agent DB; no row is
