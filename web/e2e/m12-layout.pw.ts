@@ -916,8 +916,10 @@ for (const theme of THEMES) {
           { op: "-", text: "3 containers of project shop, stopped and removed with the project's networks" },
           { op: "-", text: "volume shop_uploads and everything in it; it cannot be restored" },
           { op: " ", text: "last successful backup of volume shop_uploads: never backed up" },
-          { op: "-", text: "/var/lib/darkpanel-agent/stacks/shop/data and everything in it; it cannot be restored" },
-          { op: " ", text: "last successful backup of /var/lib/darkpanel-agent/stacks/shop/data: 2026-12-12 02:31 UTC" },
+          { op: "-", text: "/var/lib/darkpanel-data/stacks/shop/data and everything in it; it cannot be restored" },
+          { op: " ", text: "last successful backup of /var/lib/darkpanel-data/stacks/shop/data: 2026-12-12 02:31 UTC" },
+          { op: "-", text: "/var/lib/darkpanel-data/stacks/shop/repo cannot be restored from git alone: a container or somebody on the host wrote in it: cache/, state.json" },
+          { op: " ", text: "last successful backup of /var/lib/darkpanel-data/stacks/shop/repo: never backed up" },
         ],
       }
       await boot(page, here, true)
@@ -995,8 +997,8 @@ for (const theme of THEMES) {
       await menu("shop", "Delete")
       await shot("delete")
       await page.getByRole("checkbox", { name: "Also delete the volumes" }).click()
-      await page.getByRole("checkbox", { name: "Also delete the data directory" }).click()
-      await expect(page.getByText("The volumes and the data directory cannot be restored")).toBeVisible()
+      await page.getByRole("checkbox", { name: "Also delete the stack's data" }).click()
+      await expect(page.getByText("The volumes and the data cannot be restored")).toBeVisible()
       await shot("delete-data")
       await page.getByRole("button", { name: "Review change" }).click()
       await expect(page.getByLabel("Type shop to confirm")).toBeVisible()

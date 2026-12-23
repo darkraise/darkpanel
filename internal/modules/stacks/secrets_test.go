@@ -599,7 +599,7 @@ func TestDelete(t *testing.T) {
 			t.Errorf("%d volumes and %d containers are left, want every volume and the other project's container", len(r.docker.vols), len(r.docker.conts))
 		}
 		if out.Name != "shop" || out.ContainersRemoved != 2 || len(out.VolumesDeleted) != 0 || !slices.Equal(out.KeptVolumes, []string{"shop_cache", "shop_db"}) ||
-			out.KeptData != dir+"/data" {
+			!slices.Equal(out.KeptPaths, []string{dir + "/data"}) {
 			t.Errorf("output %+v", out)
 		}
 		if r.row("shop") != nil {
@@ -629,7 +629,7 @@ func TestDelete(t *testing.T) {
 		}
 		r.docker.vols = nil
 		_, out := r.deleted(in)
-		if out.KeptData != "" || len(out.KeptVolumes) != 0 {
+		if len(out.KeptPaths) != 0 || len(out.KeptVolumes) != 0 {
 			t.Errorf("output %+v, want nothing kept", out)
 		}
 		if _, _, ok := r.mode("shop"); ok {
@@ -674,7 +674,7 @@ func TestDelete(t *testing.T) {
 		if len(r.docker.vols) != 1 || r.docker.vols[0].Name != "other_db" || len(r.docker.conts) != 1 || r.docker.conts[0].ID != "c-other" {
 			t.Errorf("left: volumes %+v, containers %+v; want the other project's", r.docker.vols, r.docker.conts)
 		}
-		if !slices.Equal(out.VolumesDeleted, []string{"shop_cache", "shop_db"}) || len(out.KeptVolumes) != 0 || out.KeptData == "" {
+		if !slices.Equal(out.VolumesDeleted, []string{"shop_cache", "shop_db"}) || len(out.KeptVolumes) != 0 || len(out.KeptPaths) != 1 {
 			t.Errorf("output %+v", out)
 		}
 	})
@@ -706,7 +706,7 @@ func TestDelete(t *testing.T) {
 		if _, _, ok := r.mode("shop"); ok {
 			t.Error("the stack's directory is still there")
 		}
-		if out.KeptData != "" || !slices.Equal(out.KeptVolumes, []string{"shop_cache", "shop_db"}) {
+		if len(out.KeptPaths) != 0 || !slices.Equal(out.KeptVolumes, []string{"shop_cache", "shop_db"}) {
 			t.Errorf("output %+v, want no data kept and both volumes kept", out)
 		}
 	})

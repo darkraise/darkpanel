@@ -41,7 +41,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## stacks.stack.delete v1
 
-Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen.
+Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and what its containers wrote in its directory are kept unless chosen.
 
 | Operation | Request |
 |---|---|
@@ -56,7 +56,7 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `deleteData` | boolean | no | Delete the stack's data directory. |
+| `deleteData` | boolean | no | Delete the stack's data: its data directory, and what else is in the stack's directory, such as what its containers wrote in the checkout. |
 | `deleteVolumes` | boolean | no | Delete the volumes of the stack's Compose project. |
 | `name` | string | yes | The stack to delete. |
 | `removeContainers` | boolean | no | Stop and remove the stack's containers and networks; true when omitted. |
@@ -68,7 +68,7 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `containersRemoved` | integer | yes |  |
-| `keptData` | string | no | The stack's data directory, when it is still on the host. |
+| `keptPaths` | array of string | yes | What is still in the stack's directory on the host: its data directory, its checkout when a container or somebody on the host wrote in it, and what Darkpanel did not put there. |
 | `keptVolumes` | array of string | yes | The volumes of the stack's Compose project that are still on the host. |
 | `name` | string | yes |  |
 | `volumesDeleted` | array of string | yes |  |

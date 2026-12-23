@@ -277,7 +277,8 @@ loses none of it:
 
 A container that the deploy does not make anew goes on with the file or
 directory it had, wherever it was moved to. Darkpanel removes nothing from
-`replaced`, so remove what you no longer need. A bind below `${DARKPANEL_STACK_DATA}` spares you all of this: no
+`replaced` before the stack is deleted with its data, so remove what you no
+longer need. A bind below `${DARKPANEL_STACK_DATA}` spares you all of this: no
 deploy touches the data directory.
 
 ### Automatic deploys
@@ -411,8 +412,8 @@ Neither read returns a value, a token or a private key.
 ### Deleting a stack
 
 `stacks.stack.delete` cannot be undone and asks you to type the stack's
-name. It removes the stack's record, checkout, `.env` file, deploy key and
-stored secrets, and takes these options:
+name. It removes the stack's record, `.env` file, deploy key, stored secrets
+and checkout, and takes these options:
 
 - **Stop and remove containers** (on by default): the containers and
   networks of the stack's Compose project are stopped and removed. `docker
@@ -422,18 +423,23 @@ stored secrets, and takes these options:
   them.
 - **Delete volumes** (off by default): the volumes of the stack's Compose
   project are deleted.
-- **Delete the data directory** (off by default): the stack's `data`
-  directory is deleted with everything in it.
+- **Delete the stack's data** (off by default): the stack's directory is
+  deleted with everything in it: the `data` directory, what containers wrote
+  in the checkout, and what deploys moved to `replaced`.
 
-Volumes and the data directory are deleted only together with the
-containers. With either chosen, the plan shows when a backup run last took a
-successful snapshot of each volume or of the data directory, or "never
-backed up". A run whose excludes left all of the data directory out does not
-count, and the excludes that can have left parts out are named. A data
-directory that is kept stays at
-`/var/lib/darkpanel-data/stacks/<name>/data`, and the name stays taken until
-you move or remove it, as it does while volumes or containers of the project
-are left; an empty data directory is removed with the stack.
+Volumes and data are deleted only together with the containers. With either
+chosen, the plan shows when a backup run last took a successful snapshot of
+each volume and each directory that is lost, or "never backed up". A run whose
+excludes left all of a directory out does not count, and the excludes that can
+have left parts out are named.
+
+Without the data chosen, all of that stays in
+`/var/lib/darkpanel-data/stacks/<name>`: the data directory unless it is empty,
+`replaced`, anything else that Darkpanel did not put there, and the whole
+checkout when it holds something that git has not, which the plan names, or
+when git cannot tell. The change's result lists what stayed. The name stays
+taken until you move or remove the directory, as it does while volumes or
+containers of the project are left.
 
 While a fetch of the stack is running, a delete waits for it to end, up to 5
 minutes, and so does the undo of its create.
@@ -483,7 +489,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `stacks.stack.edit` | `darkpanel stacks stack edit` | Compensable | `admin` on the host | Changes a stack's repository, branch, files and settings. |
 | `stacks.stack.set-secrets` | `darkpanel stacks stack set-secrets` | Compensable | `admin` on the host, with a step-up | Sets and removes a stack's env values and its HTTPS user and token. |
 | `stacks.stack.rotate-key` | `darkpanel stacks stack rotate-key` | Compensable | `admin` on the host, with a step-up | Replaces a stack's deploy key, or makes its first. |
-| `stacks.stack.delete` | `darkpanel stacks stack delete` | Irreversible | `admin` on the host | Deletes a stack; volumes and the data directory are kept unless chosen. |
+| `stacks.stack.delete` | `darkpanel stacks stack delete` | Irreversible | `admin` on the host | Deletes a stack; its volumes and its data are kept unless chosen. |
 | `stacks.stack.fetch` | `darkpanel stacks stack fetch` | Read | `operate` on the host | Fetches a stack's branch and keeps its head and the commits waiting to deploy. |
 | `stacks.stack.deploy` | `darkpanel stacks stack deploy` | Compensable | `operate` on the host | Deploys a commit of a stack's branch and puts the previous commit back when its containers do not run healthy. |
 | `stacks.stack.update` | `darkpanel stacks stack update` | Compensable | `operate` on the host | Pulls the images of a stack's deployed commit and puts the previous images back when its containers do not run healthy. |
@@ -504,7 +510,8 @@ a step-up cannot run with an API token, so it runs from the web UI.
 - The deploy key, the HTTPS token and the env values, sealed in the agent's
   database; the `.env` file is written from them at deploy.
 
-Deleting a stack keeps its volumes and data directory unless chosen.
+Deleting a stack keeps its volumes, its data directory and what its containers
+wrote in the checkout unless chosen.
 Uninstall leaves `/var/lib/darkpanel-data` in place and says so.
 
 ## When something goes wrong

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -39,6 +40,8 @@ const (
 	undoneSuffix = "-undone"
 	// gitlink is the mode of a submodule in a commit.
 	gitlink = "160000"
+	// lookTimeout is how long a delete waits for git to tell what it has.
+	lookTimeout = 20 * time.Second
 )
 
 func (st stackCtx) inRepo(p string) string { return st.name + "/" + repoDir + "/" + p }
@@ -428,6 +431,45 @@ func plainNames(paths []string) []string {
 		out[i] = plainName(p)
 	}
 	return out
+}
+
+// written says what is in the checkout that git has not and that would be lost
+// with it, "" when there is nothing. When git cannot tell, it says that.
+func (st stackCtx) written(ctx context.Context) string {
+	if holds, err := st.holdsFiles(); err == nil && !holds {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookTimeout)
+	defer cancel()
+	var names []string
+	more := 0
+	err := st.strays(ctx, func(p string, tracked bool) {
+		if tracked {
+			o, err := st.occupant(p)
+			if err == nil && o == "" {
+				return // A tracked file that is gone holds nothing.
+			}
+			p = cmp.Or(o, p)
+		}
+		switch name := plainName(p); {
+		case slices.Contains(names, name):
+		case len(names) < maxNamed:
+			names = append(names, name)
+		default:
+			more++
+		}
+	})
+	switch {
+	case ctx.Err() != nil:
+		return "git did not tell within " + lookTimeout.String() + " whether it has all of it"
+	case err != nil:
+		return "git cannot tell whether it has all of it (" + err.Error() + ")"
+	case len(names) == 0:
+		return ""
+	case more > 0:
+		names = append(names, fmt.Sprintf("and %d more", more))
+	}
+	return "a container or somebody on the host wrote in it: " + strings.Join(names, ", ")
 }
 
 // holdsFiles reports whether the checkout holds anything beside git's own

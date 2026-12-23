@@ -24261,7 +24261,7 @@
         "additionalProperties": false,
         "properties": {
           "deleteData": {
-            "description": "Delete the stack's data directory.",
+            "description": "Delete the stack's data: its data directory, and what else is in the stack's directory, such as what its containers wrote in the checkout.",
             "type": "boolean"
           },
           "deleteVolumes": {
@@ -24291,9 +24291,12 @@
           "containersRemoved": {
             "type": "integer"
           },
-          "keptData": {
-            "description": "The stack's data directory, when it is still on the host.",
-            "type": "string"
+          "keptPaths": {
+            "description": "What is still in the stack's directory on the host: its data directory, its checkout when a container or somebody on the host wrote in it, and what Darkpanel did not put there.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "keptVolumes": {
             "description": "The volumes of the stack's Compose project that are still on the host.",
@@ -24316,7 +24319,8 @@
           "name",
           "containersRemoved",
           "volumesDeleted",
-          "keptVolumes"
+          "keptVolumes",
+          "keptPaths"
         ],
         "type": "object"
       },
@@ -52628,7 +52632,7 @@
             "token": []
           }
         ],
-        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen."
+        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and what its containers wrote in its directory are kept unless chosen."
       }
     },
     "/api/v1/hosts/{host}/actions/stacks.stack.delete/v1/plan": {
@@ -52686,7 +52690,7 @@
             "token": []
           }
         ],
-        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen."
+        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and what its containers wrote in its directory are kept unless chosen."
       }
     },
     "/api/v1/hosts/{host}/actions/stacks.stack.deploy/v1/apply": {

@@ -444,3 +444,122 @@ func TestBringBackOverwritesNothing(t *testing.T) {
 	r.wantHeld("the checkout", repoDir, before)
 	r.wantHeld("what stood in the way", replacedDir+"/c-1"+undoneSuffix, fresh)
 }
+
+// deleteGitRig is deleteRig with a checkout that the machine's git made of
+// firstTree.
+func deleteGitRig(t *testing.T) gitRig {
+	t.Helper()
+	if _, err := os.Stat(platform.GitPath); err != nil {
+		t.Skip("this machine has no " + platform.GitPath)
+	}
+	r := gitRig{&deployRig{rig: deleteRig(t)}}
+	r.run.realGit = true
+	if err := os.RemoveAll(r.repo("shop")); err != nil {
+		t.Fatal(err)
+	}
+	ids := r.commits(firstTree)
+	machineGit(t, r.repo("shop"), gitEnv(stackCtx{}), "checkout", "--quiet", "--force", "--detach", ids[0])
+	return r
+}
+
+// A delete that is to keep the data keeps what containers wrote in the
+// checkout too, and one that is not to names it.
+func TestDeleteKeepsWhatContainersWrote(t *testing.T) {
+	in, all := DeleteInput{Name: "shop"}, DeleteInput{Name: "shop", DeleteData: true}
+	const names = "pgdata/, state.json"
+	used := func(t *testing.T) (r gitRig, repo string) {
+		r = deleteGitRig(t)
+		r.exec("UPDATE stacks_stacks SET trusted = 1 WHERE name = 'shop'")
+		write(t, r.repo("shop"), map[string]string{"pgdata/base/1": "rows", "state.json": "42 users"})
+		write(t, filepath.Join(r.treeDir, "shop"), map[string]string{replacedDir + "/c-1/old": "older", "pgdata2/base": "beside the checkout",
+			planDirPrefix + "1/f": "", "." + envFileName + ".darkpanel-0a1b": "API_KEY=" + secretAPIKey})
+		return r, r.treeDir + "/shop/" + repoDir
+	}
+
+	t.Run("by default", func(t *testing.T) {
+		r, repo := used(t)
+		pv, out := r.deleted(in)
+		for _, want := range []string{repo + " is kept", names, r.treeDir + "/shop/pgdata2", r.treeDir + "/shop/" + replacedDir} {
+			if !says(pv.Diff, want) {
+				t.Errorf("the plan %+v does not say %q", pv.Diff, want)
+			}
+		}
+		if slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return l.Op == "-" && strings.Contains(l.Text, repo) }) {
+			t.Errorf("the plan %+v removes the checkout", pv.Diff)
+		}
+		dir := r.treeDir + "/shop/"
+		if want := []string{dir + dataDir, dir + "pgdata2", dir + replacedDir, repo}; !slices.Equal(out.KeptPaths, want) {
+			t.Errorf("kept %q, want %q", out.KeptPaths, want)
+		}
+		entries, err := os.ReadDir(filepath.Join(r.treeDir, "shop"))
+		if err != nil || len(entries) != 4 {
+			t.Errorf("%v (%v) are left, want what is kept and none of Darkpanel's own files", entries, err)
+		}
+		r.wantHeld("the checkout", repoDir, with(firstTree, map[string]string{"pgdata/base/1": "rows", "state.json": "42 users"}))
+	})
+
+	t.Run("with the data", func(t *testing.T) {
+		r, repo := used(t)
+		pv, out := r.deleted(all)
+		if !says(pv.Diff, names) || !says(pv.Diff, "last successful backup of "+repo+": never backed up") || !says(pv.Diff, "pgdata2") || says(pv.Diff, "is kept") {
+			t.Errorf("the plan %+v does not name what is lost and its last backup", pv.Diff)
+		}
+		if _, _, ok := r.mode("shop"); ok || len(out.KeptPaths) != 0 {
+			t.Errorf("the stack's directory is still there, or %q is said to be", out.KeptPaths)
+		}
+	})
+
+	// What containers write goes on while a person reads the plan.
+	t.Run("a plan holds while containers write", func(t *testing.T) {
+		r, _ := used(t)
+		pv, err := r.plan(refDelete, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, r.repo("shop"), map[string]string{"pgdata/base/2": "rows", "conf/app.ini": "debug=1", "up/new": "new"})
+		if _, err := r.engine.Apply(context.Background(), rigAdmin, pv.PlanID, core.ApplyOptions{Confirmation: "shop"}); err != nil {
+			t.Errorf("the plan no longer holds: %v", err)
+		}
+	})
+	t.Run("a plan that names nothing takes nothing", func(t *testing.T) {
+		r := deleteGitRig(t)
+		pv, err := r.plan(refDelete, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, r.repo("shop"), map[string]string{"pgdata/base/1": "rows"})
+		_, err = r.engine.Apply(context.Background(), rigAdmin, pv.PlanID, core.ApplyOptions{Confirmation: "shop"})
+		wantCode(t, err, errcode.PlanStateChanged)
+	})
+
+	// Not even by Darkpanel, which writes the Compose files of an untrusted
+	// stack back before the down.
+	t.Run("nothing written", func(t *testing.T) {
+		r := deleteGitRig(t)
+		pv, out := r.deleted(in)
+		if !says(pv.Diff, r.treeDir+"/shop/"+repoDir+" and ") || !slices.Equal(out.KeptPaths, []string{r.treeDir + "/shop/" + dataDir}) {
+			t.Errorf("the plan %+v and the output %+v, want the checkout removed", pv.Diff, out)
+		}
+		if _, _, ok := r.mode("shop/" + repoDir); ok {
+			t.Error("the checkout is still there")
+		}
+	})
+
+	t.Run("a submodule somebody fetched", func(t *testing.T) {
+		r := deleteGitRig(t)
+		machineGit(t, r.repo("shop"), committer, "update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("ab", 20)+",vendor/lib")
+		write(t, r.repo("shop"), map[string]string{"vendor/lib/file": "theirs"})
+		if pv, out := r.deleted(in); !says(pv.Diff, "vendor/lib/") || len(out.KeptPaths) != 2 {
+			t.Errorf("the plan %+v and the output %+v, want the checkout kept for the submodule", pv.Diff, out)
+		}
+	})
+
+	t.Run("a checkout git cannot read", func(t *testing.T) {
+		r, repo := used(t)
+		r.run.gitErr = &platform.StreamExit{Code: 128, Stderr: "fatal: detected dubious ownership in repository"}
+		pv, out := r.deleted(in)
+		if !says(pv.Diff, repo+" is kept") || !says(pv.Diff, "dubious ownership") || !slices.Contains(out.KeptPaths, repo) {
+			t.Errorf("the plan %+v and the output %+v, want the checkout kept, and why", pv.Diff, out)
+		}
+	})
+}

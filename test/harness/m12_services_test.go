@@ -136,6 +136,7 @@ func (r *m12Run) stacks(t *testing.T) {
 		{"first", true, func(t *testing.T) { deployed = r.stackFirst(t, file) }},
 		{"refused", false, func(t *testing.T) { r.stackRefused(t, file, deployed) }},
 		{"rolled-back", false, func(t *testing.T) { r.stackRolledBack(t, good, deployed) }},
+		{"checkout", false, r.stackCheckout},
 		// Before the steps that freeze a task unit: this deploy is one.
 		{"auto", false, func(t *testing.T) { r.stackAuto(t, pushed, data) }},
 		{"agent-restart", false, func(t *testing.T) { r.stackAgentRestart(t, file) }},
@@ -264,6 +265,51 @@ func (r *m12Run) stackRolledBack(t *testing.T, good []string, deployed string) {
 			t.Errorf("after %s the container runs version %q of the image, want 1", what, got)
 		}
 	}
+}
+
+// stackCheckout: what the container of a trusted stack wrote in the checkout
+// outlives a commit that has files in its place, the undo of that deploy, and
+// the stack.
+func (r *m12Run) stackCheckout(t *testing.T) {
+	const name = "m12-checkout"
+	repo, file := m12StackDir(name)+"/repo", m12StackFile(m12AppImage, `    volumes: ["./:/m12"]`)
+	first := r.commit(t, name, file, "echo default > state.txt")
+	r.stack(t, name, stacks.CreateInput{Name: name})
+	r.stepUp(t)
+	r.apply(t, "stacks.stack.trust", stacks.TrustInput{Name: name}, nil)
+	r.deploy(t, name, first)
+	in := "docker exec " + name + "-app-1 sh -c "
+	r.root(t, in+"'cd /m12 && echo used > state.txt && mkdir db && echo rows > db/1'")
+	written := func(where, dir string) {
+		t.Helper()
+		if got := r.root(t, "cd "+dir+" && cat state.txt db/1"); got != "used\nrows" {
+			t.Errorf("%s holds %q, want what the container wrote", where, got)
+		}
+	}
+
+	second := r.commit(t, name, file+"    working_dir: /tmp\n", "echo next > state.txt", "echo a file > db")
+	var out stacks.Deployed
+	id := r.apply(t, "stacks.stack.deploy", stacks.DeployInput{Name: name, Commit: second}, &out).ID
+	if got := r.root(t, "cat "+repo+"/state.txt "+repo+"/db"); got != "next\na file" {
+		t.Errorf("after the deploy the checkout holds %q, want the commit's files", got)
+	}
+	written("the directory that the deploy names", out.Replaced)
+	if err := m4Undo(r.ctx, r.f.api, id); err != nil {
+		t.Fatal(err)
+	}
+	written("after the undo the checkout", repo)
+	r.waitRunning(t, name+"-app-1", true, time.Minute)
+	if got := r.root(t, in+"'cat /m12/state.txt'"); got != "used" {
+		t.Errorf("after the undo the container reads %q", got)
+	}
+
+	var gone stacks.Deleted
+	r.apply(t, "stacks.stack.delete", stacks.DeleteInput{Name: name}, &gone)
+	if !slices.Equal(gone.KeptPaths, []string{repo}) {
+		t.Errorf("the delete kept %q, want %s alone", gone.KeptPaths, repo)
+	}
+	written("after the delete the checkout", repo)
+	r.root(t, "rm -rf "+m12StackDir(name))
 }
 
 // stackAutoCommit deploys a stack with automatic deploys on, lets its
