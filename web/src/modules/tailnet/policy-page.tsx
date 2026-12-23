@@ -1,12 +1,11 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
-import { Label } from "darkraise-ui/components/label"
+import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Spinner } from "darkraise-ui/components/spinner"
-import { Textarea } from "darkraise-ui/components/textarea"
 import { errorMessage, readAction } from "@/api/client"
+import { PolicyEditor } from "@/components/policy-editor"
 import { TailnetChange } from "./tailnet-change"
 import { TAILNET_ACTION_VERSION, tailnetKey, type TailnetPolicy } from "./types"
 
@@ -32,23 +31,13 @@ export function PolicyPage() {
     )
   }
   const stored = query.data
-  const text = draft !== null && draft.etag === stored.etag ? draft.text : stored.text
-  const unchanged = text === stored.text
   const replaced = draft !== null && draft.etag !== stored.etag && draft.text !== stored.text
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    setPending(text)
-  }
 
   return (
     <>
       <Card>
         <CardHeader>
           <CardTitle>Policy file</CardTitle>
-          <CardDescription>
-            HuJSON, comments kept. Review checks it with Tailscale and shows the changes first.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           {replaced && (
@@ -61,28 +50,15 @@ export function PolicyPage() {
               </Button>
             </Alert>
           )}
-          <form aria-label="Policy file" className="flex flex-col gap-4" onSubmit={submit}>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="pp-text">Policy file (HuJSON)</Label>
-              <Textarea
-                id="pp-text"
-                rows={24}
-                spellCheck={false}
-                className="font-mono"
-                value={text}
-                onChange={(e) => setDraft({ etag: stored.etag, text: e.target.value })}
-              />
-              <p className="text-sm text-muted-foreground">{`Version ${stored.etag}`}</p>
-            </div>
-            <div className="flex gap-2">
-              <Button type="submit" disabled={unchanged}>
-                Review changes
-              </Button>
-              <Button type="button" variant="outline" disabled={unchanged} onClick={() => setDraft(null)}>
-                Discard edits
-              </Button>
-            </div>
-          </form>
+          <PolicyEditor
+            label="Policy file (HuJSON)"
+            hint="HuJSON, comments kept. Review checks it with Tailscale and shows the changes first."
+            saved={`Version ${stored.etag}`}
+            text={stored.text}
+            draft={draft !== null && draft.etag === stored.etag ? draft.text : null}
+            onEdit={(text) => setDraft(text === null ? null : { etag: stored.etag, text })}
+            onReview={setPending}
+          />
         </CardContent>
       </Card>
       {pending !== null && (
