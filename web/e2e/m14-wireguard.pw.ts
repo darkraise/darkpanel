@@ -47,7 +47,7 @@ async function begin(page: Page, { viewport, theme }: View) {
 // become answers from now on as state says. web-1 has the WireGuard tab. It gives the
 // requests that nothing answers.
 async function become(page: Page, state: WireguardState, enabled = true): Promise<string[]> {
-  const module = { id: "wireguard", version: 1, enabled, available: true, reason: null, checkedAt: null }
+  const module = { id: "wireguard", version: 1, enabled, available: true, reason: null, checkedAt: fx.wireguardNow }
   const editHost = (h: Host): Host => (h.id === HOST_ID ? { ...h, modules: [...h.modules, module] } : h)
   return (await mockApi(page, { signedIn: true, wireguard: state, editHost })).unhandled
 }
@@ -79,6 +79,7 @@ const closeOf = (review: Locator) => review.locator(".dr-overlay-footer").getByR
 async function choose(page: Page, of: string, item: string) {
   await button(page, `Actions for ${of}`).click()
   await page.getByRole("menuitem", { name: item, exact: true }).click()
+  await expect(page.locator("[role=menu]")).toHaveCount(0)
 }
 
 async function pick(page: Page, form: Locator, field: string, option: string) {
@@ -86,6 +87,8 @@ async function pick(page: Page, form: Locator, field: string, option: string) {
   await picker.click()
   await page.getByRole("option", { name: option, exact: true }).click()
   await expect(picker).toHaveText(option)
+  // A list that closes takes the focus back once its animation has ended.
+  await expect(page.locator("[role=listbox]")).toHaveCount(0)
 }
 
 async function noDialog(page: Page) {
@@ -358,7 +361,6 @@ test("a network is made, a device added and a host removed by keyboard", async (
   const menu = button(page, "Actions for web-2")
   await press(page, menu)
   await expect(page.getByRole("menuitem", { name: "Change address" })).toBeFocused()
-  await page.keyboard.press("ArrowDown")
   await page.keyboard.press("ArrowDown")
   await expect(page.getByRole("menuitem", { name: "Remove" })).toBeFocused()
   await page.keyboard.press("Enter")
@@ -635,7 +637,7 @@ inEveryView("every state of the tab", async (page, here) => {
     ["unknown", heading(page, "Not part of a network here")],
     ["interfaces", heading(page, "Other interfaces")],
     ["empty", page.getByText("Not in a network")],
-    ["offline", page.getByText("Offline: what else it holds cannot be read.")],
+    ["offline", page.getByText("web-2 is offline. What else it holds cannot be read.")],
     ["refused", page.getByText(/^The firewall of web-3 refused a rule/)],
     ["worst", heading(page, "Other interfaces")],
   ] as const) {
