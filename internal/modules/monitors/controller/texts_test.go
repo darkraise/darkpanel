@@ -151,9 +151,12 @@ func TestTexts(t *testing.T) {
 	for level, left := range map[string]int64{levelWarning: 13 * day, levelCritical: 5 * hour, levelEnded: -day} {
 		k := watched("shop", stateUp)
 		k.settled, k.AcceptUntrusted, k.certLevel, k.certUntil = stateUp, true, level, now+left
+		if level == levelEnded {
+			k.certFaults = check.Expired
+		}
 		other := k
 		other.id, other.Name = "other", "other"
-		told("a certificate that is "+level, false, []known{k, other}, nil, func(k *known) { k.certLevel, k.certUntil = levelFine, now+80*day })
+		told("a certificate that is "+level, false, []known{k, other}, nil, func(k *known) { k.certLevel, k.certUntil, k.certFaults = levelFine, now+80*day, "" })
 	}
 	if messages < 200 || len(details) < 40 {
 		t.Errorf("only %d messages with %d details were made", messages, len(details))
@@ -210,13 +213,20 @@ func TestWhatWaits(t *testing.T) {
 		t.Errorf("an alert that is over since %d is %+v later", over, a.alertRow)
 	}
 
-	certificate := func(level string, days int64) { k.certLevel, k.certUntil = level, now+days*day }
+	certificate := func(level string, days int64) {
+		if k.certLevel, k.certUntil, k.certFaults = level, now+days*day, ""; level == levelEnded {
+			k.certFaults = check.Expired
+		}
+	}
 	const ends = "The certificate of shop ends in "
 	certificate(levelWarning, 13)
 	step(true, ends+"13 days")
 	certificate(levelCritical, 4)
 	step(false, ends+"4 days")
 	step(false, ends+"4 days")
+	certificate(levelEnded, -1)
+	k.certFaults = ""
+	step(true) // nobody has seen it since
 	certificate(levelEnded, -1)
 	step(true, "The certificate of shop has ended")
 	step(true)
@@ -230,6 +240,12 @@ func TestWhatWaits(t *testing.T) {
 	step(true)
 	certificate(levelWarning, 13)
 	step(true, ends+"13 days")
+	// Another server may have the later one that the last check has shown, or the same one, which was renewed.
+	k.certNewer = now + 80*day
+	certificate(levelCritical, 4)
+	step(true)
+	k.certNewer = 0
+	step(true, ends+"4 days")
 	// What was never told needs no end.
 	certificate(levelFine, 80)
 	step(true, "The certificate of shop was renewed")

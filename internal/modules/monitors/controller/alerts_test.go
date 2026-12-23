@@ -420,6 +420,51 @@ func TestTwoServersOneName(t *testing.T) {
 	})
 }
 
+// TestOneOfTwoHasEnded lets the certificate of one of two servers behind a name end. In turn they never fail three
+// checks in a row, and in any order they do so again and again: either way one message says what is wrong.
+func TestOneOfTwoHasEnded(t *testing.T) {
+	for _, inTurn := range []bool{true, false} {
+		t.Run(fmt.Sprintf("in turn %t", inTurn), func(t *testing.T) {
+			inFleet(t, func(f *fleet) {
+				s := f.shows()
+				id := f.add(website("shop"))
+				if !inTurn {
+					s.shuffle(id)
+				}
+				const life = 90 * 24 * time.Hour
+				end, renewed := f.wall.Now().UTC().Truncate(time.Second).Add(2*time.Hour), f.wall.Now().UTC().Truncate(time.Second).Add(80*24*time.Hour)
+				s.set(id, life, nil, end, renewed)
+				f.pass(110 * time.Minute)
+				f.wantHeard("before it ends", "firing critical - | The certificate of shop ends in 2 hours | It is valid until "+date(end)+".")
+				f.pass(4 * time.Hour)
+				f.wantHeard("once it has ended", "firing critical - | The certificate of shop has ended | It was valid until "+date(end)+".")
+				if h := f.history(id); inTurn != (len(h) == 2) {
+					t.Errorf("the history is %q", h)
+				}
+				s.set(id, life, nil, renewed, renewed)
+				f.pass(15 * time.Minute)
+				f.wantHeard("once both were renewed", "resolved critical - | The certificate of shop was renewed | It is valid until "+date(renewed)+".")
+			})
+		})
+	}
+
+	// A server that was taken out of the name instead has not ended for anybody.
+	inFleet(t, func(f *fleet) {
+		s := f.shows()
+		id := f.add(website("shop"))
+		const life = 90 * 24 * time.Hour
+		end, renewed := f.wall.Now().UTC().Truncate(time.Second).Add(2*time.Hour), f.wall.Now().UTC().Truncate(time.Second).Add(80*24*time.Hour)
+		s.set(id, life, nil, end, renewed)
+		f.pass(90 * time.Minute)
+		f.heard()
+		s.mu.Lock()
+		s.certs[id] = s.certs[id][1:]
+		s.mu.Unlock()
+		f.pass(2 * time.Hour)
+		f.wantHeard("once it is gone", "resolved critical - | The certificate of shop was renewed | It is valid until "+date(renewed)+".")
+	})
+}
+
 func TestInvalidCertificateAlert(t *testing.T) {
 	inFleet(t, func(f *fleet) {
 		s := f.shows()
@@ -461,7 +506,7 @@ func TestInvalidCertificateAlert(t *testing.T) {
 		f.wantHeard("before they end")
 		f.pass(10 * time.Minute)
 		f.wantHeard("once they have ended", "firing critical - | The certificate of accepts has ended | It was valid until "+date(end)+".",
-			"firing critical - | shop has no valid certificate | shop has not passed a check since "+since(shop)+": the certificate has expired.")
+			"firing critical - | The certificate of shop has ended | It was valid until "+date(end)+".")
 		f.wantAlerts("once they have ended", "firing critical - (1): shop has no valid certificate | The certificate has expired",
 			"firing critical - (1): The certificate of accepts has ended | Valid until "+date(end), "firing critical - (1): The certificate of shop has ended | Valid until "+date(end))
 		renewed := in(life)
@@ -470,8 +515,7 @@ func TestInvalidCertificateAlert(t *testing.T) {
 		f.pass(5 * time.Minute)
 		got := slices.Sorted(slices.Values(f.heard()))
 		valid := " was renewed | It is valid until " + date(renewed) + "."
-		if len(got) != 3 || got[0] != "resolved critical - | The certificate of accepts"+valid || got[1] != "resolved critical - | The certificate of shop"+valid ||
-			!strings.HasPrefix(got[2], "resolved critical - | shop is up again | ") {
+		if len(got) != 2 || got[0] != "resolved critical - | The certificate of accepts"+valid || got[1] != "resolved critical - | The certificate of shop"+valid {
 			t.Errorf("once they are renewed the messages are %q", got)
 		}
 	})

@@ -78,7 +78,9 @@ For the monitors:
   says that the work is done. So the controller remembers what up to 8 addresses
   showed, and the certificate that ends first counts. An address has a later one
   after two checks in a row, but after 60 checks and an hour once it has gone back
-  to the earlier one.
+  to the earlier one. That a certificate has ended is told once, by its own alert,
+  because the monitor goes down and up again while only one of several servers
+  shows it.
 - **The time is checked before it is used.** After a start the service takes no
   checks until the kernel calls the clock synchronised or the time is close to
   that of the newest stored check. It waits 10 minutes at most, and not at all

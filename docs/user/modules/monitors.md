@@ -83,6 +83,9 @@ site too, and the check ends before it asks for the page.
   balancer. Then, and at an address that no check reaches any more, the old one
   counts until 60 checks and an hour have not seen it. To forget it at once,
   pause the monitor and resume it.
+- **Ended ones.** That a certificate has ended is told once, when a check has seen
+  it. With several servers the others may still answer, so the monitor can stay
+  `up`, or go `down` and `up` again. That is not told each time.
 - **Redirects.** The certificate of a host that a redirect leads to has to be
   valid too, but its end is not watched. Add a monitor for that host.
 - **Revoked ones.** Nobody is asked whether a certificate was revoked.
@@ -91,8 +94,8 @@ site too, and the check ends before it asks for the page.
 
 | Alert | When | Severity |
 |---|---|---|
-| "shop is down" | From the moment a monitor is `down` until it is `up`. When the certificate is why, the title says so. | The monitor's; a warning when only the intermediate certificate is missing |
-| "The certificate of shop ends in 13 days" | From its warning until it is renewed, with a second message for the last step: 7 days before the end, or 5 % of the lifetime when that is shorter. Once it has ended the monitor goes `down`, or a third message says so when it has `acceptUntrusted`. | A warning, then the monitor's |
+| "shop is down" | From the moment a monitor is `down` until it is `up`. When the certificate is why, the title says so; when it is because it has ended, the next alert tells it instead. | The monitor's; a warning when only the intermediate certificate is missing |
+| "The certificate of shop ends in 13 days" | From its warning until it is renewed, with a second message for the last step: 7 days before the end, or 5 % of the lifetime when that is shorter. A third message says that it has ended. | A warning, then the monitor's |
 | "web-1 reaches no address on the internet", and others like it | While the place is cut off. | Critical when one of the monitors behind it is |
 | "Monitors checked from web-1 get no result" | When a monitor has had no result for its interval and 10 minutes: the module is off, the host was revoked, or it may not send pings, for instance. An offline host is left to the [rule for offline hosts](../metrics-and-alerts.md#alert-rules) when one covers it. | The same |
 

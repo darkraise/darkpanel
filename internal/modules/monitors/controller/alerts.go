@@ -135,8 +135,7 @@ func (s *service) follow(b *board, list []known, groups map[string]*peers, cover
 		k := &list[i]
 		homeless = homeless || k.PlaceID == ""
 		if k.pausedAt == 0 {
-			b.down(k)
-			b.certificate(k, now)
+			b.down(k, b.certificate(k, now))
 		}
 	}
 	for place, p := range places {
@@ -152,8 +151,10 @@ func (s *service) follow(b *board, list []known, groups map[string]*peers, cover
 	return nil
 }
 
-// down follows whether k is down. While nothing is known the last verdict stands.
-func (b *board) down(k *known) {
+// down follows whether k is down. While nothing is known the last verdict stands. When it is told already that the
+// certificate has ended, that k is down because of it is no news: with several servers behind the name it is so again
+// and again.
+func (b *board) down(k *known, ended bool) {
 	fires := k.settled == stateDown
 	a := b.of(alertDown, k.id, k.Name, fires)
 	switch {
@@ -171,7 +172,7 @@ func (b *board) down(k *known) {
 		if a.level == check.IncompleteChain { // then most visitors notice nothing
 			to.severity = core.SeverityWarning
 		}
-		if a.fire(k.since, to.severity, to.host); a.told != alertFiring {
+		if a.fire(k.since, to.severity, to.host); a.told != alertFiring && !(ended && check.IsEnd(a.level)) {
 			b.begins(a, to, a.level, 0, a.downBody(k))
 		}
 	}
@@ -180,13 +181,14 @@ func (b *board) down(k *known) {
 // certificateSteps are the levels of a certificate as its end comes closer.
 var certificateSteps = [...]string{levelFine, levelWarning, levelCritical, levelEnded}
 
-// certificate follows how close the certificate of k is to its end. A stranger's says nothing about k.
-func (b *board) certificate(k *known, now int64) {
+// certificate follows how close the certificate of k is to its end, and answers whether it is told that it has ended. A
+// stranger's says nothing about k.
+func (b *board) certificate(k *known, now int64) (ended bool) {
 	step := slices.Index(certificateSteps[:], k.certLevel)
 	fires := step > 0 && !k.isStrange(k.certFaults)
 	a := b.of(alertCertificate, k.id, k.Name, fires)
 	if a == nil || !fires && a.state == alertResolved && !a.isOver() {
-		return
+		return false
 	}
 	end := utc(k.certUntil)
 	until := "Valid until " + end
@@ -212,14 +214,22 @@ func (b *board) certificate(k *known, now int64) {
 		}
 		a.fire(now, to.severity, to.host)
 		a.detail = until
+		// The server that showed it can be gone, or renewed, once the last check has shown a later one. That it has ended
+		// takes a check that has seen it since.
+		inUse := k.certNewer == 0
+		if k.certLevel == levelEnded {
+			inUse = slices.ContainsFunc(strings.Split(k.certFaults, ","), check.IsEnd)
+		}
 		told := slices.Index(certificateSteps[:], a.level)
 		switch {
-		case step < told, k.certLevel == levelEnded && !k.AcceptUntrusted: // which lets the check fail, so that is told
+		case step < told:
 			a.level = k.certLevel
-		case step > told:
+		case step > told && inUse:
 			b.begins(a, to, k.certLevel, k.certUntil-now, body)
 		}
+		return k.certLevel == levelEnded && (step == told || inUse)
 	}
+	return false
 }
 
 // worst is the severity of an alert about all of list.

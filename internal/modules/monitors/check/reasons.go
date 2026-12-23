@@ -76,6 +76,9 @@ func IsStrange(fault string) bool {
 	return fault == WrongName || fault == SelfSigned || fault == UnknownAuthority
 }
 
+// IsEnd reports whether a certificate with this fault was valid until its end, or until that of its authority.
+func IsEnd(fault string) bool { return fault == Expired || fault == ExpiredIntermediate }
+
 // reasons holds each reason with the number that stored results keep for it, the outcome a check with it has ("" when
 // no check ran) and its words. A number is never changed or used again; a new reason gets the next one.
 var reasons = [...]struct {
