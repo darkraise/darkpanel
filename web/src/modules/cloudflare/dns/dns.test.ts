@@ -17,6 +17,7 @@ import {
   proxyText,
   rowItems,
   serverLines,
+  serves,
   showText,
   ttlText,
   valueText,
@@ -290,6 +291,13 @@ test("hosts whose Nginx Proxy Manager serves the name stand before those that we
     "Nginx Proxy Manager on vps-1 serves names below dev.example.com.",
     "db-1 could not be asked whether it serves names below dev.example.com.",
   ])
+})
+
+test("a wildcard stands for the names below it, at the host as in the domain", () => {
+  const by = (name: string) => [["dev.example.com"], ["A.dev.example.com", "x.example.net"], ["*.dev.example.com"], ["*.example.com"], ["notdev.example.com"]].filter((d) => serves(d, name)).map((d) => d[0])
+  expect(by("a.dev.example.com")).toEqual(["A.dev.example.com", "*.dev.example.com", "*.example.com"])
+  expect(by("*.dev.example.com")).toEqual(["A.dev.example.com", "*.dev.example.com", "*.example.com"])
+  expect(by("dev.example.com")).toEqual(["dev.example.com", "*.example.com"])
 })
 
 test("what the API says of Cloudflare's answers is put in words that help", () => {

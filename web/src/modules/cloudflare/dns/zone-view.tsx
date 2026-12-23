@@ -1,3 +1,4 @@
+import type { Ref } from "react"
 import { Link } from "react-router"
 import { ArrowLeft, Globe } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
@@ -23,6 +24,7 @@ export interface ZoneHeaderProps extends ReadAtProps {
   zone: Zone
   // Whether the copy of the domain is on its way.
   copying?: boolean
+  addButton?: Ref<HTMLButtonElement>
   onAdd: () => void
   // Undefined while the changes could not be read.
   onChanges?: () => void
@@ -30,7 +32,7 @@ export interface ZoneHeaderProps extends ReadAtProps {
 }
 
 // ZoneHeader names a domain and says what can be done with it.
-export function ZoneHeader({ zone, copying = false, onAdd, onChanges, onCopy, ...read }: ZoneHeaderProps) {
+export function ZoneHeader({ zone, copying = false, addButton, onAdd, onChanges, onCopy, ...read }: ZoneHeaderProps) {
   return (
     <SectionHeader
       icon={Globe}
@@ -39,7 +41,7 @@ export function ZoneHeader({ zone, copying = false, onAdd, onChanges, onCopy, ..
       actions={
         <>
           {zone.editable && (
-            <Button size="sm" onClick={onAdd}>
+            <Button ref={addButton} size="sm" onClick={onAdd}>
               Add record
             </Button>
           )}

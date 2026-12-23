@@ -1,0 +1,131 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import { App } from "@/app"
+import { stubDns } from "@/test/dns-stubs"
+import { memberSession, renderWithProviders, type StubHandler } from "@/test/utils"
+import * as fx from "./fixtures"
+import type { DnsState } from "../../../../e2e/dns-fixtures"
+import { ZonePage } from "./zone-page"
+
+afterEach(() => vi.restoreAllMocks())
+
+const ID = fx.domains.default.details.zone.id
+
+async function show(state: DnsState = "default", own: Record<string, StubHandler> = {}) {
+  const calls = stubDns(state, own)
+  const page = renderWithProviders(
+    <>
+      <h1>Cloudflare</h1>
+      <ZonePage id={ID} />
+    </>,
+  )
+  await screen.findByRole("table", { name: "DNS records" })
+  return { ...page, calls, user: userEvent.setup() }
+}
+
+type User = ReturnType<typeof userEvent.setup>
+const names = () => [...screen.getByRole<HTMLTableElement>("table", { name: "DNS records", hidden: true }).rows].slice(1).map((r) => r.querySelector("td span")!.textContent)
+const count = () => screen.getByText(/^Showing /).textContent
+const find = () => screen.getByLabelText<HTMLInputElement>("Find records")
+const press = (user: User, name: string) => user.click(screen.getByRole("button", { name }))
+async function menu(user: User, record: string) {
+  await press(user, `Actions for the ${record}`)
+  return (await screen.findAllByRole("menuitem")).map((i) => i.textContent)
+}
+// apply sends the open form, applies its plan and closes the review.
+async function apply(user: User) {
+  await press(user, "Review change")
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled).toBe(false))
+  await press(user, "Apply")
+  await screen.findByText("completed")
+  await user.click(screen.getAllByRole("button", { name: "Close" })[0]!)
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+}
+
+describe("a domain with a notice", () => {
+  test.each<[state: DnsState, first: string]>([
+    ["pending", "This domain does not use Cloudflare name servers yet; its records are shown only."],
+    ["initializing", "Cloudflare has not set this domain up yet; its records are shown only."],
+    ["moved", "Your registrar no longer points this domain to Cloudflare."],
+    ["inactive", "This domain is not active at Cloudflare; its records are shown only."],
+    ["partial", "Another provider answers for this domain."],
+    ["secondary", "This domain is copied from another server."],
+    ["internal", "This domain answers in private networks only; its records are shown only."],
+    ["names", "Darkpanel cannot read which names it uses itself, so it changes no record now."],
+    ["large", "This domain has 12,400 records."],
+  ])("%s changes no record", async (state, first) => {
+    const { user } = await show(state)
+    expect(screen.getByRole("note").querySelector("p")!.textContent).toBe(first)
+    expect(screen.queryByRole("button", { name: "Add record" })).toBeNull()
+    expect(await menu(user, state === "large" ? "A record tenant-0001.example.com" : "A record mail.example.com")).toEqual(["Details"])
+  })
+
+  test("paused changes them all the same", async () => {
+    const { user } = await show("paused")
+    expect(screen.getByRole("note").textContent).toBe("Paused at Cloudflare: all records answer as DNS only, so server addresses are public.")
+    expect(screen.getByRole("button", { name: "Add record" })).toBeTruthy()
+    expect(await menu(user, "A record mail.example.com")).toEqual(["Details", "Edit", "Delete"])
+  })
+})
+
+test("records are found by name, value and comment, and the count says how many there are", async () => {
+  const { user } = await show()
+  expect(count()).toBe("Showing 35 of 35 records")
+  for (const [text, found] of [["relay", ["lists.example.com", "relay.example.com"]], ["203.0.113.25", ["mail.example.com"]], ["search cons", ["example.com"]], ["bücher", ["xn--bcher-kva.example.com"]]] as const) {
+    await user.clear(find())
+    await user.type(find(), text)
+    expect(names(), text).toEqual(found)
+    expect(count()).toBe(`Showing ${found.length} of 35 records`)
+  }
+})
+
+test("a record that is added, or gets another name, is shown whatever was searched for", async () => {
+  const { user } = await show("many")
+  expect(count()).toBe("Showing 100 of 171 records")
+  await user.type(find(), "tenant-0001")
+  await press(user, "Add record")
+  await user.type(screen.getByLabelText("Name"), "zebra")
+  await user.type(screen.getByLabelText("IPv4 address"), "203.0.113.7")
+  await apply(user)
+  await waitFor(() => expect(names().at(-1)).toBe("zebra.example.com"))
+  expect([find().value, count()]).toEqual(["", "Showing 172 of 172 records"])
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add record" })))
+
+  await user.type(find(), "tenant-0001")
+  await menu(user, "A record tenant-0001.example.com")
+  await user.click(screen.getByRole("menuitem", { name: "Edit" }))
+  await user.clear(screen.getByLabelText("Name"))
+  await user.type(screen.getByLabelText("Name"), "zulu")
+  await apply(user)
+  await waitFor(() => expect(names().at(-1)).toBe("zulu.example.com"))
+  expect([find().value, count()]).toEqual(["", "Showing 172 of 172 records"])
+}, 20_000)
+
+test("the changes made here lead to their page, and the copy is a file with the domain's text", async () => {
+  const { user } = await show()
+  await waitFor(() => screen.getByRole("button", { name: "Recent changes" }))
+  await press(user, "Recent changes")
+  const dialog = await screen.findByRole("dialog", { name: "Recent changes" })
+  expect(within(dialog).getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(fx.domains.default.details.changes.map((c) => `/changes/${c.changeId}`))
+  await user.keyboard("{Escape}")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+
+  const files: Blob[] = []
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (file: Blob) => `blob:${files.push(file)}`, revokeObjectURL: () => undefined }))
+  const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    saves.push([this.download, this.href])
+  })
+  const saves: string[][] = []
+  await press(user, "Download a copy")
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce())
+  expect(saves).toEqual([["example.com-2026-12-22.txt", "blob:1"]])
+  expect(await files[0]!.text()).toContain("mail.example.com.\t3600\tIN\tA\t203.0.113.25\n")
+})
+
+test("a member is told that only admins see the DNS pages", async () => {
+  const calls = stubDns("default", { "GET /api/v1/auth/session": { body: memberSession("operate") } })
+  renderWithProviders(<App />, { path: `/cloudflare/dns/${ID}` })
+  expect(await screen.findByText("Only admins can see this page.")).toBeTruthy()
+  expect(calls.filter((c) => c.path.includes("cloudflare."))).toEqual([])
+})

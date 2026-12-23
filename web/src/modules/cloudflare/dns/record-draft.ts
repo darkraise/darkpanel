@@ -1,4 +1,5 @@
-import { beforeZone, FORM_KINDS, ownValue, ttlText, type FormKind } from "./dns"
+import { whole } from "@/lib/form"
+import { ascii, beforeZone, FORM_KINDS, fullName, ownValue, ttlText, type FormKind } from "./dns"
 import type { DnsRecord, Zone } from "./types"
 
 export const LETS_ENCRYPT = "letsencrypt.org"
@@ -50,3 +51,49 @@ export function ttlOptions(present: string): [value: string, label: string][] {
 // The input fields in which the controller finds a fault; a new name's is name.
 export type RecordField = "name" | "content" | "priority" | "weight" | "port" | "target" | "flags" | "tag" | "value" | "ttl" | "proxied" | "comment"
 export type RecordErrors = Partial<Record<RecordField, string>>
+
+type Fields = Record<string, string | number | boolean>
+
+// fieldsOf are the input fields of a draft: what its kind has, its TTL and its comment.
+// flags are those that the record has.
+function fieldsOf(draft: RecordDraft, zone: Zone, flags: number): Fields {
+  const { type, proxied, comment, tag } = draft
+  const [priority, weight, port, ttl] = [draft.priority, draft.weight, draft.port, draft.ttl].map(Number) as [number, number, number, number]
+  // Spaces at the ends of a text belong to it.
+  const content = type === "TXT" ? draft.content : ascii(draft.content.trim())
+  const value: Record<FormKind, Fields> = {
+    A: { content, proxied },
+    AAAA: { content, proxied },
+    CNAME: { content, proxied },
+    MX: { content, priority },
+    TXT: { content },
+    SRV: { priority, weight, port, target: ascii(draft.target.trim()) },
+    CAA: { flags: draft.strict ? flags | STRICT : flags & ~STRICT, tag, value: draft.value.trim() },
+    NS: { content },
+  }
+  return { name: fullName(draft.name, zone), ...value[type], ttl, comment }
+}
+
+// inputOf is the input of the change that a draft asks for, null when it differs in
+// nothing from the record it was opened with. A proxied record has no TTL of its own.
+export function inputOf(draft: RecordDraft, zone: Zone, record?: DnsRecord): Fields | null {
+  const flags = record?.flags ?? 0
+  const { ttl, ...rest } = fieldsOf(draft, zone, flags)
+  const fields = rest.proxied === true ? rest : { ...rest, ttl: ttl! }
+  if (record === undefined) return { zone: zone.id, type: draft.type, ...fields }
+  const opened = fieldsOf(draftOf(record, zone), zone, flags)
+  const { name, ...changed } = Object.fromEntries(Object.entries(fields).filter(([field, value]) => value !== opened[field]))
+  if (name !== undefined) changed.newName = name
+  return Object.keys(changed).length === 0 ? null : { zone: zone.id, record: record.id, name: record.name, ...changed }
+}
+
+const NUMBERS: Partial<Record<FormKind, ("priority" | "weight" | "port")[]>> = { MX: ["priority"], SRV: ["priority", "weight", "port"] }
+
+// wrongNumbers are the errors of the fields that hold no number the record could have.
+export const wrongNumbers = (draft: RecordDraft): RecordErrors =>
+  Object.fromEntries((NUMBERS[draft.type] ?? []).filter((field) => whole(draft[field].trim(), 0, 65535) === null).map((field) => [field, "a number from 0 to 65535 is expected here"]))
+
+// shownFields are the input fields that the form of a draft shows.
+export function shownFields(draft: RecordDraft, zone: Zone, record?: DnsRecord): string[] {
+  return (record?.lock ?? null) === null ? ["newName", ...Object.keys(fieldsOf(draft, zone, 0))] : ["ttl", "comment"]
+}

@@ -11,6 +11,7 @@ vi.mock("./account-panel", () => ({ AccountPanel: () => <p>account panel</p> }))
 vi.mock("./tunnels-page", () => ({ TunnelsPage: () => <p>tunnels page</p> }))
 vi.mock("./connectors-page", () => ({ ConnectorsPage: () => <p>connectors page</p> }))
 vi.mock("./hostnames-page", () => ({ HostnamesPage: () => <p>hostnames page</p> }))
+vi.mock("./dns/dns-pages", () => ({ default: () => <p>DNS pages</p> }))
 
 function gaRender(path: string) {
   stubFetch({})
@@ -27,6 +28,7 @@ test.each([
   ["/cloudflare/tunnels", "tunnels page"],
   ["/cloudflare/connectors", "connectors page"],
   ["/cloudflare/hostnames", "hostnames page"],
+  ["/cloudflare/dns", "DNS pages"],
   ["/cloudflare/nowhere", "Page not found"],
 ])("%s has the page title Cloudflare and no axe violations", async (path, marker) => {
   const { container } = gaRender(path)
@@ -43,8 +45,8 @@ test("the title is restored when the page unmounts", async () => {
   expect(document.title).toBe("Before")
 })
 
-test("Tab reaches the four page links in order, named by their text", async () => {
+test("Tab reaches the five page links in order, named by their text", async () => {
   gaRender("/cloudflare")
   await screen.findByText("account panel")
-  expect(await tabSequence(userEvent.setup(), 4)).toEqual(["Account", "Tunnels", "Connectors", "Hostnames"])
+  expect(await tabSequence(userEvent.setup(), 5)).toEqual(["Account", "Tunnels", "Connectors", "Hostnames", "DNS"])
 })

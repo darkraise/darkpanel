@@ -1,4 +1,4 @@
-import { useId, useRef } from "react"
+import { useId, useRef, type RefObject } from "react"
 import { Link } from "react-router"
 import { Cloud, CloudOff, Lock, MoreHorizontal, NotebookText, SearchX } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
@@ -11,7 +11,7 @@ import { Picker } from "@/components/form-dialog"
 import { ShowMore, Truncated } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
-import { FALLBACK_FOCUS, useMenuDialogFocus } from "@/lib/return-focus"
+import { FALLBACK_FOCUS, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { beforeZone, findRecords, FIRST_VIEW, PAGE_SIZE, proxyText, rowItems, ttlText, valueText, visible, whyLocked, type Filter, type RecordPick, type RowItem, type View } from "./dns"
 import type { DnsRecord, RecordList, Zone } from "./types"
@@ -27,8 +27,16 @@ export function RowItemText({ label, reason }: RowItem) {
   )
 }
 
-function RecordMenu({ record, zone, onPick }: { record: DnsRecord; zone: Zone; onPick: OnPick }) {
+interface RowProps {
+  zone: Zone
+  onPick: OnPick
+  // What takes the focus of a row that goes.
+  next: RefObject<HTMLElement | null>
+}
+
+function RecordMenu({ record, zone, onPick, next }: RowProps & { record: DnsRecord }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((p: RecordPick) => onPick(record, p))
+  useHandOver(trigger, next)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -89,7 +97,7 @@ function Proxy({ record, zone }: { record: DnsRecord; zone: Zone }) {
   )
 }
 
-function Rows({ rows, zone, onPick }: { rows: DnsRecord[]; zone: Zone; onPick: OnPick }) {
+function Rows({ rows, zone, ...menu }: RowProps & { rows: DnsRecord[] }) {
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label="DNS records" ref={focusableScroller("DNS records table")} className={STACKED_TABLE}>
@@ -127,7 +135,7 @@ function Rows({ rows, zone, onPick }: { rows: DnsRecord[]; zone: Zone; onPick: O
               </TableCell>
               <TableCell className={STACKED_CELL}>
                 <div className="flex w-full justify-end">
-                  <RecordMenu record={r} zone={zone} onPick={onPick} />
+                  <RecordMenu record={r} zone={zone} {...menu} />
                 </div>
               </TableCell>
             </TableRow>
@@ -186,7 +194,7 @@ export function RecordsView({ list: { zone, records, total }, view, onView, onPi
         />
       ) : (
         <>
-          <Rows rows={found.slice(0, view.shown)} zone={zone} onPick={onPick} />
+          <Rows rows={found.slice(0, view.shown)} zone={zone} onPick={onPick} next={field} />
           <ShowMore shown={Math.min(view.shown, found.length)} of={total} thing="records" more={found.length > view.shown} onMore={() => onView({ ...view, shown: view.shown + PAGE_SIZE })} />
         </>
       )}

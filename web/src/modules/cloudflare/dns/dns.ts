@@ -1,5 +1,6 @@
 import { ApiError } from "@/api/client"
 import type { Host } from "@/api/types"
+import type { Review } from "@/lib/reviews"
 import type { StateView } from "../types"
 import type { ChangeKind, DnsRecord, RecordChange, RecordLock, Zone } from "./types"
 
@@ -154,7 +155,7 @@ export function ttlText(seconds: number): string {
 
 // ascii is a name as Cloudflare holds it, its international labels in Punycode. What is
 // no name stays as it is: of an address, a browser would keep the host alone.
-function ascii(name: string): string {
+export function ascii(name: string): string {
   if (/^[\x20-\x7e]*$|[/\\?#@:%[\]]/.test(name)) return name
   try {
     return new URL(`http://${name}`).hostname
@@ -201,6 +202,14 @@ export function findRecords(records: DnsRecord[], zone: Zone, { text, kind }: Fi
   )
   const part = new Map(found.map((r) => [r, beforeZone(r.name, zone)]))
   return found.sort((a, b) => compare(part.get(a)!, part.get(b)!) || compare(a.type, b.type))
+}
+
+// viewWith is view as it shows record too: without a filter that would hide it, and
+// with all the rows up to it.
+export function viewWith(record: DnsRecord, records: DnsRecord[], zone: Zone, view: View): View {
+  const kept = findRecords(records, zone, view).includes(record) ? view : FIRST_VIEW
+  const place = findRecords(records, zone, kept).indexOf(record) + 1
+  return { ...kept, shown: Math.max(kept.shown, Math.ceil(place / PAGE_SIZE) * PAGE_SIZE) }
 }
 
 // ---- What keeps a record from being changed
@@ -278,7 +287,29 @@ export function noAddressText(why: NoAddress, host: string, type: string): strin
 // reviewTitle is the title under which a change of a record is reviewed.
 export const reviewTitle = (kind: ChangeKind, type: string, name: string) => (kind === "update" ? `Change ${visible(name)}` : `${VERBS[kind][1]} ${type} record ${visible(name)}`)
 
+const DONE: Record<ChangeKind, string> = { create: "Record added", update: "Record changed", delete: "Record deleted" }
+
 export const WRITING = "Writing the record at Cloudflare"
+
+// RecordReview is a change of a record that is reviewed.
+export interface RecordReview extends Review {
+  kind: ChangeKind
+  // The record as it is; undefined for a new one.
+  record?: DnsRecord
+}
+
+// reviewOf is the review of a change of the record type and name, with the plan that a
+// form made already.
+export const reviewOf = (kind: ChangeKind, type: string, name: string, change: Pick<RecordReview, "input" | "plan" | "record">): RecordReview => ({
+  ...change, kind, action: `cloudflare.record.${kind}`, title: reviewTitle(kind, type, name), doing: WRITING, done: DONE[kind],
+})
+
+// serves tells whether one of domains, those of a proxy host, answers for name. A
+// wildcard, on either side, stands for all the names below it.
+export function serves(domains: string[], name: string): boolean {
+  const holds = (wild: string, other: string) => wild.startsWith("*.") && other.endsWith(wild.slice(1))
+  return domains.map((d) => d.toLowerCase()).some((d) => d === name || holds(d, name) || holds(name, d))
+}
 
 // serverLines say which hosts serve the name of a record through Nginx Proxy Manager,
 // and which could not be asked.
