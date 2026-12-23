@@ -12,6 +12,7 @@ import { ReadState } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import { useReturnFocus } from "@/lib/return-focus"
+import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, WRAPPED } from "@/lib/table"
 import { UpdateNowButton } from "@/pages/update-now-dialog"
 import { Can } from "@/session/can"
 import { awaitsTable, backendLine, otherBackend } from "./docker-backend"
@@ -144,34 +145,36 @@ function Rules({ label, rules }: { label: string; rules: string[] }) {
   )
 }
 
-// Held is as wide as its text up to a limit, so that a table with long names scrolls in
-// the card and none of its columns is squeezed.
+// Held is as wide as its text up to a limit, so that no column of a table with long names
+// is squeezed.
 function Held({ children }: { children: string }) {
-  return <div className="w-max max-w-44 whitespace-normal wrap-anywhere">{children}</div>
+  return <div className={`max-w-44 ${WRAPPED}`}>{children}</div>
 }
 
 function Networks({ networks }: { networks: DockerNetwork[] }) {
   return (
-    <Table aria-label="Docker networks" className="[--density-container-p:0.5rem]">
-      <TableHeader>
-        <TableRow>
-          <TableHead>Network</TableHead>
-          <TableHead>Bridge</TableHead>
-          <TableHead>Subnets</TableHead>
-          <TableHead>Protection</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {networks.map((n) => (
-          <TableRow key={n.id}>
-            <TableCell><Held>{n.name}</Held></TableCell>
-            <TableCell className="font-mono text-xs"><Held>{n.bridge}</Held></TableCell>
-            <TableCell className="font-mono text-xs"><Held>{n.subnets.join(", ")}</Held></TableCell>
-            <TableCell><Held>{protection(n)}</Held></TableCell>
+    <div className={STACKED_FRAME}>
+      <Table aria-label="Docker networks" className={`[--density-container-p:0.5rem] ${STACKED_TABLE}`}>
+        <TableHeader className={STACKED_HEAD}>
+          <TableRow>
+            <TableHead>Network</TableHead>
+            <TableHead>Bridge</TableHead>
+            <TableHead>Subnets</TableHead>
+            <TableHead>Protection</TableHead>
           </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody className={STACKED_BODY}>
+          {networks.map((n) => (
+            <TableRow key={n.id} className={STACKED_ROW}>
+              <TableCell data-label="Network" className={STACKED_CELL}><Held>{n.name}</Held></TableCell>
+              <TableCell data-label="Bridge" className={`font-mono text-xs ${STACKED_CELL}`}><Held>{n.bridge}</Held></TableCell>
+              <TableCell data-label="Subnets" className={`font-mono text-xs ${STACKED_CELL}`}><Held>{n.subnets.join(", ")}</Held></TableCell>
+              <TableCell data-label="Protection" className={STACKED_CELL}><Held>{protection(n)}</Held></TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   )
 }
 

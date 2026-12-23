@@ -21,8 +21,8 @@ const GUIDE = "Change Docker's firewall backend"
 const OPENER = "How to change the backend"
 const LOAD = "Load Darkpanel's table for Docker"
 const TALLEST = 5000
-// These may be wider than the card, and scroll in it.
-const WIDE = ["Docker networks", "Forward exemptions"]
+// This one may be wider than the card, and scrolls in it.
+const WIDE = ["Forward exemptions"]
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: status < 400 ? "application/json" : "application/problem+json", body: JSON.stringify(body) })
 const problem = (route: Route, status: number, code: string, detail: string) => json(route, { type: "about:blank", title: "Refused", status, detail, code }, status)
