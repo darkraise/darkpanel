@@ -224,7 +224,7 @@ the scope `admin`.
 | `wireguard.host.update` | `darkpanel wireguard host update` | Compensable | Changes where the others reach a host. | `change undo` |
 | `wireguard.host.remove` | `darkpanel wireguard host remove` | Compensable | Takes a host out of a network, and the devices with it that have no other host. | `host add`, without these devices |
 | `wireguard.host.sync` | `darkpanel wireguard host sync` | Compensable | Tells a host its part again now, as **Try again** does. | It cannot be undone. |
-| `wireguard.host.clear` | `darkpanel wireguard host clear` | Compensable | Takes a network off a host that is no part of it here. | It cannot be undone. |
+| `wireguard.host.clear` | `darkpanel wireguard host clear` | Compensable | Takes a network off a host that is no part of it here. It takes the id of the network, which `host get` shows. | It cannot be undone. |
 | `wireguard.host.list` | `darkpanel wireguard host list` | Read | Asks the hosts whether they can join a network, and where the others may reach them. | |
 | `wireguard.host.get` | `darkpanel wireguard host get` | Read | Shows the networks of a host, and the WireGuard interfaces it has beside them. | |
 | `wireguard.device.add` | `darkpanel wireguard device add` | Compensable | Adds a device. The answer holds its configuration, once. | `device remove` |
@@ -274,9 +274,11 @@ breaks escaped.
 | `hosts` of a device | none; it is required | the ids of 1 to 8 hosts of the network that have an address |
 | `publicKey` | Darkpanel makes a pair | the 44 characters of the public key that the device made |
 
-An undo of `network update` or `host update` puts the former values back, unless
-they were changed again since. An undo of `device remove` is refused when
-another device got the name, address or key.
+`change undo` stands for `darkpanel change undo <id>` with the id of the change.
+After `network update` and `host update` it puts the former values back, unless
+they were changed again since. After `device remove` it is refused when another
+device got the name, address or key. The other changes are taken back by the
+action that the table names.
 
 ## What it changes on the host
 
@@ -331,7 +333,7 @@ becomes of its networks and keys:
 | Its disk is put back to an older image | It is brought up to date. If its key was replaced since, it makes a new one. |
 | Its disk is copied to another machine | Enroll the copy as a host of its own. It then loses the networks of the original, and does not bring them up at a restart. Until you do, the copy runs as the original, and the two take each other's packets. |
 | The module is turned off on it | Its networks go on as they are. Changes wait until it is on again, the removal of a host or a device too. |
-| Darkpanel is uninstalled on it | Interface, unit, record and key go, and the firewall rules unless you choose to [keep them](../uninstall.md#module-options). With `--keep-data` the record stays, and the networks come back with the next installation. |
+| Darkpanel is uninstalled on it | Interface, unit, record and key go, and the firewall rules unless you choose to [keep them](../uninstall.md#module-options). With `--keep-data` the record stays, and the networks come back with the next installation. Connect to the host's own address for it: a session through the network ends in the middle. |
 
 The key of the controller's own host stays when you run
 `darkpanel host enroll-local`.
