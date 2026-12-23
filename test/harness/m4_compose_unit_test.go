@@ -211,7 +211,7 @@ func TestM4cComposeFixtures(t *testing.T) {
 		}
 		cmd := exec.Command("docker", "compose", "--project-directory", dir, "-p", "m4c-web", "-f", file, "config", "--format", "json") //nolint:gosec // G204: a fixed argument vector over the test's own file
 		cmd.Env = []string{
-			"PATH=" + os.Getenv("PATH"), "HOME=" + cfg, "DOCKER_CONFIG=" + cfg,
+			"PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + cfg,
 			"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
 		}
 		out, err := cmd.CombinedOutput()

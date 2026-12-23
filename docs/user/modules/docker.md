@@ -304,6 +304,19 @@ with it; when a service, network or volume in its configuration sets the
 network or volume that carries that label; or when one of its current
 containers carries it.
 
+Compose runs without a home directory. A path in a Compose file that starts with
+`~` leads to a directory called `~` in the project's directory, and to nobody's
+home: write the whole path instead. A project that was started with such a path
+by hand or by Darkpanel 1.0.0-rc.5 or older has another configuration here, so
+`docker.compose.update` refuses it until `docker.compose.up` has run.
+
+Those older versions took `/var/lib/darkpanel/agent/docker-config` for the home
+directory: `~/data` is `/var/lib/darkpanel/agent/docker-config/data` there, and an
+uninstall deletes it. `docker.compose.up` now starts the project with an empty
+directory in its place. So run `docker.compose.down` first, move the files, write
+their new place into the Compose file as a whole path, and then run
+`docker.compose.up`.
+
 Pulling from a private registry through Compose is not supported, because the
 Compose run has no stored credentials.
 

@@ -207,7 +207,7 @@ func TestProductionRulesEnv(t *testing.T) {
 		{"/usr/sbin/needrestart", SystemNeedrestart(), nil},
 		{"/usr/sbin/ufw", []string{"reload"}, nil},
 		{"/usr/bin/docker", []string{"compose", "--project-directory", "/srv/a", "-p", "a", "-f", "/srv/a/c.yml", "down"}, []string{
-			"DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config", "HOME=/var/lib/darkpanel/agent/docker-config",
+			"DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config",
 			"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
 		}},
 	}

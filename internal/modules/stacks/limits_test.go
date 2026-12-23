@@ -543,15 +543,15 @@ func TestConfigLimitCoversTheCheck(t *testing.T) {
 }
 
 // machineCompose runs the machine's Compose as the agent does, without a
-// daemon and in a home of its own.
+// daemon and with a configuration of its own.
 func machineCompose(t *testing.T) core.Runner {
 	t.Helper()
 	if err := exec.Command(update.DockerPath, "compose", "version").Run(); err != nil { //nolint:gosec // G204: a constant path
 		t.Skip("this machine has no Docker Compose")
 	}
-	home := t.TempDir()
+	config := t.TempDir()
 	return platform.NewRunner([]platform.ExecRule{{Path: update.DockerPath, Match: func([]string) error { return nil },
-		FixedEnv: []string{"HOME=" + home, "DOCKER_CONFIG=" + home, "DOCKER_HOST=unix://" + home + "/none.sock"}}})
+		FixedEnv: []string{"DOCKER_CONFIG=" + config, "DOCKER_HOST=unix://" + config + "/none.sock"}}})
 }
 
 // killCompose kills the Compose that works in dir, as the kernel does on a host

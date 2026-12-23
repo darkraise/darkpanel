@@ -128,7 +128,7 @@ func TestComposeReadsWhatWasChecked(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, data := policyRepo(t, "accept")
-			home := t.TempDir()
+			config := t.TempDir()
 			for path, text := range map[string]string{
 				filepath.Join(repo, "compose.yaml"):              body,
 				filepath.Join(data, "db", "planted.yaml"):        "services:\n  base:\n    image: planted:1\n",
@@ -152,7 +152,7 @@ func TestComposeReadsWhatWasChecked(t *testing.T) {
 			}
 			p := update.Project{Name: "shop", Dir: repo, Files: []string{filepath.Join(repo, "compose.yaml")}}
 			cmd := exec.Command(update.DockerPath, p.Args("config", "--format", "json")...) //nolint:gosec // G204: a test's own arguments
-			cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "DOCKER_CONFIG=" + home, "DOCKER_HOST=unix://" + home + "/none.sock",
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "DOCKER_CONFIG=" + config, "DOCKER_HOST=unix://" + config + "/none.sock",
 				"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE=false"}
 			out, err := cmd.CombinedOutput()
 			if got := string(out); err != nil || !strings.Contains(got, `"nginx:1"`) || strings.Contains(got, "planted:1") || strings.Contains(got, "S3CRET") {

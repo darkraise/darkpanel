@@ -203,8 +203,10 @@ func ProductionRules() []ExecRule {
 		{Path: "/usr/bin/apt-mark", Match: exactly([]string{"hold", "tailscale"}, []string{"unhold", "tailscale"}, []string{"showhold"})},
 		{Path: "/usr/bin/dpkg", Match: exactly([]string{"--configure", "-a"}), FixedEnv: slices.Clone(noninteractive)},
 		{Path: "/usr/sbin/nft", Match: execMatchNft},
+		// Without HOME, which Compose puts in place of a leading ~, no path in
+		// a Compose file leads to the passwords below DOCKER_CONFIG that way.
 		{Path: "/usr/bin/docker", Match: execMatchDocker, FixedEnv: []string{
-			"DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config", "HOME=/var/lib/darkpanel/agent/docker-config",
+			"DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config",
 			"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
 		}},
 	}
