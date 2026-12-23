@@ -311,7 +311,7 @@ func TestPostgresRightsOutlastALoadLive(t *testing.T) {
 
 			// The dump knows old, so what it does not give it was closed to it. Of
 			// ro and app2 it says nothing.
-			earlier := s.restore(t, "app", dump, "")
+			s.restore(t, "app", dump, "")
 			s.check(t, "old", "app", reads, readOnly)
 			s.check(t, "ro", "app", append(reads, "SELECT FROM secret", "INSERT INTO recent VALUES (7)"), readOnly[1:])
 			s.check(t, "app2", "app", append(reads, "SELECT FROM secret", "INSERT INTO dropped DEFAULT VALUES"), nil)
@@ -320,8 +320,9 @@ func TestPostgresRightsOutlastALoadLive(t *testing.T) {
 			// next restore goes by what the users had before that one, and by what
 			// those made since have.
 			s.must(t, "app", "app", "REVOKE SELECT ON orders FROM old")
-			if earlier, _ = TableRights(t.Context(), s.api, s.inst, "app", ""); earlier == "" {
-				t.Fatal("the rights cannot be read")
+			earlier, err := TableRights(t.Context(), s.api, s.inst, "app", "")
+			if err != nil || earlier == "" {
+				t.Fatalf("the rights cannot be read: %v", err)
 			}
 			s.load(t, "app", dump)
 			s.denied(t, "ro", "app", "SELECT FROM orders")

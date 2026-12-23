@@ -464,7 +464,7 @@ func TestComposeUpdateLive(t *testing.T) {
 		"config": "    configs: [v]\nconfigs:\n  v: {content: \"${V}\"}\n",
 	} {
 		run("a "+kind+" from the project's .env", func(l *live) {
-			path := map[string]string{"secret": "/run/secrets/v", "config": "/v"}[kind]
+			path := map[string]string{"secret": "/run/secrets/v", "config": "/v"}[kind] //nolint:gosec // G101: paths in a container, not credentials
 			has := func(when, image, value string) {
 				l.t.Helper()
 				l.runs(when, "web-1 running "+image)
