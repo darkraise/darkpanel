@@ -175,6 +175,10 @@ A check that began in the last 5 seconds counts as one, and a paused monitor is
 refused. `monitor test` leaves an entry in the audit log with the hosts and ports
 that were tested, and nothing else.
 
+A member sees the monitors of the hosts they may read and no others: a monitor
+of another host or of no host answers `not_found`, as an unknown one does. The
+place is named only to those who may read that host.
+
 ### Suggested websites
 
 `suggestion list` offers the names Darkpanel knows already: that of the panel, of
@@ -188,10 +192,6 @@ Names that begin with `*.` are left out. So are names that an `http` monitor
 watches already and proxy hosts that are turned off, which the answer counts. A
 host that does not answer within 10 seconds is listed as `unreadable`; the whole
 read takes 40 seconds at most.
-
-A member sees the monitors of the hosts they may read and no others: a monitor
-of another host or of no host answers `not_found`, as an unknown one does. The
-place is named only to those who may read that host.
 
 ### Settings
 
