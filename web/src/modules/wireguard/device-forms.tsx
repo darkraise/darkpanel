@@ -2,11 +2,13 @@ import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
+import { toast } from "darkraise-ui/components/sonner"
 import { changeError, changeInProgress } from "@/api/client"
 import type { Change, Plan } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { CheckField, FormDialog, TextField } from "@/components/form-dialog"
 import { CopyField } from "@/components/secret-clipboard"
+import { useChangeEnd } from "@/lib/change-output"
 import { useFormPlan } from "@/lib/form-plan"
 import { DeviceConfig, type NewDevice } from "./device-config"
 import type { DeviceAdded, Member, Network } from "./types"
@@ -125,10 +127,12 @@ function DeviceForm({ network, members, hidden, onAddress, onCancel, onPlanned }
   )
 }
 
-// configOf is the configuration in the answer of a change, or null without one.
+// configOf is the configuration in the answer of a change, or null without one. The
+// controller gives it once, and a placeholder to whoever applies the plan again because
+// the first answer was lost.
 function configOf(change: Change): string | null {
   const config = (change.output as Partial<DeviceAdded> | null)?.config
-  return typeof config === "string" && config !== "" ? config : null
+  return config?.startsWith("[Interface]") === true ? config : null
 }
 
 export interface AddDeviceProps {
@@ -145,22 +149,44 @@ export function AddDevice({ network: { name: network }, members, onAddress, onRe
   const client = useQueryClient()
   const [planned, setPlanned] = useState<Planned | null>(null)
   const [made, setMade] = useState<NewDevice | null>(null)
+  // The change when it was not through at its answer, and whether its dialog was closed
+  // since. Its end is told all the same.
+  const [running, setRunning] = useState<string | null>(null)
+  const [left, setLeft] = useState(false)
+
+  function added(change: Change) {
+    if (planned === null) return
+    void client.invalidateQueries({ queryKey: wireguardKey() })
+    setMade({ name: planned.name, ownKey: planned.input.publicKey !== undefined, config: configOf(change) })
+  }
+  useChangeEnd(running, (change) => {
+    const failure = changeError(change)
+    if (failure === null) return added(change)
+    setRunning(null)
+    if (!left) return
+    toast.error(`Failed: Add ${planned?.name} to ${network}`, { description: failure })
+    onClose()
+  })
+
   if (made !== null) return <DeviceConfig network={network} device={made} onRemove={() => onRemove(made.name)} onClose={onClose} />
   return (
     <>
       <DeviceForm network={network} members={members} hidden={planned !== null} onAddress={onAddress} onCancel={onClose} onPlanned={setPlanned} />
       {planned !== null && (
         <ChangeDialog
-          open
-          onOpenChange={(open) => (open ? undefined : setPlanned(null))}
+          open={!left}
+          onOpenChange={(open) => {
+            if (open) return
+            if (running === null) setPlanned(null)
+            else setLeft(true)
+          }}
           title={`Add ${planned.name} to ${network}`}
           target={{ name: ADD, version: 1 }}
           input={planned.input}
           plan={planned.plan}
           onApplied={(change) => {
-            if (changeInProgress(change) || changeError(change) !== null) return
-            void client.invalidateQueries({ queryKey: wireguardKey() })
-            setMade({ name: planned.name, ownKey: planned.input.publicKey !== undefined, config: configOf(change) })
+            if (changeInProgress(change)) setRunning(change.id)
+            else if (changeError(change) === null) added(change)
           }}
         />
       )}
