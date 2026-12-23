@@ -8,9 +8,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
 )
 
-// HostGoes is hostGoes.
-var HostGoes = hostGoes
-
 // With is a controller that asks the names with Probe and changes hosts through Dispatch.
 type With struct {
 	Probe    func(ctx context.Context, origin string) control.Result

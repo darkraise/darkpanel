@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
@@ -33,8 +34,12 @@ const (
 
 var renewal = core.ActionRef{Name: moduleID + ".apikey.renew", Version: 1}
 
-// Services returns the service that keeps headscale_servers.
-func Services(deps ext.Deps) []ext.Service { return production().services(deps) }
+// Services returns the service that keeps headscale_servers. It also registers what the plans of the hosts' actions say
+// about a server.
+func Services(deps ext.Deps) []ext.Service {
+	coreactions.RegisterHostReferrer(ServiceName, hostGoes)
+	return production().services(deps)
+}
 
 func (c ctl) services(deps ext.Deps) []ext.Service {
 	env := core.Env{Principal: core.Principal{Actor: "system:" + ServiceName, Scope: core.ScopeAdmin}, DB: deps.DB, Clock: deps.Clock, Log: deps.Log, Agents: deps.Hosts}

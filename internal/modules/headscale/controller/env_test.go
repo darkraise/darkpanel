@@ -16,6 +16,8 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/derp"
 	"github.com/darkraise/darkpanel/internal/modules/headscale"
@@ -198,6 +200,24 @@ func (e *env) with() controller.With {
 
 func (e *env) core(p core.Principal) core.Env {
 	return core.Env{Principal: p, DB: e.db, Clock: e.clock, Log: slog.New(slog.DiscardHandler), Agents: e}
+}
+
+// engine is one with the actions of m on the environment's database.
+func (e *env) engine(m core.Module) *lifecycle.Engine {
+	e.Helper()
+	reg, err := core.NewRegistry(m)
+	if err != nil {
+		e.Fatal(err)
+	}
+	base := e.core(admin)
+	base.Sealer = coretest.Sealer{}
+	eng, err := lifecycle.New(lifecycle.Config{Side: core.SideController, Registry: reg, Validator: schema.NewValidator(), Journal: &coretest.MemJournal{},
+		Redact: schema.Redact, Base: base})
+	if err != nil {
+		e.Fatal(err)
+	}
+	e.Cleanup(eng.Close)
+	return eng
 }
 
 func (e *env) handler(name string) core.ErasedHandler {

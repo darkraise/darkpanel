@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
@@ -373,18 +374,26 @@ func TestHostGoes(t *testing.T) {
 	e.says("web-1", status, server())
 	e.says("web-2", status, wire.Status{KeptData: &wire.KeptData{Domain: domain}})
 	e.pass()
-	for _, tt := range []struct {
-		host    string
-		deleted bool
-		want    []string
-	}{
-		{"h-web-1", false, []string{"the Headscale server hs.example.com on it runs on, but Darkpanel no longer looks after it"}},
-		{"h-web-1", true, []string{"Darkpanel forgets the Headscale server hs.example.com, which runs on"}},
-		{"h-web-2", true, nil},
-		{"h-web-3", false, nil},
+	controller.Services(ext.Deps{})
+	eng := e.engine(coreactions.Module(coreactions.Deps{}))
+	for _, tt := range []struct{ action, host, want string }{
+		{"core.host.revoke", "h-web-1", "  the Headscale server hs.example.com on it runs on, but Darkpanel no longer looks after it"},
+		{"core.host.delete", "h-web-1", "  Darkpanel forgets the Headscale server hs.example.com, which runs on"},
+		{"core.host.delete", "h-web-2", ""},
+		{"core.host.revoke", "h-web-3", ""},
 	} {
-		if got, err := controller.HostGoes(t.Context(), e.db.Read(), tt.host, tt.deleted); err != nil || !slices.Equal(got, tt.want) {
-			t.Errorf("%s, deleted %v: %q, %v; want %q", tt.host, tt.deleted, got, err, tt.want)
+		p, err := eng.Plan(t.Context(), admin, core.ActionRef{Name: tt.action, Version: 1}, text(core.HostIDInput{HostID: tt.host}), core.PlanOptions{})
+		if err != nil {
+			t.Fatalf("%s of %s: %v", tt.action, tt.host, err)
+		}
+		var got []string
+		for _, l := range p.Diff {
+			if strings.Contains(l.Text, "Headscale") {
+				got = append(got, l.Op+" "+l.Text)
+			}
+		}
+		if strings.Join(got, "\n") != tt.want {
+			t.Errorf("the plan of %s of %s says %q, want %q", tt.action, tt.host, got, tt.want)
 		}
 	}
 }
