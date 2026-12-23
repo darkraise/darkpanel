@@ -12,7 +12,7 @@ export function SectionHeader({
 }: {
   icon?: LucideIcon
   title: string
-  status?: { status: Status; label: string }
+  status?: { status: Status; label: string; icon?: LucideIcon }
   actions?: ReactNode
   level?: 1 | 2
 }) {
@@ -21,7 +21,7 @@ export function SectionHeader({
     <div className="flex flex-wrap items-center gap-2">
       {Icon && <Icon aria-hidden className="text-muted-foreground size-5" />}
       <Heading className="min-w-0 text-lg font-semibold wrap-anywhere">{title}</Heading>
-      {status && <StatusPill status={status.status} label={status.label} />}
+      {status && <StatusPill {...status} />}
       {actions && <div className="ms-auto flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   )
