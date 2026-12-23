@@ -140,6 +140,9 @@ func TestAddressFamilies(t *testing.T) {
 			if r.Address != tt.address || took != tt.took {
 				t.Errorf("%s: %s after %v, want %s after %v", tt.name, r.Address, took, tt.address, tt.took)
 			}
+			if both := tt.reason != "" && slices.Contains(tt.addrs, inside6); r.BothTried != both {
+				t.Errorf("%s: both families failed: %t, want %t", tt.name, r.BothTried, both)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if opened != closed {

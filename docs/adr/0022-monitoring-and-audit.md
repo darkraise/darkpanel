@@ -69,9 +69,14 @@ For the monitors:
   target only when another target that the place reaches in the same way
   answered at the same moment. Two targets on the internet are reached in the
   same way, and so are two on the tailnet; for a private address any other
-  target counts. Lookups of names are compared with each other likewise. When
-  none answers any more, the place is cut off: its monitors are not measured,
-  and one alert names the place. Where no other monitor can tell, the monitor
+  target counts. IPv4 and IPv6 are two ways on the internet and inside, because a
+  place can lose one of them alone, while a tailnet carries both through one
+  tunnel. A check that failed over both families is compared with either. Lookups
+  of names are compared with each other likewise. When none answers any more, the
+  place is cut off: its monitors are not measured, and one alert names the place,
+  and the family when only one is gone. A place can lack IPv6 for weeks, so the
+  loss of the other family is told as well, and monitors that failed before tell
+  nothing about one that fails now. Where no other monitor can tell, the monitor
   goes down, and its message says so. No third party is asked to find out.
 - **Every address of a name keeps its certificate.** Several servers can stand
   behind one name or one address, and a message that the certificate was renewed

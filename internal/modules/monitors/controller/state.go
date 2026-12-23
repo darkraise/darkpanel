@@ -56,6 +56,7 @@ type standing struct {
 	answered     string
 	address      string
 	network      string
+	ways         string
 	finalHost    string
 	passedAt     int64
 	miss         int
@@ -72,13 +73,13 @@ type standing struct {
 }
 
 const standingColumns = `s.state, s.reason, s.detail_status, s.detail_fault, s.since, s.settled, s.alone, s.checked_at, s.counts_until,
-	s.code, s.ms, s.status, s.fault, s.answered, s.address, s.network, s.final_host, s.passed_at, s.miss, s.failures, s.successes, s.first_at,
+	s.code, s.ms, s.status, s.fault, s.answered, s.address, s.network, s.ways, s.final_host, s.passed_at, s.miss, s.failures, s.successes, s.first_at,
 	s.cert_from, s.cert_until, s.cert_issuer, s.cert_faults, s.cert_level, s.cert_newer, s.cert_servers`
 
 // fields are where a row of standingColumns goes, and what is written to one.
 func (s *standing) fields() []any {
 	return []any{&s.state, &s.reason, &s.detailStatus, &s.detailFault, &s.since, &s.settled, &s.alone, &s.checkedAt, &s.countsUntil,
-		&s.code, &s.ms, &s.status, &s.fault, &s.answered, &s.address, &s.network, &s.finalHost, &s.passedAt, &s.miss, &s.failures, &s.successes, &s.firstAt,
+		&s.code, &s.ms, &s.status, &s.fault, &s.answered, &s.address, &s.network, &s.ways, &s.finalHost, &s.passedAt, &s.miss, &s.failures, &s.successes, &s.firstAt,
 		&s.certFrom, &s.certUntil, &s.certIssuer, &s.certFaults, &s.certLevel, &s.certNewer, &s.certServers}
 }
 
@@ -116,6 +117,9 @@ func (k *known) take(r check.Result, at int64) {
 	k.fault = ""
 	if len(r.Faults) > 0 {
 		k.fault = r.Faults[0]
+	}
+	if r.Address != "" && !k.isRouter(r) { // which says nothing about the way to the target
+		k.ways = waysOf(r)
 	}
 	if r.Address != "" && (passed || k.passedAt == 0) {
 		k.address, k.network = r.Address, r.Network

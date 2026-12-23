@@ -64,6 +64,7 @@ type Result struct {
 	Status      int          `json:"status" jsonschema_description:"http: the code of the last answer; 0 without one."`
 	Address     string       `json:"address" jsonschema_description:"The IP address that answered or was tried; empty without one."`
 	Network     string       `json:"network" jsonschema_description:"Of the address: public | nearby (public, but at most two routers away) | tailnet | private | local (the host itself); empty without an address."`
+	BothTried   bool         `json:"bothTried" jsonschema_description:"Whether the target has addresses of IPv4 and of IPv6, and no connection to either could be opened."`
 	FinalHost   string       `json:"finalHost" jsonschema_description:"http: the host the last redirect led to, when it is not the target's."`
 	Faults      []string     `json:"faults" jsonschema_description:"What is wrong with the certificate that ended the check, which can be that of a host a redirect led to."`
 	Certificate *Certificate `json:"certificate" jsonschema:"nullable" jsonschema_description:"The one shown for the target's own name; null without one."`

@@ -72,6 +72,10 @@ func (a *alert) downBody(k *known) string {
 var cutTexts = map[string]struct{ targets, fail, cause, detail string }{
 	check.CutAll:          {"addresses", "answers", "its network connection", "Its network connection is the likely cause"},
 	check.CutPublic:       {"internet addresses", "answers", "its internet connection", "Its internet connection is the likely cause"},
+	check.CutAllIPv4:      {"IPv4 addresses", "answers", "its IPv4 connection", "Its IPv4 connection is the likely cause"},
+	check.CutAllIPv6:      {"IPv6 addresses", "answers", "its IPv6 connection", "Its IPv6 connection is the likely cause"},
+	check.CutPublicIPv4:   {"internet addresses of IPv4", "answers", "its IPv4 connection to the internet", "Its IPv4 connection to the internet is the likely cause"},
+	check.CutPublicIPv6:   {"internet addresses of IPv6", "answers", "its IPv6 connection to the internet", "Its IPv6 connection to the internet is the likely cause"},
 	check.CutTailnet:      {"tailnet addresses", "answers", "its Tailscale connection", "Its Tailscale connection is the likely cause"},
 	check.CutNames:        {"names", "can be looked up", "its resolver", "Its resolver is the likely cause"},
 	check.CutPublicNames:  {"internet names", "can be looked up", "its internet connection, its resolver or their domain", "Its internet connection or its resolver is the likely cause"},

@@ -352,7 +352,7 @@ Returned in the `output` field of the response.
 | `places[].id` | string | yes |  |
 | `places[].monitors` | integer | yes | How many of the monitors in this answer it checks. |
 | `places[].name` | string | yes |  |
-| `places[].problem` | string | yes | What keeps it from checking: place_offline \| place_revoked \| module_off \| agent_old \| agent_new \| place_failed, or what it is cut off from: cut_all \| cut_public \| cut_tailnet \| cut_names \| cut_public_names \| cut_tailnet_names; empty for nothing. |
+| `places[].problem` | string | yes | What keeps it from checking: place_offline \| place_revoked \| module_off \| agent_old \| agent_new \| place_failed, or what it is cut off from: cut_all \| cut_public \| cut_tailnet \| cut_names \| cut_public_names \| cut_tailnet_names, or of one address family only: cut_all_ipv4 \| cut_all_ipv6 \| cut_public_ipv4 \| cut_public_ipv6; empty for nothing. |
 | `places[].since` | string (date-time) or null | yes |  |
 | `places[].unmeasured` | integer | yes | How many of these are not measured. |
 | `running` | boolean | yes | Whether the controller runs checks. It does not while a restored backup waits for its release, nor right after a start until its clock can be trusted. |

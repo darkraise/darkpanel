@@ -298,7 +298,7 @@ func TestResultShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"id":"x","outcome":"unmeasured","reason":"not_supported","startedMs":0,"ms":0,"status":0,"address":"","network":"","finalHost":"","faults":[],"certificate":null}`
+	want := `{"id":"x","outcome":"unmeasured","reason":"not_supported","startedMs":0,"ms":0,"status":0,"address":"","network":"","bothTried":false,"finalHost":"","faults":[],"certificate":null}`
 	if string(got) != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

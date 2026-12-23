@@ -165,6 +165,10 @@
             "type": "string",
             "description": "Of the address: public | nearby (public, but at most two routers away) | tailnet | private | local (the host itself); empty without an address."
           },
+          "bothTried": {
+            "type": "boolean",
+            "description": "Whether the target has addresses of IPv4 and of IPv6, and no connection to either could be opened."
+          },
           "finalHost": {
             "type": "string",
             "description": "http: the host the last redirect led to, when it is not the target's."
@@ -198,6 +202,7 @@
           "status",
           "address",
           "network",
+          "bothTried",
           "finalHost",
           "faults",
           "certificate"

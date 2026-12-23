@@ -121,7 +121,7 @@ type CertificateState struct {
 type Place struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
-	Problem    string     `json:"problem" jsonschema_description:"What keeps it from checking: place_offline | place_revoked | module_off | agent_old | agent_new | place_failed, or what it is cut off from: cut_all | cut_public | cut_tailnet | cut_names | cut_public_names | cut_tailnet_names; empty for nothing."`
+	Problem    string     `json:"problem" jsonschema_description:"What keeps it from checking: place_offline | place_revoked | module_off | agent_old | agent_new | place_failed, or what it is cut off from: cut_all | cut_public | cut_tailnet | cut_names | cut_public_names | cut_tailnet_names, or of one address family only: cut_all_ipv4 | cut_all_ipv6 | cut_public_ipv4 | cut_public_ipv6; empty for nothing."`
 	Detail     string     `json:"detail" jsonschema_description:"The problem in words."`
 	Since      *time.Time `json:"since" jsonschema:"nullable" jsonschema_description:"When the problem began; null without one."`
 	Monitors   int        `json:"monitors" jsonschema_description:"How many of the monitors in this answer it checks."`
@@ -297,7 +297,8 @@ type known struct {
 }
 
 // cutOrder is which of several scopes a place is cut off from stands for all of them.
-var cutOrder = []string{check.CutAll, check.CutPublic, check.CutTailnet, check.CutNames, check.CutPublicNames, check.CutTailnetNames}
+var cutOrder = []string{check.CutAll, check.CutPublic, check.CutAllIPv4, check.CutAllIPv6, check.CutPublicIPv4, check.CutPublicIPv6,
+	check.CutTailnet, check.CutNames, check.CutPublicNames, check.CutTailnetNames}
 
 // survey reads the monitors that a condition on m selects, "TRUE" for all, with what is known of them, by name.
 func survey(ctx context.Context, q querier, condition string, args ...any) ([]known, error) {

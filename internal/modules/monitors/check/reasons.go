@@ -53,6 +53,14 @@ const (
 	CutTailnetNames = "cut_tailnet_names"
 	CutNames        = "cut_names"
 
+	// Of the addresses of one family only.
+	CutAllIPv4    = CutAll + OfIPv4
+	CutAllIPv6    = CutAll + OfIPv6
+	CutPublicIPv4 = CutPublic + OfIPv4
+	CutPublicIPv6 = CutPublic + OfIPv6
+	OfIPv4        = "_ipv4"
+	OfIPv6        = "_ipv6"
+
 	PlaceGone = "place_gone"
 	Stopped   = "stopped"
 )
@@ -118,6 +126,10 @@ var reasons = [...]struct {
 	{31, CutNames, "", "{place} cannot look up any name"},
 	{32, PlaceGone, "", "the host it was checked from was deleted"},
 	{33, Stopped, "", "the controller was not checking"},
+	{34, CutAllIPv4, "", "{place} reaches none of the IPv4 addresses it checks"},
+	{35, CutAllIPv6, "", "{place} reaches none of the IPv6 addresses it checks"},
+	{36, CutPublicIPv4, "", "{place} reaches no IPv4 address on the internet"},
+	{37, CutPublicIPv6, "", "{place} reaches no IPv6 address on the internet"},
 }
 
 // Number is the number of reason, or 0 for "" and for one this version does not know.

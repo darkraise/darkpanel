@@ -19,7 +19,8 @@ import (
 // target is a monitor of a play. network is where a check that passes finds it.
 type target struct {
 	name, address, network string
-	literal                bool // the monitor names the address, so nothing is looked up
+	other                  string // its address of the other family, which a check tries too
+	literal                bool   // the monitor names the address, so nothing is looked up
 	interval, timeout      int
 	downAfter, upAfter     int
 	pauses                 [][2]int // from, until
@@ -30,8 +31,8 @@ type target struct {
 }
 
 // world says how a check of a target that begins at at ends: with "ok", with a reason, or with "foreign" for the
-// certificate of somebody else; "status@private" is an answer from another network than its own. took is how long that
-// takes; 0 stands for the usual time.
+// certificate of somebody else. "status@private" is an answer from another network than its own, "ok@other" one from the
+// other address, and "timeout@both" none from either. took is how long that takes; 0 stands for the usual time.
 type world func(t *target, at float64) (how string, took float64)
 
 // steady is a world in which a check takes the usual time.
@@ -56,6 +57,7 @@ type play struct {
 	open    []float64 // the ends of the checks that hold one of the agent's places
 	told    []string  // in short, without the times
 	times   []float64
+	unsaid  []int // how many messages there were when a cut-off ended without one, as all behind it were paused
 }
 
 type flight struct {
@@ -156,6 +158,9 @@ func (p *play) tell(at float64, groups map[string]*peers) {
 	for k, a := range p.board.alerts {
 		if a.gone {
 			delete(p.board.alerts, k)
+			if k.kind == alertCutOff {
+				p.unsaid = append(p.unsaid, len(p.told))
+			}
 		}
 	}
 }
@@ -166,6 +171,9 @@ func (m message) short() string {
 		"no_result true": " brings no result", "no_result false": " brings results again"}[fmt.Sprint(m.kind, " ", m.to.firing)]
 	if strings.Contains(m.body, "no other monitor there can tell") {
 		what += ", alone"
+	}
+	if m.kind == alertCutOff && m.step != "" {
+		what = " is cut off from more: "
 	}
 	for _, scope := range cutOrder {
 		if m.kind == alertCutOff && m.title == check.Sentence(scope, check.Words{Place: m.name}) {
@@ -198,10 +206,17 @@ func (p *play) pause(at int) {
 
 // result is what the agent answers about a check of g that ends as how says.
 func (g *target) result(how string, took float64) (check.Result, float64) {
-	how, network, _ := strings.Cut(how, "@")
-	r := check.Result{ID: g.name, Outcome: check.OK, Address: g.address, Network: cmp.Or(network, g.network), Faults: []string{}}
-	if network != "" {
-		r.Address = map[string]string{"private": "192.168.1.1", "public": g.address}[network]
+	how, where, _ := strings.Cut(how, "@")
+	r := check.Result{ID: g.name, Outcome: check.OK, Address: g.address, Network: g.network, Faults: []string{}}
+	switch where {
+	case "private":
+		r.Address, r.Network = "192.168.1.1", netPrivate
+	case "public":
+		r.Network = netPublic
+	case "other":
+		r.Address = g.other
+	case "both":
+		r.BothTried = true
 	}
 	usual := 0.3
 	switch how {
@@ -370,6 +385,40 @@ func tailnetNames(n int) []*target {
 	return some(n, func(i int) *target { return one(fmt.Sprintf("m%d", i), fmt.Sprintf("100.64.0.%d", i), "tailnet") })
 }
 
+// sixes are targets on the internet that have IPv6 only, and doubles those that a check reaches over IPv6 first.
+func sixes(n int) []*target {
+	return some(n, func(i int) *target {
+		return &target{name: fmt.Sprintf("v%d", i), address: fmt.Sprintf("2001:db8:1::%d", i+1), network: "public", interval: often[i%5]}
+	})
+}
+
+func doubles(n int) []*target {
+	return some(n, func(i int) *target {
+		return &target{name: fmt.Sprintf("b%d", i), address: fmt.Sprintf("2001:db8:2::%d", i+1), other: fmt.Sprintf("203.0.113.%d", 100+i), network: "public"}
+	})
+}
+
+// wayOf is the family of an address.
+func wayOf(address string) string {
+	if strings.Contains(address, ":") {
+		return "6"
+	}
+	return "4"
+}
+
+// without is how a check of g ends while the address families in lost lead nowhere.
+func (g *target) without(lost string) string {
+	switch {
+	case !strings.Contains(lost, wayOf(g.address)):
+		return "ok"
+	case g.other == "":
+		return "unreachable"
+	case !strings.Contains(lost, wayOf(g.other)):
+		return "ok@other"
+	}
+	return "unreachable@both"
+}
+
 // each lets change every one of targets.
 func each(targets []*target, change func(g *target)) []*target {
 	for _, g := range targets {
@@ -390,6 +439,7 @@ const (
 	hidden   = "waiting up unmeasured"
 	gap      = "waiting up unmeasured up"
 	cutOff   = "web-1 is cut off: "
+	cutMore  = "web-1 is cut off from more: "
 	backLine = "web-1 is back"
 )
 
@@ -510,7 +560,98 @@ func testOutageTable(t *testing.T) {
 		}
 	}
 
+	// loses takes the address families in lost from the targets on the internet while when holds.
+	loses := func(lost string, when func(at float64) bool) func(*target, float64) string {
+		return func(g *target, at float64) string {
+			if when(at) && g.network == netPublic {
+				return g.without(lost)
+			}
+			return "ok"
+		}
+	}
+	// here are targets inside with an address each.
+	here := func(network string, addresses ...string) []*target {
+		return some(len(addresses), func(i int) *target {
+			return &target{name: fmt.Sprintf("u%d", i), address: addresses[i], network: network, literal: true}
+		})
+	}
+
 	table := []outage{
+		// One of the two address families goes.
+		{name: "the place loses its IPv6", targets: [][]*target{sixes(3), public(5), lan(2)}, world: loses("6", during), told: []string{cutOff + check.CutPublicIPv6, backLine},
+			states: map[string]string{"v0": gap, "v2": gap, "p0": always, "l0": always}, why: map[string]string{"v0": check.CutPublicIPv6}},
+		{name: "the place loses its IPv4", targets: [][]*target{public(10), sixes(2), doubles(2)}, world: loses("4", during), told: []string{cutOff + check.CutPublicIPv4, backLine},
+			states: map[string]string{"p0": gap, "p4": gap, "v0": always, "b0": always}, why: map[string]string{"p0": check.CutPublicIPv4}},
+		{name: "the place loses its IPv6, which some targets do without", targets: [][]*target{sixes(2), doubles(3)}, world: loses("6", during),
+			told: []string{cutOff + check.CutPublicIPv6, backLine}, states: map[string]string{"v0": gap, "b0": always}},
+		{name: "the place loses both", targets: [][]*target{sixes(3), public(5), doubles(2)}, world: loses("46", during), told: uplink,
+			states: map[string]string{"v0": gap, "p0": gap, "b0": gap}, why: map[string]string{"v0": check.CutPublic, "p0": check.CutPublic, "b0": check.CutPublic}},
+		{name: "the place loses both, and one target has IPv6", targets: [][]*target{sixes(1), public(5)}, world: loses("46", during), told: uplink,
+			states: map[string]string{"v0": gap, "p0": gap}},
+		{name: "the place loses both, and one target each has them", targets: [][]*target{sixes(1), public(1)}, world: loses("46", during), told: uplink,
+			states: map[string]string{"v0": gap, "p0": gap}},
+		{name: "the place loses both, and IPv6 comes back later", targets: [][]*target{sixes(3), public(5)}, world: func(g *target, at float64) string {
+			if during(at) {
+				return g.without("46")
+			}
+			return loses("6", func(at float64) bool { return at >= comes && at < 5400 })(g, at)
+		}, told: append(slices.Clone(uplink), cutOff+check.CutPublicIPv6, backLine), states: map[string]string{"p0": gap, "v0": "waiting up unmeasured up"}, backAfter: comes},
+		{name: "the place lacks IPv6 for long, and then loses IPv4", targets: [][]*target{sixes(2), public(5)}, world: func(g *target, at float64) string {
+			switch {
+			case during(at):
+				return g.without("46")
+			case at >= 1000:
+				return g.without("6")
+			}
+			return "ok"
+		}, told: []string{cutOff + check.CutPublicIPv6, cutMore + check.CutPublic, backLine, cutOff + check.CutPublicIPv6}, states: map[string]string{"p0": gap, "v0": hidden}},
+		{name: "a router answers in place of all for a moment, while the place lacks IPv6", targets: [][]*target{sixes(2), public(5)}, world: func(g *target, at float64) string {
+			switch {
+			case at >= goes && at < goes+30:
+				return "foreign@private"
+			case at >= 3000 && at < 6000:
+				return g.without("6")
+			}
+			return "ok"
+		}, told: []string{cutOff + check.CutPublicIPv6, backLine}, states: map[string]string{"v0": gap, "p0": always}},
+		{name: "the place lacks IPv6 for long, and the only one with IPv4 dies", targets: [][]*target{sixes(2), public(1)}, world: func(g *target, at float64) string {
+			if at >= 1000 && is(g, "v") || at >= goes {
+				return "timeout"
+			}
+			return "ok"
+		}, told: []string{cutOff + check.CutPublicIPv6, "p0 is down, alone"}, states: map[string]string{"v0": hidden}},
+		{name: "the place lacks its tailnet for long, and the only inner machine dies", targets: [][]*target{tailnet(2), lan(1)}, world: func(g *target, at float64) string {
+			if at >= 1000 && is(g, "t") || at >= goes {
+				return "timeout"
+			}
+			return "ok"
+		}, told: []string{cutOff + check.CutTailnet, "l0 is down, alone"}, states: map[string]string{"t0": hidden}},
+		{name: "the place loses its tailnet and the only inner machine at once", targets: [][]*target{tailnet(2), lan(1)}, world: fails("timeout", during, anything),
+			told: []string{cutOff + check.CutTailnet, backLine}, states: map[string]string{"t0": gap, "l0": gap}},
+		{name: "the place loses the IPv4 of its LAN", targets: [][]*target{lan(3), here("private", "fd12::1", "fd12::2")}, world: fails("timeout", during, kind("l")),
+			told: []string{cutOff + check.CutAllIPv4, backLine}, states: map[string]string{"l0": gap, "u0": always}},
+		{name: "one of three with IPv6 dies", targets: [][]*target{sixes(3), public(5)}, world: fails("timeout", from(goes), named("v0")), told: []string{"v0 is down"},
+			states: map[string]string{"v1": always}},
+		{name: "a target with both dies, and the others have IPv4", targets: [][]*target{doubles(1), public(5)}, world: fails("timeout@both", from(goes), named("b0")),
+			told: []string{"b0 is down"}, states: map[string]string{"p0": always}},
+		{name: "a target with both dies together with the only one of IPv6", targets: [][]*target{doubles(1), sixes(1), public(5)}, world: func(g *target, at float64) string {
+			switch {
+			case at < goes || is(g, "p"):
+				return "ok"
+			case g.name == "b0":
+				return "timeout@both"
+			}
+			return "timeout"
+		}, told: []string{"b0 is down", "v0 is down, alone"}, states: map[string]string{"p0": always}},
+		{name: "the place loses both, with one target of IPv6 and one of both", targets: [][]*target{sixes(1), doubles(1)}, world: loses("46", during), told: uplink,
+			states: map[string]string{"v0": gap, "b0": gap}},
+		{name: "one of two on the tailnet dies, and the other has IPv6", targets: [][]*target{here("tailnet", "100.64.0.1", "fd7a:115c:a1e0::1")},
+			world: fails("timeout", from(goes), named("u0")), told: []string{"u0 is down"}, states: map[string]string{"u1": always}},
+		{name: "the only one with IPv6 dies", targets: [][]*target{sixes(1), public(5)}, world: fails("timeout", during, named("v0")), told: []string{"v0 is down, alone", "v0 is up again"},
+			states: map[string]string{"p0": always}},
+		{name: "two with IPv6 die together", targets: [][]*target{sixes(2), public(5)}, world: fails("timeout", from(goes), kind("v")), told: []string{cutOff + check.CutPublicIPv6},
+			states: map[string]string{"v0": hidden, "p0": always}},
+
 		// Some fail while others answer.
 		{name: "one of many dies", targets: [][]*target{public(10), lan(3)}, world: fails("timeout", func(at float64) bool { return at >= 1000 && at < 1600 }, named("p1")),
 			end: 4000, told: []string{"p1 is down", "p1 is up again"}, states: map[string]string{"p1": returns, "p0": always}},
@@ -955,7 +1096,7 @@ func TestScopes(t *testing.T) {
 		check.CutPublicNames: "public", check.CutTailnetNames: "tailnet", check.CutNames: "public nearby tailnet private",
 	}
 	of := func(network, reason, name string) *known {
-		return &known{looksUp: name, standing: standing{network: network, code: check.Number(reason)}}
+		return &known{looksUp: name, standing: standing{network: network, code: check.Number(reason), ways: "4"}}
 	}
 	holds := func(list, network string) bool { return slices.Contains(strings.Fields(list), cmp.Or(network, "-")) }
 	for _, network := range []string{"public", "nearby", "local", "tailnet", "private", ""} {
@@ -979,6 +1120,21 @@ func TestScopes(t *testing.T) {
 			}
 			if got := passes.shows(scope); got != holds(counts[scope], network) {
 				t.Errorf("an answer from %q counts for %s: %t", network, scope, got)
+			}
+		}
+	}
+
+	// A scope of one address family holds those of the wider one whose last check went that way.
+	for _, network := range []string{"public", "nearby", "local", "tailnet", "private", ""} {
+		for _, ways := range []string{"4", "6", "46"} {
+			for both, narrow := range map[string][2]string{check.CutPublic: {check.CutPublicIPv4, check.CutPublicIPv6}, check.CutAll: {check.CutAllIPv4, check.CutAllIPv6}} {
+				k := of(network, "", "a")
+				k.ways, k.answered = ways, network
+				for i, way := range []string{"4", "6"} {
+					if k.isIn(narrow[i]) != (k.isIn(both) && ways == way) || k.shows(narrow[i]) != (k.shows(both) && ways == way) {
+						t.Errorf("%s holds %q over %s: %t, and an answer counts: %t", narrow[i], network, ways, k.isIn(narrow[i]), k.shows(narrow[i]))
+					}
+				}
 			}
 		}
 	}
@@ -1010,7 +1166,7 @@ func TestControls(t *testing.T) {
 	of := func(name string, at float64, answered string) *known {
 		n++
 		k := &known{monitor: monitor{n: n, id: name, Definition: Definition{TimeoutSeconds: 10, PlaceID: "web-1"}}, trace: &trace{},
-			standing: standing{settled: stateUp, state: stateUp, network: "public", address: name, answered: answered, checkedAt: moment(at).Unix()}}
+			standing: standing{settled: stateUp, state: stateUp, network: "public", ways: "4", address: name, answered: answered, checkedAt: moment(at).Unix()}}
 		if k.trace.began = moment(at); answered == "" {
 			k.code, k.failures = check.Number(check.Timeout), 1
 		}
@@ -1049,7 +1205,7 @@ func TestControls(t *testing.T) {
 
 	x, y := fails("x", 900), fails("y", 950)
 	is("at first those that were silent for longest", chosen(map[*known]bool{}, []*known{x, y}, rare()...), "g f e d c")
-	is("then all", chosen(map[*known]bool{}, []*known{x, y}, rare()...), "a b c d e f g")
+	is("then all", chosen(map[*known]bool{}, []*known{x, y}, rare()...), "g f e d c b a")
 
 	x, y = fails("x", 900), fails("y", 950)
 	list := rare()
@@ -1065,6 +1221,23 @@ func TestControls(t *testing.T) {
 	is("another when that one is on its way", chosen(map[*known]bool{}, []*known{x, y}, append(rare(), heard, flying(late))...), "k")
 	is("none beside one that goes anyway", chosen(map[*known]bool{heard: true}, []*known{x, y}, append(rare(), heard)...), "")
 	is("not one that answers without the internet", chosen(map[*known]bool{}, []*known{fails("x", 900)}, func() *known { k := of("m", 960, "nearby"); k.network = "nearby"; return k }(), list[0]), "a")
+
+	// Those of the other address family go last and never many, and none once one of its own has answered.
+	six := func(list ...*known) []*known {
+		for _, k := range list {
+			k.ways = "6"
+		}
+		return list
+	}
+	v := six(fails("v", 900))[0]
+	own := six(of("n", 9, "public"), of("o", 8, "public"))
+	is("its own family first", chosen(map[*known]bool{}, []*known{v}, append(rare(), own...)...), "o n g f e")
+	own[0].trace.began, own[1].trace.began = moment(950), moment(950)
+	own[0].answered, own[1].answered = "", ""
+	is("five of the other one", chosen(map[*known]bool{}, []*known{v}, append(rare(), own...)...), "g f e d c")
+	is("one of them that has answered", chosen(map[*known]bool{}, []*known{v}, append(rare(), append(own, of("q", 960, "public"))...)...), "q")
+	own[0].answered = "public"
+	is("one of its own that has", chosen(map[*known]bool{}, []*known{v}, append(rare(), append(own, of("q", 960, "public"))...)...), "n")
 
 	// The second fails since before z was heard, the first since after that. Nothing goes twice.
 	z := of("z", 960, "public")
@@ -1126,60 +1299,108 @@ func connect(g *target, at float64, open func(at float64) bool) (string, float64
 	return "timeout", float64(g.timeout)
 }
 
-// testUplink takes the uplink away for any time: no target is told as down, and the place once at most.
+// testUplink takes the uplink away for any time, or that of one address family: no target is told as down, and the place
+// once at most.
 func testUplink(t *testing.T) {
-	seeds(t, 300, func(t *testing.T, r *rand.Rand) {
+	seeds(t, 600, func(t *testing.T, r *rand.Rand) {
 		interval, gone := pick(r, 30, 60, 60, 300), between(r, 1000, 1600)
 		length := pick(r, between(r, 1, 40), between(r, 20, 120), between(r, 100, 400), between(r, 400, 4000))
-		how := pick(r, "connect", "names", "mixed")
-		odd := map[string]bool{}
+		how, lost, mixed := pick(r, "connect", "names", "mixed"), pick(r, "4", "6", "46", "46"), r.IntN(2) == 0
+		if !mixed {
+			lost = "4"
+		}
+		odd, alone := map[string]bool{}, map[string]int{} // by the family of those that have one only
 		sites := some(pick(r, 2, 3, 5, 10, 20, 40), func(i int) *target {
 			g := one(fmt.Sprintf("p%d", i), fmt.Sprintf("203.0.113.%d", i), "public")
 			g.interval, g.downAfter, g.timeout = interval, pick(r, 1, 3, 3, 3), pick(r, 5, 10, 10, 30)
+			if family := r.IntN(3); mixed && family > 0 {
+				six := fmt.Sprintf("2001:db8:1::%d", i+1)
+				if g.address = six; family == 2 {
+					g.other = fmt.Sprintf("203.0.113.%d", i)
+				}
+			}
+			if g.other == "" {
+				alone[wayOf(g.address)]++
+			}
 			odd[g.name] = r.IntN(2) == 0
 			return g
 		})
-		open := func(at float64) bool { return at < gone || at >= gone+length }
+		away := func(at float64) bool { return at >= gone && at < gone+length }
+		open := func(address string) func(at float64) bool {
+			return func(at float64) bool { return !away(at) || !strings.Contains(lost, wayOf(address)) }
+		}
+		// The name server is reached over either family. If it went with one of them, names that are still in a cache would
+		// tell that the others are gone.
+		resolver := func(at float64) bool { return !away(at) || mixed && len(lost) == 1 }
 		p := newPlay(t, func(g *target, at float64) (string, float64) {
-			switch {
-			case g.network != netPublic:
+			if g.network != netPublic {
 				return "ok", 0
-			case how == "names" || how == "mixed" && odd[g.name]:
-				return lookUp(g, at, open)
 			}
-			return connect(g, at, open)
+			if how == "names" || how == "mixed" && odd[g.name] {
+				if said, took := lookUp(g, at, resolver); said != "ok" {
+					return said, took
+				}
+			}
+			said, took := connect(g, at, open(g.address))
+			if said == "ok" || g.other == "" {
+				return said, took
+			}
+			if said, took := connect(g, at+0.3, open(g.other)); said == "ok" {
+				return "ok@other", took + 0.3
+			}
+			return said + "@both", took
 		}, sites, lan(pick(r, 0, 2))).until(int(gone + length + 1200))
 		told := strings.Join(p.told, ", ")
+		// The only target of a family has no other that can tell, and the message says so.
+		if len(lost) == 1 && alone[lost] == 1 {
+			told = strings.ReplaceAll(told, " is down, alone", " may be down")
+		}
 		if strings.Contains(told, "is down") || len(p.told) != 0 && len(p.told) != 2 || len(p.cuts) > 0 {
-			t.Errorf("%d sites at %d s, %s, away from %.1f on for %.1f s: told %s, cut off from %v", len(sites), interval, how, gone, length, told, p.cuts)
+			t.Errorf("%d sites at %d s, %v of one family, %s, without %s from %.1f on for %.1f s: told %s, cut off from %v", len(sites), interval, alone, how, lost, gone, length, told, p.cuts)
 		}
 	})
 }
 
-// testPartial lets some targets die while others answer: each of them is told, the place never.
+// testPartial lets some targets die while others answer, one of them over the same address family: each of them is told,
+// the place never.
 func testPartial(t *testing.T) {
-	seeds(t, 300, func(t *testing.T, r *rand.Rand) {
+	seeds(t, 400, func(t *testing.T, r *rand.Rand) {
 		n := pick(r, [2]int{1, 1}, [2]int{1, 39}, [2]int{3, 2}, [2]int{8, 2}, [2]int{10, 2}, [2]int{10, 1}, [2]int{20, 1}, [2]int{40, 3})
 		interval, dies := pick(r, 60, 300, 3600), between(r, 1000, 4600)
-		how := pick(r, "timeout", "refused", "foreign", "dns")
+		how, mixed := pick(r, "timeout", "refused", "foreign", "dns"), n[1] > 1 && r.IntN(2) == 0
+		// with gives the i-th target that address, or one of IPv6, or both.
+		with := func(name string, i int, address string) *target {
+			g := one(fmt.Sprintf("%s%d", name, i), address, "public")
+			if family := r.IntN(3); mixed && (family > 0 && i > 0 || i == 1) {
+				if g.address = fmt.Sprintf("2001:db8:%s::%d", name, i+1); family == 2 && i != 1 {
+					g.other = address
+				}
+			}
+			return g
+		}
 		dead := some(n[0], func(i int) *target {
-			g := one(fmt.Sprintf("d%d", i), fmt.Sprintf("203.0.113.%d", i), "public")
+			g := with("d", i, fmt.Sprintf("203.0.113.%d", i))
 			g.interval = pick(r, 30, 60, 60, 300)
 			return g
 		})
 		p := newPlay(t, steady(func(g *target, at float64) string {
-			if strings.HasPrefix(g.name, "d") && at >= dies && at < dies+1800 {
-				return how
+			switch {
+			case !strings.HasPrefix(g.name, "d") || at < dies || at >= dies+1800:
+				return "ok"
+			case g.other != "" && (how == "timeout" || how == "refused"):
+				return how + "@both"
 			}
-			return "ok"
+			return how
 		}), dead, some(n[1], func(i int) *target {
-			return &target{name: fmt.Sprintf("a%d", i), address: fmt.Sprintf("203.0.114.%d", i), network: "public", interval: interval}
+			g := with("a", i, fmt.Sprintf("203.0.114.%d", i))
+			g.interval = interval
+			return g
 		})).until(int(dies + 3000))
 		got, want := slices.Clone(p.told), news(dead, "is down", "is up again")
 		slices.Sort(got)
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
-			t.Errorf("%d die, %s, at %.1f, while %d checked every %d s answer: told %q", n[0], how, dies, n[1], interval, p.told)
+			t.Errorf("%d die, %s, at %.1f, while %d checked every %d s answer, of both families %t: told %q", n[0], how, dies, n[1], interval, mixed, p.told)
 		}
 	})
 }
@@ -1201,6 +1422,8 @@ func testMixed(t *testing.T) {
 		}
 		under := func(net string) func(int) string { return func(i int) string { return fmt.Sprintf("%s.%d", net, i) } }
 		targets := slices.Concat(alone(one("p", "203.0.114.1", "public")), kind("p", "public", 6, under("203.0.113"), false), kind("r", "nearby", 3, under("198.51.100"), false),
+			kind("v", "public", 3, func(i int) string { return fmt.Sprintf("2001:db8:1::%d", i+1) }, false),
+			each(kind("b", "public", 3, func(i int) string { return fmt.Sprintf("2001:db8:2::%d", i+1) }, false), func(g *target) { g.other = "203.0.115." + g.name[1:] }),
 			kind("o", "local", 4, func(int) string { return "198.51.100.77" }, false), kind("m", "tailnet", 4, under("100.64.0"), false),
 			kind("n", "private", 4, under("192.168.0"), false), kind("l", "private", 3, under("192.168.1"), true))
 		type trouble struct {
@@ -1210,7 +1433,7 @@ func testMixed(t *testing.T) {
 		troubles := make([]trouble, 8)
 		for i := range troubles {
 			from := 500 + r.IntN(8500)
-			troubles[i] = trouble{from, from + pick(r, 10, 40, 90, 300, 900), pick(r, "uplink", "resolver", "lan", "tailnet", "one", "router", "refusal"),
+			troubles[i] = trouble{from, from + pick(r, 10, 40, 90, 300, 900), pick(r, "uplink", "resolver", "lan", "tailnet", "one", "router", "refusal", "4", "6"),
 				pick(r, targets...).name, pick(r, "timeout", "status", "dns", "foreign", "refused")}
 		}
 		odd := map[string]bool{}
@@ -1227,6 +1450,8 @@ func testMixed(t *testing.T) {
 					continue
 				}
 				switch {
+				case (x.what == "4" || x.what == "6") && g.network == "public" && g.without(x.what) != "ok":
+					return g.without(x.what)
 				case x.what == "uplink" && !g.literal && g.network != "private" && g.network != "tailnet", x.what == "resolver" && !g.literal:
 					return "dns"
 				case x.what == "lan" && g.network == "private", x.what == "tailnet" && g.network == "tailnet":
@@ -1250,9 +1475,16 @@ func testMixed(t *testing.T) {
 		p.until(16000)
 		firing := map[string]bool{}
 		for i, what := range p.told {
+			if slices.Contains(p.unsaid, i) {
+				firing["web-1"] = false
+			}
 			who, said, _ := strings.Cut(what, " ")
 			begins := strings.HasPrefix(said, "is down") || strings.HasPrefix(said, "is cut off")
-			if strings.HasPrefix(said, "brings") || said != "is paused" && begins == firing[who] {
+			follows := begins != firing[who]
+			if strings.HasPrefix(what, cutMore) {
+				follows = firing[who]
+			}
+			if strings.HasPrefix(said, "brings") || said != "is paused" && !follows {
 				t.Errorf("%q does not follow what was told before", what)
 			}
 			if firing[who] = begins; i > 0 && p.times[i] < p.times[i-1] {
@@ -1264,7 +1496,7 @@ func testMixed(t *testing.T) {
 				t.Errorf("at the end %s is %s and was told as down: %t", k.id, k.state, firing[k.id])
 			}
 		}
-		if len(p.cuts) > 0 || firing["web-1"] {
+		if len(p.cuts) > 0 || firing["web-1"] && !slices.Contains(p.unsaid, len(p.told)) {
 			t.Errorf("at the end the place is cut off from %v, and was told so: %t", p.cuts, firing["web-1"])
 		}
 		for _, a := range p.board.alerts {

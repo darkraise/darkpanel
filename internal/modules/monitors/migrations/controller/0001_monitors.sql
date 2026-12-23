@@ -55,6 +55,7 @@ CREATE TABLE monitors_state (
     answered         TEXT NOT NULL DEFAULT '', -- the network from which the target gave that result, '' when what lies between can be why it failed
     address          TEXT NOT NULL DEFAULT '', -- the IP address of the last passed check, else of the last one tried
     network          TEXT NOT NULL DEFAULT '', -- of that address
+    ways             TEXT NOT NULL DEFAULT '', -- over which address family the last check with an address went: 4, 6, or 46 when neither got through
     final_host       TEXT NOT NULL DEFAULT '', -- where the last redirect led, when that is another host
     passed_at        INTEGER NOT NULL DEFAULT 0,
     miss             INTEGER NOT NULL DEFAULT 0, -- why the last check brought no result, 0 when it brought one

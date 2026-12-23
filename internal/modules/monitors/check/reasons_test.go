@@ -14,6 +14,7 @@ var numbers = map[string]int{
 	PlaceOffline: 20, PlaceRevoked: 21, ModuleOff: 22, AgentOld: 23, AgentNew: 24, PlaceFailed: 25,
 	CutPublic: 26, CutTailnet: 27, CutAll: 28, CutPublicNames: 29, CutTailnetNames: 30, CutNames: 31,
 	PlaceGone: 32, Stopped: 33,
+	CutAllIPv4: 34, CutAllIPv6: 35, CutPublicIPv4: 36, CutPublicIPv6: 37,
 }
 
 func TestReasons(t *testing.T) {

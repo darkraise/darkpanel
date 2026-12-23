@@ -40,22 +40,27 @@ which. That neither ends an outage nor begins one.
 When a target does not answer, it can be dead, or its place can have lost its
 own connection. So before a monitor goes `down` for that reason, the place also
 checks others that it reaches in the same way: on the internet, on its tailnet,
-or anywhere for a private address. The names it looks up are compared likewise.
+or anywhere for a private address. IPv4 and IPv6 are two ways, because a place can
+lose one of them alone, but not on a tailnet. The names it looks up are compared
+likewise.
 
 - When one of them answers at the same moment, the target is `down`.
 - When none of them answers any more, the place is **cut off**. Its monitors are
   `unmeasured`, one alert names the place, and a few monitors are tried every
-  20 seconds until one answers.
+  20 seconds until one answers. A place that has lost only IPv4 or IPv6 is told
+  again when it loses the other one too.
 - When there is no other that can tell, the monitor goes `down`, and its message
   says that the connection of the place can be the cause too.
 
 A failure that the target itself gives, such as an error page or an expired
 certificate, needs no comparison. Let each place check at least two targets at
-different addresses, and under two domains when it checks names. Some cases stay
-undecided:
+different addresses, two with IPv6 as well when it checks any that have nothing
+else, and names under two domains. Some cases stay undecided:
 
 - Two targets that die together look like a lost connection when nothing else
-  the place checks answers.
+  the place reaches in the same way answers.
+- When the name server of a place fails, names that are still in a cache answer,
+  and the others can count as `down`.
 - A lost tunnel to a private network, such as a WireGuard one, looks like dead
   machines while any other private or public target answers.
 - A router whose line is down may answer every `http` address with a page of its

@@ -19,7 +19,9 @@ import (
 // moment. When none answers any more, the host is cut off, and its targets are not measured.
 //
 // A scope is the targets that a host reaches in the same way: those of the internet, of its tailnet or all, and the names
-// of each. It is named by the reason of a cut-off from it.
+// of each. It is named by the reason of a cut-off from it. IPv4 and IPv6 are two ways, each of which can be lost alone, so
+// the addresses of the internet and all addresses have a scope for each of them too. On a tailnet both go through one
+// tunnel, and a lookup goes to the resolver for either.
 
 // The networks of an address, as package check names them.
 const (
@@ -135,12 +137,34 @@ func (k *known) answerFrom(r check.Result) string {
 	}
 	switch {
 	case r.Outcome == check.OK:
-	case r.Network == netPrivate && k.passedAt != 0 && (k.network == netPublic || k.network == netNearby):
+	case k.isRouter(r):
 		return ""
 	case r.Network == netPublic && k.network == netNearby && r.Address == k.address:
 		return netNearby // only a passed check finds out how near an address is
 	}
 	return r.Network
+}
+
+// isRouter reports whether an address inside gave the failure r, while the target of k is on the internet.
+func (k *known) isRouter(r check.Result) bool {
+	return r.Outcome != check.OK && r.Network == netPrivate && k.passedAt != 0 && (k.network == netPublic || k.network == netNearby)
+}
+
+// waysOf is over which address families the check with the result r went: "4", "6", or "46" when neither got through.
+func waysOf(r check.Result) string {
+	a, err := netip.ParseAddr(r.Address)
+	switch {
+	case r.BothTried:
+		return "46"
+	case err == nil && a.Is4():
+		return "4"
+	}
+	return "6"
+}
+
+// goesWith reports whether the last check of k went the same way as that of failing, as far as scope has two.
+func (k *known) goesWith(failing *known, scope string) bool {
+	return scope != check.CutAll && scope != check.CutPublic || strings.ContainsAny(k.ways, failing.ways)
 }
 
 // isDoubtful reports whether the last check of k failed in a way that what lies between can explain.
@@ -178,6 +202,15 @@ func (k *known) scope() string {
 	return check.CutPublic
 }
 
+// oneWay splits a scope of one address family into that of both and the family.
+func oneWay(scope string) (both, way string, ok bool) {
+	if both, ok = strings.CutSuffix(scope, check.OfIPv4); ok {
+		return both, "4", true
+	}
+	both, ok = strings.CutSuffix(scope, check.OfIPv6)
+	return both, "6", ok
+}
+
 func isOfNames(scope string) bool {
 	return scope == check.CutNames || scope == check.CutPublicNames || scope == check.CutTailnetNames
 }
@@ -186,6 +219,9 @@ func isOfNames(scope string) bool {
 func (k *known) isIn(scope string) bool {
 	if isOfNames(scope) && k.looksUp == "" {
 		return false
+	}
+	if both, way, ok := oneWay(scope); ok {
+		return k.ways == way && k.isIn(both)
 	}
 	switch scope {
 	case check.CutAll:
@@ -203,10 +239,13 @@ func (k *known) isIn(scope string) bool {
 // shows reports whether the last check of k shows that its host reaches scope. For the internet only an answer from there
 // does: a name in /etc/hosts, or a site that the router leads back inside, answers without it.
 func (k *known) shows(scope string) bool {
-	switch {
-	case !k.isIn(scope):
+	if !k.isIn(scope) {
 		return false
-	case scope == check.CutPublic || scope == check.CutPublicNames:
+	}
+	if both, _, ok := oneWay(scope); ok {
+		scope = both
+	}
+	if scope == check.CutPublic || scope == check.CutPublicNames {
 		return k.answered == netPublic
 	}
 	return k.answered != "" && k.answered != netLocal
@@ -220,7 +259,10 @@ func (k *known) isHidden(scope string) bool {
 
 // cutFrom is the scope of the cut-off that hides k, "" for none: its own, or else the first of the others.
 func (p *peers) cutFrom(k *known) string {
-	if own := k.scope(); len(p.cuts) > 0 && p.isCut(own) && k.isHidden(own) {
+	if len(p.cuts) == 0 {
+		return ""
+	}
+	if own := k.scope(); p.isCut(own) && k.isHidden(own) {
 		return own
 	}
 	for _, scope := range cutOrder {
@@ -297,41 +339,76 @@ func (p *peers) hide(k *known, now int64) {
 	}
 }
 
+// evidence is what the last checks of some monitors tell about the failure of another one.
+type evidence struct {
+	proven   bool // one was answered at the moment when the other failed, so the way was open
+	answered bool // one was answered since the other fails, which the next look can prove
+	awaited  bool // one has brought no result since then
+	fails    bool // one fails as well, in a way that a cut-off explains
+	alike    bool // and one over the same address family alone
+}
+
+func (e *evidence) add(x, failing *known, scope string, at time.Time) {
+	switch {
+	case x.isHeard(failing) && x.shows(scope):
+		e.answered = true
+		e.proven = e.proven || x.proves(failing)
+	case x.settled != stateUp:
+	case x.isHeard(failing) && x.isHidden(scope):
+		e.fails = true
+		e.alike = e.alike || x.ways == failing.ways
+	case x.isHeard(failing):
+	default:
+		e.awaited = e.awaited || !x.isSilent(failing, at)
+	}
+}
+
 // judge decides about k, whose checks failed often enough: its target is dead, or its host is cut off, or it is too early
-// to tell.
+// to tell. The others of the other address family cannot tell whether the target is dead, but whether only one of the two
+// ways is lost.
 func (p *peers) judge(k *known, at time.Time) {
 	if k.isCertain() {
 		k.fall(k.alone)
 		return
 	}
 	scope := k.scope()
-	var proven, answered, awaited, fails bool // by others that can tell
+	var same, other evidence
 	for _, x := range p.list {
 		switch {
-		case !x.canTell(k, scope):
-		case x.isHeard(k) && x.shows(scope):
-			answered = true
-			proven = proven || x.proves(k)
-		case x.settled != stateUp:
-		case x.isHeard(k):
-			fails = fails || x.isHidden(scope)
+		case !x.canTell(k, scope) || p.isAside(x, k):
+		case x.goesWith(k, scope):
+			same.add(x, k, scope, at)
 		default:
-			awaited = awaited || !x.isSilent(k, at)
+			other.add(x, k, scope, at)
 		}
 	}
+	late := at.Sub(k.trace.ripe) >= othersTime
 	switch {
-	case proven || answered && at.Sub(k.trace.ripe) >= othersTime:
+	case same.proven || same.answered && late:
 		k.fall(false)
-	case answered || awaited:
-	case fails:
+	case same.answered || same.awaited:
+	case other.proven || other.answered && late:
+		if same.alike {
+			p.cutOff(scope+map[string]string{"4": check.OfIPv4, "6": check.OfIPv6}[k.ways], at.Unix())
+		} else {
+			k.fall(true)
+		}
+	case other.answered || other.awaited:
+	case same.fails || other.fails:
 		p.cutOff(scope, at.Unix())
 	default:
 		k.fall(true)
 	}
 }
 
-// cutOff notes that the host is cut off from scope, since the first of the failures there that are not settled yet.
+// cutOff notes that the host is cut off from scope, since the first of the failures there that are not settled yet. A
+// cut-off of one address family becomes part of it, and is found again when it outlasts it.
 func (p *peers) cutOff(scope string, now int64) {
+	for part := range p.cuts {
+		if both, _, ok := oneWay(part); ok && (scope == both || scope == check.CutAll) {
+			delete(p.cuts, part)
+		}
+	}
 	c := cut{Since: now, Found: now}
 	for _, k := range p.list {
 		if k.isFailing() && k.isHidden(scope) {
@@ -344,8 +421,8 @@ func (p *peers) cutOff(scope string, now int64) {
 	}
 }
 
-// canTell reports whether a check of k can tell why failing fails: it goes the same way to another address, or for a
-// lookup to another name.
+// canTell reports whether a check of k can tell why failing fails: it goes to another address of scope, or for a lookup
+// to another name.
 func (k *known) canTell(failing *known, scope string) bool {
 	if k == failing || !k.isIn(scope) {
 		return false
@@ -354,6 +431,13 @@ func (k *known) canTell(failing *known, scope string) bool {
 		return k.looksUp != failing.looksUp
 	}
 	return k.address != failing.address
+}
+
+// isAside reports whether k has fallen behind a cut-off before failing passed a check, so that its failures tell nothing
+// about the way to that one.
+func (p *peers) isAside(k, failing *known) bool {
+	scope := p.cutFrom(k)
+	return scope != "" && p.cuts[scope].Found <= failing.passedAt
 }
 
 // isHeard reports whether the last check of k began when it was known already that failing fails.
@@ -381,49 +465,73 @@ func (k *known) isSilent(failing *known, at time.Time) bool {
 	return at.Sub(since) >= othersTime
 }
 
+// helpers are the others that can tell why one monitor fails, of those that go the same way.
+type helpers struct {
+	told   bool     // whether one has answered since then
+	served bool     // whether such a one is on its way for another look
+	best   *known   // of those that can be sent the one that answered last
+	left   []*known // those that can be sent and have not been asked since
+}
+
+// next are the ones to ask: one that has answered, or else those that have not been asked, the longest silent first.
+func (h helpers) next() []*known {
+	switch {
+	case h.best != nil && !h.served:
+		return []*known{h.best}
+	case h.told:
+		return nil
+	}
+	slices.SortStableFunc(h.left, func(a, b *known) int { return cmp.Compare(a.checkedAt, b.checkedAt) })
+	return h.left
+}
+
 // controls are the checks of others that have to go right ahead of looks, so that these can prove something. For each
 // look that is one which has answered since k fails, or else some that have not been asked since, those that were silent
-// for longest first, and all of them once some have failed too. What is taken is checked anyway.
+// for longest first, and all of them once some have failed too. While none that goes the same way has answered, some of
+// the other address family go with them. What is taken is checked anyway.
 func (s *service) controls(p *peers, looks []*known, taken map[*known]bool, at time.Time) []*known {
 	var out []*known
 	chosen := map[*known]bool{} // those in out, and whether each has answered
 	for _, k := range looks {
 		scope := k.scope()
-		served, told := false, false
-		var best *known
-		var left []*known
+		var same, other helpers
 		room := firstAsked
 		for _, x := range p.list {
 			answers, isChosen := chosen[x]
 			free := !taken[x] && s.isFree(x, at.Unix())
+			h := &same
+			if !x.goesWith(k, scope) {
+				h = &other
+			}
 			switch {
-			case !x.canTell(k, scope):
+			case !x.canTell(k, scope) || p.isAside(x, k):
 			case x.isHeard(k) && x.shows(scope):
-				told, served = true, served || answers
-				if free && (best == nil || x.trace.began.After(best.trace.began)) {
-					best = x
+				h.told, h.served = true, h.served || answers
+				if free && (h.best == nil || x.trace.began.After(h.best.trace.began)) {
+					h.best = x
 				}
 			case x.settled != stateUp || x.isHeard(k) || x.isSilent(k, at):
 			case isChosen:
-				room--
+				if h == &same {
+					room--
+				}
 			case free:
-				left = append(left, x)
+				h.left = append(h.left, x)
 			}
 		}
-		switch {
-		case best != nil && !served:
-			left = []*known{best}
-		case told: // the one that serves is on its way
-			left = nil
-		case !k.trace.asked:
-			slices.SortStableFunc(left, func(a, b *known) int { return cmp.Compare(a.checkedAt, b.checkedAt) })
-			left = left[:min(len(left), max(0, room))]
+		ask := same.next()
+		if !same.told {
+			more := other.next()
+			ask = append(ask, more[:min(len(more), firstAsked)]...)
+			if !k.trace.asked {
+				ask = ask[:min(len(ask), max(0, room))]
+			}
 		}
 		k.trace.asked = true
-		for _, x := range left {
-			taken[x], chosen[x] = true, told
+		for _, x := range ask {
+			taken[x], chosen[x] = true, x == same.best || x == other.best
 		}
-		out = append(out, left...)
+		out = append(out, ask...)
 	}
 	return out
 }

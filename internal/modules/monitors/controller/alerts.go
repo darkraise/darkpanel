@@ -76,12 +76,12 @@ func (a *alert) resolve(at int64) {
 // isOver reports whether those who were told that a fires have to be told that it does no more.
 func (a *alert) isOver() bool { return a.state == alertResolved && a.told == alertFiring }
 
-// message is something to tell: that an alert fires, that the certificate it is about has come a step closer to its end,
-// or that it is over.
+// message is something to tell: that an alert fires, that it has come a step further, as when a certificate is closer to
+// its end or a host is cut off from more, or that it is over.
 type message struct {
 	*alert
 	to          receivers
-	step        string // of the certificate
+	step        string // the level that the alert has once this is told
 	title, body string
 }
 
@@ -106,7 +106,7 @@ func (b *board) of(kind, ref, name string, fires bool) *alert {
 // begins has to tell that a fires. level is what the title names, and left are the seconds until the certificate ends.
 func (b *board) begins(a *alert, to receivers, level string, left int64, body string) {
 	m := message{alert: a, to: to, title: title(a.kind, level, a.name, true, left), body: body}
-	if a.kind == alertCertificate {
+	if a.kind == alertCertificate || a.told == alertFiring {
 		m.step = level
 	}
 	b.due = append(b.due, m)
@@ -241,7 +241,8 @@ func worst(list []*known) string {
 }
 
 // cutOff follows whether place, which checks the monitors of p, is cut off from something. Of several scopes the first
-// one that was found is told, and the widest is shown.
+// one that was found is told, and the widest is shown. A place can lack one address family for weeks, so that it loses
+// the other one too is told as well.
 func (b *board) cutOff(place string, p *peers, now int64) {
 	fires := len(p.cuts) > 0
 	a := b.of(alertCutOff, place, p.name(), fires)
@@ -254,21 +255,29 @@ func (b *board) cutOff(place string, p *peers, now int64) {
 			b.ends(a, place, a.gapBody())
 		}
 	default:
+		first, widest := p.firstCut(), cutOrder[slices.IndexFunc(cutOrder, p.isCut)]
+		_, _, inPart := oneWay(a.level)
+		grown := a.told == alertFiring && inPart && (widest == check.CutAll || widest == check.CutPublic)
+		news := first
+		if grown {
+			news = widest
+		} else {
+			a.level = widest
+		}
 		var hidden []*known
-		first, behind := p.firstCut(), 0
+		behind := 0
 		for _, k := range p.list {
 			if p.cutFrom(k) != "" {
 				hidden = append(hidden, k)
 			}
-			if k.isHidden(first) {
+			if k.isHidden(news) {
 				behind++
 			}
 		}
-		a.level = cutOrder[slices.IndexFunc(cutOrder, p.isCut)]
 		a.detail = cutTexts[a.level].detail
 		to := receivers{place, a.kind, place, worst(hidden), true}
-		if a.fire(p.cuts[first].Since, to.severity, to.host); a.told != alertFiring {
-			b.begins(a, to, first, 0, cutBody(first, a.name, behind))
+		if a.fire(p.cuts[first].Since, to.severity, to.host); a.told != alertFiring || grown {
+			b.begins(a, to, news, 0, cutBody(news, a.name, behind))
 		}
 	}
 }

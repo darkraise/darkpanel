@@ -86,6 +86,7 @@ func (p *probe) connect(ctx context.Context, host string, port uint16, from neti
 	if d.err == nil {
 		return d.conn, nil
 	}
+	p.res.BothTried = slices.ContainsFunc(addrs, func(a netip.Addr) bool { return a.Is4() != addrs[0].Is4() })
 	reason := reasonOf(d.err, Unreachable)
 	if errors.Is(d.err, syscall.EACCES) && d.addr.Is6() {
 		// A firewall on the way says "administratively prohibited" over IPv6, which the kernel reports with the error

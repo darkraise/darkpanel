@@ -118,6 +118,7 @@ func TestTexts(t *testing.T) {
 			k := watched(name, stateUnmeasured)
 			k.reason, k.code, k.looksUp = check.Number(scope), check.Number(check.Timeout), name
 			k.network = map[string]string{check.CutAll: netPrivate, check.CutNames: netPrivate, check.CutTailnet: netTailnet, check.CutTailnetNames: netTailnet}[scope]
+			_, k.ways, _ = oneWay(scope)
 			if isOfNames(scope) {
 				k.code = check.Number(check.DNSFailed)
 			}
@@ -167,8 +168,8 @@ func TestTexts(t *testing.T) {
 func TestWhatWaits(t *testing.T) {
 	now := moment(0).Unix()
 	list := []known{{monitor: monitor{n: 1, id: "shop", Definition: Definition{Name: "shop", AcceptUntrusted: true, Severity: core.SeverityCritical, PlaceID: "h1"}},
-		standing: standing{state: stateUp, settled: stateUp, certUntil: now + 100*day}, trace: &trace{}}}
-	k := &list[0]
+		standing: standing{state: stateUp, settled: stateUp, certUntil: now + 100*day}, trace: &trace{}, place: "web-1"}}
+	k, cuts := &list[0], map[string]cut{}
 	b, s := &board{alerts: map[alertKey]*alert{}}, &service{}
 	s.begin(now)
 	// step makes a pass a minute after the last one and wants the titles to be due. They are told, or have to wait.
@@ -178,7 +179,7 @@ func TestWhatWaits(t *testing.T) {
 			k.since = now
 		}
 		b.due = nil
-		if err := s.follow(b, list, map[string]*peers{"h1": {list: []*known{k}}}, nil, now); err != nil {
+		if err := s.follow(b, list, map[string]*peers{"h1": {list: []*known{k}, cuts: cuts, back: true}}, nil, now); err != nil {
 			t.Fatal(err)
 		}
 		var got []string
@@ -253,6 +254,20 @@ func TestWhatWaits(t *testing.T) {
 	step(false, ends+"13 days")
 	certificate(levelFine, 80)
 	step(true)
+
+	// The host lacks one address family, and then loses the other one.
+	const nothing = "web-1 reaches no address on the internet"
+	k.code, k.network, k.ways = check.Number(check.Timeout), netPublic, "6"
+	cuts[check.CutPublicIPv6] = cut{Since: now, Found: now}
+	step(true, "web-1 reaches no IPv6 address on the internet")
+	step(true)
+	delete(cuts, check.CutPublicIPv6)
+	cuts[check.CutPublic] = cut{Since: now, Found: now}
+	step(false, nothing)
+	step(true, nothing)
+	step(true)
+	clear(cuts)
+	step(true, "web-1 reaches its monitors again")
 }
 
 func TestManyInOne(t *testing.T) {
