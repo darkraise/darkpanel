@@ -142,10 +142,12 @@ const IN_THE_WAY: DeviceState[] = ["old-key", "old-address", "blocked"]
 
 // deviceNotes say what is wrong with a device at each of its hosts. One that sleeps
 // sends nothing, so that a host has not heard from it lately is no fault.
-export function deviceNotes({ name }: Pick<Network, "name">, { hosts }: Device): DeviceNote[] {
-  return hosts.flatMap(({ host, state, why, hint }) => {
-    if (state === "removed") return [{ host, said: `${host} still lets it in`, hint: hint === "" ? "" : `${hint}. To cut it off there by hand: systemctl disable --now darkpanel-wg-${name}` }]
-    return IN_THE_WAY.includes(state) ? [{ host, said: why, hint }] : []
+export function deviceNotes({ name }: Pick<Network, "name">, { hosts }: Device, members: Member[]): DeviceNote[] {
+  const told = (hostId: string) => members.every((m) => m.hostId !== hostId || !UNREACHED.includes(m.state))
+  return hosts.flatMap(({ hostId, host, state, why, hint }) => {
+    if (state !== "removed") return IN_THE_WAY.includes(state) ? [{ host, said: why, hint }] : []
+    const byHand = `${hint}. To cut it off there by hand: systemctl disable --now darkpanel-wg-${name}. That takes ${host} out of the whole network until Darkpanel sets it up again.`
+    return [{ host, said: `${host} still lets it in`, hint: hint === "" || told(hostId) ? hint : byHand }]
   })
 }
 

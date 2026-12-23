@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 import { networks } from "./fixtures"
 import type { NetworkDetails } from "./types"
-import { memberPill, networkPill, stepsOf } from "./wireguard"
+import { deviceNotes, memberPill, networkPill, stepsOf } from "./wireguard"
 
 const pill = ({ network, members }: NetworkDetails) => networkPill(network, members)
 const steps = ({ network, members }: NetworkDetails) => stepsOf(network, members)
@@ -21,4 +21,16 @@ test("a host that is connected and does not answer is not called offline, and sa
 
 test("a host whose part is undone again and again says so, with its next try", () => {
   expect(steps(networks.undone)).toMatchObject([{ status: "warn", line: expect.stringMatching(/^Something on web-2 undoes what Darkpanel sets up there\. Next try at /) as string, change: { label: "Try again" } }])
+})
+
+test("only at a host that cannot be told a lost device is cut off by hand, and that says what else it ends", () => {
+  const { network, members, devices } = networks.deviceStates
+  const gone = devices.find((d) => d.state === "removed")!
+  const hint = (state: (typeof members)[number]["state"], said: string) =>
+    deviceNotes(network, { ...gone, hosts: [{ ...gone.hosts[0]!, hint: said }] }, members.map((m) => (m.host === "web-3" ? { ...m, state } : m)))[0]!.hint
+  const byHand = ". To cut it off there by hand: systemctl disable --now darkpanel-wg-office. That takes web-3 out of the whole network until Darkpanel sets it up again."
+  expect(hint("offline", "web-3 is offline")).toBe(`web-3 is offline${byHand}`)
+  expect(hint("silent", "web-3 does not answer")).toBe(`web-3 does not answer${byHand}`)
+  expect(hint("old", "The agent of web-3 is too old")).toBe(`The agent of web-3 is too old${byHand}`)
+  expect(hint("working", "web-3 has not taken the last change yet")).toBe("web-3 has not taken the last change yet")
 })

@@ -133,7 +133,7 @@ function HostsTable({ network, members, onOpen, onReview }: { network: Network; 
   )
 }
 
-function DeviceStatus({ network, device }: { network: Network; device: Device }) {
+function DeviceStatus({ of: { network, members }, device }: { of: NetworkDetails; device: Device }) {
   const never = device.state === "never" ? device.hosts.map((h) => h.hint).filter((hint) => hint !== "") : []
   return (
     <div className="flex min-w-0 flex-col items-start gap-1 @max-3xl:items-end">
@@ -141,7 +141,7 @@ function DeviceStatus({ network, device }: { network: Network; device: Device })
         <StatusPill {...devicePill(device)} />
         {never.length > 0 && <InfoTip label={`Why ${device.name} is not connected`}>{never.join(" ")}</InfoTip>}
       </span>
-      {deviceNotes(network, device).map(({ host, said, hint }) => (
+      {deviceNotes(network, device, members).map(({ host, said, hint }) => (
         <span key={host} className="inline-flex min-w-0 items-center text-xs text-muted-foreground">
           <span className="min-w-0 wrap-anywhere @max-3xl:text-right">{said}</span>
           {hint !== "" && <InfoTip label={`About ${device.name} at ${host}`}>{hint}</InfoTip>}
@@ -151,7 +151,8 @@ function DeviceStatus({ network, device }: { network: Network; device: Device })
   )
 }
 
-function DevicesTable({ of: { network, members, devices }, onOpen, onReview }: { of: NetworkDetails; onOpen: OnOpen; onReview: OnReview }) {
+function DevicesTable({ of, onOpen, onReview }: { of: NetworkDetails; onOpen: OnOpen; onReview: OnReview }) {
+  const { network, members, devices } = of
   const [limit, setLimit] = useState(DEVICES_AT_ONCE)
   const shown = devices.slice(0, limit)
   return (
@@ -180,7 +181,7 @@ function DevicesTable({ of: { network, members, devices }, onOpen, onReview }: {
                   <span className="font-mono text-xs">{d.address}</span>
                 </TableCell>
                 <TableCell data-label="State" className={`h-auto min-w-48 py-1 whitespace-normal ${STACKED_CELL}`}>
-                  <DeviceStatus network={network} device={d} />
+                  <DeviceStatus of={of} device={d} />
                 </TableCell>
                 <TableCell className={d.state === "removed" ? "@max-3xl:hidden" : STACKED_CELL}>
                   {d.state !== "removed" && (
