@@ -170,6 +170,40 @@ func TestNormalForm(t *testing.T) {
 	}
 }
 
+// TestDifferences: what differs between two states is said in the words and
+// values that a person types.
+func TestDifferences(t *testing.T) {
+	const a = `"type":"A","name":"www.example.com","content":"203.0.113.10","ttl":300`
+	for name, tc := range map[string]struct {
+		from, to string
+		want     []string
+	}{
+		"nothing": {a, a + `,"id":"r1","proxiable":true`, nil},
+		"all of an address": {a, `"type":"A","name":"web.example.com","content":"203.0.113.11","ttl":1,"proxied":true,"comment":"moved"`,
+			[]string{"name www.example.com > web.example.com", "value 203.0.113.10 > 203.0.113.11", "TTL 300 > automatic", "proxy off > on", "comment  > moved"}},
+		"a comment goes": {a + `,"comment":"x"`, a, []string{"comment x > "}},
+		"a priority":     {`"type":"MX","content":"mx.example.net","priority":10`, `"type":"MX","content":"mx.example.net","priority":0`, []string{"priority 10 > 0"}},
+		"an SRV record": {srvAnswer(5), strings.Replace(srvAnswer(5), `"weight":6`, `"weight":8`, 1),
+			[]string{"value 6 7 sip.example.com > 8 7 sip.example.com"}},
+		"a text of one string": {`"type":"TXT","content":"\"v=spf1 -all\""`, `"type":"TXT","content":"\"v=spf1\" \" -all\""`,
+			[]string{`value v=spf1 -all > "v=spf1" " -all"`}},
+		"what nobody sets here": {a + `,"tags":["a:1"],"settings":{"ipv4_only":true}`, a + `,"tags":["a:1","b:2"],"private_routing":true`,
+			[]string{"tags a:1 > a:1, b:2", "settings ipv4_only > ", "private routing off > on"}},
+		"the kind": {`"type":"A","content":"x"`, `"type":"AAAA","content":"x"`, []string{"type A > AAAA"}},
+	} {
+		var got []string
+		for _, d := range Differences(parse(t, "{"+tc.from+"}").State(), parse(t, "{"+tc.to+"}").State()) {
+			got = append(got, d.Field+" "+d.From+" > "+d.To)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	if got := Differences(json.RawMessage("null"), json.RawMessage("null")); got != nil {
+		t.Errorf("no record and no record: %+v", got)
+	}
+}
+
 func srvAnswer(priority int) string {
 	p := strconv.Itoa(priority)
 	return `"type":"SRV","name":"_sip._tcp.example.com","content":"6 7 sip.example.com","priority":` + p +

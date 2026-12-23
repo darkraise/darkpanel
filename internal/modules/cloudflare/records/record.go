@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -146,23 +148,73 @@ func (r Record) Value() string {
 	return r.Content
 }
 
+// state is the normal form of a record.
+type state struct {
+	Type           string   `json:"type"`
+	Name           string   `json:"name"`
+	Content        string   `json:"content"`
+	Priority       *int     `json:"priority,omitempty"`
+	TTL            int      `json:"ttl"`
+	Proxied        bool     `json:"proxied"`
+	Comment        string   `json:"comment,omitempty"`
+	Tags           []string `json:"tags,omitempty"`
+	Settings       []string `json:"settings,omitempty"`
+	PrivateRouting bool     `json:"privateRouting,omitempty"`
+}
+
 // State is the record in the normal form: what somebody configured, and
 // nothing of what Cloudflare adds.
 func (r Record) State() json.RawMessage {
 	// Marshalling a struct of strings, numbers and booleans cannot fail.
-	b, _ := json.Marshal(struct {
-		Type           string   `json:"type"`
-		Name           string   `json:"name"`
-		Content        string   `json:"content"`
-		Priority       *int     `json:"priority,omitempty"`
-		TTL            int      `json:"ttl"`
-		Proxied        bool     `json:"proxied"`
-		Comment        string   `json:"comment,omitempty"`
-		Tags           []string `json:"tags,omitempty"`
-		Settings       []string `json:"settings,omitempty"`
-		PrivateRouting bool     `json:"privateRouting,omitempty"`
-	}{r.Type, r.Name, r.Value(), r.Priority, r.ttl(), r.Proxied, r.Comment, r.Tags, r.Settings, r.PrivateRouting})
+	b, _ := json.Marshal(state{r.Type, r.Name, r.Value(), r.Priority, r.ttl(), r.Proxied, r.Comment, r.Tags, r.Settings, r.PrivateRouting})
 	return b
+}
+
+// Difference is a field that differs between two records, with both values as
+// a person reads them; one that a record does not have is "".
+type Difference struct{ Field, From, To string }
+
+// Differences compares two states that State gave.
+func Differences(from, to json.RawMessage) []Difference {
+	var a, b state
+	// What State gave can be read, and null stands for no record.
+	_, _ = json.Unmarshal(from, &a), json.Unmarshal(to, &b)
+	was, is := a.fields(), b.fields()
+	var list []Difference
+	for i, f := range was {
+		if f.text != is[i].text {
+			list = append(list, Difference{f.name, f.text, is[i].text})
+		}
+	}
+	return list
+}
+
+type field struct{ name, text string }
+
+// fields are the fields of s, always the same ones in the same order.
+func (s state) fields() []field {
+	ttl, priority := strconv.Itoa(s.TTL), ""
+	if s.TTL == 1 {
+		ttl = "automatic"
+	}
+	if s.Priority != nil {
+		priority = strconv.Itoa(*s.Priority)
+	}
+	onOff := func(on bool) string {
+		if on {
+			return "on"
+		}
+		return "off"
+	}
+	value := s.Content
+	if s.Type == "TXT" {
+		value = ShowText(value)
+	}
+	return []field{
+		{"type", s.Type}, {"name", s.Name}, {"value", value}, {"priority", priority}, {"TTL", ttl}, {"proxy", onOff(s.Proxied)},
+		{"comment", s.Comment}, {"tags", strings.Join(s.Tags, ", ")}, {"settings", strings.Join(s.Settings, ", ")},
+		{"private routing", onOff(s.PrivateRouting)},
+	}
 }
 
 // Same reports whether both records have the same normal form.
