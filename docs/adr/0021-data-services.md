@@ -113,16 +113,15 @@ each addition.
   fleet admin set up or adopted there, until that repository is given up. A
   host's list of its repositories never brings this back, and a test of the
   destination, which hands them out as well, is refused from such a host. That a
-  host was asked to forget one the controller keeps itself, through `ActionSpec.Planned` and
-  `ActionSpec.Sent`, because a host that is no longer trusted need not say so.
-  The host's refusal counts only as long as the credentials did not change, and
-  its word that the forget failed not at all: it can be another one a moment
-  later.
-  The ids of the controller's changes tell whether it was asked before or after
-  a setup began. An update of the destination can end a setup without asking the
-  host at all. A backup of the controller says nothing of what was given up after
-  it was taken, so a restored controller sends nothing until an admin updates the
-  destination.
+  host was asked to forget one the controller keeps itself, through
+  `ActionSpec.Planned` and `ActionSpec.Sent`, because a host that is no longer
+  trusted need not say so. The host's refusal counts only as long as the
+  credentials did not change, and its word that the forget failed not at all: it
+  can be another one a moment later. The ids of the controller's changes tell
+  whether it was asked before or after a setup began. An update of the
+  destination can end a setup without asking the host at all. A backup of the
+  controller says nothing of what was given up after it was taken, so a restored
+  controller sends nothing until an admin updates the destination.
 - **Automatic changes.** Two controller services change hosts with no person
   acting: the stacks poller deploys new commits of a stack with automatic
   deploy on as `system:auto-deploy`, and the image check service updates

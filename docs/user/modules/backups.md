@@ -87,17 +87,17 @@ taken, so read the plan of that update: it names the hosts that are sent the
 credentials from then on. Name a host that is not to have them in `withhold`.
 
 When the backup is older than a destination's last change, the hosts hold newer
-credentials than the controller. They keep these, and
-`backups.destination.list` names them under `newerCredentials`. The next update
-of the destination has to bring the current credentials, or it would send the
-hosts the old ones: it is refused without the secret key or the application
-key, and so is an undo, also a later one of the first update that brought a
-secret. Only a host that is sent them holds a change up like
-this, not one that is revoked, under `credentialsWithheld` or named in
-`withhold`: the update's plan merely says that it claims newer credentials. The
-key of an SFTP destination cannot be entered, since Darkpanel makes it. Make a
-new pair instead, and add its public key, which the answer shows, to the server
-at once: the hosts' backups fail until then.
+credentials than the controller. They keep these, and `backups.destination.list`
+names them under `newerCredentials`. The next update of the destination has to
+bring the current credentials, or it would send the hosts the old ones: it is
+refused without the secret key or the application key, and so is an undo. The
+update that brings them cannot be undone later either, since that would put the
+old ones back. Only a host that is sent them holds a change up like this, not
+one that is revoked, under `credentialsWithheld` or named in `withhold`: the
+update's plan merely says that it claims newer credentials. The key of an SFTP
+destination cannot be entered, since Darkpanel makes it. Make a new pair
+instead, and add its public key, which the answer shows, to the server at once:
+the hosts' backups fail until then.
 
 ```sh
 darkpanel backups destination update --id <id> --new-key-pair --input box.json
@@ -141,8 +141,9 @@ a fleet admin set up, or whose password a fleet admin gave the controller, and
 only until that repository is given up: the host was asked to forget it, its
 setup was undone, or an update of the destination named the host in `withhold`.
 From then on the host is sent nothing, whatever it says of itself, until a fleet
-admin sets it up again or gives the controller the password anew. So when you no longer trust a host, forget its
-repository or revoke the host first, and change the credentials after that.
+admin sets it up again or gives the controller the password anew. So when you no
+longer trust a host, forget its repository or revoke the host first, and change
+the credentials after that.
 
 A forget runs on the host. When the host refuses it, nothing was given up, and
 the host is sent the next credentials as before. It is not when the destination
