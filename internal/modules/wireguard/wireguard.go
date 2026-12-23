@@ -1,0 +1,36 @@
+// Package wireguard is the module that keeps private networks between hosts
+// and devices. The controller holds what is wanted; each host has an interface
+// of the kernel for each network it is in, a record that the interface is made
+// from, and a unit that brings it back at boot.
+package wireguard
+
+import (
+	"slices"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/wireguard/controller"
+)
+
+// ID is the module id.
+const ID = "wireguard"
+
+type module struct{}
+
+// Module returns the wireguard module.
+func Module() core.Module { return module{} }
+
+// Manifest declares the module. It is on for every host, since it does nothing
+// until an admin puts the host into a network, and it has no preflight check: a
+// host whose kernel has no WireGuard says so when it is asked to join one.
+func (module) Manifest() core.Manifest {
+	return core.Manifest{
+		ID:             ID,
+		Version:        1,
+		DefaultEnabled: true,
+		Actions:        slices.Concat(hostActions(), controller.Actions()),
+		OwnedPaths: []core.OwnedPath{
+			{Path: recordDir, Kind: core.OwnedManagedDir, Pattern: recordPattern},
+			{Path: core.UnitSetDir, Kind: core.OwnedUnitSet, Pattern: unitPattern},
+		},
+	}
+}

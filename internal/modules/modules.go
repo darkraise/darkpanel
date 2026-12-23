@@ -27,6 +27,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/tailscale"
 	"github.com/darkraise/darkpanel/internal/modules/tuning"
 	"github.com/darkraise/darkpanel/internal/modules/users"
+	"github.com/darkraise/darkpanel/internal/modules/wireguard"
 )
 
 // All returns every compiled-in module in registration order. tuning,
@@ -39,6 +40,7 @@ func All() []core.Module {
 		tailscale.Module(),
 		tailnet.Module(),
 		derp.Module(),
+		wireguard.Module(),
 		npm.Module(),
 		cloudflare.Module(),
 		panel.Module(),
