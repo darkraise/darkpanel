@@ -45,7 +45,9 @@ Minimum scope: `operate`.
 
 Sent in the `input` field of the request body.
 
-This action takes no input fields.
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `usedBy` | array of string | no | The names of the Headscale servers that list this server as a relay. The plan names them, since their devices hold the old pin. |
 
 ### Output
 

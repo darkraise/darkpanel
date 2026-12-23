@@ -14123,7 +14123,16 @@
       },
       "derp.cert.renew.v1.input.CertRenewInput": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "usedBy": {
+            "description": "The names of the Headscale servers that list this server as a relay. The plan names them, since their devices hold the old pin.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "derp.cert.renew.v1.output": {
@@ -21925,6 +21934,40 @@
         ],
         "type": "object"
       },
+      "headscale.apikey.renew.v1.input": {
+        "$ref": "#/components/schemas/headscale.apikey.renew.v1.input.APIKeyInput"
+      },
+      "headscale.apikey.renew.v1.input.APIKeyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "description": "Renew a key that is accepted and has more than 30 days left too.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "headscale.apikey.renew.v1.output": {
+        "$ref": "#/components/schemas/headscale.apikey.renew.v1.output.APIKey"
+      },
+      "headscale.apikey.renew.v1.output.APIKey": {
+        "properties": {
+          "expires": {
+            "description": "When the key that Darkpanel holds now expires.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "renewed": {
+            "description": "Whether there is a new key; false when the one before was still good.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "renewed",
+          "expires"
+        ],
+        "type": "object"
+      },
       "headscale.data.delete.v1.input": {
         "$ref": "#/components/schemas/headscale.data.delete.v1.input.DataDeleteInput"
       },
@@ -23753,6 +23796,308 @@
         ],
         "type": "object"
       },
+      "headscale.relays.apply.v1.input": {
+        "$ref": "#/components/schemas/headscale.relays.apply.v1.input.RelaysInput"
+      },
+      "headscale.relays.apply.v1.input.Relay": {
+        "additionalProperties": false,
+        "properties": {
+          "certName": {
+            "description": "The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it.",
+            "type": "string"
+          },
+          "code": {
+            "description": "The code of its region, such as home.",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Id of the host that runs the relay.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostName": {
+            "description": "The relay's DNS name, or its public IP address.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "ipv4": {
+            "description": "Its IPv4 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "ipv6": {
+            "description": "Its IPv6 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of its region.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "regionId": {
+            "description": "The id of its region, 900 to 999.",
+            "maximum": 999,
+            "minimum": 900,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name",
+          "hostName"
+        ],
+        "type": "object"
+      },
+      "headscale.relays.apply.v1.input.RelaysInput": {
+        "additionalProperties": false,
+        "properties": {
+          "relays": {
+            "description": "The DERP servers of the fleet they may use. Without Tailscale's relays at least one.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.relays.apply.v1.input.Relay"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "tailscale": {
+            "description": "Whether devices may use Tailscale's public relays.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tailscale",
+          "relays"
+        ],
+        "type": "object"
+      },
+      "headscale.relays.apply.v1.output": {
+        "$ref": "#/components/schemas/headscale.relays.apply.v1.output.Relays"
+      },
+      "headscale.relays.apply.v1.output.Relay": {
+        "properties": {
+          "certName": {
+            "description": "The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it.",
+            "type": "string"
+          },
+          "code": {
+            "description": "The code of its region, such as home.",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Id of the host that runs the relay.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostName": {
+            "description": "The relay's DNS name, or its public IP address.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "ipv4": {
+            "description": "Its IPv4 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "ipv6": {
+            "description": "Its IPv6 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of its region.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "regionId": {
+            "description": "The id of its region, 900 to 999.",
+            "maximum": 999,
+            "minimum": 900,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name",
+          "hostName"
+        ],
+        "type": "object"
+      },
+      "headscale.relays.apply.v1.output.Relays": {
+        "properties": {
+          "relays": {
+            "description": "The DERP servers of the fleet that devices use now.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.relays.apply.v1.output.Relay"
+            },
+            "type": "array"
+          },
+          "relaysFrom": {
+            "oneOf": [
+              {
+                "description": "When the list of Tailscale's public relays was read; null when the devices do not use them.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "relays",
+          "relaysFrom"
+        ],
+        "type": "object"
+      },
+      "headscale.relays.set.v1.input": {
+        "$ref": "#/components/schemas/headscale.relays.set.v1.input.RelaysSetInput"
+      },
+      "headscale.relays.set.v1.input.RelayChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The code of its region, such as home.",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Id of the host that runs the relay.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of its region.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "regionId": {
+            "description": "The id of its region, 900 to 999.",
+            "maximum": 999,
+            "minimum": 900,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "headscale.relays.set.v1.input.RelaysSetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hostId": {
+            "description": "Id of the host that runs the server.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "relays": {
+            "description": "The DERP servers of the fleet they may use. Without Tailscale's relays at least one.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.relays.set.v1.input.RelayChoice"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "tailscale": {
+            "description": "Whether devices may use Tailscale's public relays.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hostId",
+          "tailscale",
+          "relays"
+        ],
+        "type": "object"
+      },
+      "headscale.relays.set.v1.output": {
+        "$ref": "#/components/schemas/headscale.relays.set.v1.output.Relays"
+      },
+      "headscale.relays.set.v1.output.Relay": {
+        "properties": {
+          "certName": {
+            "description": "The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it.",
+            "type": "string"
+          },
+          "code": {
+            "description": "The code of its region, such as home.",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Id of the host that runs the relay.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostName": {
+            "description": "The relay's DNS name, or its public IP address.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "ipv4": {
+            "description": "Its IPv4 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "ipv6": {
+            "description": "Its IPv6 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of its region.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "regionId": {
+            "description": "The id of its region, 900 to 999.",
+            "maximum": 999,
+            "minimum": 900,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name",
+          "hostName"
+        ],
+        "type": "object"
+      },
+      "headscale.relays.set.v1.output.Relays": {
+        "properties": {
+          "relays": {
+            "description": "The DERP servers of the fleet that devices use now.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.relays.set.v1.output.Relay"
+            },
+            "type": "array"
+          },
+          "relaysFrom": {
+            "oneOf": [
+              {
+                "description": "When the list of Tailscale's public relays was read; null when the devices do not use them.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "relays",
+          "relaysFrom"
+        ],
+        "type": "object"
+      },
       "headscale.server.check.v1.input": {
         "$ref": "#/components/schemas/headscale.server.check.v1.input.HostInput"
       },
@@ -25299,6 +25644,34 @@
         },
         "required": [
           "domain"
+        ],
+        "type": "object"
+      },
+      "headscale.server.update.v1.input": {
+        "$ref": "#/components/schemas/headscale.server.update.v1.input.UpdateInput"
+      },
+      "headscale.server.update.v1.input.UpdateInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "headscale.server.update.v1.output": {
+        "$ref": "#/components/schemas/headscale.server.update.v1.output.Updated"
+      },
+      "headscale.server.update.v1.output.Updated": {
+        "properties": {
+          "from": {
+            "description": "The release before, such as 0.29.8.",
+            "type": "string"
+          },
+          "to": {
+            "description": "The release that runs now.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
         ],
         "type": "object"
       },
@@ -50671,6 +51044,93 @@
         "summary": "Show where each enrolled host stands towards the Headscale server of a host, and what to know before it joins or leaves."
       }
     },
+    "/api/v1/actions/headscale.relays.set/v1/apply": {
+      "post": {
+        "operationId": "headscale.relays.set.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set which relays the devices of a Headscale server may use: Tailscale's, and DERP servers of the fleet."
+      }
+    },
+    "/api/v1/actions/headscale.relays.set/v1/plan": {
+      "post": {
+        "operationId": "headscale.relays.set.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.relays.set.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set which relays the devices of a Headscale server may use: Tailscale's, and DERP servers of the fleet."
+      }
+    },
     "/api/v1/actions/headscale.server.check/v1/read": {
       "post": {
         "operationId": "headscale.server.check.v1.read",
@@ -66763,6 +67223,113 @@
         "summary": "Repair the firewall: bring UFW's loaded state to its target."
       }
     },
+    "/api/v1/hosts/{host}/actions/headscale.apikey.renew/v1/apply": {
+      "post": {
+        "operationId": "headscale.apikey.renew.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Make another API key for Darkpanel at the Headscale server of this host when the present one ends soon or is refused."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.apikey.renew/v1/plan": {
+      "post": {
+        "operationId": "headscale.apikey.renew.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.apikey.renew.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Make another API key for Darkpanel at the Headscale server of this host when the present one ends soon or is refused."
+      }
+    },
     "/api/v1/hosts/{host}/actions/headscale.data.delete/v1/apply": {
       "post": {
         "operationId": "headscale.data.delete.v1.apply",
@@ -68138,6 +68705,113 @@
         "summary": "Replace the access policy of the Headscale server of this host, or add the line that lets devices keep their addresses while it is down."
       }
     },
+    "/api/v1/hosts/{host}/actions/headscale.relays.apply/v1/apply": {
+      "post": {
+        "operationId": "headscale.relays.apply.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set which relays the devices of this host's Headscale server may use, and restart the server."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.relays.apply/v1/plan": {
+      "post": {
+        "operationId": "headscale.relays.apply.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.relays.apply.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set which relays the devices of this host's Headscale server may use, and restart the server."
+      }
+    },
     "/api/v1/hosts/{host}/actions/headscale.server.remove/v1/apply": {
       "post": {
         "operationId": "headscale.server.remove.v1.apply",
@@ -68523,6 +69197,113 @@
           }
         ],
         "summary": "Show the Headscale server of this host, and what it says of itself."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.update/v1/apply": {
+      "post": {
+        "operationId": "headscale.server.update.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Update the Headscale server of this host to the release that this version of Darkpanel runs. Its data is copied first."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.update/v1/plan": {
+      "post": {
+        "operationId": "headscale.server.update.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.server.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Update the Headscale server of this host to the release that this version of Darkpanel runs. Its data is copied first."
       }
     },
     "/api/v1/hosts/{host}/actions/headscale.user.create/v1/apply": {

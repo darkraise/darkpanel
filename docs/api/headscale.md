@@ -2,6 +2,34 @@
 
 Back to the [API reference](README.md).
 
+## headscale.apikey.renew v1
+
+Make another API key for Darkpanel at the Headscale server of this host when the present one ends soon or is refused.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.apikey.renew/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.apikey.renew/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `force` | boolean | no | Renew a key that is accepted and has more than 30 days left too. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `expires` | string (date-time) | yes | When the key that Darkpanel holds now expires. |
+| `renewed` | boolean | yes | Whether there is a new key; false when the one before was still good. |
+
 ## headscale.data.delete v1
 
 Delete the data that a removed Headscale server left on this host.
@@ -611,6 +639,93 @@ Returned in the `output` field of the change that apply returns.
 | `text` | string | yes | The access policy, as HuJSON. |
 | `updatedAt` | string (date-time) | yes | When it was stored. |
 
+## headscale.relays.apply v1
+
+Set which relays the devices of this host's Headscale server may use, and restart the server.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.relays.apply/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.relays.apply/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `relays` | array of object | yes | The DERP servers of the fleet they may use. Without Tailscale's relays at least one. |
+| `relays[].certName` | string | no | The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it. |
+| `relays[].code` | string | yes | The code of its region, such as home. |
+| `relays[].hostId` | string | yes | Id of the host that runs the relay. |
+| `relays[].hostName` | string | yes | The relay's DNS name, or its public IP address. |
+| `relays[].ipv4` | string | no | Its IPv4 address, when devices are not to look the name up. |
+| `relays[].ipv6` | string | no | Its IPv6 address, when devices are not to look the name up. |
+| `relays[].name` | string | yes | The name of its region. |
+| `relays[].regionId` | integer | yes | The id of its region, 900 to 999. |
+| `tailscale` | boolean | yes | Whether devices may use Tailscale's public relays. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `relays` | array of object | yes | The DERP servers of the fleet that devices use now. |
+| `relays[].certName` | string | no | The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it. |
+| `relays[].code` | string | yes | The code of its region, such as home. |
+| `relays[].hostId` | string | yes | Id of the host that runs the relay. |
+| `relays[].hostName` | string | yes | The relay's DNS name, or its public IP address. |
+| `relays[].ipv4` | string | no | Its IPv4 address, when devices are not to look the name up. |
+| `relays[].ipv6` | string | no | Its IPv6 address, when devices are not to look the name up. |
+| `relays[].name` | string | yes | The name of its region. |
+| `relays[].regionId` | integer | yes | The id of its region, 900 to 999. |
+| `relaysFrom` | string (date-time) or null | yes |  |
+
+## headscale.relays.set v1
+
+Set which relays the devices of a Headscale server may use: Tailscale's, and DERP servers of the fleet.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/actions/headscale.relays.set/v1/plan` |
+| apply | `POST /api/v1/actions/headscale.relays.set/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `hostId` | string | yes | Id of the host that runs the server. |
+| `relays` | array of object | yes | The DERP servers of the fleet they may use. Without Tailscale's relays at least one. |
+| `relays[].code` | string | yes | The code of its region, such as home. |
+| `relays[].hostId` | string | yes | Id of the host that runs the relay. |
+| `relays[].name` | string | yes | The name of its region. |
+| `relays[].regionId` | integer | yes | The id of its region, 900 to 999. |
+| `tailscale` | boolean | yes | Whether devices may use Tailscale's public relays. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `relays` | array of object | yes | The DERP servers of the fleet that devices use now. |
+| `relays[].certName` | string | no | The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it. |
+| `relays[].code` | string | yes | The code of its region, such as home. |
+| `relays[].hostId` | string | yes | Id of the host that runs the relay. |
+| `relays[].hostName` | string | yes | The relay's DNS name, or its public IP address. |
+| `relays[].ipv4` | string | no | Its IPv4 address, when devices are not to look the name up. |
+| `relays[].ipv6` | string | no | Its IPv6 address, when devices are not to look the name up. |
+| `relays[].name` | string | yes | The name of its region. |
+| `relays[].regionId` | integer | yes | The id of its region, 900 to 999. |
+| `relaysFrom` | string (date-time) or null | yes |  |
+
 ## headscale.server.check v1
 
 Read the Headscale server of a host now, and check what its name leads to.
@@ -1003,6 +1118,32 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `domain` | string | yes | The name that Nginx Proxy Manager no longer serves. |
+
+## headscale.server.update v1
+
+Update the Headscale server of this host to the release that this version of Darkpanel runs. Its data is copied first.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.server.update/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.server.update/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `from` | string | yes | The release before, such as 0.29.8. |
+| `to` | string | yes | The release that runs now. |
 
 ## headscale.user.create v1
 

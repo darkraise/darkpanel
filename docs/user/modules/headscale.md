@@ -53,6 +53,7 @@ headers, also of POST requests. A proxy in a container has to join the network
 | `headscale.server.deploy` | `darkpanel headscale server deploy` | Composite | Runs a server on a host and publishes it through Nginx Proxy Manager, or leaves that to your proxy. |
 | `headscale.server.publish` | `darkpanel headscale server publish` | Composite | Publishes a server that runs already. |
 | `headscale.server.unpublish` | `darkpanel headscale server unpublish` | Composite | Removes the proxy host. The certificate stays in Nginx Proxy Manager. |
+| `headscale.relays.set` | `darkpanel headscale relays set` | Composite | Says which relays devices may use: Tailscale's, and DERP servers of the fleet. The undo brings back those from before. |
 | `headscale.host.join` | `darkpanel headscale host join` | Composite | Signs a host of the fleet in with a key that works once. |
 | `headscale.server.list` | `darkpanel headscale server list` | Read | Lists the servers as the controller last read them, and what their names lead to. |
 | `headscale.server.check` | `darkpanel headscale server check` | Read | Reads one server and checks its name now. |
@@ -60,6 +61,9 @@ headers, also of POST requests. A proxy in a container has to join the network
 | `headscale.server.run` | `darkpanel headscale server run` | Compensable | Runs a server. The undo removes it, and is refused once a user or a device was added since. |
 | `headscale.server.status` | `darkpanel headscale server status` | Read | Shows whether the server runs, how many devices and users it knows, and its public key. |
 | `headscale.server.restart` | `darkpanel headscale server restart` | Compensable, no undo | Restarts the server, and makes its container anew when it is gone. |
+| `headscale.server.update` | `darkpanel headscale server update` | Compensable | Updates the server to the release that this version of Darkpanel runs. The undo brings back the release before. |
+| `headscale.relays.apply` | `darkpanel headscale relays apply` | Compensable | Gives the server a list of relays with their addresses, and restarts it. `relays set` fills those in for you. |
+| `headscale.apikey.renew` | `darkpanel headscale apikey renew` | Compensable, no undo | Replaces the key with which Darkpanel asks the server. The controller does this by itself. |
 | `headscale.server.remove` | `darkpanel headscale server remove` | Irreversible | Removes the server. Its data stays unless `deleteData` is set. |
 | `headscale.data.delete` | `darkpanel headscale data delete` | Irreversible | Deletes the data that a removed server left. |
 | `headscale.user.list` | `darkpanel headscale user list` | Read | Lists the users and how many devices each has. |
@@ -79,7 +83,7 @@ headers, also of POST requests. A proxy in a container has to join the network
 | `headscale.policy.get` | `darkpanel headscale policy get` | Read | Shows the access policy, and the hash that a change of it starts from. |
 | `headscale.policy.set` | `darkpanel headscale policy set` | Compensable | Replaces the access policy, or adds the line that keeps addresses. |
 
-Each needs `admin` on the host, and those of the first seven rows, which run on
+Each needs `admin` on the host, and those of the first eight rows, which run on
 the controller, on every host. The
 [Headscale API reference](../../api/headscale.md) lists every input and output.
 
@@ -150,6 +154,59 @@ The attribute `cache-network-maps` lets a device keep its addresses when it
 restarts while the server is down. The plan warns of a policy that does not give
 it to every device, and `--add-cache-line` puts it back.
 
+### Updates
+
+A new version of Darkpanel can bring a new release of Headscale. `server list`
+then shows it, and `server update` installs it. The server stops for a few
+seconds, its data is copied to a file of the host, and the new release starts on
+the data. Devices that are connected keep their connections meanwhile, but
+nothing can join or change.
+
+When the new release does not start within a minute, or does not know every
+device and user that the old one knew, the old one runs again with the copy, and
+the change fails with the reason. A device that signed in with an ephemeral key
+does not count, since the server removes it by itself.
+
+The undo runs the old release on the present data, so devices that joined since
+stay. It works until the server is next restarted, updated or given other
+relays, and as long as the host still has the old image. An update is refused
+when the server holds more than 64 MB of data, or runs another minor release
+than the new one.
+
+### Relays
+
+Two devices that cannot reach each other directly use a relay. Devices may use
+Tailscale's public relays from the start; these see addresses and amounts of
+traffic, never contents. DERP servers of your fleet can be added, or used alone:
+
+```sh
+darkpanel headscale relays set --host-id <host-id> --tailscale --input relays.json
+```
+
+`relays.json` names each one, with the region that it becomes:
+
+```json
+{"relays": [{"hostId": "<other-host-id>", "regionId": 900, "code": "home", "name": "Home"}]}
+```
+
+A DERP server that verifies its clients admits only devices of the network that
+its own host is in. Add that host to the network first, or the relay is refused.
+The server restarts with the new list, and takes the old one back when it does
+not start with it.
+
+A relay's certificate is pinned in the list. When it is renewed or the relay is
+removed, `server list` shows the relay under `relayDrift`; set the relays again
+to update the list. A DERP server that a Headscale server lists cannot be
+removed before it is taken out of the list.
+
+### The key to the server
+
+Darkpanel asks the server with a key of its own that works for 90 days. The
+controller has it renewed when fewer than 30 days are left, or when the server
+refuses it, at most once in six hours. A key is refused after an older copy of
+the data was restored: every other API key in that data is deleted then, your
+own included. `server list` shows in `error` why a key was not renewed.
+
 ### Go on with the data of an earlier server
 
 A server that was removed without its data, and one that an uninstall of
@@ -171,6 +228,9 @@ Darkpanel's own is deleted.
   database and its private key. Losing it means that every device has to sign in
   again, so add it to a backup plan with the containers on it stopped.
 - The key to the server's API, sealed in the agent's database.
+- One file in `/var/lib/darkpanel/agent/headscale-copies`, readable by root only:
+  the data as it was before the last update. It holds the server's private key.
+  Deleting the server's data deletes it too.
 
 Uninstall leaves the container, the network and the volume in place, and the
-server goes on serving.
+server goes on serving. The copy goes.

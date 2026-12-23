@@ -1,0 +1,158 @@
+{
+  "name": "headscale.relays.set",
+  "version": 1,
+  "class": "composite",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RelaysSetInput",
+    "$defs": {
+      "RelayChoice": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the relay."
+          },
+          "regionId": {
+            "type": "integer",
+            "maximum": 999,
+            "minimum": 900,
+            "description": "The id of its region, 900 to 999."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The code of its region, such as home."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The name of its region."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name"
+        ]
+      },
+      "RelaysSetInput": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the server."
+          },
+          "tailscale": {
+            "type": "boolean",
+            "description": "Whether devices may use Tailscale's public relays."
+          },
+          "relays": {
+            "items": {
+              "$ref": "#/$defs/RelayChoice"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "The DERP servers of the fleet they may use. Without Tailscale's relays at least one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId",
+          "tailscale",
+          "relays"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Relays",
+    "$defs": {
+      "Relay": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the relay."
+          },
+          "regionId": {
+            "type": "integer",
+            "maximum": 999,
+            "minimum": 900,
+            "description": "The id of its region, 900 to 999."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The code of its region, such as home."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The name of its region."
+          },
+          "hostName": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "The relay's DNS name, or its public IP address."
+          },
+          "ipv4": {
+            "type": "string",
+            "description": "Its IPv4 address, when devices are not to look the name up."
+          },
+          "ipv6": {
+            "type": "string",
+            "description": "Its IPv6 address, when devices are not to look the name up."
+          },
+          "certName": {
+            "type": "string",
+            "description": "The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name",
+          "hostName"
+        ]
+      },
+      "Relays": {
+        "properties": {
+          "relays": {
+            "items": {
+              "$ref": "#/$defs/Relay"
+            },
+            "type": "array",
+            "description": "The DERP servers of the fleet that devices use now."
+          },
+          "relaysFrom": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the list of Tailscale's public relays was read; null when the devices do not use them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "relays",
+          "relaysFrom"
+        ]
+      }
+    }
+  }
+}

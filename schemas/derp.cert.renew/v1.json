@@ -9,7 +9,16 @@
     "$ref": "#/$defs/CertRenewInput",
     "$defs": {
       "CertRenewInput": {
-        "properties": {},
+        "properties": {
+          "usedBy": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "The names of the Headscale servers that list this server as a relay. The plan names them, since their devices hold the old pin."
+          }
+        },
         "additionalProperties": false,
         "type": "object"
       }
