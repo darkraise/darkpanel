@@ -2688,6 +2688,26 @@ func TestSetupInProgressKeepsTheDestination(t *testing.T) {
 	}
 }
 
+// A setup that ran when the backup was taken is quarantined on the restored
+// controller, which releases it only once an admin settled that.
+func TestQuarantinedSetupInTheWay(t *testing.T) {
+	r := newRepoRig(t)
+	r.abandonSetup(false, func() {
+		r.sql(`UPDATE core_changes SET state = 'quarantined', quarantined_from = 'applying' WHERE state = 'needs_repair'`)
+		var id string
+		if err := r.env.db.Read().QueryRow(`SELECT id FROM core_changes WHERE state = 'quarantined'`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		_, err := r.planDelete()
+		wantCode(t, "a delete", err, errcode.BackupsDestinationInUse)
+		settle, release := "darkpanel controller quarantine resolve "+id+" repair", "darkpanel change release "+id
+		if err == nil || !strings.Contains(err.Error(), settle) || strings.Index(err.Error(), settle) > strings.Index(err.Error(), release) {
+			t.Errorf("a delete beside a quarantined setup: %v; want %q before %q", err, settle, release)
+		}
+		r.sql(`UPDATE core_changes SET state = 'needs_repair', quarantined_from = NULL WHERE id = ?`, id)
+	})
+}
+
 // A setup that fails after the host attached the repository leaves an
 // adopted password as it was, whatever a list said in between, and however
 // late the controller has that list.

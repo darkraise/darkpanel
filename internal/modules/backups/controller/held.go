@@ -119,7 +119,7 @@ func holderNames(held []holder) string {
 }
 
 // setup is a backups.repo.init, or its undo, that has not ended.
-type setup struct{ Change, Host, Destination string }
+type setup struct{ Change, State, Host, Destination string }
 
 func (s setup) at(hostID, destID string) bool { return s.Host == hostID && s.Destination == destID }
 
@@ -128,8 +128,8 @@ func (s setup) at(hostID, destID string) bool { return s.Host == hostID && s.Des
 func unfinished(ctx context.Context, q querier) (setup, error) {
 	var s setup
 	var raw string
-	err := q.QueryRowContext(ctx, `SELECT c.id, c.input_json FROM core_locks l JOIN core_changes c ON c.id = l.owner
-		WHERE l.key = ?`, setupLock).Scan(&s.Change, &raw)
+	err := q.QueryRowContext(ctx, `SELECT c.id, c.state, c.input_json FROM core_locks l JOIN core_changes c ON c.id = l.owner
+		WHERE l.key = ?`, setupLock).Scan(&s.Change, &s.State, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return setup{}, nil
 	}
@@ -151,8 +151,13 @@ func (s setup) refusal(ctx context.Context, q querier, code errcode.Code, destin
 	if err := q.QueryRowContext(ctx, `SELECT name FROM core_hosts WHERE id = ?`, s.Host).Scan(&name); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("backups: read host %s: %w", s.Host, err)
 	}
-	return errcode.New(code, fmt.Sprintf("change %s is still setting up the repository of %s at destination %s; let it end, "+
-		"or give it up with darkpanel change release %s --reason <why>", s.Change, name, destination, s.Change))
+	first := "let it end, or"
+	if s.State == core.StateQuarantined {
+		first = "it ran when the backup was taken that the controller was restored from: settle it with darkpanel controller quarantine resolve " +
+			s.Change + " repair, then"
+	}
+	return errcode.New(code, fmt.Sprintf("change %s is still setting up the repository of %s at destination %s; %s "+
+		"give it up with darkpanel change release %s --reason <why>", s.Change, name, destination, first, s.Change))
 }
 
 // notInSetup refuses while a setup at destination r is unfinished: its host
