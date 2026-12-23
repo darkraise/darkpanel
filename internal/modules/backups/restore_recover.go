@@ -84,7 +84,7 @@ func (h restoreInplace) cutOff(ctx context.Context, env core.Env, why string) (t
 	}
 	defer func() {
 		if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET outcome = ?, rights = '' WHERE id = ?`, RunFailed, env.ChangeID)
+			_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET outcome = ?, rights = ? WHERE id = ?`, RunFailed, r.rights, env.ChangeID)
 			return err
 		}); err != nil {
 			env.Log.Warn("backups: record the outcome of a restore that was cut off", "restore", env.ChangeID, "error", err)
@@ -128,15 +128,24 @@ func putBackStopped(ctx context.Context, env core.Env) error {
 
 // cutOffLoad ends the load of r into database db, which goes on without its
 // client, asks PostgreSQL what became of it, gives the database's users their
-// rights back, and removes the users who loaded.
+// rights back, and removes the users who loaded. The rights of r are then the
+// ones that the next restore has to give back.
 func (h restoreInplace) cutOffLoad(ctx context.Context, env core.Env, r *inplaceRecord, inst databases.Instance, db string) string {
 	docker := newDocker()
 	defer docker.Close()
 	tidy := tidyUp{clock: env.Clock, api: instanceExecer(docker), inst: inst, loader: databases.LoaderName(env.ChangeID), secrets: []string{inst.SuperPassword}}
 	state := tidy.end(ctx, r.xid)
 	var noRights error
-	if r.rights != "" && state != "aborted" {
-		noRights = tidy.giveBack(ctx, db, r.rights, false)
+	switch {
+	case r.pre == "", r.rights == "":
+		// A new database, whose rights are those of the dump, or nobody is owed any.
+	case state == "aborted":
+		r.rights = ""
+	default:
+		if noRights = tidy.giveBack(ctx, db, r.rights); noRights == nil {
+			r.rights = ""
+			forgetRights(ctx, env, r.target)
+		}
 	}
 	// The restore can also have made users of earlier restores again, and no
 	// other one runs on this host.

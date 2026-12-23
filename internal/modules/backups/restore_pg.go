@@ -270,7 +270,7 @@ func (l pgLoad) lines(t inplaceTarget, in RestoreInplaceInput, snap resticSnapsh
 		}
 		line(" ", "tables that the dump holds get its indexes, triggers, policies and other parts, and lose those made since; "+
 			"tables, functions and other objects that it does not hold stay as they are%s", except)
-		line(" ", "the users database %s has now keep their rights on the tables of its schema public", t.db)
+		line(" ", "the users database %s has now keep their rights on the tables of its schema public, and get none back that they do not have now", t.db)
 	}
 	if len(c.Stays) > 0 {
 		line(" ", "the database keeps what it has of these: %s", someOf(c.Stays, maxNames))

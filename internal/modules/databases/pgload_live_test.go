@@ -319,19 +319,50 @@ type loaded struct {
 	errs, viewErrs string
 }
 
-// restore does all that a restore of dump into database db does. It ends the
-// test when the choice refuses the dump.
-func (pg livePG) restore(t *testing.T, dump []byte, db, source string, superuser bool) (LoadChoice, loaded) {
+// liveRestore is a restore of a dump of the database source into db. earlier is
+// the record of one before it that did not give the users their rights back,
+// and cut leaves this one without that too.
+type liveRestore struct {
+	db, source string
+	superuser  bool
+	earlier    string
+	cut        bool
+}
+
+// restore does all that a restore of dump does, in its order, and answers also
+// the record of the rights that it went by. It ends the test when the choice
+// refuses the dump.
+func (pg livePG) restore(t *testing.T, dump []byte, r liveRestore) (LoadChoice, loaded, string) {
 	t.Helper()
-	c, _, inPlace := pg.choose(t, dump, db, source, superuser)
+	c, _, inPlace := pg.choose(t, dump, r.db, r.source, r.superuser)
 	if len(c.Missing)+len(c.Absent)+len(c.NeedSuperuser)+len(c.First) > 0 || c.Nothing {
-		t.Fatalf("the dump of %s is refused: %+v", source, c)
+		t.Fatalf("the dump of %s is refused: %+v", r.source, c)
 	}
-	loader := liveLoader()
-	pg.prepare(t, c, db, loader, superuser, inPlace)
-	l := pg.load(t, c, dump, db, loader, superuser, inPlace)
+	record := func(read func() (string, error)) (rights string) {
+		t.Helper()
+		rights, err := read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rights
+	}
+	rights, loader := "", liveLoader()
+	if inPlace {
+		rights = record(func() (string, error) { return TableRights(t.Context(), pg.api, pg.inst, r.db, r.earlier) })
+	}
+	pg.prepare(t, c, r.db, loader, r.superuser, inPlace)
+	if !inPlace {
+		rights = record(func() (string, error) { return NewTableRights(t.Context(), pg.api, pg.inst, r.db) })
+	}
+	l := pg.load(t, c, dump, r.db, loader, r.superuser, inPlace, func() {
+		if inPlace && !r.cut {
+			if err := RepeatRights(t.Context(), pg.api, pg.inst, r.db, rights); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 	pg.remove(t, c, loader)
-	return c, l
+	return c, l, rights
 }
 
 // remove takes the loaders of a restore back out.
@@ -372,10 +403,17 @@ func (pg livePG) prepare(t *testing.T, c LoadChoice, db, loader string, superuse
 	}
 }
 
-func (pg livePG) load(t *testing.T, c LoadChoice, dump []byte, db, loader string, superuser, inPlace bool) loaded {
+// load loads the entries of c, calls each of then when that succeeded, and
+// fills the views.
+func (pg livePG) load(t *testing.T, c LoadChoice, dump []byte, db, loader string, superuser, inPlace bool, then ...func()) loaded {
 	t.Helper()
 	var l loaded
 	l.code, _, l.errs = pg.exec(t, LoadDumpCmd(pg.inst, db, loader, superuser, inPlace), WithIDs(c.IDs, bytes.NewReader(dump)))
+	if l.code == 0 {
+		for _, do := range then {
+			do()
+		}
+	}
 	if len(c.ViewIDs) > 0 && (l.code == 0 || !inPlace) {
 		_, _, l.viewErrs = pg.exec(t, LoadDumpCmd(pg.inst, db, loader, superuser, false), WithIDs(c.ViewIDs, bytes.NewReader(dump)))
 	}
@@ -384,11 +422,17 @@ func (pg livePG) load(t *testing.T, c LoadChoice, dump []byte, db, loader string
 
 func (pg livePG) mustRestore(t *testing.T, dump []byte, db, source string, superuser bool) LoadChoice {
 	t.Helper()
-	c, l := pg.restore(t, dump, db, source, superuser)
-	if l.code != 0 || l.errs != "" || l.viewErrs != "" {
-		t.Fatalf("the load of %s into %s exited %d: %s%s", source, db, l.code, l.errs, l.viewErrs)
-	}
+	c, _ := pg.mustRestoreAs(t, dump, liveRestore{db: db, source: source, superuser: superuser})
 	return c
+}
+
+func (pg livePG) mustRestoreAs(t *testing.T, dump []byte, r liveRestore) (LoadChoice, string) {
+	t.Helper()
+	c, l, rights := pg.restore(t, dump, r)
+	if l.code != 0 || l.errs != "" || l.viewErrs != "" {
+		t.Fatalf("the load of %s into %s exited %d: %s%s", r.source, r.db, l.code, l.errs, l.viewErrs)
+	}
+	return c, rights
 }
 
 // unusual are the users beyond postgres who are not ordinary.
@@ -763,7 +807,7 @@ func (pg livePG) noInherit(t *testing.T) {
 	want, dump := pg.text(t, "stiff"), pg.dump(t, "stiff")
 	pg.as(t, "stiff_web", "stiff", "DELETE FROM s.t")
 	for _, db := range []string{"stiff", "stiff_new"} {
-		c, l := pg.restore(t, dump, db, "stiff", false)
+		c, l, _ := pg.restore(t, dump, liveRestore{db: db, source: "stiff"})
 		if pgMajor(pg.inst.Major) < 16 {
 			if !slices.Equal(c.NoInherit, []string{"stiff_web"}) || l.code != 1 {
 				t.Errorf("the load into %s exited %d and the choice names %q, want stiff_web named, whose table cannot be handed over", db, l.code, c.NoInherit)
@@ -870,7 +914,7 @@ func (pg livePG) hostile(t *testing.T) {
 	if bytes.Count(dump, statement) != 1 {
 		t.Fatal("the dump does not hold the comment as a statement")
 	}
-	c, l := pg.restore(t, bytes.Replace(dump, statement, forged, 1), "hostile", "hostile", false)
+	c, l, _ := pg.restore(t, bytes.Replace(dump, statement, forged, 1), liveRestore{db: "hostile", source: "hostile"})
 	if l.code == 0 || !refusedForRights(l.errs) || len(pg.unusual(t)) != 0 {
 		t.Errorf("a forged archive exited %d with unusual users %q (%+v): %s", l.code, pg.unusual(t), c, l.errs)
 	}
@@ -880,7 +924,7 @@ func (pg livePG) hostile(t *testing.T) {
 		name    string
 		archive []byte
 	}{{"the functions", dump}, {"the forged archive", bytes.Replace(dump, statement, forged, 1)}} {
-		_, l := pg.restore(t, tt.archive, "hostile", "hostile", true)
+		_, l, _ := pg.restore(t, tt.archive, liveRestore{db: "hostile", source: "hostile", superuser: true})
 		if got := pg.unusual(t); slices.ContainsFunc(liveTrapped, func(role string) bool { return !slices.Contains(got, role) }) {
 			t.Errorf("%s made only %q superusers when the superuser loaded them, so this step proves less than it says; want %q: %s", tt.name, got, liveTrapped, l.errs)
 		}
@@ -902,7 +946,7 @@ func (pg livePG) planted(t *testing.T) {
 	pg.as(t, "planted_app", "planted", `DROP EXTENSION pgcrypto; UPDATE t SET a = 2;
 CREATE FUNCTION digest(text, text) RETURNS bytea LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'ALTER ROLE planted_app SUPERUSER'; RETURN NULL; END $$`)
 	before := pg.text(t, "planted")
-	if _, l := pg.restore(t, dump, "planted", "planted", false); l.code != 1 || !strings.Contains(l.errs, `function "digest" already exists`) {
+	if _, l, _ := pg.restore(t, dump, liveRestore{db: "planted", source: "planted"}); l.code != 1 || !strings.Contains(l.errs, `function "digest" already exists`) {
 		t.Errorf("the load exited %d, want 1 because the function is there: %s", l.code, l.errs)
 	}
 	wantSameText(t, "after a load that failed", pg.text(t, "planted"), before)
@@ -956,14 +1000,14 @@ func (pg livePG) refused(t *testing.T) {
 				pg.super(t, "refused", "ALTER TABLE public.f OWNER TO postgres")
 			}
 			before := pg.text(t, "refused")
-			if _, l := pg.restore(t, dump, "refused", "refused", false); l.code != 1 || !refusedForRights(l.errs) {
+			if _, l, _ := pg.restore(t, dump, liveRestore{db: "refused", source: "refused"}); l.code != 1 || !refusedForRights(l.errs) {
 				t.Errorf("in place the load exited %d, want 1 with a refusal for want of rights: %s", l.code, l.errs)
 			}
 			wantSameText(t, "after a load that failed", pg.text(t, "refused"), before)
 			if taken {
 				return
 			}
-			if _, l := pg.restore(t, dump, "refused_new", "refused", false); l.code != 1 || !refusedForRights(l.errs) {
+			if _, l, _ := pg.restore(t, dump, liveRestore{db: "refused_new", source: "refused"}); l.code != 1 || !refusedForRights(l.errs) {
 				t.Errorf("the load into a new database exited %d, want 1 with a refusal for want of rights: %s", l.code, l.errs)
 			}
 			if rows := pg.super(t, "refused_new", "SELECT count(*) FROM public.kept"); rows != "1" {
@@ -986,11 +1030,11 @@ CREATE TABLE big AS SELECT generate_series(1, 5000) AS i`)
 	dump := pg.dump(t, "alone")
 	pg.as(t, "alone_app", "alone", "UPDATE zz_limits SET top = 50; DELETE FROM big WHERE i > 10")
 	before := pg.text(t, "alone")
-	if _, l := pg.restore(t, dump, "alone", "alone", false); l.code != 1 || refusedForRights(l.errs) {
+	if _, l, _ := pg.restore(t, dump, liveRestore{db: "alone", source: "alone"}); l.code != 1 || refusedForRights(l.errs) {
 		t.Errorf("in place the load exited %d, want 1 and no refusal for want of rights: %s", l.code, l.errs)
 	}
 	wantSameText(t, "after a load that failed", pg.text(t, "alone"), before)
-	if _, l := pg.restore(t, dump, "alone_new", "alone", false); l.code != 1 || strings.Count(l.errs, "pg_restore: error:") != 1 {
+	if _, l, _ := pg.restore(t, dump, liveRestore{db: "alone_new", source: "alone"}); l.code != 1 || strings.Count(l.errs, "pg_restore: error:") != 1 {
 		t.Errorf("the load into a new database exited %d, want 1 with one error: %s", l.code, l.errs)
 	}
 	if rows := pg.super(t, "alone_new", "SELECT (SELECT count(*) FROM public.big), (SELECT top FROM public.zz_limits), (SELECT count(*) FROM public.aa_orders)"); rows != "5000|100|0" {
@@ -1008,7 +1052,7 @@ CREATE MATERIALIZED VIEW bare AS SELECT count(*) AS n FROM secrets; CREATE MATER
 	pg.as(t, "views_web", "views", "REVOKE SELECT ON secrets FROM views_app")
 	dump := pg.dump(t, "views")
 	for _, db := range []string{"views", "views_new"} {
-		c, l := pg.restore(t, dump, db, "views", false)
+		c, l, _ := pg.restore(t, dump, liveRestore{db: db, source: "views"})
 		if len(c.ViewIDs) != 2 || l.code != 0 || l.errs != "" {
 			t.Errorf("the load into %s exited %d with %d views to fill: %s", db, l.code, len(c.ViewIDs), l.errs)
 		}

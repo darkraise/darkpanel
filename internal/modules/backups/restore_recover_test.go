@@ -153,20 +153,21 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 		name, at, ends string
 		change         []func(r *dbRig)
 		given          int
+		owed           string // what stays on record
 		says           string // in the change's text
 	}{
-		{"committed", load, "committed", nil, 1, "the restore was cut off after the load had ended: database shop holds the whole dump, but its materialized views may be empty; " + itsWayBack},
-		{"committed, and PostgreSQL refuses", load, "committed", []func(*dbRig){refused}, 1, "; its users did not get their rights on its tables back; " + itsWayBack},
-		{"unknown", load, "unknown", nil, 1, "holds the whole dump; " + itsWayBack},
-		{"rolled back", load, "aborted", nil, 0, "its load was rolled back: database shop is as it was before; " + itsWayBack},
-		{"before the load", `user LOADER of ["app","web"]`, "unknown", nil, 0, "before its load began: database shop is as it was before; " + itsWayBack},
-		{"when they have them", "views shop", "committed", []func(*dbRig){views}, 1, "but its materialized views may be empty; " + itsWayBack},
-		{"when they did not get them", "views shop", "committed", []func(*dbRig){views, onPG(func(p *pgFake) { p.fails[given] = &failing{1, "ERROR:  boom"} })}, 2,
+		{"committed", load, "committed", nil, 1, "", "the restore was cut off after the load had ended: database shop holds the whole dump, but its materialized views may be empty; " + itsWayBack},
+		{"committed, and PostgreSQL refuses", load, "committed", []func(*dbRig){refused}, 1, someRights, "; its users did not get their rights on its tables back; " + itsWayBack},
+		{"unknown", load, "unknown", nil, 1, "", "holds the whole dump; " + itsWayBack},
+		{"rolled back", load, "aborted", nil, 0, "", "its load was rolled back: database shop is as it was before; " + itsWayBack},
+		{"before the load", `user LOADER of ["app","web"]`, "unknown", nil, 0, "", "before its load began: database shop is as it was before; " + itsWayBack},
+		{"when they have them", "views shop", "committed", []func(*dbRig){views}, 1, "", "but its materialized views may be empty; " + itsWayBack},
+		{"when they did not get them", "views shop", "committed", []func(*dbRig){views, onPG(func(p *pgFake) { p.fails[given] = &failing{1, "ERROR:  boom"} })}, 2, "",
 			"but its materialized views may be empty; " + itsWayBack},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newPGRig(t, append(tt.change, onPG(func(p *pgFake) {
-				p.rights, p.ends = "5b7b7d5d", tt.ends
+				p.rights, p.ends = someRights, tt.ends
 				p.watch = func() (string, []databases.Blocker) { return "77", nil }
 				p.load = func(_ context.Context, c *pgCall) (int, string, error) { return 0, "", c.readErr }
 			}))...)
@@ -186,8 +187,8 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 			if n := len(slices.DeleteFunc(slices.Clone(did), func(what string) bool { return what != given })); n != tt.given {
 				t.Errorf("the restore did %q and gave the rights back %d times, want %d", did, n, tt.given)
 			}
-			if left := r.tableRights(); left != "" {
-				t.Errorf("the record still holds the rights %q", left)
+			if owed := r.tableRights(); owed != tt.owed {
+				t.Errorf("the record holds the rights %q, want %q", owed, tt.owed)
 			}
 		})
 	}

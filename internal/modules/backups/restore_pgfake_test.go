@@ -23,8 +23,9 @@ import (
 // <db>", "list", "names", "create <db> of <owner> for <others>", "public
 // <db>", "user <loader> of <users>", "load <db> as <user> [in place]", "views
 // <db>", "end <xid>", "remove <loader>", "empty <db>", "drop <db>" and, of what
-// comes before the load, "dump <db>" and "rights <db>". "give back <rights> in
-// <db>" is what follows it, with " anew" when an earlier load was cut off.
+// comes before the load, "dump <db>" and "rights <db>", with " after <rights>"
+// when the restore starts from what an earlier one owes. "give back <rights> in
+// <db>" is what follows the load.
 type pgFake struct {
 	f *dumpFake
 
@@ -53,7 +54,7 @@ type pgFake struct {
 	// are marked as one.
 	objects   map[string]int
 	templates []string
-	// rights are what the users may do with the tables of every database.
+	// rights are the record of what the users own and may do in every database.
 	rights string
 	// fails are the scripts and programs that fail, and budget how much time
 	// each had, by the text that done has for them.
@@ -92,9 +93,13 @@ const pgListOfShop = `;
 3250; 2606 16390 CONSTRAINT public orders orders_pkey app
 `
 
+// noRightsAtAll is the record of a database in which nobody has any, and
+// someRights that of one where somebody has.
+const noRightsAtAll, someRights = "7.8:5b5d", "7.8:5b7b7d5d"
+
 func newPGFake(f *dumpFake) *pgFake {
 	return &pgFake{
-		f: f, list: pgListOfShop, reads: 4, listExit: 1, breaks: map[string]error{}, ends: "aborted", rights: "5b5d", objects: map[string]int{}, fails: map[string]*failing{}, budget: map[string]time.Duration{},
+		f: f, list: pgListOfShop, reads: 4, listExit: 1, breaks: map[string]error{}, ends: "aborted", rights: noRightsAtAll, objects: map[string]int{}, fails: map[string]*failing{}, budget: map[string]time.Duration{},
 		facts: databases.LoadFacts{
 			Owner: "app", Bytes: 50 << 20, Sessions: 100, LocksEach: 64,
 			Users:      []databases.LoadName{{Name: "postgres"}, {Name: "pg_monitor"}, {Name: "app", Plain: true}, {Name: "web", Plain: true}, {Name: "reader", Plain: true}},
@@ -190,6 +195,13 @@ func variable(cmd []string, name string) string {
 		}
 	}
 	return ""
+}
+
+// setTo is the variable name that the script in sets itself.
+func setTo(in, name string) string {
+	_, value, _ := strings.Cut(in, `\set `+name+` '`)
+	value, _, _ = strings.Cut(value, "'")
+	return value
 }
 
 // do records what, with the time ctx leaves for it, and answers what it fails
@@ -298,19 +310,17 @@ func (p *pgFake) exec(ctx context.Context, ec dockerapi.ExecCreate, stdin io.Rea
 		}
 		p.f.addDatabase(db)
 		return complain(0, "", nil)
-	case strings.Contains(in, "aclexplode(c.relacl)"):
+	case strings.Contains(in, "pg_control_system()"):
 		p.mu.Lock()
 		rights := p.rights
 		p.mu.Unlock()
-		return run("rights "+option(ec.Cmd, "-d"), rights)
-	case strings.Contains(in, "GRANT %s ON %s public.%I"):
-		_, rights, _ := strings.Cut(in, "decode('")
-		rights, _, _ = strings.Cut(rights, "'")
-		what := "give back " + rights + " in " + option(ec.Cmd, "-d")
-		if strings.Contains(in, "IS NULL OR true") {
-			what += " anew"
+		what := "rights " + option(ec.Cmd, "-d")
+		if of := setTo(in, "of"); of != "" {
+			what += " after " + of + ":" + setTo(in, "rows")
 		}
-		return run(what, "")
+		return run(what, rights)
+	case strings.Contains(in, "REVOKE ALL ON %s FROM %s CASCADE"):
+		return run("give back "+setTo(in, "rows")+" in "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "CREATE SCHEMA public"):
 		return run("public "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "CREATE ROLE %I %s VALID UNTIL"):

@@ -148,10 +148,6 @@ func (s liveServer) dump(t *testing.T, db string) []byte {
 
 func (s liveServer) load(t *testing.T, db string, dump []byte) {
 	t.Helper()
-	if s.inst.Engine == EnginePostgres {
-		livePG(s).mustRestore(t, dump, db, db, false)
-		return
-	}
 	code, tail, err := s.api.ExecAttach(t.Context(), s.inst.Container, LoadCmd(s.inst, db), bytes.NewReader(dump), io.Discard)
 	if err != nil || code != 0 {
 		t.Errorf("the load into %s of %s %s ended %d, %v: %s", db, s.inst.Engine, s.inst.Major, code, err, tail)
@@ -256,13 +252,53 @@ func TestPostgresAccessLive(t *testing.T) {
 	})
 }
 
+// restore restores dump, which was taken of db, over it. earlier is the record of
+// a restore before that did not give the users their rights back, "" when there
+// is none.
+func (s liveServer) restore(t *testing.T, db string, dump []byte, earlier string) {
+	t.Helper()
+	livePG(s).mustRestoreAs(t, dump, liveRestore{db: db, source: db, earlier: earlier})
+}
+
+// cutOff is a restore of dump that ends before it gives the rights back, and
+// answers the record that the next one has to go by.
+func (s liveServer) cutOff(t *testing.T, db, source string, dump []byte) string {
+	t.Helper()
+	_, rights := livePG(s).mustRestoreAs(t, dump, liveRestore{db: db, source: source, cut: true})
+	return rights
+}
+
+// check wants user to be let run each of may in db, and none of mayNot.
+func (s liveServer) check(t *testing.T, user, db string, may, mayNot []string) {
+	t.Helper()
+	for _, sql := range may {
+		s.must(t, user, db, sql)
+	}
+	for _, sql := range mayNot {
+		s.denied(t, user, db, sql)
+	}
+}
+
+// drop takes user out of db and drops it.
+func (s liveServer) drop(t *testing.T, user, db string) {
+	t.Helper()
+	for _, sc := range dropUserScripts(EnginePostgres, user, []string{db}) {
+		s.script(t, sc)
+	}
+}
+
 // A restore in place makes the tables of the dump anew. The users of today
-// keep their rights on them, and nobody gets one that was closed to them.
+// have the rights on them that they had, and nobody gets one that was closed
+// to them or taken from them since.
 func TestPostgresRightsOutlastALoadLive(t *testing.T) {
-	liveMajors(t, EnginePostgres, func(t *testing.T, s liveServer) {
-		if err := createFirst(t.Context(), s.api, s.inst, "app", "app", "pwapp"); err != nil {
-			t.Fatal(err)
-		}
+	liveMajors(t, EnginePostgres, rightsOutlastALoad)
+}
+
+func rightsOutlastALoad(t *testing.T, s liveServer) {
+	if err := createFirst(t.Context(), s.api, s.inst, "app", "app", "pwapp"); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("users made since", func(t *testing.T) {
 		s.user(t, "old", "app", AccessReadOnly)
 		s.must(t, "app", "app", `CREATE TABLE orders (id serial PRIMARY KEY); CREATE TABLE dropped (id serial PRIMARY KEY); CREATE TABLE secret (id int);
 			CREATE TABLE "Odd ""name\ 'é" (id int); CREATE VIEW recent AS SELECT id FROM orders;
@@ -272,54 +308,140 @@ func TestPostgresRightsOutlastALoadLive(t *testing.T) {
 		s.user(t, "ro", "app", AccessReadOnly)
 		s.user(t, "app2", "app", AccessOwner)
 		s.must(t, "app", "app", "REVOKE SELECT ON secret FROM ro; GRANT INSERT ON recent TO ro; CREATE TABLE later (id int); DROP TABLE dropped")
-		restore := func(again bool) {
-			t.Helper()
-			rights, err := TableRights(t.Context(), s.api, s.inst, "app")
-			if err != nil {
-				t.Fatal(err)
-			}
-			s.load(t, "app", dump)
-			if err := RepeatRights(t.Context(), s.api, s.inst, "app", rights, again); err != nil {
-				t.Fatal(err)
-			}
-		}
-		check := func(user string, may, mayNot []string) {
-			t.Helper()
-			for _, sql := range may {
-				s.must(t, user, "app", sql)
-			}
-			for _, sql := range mayNot {
-				s.denied(t, user, "app", sql)
-			}
-		}
 		reads := []string{"SELECT FROM orders", "SELECT FROM dropped", "SELECT FROM recent", "SELECT FROM later", `SELECT FROM "Odd ""name\ 'é"`}
 		readOnly := []string{"SELECT FROM secret", "INSERT INTO orders DEFAULT VALUES", "INSERT INTO dropped DEFAULT VALUES", "SELECT nextval('orders_id_seq')"}
-		restore(false)
-		check("old", reads, append(readOnly, "INSERT INTO recent VALUES (7)"))
-		check("ro", append(reads, "INSERT INTO recent VALUES (7)"), readOnly)
-		check("app2", append(reads, "SELECT FROM secret", "INSERT INTO orders DEFAULT VALUES", "INSERT INTO dropped DEFAULT VALUES"), []string{"DROP TABLE orders"})
-		check("app", []string{"DROP TABLE dropped", "DROP TABLE secret"}, nil)
+		s.restore(t, "app", dump, "")
+		s.check(t, "old", "app", reads, append(readOnly, "INSERT INTO recent VALUES (7)"))
+		s.check(t, "ro", "app", append(reads, "INSERT INTO recent VALUES (7)"), readOnly)
+		s.check(t, "app2", "app", append(reads, "SELECT FROM secret", "INSERT INTO orders DEFAULT VALUES", "INSERT INTO dropped DEFAULT VALUES"), []string{"DROP TABLE orders"})
+		s.check(t, "app", "app", []string{"DROP TABLE dropped", "DROP TABLE secret"}, nil)
 
 		// The dump knows old, so what it does not give it was closed to it. Of
 		// ro and app2 it says nothing.
-		restore(false)
-		check("old", reads, readOnly)
-		check("ro", append(reads, "SELECT FROM secret"), readOnly[1:])
-		check("app2", append(reads, "SELECT FROM secret", "INSERT INTO dropped DEFAULT VALUES"), nil)
+		s.restore(t, "app", dump, "")
+		s.check(t, "old", "app", reads, readOnly)
+		s.check(t, "ro", "app", append(reads, "SELECT FROM secret", "INSERT INTO recent VALUES (7)"), readOnly[1:])
+		s.check(t, "app2", "app", append(reads, "SELECT FROM secret", "INSERT INTO dropped DEFAULT VALUES"), nil)
 
-		// A load that was cut off took the rights along, and is made again.
-		s.load(t, "app", dump)
+		// A load that was cut off took the rights along and tables with it. The
+		// next restore goes by what the users had before that one, and by what
+		// those made since have.
+		s.must(t, "app", "app", "REVOKE SELECT ON orders FROM old")
+		earlier := s.cutOff(t, "app", "app", dump)
 		s.denied(t, "ro", "app", "SELECT FROM orders")
-		restore(true)
-		check("old", reads, readOnly)
-		check("ro", reads, readOnly[1:])
-		check("app2", append(reads, "INSERT INTO orders DEFAULT VALUES"), nil)
+		s.must(t, "app", "app", "DROP TABLE orders CASCADE")
+		s.user(t, "new", "app", AccessReadOnly)
+		s.restore(t, "app", dump, earlier)
+		s.check(t, "old", "app", []string{"SELECT FROM dropped"}, append(readOnly, "SELECT FROM orders"))
+		s.check(t, "ro", "app", append(reads, "INSERT INTO recent VALUES (7)"), readOnly[1:])
+		s.check(t, "app2", "app", append(reads, "INSERT INTO orders DEFAULT VALUES"), nil)
+		s.check(t, "new", "app", reads, readOnly[1:])
 
 		// What ties the users to the database is still all that a drop takes.
-		for _, user := range []string{"old", "ro", "app2"} {
-			for _, sc := range dropUserScripts(EnginePostgres, user, []string{"app"}) {
-				s.script(t, sc)
+		for _, user := range []string{"old", "ro", "app2", "new"} {
+			s.drop(t, user, "app")
+		}
+	})
+
+	// In the first database the tables belong to a user, and in one that
+	// databases.database.create made the superuser's default privileges give
+	// rights on what a load makes.
+	s.script(t, createDatabaseScript(EnginePostgres, "web", "", nil))
+	s.user(t, "web", "web", AccessOwner)
+	for db, owner := range map[string]string{"app": "app", "web": "web"} {
+		t.Run("rights taken since from users of "+db, func(t *testing.T) {
+			dev, second, report := db+"dev", db+"second", db+"report"
+			for user, access := range map[string]string{dev: AccessOwner, second: AccessOwner, report: AccessReadOnly} {
+				s.user(t, user, db, access)
 			}
+			s.must(t, dev, db, "CREATE TABLE made (id serial PRIMARY KEY); CREATE TABLE moved (id int)")
+			s.must(t, owner, db, `CREATE TABLE bills (id int); CREATE TABLE wages (id int, name text); CREATE TABLE closed (id int); CREATE TABLE gone (id int);
+				INSERT INTO closed VALUES (1); REVOKE ALL ON closed FROM `+second+", "+report+"; GRANT UPDATE (name) ON wages TO "+report+"; GRANT SELECT ON bills TO PUBLIC")
+			dump := s.dump(t, db)
+			// The one way to lower what a user may do.
+			s.super(t, db, "ALTER TABLE public.made OWNER TO "+owner+"; ALTER TABLE public.moved OWNER TO "+second+"; DROP TABLE public.gone;\n")
+			s.drop(t, dev, db)
+			s.user(t, dev, db, AccessReadOnly)
+			s.must(t, owner, db, "REVOKE ALL ON wages FROM "+report+"; GRANT SELECT (id) ON wages TO "+report+"; REVOKE ALL ON bills FROM PUBLIC, "+second+"; GRANT SELECT ON bills TO "+second+" WITH GRANT OPTION")
+
+			wants := func(when string) {
+				t.Helper()
+				s.check(t, dev, db, []string{"SELECT FROM made", "SELECT FROM bills", "SELECT FROM gone", "SELECT name FROM wages"}, []string{
+					"DELETE FROM made", "DROP TABLE made", "INSERT INTO moved VALUES (1)", "DELETE FROM bills", "INSERT INTO gone VALUES (1)", "CREATE TABLE mine (id int)"})
+				s.check(t, report, db, []string{"SELECT id FROM wages", "SELECT FROM bills", "SELECT FROM gone"}, []string{"SELECT name FROM wages", "UPDATE wages SET name = ''", "SELECT id FROM closed"})
+				s.check(t, second, db, []string{"INSERT INTO moved VALUES (1)", "ALTER TABLE moved ADD more int", "GRANT SELECT ON bills TO " + report, "INSERT INTO gone VALUES (1)"},
+					[]string{"DELETE FROM bills", "SELECT id FROM closed", "DELETE FROM closed"})
+				s.must(t, owner, db, "INSERT INTO made DEFAULT VALUES; CREATE TABLE after (id int)")
+				s.check(t, dev, db, []string{"SELECT FROM after"}, []string{"INSERT INTO after VALUES (1)"})
+				s.must(t, owner, db, "DROP TABLE after")
+				if t.Failed() {
+					t.Fatalf("that is %s", when)
+				}
+			}
+			s.restore(t, db, dump, "")
+			wants("after a restore")
+			earlier := s.cutOff(t, db, db, dump)
+			s.super(t, db, "DROP TABLE public.bills, public.made;\n")
+			s.restore(t, db, dump, earlier)
+			wants("after one that followed a load which was cut off")
+			// Only the superuser could load the right that second has passed on.
+			s.super(t, db, "DROP TABLE public.bills;\n")
+		})
+	}
+
+	// A user that was dropped with his tables has them back once he is there
+	// again, as the refusal of the dump asks, though he may only read by now.
+	t.Run("tables that nobody owns now", func(t *testing.T) {
+		for _, user := range []string{"maker", "former"} {
+			s.user(t, user, "app", AccessOwner)
+			s.must(t, user, "app", "CREATE TABLE of_"+user+" (id int)")
+		}
+		dump := s.dump(t, "app")
+		for _, user := range []string{"maker", "former"} {
+			s.must(t, user, "app", "DROP TABLE of_"+user)
+			s.drop(t, user, "app")
+		}
+		s.user(t, "maker", "app", AccessOwner)
+		s.user(t, "former", "app", AccessReadOnly)
+		s.restore(t, "app", dump, "")
+		for _, user := range []string{"maker", "former"} {
+			s.must(t, user, "app", "INSERT INTO of_"+user+" VALUES (1); DROP TABLE of_"+user)
+			s.denied(t, "former", "app", "CREATE TABLE more (id int)")
+		}
+	})
+
+	// A database that a restore makes has the rights of the dump, also when the
+	// load was cut off and is made again, and the users made since theirs.
+	t.Run("a database that a restore makes", func(t *testing.T) {
+		s.user(t, "writer", "app", AccessOwner)
+		s.user(t, "reader", "app", AccessReadOnly)
+		s.must(t, "app", "app", "CREATE TABLE stock (id int); CREATE TABLE prices (id int)")
+		dump := s.dump(t, "app")
+		earlier := s.cutOff(t, "copy", "app", dump)
+		s.super(t, "copy", "GRANT CONNECT ON DATABASE copy TO writer, reader; REVOKE ALL ON public.stock FROM reader; DROP TABLE public.prices;\n")
+		s.user(t, "fresh", "copy", AccessReadOnly)
+		for range 2 {
+			s.restore(t, "copy", dump, earlier)
+			s.check(t, "reader", "copy", []string{"SELECT FROM stock", "SELECT FROM prices"}, []string{"INSERT INTO stock VALUES (1)"})
+			s.check(t, "fresh", "copy", []string{"SELECT FROM stock", "SELECT FROM prices"}, []string{"INSERT INTO stock VALUES (1)", "CREATE TABLE mine (id int)"})
+			s.must(t, "writer", "copy", "INSERT INTO stock VALUES (1); CREATE TABLE next (id int)")
+			s.must(t, "reader", "copy", "SELECT FROM next")
+			s.must(t, "writer", "copy", "DROP TABLE next")
+		}
+		// Another database of the same name is not the one that was cut off.
+		s.super(t, "app", "DROP DATABASE copy WITH (FORCE); CREATE DATABASE copy OWNER app;\n")
+		s.super(t, "copy", "CREATE TABLE public.stock (id int); GRANT CONNECT ON DATABASE copy TO reader; GRANT USAGE ON SCHEMA public TO reader;\n")
+		s.restore(t, "copy", dump, earlier)
+		s.denied(t, "reader", "copy", "SELECT FROM stock")
+	})
+
+	t.Run("a database without the schema public", func(t *testing.T) {
+		s.script(t, createDatabaseScript(EnginePostgres, "bare", "app", nil))
+		s.super(t, "bare", "DROP SCHEMA public;\n")
+		s.must(t, "app", "bare", "CREATE SCHEMA own; CREATE TABLE own.t (id int); INSERT INTO own.t VALUES (1)")
+		s.restore(t, "bare", s.dump(t, "bare"), "")
+		if got := s.super(t, "bare", "SELECT count(*) FROM own.t;\n"); got != "1" {
+			t.Errorf("the table has %s rows, want 1", got)
 		}
 	})
 }

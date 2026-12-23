@@ -92,7 +92,7 @@ const othersStay = "  tables that the dump holds get its indexes, triggers, poli
 	"tables, functions and other objects that it does not hold stay as they are"
 
 // rightsStay is the line about who may use the tables that such a load makes.
-const rightsStay = "  the users database shop has now keep their rights on the tables of its schema public"
+const rightsStay = "  the users database shop has now keep their rights on the tables of its schema public, and get none back that they do not have now"
 
 func TestPlanLoadsAsOwners(t *testing.T) {
 	const from = "snapshot 00000000 of 2026-12-06T11:00:00Z"
@@ -550,7 +550,7 @@ func TestRestoreSteps(t *testing.T) {
 			"exists shop", "facts shop", "list", "dump shop", "rights shop", `user ` + oldLoader + ` of ["app","web"]`, `user LOADER of ["app","web","` + oldLoader + `"]`, "load shop as LOADER in place",
 			"give back 5b5d in shop", "remove LOADER", "remove " + oldLoader}},
 		{"into a new database", intoCopy, []func(*dbRig){holding(withViews...)}, []string{
-			"exists shop_copy", "facts shop_copy", "list", `create shop_copy of app for ["web"]`, `user LOADER of ["app","web"]`, "load shop_copy as LOADER", "views shop_copy", "remove LOADER"}},
+			"exists shop_copy", "facts shop_copy", "list", `create shop_copy of app for ["web"]`, "rights shop_copy", `user LOADER of ["app","web"]`, "load shop_copy as LOADER", "views shop_copy", "remove LOADER"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newPGRig(t, tt.change...)
@@ -619,7 +619,7 @@ func TestRestoreAgain(t *testing.T) {
 	if done := r.until(id, ended); done.State != core.StateCompleted {
 		t.Fatalf("change %s: %+v", done.State, done.Error)
 	}
-	if got, want := r.inst.pg.done(false), []string{`user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop anew", "remove LOADER"}; !slices.Equal(got, want) || len(r.fake.ran("backup")) != 0 {
+	if got, want := r.inst.pg.done(false), []string{`user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop", "remove LOADER"}; !slices.Equal(got, want) || len(r.fake.ran("backup")) != 0 {
 		t.Errorf("the restore did %q and took %d snapshots, want %q and none", got, len(r.fake.ran("backup")), want)
 	}
 	if got, want := r.row(id), "database pg1/shop [] "+first+" succeeded"; got != want {
@@ -1515,7 +1515,7 @@ func (r *dbRig) tableRights() (rights string) {
 func TestUsersKeepTheirRights(t *testing.T) {
 	const load, given = "load shop as LOADER in place", "give back 5b7b7d5d in shop"
 	const back = "; " + itsWayBack
-	has := onPG(func(p *pgFake) { p.rights = "5b7b7d5d" })
+	has := onPG(func(p *pgFake) { p.rights = someRights })
 	r := newPGRig(t, has)
 	var during string
 	r.inst.pg.onDo = func(what string) {
@@ -1527,7 +1527,7 @@ func TestUsersKeepTheirRights(t *testing.T) {
 	if did := r.inst.pg.done(false); !slices.Equal(did[len(did)-3:], []string{load, given, "remove LOADER"}) {
 		t.Errorf("the restore did %q, want the rights given back as soon as the load has ended", did)
 	}
-	if after := r.tableRights(); during != "5b7b7d5d" || after != "" {
+	if after := r.tableRights(); during != someRights || after != "" {
 		t.Errorf("the record holds the rights %q during the load and %q after it, want them only until the users have them", during, after)
 	}
 
@@ -1547,18 +1547,19 @@ func TestUsersKeepTheirRights(t *testing.T) {
 		name   string
 		change []func(p *pgFake)
 		given  bool
+		owed   string // what stays on record
 		code   errcode.Code
 		says   string
 	}{
-		{"a load that is rolled back", []func(*pgFake){ends("aborted")}, false, errcode.Unavailable, cut + "database shop is as it was before" + back},
-		{"a statement that fails", []func(*pgFake){stderr("pg_restore: error: boom\n")}, false, errcode.DatabasesEngineRefused, "boom; database shop is as it was before" + back},
-		{"a load that is committed", []func(*pgFake){ends("committed")}, true, errcode.Unavailable, "database shop holds the whole dump, but " + broken + back},
-		{"a load that nobody knows of", []func(*pgFake){ends("unknown")}, true, errcode.Unavailable, cut + eitherWay + back},
-		{"a load that nobody knows of, and no rights", []func(*pgFake){ends("unknown"), refuses}, true, errcode.Unavailable,
+		{"a load that is rolled back", []func(*pgFake){ends("aborted")}, false, "", errcode.Unavailable, cut + "database shop is as it was before" + back},
+		{"a statement that fails", []func(*pgFake){stderr("pg_restore: error: boom\n")}, false, "", errcode.DatabasesEngineRefused, "boom; database shop is as it was before" + back},
+		{"a load that is committed", []func(*pgFake){ends("committed")}, true, "", errcode.Unavailable, "database shop holds the whole dump, but " + broken + back},
+		{"a load that nobody knows of", []func(*pgFake){ends("unknown")}, true, "", errcode.Unavailable, cut + eitherWay + back},
+		{"a load that nobody knows of, and no rights", []func(*pgFake){ends("unknown"), refuses}, true, someRights, errcode.Unavailable,
 			cut + eitherWay + ", without the rights that its users had on its tables" + back},
-		{"no rights", []func(*pgFake){refuses}, true, errcode.DatabasesEngineRefused,
+		{"no rights", []func(*pgFake){refuses}, true, someRights, errcode.DatabasesEngineRefused,
 			"database shop holds the whole dump, but its users did not get their rights on its tables back: " + why + back},
-		{"a broken load and no rights", []func(*pgFake){ends("committed"), refuses}, true, errcode.DatabasesEngineRefused,
+		{"a broken load and no rights", []func(*pgFake){ends("committed"), refuses}, true, someRights, errcode.DatabasesEngineRefused,
 			"database shop holds the whole dump, but its users did not get their rights on its tables back: " + why + "; " + broken + back},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1572,8 +1573,8 @@ func TestUsersKeepTheirRights(t *testing.T) {
 			if did := r.inst.pg.done(false); slices.Contains(did, given) != tt.given || !slices.Contains(did, "remove LOADER") {
 				t.Errorf("the restore did %q; want the rights given back: %t", did, tt.given)
 			}
-			if left := r.tableRights(); left != "" {
-				t.Errorf("the record still holds the rights %q", left)
+			if owed := r.tableRights(); owed != tt.owed {
+				t.Errorf("the record holds the rights %q, want %q", owed, tt.owed)
 			}
 		})
 	}
@@ -1588,15 +1589,81 @@ func TestUsersKeepTheirRights(t *testing.T) {
 			t.Errorf("the restore did %q and recorded %q, want no more than the dump", did, r.row(cv.ID))
 		}
 	})
-	t.Run("in a new database there are none", func(t *testing.T) {
-		r := newPGRig(t, has)
-		r.restored(intoCopy)
-		if did := r.inst.pg.done(true); slices.ContainsFunc(did, func(what string) bool {
-			return strings.HasPrefix(what, "rights ") || strings.HasPrefix(what, "give back ")
-		}) {
-			t.Errorf("the restore did %q", did)
+	// A dump gives the rights last. One that was not read to its end leaves
+	// tables without them, and the next restore over that database must not take
+	// this for what its users have.
+	t.Run("in a new database they are those of the dump", func(t *testing.T) {
+		const itsOwn = "7.8:5b7b226b6579223a226d227d5d" // [{"key":"m"}]
+		broken := onPG(func(p *pgFake) {
+			p.load = func(context.Context, *pgCall) (int, string, error) { return 0, "", broke }
+			p.objects["shop_copy"] = 1
+		})
+		for _, tt := range []struct {
+			name   string
+			change []func(r *dbRig)
+			owed   string
+		}{
+			{"a whole one", nil, ""},
+			{"one that lacks a statement", []func(*dbRig){onPG(stderr(refusedC + ignored(1)))}, ""},
+			{"one that broke off", []func(*dbRig){broken}, itsOwn},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				r := newPGRig(t, append(tt.change, has)...)
+				if tt.change == nil {
+					r.restored(intoCopy)
+				} else if cv, _ := r.act("inplace", intoCopy); cv.State != core.StateFailed {
+					t.Fatalf("the restore ended %s", cv.State)
+				}
+				if did := r.inst.pg.done(false); slices.ContainsFunc(did, func(what string) bool { return strings.HasPrefix(what, "give back ") }) {
+					t.Errorf("the restore did %q", did)
+				}
+				if owed := r.tableRights(); owed != tt.owed {
+					t.Errorf("the record holds the rights %q, want %q", owed, tt.owed)
+				}
+			})
 		}
 	})
+}
+
+// What a restore owes the users of a database is what the next one goes by,
+// until they have it.
+func TestRestoreGoesByWhatIsOwed(t *testing.T) {
+	const theirs = "3.4:5b227b7d225d"
+	owes := func(target string, ago time.Duration) func(r *dbRig) {
+		return func(r *dbRig) {
+			r.exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, outcome, created_at, rights) VALUES ('C0', 'C0', 'database', ?, ?, 'failed', ?, ?)`,
+				snapID(0), target, agentT0.Add(-ago).Format(timeFormat), theirs)
+		}
+	}
+	fails := onPG(stderr("pg_restore: error: boom\n"))
+	for _, tt := range []struct {
+		name  string
+		owes  func(r *dbRig)
+		fails bool
+		asks  string
+		owed  string
+	}{
+		{"of the database", owes("pg1/shop", time.Hour), false, "rights shop after " + theirs, ""},
+		{"of the database, when it is rolled back", owes("pg1/shop", time.Hour), true, "rights shop after " + theirs, theirs},
+		{"of another", owes("pg1/other", time.Hour), false, "rights shop", theirs},
+		{"long ago", owes("pg1/shop", 31*24*time.Hour), false, "rights shop", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newPGRig(t, tt.owes)
+			if tt.fails {
+				fails(r)
+				_, _ = r.failed(overShop)
+			} else {
+				r.restored(overShop)
+			}
+			if did := r.inst.pg.done(true); !slices.Contains(did, tt.asks) {
+				t.Errorf("the restore did %q, want %q", did, tt.asks)
+			}
+			if owed := r.tableRights(); owed != tt.owed {
+				t.Errorf("the records hold the rights %q, want %q", owed, tt.owed)
+			}
+		})
+	}
 }
 
 func TestViewsNotFilled(t *testing.T) {

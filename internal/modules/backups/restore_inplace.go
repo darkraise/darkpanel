@@ -908,10 +908,11 @@ func projectNames(keys []string) string {
 
 // toldError is the failure of a restore whose text says itself what is left
 // of the target. refused is what of a dump PostgreSQL refused for want of
-// rights, "" for nothing.
+// rights, and rights what the users of the database have to get back, "" for
+// nothing.
 type toldError struct {
-	err     *errcode.Error
-	refused string
+	err             *errcode.Error
+	refused, rights string
 }
 
 func (e *toldError) Error() string { return e.err.Error() }
@@ -936,19 +937,19 @@ func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target str
 		return fmt.Errorf("backups: record restore %s, so nothing was restored: %w", env.ChangeID, err)
 	}
 	restoreErr := overwrite(ctx)
-	outcome, refused := RunSucceeded, ""
+	outcome, refused, rights := RunSucceeded, "", ""
 	if restoreErr != nil {
 		outcome = RunFailed
 	}
 	var told *toldError
 	if errors.As(restoreErr, &told) {
-		refused = told.refused
+		refused, rights = told.refused, told.rights
 	}
 	// The outcome is recorded even when the task's context has ended.
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	recErr := env.DB.Write(bg, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(bg, `UPDATE backups_restores SET outcome = ?, refused = ?, rights = '' WHERE id = ?`, outcome, refused, env.ChangeID)
+		_, err := tx.ExecContext(bg, `UPDATE backups_restores SET outcome = ?, refused = ?, rights = ? WHERE id = ?`, outcome, refused, rights, env.ChangeID)
 		return err
 	})
 	if restoreErr != nil {

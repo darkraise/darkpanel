@@ -50,6 +50,10 @@ func (r inplaceRun) postgres(ctx context.Context, docker *dockerapi.Client, api 
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
+	left, err := r.leftRights(ctx, target)
+	if err != nil {
+		return RestoredInplace{}, core.Definite(err)
+	}
 	load, err := readPGLoad(ctx, api, r.rc, r.secrets, r.snap.ID, t, r.in)
 	if err != nil {
 		return RestoredInplace{}, err
@@ -82,7 +86,7 @@ func (r inplaceRun) postgres(ctx context.Context, docker *dockerapi.Client, api 
 	rights := ""
 	if load.inPlace {
 		if err := asked(ctx, func(ctx context.Context) (err error) {
-			rights, err = databases.TableRights(ctx, api, t.inst, t.db)
+			rights, err = databases.TableRights(ctx, api, t.inst, t.db, left)
 			return err
 		}); err != nil {
 			code, cause := failure(err, r.secrets)
@@ -90,11 +94,37 @@ func (r inplaceRun) postgres(ctx context.Context, docker *dockerapi.Client, api 
 				"what the users of database %s may do with its tables could not be read, so nothing was restored: %s", t.db, cause))
 		}
 	}
-	l := &pgRestore{inplaceRun: r, api: api, inst: t.inst, dir: dir, loader: databases.LoaderName(r.env.ChangeID), load: load, rights: rights, again: begun}
+	l := &pgRestore{inplaceRun: r, api: api, inst: t.inst, dir: dir, loader: databases.LoaderName(r.env.ChangeID), load: load, rights: rights}
 	l.tidy = tidyUp{clock: r.env.Clock, api: api, inst: t.inst, loader: l.loader, secrets: r.secrets}
 	err = r.restore(ctx, out, target, 0, l.run)
 	out.ViewsNotFilled = l.emptyViews
 	return out, err
+}
+
+// leftRights are those on the record of the last restore of the database target
+// whose users have not got them back, "" for none: the tables have the owners
+// and the rights of its dump, or are missing. It counts as long as the
+// pre-restore dump is kept.
+func (r inplaceRun) leftRights(ctx context.Context, target string) (rights string, err error) {
+	err = r.env.DB.Read().QueryRowContext(ctx, `SELECT rights FROM backups_restores WHERE kind = '`+restoreKindDatabase+`' AND target = ? AND rights != ''
+		AND created_at > ? ORDER BY created_at DESC, id DESC LIMIT 1`, target, r.env.Clock.Now().Add(-preRestoreKept).UTC().Format(timeFormat)).Scan(&rights)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("backups: read the last restore of %s: %w", target, err)
+	}
+	return rights, nil
+}
+
+// forgetRights takes the rights off the records of the restores of the database
+// target, whose users have them.
+func forgetRights(ctx context.Context, env core.Env, target string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET rights = '' WHERE kind = '`+restoreKindDatabase+`' AND target = ?`, target)
+		return err
+	}); err != nil {
+		slog.Warn("backups: record that the users of a database have their rights back", "database", target, "error", err)
+	}
 }
 
 // asPlanned refuses the load when its plan would be another one by now: the
@@ -198,10 +228,10 @@ func (u *tidyUp) drop(ctx context.Context, db string) (dropped bool) {
 }
 
 // giveBack gives the users of database db the rights that they had on its tables
-// before a load made those anew. again is as in RepeatRights.
-func (u *tidyUp) giveBack(ctx context.Context, db, rights string, again bool) error {
+// before a load made those anew.
+func (u *tidyUp) giveBack(ctx context.Context, db, rights string) error {
 	return asked(context.WithoutCancel(ctx), func(ctx context.Context) error {
-		return databases.RepeatRights(ctx, u.api, u.inst, db, rights, again)
+		return databases.RepeatRights(ctx, u.api, u.inst, db, rights)
 	})
 }
 
@@ -223,12 +253,11 @@ type pgRestore struct {
 	loader string
 	load   pgLoad
 	tidy   tidyUp
-	// rights are what the users of a database that exists might do with its
-	// tables before the load, "" once they have them back, and noRights why they
-	// do not. again tells that an earlier load of this change was cut off.
-	rights   string
-	noRights error
-	again    bool
+	// rights are what the users of the database own and may do there, as it was
+	// before the load. owed are the ones on record: rights, from the start of the
+	// load until the users have them, and noRights is why they do not.
+	rights, owed string
+	noRights     error
 	// emptyViews are the materialized views that could not be filled.
 	emptyViews []string
 }
@@ -283,7 +312,7 @@ func (l *pgRestore) run(ctx context.Context) error {
 		}
 		more = append(more, l.withoutRows())
 	}
-	return &toldError{err: errcode.New(code, redact(text+strings.Join(more, ""), l.secrets)), refused: redact(refused, l.secrets)}
+	return &toldError{err: errcode.New(code, redact(text+strings.Join(more, ""), l.secrets)), refused: redact(refused, l.secrets), rights: l.owed}
 }
 
 // prepare makes the database that the instance lacks, the schema public when
@@ -306,6 +335,12 @@ func (l *pgRestore) prepare(ctx context.Context) *pgFailure {
 			return failed(fmt.Sprintf("database %s could not be created in instance %s", t.db, t.inst.Name), err, "; nothing was restored")
 		}
 		left = "; database " + t.db + ", which was made for it, is empty"
+		if err := asked(ctx, func(ctx context.Context) (err error) {
+			l.rights, err = databases.NewTableRights(ctx, l.api, t.inst, t.db)
+			return err
+		}); err != nil {
+			return failed("database "+t.db+" was made, but it could not be read", err, left)
+		}
 	}
 	if c.MakePublic {
 		if err := l.patiently(ctx, func(ctx context.Context) error { return databases.MakePublic(ctx, l.api, t.inst, t.db, l.loader) }); err != nil {
@@ -426,6 +461,7 @@ func (f failingReader) Read(p []byte) (int, error) {
 // queries run with the rights of their owners and may fail by themselves.
 func (l *pgRestore) loadDump(ctx context.Context) *pgFailure {
 	// From here on nobody can tell without the instance how the restore ended.
+	l.owed = l.rights
 	if err := l.mark(ctx, restoreLoading, ""); err != nil {
 		text := "the start of the load could not be recorded, so nothing was restored"
 		slog.Error("backups: record a restore", "restore", l.env.ChangeID, "error", err)
@@ -456,9 +492,15 @@ func (l *pgRestore) loadDump(ctx context.Context) *pgFailure {
 // giveBack follows a load that is committed, or may be: the applications go on
 // at once, so it comes before all else.
 func (l *pgRestore) giveBack(ctx context.Context) {
-	if l.noRights = l.tidy.giveBack(ctx, l.t.db, l.rights, l.again); l.noRights == nil {
-		l.rights = ""
+	if l.noRights = l.tidy.giveBack(ctx, l.t.db, l.rights); l.noRights == nil {
+		l.settled(ctx)
 	}
+}
+
+// settled follows a load after which nobody is owed a right.
+func (l *pgRestore) settled(ctx context.Context) {
+	l.owed = ""
+	forgetRights(ctx, l.env, l.inst.Name+"/"+l.t.db)
 }
 
 // diskIsFull reports whether the instance's disk has no room for PostgreSQL to
@@ -486,7 +528,7 @@ func (l *pgRestore) runsShort(ctx context.Context) bool {
 // that is known, and the rights that the users have not got back.
 func (l *pgRestore) mark(ctx context.Context, outcome, xid string) error {
 	return l.env.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET outcome = ?, load_xid = ?, rights = ? WHERE id = ?`, outcome, xid, l.rights, l.env.ChangeID)
+		_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET outcome = ?, load_xid = ?, rights = ? WHERE id = ?`, outcome, xid, l.owed, l.env.ChangeID)
 		return err
 	})
 }
@@ -660,9 +702,12 @@ func (l *pgRestore) endInPlace(ctx context.Context, end pgEnd, dumpErr error) *p
 	}
 	db := "database " + l.t.db
 	left := db + " is as it was before"
-	// Whoever is held up has not committed, and nor has one that failed.
+	// Whoever is held up has not committed, and nor has one that failed. What an
+	// earlier restore owes stays on the record of that one.
 	known := end.exited || end.state == "aborted" || end.held != nil && end.state != ""
-	if !known {
+	if known {
+		l.owed = ""
+	} else {
 		left = "it is not known whether the load ended: " + db + " is either as it was before or holds the whole dump"
 		if l.giveBack(ctx); l.noRights != nil {
 			left += ", without the rights that its users had on its tables"
@@ -730,6 +775,11 @@ func (l *pgRestore) endInPlace(ctx context.Context, end pgEnd, dumpErr error) *p
 // endNew is the end of a load into a database that the restore made, in which
 // what could be loaded stays.
 func (l *pgRestore) endNew(ctx context.Context, end pgEnd, dumpErr error) *pgFailure {
+	// The rights come last in a dump, so a load that broke off leaves tables
+	// without them, and the next one over this database takes them from its dump.
+	if end.whole {
+		l.settled(ctx)
+	}
 	if end.whole && end.code == 0 {
 		return l.afterWhole(ctx, end, dumpErr)
 	}

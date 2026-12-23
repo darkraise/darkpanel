@@ -807,10 +807,7 @@ link, the restore and its pre-restore snapshot go to where that leads.
   run does. The tables of the dump replace those of the same name,
   which lose what was added to them since, such as indexes and triggers.
   Tables, functions and other objects that the dump does not hold stay as
-  they are. The users the PostgreSQL database has now, also those made since
-  the dump, keep their rights on the tables of its schema `public`; rights on
-  single columns and on other schemas are those of the dump. A database the
-  instance no longer has is created and loaded, with
+  they are. A database the instance no longer has is created and loaded, with
   no pre-restore dump. With a new name, the restore creates a database of that
   name and loads the dump into it, leaving the original untouched and
   taking no pre-restore dump; the name must be one no database of the
@@ -872,6 +869,15 @@ plan: give users who do not trust each other instances of their own.
   the superuser, to the user who owns most of the dump. The other owners in the
   plan can open it and create in it. Nobody else can until you add a user for
   it on the **Databases** tab.
+
+**Owners and rights.** In a database that is there, the owners and the rights
+on the schema `public`, its tables and their columns are afterwards what they
+are now: users made since the dump keep theirs, and nobody gets one back that
+was taken from them since. On a table that the database lacks now, a user gets
+no more than on a new one, and one whom the dump knows no more than it gives
+him. Rights on other schemas are those of the dump. When a restore could not
+give the rights back, the next one of that database goes by the rights from
+before it.
 
 **What the instance needs.** The dump names the users who own its tables or
 have rights on them. When the instance lacks one, the restore is refused with
