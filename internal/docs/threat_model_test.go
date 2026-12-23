@@ -61,6 +61,9 @@ var w10tmFacts = map[string][]string{
 	"Exposure":                     {"X-Darkpanel-Client", "revoked", "port 81", "banner", "unreadable"},
 	"DERP host":                    {"-verify-clients", "darkpanel-derp", "tailscaled", "pinned", "signature"},
 	"Host administration":          {"step-up", "TOTP", "compromised controller", "agent-policy.json", "audit", "openat2", "users.no_way_in"},
+	"Data services": {
+		"temporary user", "forged archive", "superuser rights", "act as each other", "separate instances", "by closing it to connections", "`pg_restore`",
+	},
 }
 
 // w10tmMitigationPaths are the repository paths an area's mitigations name.
@@ -75,6 +78,7 @@ var w10tmMitigationPaths = map[string][]string{
 	"Exposure":                     {"internal/controller/listen", "internal/modules/npm/npmapi", "web/src/modules/npm/banner.tsx"},
 	"DERP host":                    {"internal/modules/derp/artifact", "release/releasetool"},
 	"Host administration":          {"internal/controller/auth", "internal/platform", "internal/agent/runtime", "internal/modules/console"},
+	"Data services":                {"internal/modules/databases/pgload.go", "internal/modules/backups/restore_pgload.go", "internal/modules/backups/restore_recover.go"},
 }
 
 // w10tmOpen are the terms the open security questions use; each appears in

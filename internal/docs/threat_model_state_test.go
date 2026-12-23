@@ -97,6 +97,7 @@ func TestV1r25PageStatesWhatTheCodeNowDoes(t *testing.T) {
 			"no symlink beneath the service directory", "1 MiB", "`operate`", "CGNAT", "ULA", "`no_stun_answer`",
 		}, []string{"created and kept at mode 0700"}},
 		{"DERP host/Residual risk", []string{"debug log"}, nil},
+		{"Data services/Residual risk", nil, []string{"The statements of a restored dump run as the instance's superuser", "inferred"}},
 	} {
 		got := v1r25Part(d, tc.key)
 		for _, name := range dcMissing(got, tc.must) {
