@@ -6,6 +6,9 @@
 
 Proposed
 
+Whose word counts for an identity, and when all devices are forgotten, is
+amended by [ADR 0024: Networking](0024-networking.md).
+
 ## Context
 
 ADR 0018 let Tailscale identity sign a user in from any node their tailnet

@@ -6,6 +6,9 @@
 
 Proposed
 
+How the effects of calls to a local server settle is amended by
+[ADR 0024: Networking](0024-networking.md).
+
 ## Context
 
 The v1 completion design

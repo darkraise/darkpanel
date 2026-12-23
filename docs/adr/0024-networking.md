@@ -26,9 +26,20 @@ that is changed. And the lockout guard took every WireGuard interface, whoever
 made it, for one on which any address may come in. On many hosts it therefore
 refused every change of the firewall while such an interface was up.
 
+And Darkpanel runs Headscale, a control server of one's own for Tailscale's
+clients. Such a server decides for every device that has signed in who is in the
+network, what it reaches and, where Tailscale SSH is on, who gets a shell. A
+host of the fleet that signs in there gives it that power. The server needs a
+public name, because phones sign in over the internet, and whoever holds the
+name can stand in for the server. Until now every agent took it for granted that
+its host is in a network of Tailscale, and the controller took what `tailscaled`
+says about a person for Tailscale's own word.
+
 [ADR 0004](0004-change-lifecycle.md) closes the undo of a change once a later
-one took one of its lock keys. [ADR 0018](0018-roles-host-groups-sign-in.md)
-has every controller-side read declare the class of its host data.
+one took one of its lock keys. [ADR 0018](0018-roles-host-groups-sign-in.md) has
+every controller-side read declare the class of its host data. [ADR
+0014](0014-v1-core-extensions.md) says how a call to a local daemon settles
+whose answer is lost.
 
 ## Decision
 
@@ -155,6 +166,67 @@ For the WireGuard networks:
   must not see. No change asks for an authenticator code, because no secret is
   typed, and adding a device to a tailnet asks for none either.
 
+For Headscale:
+
+- **The server is a root of trust.** Whoever controls it has a say over every
+  host that joined. Every read and every change of the module therefore needs
+  `admin`, and so does `tailscale.node.login` when its input names a control
+  server. No change asks for an authenticator code, because no secret is typed,
+  and adding a device to a tailnet asks for none either.
+- **A container without privileges, and one volume.** The server runs as an
+  ordinary user with a read-only file system and no capability. The volume holds
+  its configuration and all its data. So an uninstall of Darkpanel breaks
+  nothing, one source of a backup plan is complete, and a restored volume can be
+  deployed on another host.
+- **A fixed address and no port.** The server has an address of its own in a
+  Docker network that only its proxy joins. A proxy that forwards to a name
+  would go on with the old address after a restart. On a port of the host any
+  local user could listen while the server is stopped, as every backup run stops
+  it, and would be sent the key to its API. The agent sends that key only after
+  it has found its own container at the address.
+- **A name counts with the server's public key.** The controller asks the public
+  name every ten minutes, and a host asks it before it signs in there. All
+  Headscale servers answer alike, so only the key tells this one from another
+  that the name was led to.
+- **What publishes the server is reserved.** An operator can change the proxy
+  hosts of a host, and could lead the name to a server of their own: every host
+  that joined afterwards would be in that one's network. Only
+  `headscale.server.unpublish`, which needs `admin`, takes away the proxy host,
+  its certificate and its place on the server's network.
+- **Hosts join only servers that this controller made.** An agent says which
+  server runs on its host, and one that was broken into could name another. The
+  controller adds hosts only to a server that it deployed or published itself.
+- **The kind of a key decides where it goes.** A host keeps the name of the
+  server that it last tried to sign in to. Without a server in the input, a key
+  of Tailscale always goes to Tailscale, and one of Headscale is refused where
+  the host names no server.
+- **Only Tailscale says who somebody is.** Whoever runs another control server
+  gives its users any login. Sign-in by Tailscale identity therefore works only
+  while the controller's host is at Tailscale's own server. When that host moves
+  to another one, the linked ids of all users and all remembered devices are
+  forgotten, since each server gives out ids of its own. This amends ADR 0018
+  and [ADR 0019](0019-remembered-tailnet-devices.md).
+- **Calls to the server settle themselves.** Under ADR 0014 the effect of a call
+  to a local daemon whose answer is lost stays in doubt for two minutes, with
+  its locks held, and then waits for a person. The server finishes a call within
+  milliseconds, also when the caller is gone, and what it holds shows what
+  became of the call. So these effects are `Local`: the handler reads the server
+  again and records what it finds. A key whose answer is lost is deleted,
+  because nobody knows it. A policy whose answer is lost is taken back before
+  the change ends as failed. This amends ADR 0014.
+- **A lock for each object.** A change holds the user, the device or the key
+  that it changes. Only what stops the server holds
+  `container:darkpanel-headscale`, and a backup run that stops it holds the same
+  key. With one key for the whole server, adding a device would close the undo
+  of an update.
+- **A failed update restores the copy, its undo does not.** The releases of one
+  minor version read each other's data. The undo therefore runs the old release
+  on the present data, and nothing is lost that joined since.
+- **Darkpanel renews its own key.** The key to the API lives 90 days and is made
+  inside the container. That needs no older key, so one that has ended or is
+  refused repairs itself. The controller's service `headscale.servers` has it
+  renewed, at most once in six hours.
+
 For every feature:
 
 - **Controller reads.** ADR 0018 is accepted and not edited, so the classes of
@@ -170,6 +242,9 @@ For every feature:
 | `wireguard.network.get` | fleet | Every host of a network with its addresses, and who reaches whom. |
 | `wireguard.host.list` | fleet | Asks every enrolled host for its addresses. |
 | `wireguard.host.get` | fleet | The networks of one host, whose peers are other hosts. |
+| `headscale.server.list` | fleet | The servers of every host, with what their names lead to. |
+| `headscale.server.check` | fleet | One server, whose devices are hosts of the whole fleet. |
+| `headscale.host.list` | fleet | Asks every enrolled host which network it is in. |
 
 ## Alternatives considered
 
@@ -212,6 +287,30 @@ For the WireGuard networks:
 - Asking a person to confirm the firewall rules of each host: rejected. A host
   that comes back at night would be left with a closed port.
 
+For Headscale:
+
+- Forwarding to the container's name, or to a port on the loopback address:
+  rejected for the reasons above.
+- The Debian package: rejected. It starts the server while it is installed, has
+  no repository to update from, and deletes the data when it is purged.
+- The configuration in a directory of Darkpanel, mounted into the container:
+  rejected. An uninstall would delete what the running server uses.
+- The beta 0.30, which speaks Tailscale's own API: rejected until it is
+  released, because it can still change.
+- An authenticator code for keys and new devices: rejected. It would also keep
+  API tokens from making them.
+- The list of devices for viewers of the server's host: rejected. It names
+  people's devices.
+- Restoring the copy when an update is undone: rejected. It would forget every
+  device that joined since.
+- Tailscale's list of relays, downloaded by the server itself: rejected. It ends
+  at once when it cannot read the list, so every restart would depend on
+  Tailscale. The agent writes the list to a file, and an old list is better than
+  none.
+- A change of the access policy that reverts by itself unless it is confirmed:
+  rejected. It could not be undone after that. The web UI names the hosts that
+  the controller last reached through the network instead.
+
 ## Consequences
 
 - An older change of a domain can still be undone after later changes of other
@@ -232,3 +331,14 @@ For the WireGuard networks:
   does not know the networks that were made since. The user guide says what to
   look at.
 - The name and the range of a WireGuard network never change.
+- Root on the host of a Headscale server, and whoever controls the Nginx Proxy
+  Manager in front of it, has a say over every host that joined. The form for a
+  new server therefore proposes the controller's own host.
+- A Headscale server keeps its name and the ending of its devices' names for
+  good, because every device stores them.
+- A controller that was replaced, or restored from an older backup, adds no
+  hosts to its servers until they were deployed again on their data.
+- A new minor release of Headscale needs work in Darkpanel first, because an
+  update refuses to go from one to the next.
+- While the controller's host is in a network of Headscale, nobody signs in by
+  Tailscale identity, and a new host cannot join a tailnet while it is enrolled.

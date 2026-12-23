@@ -7,7 +7,8 @@
 Accepted
 
 Its Tailscale identity decisions are amended by
-[ADR 0019: Remembered tailnet devices](0019-remembered-tailnet-devices.md).
+[ADR 0019: Remembered tailnet devices](0019-remembered-tailnet-devices.md) and
+[ADR 0024: Networking](0024-networking.md).
 
 ## Context
 
