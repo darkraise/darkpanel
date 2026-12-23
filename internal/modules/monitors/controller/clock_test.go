@@ -528,7 +528,7 @@ func TestRetention(t *testing.T) {
 		if got := left("hours", "hour", h); len(got) != 2 || got[1] > 89*24+1 {
 			t.Errorf("hours are left from %v hours ago", got)
 		}
-		// Those before today and yesterday are booked again by the changes.
+		// The last two finished days are booked by the changes, which began long before.
 		if got := left("days", "day", d); len(got) != 3 || got[2] > 400*24 {
 			t.Errorf("days are left from %v hours ago", got)
 		}
@@ -589,7 +589,7 @@ func TestPurgeWithoutATimeServer(t *testing.T) {
 		f.pass(time.Minute)
 		f.begin()
 		f.pass(2 * time.Hour)
-		if n := f.number(`SELECT count(*) FROM monitors_days`); n != 0 {
+		if n := f.number(`SELECT count(*) FROM monitors_days WHERE day = 1`); n != 0 {
 			t.Error("two hours after a start with a clock that can be right a day of 1970 is left")
 		}
 	})

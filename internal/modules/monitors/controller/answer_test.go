@@ -42,7 +42,9 @@ func TestAnswerIsNotTrusted(t *testing.T) {
 		f.pass(time.Minute)
 
 		about := func(id string) string {
-			return short(f.details(admin, id)) + short(f.number(`SELECT count(*) FROM monitors_results WHERE monitor = (SELECT n FROM monitors_monitors WHERE id = ?)`, id))
+			d := f.details(admin, id)
+			d.Uptime, d.Days, d.Monitor.Measured30 = nil, nil, nil // they go on with the time
+			return short(d) + short(f.number(`SELECT count(*) FROM monitors_results WHERE monitor = (SELECT n FROM monitors_monitors WHERE id = ?)`, id))
 		}
 		// lie lets web-1 change its results about the monitor id until it has answered about it once more.
 		lie := func(id string, change func(r *check.Result, out *check.RunOutput)) {
