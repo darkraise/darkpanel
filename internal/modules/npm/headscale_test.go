@@ -4,15 +4,23 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io/fs"
+	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/npm/fake"
 )
 
 const (
@@ -140,6 +148,121 @@ func TestHeadscaleReserved(t *testing.T) {
 				t.Errorf("Nginx Proxy Manager is still held: %v", err)
 			}
 		})
+	}
+}
+
+// TestHeadscaleUnwinds: when a step of a deployment or a publication fails, what the steps before it made is taken back by
+// their own undos, the last one first, and Nginx Proxy Manager is as it was. So it is when the last step was done as well.
+func TestHeadscaleUnwinds(t *testing.T) {
+	const attach, request, add = "npm.network.attach", "npm.certificate.request", "npm.proxyhost.add"
+	for _, publisher := range []string{headscaleDeploy, headscaleOwner} {
+		for _, fails := range []string{request, add, "nothing"} {
+			t.Run(publisher+" where "+fails+" fails", func(t *testing.T) {
+				ctx := t.Context()
+				h := newTHHost(t)
+				h.deployed()
+				network := thNetwork(hsNetwork, thSubnet("172.31.254.240/28", "172.31.254.241"))
+				h.docker.putNetwork(network)
+				h.docker.putContainer(thContainer(hsNetwork, thRunning, thEndpoint(hsNetwork, hsAddress)))
+				h.npm.SetClock(h.clock.Now)
+				switch fails {
+				case request:
+					h.npm.Fail(http.MethodPost, "/api/nginx/certificates", fake.Fault{Status: 500, Body: `{"error":{"code":500,"message":"Internal Error"}}`})
+				case add:
+					h.npm.Fail(http.MethodPost, "/api/nginx/proxy-hosts", fake.Fault{Status: 400, Body: `{"error":{"code":400,"message":"no"}}`})
+				}
+				n := h.nm()
+				reg, err := core.NewRegistry(module{n: n})
+				if err != nil {
+					t.Fatal(err)
+				}
+				eng, err := lifecycle.New(lifecycle.Config{Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(),
+					Journal: &coretest.MemJournal{}, Redact: schema.Redact, Base: h.env("")})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(eng.Close)
+				settled := func(v core.ChangeView, err error) core.ChangeView {
+					t.Helper()
+					for deadline := time.Now().Add(10 * time.Second); err == nil && (v.State == core.StateApplying || v.State == core.StateUndoing); v, err = eng.Change(ctx, v.ID) {
+						if time.Now().After(deadline) {
+							t.Fatalf("%s is still %s", v.Action, v.State)
+						}
+						time.Sleep(time.Millisecond)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					return v
+				}
+				// made is what stands for the server: NPM's place in its network and the claim, the certificate, the proxy host,
+				// the reservations of both, and the locks.
+				made := func() []int {
+					t.Helper()
+					var reserved, locks int
+					if err := errors.Join(h.db.Read().QueryRow("SELECT count(*) FROM npm_reserved").Scan(&reserved),
+						h.db.Read().QueryRow("SELECT count(*) FROM core_locks").Scan(&locks)); err != nil {
+						t.Fatal(err)
+					}
+					joined := 0
+					if nwEndpoint(t, h, network.ID) != nil {
+						joined = 1
+					}
+					return []int{joined, len(nwClaims(t, h, hsNetwork)), len(ceCerts(t, n, h.env(""))), len(puHosts(t, h)), reserved, locks}
+				}
+
+				cert := 0
+				var done []core.ChangeView
+				for i, step := range []struct {
+					action string
+					input  func() any
+				}{
+					{attach, func() any { return AttachInput{Network: hsNetwork, Claimant: headscaleClaimant, Target: hsNetwork} }},
+					{request, func() any { return CertificateInput{Domains: []string{hsDomain}} }},
+					{add, func() any {
+						return ProxyHostInput{Domains: []string{hsDomain}, ForwardScheme: "http", ForwardHost: hsAddress, ForwardPort: 8080, CertificateID: cert,
+							SSLForced: true, HSTS: true, Websockets: true}
+					}},
+				} {
+					call := &core.CallContext{ParentChangeID: "deployment", ParentAction: publisher, StepID: strconv.Itoa(i)}
+					p, err := eng.Plan(ctx, thPrincipal, core.ActionRef{Name: step.action, Version: 1}, puJSON(t, step.input()), core.PlanOptions{Call: call})
+					if err != nil {
+						t.Fatalf("plan %s: %v", step.action, err)
+					}
+					v := settled(eng.Apply(ctx, thPrincipal, p.PlanID, core.ApplyOptions{Call: call}))
+					if step.action == fails {
+						if v.State != core.StateFailed {
+							t.Fatalf("%s ended %s: %+v", step.action, v.State, v.Error)
+						}
+						break
+					}
+					if v.State != core.StateCompleted {
+						t.Fatalf("%s ended %s: %+v", step.action, v.State, v.Error)
+					}
+					if step.action == request {
+						var view CertificateView
+						if err := json.Unmarshal(v.Output, &view); err != nil {
+							t.Fatal(err)
+						}
+						cert = view.ID
+					}
+					done = append(done, v)
+				}
+				want := map[string][]int{request: {1, 1, 0, 0, 0, 0}, add: {1, 1, 1, 0, 0, 0}, "nothing": {1, 1, 1, 1, 2, 0}}[fails]
+				if got := made(); !slices.Equal(got, want) {
+					t.Fatalf("before the undo there are %v, want %v", got, want)
+				}
+				for _, v := range slices.Backward(done) {
+					call := &core.CallContext{ParentChangeID: "deployment", ParentAction: publisher}
+					if v := settled(eng.Undo(ctx, thPrincipal, v.ID, call)); v.State != core.StateReverted {
+						t.Fatalf("the undo of %s ended %s: %+v", v.Action, v.State, v.Error)
+					}
+				}
+				if got := made(); !slices.Equal(got, make([]int, 6)) {
+					t.Errorf("left are %v: a place in the network, claims, certificates, proxy hosts, reservations and locks; want nothing", got)
+				}
+			})
+		}
 	}
 }
 
