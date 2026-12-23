@@ -207,6 +207,7 @@ func (e *Engine) recordRevert(ctx context.Context, p core.Principal, changeID st
 	case werr != nil:
 		return v, fmt.Errorf("lifecycle: record the revert of %s: %w", changeID, werr)
 	}
+	e.ended(v)
 	return v, nil
 }
 

@@ -129,6 +129,9 @@ type Runtime struct {
 	policyGen uint64
 
 	bg *background // the modules' background tasks, from the end of Open
+	// tasks holds every running *taskRun, for changeEnded. It is no part of bg: a
+	// change of a task's own ends while bg waits for that task.
+	tasks sync.Map
 
 	streams   streamSet   // the running module streams; Close ends them
 	channels  channelSet  // the open module channels; Close ends them
@@ -193,7 +196,7 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 	eng, err := lifecycle.New(lifecycle.Config{
 		Side: core.SideAgent, Registry: cfg.Registry, Validator: schema.NewValidator(), Journal: r.journal,
 		Redact: schema.Redact, Base: r.base, Units: cfg.Units, TaskBinary: cfg.TaskBinary, ModuleUnits: r.moduleUnits,
-		ModuleEnv: r.withProviders,
+		ModuleEnv: r.withProviders, Ended: r.changeEnded,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("runtime: %w", err)

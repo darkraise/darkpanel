@@ -8,9 +8,11 @@ import (
 // BackgroundTask is a module's agent-side loop. The runtime runs it only
 // while the module's agent-side enabled flag is set and its preflight passes.
 type BackgroundTask struct {
-	ID       string        // "firewall.reconcile"; audit actor system:<ID>
-	Every    time.Duration // 0: run only on wakes
-	LockKeys []string      // the lock keys of every action the task may apply
+	ID    string        // "firewall.reconcile"; audit actor system:<ID>
+	Every time.Duration // 0: run only on wakes
+	// LockKeys are the lock keys of every action the task may apply. A change of
+	// somebody else's that holds one of them wakes the task when it has ended.
+	LockKeys []string
 	// Run is one pass: it returns when the pass is done. It mutates only
 	// through tc.Apply.
 	Run func(ctx context.Context, tc TaskContext) error

@@ -71,6 +71,7 @@ func (e *Engine) Release(ctx context.Context, p core.Principal, changeID, reason
 	case err != nil:
 		return core.ReleaseResult{}, fmt.Errorf("lifecycle: release %s: %w", changeID, err)
 	}
+	e.ended(res.Change)
 	return res, nil
 }
 

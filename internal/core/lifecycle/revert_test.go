@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -118,6 +119,33 @@ func TestAFailedRevertKeepsTheFailedApplysError(t *testing.T) {
 	}
 	if want := "the apply had failed first (" + string(errcode.Internal) + ": "; !strings.Contains(v.Error.Message, want) {
 		t.Errorf("message = %q, want it to contain %q", v.Error.Message, want)
+	}
+}
+
+// TestEndedIsToldOfFinishedChanges: Config.Ended hears of a change once it is finished and
+// its locks are free, and not of one that waits to be confirmed or repaired.
+func TestEndedIsToldOfFinishedChanges(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var got []string
+	f.eng.cfg.Ended = func(v core.ChangeView) {
+		got = append(got, fmt.Sprintf("%s, %d locks", v.State, f.count("SELECT count(*) FROM core_locks")))
+	}
+	if _, err := f.eng.Confirm(ctx, alice, f.pending(`{"name":"a","value":"1"}`).ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.eng.Revert(ctx, alice, f.pending(`{"name":"a","value":"2"}`).ID); err != nil {
+		t.Fatal(err)
+	}
+	v, err := f.eng.Revert(ctx, alice, f.pending(`{"name":"a","value":"3","failRevert":true}`).ID)
+	if err != nil || v.State != core.StateNeedsRepair {
+		t.Fatalf("the failed revert = %s, %v", v.State, err)
+	}
+	if _, err := f.eng.Release(ctx, alice, v.ID, "given up", nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"confirmed, 0 locks", "reverted, 0 locks", "abandoned, 0 locks"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("told of %q, want %q", got, want)
 	}
 }
 

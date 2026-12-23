@@ -54,6 +54,9 @@ type Config struct {
 	// Publish receives every committed composite step state as a
 	// composite.step event (EventCompositeStep, StepEvent); nil drops them.
 	Publish func(eventType string, data any)
+	// Ended is told of every change that has reached its last state, after its
+	// locks are released; it must not block. nil is told nothing.
+	Ended func(core.ChangeView)
 	// Units starts and reads the transient units of task actions (1.3c),
 	// on the agent; nil refuses task actions.
 	Units core.Units

@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -51,6 +53,8 @@ type taskRun struct {
 	// wake holds at most one pending wake: wakes that arrive during a pass
 	// coalesce into one further pass.
 	wake chan struct{}
+	// applying is set while a pass makes a change.
+	applying atomic.Bool
 }
 
 func (t *taskRun) wakeUp() {
@@ -145,12 +149,33 @@ func (r *Runtime) startTasks(moduleID string, tasks []core.BackgroundTask) *modu
 	m := &moduleTasks{cancel: cancel}
 	for _, def := range tasks {
 		t := &taskRun{module: moduleID, def: def, wake: make(chan struct{}, 1)}
-		m.done.Go(func() { r.runTask(ctx, t) })
+		r.tasks.Store(t, nil)
+		m.done.Go(func() {
+			defer r.tasks.Delete(t)
+			r.runTask(ctx, t)
+		})
 		if def.Watch != nil {
 			m.done.Go(func() { r.watchTask(ctx, t) })
 		}
 	}
 	return m
+}
+
+// changeEnded wakes the tasks that share a lock with v, a change that has ended: a
+// pass may have been skipped for it, and what it leaves may be theirs to settle. One
+// that a task makes itself does not wake it, or a change that never settles anything
+// would be made again and again.
+func (r *Runtime) changeEnded(v core.ChangeView) {
+	def, ok := r.cfg.Registry.Action(core.ActionRef{Name: v.Action, Version: v.Version})
+	if !ok {
+		return
+	}
+	r.tasks.Range(func(key, _ any) bool {
+		if t := key.(*taskRun); !t.applying.Load() && slices.ContainsFunc(t.def.LockKeys, func(k string) bool { return slices.Contains(def.Spec.LockKeys, k) }) {
+			t.wakeUp()
+		}
+		return true
+	})
 }
 
 // runTask runs t's passes until ctx ends: one at once, then Every after the
@@ -311,5 +336,7 @@ func (r *Runtime) taskApply(ctx context.Context, t *taskRun, p core.Principal, a
 	if err != nil {
 		return core.ChangeView{}, fmt.Errorf("runtime: background task %s: encode the input of %s: %w", t.def.ID, action, err)
 	}
+	t.applying.Store(true)
+	defer t.applying.Store(false)
 	return r.engine.ApplySystem(ctx, p, ref, raw)
 }

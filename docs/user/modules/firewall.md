@@ -734,7 +734,8 @@ iptables: they are open to everyone after the change.
 
 The background task `firewall.reconcile` keeps the integration in step with the
 containers. It wakes on Docker events, such as a container start or die or a
-network change, and every 5 minutes. It recomputes the rules from the stored
+network change, when a firewall change has ended, and every 5 minutes. While a
+change waits to be confirmed or repaired it does nothing. It recomputes the rules from the stored
 container policy and the current containers, and applies the difference as
 `firewall.containers.apply` or `firewall.docker.repair`, as the actor
 `system:firewall.reconcile`. With iptables it leaves the rules alone while

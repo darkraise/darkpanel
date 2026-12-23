@@ -695,7 +695,15 @@ func (e *Engine) transition(ctx context.Context, changeID string, tr transition)
 	if v.Class == core.ClassComposite && sealedInputDone(v.State) {
 		e.goRun(func() { e.compositeFinal(changeID) })
 	}
+	e.ended(v)
 	return v, nil
+}
+
+// ended tells Config.Ended of the committed state v when the change is finished.
+func (e *Engine) ended(v core.ChangeView) {
+	if e.cfg.Ended != nil && sealedInputDone(v.State) {
+		e.cfg.Ended(v)
+	}
 }
 
 // transitionTx is transition inside tx, for a caller that records more in

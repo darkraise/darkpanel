@@ -366,6 +366,42 @@ func TestBackgroundSkipsHeldLock(t *testing.T) {
 	}
 }
 
+// TestBackgroundAfterAChange: a change that held a lock of the task wakes it when it has
+// ended. A change with other locks does not, and neither does one of the task's own.
+func TestBackgroundAfterAChange(t *testing.T) {
+	h, gate := bgNewHost(), make(chan struct{})
+	h.gate = gate
+	f, _ := bgOpen(t, h, bgModule{id: "bg", h: h}, bgModule{id: "bgo", idle: true, h: h})
+	h.pass(t) // it stays at the gate, and with it every wake
+	h.mu.Lock()
+	tc := h.tc
+	h.mu.Unlock()
+	person := func(action string) (core.ChangeView, error) {
+		return f.rt.engine.ApplySystem(t.Context(), core.Principal{Actor: "user:u1", Scope: core.ScopeAdmin},
+			core.ActionRef{Name: action, Version: 2}, json.RawMessage(`{"name":"a"}`))
+	}
+	for _, tt := range []struct {
+		name  string
+		apply func() (core.ChangeView, error)
+		want  int
+	}{
+		{"the task's own", func() (core.ChangeView, error) { return tc.Apply(t.Context(), "bg.item.set", bgItemIn{Name: "a"}) }, 0},
+		{"one with another lock", func() (core.ChangeView, error) { return person("bgo.item.set") }, 0},
+		{"a person's", func() (core.ChangeView, error) { return person("bg.item.set") }, 1},
+	} {
+		if v, err := tt.apply(); err != nil || v.State != core.StateCompleted {
+			t.Fatalf("%s: %+v, %v", tt.name, v, err)
+		}
+		woken := 0
+		f.rt.tasks.Range(func(key, _ any) bool { woken += len(key.(*taskRun).wake); return true })
+		if woken != tt.want {
+			t.Errorf("%s: %d wakes, want %d", tt.name, woken, tt.want)
+		}
+	}
+	close(gate)
+	h.pass(t)
+}
+
 // TestBackgroundWarnsOfLongSkips: every TaskSkipWarnEvery skipped passes in
 // a row are logged, so a lock left behind is seen.
 func TestBackgroundWarnsOfLongSkips(t *testing.T) {
