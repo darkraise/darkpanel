@@ -267,6 +267,7 @@ func (m mutation[In]) Observe(ctx context.Context, env core.Env, e core.Effect) 
 // containers among them at once; the load of the Docker block's chains on a UFW
 // that applies the change live; the transition commands; a restore's sysctl
 // values; the removal of a gate the host shall not have; and Docker's setting.
+// UFW's line for the gate's mark is loaded before the ufw commands instead.
 // So the gate decides about ports before UFW's part changes and until it has.
 func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 	if err := checkBlockFiles(p.c.files); err != nil {
@@ -283,9 +284,17 @@ func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 	// The cleanup learns which DOCKER-USER rules are the block's from the
 	// after files on disk, and strips the block from them itself. Run after a
 	// write that already removed the block, it would take every block rule for
-	// a foreign one and refuse. Run first, it also refuses before anything is
-	// stored, and the block-file writes then skip the files it left as wanted.
+	// a foreign one and refuse. Run before the rest, it also refuses before anything
+	// is stored, and the block-file writes then skip the files it left as wanted.
+	// Only a default that lets routed traffic pass again comes earlier: what the
+	// gate allows would otherwise stop between the line for its mark and that.
+	ops := p.c.ops
 	if p.c.cleanup {
+		first := slices.DeleteFunc(slices.Clone(ops), func(op ufwOp) bool { return !opensRouted(op) })
+		ops = slices.DeleteFunc(slices.Clone(ops), opensRouted)
+		if err := f.runOps(ctx, env, first); err != nil {
+			return err
+		}
 		if err := f.cleanupChains(ctx, env, env.ChangeID, cleanupRefuse); err != nil {
 			return err
 		}
@@ -302,20 +311,20 @@ func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 		return err
 	}
 	block := p.c.load(p.cfg0, p.tg.cfgN)
-	live := p.tg.tr == fwstate.TransLive && p.c.reload
 	// The block needs UFW's routed rules for containers, so these come before it.
-	// The line for the gate's mark does without them and comes before they go.
+	// The line for the gate's mark does without them and comes before they go, and
+	// before a restart of UFW, which leaves the chains of the block where they are.
 	marks := marksIn(p.tg.cfgN)
-	if live && marks {
-		if err := f.loadChains(ctx, env, block); err != nil {
+	if marks && (p.c.reload || p.c.restore != nil) && p.tg.final.Enabled && ufwRunning(p.cur) {
+		if err := f.loadChains(ctx, env, block, len(p.tg.cmds) == 0); err != nil {
 			return err
 		}
 	}
-	if err := f.runOps(ctx, env, p.c.ops); err != nil {
+	if err := f.runOps(ctx, env, ops); err != nil {
 		return err
 	}
-	if live && !marks {
-		if err := f.loadChains(ctx, env, block); err != nil {
+	if p.tg.tr == fwstate.TransLive && p.c.reload && !marks {
+		if err := f.loadChains(ctx, env, block, true); err != nil {
 			return err
 		}
 	}
@@ -330,7 +339,7 @@ func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 			return fmt.Errorf("firewall: read the loaded state after UFW's restart: %w", err)
 		}
 		if chainsStay(p.tg.cfgN, st) {
-			if err := f.loadChains(ctx, env, block); err != nil {
+			if err := f.loadChains(ctx, env, block, false); err != nil {
 				return err
 			}
 		}
@@ -350,6 +359,9 @@ func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 	}
 	return nil
 }
+
+// opensRouted reports whether op lets routed traffic pass by default.
+func opensRouted(op ufwOp) bool { return slices.Equal(op.Args, []string{"default", "allow", "routed"}) }
 
 // transitionOp is the effect of a transition command: UFW's enabled state.
 func transitionOp(args []string) ufwOp {

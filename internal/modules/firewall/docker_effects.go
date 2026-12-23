@@ -408,9 +408,10 @@ func applyBlockInputs(st *fwstate.Loaded, inputs map[fwstate.Family][]byte) erro
 	return nil
 }
 
-// loadChains makes the load l over the state loaded now, for a change that UFW
-// otherwise applies live.
-func (f fw) loadChains(ctx context.Context, env core.Env, l blockLoad) error {
+// loadChains makes the load l over the state loaded now, as an effect when nothing
+// but its inverse would take it back. Beside a restart of UFW it is none: the undo
+// restarts UFW from the files as they were, which say all that was loaded.
+func (f fw) loadChains(ctx context.Context, env core.Env, l blockLoad, journaled bool) error {
 	st, err := f.d.readLoaded(ctx, env)
 	if err != nil {
 		return fmt.Errorf("firewall: %s: %w", blockChainsResource, err)
@@ -419,8 +420,11 @@ func (f fw) loadChains(ctx context.Context, env core.Env, l blockLoad) error {
 	if err != nil {
 		return err
 	}
-	if len(inputs) == 0 {
+	switch {
+	case len(inputs) == 0:
 		return nil
+	case !journaled:
+		return runChainInputs(ctx, env, st.Variant, inputs)
 	}
 	return loadBlockChains(ctx, env, f.d, st, inputs)
 }

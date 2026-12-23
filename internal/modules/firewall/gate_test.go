@@ -490,6 +490,15 @@ func TestGateOrder(t *testing.T) {
 	if left := deeOwnedChains(h.deeHost); len(left) > 0 {
 		t.Errorf("to nftables: the chains %q are left", left)
 	}
+	// So it is where the change sets UFW's default for routed traffic, too, for which
+	// ufw restarts UFW in the middle of it.
+	person := gnSwitched(t)
+	person.byHand(t, "default allow routed")
+	person.log = nil
+	deeConfirm(t, person.engine(t), pkRepair, `{}`)
+	if line, first := slices.Index(person.log, "chains"), slices.IndexFunc(person.log, ufw); line < 0 || first < line || !slices.Contains(person.log, "ufw default deny routed") {
+		t.Errorf("to nftables by a person: %q, want UFW's line before every command of ufw", person.log)
+	}
 	h.toIPTables()
 	deeConfirm(t, h.engine(t), gnApply, gnNoOps)
 	gnOrder(t, "back to iptables", h.log, false)
