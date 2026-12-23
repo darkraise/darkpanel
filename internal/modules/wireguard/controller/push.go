@@ -362,7 +362,7 @@ func (n *network) settle(m *member, j job, r result, now time.Time) (notes []key
 	switch {
 	case t.rules == nil:
 	case r.rules == nil:
-		if j.repeated && m.rulesError.Code == "" {
+		if j.repeated && m.rulesError.Code == "" && !n.makesRoom(t) {
 			m.rulesError.again(now)
 		}
 		m.rulesError.taken()
@@ -392,6 +392,12 @@ func (n *network) settle(m *member, j job, r result, now time.Time) (notes []key
 		m.pushError.refused(r.iface, now)
 	}
 	return notes
+}
+
+// makesRoom reports whether t takes a rule away that is wanted with another
+// content, which follows in the next pass.
+func (n *network) makesRoom(t task) bool {
+	return slices.ContainsFunc(t.kinds, func(kind string) bool { return slices.Contains(t.rules.Delete, mesh.RuleID(n.id, kind)) })
 }
 
 // placed is how m holds the rules of n after the change in, which ended with the
