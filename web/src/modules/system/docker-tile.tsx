@@ -7,6 +7,7 @@ import { HOSTS_QUERY_KEY, readResource } from "@/api/client"
 import type { Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
+import { KeepIptables } from "@/modules/firewall/keep-iptables"
 import { FIREWALL_MODULE, dockerQueryKey, statusQueryKey, type DockerStatus, type FirewallStatus } from "@/modules/firewall/types"
 import { DockerUninstall } from "./docker-uninstall"
 import { LastSeen, Tile, TileError, TileSkeleton } from "./tile"
@@ -27,6 +28,7 @@ function dockerStatus(d: DockerState): { status: "ok" | "warn" | "error" | "off"
 export function DockerTile({ host }: { host: Host }) {
   const [open, setOpen] = useState<Open>(null)
   const [uninstalling, setUninstalling] = useState(false)
+  const [keep, setKeep] = useState(true)
   const offline = !host.online
   const client = useQueryClient()
   const refresh = () => {
@@ -47,17 +49,19 @@ export function DockerTile({ host }: { host: Host }) {
   const integration = useQuery({
     queryKey: dockerQueryKey(host.id),
     queryFn: () => readResource<DockerStatus>(host.id, FIREWALL_MODULE, "docker"),
-    enabled: host.online && firewallOn && docker.data?.state === "docker-ce",
+    enabled: host.online && firewallOn && (docker.data?.state === "docker-ce" || docker.data?.state === "absent"),
   })
   const admin = useCanOnHost("admin")
   const operate = useCanOnHost("operate")
   const flag = firewallOn && ufw.data?.active === true
+  // An older agent refuses an install that names what it does not know.
+  const pinnable = flag && integration.data?.backend !== undefined
   const d = docker.data
 
   let actions = null
   if (d?.state === "absent" && admin) {
     actions = (
-      <Button size="sm" disabled={offline || (firewallOn && (ufw.isPending || ufw.isError))} onClick={() => setOpen("install")}>
+      <Button size="sm" disabled={offline || (firewallOn && (ufw.isPending || ufw.isError || integration.isPending))} onClick={() => setOpen("install")}>
         <Download aria-hidden />
         Install Docker
       </Button>
@@ -102,7 +106,7 @@ export function DockerTile({ host }: { host: Host }) {
               <StatusPill status="info" label="Update available" />
             </div>
           )}
-          {uninstalling && !offline && <DockerUninstall host={host} docker={d} integrationOn={integration.data?.enabled === true} />}
+          {uninstalling && !offline && <DockerUninstall host={host} docker={d} integrationOn={integration.data?.enabled === true} whenOff={integration.data?.backend?.whenOff} />}
         </>
       )}
       {!offline && d?.state === "distro" && (
@@ -122,7 +126,8 @@ export function DockerTile({ host }: { host: Host }) {
         }}
         title={`Install Docker on ${host.name}`}
         target={{ name: "system.docker.install", version: SYSTEM_ACTION_VERSION, revertible: flag, revertSeconds: 900, confirmLabel: "Keep" }}
-        input={{ hostId: host.id, firewallIntegration: flag }}
+        choices={pinnable && <KeepIptables checked={keep} onChange={setKeep} />}
+        input={{ hostId: host.id, firewallIntegration: flag, ...(pinnable && keep && { pinBackend: true }) }}
       />
       <ChangeDialog
         open={open === "update"}

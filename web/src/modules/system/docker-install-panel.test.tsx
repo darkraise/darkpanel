@@ -2,14 +2,16 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { type FetchCall, makeChange, makeHost, makePlan, renderWithProviders, stubFetch } from "@/test/utils"
-import { fwStatus } from "@/modules/firewall/fixtures"
+import { fwDocker, fwStatus } from "@/modules/firewall/fixtures"
 import { DockerInstallPanel } from "./docker-install-panel"
+import { DockerTile } from "./docker-tile"
 import { PendingDockerInstall } from "./install-confirmation"
 import { stepAt } from "./install-steps"
 
 const R = "GET /api/v1/hosts/h1/resources/system/docker"
 const NO_CHANGES = { "GET /api/v1/changes": { body: { changes: [] } } }
 const sys = { id: "system", version: 1, enabled: true, available: true, reason: null, checkedAt: null }
+const firewall = { ...sys, id: "firewall" }
 
 test.each([
   [{ state: "absent" }, "Install Docker"],
@@ -36,6 +38,44 @@ test("UX-5: Install Docker sends the firewall flag and asks for the 15-minute wi
   await userEvent.click(await screen.findByRole("button", { name: "Apply" }))
   const apply = calls.find((c) => c.path.endsWith("/apply"))?.body as { confirmTimeoutSeconds?: number }
   expect(apply.confirmTimeoutSeconds).toBe(900)
+})
+
+test.each([
+  ["the Docker page", <DockerInstallPanel key="panel" host={makeHost({ id: "h1", modules: [sys, firewall] })} reason="docker absent" />],
+  ["the System page", <DockerTile key="tile" host={makeHost({ id: "h1", modules: [sys, firewall] })} />],
+])("the install of %s keeps Docker on iptables unless the box is cleared", async (_, page) => {
+  const docker = (backend: object | undefined) => ({ body: { ...fwDocker({ available: false }), backend } })
+  const stubs = {
+    ...NO_CHANGES,
+    [R]: { body: { state: "absent" } },
+    "GET /api/v1/hosts/h1/resources/firewall/status": { body: fwStatus() },
+    "GET /api/v1/hosts/h1/resources/firewall/docker": docker(fwDocker().backend),
+    "POST /api/v1/actions/system.docker.install/v1/plan": { body: makePlan("system.docker.install") },
+  }
+  const calls = stubFetch(stubs)
+  const user = userEvent.setup()
+  const inputs = () => calls.filter((c) => c.path.endsWith("/plan")).map((c) => (c.body as { input: unknown }).input)
+  const install = async () => {
+    const button = await screen.findByRole("button", { name: "Install Docker" })
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
+    await user.click(button)
+    await screen.findByLabelText("Planned changes")
+  }
+  const { unmount } = renderWithProviders(page)
+  await install()
+  const box = screen.getByRole("checkbox", { name: "Keep Docker on iptables" })
+  expect(inputs()).toEqual([{ hostId: "h1", firewallIntegration: true, pinBackend: true }])
+  await user.click(box)
+  await waitFor(() => expect(inputs()[1]).toEqual({ hostId: "h1", firewallIntegration: true }))
+  expect(document.activeElement).toBe(box)
+  unmount()
+
+  // An older agent, which would refuse it.
+  calls.length = 0
+  stubFetch({ ...stubs, "GET /api/v1/hosts/h1/resources/firewall/docker": docker(undefined) })
+  renderWithProviders(page)
+  await install()
+  expect(screen.queryByRole("checkbox")).toBeNull()
 })
 
 test("UX-8: a rolled-back install says so and offers install again; agent too old asks for an update", async () => {

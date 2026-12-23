@@ -22,7 +22,12 @@ function counts(d: DockerState): string {
 // is turned off first, Darkpanel-managed containers are named with links to
 // their pages, and the purge box is off by default. The plan names a
 // pending firewall change when the backend refuses for one.
-export function DockerUninstall({ host, docker, integrationOn }: { host: Host; docker: DockerState; integrationOn: boolean }) {
+export function DockerUninstall({ host, docker, integrationOn, whenOff }: {
+  host: Host
+  docker: DockerState
+  integrationOn: boolean
+  whenOff?: "open" | "closed" // what published ports are once the integration is off
+}) {
   const [open, setOpen] = useState<Open>(null)
   const [purge, setPurge] = useState(false)
   const purgeId = useId()
@@ -46,7 +51,9 @@ export function DockerUninstall({ host, docker, integrationOn }: { host: Host; d
       <div className="flex flex-col gap-2">
         <Alert variant="warning">
           <AlertTitle as="h4">Turn off the firewall integration first</AlertTitle>
-          <AlertDescription>Published ports stay reachable until Docker is removed</AlertDescription>
+          <AlertDescription>
+            {whenOff === "closed" ? "Published ports close and containers lose their connections at once." : "Published ports stay reachable until Docker is removed"}
+          </AlertDescription>
         </Alert>
         <div>
           <Button size="sm" variant="outline" onClick={() => setOpen("firewall")}>

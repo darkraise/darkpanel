@@ -59,6 +59,7 @@ export interface ChangeDialogProps {
   onOpenChange: (open: boolean) => void
   title: string
   note?: ReactNode // shown above the plan, such as what the change takes away
+  choices?: ReactNode // fields that change input, above the plan until it is applied
   target: ChangeTarget
   // What the dialog plans, with "overrides" added: on open, or beside plan once a
   // guard is overridden. It has to be whole then, so a form that keeps a secret
@@ -370,7 +371,7 @@ interface BodyProps extends Omit<ChangeDialogProps, "open" | "onOpenChange" | "t
 
 // ChangeDialogBody holds one opening's state; it mounts when the dialog
 // opens, so closing forgets the plan, the overrides and the outcome.
-export function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplied, busy, setBusy, close }: BodyProps) {
+export function ChangeDialogBody({ target, choices, input, plan: given, doing, refusal, onApplied, busy, setBusy, close }: BodyProps) {
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))
@@ -479,6 +480,7 @@ export function ChangeDialogBody({ target, input, plan: given, doing, refusal, o
           <AlertDescription>{`Whether the action is available could not be checked: ${errorMessage(availability.error)}`}</AlertDescription>
         </Alert>
       )}
+      {applied === null && !isBlank(choices) && <fieldset disabled={busy}>{choices}</fieldset>}
       {applied !== null ? (
         <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} close={close} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
       ) : plan === null ? (

@@ -14,6 +14,18 @@ test("UX-6: integration on offers the firewall step first and warns about publis
   expect(screen.queryByRole("button", { name: "Uninstall" })).toBeNull()
 })
 
+test("the step that turns the integration off says what published ports are after it", () => {
+  stubFetch({})
+  const says = (whenOff?: "open" | "closed") => {
+    const { unmount } = renderWithProviders(<DockerUninstall host={host} docker={{ state: "docker-ce", running: true, labelled: [] }} integrationOn whenOff={whenOff} />)
+    const text = screen.getByText(/^Published ports/).textContent
+    unmount()
+    return text
+  }
+  const stay = "Published ports stay reachable until Docker is removed"
+  expect([says("closed"), says("open"), says()]).toEqual(["Published ports close and containers lose their connections at once.", stay, stay])
+})
+
 test("UX-6: labelled containers are named with links to their pages", () => {
   stubFetch({})
   renderWithProviders(<DockerUninstall host={host} docker={{ state: "docker-ce", running: true, containers: 1, images: 1, volumes: 0, labelled: [{ name: "npm-1", module: "npm" }] }} integrationOn={false} />)
