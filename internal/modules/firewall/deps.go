@@ -8,6 +8,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
 // deps are the firewall's host-facing functions. Production values come
@@ -32,8 +33,11 @@ type deps struct {
 	readVariant func(ctx context.Context, env core.Env, f fwstate.Family, variant string, tables []string) (*netfilter.Ruleset, error)
 	sockets     func() ([]netstat.Socket, error)
 	interfaces  func() ([]netstat.Interface, error)
-	routes      func(netstat.Family) ([]netstat.Route, error)
-	routeGet    func(q netstat.RouteQuery) (netstat.Route, error)
+	// wireguards reads the WireGuard interfaces with their peers. It leaves out
+	// one that it cannot read, and then answers an error too.
+	wireguards func() ([]wg.Device, error)
+	routes     func(netstat.Family) ([]netstat.Route, error)
+	routeGet   func(q netstat.RouteQuery) (netstat.Route, error)
 	// shieldsUp reads Tailscale's shields-up preference; known is false
 	// when tailscaled cannot be reached.
 	shieldsUp func(ctx context.Context) (on, known bool, err error)

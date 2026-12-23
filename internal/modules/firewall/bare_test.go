@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
 // brDeps are the dependencies of a bare read of h: Docker's networks and one
@@ -35,6 +36,7 @@ func brDeps(h *fakeHost, d dockerAPI) deps {
 			return []netstat.Socket{xvSocket(netstat.ProtoTCP, "[::]:6379", "redis-server")}, nil
 		},
 		interfaces: func() ([]netstat.Interface, error) { return xvIfaces(), nil },
+		wireguards: func() ([]wg.Device, error) { return nil, nil },
 		routes:     xvRoutes,
 		routeGet:   func(netstat.RouteQuery) (netstat.Route, error) { return netstat.Route{}, netstat.ErrNoRoute },
 		shieldsUp:  func(context.Context) (bool, bool, error) { return false, false, nil },

@@ -24,6 +24,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
 func xvAddr(s string) netip.Addr { return netip.MustParseAddr(s) }
@@ -462,6 +463,33 @@ func TestXvResourceShieldsUp(t *testing.T) {
 	d.shieldsUp = func(context.Context) (bool, bool, error) { return true, false, nil }
 	if tn := xvClass(xvView(t, h, d).Rows[0], "tailnet"); tn.Verdict == "closed" && tn.DecidedBy == "Tailscale shields-up" {
 		t.Errorf("tailnet %+v: shields-up counts only when tailscaled is known", tn)
+	}
+}
+
+// TestXvWireGuard: the view reads what the peers of a WireGuard interface may
+// send, and takes every address to come in on one whose peers it cannot read.
+func TestXvWireGuard(t *testing.T) {
+	h := xvHost(t)
+	h.loaded.V4 = fhParse(t, "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n"+
+		"-A INPUT -i wg-office -j ACCEPT\nCOMMIT\n")
+	d := xvDeps(h, newFakeDocker(), []netstat.Socket{xvSocket(netstat.ProtoTCP, "0.0.0.0:5432", "postgres")})
+	own := []netip.Prefix{netip.MustParsePrefix("10.83.7.1/24")}
+	d.interfaces = func() ([]netstat.Interface, error) {
+		return append(xvIfaces(), netstat.Interface{Index: 9, Name: "wg-office", Up: true, Running: true, Addrs: own}), nil
+	}
+	d.wireguards = func() ([]wg.Device, error) {
+		return []wg.Device{{Name: "wg-office", Addresses: own, Peers: []wg.Peer{{Allowed: []netip.Prefix{netip.MustParsePrefix("10.83.7.2/32")}}}}}, nil
+	}
+	v := xvView(t, h, d)
+	private := xvClass(v.Rows[0], "private")
+	if internet := xvClass(v.Rows[0], "internet"); internet.Verdict != "filtered" || private.Verdict != "partial" ||
+		len(private.Allowed) != 1 || !slices.Equal(private.Allowed[0].Sources, []string{"10.83.7.0/24"}) || len(v.Notes) != 0 {
+		t.Errorf("internet %+v, private %+v, notes %q; want the network alone let in", internet, private, v.Notes)
+	}
+	d.wireguards = func() ([]wg.Device, error) { return nil, errors.New("wg: read wg-office: denied") }
+	v = xvView(t, h, d)
+	if internet := xvClass(v.Rows[0], "internet"); internet.Verdict != "partial" || len(v.Notes) != 1 || !strings.Contains(v.Notes[0], "denied") {
+		t.Errorf("peers unread: internet %+v, notes %q; want it partial with a note", internet, v.Notes)
 	}
 }
 

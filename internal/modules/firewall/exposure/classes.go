@@ -27,6 +27,9 @@ type Iface struct {
 	BridgePort bool
 	Default    bool // a default route of the family leaves through it
 	Addrs      []netip.Addr
+	// Sources are the addresses whose packets can come in on it, nil for any:
+	// those the peers of a WireGuard interface may use.
+	Sources []netip.Prefix
 }
 
 // entry reports whether packets of other hosts arrive on i, those of the
@@ -35,6 +38,12 @@ type Iface struct {
 // containers share.
 func (i Iface) entry() bool {
 	return i.Up && !i.Loopback && !i.Tailnet && !i.BridgePort && (!i.Bridge || i.Default)
+}
+
+// receives reports whether a packet from a can come in where only sources can,
+// or anything when there are none.
+func receives(sources []netip.Prefix, a netip.Addr) bool {
+	return sources == nil || slices.ContainsFunc(sources, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // Outside returns the interfaces that strangers come in by: those that a

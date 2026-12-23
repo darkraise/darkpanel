@@ -77,19 +77,22 @@ type Default struct {
 type evRun struct {
 	in        Input
 	t         Target
-	srcs      []netip.Prefix
+	srcs      []netip.Prefix // the sources that rules name
+	cuts      []netip.Prefix // srcs and the sources of the interfaces
 	ports     []PortRange
 	maxProbes int
 }
 
 // evPoint is where a class's packets enter: a probe interface with the
 // destination its packets carry, or the loopback output path. A point with an
-// out-interface is one of packets that the host forwards.
+// out-interface is one of packets that the host forwards. sources are those of
+// the interface.
 type evPoint struct {
-	iface string
-	out   string
-	dst   netip.Addr
-	local bool
+	iface   string
+	out     string
+	dst     netip.Addr
+	local   bool
+	sources []netip.Prefix
 }
 
 type evProbe struct {
@@ -121,6 +124,10 @@ func newRun(in Input, t Target) evRun {
 		var sports []PortRange
 		r.srcs, _, sports = Cuts(in.Rules)
 		r.ports = PortAtoms(sports)
+	}
+	r.cuts = slices.Clone(r.srcs)
+	for _, i := range in.Ifaces {
+		r.cuts = append(r.cuts, i.Sources...)
 	}
 	return r
 }
@@ -173,7 +180,14 @@ func (r *evRun) class(c Class) (Verdict, bool) {
 
 func (r *evRun) decide(c Class, v *Verdict) {
 	atoms, points := r.atoms(c), r.points(c)
-	count := len(atoms) * len(points) * len(r.ports)
+	count := 0
+	for _, a := range atoms {
+		for _, pt := range points {
+			if receives(pt.sources, a.From) {
+				count += len(r.ports)
+			}
+		}
+	}
 	if count > r.maxProbes {
 		v.Verdict, v.Note = evUnknown, evTooMany
 		return
@@ -185,6 +199,9 @@ func (r *evRun) decide(c Class, v *Verdict) {
 	probes := make([]evProbe, 0, count)
 	for _, a := range atoms {
 		for _, pt := range points {
+			if !receives(pt.sources, a.From) {
+				continue
+			}
 			for _, pr := range r.ports {
 				res := eval.Evaluate(r.in.Rules, r.packet(a.From, pr.From, pt), r.in.Route)
 				probes = append(probes, evProbe{atom: a, point: pt, port: pr, res: res})
@@ -216,7 +233,7 @@ func (r *evRun) decide(c Class, v *Verdict) {
 	case accepts == 0:
 		v.Verdict, v.DecidedBy = evFiltered, r.decidedBy(probes)
 	default:
-		v.Verdict, v.Allowed = evPartial, r.allowed(probes, points)
+		v.Verdict, v.Allowed = evPartial, r.allowed(probes)
 	}
 }
 
@@ -242,7 +259,7 @@ type evGroup struct {
 	sources, ifaces, ports []string
 }
 
-func (r *evRun) allowed(probes []evProbe, points []evPoint) []Allowed {
+func (r *evRun) allowed(probes []evProbe) []Allowed {
 	groups := map[string]*evGroup{}
 	for _, p := range probes {
 		if p.res.Verdict != fwstate.Accept {
@@ -269,9 +286,9 @@ func (r *evRun) allowed(probes []evProbe, points []evPoint) []Allowed {
 	slices.Sort(keys)
 
 	var probedIfaces []string
-	for _, pt := range points {
-		if !pt.local {
-			probedIfaces = evAdd(probedIfaces, pt.iface)
+	for _, p := range probes {
+		if !p.point.local {
+			probedIfaces = evAdd(probedIfaces, p.point.iface)
 		}
 	}
 	probed := len(probedIfaces)
@@ -338,11 +355,11 @@ func (r *evRun) atoms(c Class) []Range {
 		for _, s := range others {
 			exclude = append(exclude, netip.MustParsePrefix(s))
 		}
-		return Atoms([]netip.Prefix{whole}, exclude, r.srcs)
+		return Atoms([]netip.Prefix{whole}, exclude, r.cuts)
 	case "private":
-		return Atoms([]netip.Prefix{c.Range}, nil, r.srcs)
+		return Atoms([]netip.Prefix{c.Range}, nil, r.cuts)
 	case "tailnet":
-		return Atoms([]netip.Prefix{evTailscale(is4)}, nil, r.srcs)
+		return Atoms([]netip.Prefix{evTailscale(is4)}, nil, r.cuts)
 	}
 	a := r.localAddr()
 	return []Range{{From: a, To: a}}
@@ -363,7 +380,7 @@ func (r *evRun) points(c Class) []evPoint {
 			continue
 		}
 		if concrete {
-			out = append(out, evPoint{iface: i.Name, dst: r.t.Addr})
+			out = append(out, evPoint{iface: i.Name, dst: r.t.Addr, sources: i.Sources})
 			continue
 		}
 		var seen []netip.Addr
@@ -372,7 +389,7 @@ func (r *evRun) points(c Class) []evPoint {
 				continue
 			}
 			seen = append(seen, a)
-			out = append(out, evPoint{iface: i.Name, dst: a})
+			out = append(out, evPoint{iface: i.Name, dst: a, sources: i.Sources})
 		}
 	}
 	return out

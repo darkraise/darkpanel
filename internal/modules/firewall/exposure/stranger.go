@@ -77,14 +77,17 @@ func (r *evRun) stranger(v *Verdict) {
 	v.Origin = origin(res)
 }
 
-// ways returns where a stranger's packets for the target come in and at which
-// address. public says that these addresses are. A private one that a default
-// route leaves from counts for a port bound to it, because the provider may
-// translate a public address to it, and for a port bound to every address only
-// on a host without a public one in the family.
+// ways returns where a stranger's packets for the target come in, which is at no
+// interface whose sources leave strangers out, and at which address. public says
+// that these addresses are. A private one that a default route leaves from
+// counts for a port bound to it, because the provider may translate a public
+// address to it, and for a port bound to every address only on a host without a
+// public one in the family.
 func (r *evRun) ways() (points []evPoint, public bool) {
 	bound := r.t.Addr.IsValid() && !r.t.Addr.IsUnspecified()
-	outside := Outside(r.in.Ifaces)
+	outside := slices.DeleteFunc(Outside(r.in.Ifaces), func(o Iface) bool {
+		return o.Sources != nil && !slices.ContainsFunc(r.unnamed(r.srcs), func(a netip.Addr) bool { return receives(o.Sources, a) })
+	})
 	routed := slices.ContainsFunc(outside, func(o Iface) bool { return o.Default })
 	var open, inside []evPoint
 	for _, i := range r.in.Ifaces {
@@ -95,8 +98,9 @@ func (r *evRun) ways() (points []evPoint, public bool) {
 		// is reached through the interfaces that strangers come in by. Without
 		// a default route nobody is known to send a container's network here.
 		var from []Iface
+		here := slices.ContainsFunc(outside, func(o Iface) bool { return o.Name == i.Name })
 		switch {
-		case slices.ContainsFunc(outside, func(o Iface) bool { return o.Name == i.Name }):
+		case here:
 			from = []Iface{i}
 		case routed || i.Loopback:
 			from = outside
@@ -106,10 +110,10 @@ func (r *evRun) ways() (points []evPoint, public bool) {
 			case a.Is4() != evIs4(r.in.Family) || bound && a != r.t.Addr:
 			case subnets.Public(a):
 				for _, o := range from {
-					open = append(open, evPoint{iface: o.Name, dst: a})
+					open = append(open, evPoint{iface: o.Name, dst: a, sources: o.Sources})
 				}
-			case i.Default && i.entry() && (!bound || a.Is4() && a.IsPrivate()):
-				inside = append(inside, evPoint{iface: i.Name, dst: a})
+			case i.Default && here && (!bound || a.Is4() && a.IsPrivate()):
+				inside = append(inside, evPoint{iface: i.Name, dst: a, sources: i.Sources})
 			}
 		}
 	}
@@ -117,6 +121,23 @@ func (r *evRun) ways() (points []evPoint, public bool) {
 		return open, true
 	}
 	return inside, false
+}
+
+// First is what the rules do with the first packet from src to t. It gets in
+// when one of the interfaces of in lets it, and has no verdict when none
+// receives it.
+func First(in Input, t Target, src netip.Addr) fwstate.Result {
+	r := newRun(in, t)
+	return r.first(src, r.points(Class{Name: "internet"}))
+}
+
+// Stranger is what happens to a stranger at t, in the words of Verdict.Stranger.
+// note says why it is unknown.
+func Stranger(in Input, t Target) (word, note string) {
+	r := newRun(in, t)
+	var v Verdict
+	r.stranger(&v)
+	return v.Stranger, v.Note
 }
 
 // admit is what the rules do with a stranger's first connection at points.
@@ -141,10 +162,13 @@ func (r *evRun) admit(points []evPoint) fwstate.Result {
 
 // first is what the rules do with the first connection from src. It gets in
 // when one source port at one of the points does, and is undecided when none
-// does but one cannot be decided.
+// does but one cannot be decided. It has no verdict when src comes in at none.
 func (r *evRun) first(src netip.Addr, points []evPoint) fwstate.Result {
 	var out fwstate.Result
 	for _, pt := range points {
+		if !receives(pt.sources, src) {
+			continue
+		}
 		for _, port := range r.ports {
 			p := r.packet(src, port.From, pt)
 			p.First = true
@@ -290,7 +314,7 @@ func (r *evRun) forwarded(dsts []netip.Prefix) string {
 	var points []evPoint
 	for _, i := range r.in.Ifaces {
 		if i.entry() && i.Default {
-			points = append(points, evPoint{iface: i.Name, out: i.Name, dst: dst})
+			points = append(points, evPoint{iface: i.Name, out: i.Name, dst: dst, sources: i.Sources})
 		}
 	}
 	if points == nil {

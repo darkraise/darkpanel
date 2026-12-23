@@ -21,6 +21,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
 // Rule tuples as UFW 0.36 writes them (captured in containers): fhRule22
@@ -329,6 +330,7 @@ func (h *fakeHost) deps() deps {
 			st.Sysctl = maps.Clone(h.sysctl)
 			return st, h.loadErr
 		},
+		wireguards: func() ([]wg.Device, error) { return nil, nil },
 		predict: func(fwstate.Config, fwstate.Loaded, fwstate.Transition) (fwstate.Loaded, error) {
 			if h.predicted != nil {
 				return *h.predicted, h.predictErr

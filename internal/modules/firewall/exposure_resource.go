@@ -20,6 +20,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
 // ExposureView is the output of resource firewall.exposure (v1, spec 2.7):
@@ -57,14 +58,17 @@ type ExposureContainer struct {
 
 // exposureInput is everything an exposure is computed from.
 type exposureInput struct {
-	cfg       fwstate.Config
-	cur       fwstate.Loaded
-	st        dockerState
-	sockets   []netstat.Socket
-	ifaces    []netstat.Interface
-	routes    []netstat.Route // of both families
-	routeGet  func(netstat.RouteQuery) (netstat.Route, error)
-	shieldsUp bool
+	cfg     fwstate.Config
+	cur     fwstate.Loaded
+	st      dockerState
+	sockets []netstat.Socket
+	ifaces  []netstat.Interface
+	// wireguards are the WireGuard interfaces whose peers could be read; any
+	// other interface is taken to receive packets from every address.
+	wireguards []wg.Device
+	routes     []netstat.Route // of both families
+	routeGet   func(netstat.RouteQuery) (netstat.Route, error)
+	shieldsUp  bool
 }
 
 // What ExposureView.UFW says.
@@ -127,18 +131,10 @@ const exposureDaemon = 8 * time.Second
 // configuration has no rows, since no verdict can be trusted; every other
 // shortcoming of the inputs is a note beside the rows.
 func (f fw) exposureOf(ctx context.Context, in exposureInput, ufw string) (ExposureView, error) {
-	var err error
-	if in.ifaces, err = f.d.interfaces(); err != nil {
-		return ExposureView{}, fmt.Errorf("firewall: exposure: read the interfaces: %w", err)
+	unread, err := f.exposureNet(&in)
+	if err != nil {
+		return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)
 	}
-	for _, family := range []netstat.Family{netstat.IPv4, netstat.IPv6} {
-		routes, err := f.d.routes(family)
-		if err != nil {
-			return ExposureView{}, fmt.Errorf("firewall: exposure: read the routes: %w", err)
-		}
-		in.routes = append(in.routes, routes...)
-	}
-	in.routeGet = f.d.routeGet
 	view := ExposureView{Rows: []ExposureRow{}, UFW: ufw}
 	if reasons := hostUnsupported(in.cfg, in.cur); len(reasons) > 0 {
 		view.Unsupported = reasons
@@ -159,6 +155,9 @@ func (f fw) exposureOf(ctx context.Context, in exposureInput, ufw string) (Expos
 		view.Notes = append(view.Notes, "tailscaled's shields-up state could not be read, so the tailnet class assumes it is off: "+err.Error())
 	}
 	in.shieldsUp = on && known
+	if unread != nil {
+		view.Notes = append(view.Notes, "the peers of a WireGuard interface could not be read, so any address is taken to come in on it: "+unread.Error())
+	}
 	if ufw != ufwMissing {
 		view.Notes = append(view.Notes, f.exposureSyncNotes(in.cfg, in.cur)...)
 	}
@@ -170,6 +169,24 @@ func (f fw) exposureOf(ctx context.Context, in exposureInput, ufw string) (Expos
 
 	view.Rows, view.Defaults = exposureRows(in), exposureDefaults(in, false)
 	return view, nil
+}
+
+// exposureNet reads the host's interfaces and routes into in. unread says why
+// the peers of a WireGuard interface could not be read.
+func (f fw) exposureNet(in *exposureInput) (unread, err error) {
+	if in.ifaces, err = f.d.interfaces(); err != nil {
+		return nil, fmt.Errorf("read the interfaces: %w", err)
+	}
+	in.wireguards, unread = f.d.wireguards()
+	for _, family := range []netstat.Family{netstat.IPv4, netstat.IPv6} {
+		routes, err := f.d.routes(family)
+		if err != nil {
+			return nil, fmt.Errorf("read the routes: %w", err)
+		}
+		in.routes = append(in.routes, routes...)
+	}
+	in.routeGet = f.d.routeGet
+	return unread, nil
 }
 
 // exposureDocker is Docker's containers and networks beside the settings of
@@ -360,6 +377,14 @@ func exposureRows(in exposureInput) []ExposureRow {
 func exposureInputs(in exposureInput) (inputs [2]exposure.Input, rules [2][]model.Rule) {
 	route := exposureRoute(in.routeGet, in.ifaces, in.st.facts.Networks, in.cur.Sysctl)
 	ifaces := xvEvalIfaces(in.ifaces, in.st.facts.Networks)
+	for i := range ifaces {
+		for _, d := range in.wireguards {
+			if d.Name == ifaces[i].Name {
+				// Not nil, which would mean any address, when nothing can come in.
+				ifaces[i].Sources = append([]netip.Prefix{}, d.Sources()...)
+			}
+		}
+	}
 	rules = [2][]model.Rule{model.Merge(in.cfg.Rules4, nil), model.Merge(nil, in.cfg.Rules6)}
 	for i, rs := range [2]*netfilter.Ruleset{in.cur.V4, in.cur.V6} {
 		family := [2]fwstate.Family{fwstate.V4, fwstate.V6}[i]
