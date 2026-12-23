@@ -134,6 +134,19 @@ func cursorOf(t *testing.T, db *store.DB, hostID string) int64 {
 	return seq
 }
 
+// ingestionOf is the failure of hostID's ingestion that is on record, or "".
+func ingestionOf(t *testing.T, e *ingestEnv, hostID string) string {
+	t.Helper()
+	var msg *string
+	if err := e.db.Read().QueryRow("SELECT error FROM core_ingest_status WHERE host_id = ?", hostID).Scan(&msg); err != nil {
+		t.Fatal(err)
+	}
+	if msg == nil {
+		return ""
+	}
+	return *msg
+}
+
 func TestIngestHostStoresAdvancesAndAcks(t *testing.T) {
 	e := newIngestEnv(t)
 	ctx := context.Background()
@@ -174,6 +187,37 @@ func TestIngestHostReadsEveryPage(t *testing.T) {
 	acks, reads := m.state()
 	if !reflect.DeepEqual(acks, []int64{2*journalPage + 1}) || !reflect.DeepEqual(reads, []int64{0, journalPage, 2 * journalPage}) {
 		t.Errorf("acks %v reads %v, want one ack of the last entry after three pages", acks, reads)
+	}
+}
+
+func TestIngestReadsLargeEntriesInSmallerPages(t *testing.T) {
+	e := newIngestEnv(t)
+	m := e.host(t, "h1")
+	m.add(journalPage + 60)
+	agent := m.agent()
+	read, largest := agent.JournalFunc, 100
+	agent.JournalFunc = func(ctx context.Context, after int64, limit int) ([]core.JournalEntry, error) {
+		if limit > largest {
+			return nil, fmt.Errorf("api: GET journal: %w", core.ErrAnswerTooLarge)
+		}
+		return read(ctx, after, limit)
+	}
+	e.hosts["h1"] = agent
+	if err := e.ingester.IngestHost(context.Background(), "h1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(t, e.db, "SELECT count(*) FROM core_audit"); got != journalPage+60 {
+		t.Errorf("%d entries, want all %d", got, journalPage+60)
+	}
+
+	// One entry alone is too large: that is said and not tried for ever.
+	m.add(1)
+	largest = 0
+	if err := e.ingester.IngestHost(context.Background(), "h1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ingestionOf(t, e, "h1"); got == "" {
+		t.Error("the state of h1 is fine, want the failure")
 	}
 }
 

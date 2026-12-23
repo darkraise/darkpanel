@@ -331,12 +331,17 @@ func (in *Ingester) ingest(ctx context.Context, hostID string, j *hostJournal) e
 		}
 		return nil
 	}
+	page := journalPage
 	for more := true; more; {
-		entries, err := agent.Journal(ctx, read, journalPage)
+		entries, err := agent.Journal(ctx, read, page)
+		if errors.Is(err, core.ErrAnswerTooLarge) && page > 1 {
+			page /= 2
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("audit: read the journal of %s: %w", hostID, err)
 		}
-		more = len(entries) >= journalPage
+		more = len(entries) >= page
 		prev := read
 		for _, e := range entries {
 			if e.Seq <= prev {

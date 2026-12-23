@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -95,6 +96,7 @@ type request struct {
 	body         any               // nil sends none; a json.RawMessage is sent as it is
 	hello        bool
 	internal     bool // sends Darkpanel-Internal: 1
+	largest      int  // the largest answer it reads; wire.MaxBody when 0
 }
 
 // do sends req and decodes a 2xx answer into out (nil discards it); 202 is
@@ -160,12 +162,13 @@ func (c *Client) do(ctx context.Context, req request, out any) error {
 		return fmt.Errorf("api: %s: %w", what, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, wire.MaxBody+1))
+	largest := cmp.Or(req.largest, wire.MaxBody)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(largest)+1))
 	if err != nil {
 		return fmt.Errorf("api: %s: read the answer: %w", what, err)
 	}
-	if len(data) > wire.MaxBody {
-		return fmt.Errorf("api: %s: the answer exceeds %d bytes", what, wire.MaxBody)
+	if len(data) > largest {
+		return fmt.Errorf("api: %s: %w: it exceeds %d bytes", what, core.ErrAnswerTooLarge, largest)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return answerError(what, resp, data)
@@ -362,7 +365,8 @@ func (c *Client) Journal(ctx context.Context, afterSeq int64, limit int) ([]core
 		q.Set("limit", strconv.Itoa(limit))
 	}
 	var es []wire.JournalEntry
-	if err := c.do(ctx, request{method: http.MethodGet, path: "journal", query: q}, &es); err != nil {
+	// One entry can hold an input as large as a whole request.
+	if err := c.do(ctx, request{method: http.MethodGet, path: "journal", query: q, largest: 2 * wire.MaxBody}, &es); err != nil {
 		return nil, err
 	}
 	out := make([]core.JournalEntry, len(es))

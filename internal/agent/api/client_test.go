@@ -41,6 +41,22 @@ func tcpClient(t *testing.T, h http.Handler, controller *ControllerHello) *Clien
 	})
 }
 
+// An entry can hold an input as large as a request; the others of its page then
+// do not fit beside it.
+func TestClientReadsLargeJournalEntries(t *testing.T) {
+	input := json.RawMessage(`"` + strings.Repeat("x", wire.MaxBody-2) + `"`)
+	entries := []core.JournalEntry{{Seq: 1, At: testTime, Input: input, Result: "ok"}, {Seq: 2, At: testTime, Input: input, Result: "ok"}}
+	c := tcpClient(t, NewHandler(Config{Agent: &coretest.FakeAgent{
+		JournalFunc: func(_ context.Context, _ int64, limit int) ([]core.JournalEntry, error) { return entries[:limit], nil },
+	}, Log: discardLog()}), &ControllerHello{Version: "0.2.1", ControllerID: "C1"})
+	if got, err := c.Journal(t.Context(), 0, 1); err != nil || len(got) != 1 || len(got[0].Input) != wire.MaxBody {
+		t.Errorf("%d entries, %v; want the large one", len(got), err)
+	}
+	if _, err := c.Journal(t.Context(), 0, 2); !errors.Is(err, core.ErrAnswerTooLarge) {
+		t.Errorf("two of them: %v, want %v", err, core.ErrAnswerTooLarge)
+	}
+}
+
 func TestClientRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	var got []any

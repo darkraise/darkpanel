@@ -1580,6 +1580,9 @@ type SchemaHash struct {
 	Input, Output string
 }
 
+// ErrAnswerTooLarge is a host's answer that is larger than the controller reads.
+var ErrAnswerTooLarge = errors.New("the answer is too large")
+
 // AgentClient is the controller's view of one agent; in M1 the in-process
 // client, from M2 the mTLS transport. The change operations of spec 1.3 are
 // AgentChangeOps.
@@ -1594,6 +1597,7 @@ type AgentClient interface {
 	Change(ctx context.Context, changeID string) (ChangeView, error)
 	Changes(ctx context.Context, f ChangeFilter) ([]ChangeView, error)
 	Preflight(ctx context.Context, moduleID string) (ModuleStatus, error)
+	// Journal answers ErrAnswerTooLarge when limit entries are too many at once.
 	Journal(ctx context.Context, afterSeq int64, limit int) ([]JournalEntry, error)
 	Ack(ctx context.Context, seq int64) error
 	AgentChangeOps
