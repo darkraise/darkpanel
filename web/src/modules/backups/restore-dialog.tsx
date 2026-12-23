@@ -113,7 +113,9 @@ function Overwritten({ snapshot, kind, paths, folder }: { snapshot: Snapshot; ki
     ],
     database: [
       `Database ${name.slice(slash + 1)} on ${name.slice(0, slash)} is overwritten`,
+      "Tables in the dump lose what was added to them since, such as indexes and triggers.",
       "Tables and other objects that are not in the dump stay.",
+      "The review names partitions that do not.",
       "Darkpanel first dumps the current database into a pre-restore snapshot.",
     ],
     globals: [
@@ -232,9 +234,15 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
             <Alert variant="warning">
               <AlertTitle as="h3">Not confirmed complete</AlertTitle>
               <AlertDescription>
-                {kind === "globals"
-                  ? "This host has no record that the dump finished, so it is restored only as a copy."
-                  : "This host has no record that the dump finished, so it never replaces an existing database. Check the data before you use it."}
+                {kind === "globals" ? (
+                  "This host has no record that the dump finished, so it is restored only as a copy."
+                ) : (
+                  <>
+                    <span className="block">This host has no record that the dump finished, so it never replaces an existing database.</span>
+                    <span className="block">If it was cut short, the new database lacks data.</span>
+                    <span className="block">PostgreSQL's restore then says so, MySQL's may not.</span>
+                  </>
+                )}
               </AlertDescription>
             </Alert>
           )}

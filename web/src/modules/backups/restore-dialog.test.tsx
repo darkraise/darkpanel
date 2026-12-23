@@ -245,7 +245,9 @@ describe("in place", () => {
     const form = await restore(user, "4f9c2a1b")
     await user.click(mode("Restore in place"))
     const warning = within(form).getByText("Database shop on shop-db is overwritten").parentElement!
-    expect(warning.textContent).toContain("Tables and other objects that are not in the dump stay.")
+    for (const text of ["Tables in the dump lose what was added to them since, such as indexes and triggers.", "Tables and other objects that are not in the dump stay.", "The review names partitions that do not."]) {
+      expect(within(warning).getByText(text)).toBeTruthy()
+    }
     await user.type(screen.getByLabelText("New database name (optional)"), "Shop")
     expect(within(form).getByText("Use lower case letters, digits and underscores, at most 63")).toBeTruthy()
     await user.clear(screen.getByLabelText("New database name (optional)"))
@@ -268,7 +270,8 @@ describe("an unconfirmed dump", () => {
   test("of a database goes into a new database only, and a refused name shows at its field", async () => {
     const { user } = setup({ ...rebuilt, [`${HOST}/backups.restore.inplace/v1/plan`]: problem(400, "request.invalid_input", "instance shop-db already has a database shop", "/newName") })
     const form = await restore(user, "4f9c2a1b")
-    expect(within(form).getByText("Not confirmed complete")).toBeTruthy()
+    const notice = within(form).getByText("Not confirmed complete").parentElement!
+    for (const text of ["If it was cut short, the new database lacks data.", "PostgreSQL's restore then says so, MySQL's may not."]) expect(within(notice).getByText(text)).toBeTruthy()
     expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Restore a copy", "Restore into a new database"])
     await user.click(mode("Restore into a new database"))
     await review(user)
