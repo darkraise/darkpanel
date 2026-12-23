@@ -128,8 +128,15 @@ func TestMTU(t *testing.T) {
 		{"one host, for its devices", []Host{web3}, 1370},
 		{"a host that has not said", []Host{web1, {}}, 1420},
 	} {
-		if got := MTU(tt.hosts); got != tt.want {
+		if got, _ := MTU(tt.hosts); got != tt.want {
 			t.Errorf("%s: %d, want %d", tt.name, got, tt.want)
 		}
+	}
+	web1.Name, web2.Name, web3.Name = "web-1", "web-2", "web-3"
+	if _, of := MTU([]Host{web1, web3, web2}); of != "web-3" {
+		t.Errorf("%q has the smallest MTU", of)
+	}
+	if _, of := MTU([]Host{web1, web2}); of != "" {
+		t.Errorf("%q has a smaller MTU than needed", of)
 	}
 }

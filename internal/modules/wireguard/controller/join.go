@@ -47,7 +47,8 @@ type addition struct {
 	fleet     *fleet
 	joiners   []*joiner // the new ones among its members
 	needs     []needed
-	mtuBefore int // of a network that stands; 0 for a new one
+	mtuBefore int    // of a network that stands; 0 for a new one
+	narrow    string // the host that needs the smallest MTU
 	now       time.Time
 }
 
@@ -175,7 +176,8 @@ func (a *addition) place(replies map[string]reply) error {
 		}
 		j.address, a.lastHost, used = next, next, append(used, next)
 	}
-	needed := mesh.MTU(a.views())
+	needed, narrow := mesh.MTU(a.views())
+	a.narrow = narrow
 	if a.mtu == 0 || a.mtuBefore != 0 && needed < a.mtu {
 		a.mtu = needed
 	}

@@ -112,25 +112,26 @@ func FreePort(first uint16, used ...[]uint16) (uint16, bool) {
 
 // MTU is the largest one with which no packet between hosts leaves in two
 // pieces. The sender's interface decides that, so the smallest one that any of
-// them sends through counts for all.
-func MTU(hosts []Host) int {
+// them sends through counts for all. The second result names the host that has
+// it; empty when none needs less than WireGuard's own.
+func MTU(hosts []Host) (mtu int, of string) {
 	path := MaxMTU + tunnelBytes
-	narrow := func(mtu int) {
-		if mtu > 0 {
-			path = min(path, mtu)
+	narrow := func(h Host, mtu int) {
+		if mtu > 0 && mtu < path {
+			path, of = mtu, h.Name
 		}
 	}
 	for i, h := range hosts {
 		for j, o := range hosts {
 			if i != j {
-				narrow(h.mtuTo(o.Endpoint.Addr()))
+				narrow(h, h.mtuTo(o.Endpoint.Addr()))
 			}
 		}
 	}
 	if len(hosts) == 1 { // it is there for its devices, which come from anywhere
-		narrow(hosts[0].mtuTo(netip.Addr{}))
+		narrow(hosts[0], hosts[0].mtuTo(netip.Addr{}))
 	}
-	return TunnelMTU(path)
+	return TunnelMTU(path), of
 }
 
 // TunnelMTU is the MTU of a network whose packets leave through an interface

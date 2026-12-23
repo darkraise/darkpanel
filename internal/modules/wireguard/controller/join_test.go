@@ -189,6 +189,15 @@ func TestHostAddMTU(t *testing.T) {
 	if got := e.office().Network.MTU; got != 1320 {
 		t.Errorf("without web-3 the MTU is %d, and nothing raises it", got)
 	}
+
+	// It may be a host that was there before that needs it by now.
+	e.sql(`UPDATE wireguard_networks SET mtu = 1420`)
+	e.settle(func(host string, o *controller.Observation) {
+		if host == "web-2" {
+			o.Addresses = []mesh.HostAddress{{Interface: "eth0", Address: netip.MustParsePrefix("203.0.113.2/24"), MTU: 1450, Default: true}}
+		}
+	})
+	e.says(e.planned("host.add", mesh.HostAddInput{Network: "office", HostID: "ctl"}), "- MTU 1420", "+ MTU 1370, for web-2")
 }
 
 func TestApplyAsksNoHost(t *testing.T) {

@@ -48,7 +48,7 @@ func (h hostAdd) Plan(ctx context.Context, env core.Env, in mesh.HostAddInput) (
 	}
 	lines := a.lines()
 	if a.mtu != a.mtuBefore {
-		lines = append(lines, line("-", "MTU %d", a.mtuBefore), line("+", "MTU %d, for %s", a.mtu, a.joiners[0].name))
+		lines = append(lines, line("-", "MTU %d", a.mtuBefore), line("+", "MTU %d, for %s", a.mtu, a.narrow))
 	}
 	return outcome(a.hash(), lines), nil
 }
