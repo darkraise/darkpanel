@@ -1,10 +1,13 @@
 package cloudflare
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +26,38 @@ func (r *dnsRig) undo(changeID string) {
 	if v := acUndo(r.T, r.eng, changeID); v.State != core.StateReverted {
 		r.Fatalf("the undo of %s ends %s", changeID, dnsOutcome(v, nil))
 	}
+}
+
+// undoRefused asks for an undo that has to be refused, and tells why. The change
+// and its effect have to stay as they were.
+func (r *dnsRig) undoRefused(changeID string) string {
+	r.Helper()
+	change := func() any {
+		v, err := r.eng.Change(context.Background(), changeID)
+		if err != nil {
+			r.Fatal(err)
+		}
+		return []any{v, r.effect(changeID)}
+	}
+	was := change()
+	_, err := r.eng.Undo(context.Background(), acAdmin, changeID, nil)
+	if err == nil {
+		r.Fatalf("the undo of %s is not refused", changeID)
+	}
+	if now := change(); !reflect.DeepEqual(now, was) {
+		r.Errorf("the refused undo leaves\n%+v\nof\n%+v", now, was)
+	}
+	return string(errcode.From(err).Code) + ": " + errcode.From(err).Detail
+}
+
+// recordID is the id of the record that the change made or found.
+func (r *dnsRig) recordID(changeID string) string {
+	r.Helper()
+	_, id, err := recordOf(r.effect(changeID).Resource)
+	if err != nil {
+		r.Fatal(err)
+	}
+	return id
 }
 
 func TestDNSUndo(t *testing.T) {
@@ -181,39 +216,21 @@ func TestDNSUndoBasisOfARefusedUndo(t *testing.T) {
 func TestDNSUndoOfALostEdit(t *testing.T) {
 	r := newDNSRig(t)
 	id := r.add(fake.Record{Type: "A", Name: "www.example.com", Content: "203.0.113.10"})[0]
-	pv := r.mustPlan("update", fmt.Sprintf(`"record":%q,"name":"www.example.com","ttl":300`, id))
-	r.srv.Cloud().Fail(http.MethodPatch, r.path("/dns_records/"+id), cloudfake.Fault{LoseResponse: true})
-	cv, err := r.apply(pv)
-	if err != nil || cv.State != core.StateNeedsRepair {
-		t.Fatalf("an edit without an answer: %s", dnsOutcome(cv, err))
-	}
+	cv := r.applyLost(r.mustPlan("update", fmt.Sprintf(`"record":%q,"name":"www.example.com","ttl":300`, id)), http.MethodPatch, "/dns_records/"+id)
 	if err := r.elsewhere().DeleteDNSRecord(t.Context(), r.zone, id); err != nil {
 		t.Fatal(err)
 	}
-	r.h.clock.Advance(11 * time.Minute)
 	before := len(r.writes())
 
 	// There is nothing left that could be taken back, so the change can only end as it is.
-	resolve := func(resolution string) error {
-		_, err := r.eng.Resolve(t.Context(), acAdmin, cv.ID, 1, core.ResolveRequest{Resolution: resolution})
-		return err
-	}
-	if err := resolve(core.ResolutionReconcile); dnsCode(err) != errcode.InvalidInput {
+	if err := r.resolve(cv.ID, core.ResolutionReconcile); dnsCode(err) != errcode.InvalidInput {
 		t.Errorf("reconciled with a record that is gone: %v, want %s", err, errcode.InvalidInput)
 	}
-	if err := resolve(core.ResolutionAccept); err != nil {
+	if err := r.resolve(cv.ID, core.ResolutionAccept); err != nil {
 		t.Fatal(err)
 	}
-	if v := acUndo(t, r.eng, cv.ID); v.State != core.StateKept || r.locks(cv.ID) != nil {
-		t.Errorf("the change ends %s with the locks %v, want it kept", dnsOutcome(v, nil), r.locks(cv.ID))
-	}
-
-	// The record can also go right before the inverse.
-	e := r.effect(cv.ID)
-	gone := core.Effect{Kind: core.EffectModify, Resource: e.Resource, Before: e.Before, Post: &core.StateDoc{State: json.RawMessage("null")}}
-	_, err = r.c.recordUpdate().Handler.Inverse(t.Context(), r.h.env(cv.ID), gone)
-	if e := apWantCode(t, err, errcode.CloudConflict); e.Detail != "the record is gone; nothing is left to undo" || !core.IsDefinite(err) {
-		t.Errorf("the inverse of an edit whose record is gone: %v", err)
+	if got := r.repair(cv.ID); got != core.StateKept || r.locks(cv.ID) != nil {
+		t.Errorf("the change ends %s with the locks %v, want it kept", got, r.locks(cv.ID))
 	}
 	if got := r.writes()[before:]; len(got) != 0 {
 		t.Errorf("wrote %v", got)
@@ -257,23 +274,87 @@ func TestDNSInverseWritesNothing(t *testing.T) {
 	r.undo(cv.ID)
 }
 
+// TestDNSInverseChecksAgain: what comes between the check of an undo and its
+// write refuses it as well. The change then holds the name, and says what a
+// person can do all the same.
+func TestDNSInverseChecksAgain(t *testing.T) {
+	for name, way := range map[string]func(r *dnsRig, changeID, mx string){
+		"take it back and repair": func(r *dnsRig, changeID, mx string) {
+			if err := r.elsewhere().DeleteDNSRecord(t.Context(), r.zone, mx); err != nil {
+				t.Fatal(err)
+			}
+			if got := r.repair(changeID); got != core.StateReverted || len(r.srv.Records(r.zone)) != 0 {
+				t.Errorf("the repair ends %s with %+v", got, r.srv.Records(r.zone))
+			}
+		},
+		"release and override": func(r *dnsRig, changeID, _ string) {
+			if _, err := r.eng.Release(t.Context(), acAdmin, changeID, "mail does not matter here", nil); err != nil {
+				t.Fatal(err)
+			}
+			r.do("delete", fmt.Sprintf(`"record":%q,"name":"api.example.com","overrides":["cloudflare.mail"]`, r.recordID(changeID)))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDNSRig(t)
+			cv := r.do("create", `"name":"api.example.com","type":"A","content":"203.0.113.10"`)
+			before := len(r.writes())
+			release := r.toCheck(func() {
+				if _, err := r.eng.Undo(t.Context(), acAdmin, cv.ID, nil); err != nil {
+					t.Fatal(err)
+				}
+			})
+			mx := r.add(fake.Record{Type: "MX", Name: "example.com", Content: "api.example.com", Priority: 10})[0]
+			release()
+			got := dnsOutcome(r.settled(cv.ID, core.StateUndoing), nil)
+			if want := "needs_repair: core.needs_repair: the undo stopped at effect 1 (" + r.effect(cv.ID).Resource + "), which is made: example.com has changed since: " +
+				"api.example.com receives the mail of example.com and would have no address; take back what changed and repair this change, " +
+				"or release it and use Delete on the DNS page, where this can be overridden"; got != want {
+				t.Errorf("%s\nwant %s", got, want)
+			}
+			if got := r.writes()[before:]; !slices.Equal(got, []string{"DELETE /zones/{zone}/dns_records/" + strings.Repeat("0", 32)}) {
+				t.Errorf("sent %v, want only the question whether the token may write", got)
+			}
+			way(r, cv.ID, mx)
+		})
+	}
+}
+
+// TestDNSInverseBesideAnother: a record that comes to the name after the check
+// keeps the old one away. The change locks the name, so only Cloudflare's own
+// page can remove that one.
+func TestDNSInverseBesideAnother(t *testing.T) {
+	r := newDNSRig(t)
+	id := r.add(fake.Record{Type: "A", Name: "api.example.com", Content: "203.0.113.10"})[0]
+	cv := r.do("delete", fmt.Sprintf(`"record":%q,"name":"api.example.com"`, id))
+	release := r.toCheck(func() {
+		if _, err := r.eng.Undo(t.Context(), acAdmin, cv.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	other := r.add(fake.Record{Type: "CNAME", Name: "api.example.com", Content: "x.example.net"})[0]
+	release()
+	if got, want := dnsOutcome(r.settled(cv.ID, core.StateUndoing), nil), "which is made: api.example.com has a CNAME record; delete it or change it first; "+
+		"settle that at Cloudflare and repair this change, or release it"; !strings.HasSuffix(got, want) {
+		t.Errorf("%s\nwant it to end with %s", got, want)
+	}
+	if err := r.elsewhere().DeleteDNSRecord(t.Context(), r.zone, other); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.repair(cv.ID); got != core.StateReverted {
+		t.Errorf("the repair ends %s", got)
+	}
+}
+
 // TestDNSObserveLost: a creation whose answer was lost is found by its kind and
 // name, and then by the marker, or by its value when the comment had no room
 // for that.
 func TestDNSObserveLost(t *testing.T) {
 	r := newDNSRig(t)
 	long := strings.Repeat("x", 80)
-	lost := func(members string, f cloudfake.Fault) core.ChangeView {
+	lost := func(members string) core.ChangeView {
 		t.Helper()
-		pv := r.mustPlan("create", members)
-		r.srv.Cloud().Fail(http.MethodPost, r.path("/dns_records"), f)
-		cv, err := r.apply(pv)
-		if err != nil || cv.State != core.StateNeedsRepair {
-			t.Fatalf("%s: %s", members, dnsOutcome(cv, err))
-		}
-		return cv
+		return r.applyLost(r.mustPlan("create", members), http.MethodPost, "/dns_records")
 	}
-	stored := cloudfake.Fault{LoseResponse: true}
 	observe := func(cv core.ChangeView) (matches int, resource string) {
 		t.Helper()
 		got, err := r.eng.Observe(context.Background(), acAdmin, cv.ID, 1)
@@ -284,6 +365,9 @@ func TestDNSObserveLost(t *testing.T) {
 		if o.Matches == 0 && string(o.Current.State) != "null" || o.Matches == 1 && string(o.Current.State) != string(got.Effect.After.State) || o.Matches > 1 && len(o.Candidates) != o.Matches {
 			t.Errorf("%s: observed %+v of %+v", cv.ID, o, got.Effect)
 		}
+		if marked := strings.Contains(got.Effect.Resource, "/darkpanel:"); o.Matches == 1 && o.Exclusive != marked {
+			t.Errorf("%s: the record is no other's: %t, want %t", got.Effect.Resource, o.Exclusive, marked)
+		}
 		return o.Matches, o.Resource
 	}
 	last := func() string {
@@ -291,11 +375,11 @@ func TestDNSObserveLost(t *testing.T) {
 		return "cloudflare.record:" + r.zone + "/" + list[len(list)-1].ID
 	}
 
-	marked := lost(`"name":"www.example.com","type":"A","content":"203.0.113.10","comment":"note"`, stored)
+	marked := lost(`"name":"www.example.com","type":"A","content":"203.0.113.10","comment":"note"`)
 	if n, at := observe(marked); n != 1 || at != last() {
 		t.Errorf("by its marker: %d matches at %s, want %s", n, at, last())
 	}
-	plain := lost(fmt.Sprintf(`"name":"mx.example.com","type":"MX","content":"mx.example.net","priority":10,"comment":%q`, long), stored)
+	plain := lost(fmt.Sprintf(`"name":"mx.example.com","type":"MX","content":"mx.example.net","priority":10,"comment":%q`, long))
 	if n, at := observe(plain); n != 1 || at != last() {
 		t.Errorf("by its value: %d matches at %s, want %s", n, at, last())
 	}
@@ -319,19 +403,461 @@ func TestDNSObserveLost(t *testing.T) {
 	// part of an address range has a slash.
 	id := r.add(fake.Record{Type: "NS", Name: "0/25.example.com", Content: "ns1.example.net"})[0]
 	gone := r.do("delete", fmt.Sprintf(`"record":%q,"name":"0/25.example.com"`, id))
-	r.srv.Cloud().Fail(http.MethodPost, r.path("/dns_records"), stored)
-	if v := acUndo(t, r.eng, gone.ID); v.State != core.StateNeedsRepair {
-		t.Fatalf("an undo without an answer: %s", dnsOutcome(v, nil))
-	}
+	r.undoLost(gone.ID, http.MethodPost, "/dns_records")
 	if got, err := r.eng.Observe(t.Context(), acAdmin, gone.ID, 1); err != nil || got.Observation.Matches != 1 || got.Observation.Resource != last() {
 		t.Errorf("the record that a lost undo made: %+v, %v; want %s", got.Observation, err, last())
 	}
 
-	never := lost(`"name":"api.example.com","type":"A","content":"203.0.113.10"`, cloudfake.Fault{Status: http.StatusBadGateway})
+	r.srv.Cloud().Fail(http.MethodPost, r.path("/dns_records"), cloudfake.Fault{Status: http.StatusBadGateway})
+	never, err := r.apply(r.mustPlan("create", `"name":"api.example.com","type":"A","content":"203.0.113.10"`))
+	if err != nil || never.State != core.StateNeedsRepair {
+		t.Fatalf("a creation that failed: %s", dnsOutcome(never, err))
+	}
 	if n, _ := observe(never); n != 0 {
 		t.Errorf("one that was never made: %d matches", n)
 	}
 	if e := r.effect(marked.ID); e.State != core.EffectUnresolved || !strings.HasPrefix(e.Resource, "cloudflare.record:?"+r.zone+"/A/www.example.com/darkpanel:") {
 		t.Errorf("the effect of a lost creation: %+v", e)
+	}
+}
+
+// TestDNSUndoCheck: what came after a change refuses its undo before anything
+// is claimed, so the change stays as it was.
+func TestDNSUndoCheck(t *testing.T) {
+	address := fake.Record{Type: "A", Name: "api.example.com", Content: "203.0.113.10", TTL: 300}
+	const (
+		create  = `"name":"api.example.com","type":"A","content":"203.0.113.10"`
+		gone    = "cloud.conflict: the record is gone; nothing is left to undo"
+		changed = "cloud.conflict: the record is no longer as this change left it: it was changed again, here or at Cloudflare"
+		used    = "cloudflare.record_locked: agents.example.com is in use by the agent of vps-1"
+	)
+	remove := func(r *dnsRig, id string) {
+		if err := r.elsewhere().DeleteDNSRecord(t.Context(), r.zone, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		was             fake.Record // the record that is changed or deleted
+		action, members string
+		since           func(r *dnsRig, id string) // id is that of the changed record
+		want            string
+	}{
+		"the new record is gone": {action: "create", members: create, since: remove, want: gone},
+		"the new record was changed": {action: "create", members: create, want: changed,
+			since: func(r *dnsRig, id string) { r.edit(id, func(rec *records.Record) { rec.TTL = 60 }) }},
+		"the edited record is gone": {address, "update", `"ttl":60`, remove, gone},
+		"the comment of the edited record was changed": {address, "update", `"ttl":60`,
+			func(r *dnsRig, id string) { r.edit(id, func(rec *records.Record) { rec.Comment = "mine" }) }, changed},
+		"another record keeps the deleted one away": {address, "delete", "",
+			func(r *dnsRig, _ string) {
+				r.add(fake.Record{Type: "CNAME", Name: "api.example.com", Content: "x.example.net"})
+			},
+			"cloud.conflict: api.example.com has a CNAME record; delete it or change it first"},
+		"another record keeps the old name": {address, "update", `"newName":"web.example.com"`,
+			func(r *dnsRig, _ string) {
+				r.add(fake.Record{Type: "CNAME", Name: "api.example.com", Content: "x.example.net"})
+			},
+			"cloud.conflict: api.example.com has a CNAME record; delete it or change it first"},
+		"somebody made the deleted record again": {address, "delete", "", func(r *dnsRig, _ string) { r.add(address) },
+			"cloud.conflict: the same record exists already"},
+		"the quota is used up": {address, "delete", "",
+			func(r *dnsRig, _ string) {
+				r.add(fake.Record{Type: "TXT", Name: "txt.example.com", Content: `"x"`})
+				r.srv.EditZone(r.zone, func(z *fake.Zone) { z.Quota = 1 })
+			},
+			"cloudflare.record_quota: example.com holds 1 of 1 records"},
+		"the domain is no longer active": {action: "create", members: create,
+			since: func(r *dnsRig, _ string) { r.srv.EditZone(r.zone, func(z *fake.Zone) { z.Status = "moved" }) },
+			want:  "cloudflare.record_locked: example.com is not active at Cloudflare (moved); its records are shown only"},
+		"the new record gives a name in use its address": {action: "create", members: `"name":"agents.example.com","type":"A","content":"203.0.113.10"`,
+			since: func(r *dnsRig, _ string) { r.names.set(dnsInUse(dnsAgents)) },
+			want:  used + ", and this change would take its address away; " + dnsAgents.Advice},
+		"the old record would put a name in use behind the proxy": {fake.Record{Type: "A", Name: "agents.example.com", Content: "203.0.113.10", Proxied: true},
+			"update", `"proxied":false,"overrides":["cloudflare.origin"]`, func(r *dnsRig, _ string) { r.names.set(dnsInUse(dnsAgents)) },
+			used + ", which cannot pass Cloudflare's proxy; " + dnsAgents.Advice},
+		"a source of names in use cannot be read": {action: "create", members: create,
+			since: func(r *dnsRig, _ string) { r.names.set(core.UsedNames{Unread: []string{"the DERP module"}}) },
+			want:  "cloudflare.record_locked: Darkpanel cannot read which names the DERP module uses, so it changes no record; the controller's log says why"},
+		"mail goes to the new address": {action: "create", members: create,
+			since: func(r *dnsRig, _ string) {
+				r.add(fake.Record{Type: "MX", Name: "example.com", Content: "api.example.com", Priority: 10})
+			},
+			want: "cloud.conflict: example.com has changed since: api.example.com receives the mail of example.com and would have no address; use Delete on the DNS page, where this can be overridden"},
+		"mail goes to the new name": {address, "update", `"newName":"web.example.com"`,
+			func(r *dnsRig, _ string) {
+				r.add(fake.Record{Type: "MX", Name: "exam\u202eple.example.com", Content: "web.example.com", Priority: 10})
+			},
+			`cloud.conflict: example.com has changed since: web.example.com receives the mail of exam\u202eple.example.com and would have no address; use Edit on the DNS page, where this can be overridden`},
+		"the deleted record takes a name from a wildcard": {fake.Record{Type: "TXT", Name: "api.example.com", Content: `"x"`}, "delete", "",
+			func(r *dnsRig, _ string) {
+				r.add(fake.Record{Type: "A", Name: "*.example.com", Content: "203.0.113.10"})
+			},
+			"cloud.conflict: example.com has changed since: api.example.com is answered by *.example.com today. With this record it has no address; use Add record on the DNS page, where this can be overridden"},
+		"the same for a kind that nobody can add here": {fake.Record{Type: "TLSA", Name: "api.example.com", Content: "3 1 1 ABCD",
+			Data: `{"certificate":"ABCD","matching_type":1,"selector":1,"usage":3}`}, "delete", "",
+			func(r *dnsRig, _ string) {
+				r.add(fake.Record{Type: "A", Name: "*.example.com", Content: "203.0.113.10"})
+			},
+			"cloud.conflict: example.com has changed since: api.example.com is answered by *.example.com today. With this record it has no address; add the record at Cloudflare, since the DNS page has no form for TLSA records"},
+		"the token may only read": {action: "create", members: create,
+			since: func(r *dnsRig, _ string) { r.srv.SetPermissions(fake.PermZoneRead, fake.PermDNSRead) },
+			want: "cloudflare.record_locked: the stored token may not change records of example.com; " +
+				"add DNS: Edit to it at Cloudflare, where its value stays the same, or connect a better one"},
+		"Cloudflare is down": {action: "create", members: create, since: func(r *dnsRig, _ string) { r.down(http.MethodGet, "/dns_records") },
+			want: "cloud.unavailable: Cloudflare did not answer in time"},
+		"the account is disconnected": {action: "create", members: create,
+			since: func(r *dnsRig, _ string) {
+				cfWrite(t, r.h.db, func(ctx context.Context, tx *sql.Tx) error { return deleteAccount(ctx, tx, acAccountChange) })
+			},
+			want: "cloud.not_connected: no Cloudflare account is connected"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDNSRig(t)
+			members := tc.members
+			if tc.action != "create" {
+				members = strings.TrimSuffix(fmt.Sprintf(`"record":%q,"name":%q,%s`, r.add(tc.was)[0], tc.was.Name, members), ",")
+			}
+			cv := r.do(tc.action, members)
+			tc.since(r, r.recordID(cv.ID))
+			stored := r.srv.Records(r.zone)
+			if got := r.undoRefused(cv.ID); got != tc.want {
+				t.Errorf("%s\nwant %s", got, tc.want)
+			}
+			if now := r.srv.Records(r.zone); !slices.Equal(now, stored) {
+				t.Errorf("the refused undo leaves the records\n%+v\nof\n%+v", now, stored)
+			}
+		})
+	}
+}
+
+// TestDNSUndoCheckBesideTheSame: a record that stood beside the old one from
+// the start can have its value by now, and Cloudflare holds no two alike.
+func TestDNSUndoCheckBesideTheSame(t *testing.T) {
+	for action, members := range map[string]string{"delete": "", "update": `,"content":"203.0.113.12"`} {
+		r := newDNSRig(t)
+		ids := r.add(
+			fake.Record{Type: "A", Name: "api.example.com", Content: "203.0.113.10"},
+			fake.Record{Type: "A", Name: "api.example.com", Content: "203.0.113.11"},
+		)
+		cv := r.do(action, fmt.Sprintf(`"record":%q,"name":"api.example.com"`, ids[0])+members)
+		r.edit(ids[1], func(rec *records.Record) { rec.Content = "203.0.113.10" })
+		if got, want := r.undoRefused(cv.ID), "cloud.conflict: the same record exists already"; got != want {
+			t.Errorf("%s: %s\nwant %s", action, got, want)
+		}
+	}
+}
+
+// TestDNSUndoCheckOfNothing: a change that made nothing leaves nothing to check.
+func TestDNSUndoCheckOfNothing(t *testing.T) {
+	r := newDNSRig(t)
+	for _, effects := range [][]core.Effect{nil, {{Kind: core.EffectCreate, State: core.EffectSkipped}}} {
+		if err := r.c.recordCreate().Handler.UndoCheck(t.Context(), r.h.env("c1"), effects); err != nil {
+			t.Errorf("of %+v: %v", effects, err)
+		}
+	}
+	if got := r.requests(0); len(got) != 0 {
+		t.Errorf("it asks %v", got)
+	}
+}
+
+// TestDNSUndoOfWhatStoodTogether: records that shared a name before a deletion
+// may do so again, unlike one that came since.
+func TestDNSUndoOfWhatStoodTogether(t *testing.T) {
+	r := newDNSRig(t)
+	address := func(content string) fake.Record {
+		return fake.Record{Type: "A", Name: "sub.example.com", Content: content}
+	}
+	ids := r.add(fake.Record{Type: "NS", Name: "sub.example.com", Content: "ns1.example.net"}, address("203.0.113.10"))
+	cv := r.do("delete", fmt.Sprintf(`"record":%q,"name":"sub.example.com","overrides":["cloudflare.names"]`, ids[0]))
+	v := r.effect(cv.ID)
+	made := []core.Effect{{Kind: v.Kind, Resource: v.Resource, Before: v.Before, After: v.After, State: v.State}}
+	env := r.h.env(cv.ID)
+	env.Names = r.names
+	check := func() error { return r.c.recordDelete().Handler.UndoCheck(t.Context(), env, made) }
+	if err := check(); err != nil {
+		t.Errorf("beside the address that stood there: %v", err)
+	}
+	r.undo(r.do("delete", fmt.Sprintf(`"record":%q,"name":"sub.example.com"`, ids[1])).ID)
+	if err := check(); err != nil {
+		t.Errorf("beside the same address under a new id: %v", err)
+	}
+	r.add(address("203.0.113.11"))
+	if e := apWantCode(t, check(), errcode.CloudConflict); e.Detail != "sub.example.com has an A record; delete it or change it first" {
+		t.Errorf("beside a new address: %q", e.Detail)
+	}
+}
+
+// TestDNSUndoCheckWaits: the check before an undo waits for the gate like a
+// change, and then as long as a read for Cloudflare. That is less than the
+// engine waits before it undoes without an answer.
+func TestDNSUndoCheckWaits(t *testing.T) {
+	r := newDNSRig(t)
+	cv := r.do("create", `"name":"api.example.com","type":"A","content":"203.0.113.10"`)
+	undo := func() *applying {
+		a := &applying{done: make(chan struct{})}
+		go func() {
+			defer close(a.done)
+			_, a.err = r.eng.Undo(context.Background(), acAdmin, cv.ID, nil)
+		}()
+		return a
+	}
+	r.c.gate <- struct{}{} // another change is being written
+	a := undo()
+	r.waiting(1, a)
+	r.h.clock.Advance(10 * time.Second)
+	if got := a.end(t); got != "lock.held: another record change is still being written at Cloudflare" {
+		t.Errorf("behind another change: %s", got)
+	}
+	<-r.c.gate
+
+	arrived, release := r.srv.Cloud().Hold(http.MethodGet, r.path("/dns_records"))
+	a = undo()
+	dnsWait(t, "the question for the records", arrived)
+	r.h.clock.Advance(20*time.Second - time.Nanosecond)
+	select {
+	case <-a.done:
+		t.Fatalf("it ended early: %s", a.end(t))
+	case <-time.After(20 * time.Millisecond):
+	}
+	r.h.clock.Advance(time.Nanosecond)
+	if a.end(t); dnsCode(a.err) != errcode.CloudUnavailable {
+		t.Errorf("without an answer of Cloudflare: %v, want %s", a.err, errcode.CloudUnavailable)
+	}
+	release()
+	r.undo(cv.ID)
+}
+
+// TestDNSUndoGuards: an undo hits what the change itself left without asking
+// anybody, and is refused for what came to rest on the change.
+func TestDNSUndoGuards(t *testing.T) {
+	address := func(name string) fake.Record {
+		return fake.Record{Type: "A", Name: name, Content: "203.0.113.10", TTL: 1}
+	}
+	const public = "cloud.conflict: example.com has changed since: 203.0.113.10 becomes public. An undo cannot hide it again; use Edit on the DNS page, where this can be overridden"
+	for name, tc := range map[string]struct {
+		was             []fake.Record // the first one is changed
+		action, members string
+		later           string // a creation that comes after the change, a change of the second record, or "" for its deletion at Cloudflare
+		want            string // "" when the undo has to work
+	}{
+		"a first MX record": {action: "create", members: `"name":"example.com","type":"MX","content":"mx.example.net","priority":10`},
+		"an SPF text": {was: []fake.Record{{Type: "TXT", Name: "example.com", Content: `"v=spf1 -all"`, TTL: 1}}, action: "update",
+			members: `"content":"v=spf1 mx -all","overrides":["cloudflare.mail"]`},
+		"the proxy of the only record of an address": {was: []fake.Record{address("shop.example.com")}, action: "update", members: `"proxied":true`},
+		"an added address that mail goes to": {was: []fake.Record{address("mail.example.com")}, action: "create",
+			members: `"name":"mail.example.com","type":"A","content":"203.0.113.11"`, later: `"name":"example.com","type":"MX","content":"mail.example.com","priority":10`,
+			want: "cloud.conflict: example.com has changed since: mail.example.com receives the mail of example.com and would answer another address; use Delete on the DNS page, where this can be overridden"},
+		"a second address of a mail server, once the first is gone": {
+			was:    []fake.Record{{Type: "MX", Name: "example.com", Content: "mail.example.com", Priority: 10}, address("mail.example.com")},
+			action: "create", members: `"name":"mail.example.com","type":"A","content":"203.0.113.11","overrides":["cloudflare.mail"]`,
+			want: "cloud.conflict: example.com has changed since: mail.example.com receives the mail of example.com and would have no address; use Delete on the DNS page, where this can be overridden"},
+		"the same of a service": {
+			was: []fake.Record{{Type: "SRV", Name: "_imap._tcp.example.com", Content: "1 143 mail.example.com", Priority: 10,
+				Data: `{"port":143,"priority":10,"target":"mail.example.com","weight":1}`}, address("mail.example.com")},
+			action: "create", members: `"name":"mail.example.com","type":"A","content":"203.0.113.11","overrides":["cloudflare.mail"]`,
+			want: "cloud.conflict: example.com has changed since: mail.example.com serves _imap._tcp.example.com and would have no address; use Delete on the DNS page, where this can be overridden"},
+		"the proxy, once the other record of the address has it too": {was: []fake.Record{address("shop.example.com"), address("api.example.com")}, action: "update",
+			members: `"proxied":true`, later: `"proxied":true`, want: public},
+		"the proxy, once a new record hides the address": {was: []fake.Record{address("shop.example.com")}, action: "update", members: `"proxied":true`,
+			later: `"name":"api.example.com","type":"A","content":"203.0.113.10","proxied":true`, want: public},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDNSRig(t)
+			ids := r.add(tc.was...)
+			stored := r.srv.Records(r.zone)
+			of := func(i int, members string) string {
+				return fmt.Sprintf(`"record":%q,"name":%q,%s`, ids[i], tc.was[i].Name, members)
+			}
+			members := tc.members
+			if tc.action == "update" {
+				members = of(0, members)
+			}
+			cv := r.do(tc.action, members)
+			switch {
+			case tc.want == "":
+				r.undo(cv.ID)
+				if now := r.srv.Records(r.zone); !slices.Equal(now, stored) {
+					t.Errorf("the undo leaves\n%+v\nof\n%+v", now, stored)
+				}
+				return
+			case tc.later == "":
+				if err := r.elsewhere().DeleteDNSRecord(t.Context(), r.zone, ids[1]); err != nil {
+					t.Fatal(err)
+				}
+			case strings.Contains(tc.later, `"name"`):
+				r.do("create", tc.later)
+			default:
+				r.do("update", of(1, tc.later))
+			}
+			if got := r.undoRefused(cv.ID); got != tc.want {
+				t.Errorf("%s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDNSUndoWindow: a later change ends the undo of an earlier one only when
+// it touches the same name, and it says that of the same record in its own
+// words. Once the later change is undone, the earlier one can be again.
+func TestDNSUndoWindow(t *testing.T) {
+	r := newDNSRig(t)
+	add := func(name, more string) core.ChangeView {
+		return r.do("create", fmt.Sprintf(`"name":%q,%s`, name, more))
+	}
+	const a = `"type":"A","content":"203.0.113.10"`
+	first := add("www.example.com", a)
+	add("api.example.com", a)
+	r.undo(first.ID)
+
+	first = add("mail.example.com", a)
+	later := r.do("update", fmt.Sprintf(`"record":%q,"name":"mail.example.com","ttl":300`, r.recordID(first.ID)))
+	if got, want := r.undoRefused(first.ID), "cloud.conflict: the record is no longer as this change left it: it was changed again, here or at Cloudflare"; got != want {
+		t.Errorf("after a change of the record: %s\nwant %s", got, want)
+	}
+	r.undo(later.ID)
+	r.undo(first.ID)
+
+	first = add("txt.example.com", a)
+	later = add("txt.example.com", `"type":"TXT","content":"x"`)
+	if got, want := r.undoRefused(first.ID), "core.undo_conflict: lock cloudflare.dns:txt.example.com was taken by a later change"; got != want {
+		t.Errorf("after a change of another record on the name: %s\nwant %s", got, want)
+	}
+	r.undo(later.ID)
+	r.undo(first.ID)
+	if left := r.srv.Records(r.zone); len(left) != 1 || left[0].Name != "api.example.com" {
+		t.Errorf("the domain holds %+v, want api.example.com alone", left)
+	}
+}
+
+// TestDNSIdleName: the address of a name that only offline hosts dial can be
+// corrected with a tick, and that can be taken back at once.
+func TestDNSIdleName(t *testing.T) {
+	r := newDNSRig(t)
+	idle := dnsAgents
+	idle.Idle = true
+	r.names.set(dnsInUse(idle))
+	id := r.add(fake.Record{Type: "A", Name: "agents.example.com", Content: "203.0.113.99"})[0]
+	stored := r.srv.Records(r.zone)
+	members := fmt.Sprintf(`"record":%q,"name":"agents.example.com","content":"203.0.113.10"`, id)
+	const offline = "agents.example.com is in use by the agent of vps-1, now offline. An agent comes back only when this name leads to this controller."
+	if pv := r.mustPlan("update", members); len(pv.Guards) != 1 || pv.Guards[0].OK || pv.Guards[0].Message != offline {
+		t.Errorf("guards %+v, want one that fails: %s", pv.Guards, offline)
+	}
+	cv := r.do("update", members+`,"overrides":["cloudflare.names"]`)
+	r.undo(cv.ID)
+	if now := r.srv.Records(r.zone); !slices.Equal(now, stored) {
+		t.Errorf("the undo leaves %+v of %+v", now, stored)
+	}
+}
+
+// TestDNSUndoNewID: a deletion that was undone brought the record back under
+// another id. The changes before the deletion can still be undone, and that of
+// its creation removes it.
+func TestDNSUndoNewID(t *testing.T) {
+	r := newDNSRig(t)
+	made := r.do("create", `"name":"api.example.com","type":"A","content":"203.0.113.10","comment":"note"`)
+	id := r.recordID(made.ID)
+	edited := r.do("update", fmt.Sprintf(`"record":%q,"name":"api.example.com","ttl":300`, id))
+	for range 2 {
+		r.undo(r.do("delete", fmt.Sprintf(`"record":%q,"name":"api.example.com"`, id)).ID)
+		now := r.srv.Records(r.zone)
+		if len(now) != 1 || now[0].ID == id {
+			t.Fatalf("the undone deletion leaves %+v, want the record under a new id", now)
+		}
+		id = now[0].ID
+	}
+
+	// The new id can also come from a person who settled an undo without an answer.
+	gone := r.do("delete", fmt.Sprintf(`"record":%q,"name":"api.example.com"`, id))
+	r.undoLost(gone.ID, http.MethodPost, "/dns_records")
+	if err := r.resolve(gone.ID, core.ResolutionReconcile); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.repair(gone.ID); got != core.StateReverted {
+		t.Fatalf("the repair of the deletion ends %s", got)
+	}
+	id = r.srv.Records(r.zone)[0].ID
+	if v := r.record(id); v.ChangeID != made.ID {
+		t.Errorf("the record was made by %q, want %s", v.ChangeID, made.ID)
+	}
+	r.undo(edited.ID)
+	if now := r.srv.Records(r.zone); len(now) != 1 || now[0].ID != id || now[0].TTL != 1 {
+		t.Errorf("the undo of the edit leaves %+v, want an automatic TTL", now)
+	}
+	r.undo(made.ID)
+	if now := r.srv.Records(r.zone); len(now) != 0 {
+		t.Errorf("the undo of the creation leaves %+v", now)
+	}
+}
+
+// TestDNSUndoGoneAgain: the record that the undo of a deletion made can be gone
+// before anybody has looked at it. The repair then makes it once more, and the
+// changes before the deletion follow it there.
+func TestDNSUndoGoneAgain(t *testing.T) {
+	r := newDNSRig(t)
+	made := r.do("create", `"name":"api.example.com","type":"A","content":"203.0.113.10"`)
+	gone := r.do("delete", fmt.Sprintf(`"record":%q,"name":"api.example.com"`, r.recordID(made.ID)))
+	r.beforeLook(func(id string) error {
+		return cmp.Or(r.elsewhere().DeleteDNSRecord(context.Background(), r.zone, id), errors.New("no answer"))
+	})
+	r.undoUnknown(gone.ID)
+	if err := r.resolve(gone.ID, core.ResolutionReconcile); err != nil || r.effect(gone.ID).State != core.EffectMade {
+		t.Fatalf("settled: the effect is %s, %v", r.effect(gone.ID).State, err)
+	}
+	if got := r.repair(gone.ID); got != core.StateReverted || len(r.srv.Records(r.zone)) != 1 {
+		t.Fatalf("the repair ends %s with %+v, want the record once more", got, r.srv.Records(r.zone))
+	}
+	r.undo(made.ID)
+	if now := r.srv.Records(r.zone); len(now) != 0 {
+		t.Errorf("the undo of the creation leaves %+v", now)
+	}
+}
+
+// TestPresentRecord: the search for the id a record has now ends, whatever the
+// journal says.
+func TestPresentRecord(t *testing.T) {
+	r := newDNSRig(t)
+	at := func(id string) string { return recordResource(r.zone, id) }
+	for i, step := range [][2]string{{"a", "b"}, {"b", "c"}, {"d", "d"}} {
+		r.journal(fmt.Sprintf("01J0000000000000000000RP%02d", i), "cloudflare.record.delete", core.StateReverted,
+			core.Effect{Kind: core.EffectDelete, Resource: at(step[0]), UndoResource: at(step[1]), State: core.EffectUndone})
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for id, want := range map[string]string{"a": "c", "b": "c", "c": "c", "d": "d"} {
+		if zone, got, err := presentRecord(ctx, r.h.db.Read(), at(id)); err != nil || zone != r.zone || got != want {
+			t.Errorf("%s is %s in %s now, %v; want %s", id, got, zone, err, want)
+		}
+	}
+}
+
+// TestDNSUndoTokenLost: a permission that is taken away between the check of an
+// undo and its write leaves a change that says why. The account can be
+// connected with a better token, and then the change can be repaired.
+func TestDNSUndoTokenLost(t *testing.T) {
+	r := newDNSRig(t)
+	cv := r.do("create", `"name":"api.example.com","type":"A","content":"203.0.113.10"`)
+	look, release := r.srv.Cloud().Hold(http.MethodGet, r.path("/dns_records/"+r.recordID(cv.ID)))
+	if _, err := r.eng.Undo(t.Context(), acAdmin, cv.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	dnsWait(t, "the look at the record after the check", look)
+	r.srv.SetPermissions(fake.PermTunnelWrite, fake.PermZoneRead, fake.PermDNSRead)
+	release()
+	v := r.settled(cv.ID, core.StateUndoing)
+	if got, want := dnsOutcome(v, nil), "needs_repair: core.needs_repair: the undo stopped at effect 1 ("+r.effect(cv.ID).Resource+
+		"), which is made: the stored token may not do this for example.com; it needs DNS: Edit"; got != want || v.Error.Cause != string(errcode.CloudPermissionMissing) {
+		t.Errorf("%s, caused by %s\nwant %s", got, v.Error.Cause, want)
+	}
+
+	if _, dv, err := acRun(t, r.eng, "cloudflare.account.disconnect", `{}`); err != nil || dv.State != core.StateCompleted {
+		t.Fatalf("disconnecting: %s", dnsOutcome(dv, err))
+	}
+	r.srv.SetPermissions(fake.PermTunnelWrite, fake.PermZoneRead, fake.PermDNSWrite)
+	if _, dv, err := acRun(t, r.eng, "cloudflare.account.connect", acConnectInput(fake.Token)); err != nil || dv.State != core.StateCompleted {
+		t.Fatalf("connecting again: %s", dnsOutcome(dv, err))
+	}
+	if got := r.repair(cv.ID); got != core.StateReverted || r.locks(cv.ID) != nil || len(r.srv.Records(r.zone)) != 0 {
+		t.Errorf("the repair ends %s with the locks %v and the records %+v", got, r.locks(cv.ID), r.srv.Records(r.zone))
 	}
 }

@@ -48,3 +48,14 @@ func within(ctx context.Context, clock core.Clock, d time.Duration) (context.Con
 		cancel(nil)
 	}
 }
+
+// pause waits d. Its error says that ctx ended first.
+func (c cf) pause(ctx context.Context, clock core.Clock, d time.Duration) error {
+	if c.d.sleep != nil {
+		return c.d.sleep(ctx, d)
+	}
+	wait, cancel := within(ctx, clock, d)
+	defer cancel()
+	<-wait.Done()
+	return ctx.Err()
+}

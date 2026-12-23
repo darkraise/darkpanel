@@ -23,12 +23,16 @@ import (
 // touches and not the domain, or it would end the undo of every earlier one.
 const nameLockPrefix = "cloudflare.dns:"
 
-// The times of a change. An apply spends up to gateWait at the gate, checkTime
-// behind it and cloud.Timeout on its write.
+// The times of a change. An apply or an undo spends up to gateWait at the gate,
+// checkTime behind it and cloud.Timeout on its write. What is left of
+// changeTime is for reading back a write without an answer: lookBacks times,
+// with lookBackWait between them.
 const (
-	planTime   = 8 * time.Second
-	checkTime  = 15 * time.Second
-	changeTime = 45 * time.Second
+	planTime     = 8 * time.Second
+	checkTime    = 15 * time.Second
+	changeTime   = 45 * time.Second
+	lookBacks    = 3
+	lookBackWait = 2 * time.Second
 )
 
 func recordSpec(verb, summary string) core.ActionSpec {
@@ -302,6 +306,10 @@ func visibleError(err error) error {
 // the gate. It answers the domain as it was and the change with the record that
 // Cloudflare stored; one that changes nothing writes nothing.
 func (h recordHandler) apply(ctx context.Context, env core.Env, q recordRequest) (domain, records.Change, error) {
+	// The engine ends a change that reaches changeTime with an error of its own,
+	// which does not say that an answer is missing.
+	ctx, cancel := within(ctx, env.Clock, changeTime-time.Second)
+	defer cancel()
 	leave, err := h.c.gate.enter(ctx, env.Clock)
 	if err != nil {
 		return domain{}, records.Change{}, err
@@ -316,7 +324,7 @@ func (h recordHandler) apply(ctx context.Context, env core.Env, q recordRequest)
 	if err != nil {
 		return d, c, err
 	}
-	stored, err := write(ctx, env, a, Zone{ID: d.id, Name: d.Name}, c)
+	stored, err := h.write(ctx, env, a, d.zone(), c, eff, eff.After.State)
 	if err != nil {
 		return d, c, hostnameWriteFailed(ctx, env, seq, eff.Resource, err)
 	}
@@ -370,10 +378,36 @@ func plannedState(ctx context.Context, env core.Env) (hash string, err error) {
 	return hash, nil
 }
 
-// write sends the one request that makes c, and answers the record as
-// Cloudflare stored it, nil for a deletion. A record that is gone already is
+// write makes c in z and answers the record as Cloudflare stored it, nil for a
+// deletion. A write without an answer is never repeated: write looks for the
+// record of e, and once that has the state want, the write was carried out. Its
+// error is definite when it was not, and otherwise nobody knows.
+func (h recordHandler) write(ctx context.Context, env core.Env, a *api, z Zone, c records.Change, e core.Effect, want json.RawMessage) (*records.Record, error) {
+	stored, err := send(ctx, env, a, z, c)
+	if err == nil || core.IsDefinite(err) {
+		return stored, err
+	}
+	for i := range lookBacks {
+		if i > 0 && h.c.pause(ctx, env.Clock, lookBackWait) != nil {
+			break
+		}
+		obs, lost := h.Observe(ctx, env, e)
+		switch {
+		case lost != nil:
+		case tunnelSameJSON(obs.Current.State, want):
+			return answered(obs.Current)
+		case c.After == nil && attemptRefused(recordsPath(z.ID), err):
+			// An earlier attempt got no answer, but the record is there and the
+			// last one was refused.
+			return nil, core.Definite(err)
+		}
+	}
+	return nil, errcode.Wrap(errcode.CloudUncertainOutcome, err, "Cloudflare did not say whether it stored the change")
+}
+
+// send sends the one request that makes c. A record that is gone already is
 // deleted.
-func write(ctx context.Context, env core.Env, a *api, z Zone, c records.Change) (*records.Record, error) {
+func send(ctx context.Context, env core.Env, a *api, z Zone, c records.Change) (*records.Record, error) {
 	ctx, cancel := within(ctx, env.Clock, cloud.Timeout)
 	defer cancel()
 	var stored records.Record
@@ -391,6 +425,9 @@ func write(ctx context.Context, env core.Env, a *api, z Zone, c records.Change) 
 	}
 	return &stored, err
 }
+
+// zone names d in a request.
+func (d domain) zone() Zone { return Zone{ID: d.id, Name: d.Name} }
 
 // result is the output of a change that left the record c.After in d.
 func (d domain) result(c records.Change) RecordResult {

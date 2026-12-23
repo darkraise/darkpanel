@@ -483,11 +483,7 @@ func TestDNSLocks(t *testing.T) {
 
 	const www = `"name":"www.example.com","type":"A","content":"203.0.113.10"`
 	pv, other := r.mustPlan("create", www), r.mustPlan("create", `"name":"www.example.com","type":"TXT","content":"x"`)
-	r.srv.Cloud().Fail(http.MethodPost, r.path("/dns_records"), cloudfake.Fault{LoseResponse: true})
-	lost, err := r.apply(pv)
-	if err != nil || lost.State != core.StateNeedsRepair {
-		t.Fatalf("a creation without an answer: %s", dnsOutcome(lost, err))
-	}
+	lost := r.applyLost(pv, http.MethodPost, "/dns_records")
 	if held := r.locks(lost.ID); !slices.Equal(held, []string{"cloudflare.dns:www.example.com"}) {
 		t.Errorf("it holds %v, want its name alone", held)
 	}
@@ -515,7 +511,7 @@ func TestDNSGate(t *testing.T) {
 	dnsWait(t, "the first deletion", arrived)
 	running, asked := r.h.clock.Pending(), len(r.requests(0))
 	second := r.start(wildcard)
-	r.waiting(running+2, second)
+	r.waiting(running+3, second)
 	// Whoever is let in asks at once. The two requests are those of its plan.
 	time.Sleep(50 * time.Millisecond)
 	if got := r.requests(asked); len(got) != 2 {
@@ -548,7 +544,7 @@ func TestDNSGateWait(t *testing.T) {
 	dnsWait(t, "the first creation", arrived)
 	running := r.h.clock.Pending()
 	second := r.start(next)
-	r.waiting(running+2, second)
+	r.waiting(running+3, second)
 	r.h.clock.Advance(10*time.Second - time.Nanosecond)
 	select {
 	case <-second.done:
@@ -720,15 +716,21 @@ func TestDNSVerify(t *testing.T) {
 		t.Errorf("after the write came %s", reqs[len(reqs)-1])
 	}
 
+	was := r.srv.Records(r.zone)
 	pv = r.mustPlan("update", fmt.Sprintf(`"record":%q,"name":"elsewhere.example.com","content":"203.0.113.11","ttl":60`, id))
-	r.srv.Cloud().Fail(http.MethodPatch, r.path("/dns_records/"+id), cloudfake.Fault{Status: http.StatusOK, Body: fmt.Sprintf(
-		`{"success":true,"errors":[],"result":{"id":%q,"type":"A","name":"elsewhere.example.com","content":"203.0.113.10","ttl":300,"proxied":false}}`, id)})
+	r.srv.Cloud().Fail(http.MethodPatch, r.path("/dns_records/"+id), cloudfake.Fault{LoseResponse: true, Status: http.StatusOK, Body: fmt.Sprintf(
+		`{"success":true,"errors":[],"result":{"id":%q,"type":"A","name":"elsewhere.example.com","content":"203.0.113.12","ttl":300,"proxied":false}}`, id)})
 	cv, err = r.apply(pv)
-	if got, want := dnsOutcome(cv, err), "failed: cloud.conflict: Cloudflare stored the record differently: value 203.0.113.10, not 203.0.113.11; TTL 300, not 60"; got != want {
+	if got, want := dnsOutcome(cv, err), "failed: cloud.conflict: Cloudflare stored the record differently: value 203.0.113.12, not 203.0.113.11; TTL 300, not 60"; got != want {
 		t.Errorf("an edit: %s\nwant %s", got, want)
 	}
 	if reqs := r.requests(0); reqs[len(reqs)-1] != "PATCH /zones/{zone}/dns_records/"+id {
 		t.Errorf("after the edit came %s", reqs[len(reqs)-1])
+	}
+	r.edit(id, func(rec *records.Record) { rec.Content, rec.TTL = "203.0.113.12", 300 }) // as it was answered
+	r.undo(cv.ID)
+	if now := r.srv.Records(r.zone); !slices.Equal(now, was) {
+		t.Errorf("the undo leaves %+v of %+v", now, was)
 	}
 }
 
@@ -792,11 +794,7 @@ func TestDNSCutOffBeforeTheWrite(t *testing.T) {
 	if err := r.eng.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	list, err := r.eng.Changes(t.Context(), core.ChangeFilter{})
-	if err != nil || len(list) != 1 {
-		t.Fatalf("changes %+v, %v; want one", list, err)
-	}
-	got := dnsOutcome(r.settled(list[0].ID, core.StateApplying), nil)
+	got := dnsOutcome(r.settled(r.onlyChange(), core.StateApplying), nil)
 	if want := "interrupted: internal: interrupted by a restart during apply; verify failed: nothing was written at Cloudflare"; got != want {
 		t.Errorf("%s\nwant %s", got, want)
 	}
@@ -891,7 +889,7 @@ func TestDNSApplyBudget(t *testing.T) {
 		skip         int // how many of the requests before it go through
 	}{
 		"the check": {http.MethodGet, "failed: cloud.unavailable: Cloudflare did not answer in time", 1},
-		"the write": {http.MethodPost, "needs_repair: core.needs_repair: cloudflare did not answer; the request may still have committed; unresolved effects: 1 cloudflare.record:?", 0},
+		"the write": {http.MethodPost, "needs_repair: core.needs_repair: Cloudflare did not say whether it stored the change; unresolved effects: 1 cloudflare.record:?", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newDNSRig(t)

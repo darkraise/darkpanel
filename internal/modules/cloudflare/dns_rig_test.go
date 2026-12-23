@@ -81,10 +81,16 @@ func newDNSRig(t *testing.T) *dnsRig {
 }
 
 // boot starts the controller's engine. A second time it is that of the process
-// that follows the first one.
-func (r *dnsRig) boot() {
+// that follows the first one. A test can edit the actions of one process.
+func (r *dnsRig) boot(edit ...func(*core.ActionDef)) {
 	r.Helper()
-	reg, err := core.NewRegistry(acModule{r.c.actions()})
+	actions := r.c.actions()
+	for i := range actions {
+		for _, e := range edit {
+			e(&actions[i])
+		}
+	}
+	reg, err := core.NewRegistry(acModule{actions})
 	if err != nil {
 		r.Fatal(err)
 	}
@@ -277,16 +283,22 @@ func (r *dnsRig) start(pv core.PlanView) *applying {
 	return a
 }
 
-// startToCheck starts an apply whose check behind the gate waits for its
-// records until release is called. The plan before it, which the engine makes
-// again, reads them as usual.
-func (r *dnsRig) startToCheck(pv core.PlanView) (a *applying, release func()) {
+// toCheck runs an apply or an undo until its check behind the gate, which then
+// waits for its records until release is called. What the engine asks before,
+// the plan again or whether the undo may start, reads them as usual.
+func (r *dnsRig) toCheck(run func()) (release func()) {
 	r.Helper()
 	_, goOn := r.srv.Cloud().Hold(http.MethodGet, r.path("/dns_records"))
 	goOn()
 	check, release := r.srv.Cloud().Hold(http.MethodGet, r.path("/dns_records"))
-	a = r.start(pv)
+	run()
 	dnsWait(r.T, "the check behind the gate", check)
+	return release
+}
+
+func (r *dnsRig) startToCheck(pv core.PlanView) (a *applying, release func()) {
+	r.Helper()
+	release = r.toCheck(func() { a = r.start(pv) })
 	return a, release
 }
 
@@ -324,8 +336,9 @@ func dnsOutcome(cv core.ChangeView, err error) string {
 	return cv.State
 }
 
-// waiting waits until n timers run or a has ended. A change at the gate has two:
-// how long its caller waits, and how long it waits itself.
+// waiting waits until n timers run or a has ended. A change at the gate has
+// three: how long its caller waits, how long it may take, and how long it waits
+// there.
 func (r *dnsRig) waiting(n int, a *applying) {
 	r.Helper()
 	for end := time.Now().Add(10 * time.Second); r.h.clock.Pending() < n; time.Sleep(time.Millisecond) {
@@ -338,6 +351,127 @@ func (r *dnsRig) waiting(n int, a *applying) {
 			r.Fatalf("%d timers run, want %d", r.h.clock.Pending(), n)
 		}
 	}
+}
+
+// lose lets the next write at path be carried out without an answer, and takes
+// the answers of the reads that look for its outcome as well.
+func (r *dnsRig) lose(method, path string) {
+	lost := cloudfake.Fault{LoseResponse: true}
+	if method == http.MethodDelete {
+		lost.Times = 4 // the client sends it again
+	}
+	r.srv.Cloud().Fail(method, r.path(path), lost)
+	r.srv.Cloud().Fail(http.MethodGet, r.path(path), cloudfake.Fault{Status: http.StatusServiceUnavailable, Times: 12})
+}
+
+// applyLost applies pv, whose write at path is lost, so the change needs
+// repair.
+func (r *dnsRig) applyLost(pv core.PlanView, method, path string) core.ChangeView {
+	r.Helper()
+	a, release := r.startToCheck(pv)
+	r.lose(method, path)
+	release()
+	if got := a.end(r.T); a.view.State != core.StateNeedsRepair {
+		r.Fatalf("a lost write: %s", got)
+	}
+	return a.view
+}
+
+// undoLost undoes the change. The write of that at path is lost, so the change
+// needs repair.
+func (r *dnsRig) undoLost(changeID, method, path string) {
+	r.Helper()
+	release := r.toCheck(func() {
+		if _, err := r.eng.Undo(context.Background(), acAdmin, changeID, nil); err != nil {
+			r.Fatal(err)
+		}
+	})
+	r.lose(method, path)
+	release()
+	if v := r.settled(changeID, core.StateUndoing); v.State != core.StateNeedsRepair {
+		r.Fatalf("an undo without an answer: %s", dnsOutcome(v, nil))
+	}
+}
+
+// unknown plans and applies a change whose write stays unknown.
+func (r *dnsRig) unknown(action, members string) core.ChangeView {
+	r.Helper()
+	cv, err := r.apply(r.mustPlan(action, members))
+	if err != nil || cv.State != core.StateNeedsRepair || r.effect(cv.ID).State != core.EffectUnresolved {
+		r.Fatalf("a write that stays unknown: %s", dnsOutcome(cv, err))
+	}
+	return cv
+}
+
+// undoUnknown undoes the change, and the write of that stays unknown.
+func (r *dnsRig) undoUnknown(changeID string) {
+	r.Helper()
+	if _, err := r.eng.Undo(context.Background(), acAdmin, changeID, nil); err != nil {
+		r.Fatal(err)
+	}
+	if v := r.settled(changeID, core.StateUndoing); v.State != core.StateNeedsRepair || r.effect(changeID).State != core.EffectUnresolved {
+		r.Fatalf("an undo that stays unknown: %s", dnsOutcome(v, nil))
+	}
+}
+
+// beforeLook runs f when the engine looks for the first time at the record
+// that the undo of a deletion made. The look then fails with the error of f.
+func (r *dnsRig) beforeLook(f func(id string) error) {
+	r.Helper()
+	var once sync.Once
+	r.boot(func(def *core.ActionDef) {
+		observe := def.Handler.Observe
+		if def.Spec.Name != "cloudflare.record.delete" {
+			return
+		}
+		def.Handler.Observe = func(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
+			var err error
+			if _, id, bad := recordOf(e.UndoResource); bad == nil {
+				once.Do(func() { err = f(id) })
+			}
+			if err != nil {
+				return core.Observation{}, err
+			}
+			return observe(ctx, env, e)
+		}
+	})
+}
+
+// resolve settles the one effect of the change once its write can no longer
+// come.
+func (r *dnsRig) resolve(changeID, resolution string) error {
+	r.h.clock.Advance(11 * time.Minute)
+	_, err := r.eng.Resolve(context.Background(), acAdmin, changeID, 1, core.ResolveRequest{Resolution: resolution})
+	return err
+}
+
+// repair repairs the change and gives the state it ends in.
+func (r *dnsRig) repair(changeID string) string {
+	r.Helper()
+	if _, err := r.eng.Repair(context.Background(), acAdmin, changeID, core.RepairRequest{}); err != nil {
+		r.Fatal(err)
+	}
+	return r.settled(changeID, core.StateUndoing).State
+}
+
+// until waits for what comes about beside the test.
+func (r *dnsRig) until(what string, cond func() bool) {
+	r.Helper()
+	for end := time.Now().Add(10 * time.Second); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			r.Fatalf("%s did not happen", what)
+		}
+	}
+}
+
+// onlyChange is the id of the one change that is stored.
+func (r *dnsRig) onlyChange() string {
+	r.Helper()
+	list, err := r.eng.Changes(context.Background(), core.ChangeFilter{})
+	if err != nil || len(list) != 1 {
+		r.Fatalf("changes %+v, %v; want one", list, err)
+	}
+	return list[0].ID
 }
 
 // settled waits until the change is no longer in one of the states from.
