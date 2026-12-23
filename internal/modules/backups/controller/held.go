@@ -108,6 +108,26 @@ func holders(ctx context.Context, q querier, id string) ([]holder, error) {
 	return out, rows.Err()
 }
 
+// PasswordsOf are the names of the hosts for whose repositories the controller
+// with the database q keeps the password, those that gave theirs up included.
+func PasswordsOf(ctx context.Context, q querier) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT coalesce(h.name, nullif(p.host_name, ''), p.host_id) COLLATE NOCASE AS name
+		FROM backups_repo_passwords p LEFT JOIN core_hosts h ON h.id = p.host_id WHERE p.password_ct IS NOT NULL ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read whose passwords the controller keeps: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("backups: read whose passwords the controller keeps: %w", err)
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
 // othersAt are the names of the hosts besides hostID that have the repository at
 // location, at destination destID: one that an admin set up there, or that says
 // so itself, and has not given it up.

@@ -123,6 +123,47 @@ func (r *repoRig) setUp(host string, existing bool) {
 	}
 }
 
+// The uninstall of a host deletes the passwords in its databases. What its plan
+// says of them names each repository, so its reader knows which recovery kits to
+// look for.
+func TestUninstallNamesTheRepositories(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{}
+	loss, ok := backups.Module().(core.UninstallLoss)
+	if !ok {
+		t.Fatal("the backups module does not say what an uninstall loses")
+	}
+	want := func(what string, agent, controllerDB *sql.DB, lines ...string) {
+		t.Helper()
+		got, err := loss.LostWithData(context.Background(), agent, controllerDB)
+		if err != nil || !slices.Equal(got, lines) {
+			t.Errorf("%s: %v,\n%s\nwant\n%s", what, err, strings.Join(got, "\n"), strings.Join(lines, "\n"))
+		}
+	}
+	want("without a repository", r.agentDB.Read(), r.env.db.Read())
+	want("without a database", nil, nil)
+
+	r.addHost("h2", "web-2")
+	r.setUp(repoHost, false)
+	r.setUp("h2", false)
+	const (
+		own  = "delete this host's password of the backup repository s3:https://minio:9000/b/p/web-1"
+		held = "delete the controller's passwords of the backup repositories of web-1, web-2"
+		then = "without its recovery kit or another copy of its password nobody can open a backup repository again: save the kits first, or use --keep-data"
+	)
+	want("the controller's host", r.agentDB.Read(), r.env.db.Read(), own, held, then)
+	want("another host", r.agentDB.Read(), nil, own, then)
+
+	// The controller keeps the password of a repository that was given up, and
+	// of a host whose record is gone.
+	r.forget(repoHost)
+	r.forget("h2")
+	r.watch(&hostReads{})
+	r.hostAction("revoke", "h2")
+	r.hostAction("delete", "h2")
+	want("after the forgets", r.agentDB.Read(), r.env.db.Read(), held, then)
+}
+
 // planForget plans backups.repo.forget on host.
 func (r *repoRig) planForget(host string) core.PlanView {
 	r.t.Helper()

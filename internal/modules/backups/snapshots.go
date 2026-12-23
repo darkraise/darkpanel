@@ -256,24 +256,7 @@ func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 	if recs.begun, err = begunDumps(ctx, q); err != nil {
 		return snapshotRecords{}, fmt.Errorf("backups: read the dumps that have not ended: %w", err)
 	}
-	lines := func(query string, take func(string) error) error {
-		rows, err := q.QueryContext(ctx, query)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var v string
-			if err := rows.Scan(&v); err != nil {
-				return err
-			}
-			if err := take(v); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	}
-	if err := lines(`SELECT snapshots_json FROM backups_runs`, func(raw string) error {
+	if err := eachText(ctx, q, `SELECT snapshots_json FROM backups_runs`, func(raw string) error {
 		var snaps []SnapshotRun
 		if err := json.Unmarshal([]byte(raw), &snaps); err != nil {
 			return err
@@ -287,7 +270,7 @@ func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 	}); err != nil {
 		return snapshotRecords{}, fmt.Errorf("backups: read the runs' snapshots: %w", err)
 	}
-	if err := lines(`SELECT snapshot FROM backups_dumps
+	if err := eachText(ctx, q, `SELECT snapshot FROM backups_dumps
 		UNION SELECT pre_restore_snapshot FROM backups_restores WHERE pre_restore_snapshot != ''`, func(id string) error {
 		recs.complete[id] = true
 		return nil
@@ -295,6 +278,25 @@ func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 		return snapshotRecords{}, fmt.Errorf("backups: read the finished dumps: %w", err)
 	}
 	return recs, nil
+}
+
+// eachText hands the one column of each row that query answers to take.
+func eachText(ctx context.Context, q querier, query string, take func(string) error) error {
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return err
+		}
+		if err := take(v); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func begunDumps(ctx context.Context, q querier) ([]begunDump, error) {

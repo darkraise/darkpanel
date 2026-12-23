@@ -114,6 +114,8 @@ type Uninstall struct {
 	// optionLines their lines in the plan.
 	options     map[string]map[string]string
 	optionLines []string
+	// lost are the lines on what goes for good with the databases.
+	lost []string
 }
 
 type uninstallStep struct {
@@ -147,8 +149,45 @@ func PlanUninstall(ctx context.Context, cfg UninstallConfig) (*Uninstall, error)
 		_ = u.Close()
 		return nil, fmt.Errorf("install: plan uninstall: %w", err)
 	}
+	if !cfg.KeepData {
+		u.lost = u.losses(ctx)
+	}
 	u.steps = u.plan()
 	return u, nil
+}
+
+// losses asks the modules what goes for good with the databases of this host.
+// A database that cannot be read does not keep its host from being cleaned up:
+// the plan says that nobody knows what it holds.
+func (u *Uninstall) losses(ctx context.Context) []string {
+	var agent, controller *sql.DB
+	if u.db != nil {
+		agent = u.db.Read()
+	}
+	path := u.cfg.Layout.Paths.ControllerDB()
+	if _, err := os.Lstat(path); err == nil {
+		// Read-only, since the controller may run and may go on after a no: run
+		// as root, SQLite gives what it creates beside the file the file's owner.
+		db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+		if err != nil {
+			return []string{"could not tell what is lost with " + path + ": " + err.Error()}
+		}
+		defer func() { _ = db.Close() }()
+		controller = db
+	}
+	var out []string
+	for _, m := range u.cfg.Modules {
+		loss, ok := m.(core.UninstallLoss)
+		if !ok {
+			continue
+		}
+		lines, err := loss.LostWithData(ctx, agent, controller)
+		if err != nil {
+			lines = append(lines, "module "+m.Manifest().ID+" could not tell what is lost with its data: "+err.Error())
+		}
+		out = append(out, lines...)
+	}
+	return out
 }
 
 // load opens agent.db and the agent key when they exist and collects the
@@ -391,8 +430,8 @@ func (u *Uninstall) plan() []uninstallStep {
 			}})
 	} else {
 		steps = append(steps, uninstallStep{name: "data",
-			plan: append([]string{"remove the users, then " + l.DataDir + " except agent.db, then " + l.ConfigDir +
-				" with the agent key, and agent.db last"}, describe(users)...),
+			plan: slices.Concat([]string{"remove the users, then " + l.DataDir + " except agent.db, then " + l.ConfigDir +
+				" with the agent key, and agent.db last"}, describe(users), u.lost),
 			run: func(ctx context.Context) (string, error) { return u.removeData(ctx, users) }})
 	}
 	return steps

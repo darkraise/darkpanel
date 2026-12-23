@@ -928,6 +928,14 @@ type Uninstaller interface {
 	Uninstall(ctx context.Context, env Env, keepData bool, opts map[string]string) error
 }
 
+// UninstallLoss is optional too, and found in the same way: LostWithData
+// answers, one line each for the plan of the uninstall, what nobody can get
+// back once it has deleted this host's databases. agent and controller are open
+// for reading; one that the host does not have is nil.
+type UninstallLoss interface {
+	LostWithData(ctx context.Context, agent, controller *sql.DB) ([]string, error)
+}
+
 // Sealer encrypts and decrypts secrets with associated data (ADR 0005).
 type Sealer interface {
 	Seal(ad string, plaintext []byte) ([]byte, error)
