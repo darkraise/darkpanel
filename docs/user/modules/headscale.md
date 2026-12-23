@@ -27,20 +27,36 @@ passes the server's public name on to it.
   without a relay. The server itself downloads nothing: when the list cannot be
   read later, it goes on with the one it has.
 
+- To publish the server, Nginx Proxy Manager has to run on the same host and be
+  confirmed public. A proxy of your own on that host works too.
+
 ## Use it from the CLI
 
 ```sh
-darkpanel headscale server run --host web-1 --domain hs.example.com
-darkpanel headscale server status --host web-1
+darkpanel headscale server deploy --host-id <host-id> --domain hs.example.com --proxy npm
+darkpanel headscale host join --server-host-id <host-id> --host-id <other-host-id> \
+  --tags tag:server --install
+darkpanel headscale server list
 ```
 
-The first command answers the server's address, such as `172.31.254.242`. Your
-proxy has to forward the name to port 8080 there over HTTP/1.1 and pass on the
-`Upgrade` and `Connection` headers, also of POST requests. A proxy in a
-container has to join the network `darkpanel-headscale` first.
+The first command runs the server, requests a certificate and adds a proxy host
+to Nginx Proxy Manager. When a step fails, everything before it is undone.
+
+With `--proxy own` it ends once the server runs, and `headscale server status`
+shows its address, such as `172.31.254.242`. Your proxy has to forward the name
+to port 8080 there over HTTP/1.1 and pass on the `Upgrade` and `Connection`
+headers, also of POST requests. A proxy in a container has to join the network
+`darkpanel-headscale` first.
 
 | Name | CLI | Kind | What it does |
 |---|---|---|---|
+| `headscale.server.deploy` | `darkpanel headscale server deploy` | Composite | Runs a server on a host and publishes it through Nginx Proxy Manager, or leaves that to your proxy. |
+| `headscale.server.publish` | `darkpanel headscale server publish` | Composite | Publishes a server that runs already. |
+| `headscale.server.unpublish` | `darkpanel headscale server unpublish` | Composite | Removes the proxy host. The certificate stays in Nginx Proxy Manager. |
+| `headscale.host.join` | `darkpanel headscale host join` | Composite | Signs a host of the fleet in with a key that works once. |
+| `headscale.server.list` | `darkpanel headscale server list` | Read | Lists the servers as the controller last read them, and what their names lead to. |
+| `headscale.server.check` | `darkpanel headscale server check` | Read | Reads one server and checks its name now. |
+| `headscale.host.list` | `darkpanel headscale host list` | Read | Shows which hosts are in a server's network, which can join, and why the others cannot. |
 | `headscale.server.run` | `darkpanel headscale server run` | Compensable | Runs a server. The undo removes it, and is refused once a user or a device was added since. |
 | `headscale.server.status` | `darkpanel headscale server status` | Read | Shows whether the server runs, how many devices and users it knows, and its public key. |
 | `headscale.server.restart` | `darkpanel headscale server restart` | Compensable, no undo | Restarts the server, and makes its container anew when it is gone. |
@@ -63,11 +79,36 @@ container has to join the network `darkpanel-headscale` first.
 | `headscale.policy.get` | `darkpanel headscale policy get` | Read | Shows the access policy, and the hash that a change of it starts from. |
 | `headscale.policy.set` | `darkpanel headscale policy set` | Compensable | Replaces the access policy, or adds the line that keeps addresses. |
 
-Each needs `admin` on the host. The
+Each needs `admin` on the host, and those of the first seven rows, which run on
+the controller, on every host. The
 [Headscale API reference](../../api/headscale.md) lists every input and output.
 
 A new server starts with an access policy that lets people's devices reach
 everything, and servers reach each other but not people's devices.
+
+### A server and its name
+
+While a server is published through Nginx Proxy Manager, nobody can change its
+proxy host, its certificate or its network there but `headscale.server.unpublish`:
+whoever holds the name could stand in for the server. An admin can turn
+WebSockets on for the proxy host. A server is removed only after it is no longer
+published.
+
+The controller checks what each name leads to every ten minutes, and every two
+while it does not work. A name counts as the server's only when it shows the
+server's own public key.
+
+### Hosts that join
+
+A host joins with the tags you give, and keeps its place in the network without
+an expiry. A join is refused before any key is made when the host is signed in
+elsewhere, when its Tailscale is older than 1.80, and when the server's name does
+not work from there. A host that is in another network has to be logged out
+first. When the sign-in fails, the key is deleted, and Tailscale is removed again
+if the join installed it.
+
+When the controller restarts, it takes back a deployment or a join that is under
+way.
 
 ### Users, devices and keys
 
