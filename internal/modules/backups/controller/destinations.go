@@ -482,7 +482,7 @@ type user struct {
 	Version    int    // the credentials version it last said it holds
 	Location   string // where an admin set its repository up
 	Claimed    string // where it last said that it has it
-	SettingUp  string // the change that still sets its repository up; only recipients reads it
+	SettingUp  string // a setup of its repository that has not ended; only recipients reads it
 }
 
 // canForget reports whether u can be asked to forget its repository.
@@ -549,15 +549,17 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 }
 
 // recipients are the hosts that may be sent the credentials of destination id:
-// its users and, as such, those whose repository there a change still sets up.
+// its users and, as such, those with a setup of their repository there that has
+// not ended. Whatever keeps it from that, it may yet complete.
 func recipients(ctx context.Context, q querier, id string) ([]user, error) {
 	hosts, err := users(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := q.QueryContext(ctx, `SELECT c.id, h.id, h.name FROM core_changes c JOIN core_hosts h ON h.id = c.input_json ->> '$.hostId'
-		WHERE c.action IN (?, ?) AND c.state IN (?, ?) AND c.input_json ->> '$.destination' = ? ORDER BY c.id`,
-		refInit.Name, refAdopt.Name, core.StateApplying, core.StateRecovering, id)
+		WHERE c.action IN (?, ?) AND c.state NOT IN (?, ?, ?, ?, ?, ?, ?) AND c.input_json ->> '$.destination' = ? ORDER BY c.id`,
+		refInit.Name, refAdopt.Name, core.StateCompleted, core.StateFailed, core.StateReverted, core.StateInterrupted,
+		core.StateRepaired, core.StateKept, core.StateAbandoned, id)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the setups at destination %s: %w", id, err)
 	}
@@ -1131,7 +1133,7 @@ func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in Destinatio
 	for _, u := range c.hosts {
 		if u.SettingUp != "" && !u.SetUp {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "sent to " + u.Name + " too once change " + u.SettingUp +
-				", which still sets its repository up, completes; name the host in withhold if it is not to have them"})
+				", a setup of its repository that has not ended, completes; name the host in withhold if it is not to have them"})
 		}
 	}
 	if names := userNamesOf(c.hosts, func(u user) bool { return u.SetUp && u.FromBackup }); len(names) > 0 {

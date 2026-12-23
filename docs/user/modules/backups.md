@@ -158,9 +158,9 @@ darkpanel backups destination update --id <id> --withhold <host> --input offsite
 An undo of that update does not send the host anything either.
 
 The plan of an update says which hosts at the destination are not sent the
-credentials. It also names a host whose setup still runs: that host is sent them
-once its setup completes, unless you name it in `withhold`. When any of this
-changes before the update is stored, the update is refused: plan it again.
+credentials. It also names a host with a setup that has not ended: that host is
+sent them once the setup completes, unless you name it in `withhold`. When any of
+this changes before the update is stored, the update is refused: plan it again.
 
 A host can have a repository without being sent the credentials:
 

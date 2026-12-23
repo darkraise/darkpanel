@@ -1214,14 +1214,25 @@ func TestForgetRefusedAfterAnUpdate(t *testing.T) {
 	}
 }
 
-// A setup whose host cannot be reached goes on once it is back.
-func TestUpdateDuringASetupWithoutItsHost(t *testing.T) {
-	r := newRepoRig(t)
-	r.setUp(repoHost, false)
-	r.sql(`UPDATE core_changes SET state = ? WHERE action = 'backups.repo.init'`, core.StateRecovering)
-	pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
-	if err != nil || !strings.Contains(diffText(pv), "sent to web-1 too once change ") {
-		t.Errorf("update: %v, plan\n%s\nwant web-1 named", err, diffText(pv))
+// A setup may still complete, and bring its host the credentials, from any
+// state in which it has not ended: its host may be out of reach, or the host
+// says something that holds it up.
+func TestUpdateWhileASetupHasNotEnded(t *testing.T) {
+	ended := []string{core.StateFailed, core.StateReverted, core.StateInterrupted, core.StateRepaired, core.StateKept, core.StateAbandoned}
+	for _, state := range slices.Concat(backup.NonTerminal, []string{core.StateQuarantined}, ended) {
+		t.Run(state, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			r.sql(`UPDATE core_changes SET state = ? WHERE action = 'backups.repo.init'`, state)
+			says := "sent to web-1 too once change "
+			if slices.Contains(ended, state) {
+				says = "not sent to web-1: "
+			}
+			pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+			if err != nil || !strings.Contains(diffText(pv), says) || strings.Count(diffText(pv), "sent to web-1") != 1 {
+				t.Errorf("update: %v, plan\n%s\nwant only %q", err, diffText(pv), says)
+			}
+		})
 	}
 }
 
