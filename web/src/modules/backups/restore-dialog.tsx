@@ -20,6 +20,7 @@ import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { lines } from "@/lib/form"
 import { formatBytes, formatTime } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
+import { useSlow } from "@/lib/use-slow"
 import { backupsKey, KIND_TEXT, restoreKind, shortId, sourceName, type RestoredCopy, type RestoredInplace, type RestoreKind, type Snapshot, type SnapshotPage } from "./backups"
 import { SuperuserChoice, type Needs } from "./superuser-choice"
 
@@ -28,8 +29,8 @@ const MAX_PATHS = 100
 const DATABASE_NAME = /^[a-z_][a-z0-9_]{0,62}$/
 // How many of the chosen paths the warning lists.
 const LISTED = 5
-// How long the plan is made before the form says what takes so long.
-const SLOW_MS = 3000
+// Said when a plan takes long, which an apply makes once more.
+const READING = "Reading the snapshot. This can take a minute or two."
 
 const SUPERUSER_NEEDED = "backups.superuser_needed"
 
@@ -166,20 +167,6 @@ function Overwritten({ snapshot, kind, paths, folder }: { snapshot: Snapshot; ki
 interface Planned {
   mode: Mode
   plan: Plan
-}
-
-// useSlow says that on has held for a while.
-function useSlow(on: boolean): boolean {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    if (!on) return
-    const id = window.setTimeout(() => setSlow(true), SLOW_MS)
-    return () => {
-      window.clearTimeout(id)
-      setSlow(false)
-    }
-  }, [on])
-  return on && slow
 }
 
 // RestoreForm asks how to restore and plans it. The plan is made here and not
@@ -383,7 +370,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
             </Alert>
           )}
           <p role="status" aria-live="polite" className="text-sm empty:absolute">
-            {slow && "Reading the snapshot. This can take a minute or two."}
+            {slow && READING}
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onCancel}>
@@ -519,6 +506,7 @@ export function Restore({ hostId, of, onClose }: { hostId: string; of: RestoreOf
   const [run, setRun] = useState<{ id: string; mode: Mode; snapshot: RestoreOf["snapshot"] } | null>(null)
   const [ended, setEnded] = useState<Change | null>(null)
   const [left, setLeft] = useState(false)
+  const { asking } = useStepUp()
 
   // It would cover the form, and a click on it would close that as well.
   useEffect(() => {
@@ -574,6 +562,7 @@ export function Restore({ hostId, of, onClose }: { hostId: string; of: RestoreOf
           title={WORDS[planned.mode].title}
           target={{ name: planned.plan.action, version: 1, hostId, module: "backups" }}
           plan={planned.plan}
+          applying={asking ? "" : READING}
           onApplied={(change) => {
             setRun({ id: change.id, mode: planned.mode, snapshot: of.snapshot })
             setEnded(null)

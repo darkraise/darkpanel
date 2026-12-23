@@ -30,6 +30,7 @@ import { Stepper } from "@/components/visual/stepper"
 import { isBlank } from "@/lib/blank"
 import { failureOf, useChangeFailure, type Failure } from "@/lib/change-failure"
 import { awaitsWord, lastStepDeadline } from "@/lib/change-state"
+import { useSlow } from "@/lib/use-slow"
 
 export interface ChangeTarget {
   name: string
@@ -66,6 +67,7 @@ export interface ChangeDialogProps {
   // out of it fits only an action without such guards.
   input?: Record<string, unknown>
   plan?: Plan // a plan already made, such as a form's or a repair's: applied as it is unless a guard is overridden
+  applying?: string // said when the apply has no answer for a while, such as what is read again before the change begins; "" keeps it back
   doing?: string // said while the applied change runs, such as what it waits for
   // What a page says of a refused plan or apply and of a failed change, unless it
   // is nothing. Words stand in the alert in place of the error's own; an element
@@ -371,7 +373,7 @@ interface BodyProps extends Omit<ChangeDialogProps, "open" | "onOpenChange" | "t
 
 // ChangeDialogBody holds one opening's state; it mounts when the dialog
 // opens, so closing forgets the plan, the overrides and the outcome.
-export function ChangeDialogBody({ target, choices, input, plan: given, doing, refusal, onApplied, busy, setBusy, close }: BodyProps) {
+export function ChangeDialogBody({ target, choices, input, plan: given, applying, doing, refusal, onApplied, busy, setBusy, close }: BodyProps) {
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))
@@ -451,6 +453,7 @@ export function ChangeDialogBody({ target, choices, input, plan: given, doing, r
     }
   }
 
+  const slow = useSlow(busy && applied === null && !isBlank(applying))
   const shownError = error ?? planError
   let step = "plan"
   let stepFailed = false
@@ -529,6 +532,11 @@ export function ChangeDialogBody({ target, choices, input, plan: given, doing, r
         {replanning ? "Planning the change" : progress}
       </p>
       {shownError !== null && <FailureAlert failure={shownError} refusal={refusal} />}
+      {applying !== undefined && applied === null && (
+        <p role="status" aria-live="polite" className="text-sm empty:absolute">
+          {slow && applying}
+        </p>
+      )}
       <DialogFooter>
         {/* One button, so the focus stays in the dialog when Apply turns into Close. */}
         <BusyButton

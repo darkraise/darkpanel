@@ -682,16 +682,28 @@ describe("materialized views without rows", () => {
   }, 20_000)
 })
 
+// An apply plans once more before it answers, so it takes as long.
 describe("while the plan is made", () => {
   const line = () => screen.queryByText("Reading the snapshot. This can take a minute or two.")
 
-  test("the form says what takes so long, and not while a code is asked for", async () => {
+  test.each([
+    ["the form", INPLACE, () => Promise.resolve(), review],
+    [
+      "the review that is applied",
+      `${HOST}/backups.restore.inplace/v1/apply`,
+      async (user: User) => {
+        await review(user)
+        await user.type(await screen.findByLabelText("Type nightly-files to confirm"), "nightly-files")
+      },
+      (user: User) => apply(user),
+    ],
+  ])("%s says what takes so long, and not while a code is asked for", async (_, route, before, ask) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       let elevated = false
       let answer: (r: StubResponse) => void = () => {}
       setup({
-        [INPLACE]: () => (elevated ? new Promise<StubResponse>((resolve) => (answer = resolve)) : problem(403, "auth.step_up_required", "Enter a code")),
+        [route]: () => (elevated ? new Promise<StubResponse>((resolve) => (answer = resolve)) : problem(403, "auth.step_up_required", "Enter a code")),
         "POST /api/v1/auth/step-up": () => {
           elevated = true
           return { body: { elevatedUntil: "2099-01-01T00:00:00Z" } }
@@ -701,8 +713,9 @@ describe("while the plan is made", () => {
       const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
       await restore(user, SHOP)
       await user.click(mode("Restore in place"))
-      const region = screen.getAllByRole("status").find((r) => r.textContent === "")!
-      await review(user)
+      await before(user)
+      const region = screen.getAllByRole("status").find((r) => r.textContent === "" && !r.hasAttribute("aria-label"))!
+      await ask(user)
       const code = await screen.findByLabelText("Authenticator code")
       await pass(10_000)
       expect(line()).toBeNull()
