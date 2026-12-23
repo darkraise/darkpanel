@@ -926,6 +926,7 @@ Sent in the `input` field of the request body.
 | `paths` | array of string | no | Kind files: the files and directories to restore, absolute; every path of the snapshot when empty. |
 | `repo` | string | yes | The destination id of the host's repository. |
 | `snapshot` | string | yes | The snapshot's id. |
+| `superuser` | boolean | no | Kind database, PostgreSQL only: run the dump with the superuser's rights instead of those of the users who own what it holds. Whoever made the dump or owned something in the database can then take over the whole instance. Needed only for a dump that is refused with backups.superuser_needed. |
 
 ### Output
 
@@ -937,6 +938,7 @@ Returned in the `output` field of the change that apply returns.
 | `preRestoreSnapshot` | string | no | The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed and for a database loaded into a new name. |
 | `snapshot` | string | yes |  |
 | `targets` | array of string | yes | What was overwritten: the paths, the volume's mount point, \<instance\>/\<database\>, or \<instance\> globals. |
+| `viewsNotFilled` | array of string | no | Kind database, PostgreSQL only: the materialized views that were restored without their rows, because their query failed. |
 
 ## backups.restore.list v1
 
@@ -1082,6 +1084,7 @@ Returned in the `output` field of the response.
 | `snapshots[].preRestoreOf` | string | no |  |
 | `snapshots[].size` | integer | yes | The bytes the snapshot holds. |
 | `snapshots[].source` | string | yes | What was backed up: paths and volumes, a volume, or instance/database. |
+| `snapshots[].superuserNeeded` | string | no | A dump of a PostgreSQL database: what PostgreSQL refused, for want of rights, in the newest restore of it that ran without superuser rights. Filled for admins of the host only. |
 | `snapshots[].time` | string (date-time) | yes |  |
 | `snapshots[].unconfirmed` | boolean | no | A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database. |
 

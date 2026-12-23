@@ -427,11 +427,6 @@ func TestMySQLGlobalsDefaultRole(t *testing.T) {
 
 func TestLoadCommands(t *testing.T) {
 	for _, db := range []string{"shop", "My.App-1", "-rf", "_x"} {
-		pg := LoadCmd(dumpPG, db)
-		if want := []string{"pg_restore", "--clean", "--if-exists", "-U", "postgres", "-d", db}; !slices.Equal(pg.Cmd, want) ||
-			pg.User != "postgres" || !pg.AttachStdin {
-			t.Errorf("PostgreSQL load into %q is %+v, want %q as postgres reading its input", db, pg, want)
-		}
 		my := LoadCmd(dumpMy, db)
 		if want := []string{"mysql", "-uroot", "--database=" + db}; !slices.Equal(my.Cmd, want) ||
 			!slices.Equal(my.Env, []string{"MYSQL_PWD=s3cretPW"}) || !my.AttachStdin {
@@ -505,7 +500,7 @@ func TestEverySessionIsPinned(t *testing.T) {
 		if err != nil || len(ran) != 1 {
 			t.Fatalf("the dump command asks %d questions (%v), want one", len(ran), err)
 		}
-		ran = append(ran, dump, LoadCmd(pg, "app"), DumpListCmd(pg), DumpNamesCmd(pg), LoadDumpCmd(pg, "app", testLoader, true, true))
+		ran = append(ran, dump, DumpListCmd(pg), DumpNamesCmd(pg), LoadDumpCmd(pg, "app", testLoader, true, true))
 		commands := len(ran)
 		if _, err := execSQL(ctx, api, pg, "app", "SELECT 1;\n", nil); err != nil {
 			t.Fatal(err)

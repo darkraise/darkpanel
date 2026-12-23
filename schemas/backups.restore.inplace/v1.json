@@ -42,6 +42,10 @@
             "type": "string",
             "pattern": "^[a-z_][a-z0-9_]{0,62}$",
             "description": "Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted. An unconfirmed dump needs it, and it may then be the name of the dumped database, which the instance must not have."
+          },
+          "superuser": {
+            "type": "boolean",
+            "description": "Kind database, PostgreSQL only: run the dump with the superuser's rights instead of those of the users who own what it holds. Whoever made the dump or owned something in the database can then take over the whole instance. Needed only for a dump that is refused with backups.superuser_needed."
           }
         },
         "additionalProperties": false,
@@ -82,6 +86,13 @@
           "preRestoreSnapshot": {
             "type": "string",
             "description": "The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed and for a database loaded into a new name."
+          },
+          "viewsNotFilled": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Kind database, PostgreSQL only: the materialized views that were restored without their rows, because their query failed."
           }
         },
         "type": "object",

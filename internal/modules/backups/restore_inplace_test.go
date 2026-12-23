@@ -523,7 +523,7 @@ func TestInplaceFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return r, r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+		return r, r.until(cv.ID, ended)
 	}
 
 	t.Run("a later attempt keeps the first pre-restore snapshot", func(t *testing.T) {
@@ -1308,7 +1308,7 @@ func TestInplaceVolume(t *testing.T) {
 		}
 		r.putStopFile("restore-"+cv.ID+".restore-stopped", `{"unit":"darkpanel-task-`+cv.ID+`-apply-0.service","containers":["c7"]}`)
 		release()
-		if done := r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+		if done := r.until(cv.ID, ended); done.State != core.StateCompleted {
 			t.Fatalf("change %s: %+v", done.State, done.Error)
 		}
 		want := []string{"start c7", "stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"}
@@ -1784,7 +1784,7 @@ func TestInplaceVolumeOfAnInstance(t *testing.T) {
 		id, release := r.waiting(in)
 		r.createdAt(taken.Add(time.Second))
 		release()
-		done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+		done := r.until(id, ended)
 		if done.State != core.StateFailed || done.Error == nil {
 			t.Fatalf("change %s, want failed", done.State)
 		}
@@ -1906,7 +1906,7 @@ func TestRunWhileARestoreWaits(t *testing.T) {
 			r.docker.onStop = nil
 			r.docker.take()
 			release()
-			if done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+			if done := r.until(id, ended); done.State != core.StateCompleted {
 				t.Fatalf("change %s: %+v", done.State, done.Error)
 			}
 			if got := r.docker.take(); !slices.Equal(got, c.done) {
@@ -1963,7 +1963,7 @@ func TestRestoreWaitsForAKilledRunsContainers(t *testing.T) {
 		if err := Finish(context.Background(), r.deps, "a"); err != nil {
 			t.Fatal(err)
 		}
-		if done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+		if done := r.until(id, ended); done.State != core.StateCompleted {
 			t.Fatalf("change %s: %+v", done.State, done.Error)
 		}
 		want := []string{"start c1", "start c2", "stop c1 t=60", "stop c2 t=60", "restic backup", "restic restore", "start c1", "start c2"}
@@ -1978,7 +1978,7 @@ func TestRestoreWaitsForAKilledRunsContainers(t *testing.T) {
 	t.Run("for 10 minutes", func(t *testing.T) {
 		r, id, release := start(t)
 		release()
-		done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+		done := r.until(id, ended)
 		if done.State != core.StateFailed || done.Error == nil || done.Error.Code != string(errcode.BackupsBusy) || !strings.Contains(done.Error.Message, "nothing was restored") {
 			t.Errorf("change %s, %+v; want failed with %s", done.State, done.Error, errcode.BackupsBusy)
 		}

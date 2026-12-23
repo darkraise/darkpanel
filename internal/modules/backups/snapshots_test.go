@@ -442,8 +442,9 @@ func TestSlowRepositoriesAreWaitedFor(t *testing.T) {
 
 	for name, takes := range map[string]time.Duration{
 		"backups.snapshot.list": snapshotReadTimeout, "backups.snapshot.ls": snapshotReadTimeout,
-		// It also asks the instance of a dump for its databases.
-		"backups.restore.inplace":  snapshotReadTimeout + instanceAskTimeout,
+		// It also asks the instance of a dump about its users and databases, and
+		// reads the start of the dump.
+		"backups.restore.inplace":  snapshotReadTimeout + instanceAskTimeout + dumpHeadTimeout,
 		"backups.destination.test": platform.ToolDownloadTimeout + probeTimeout,
 	} {
 		if s, ok := specs[name]; !ok || s.AnswerLimit() < takes {

@@ -12,7 +12,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
-	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -29,6 +28,10 @@ const (
 
 // instanceExecer is a seam for tests.
 var instanceExecer = func(d *dockerapi.Client) databases.Execer { return d }
+
+// onlyPostgres refuses superuser rights for any other restore. A MySQL dump
+// and an instance's users and grants are always loaded with them.
+const onlyPostgres = "Only a PostgreSQL database can be restored with superuser rights"
 
 // unconfirmedDump follows a snapshot's id in the refusals of one.
 const unconfirmedDump = " is a database dump, and nothing here records that it finished"
@@ -67,6 +70,9 @@ func (h restoreInplace) database(ctx context.Context, env core.Env, t inplaceTar
 	case err != nil:
 		return t, err
 	}
+	if in.Superuser && inst.Engine != databases.EnginePostgres {
+		return t, invalid("/superuser", onlyPostgres)
+	}
 	t.inst = inst
 	file := globalsFile(inst)
 	if in.Kind == restoreKindDatabase {
@@ -102,19 +108,26 @@ func instanceDatabases(ctx context.Context, api databases.Execer, inst databases
 	defer cancel()
 	names, err := databases.DatabaseNames(ctx, api, inst)
 	if err != nil {
-		as := errcode.Unavailable
-		code, cause := failure(err, append(slices.Clone(secrets), inst.SuperPassword))
-		if c := errcode.Code(code); c.AdminDetail() {
-			as = c
-		}
-		return nil, core.Definite(errcode.New(as, fmt.Sprintf(
-			"database instance %s does not answer, so nothing was restored; start it and try again: %s", inst.Name, cause)))
+		return nil, notAnswering(inst, "its databases", err, append(slices.Clone(secrets), inst.SuperPassword))
 	}
 	return names, nil
 }
 
-// planDatabase is the diff of a restore into an instance, whether it takes
-// a pre-restore dump, and the state of the instance its plan depends on.
+// notAnswering is the refusal of a restore into an instance that was asked
+// about something and failed with err, before anything was changed.
+func notAnswering(inst databases.Instance, about string, err error, secrets []string) error {
+	code, cause := failure(err, secrets)
+	if c := errcode.Code(code); c.AdminDetail() {
+		// The engine runs, and says itself what is wrong.
+		return core.Definite(errcode.New(c, fmt.Sprintf("instance %s refused to answer about %s, so nothing was restored: %s", inst.Name, about, cause)))
+	}
+	return core.Definite(errcode.New(errcode.Unavailable, fmt.Sprintf(
+		"database instance %s does not answer, so nothing was restored; start it and try again: %s", inst.Name, cause)))
+}
+
+// planDatabase is the diff of a restore of a MySQL database, or of an
+// instance's users and grants, whether it takes a pre-restore dump, and the
+// state of the instance its plan depends on.
 func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in RestoreInplaceInput, snap resticSnapshot, from string, secrets []string) (
 	diff []core.DiffLine, pre bool, state string, err error) {
 	names, err := instanceDatabases(ctx, api, t.inst, secrets)
@@ -158,11 +171,7 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 		}
 		line("+", "database %s, which instance %s does not have, is created and loaded from %s", t.db, n, from)
 	}
-	if t.inst.Engine == databases.EnginePostgres {
-		line(" ", "the database it creates is closed to every user until you grant it")
-	} else {
-		line(" ", "MySQL users whose grants name database %s or match its name have access to it at once; check its grants afterwards", t.db)
-	}
+	line(" ", "MySQL users whose grants name database %s or match its name have access to it at once; check its grants afterwards", t.db)
 	return diff, false, "missing", nil
 }
 
@@ -195,10 +204,13 @@ func (r inplaceRun) preDump(ctx context.Context, what, tags, file string, feed f
 // database loads the snapshot's dump into its database, after a dump of
 // that database as it is now, or into a database it creates: one with a new
 // name, or the one the instance no longer has.
-func (r inplaceRun) database(ctx context.Context, api databases.Execer) (RestoredInplace, error) {
+func (r inplaceRun) database(ctx context.Context, docker *dockerapi.Client, api databases.Execer) (RestoredInplace, error) {
 	t := r.t
 	if err := r.heldKeys(ctx, []string{composeKeyPrefix + t.inst.Container}, "instance "+t.inst.Name+" is another Compose project"); err != nil {
 		return RestoredInplace{}, core.Definite(err)
+	}
+	if t.inst.Engine == databases.EnginePostgres {
+		return r.postgres(ctx, docker, api)
 	}
 	names, err := instanceDatabases(ctx, api, t.inst, r.secrets)
 	if err != nil {
@@ -231,16 +243,17 @@ func (r inplaceRun) database(ctx context.Context, api databases.Execer) (Restore
 		if !exists {
 			if err := databases.CreateDatabase(ctx, api, t.inst, t.db, "", nil); err != nil {
 				code, cause := failure(err, append(slices.Clone(r.secrets), t.inst.SuperPassword))
-				return errcode.New(shown(errcode.Code(code)), fmt.Sprintf("database %s could not be created in instance %s: %s", t.db, t.inst.Name, cause))
+				return &toldError{err: errcode.New(shown(errcode.Code(code)), fmt.Sprintf(
+					"database %s could not be created in instance %s: %s; nothing was restored", t.db, t.inst.Name, cause))}
 			}
 		}
 		return r.load(ctx, api)
 	})
 }
 
-// load streams the dump out of the snapshot into the load command. Both
-// must succeed: a command whose input ends early cannot tell a cut dump from
-// a whole one, and may exit 0 on half of it.
+// load streams the dump of a MySQL database out of the snapshot into the load
+// command. Both must succeed: a command whose input ends early cannot tell a
+// cut dump from a whole one, and may exit 0 on half of it.
 func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 	t := r.t
 	secrets := append(slices.Clone(r.secrets), t.inst.SuperPassword)
@@ -253,11 +266,6 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 	}()
 	cmd := databases.LoadCmd(t.inst, t.db)
 	code, tail, loadErr := api.ExecAttach(ctx, t.inst.Container, cmd, pr, io.Discard)
-	if t.inst.Engine == databases.EnginePostgres && errors.Is(loadErr, dockerapi.ErrInputLeft) {
-		// pg_restore reads no further than the last entry it loads, and its
-		// exit code tells a cut dump from a whole one.
-		loadErr = nil
-	}
 	// restic still writing after the command ended has nowhere to write to.
 	_ = pr.CloseWithError(errLoadEnded)
 	dumpErr := <-dumped
@@ -283,47 +291,21 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 		_, cause := failure(loadErr, secrets)
 		parts = append(parts, fmt.Sprintf("%s in %s did not take the dump: %s", cmd.Cmd[0], t.inst.Container, cause))
 	}
-	if roles := missingRoles(tail); code != 0 && len(roles) > 0 {
-		parts = append(parts, fmt.Sprintf("instance %s has no role %s, which the dump gives objects or rights to: create them, then restore again",
-			t.inst.Name, strings.Join(roles, ", ")))
-	}
 	if len(parts) == 0 {
 		return nil
 	}
 	return errcode.New(out, strings.Join(parts, "; "))
 }
 
-// maxMissingRoles is how many roles a restore's error names.
-const maxMissingRoles = 10
-
-// missingRole is what pg_restore prints for a statement that names a role
-// the instance lacks. The name is one of a plain identifier's characters, so
-// an error text the dump made up shows no row through it.
-var missingRole = lazyregexp.New(`^pg_restore: error: could not execute query: ERROR:\s+role "([A-Za-z0-9_.-]{1,63})" does not exist$`)
-
-// missingRoles are the roles pg_restore found missing, each once, in the
-// order it named them.
-func missingRoles(stderr []byte) []string {
-	var out []string
-	for line := range strings.Lines(string(stderr)) {
-		m := missingRole.FindStringSubmatch(strings.TrimSpace(line))
-		if m != nil && !slices.Contains(out, m[1]) && len(out) < maxMissingRoles {
-			out = append(out, m[1])
-		}
-	}
-	return out
-}
-
-// engineError is the first line of a load command's stderr that names an
-// error, up to the first quote character of any kind. What an engine quotes,
-// and the lines around it (CONTEXT, "Command was:"), can hold rows of the
-// dump, and every role that reads the host reads a change's error. An
+// engineError is the first line of mysql's stderr that names an error, up to
+// the first quote character of any kind. What the engine quotes can hold rows
+// of the dump, and every role that reads the host reads a change's error. An
 // excerpt may itself hold quotes, escaped or not, so no closing quote is
 // looked for.
 func engineError(stderr []byte, secrets []string) (string, bool) {
 	for line := range strings.Lines(string(stderr)) {
 		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "ERROR") && !strings.HasPrefix(line, "pg_restore: error:") {
+		if !strings.HasPrefix(line, "ERROR") {
 			continue
 		}
 		// Redacted before the cut: half a secret no longer matches it.

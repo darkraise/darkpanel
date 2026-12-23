@@ -821,8 +821,12 @@ func TestUnconfirmedDumps(t *testing.T) {
 						t.Errorf("the plan %+v does not warn of the dump, or names the wrong database as left alone", pv.Diff)
 					}
 					_, out := r.restored(in)
-					if got, want := r.programs(), []string{"create-database", c.load}; !slices.Equal(got, want) {
-						t.Errorf("the instance ran %q, want %q", got, want)
+					did, want := r.programs(), []string{"create-database", c.load}
+					if c.instance == "pg1" {
+						did, want = r.inst.pg.done(false), []string{"create " + name + ` of app for ["web"]`, `user LOADER of ["app","web"]`, "load " + name + " as LOADER", "remove LOADER"}
+					}
+					if !slices.Equal(did, want) {
+						t.Errorf("the instance ran %q, want %q", did, want)
 					}
 					if !slices.Equal(out.Targets, []string{c.instance + "/" + name}) || out.PreRestoreSnapshot != "" {
 						t.Errorf("output %+v, want the new database %s and no pre-restore dump", out, name)

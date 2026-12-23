@@ -67,6 +67,10 @@
           "unconfirmed": {
             "type": "boolean",
             "description": "A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."
+          },
+          "superuserNeeded": {
+            "type": "string",
+            "description": "A dump of a PostgreSQL database: what PostgreSQL refused, for want of rights, in the newest restore of it that ran without superuser rights. Filled for admins of the host only."
           }
         },
         "type": "object",

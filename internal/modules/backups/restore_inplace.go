@@ -26,13 +26,16 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
-// The kinds of a restore in place, and the outcome of one that is under
-// way.
+// The kinds of a restore in place, and the outcomes of one that is under
+// way: from its record on, and for a PostgreSQL database from the start of its
+// load and from the end of one that brought the whole dump.
 const (
 	restoreKindFiles    = "files"
 	restoreKindVolume   = "volume"
 	restoreKindDatabase = "database"
 	restoreRunning      = "running"
+	restoreLoading      = "loading"
+	restoreLoaded       = "loaded"
 )
 
 // composeKeyPrefix starts the lock key of a Compose project.
@@ -63,6 +66,8 @@ type RestoreInplaceInput struct {
 	Kind     string   `json:"kind" jsonschema:"enum=files,enum=volume,enum=database,enum=globals" jsonschema_description:"What the snapshot holds, and so what is overwritten: files at their paths, a Docker volume, a database of a managed instance, or an instance's users and grants (globals)."`
 	Paths    []string `json:"paths,omitempty" jsonschema:"maxItems=100" jsonschema_description:"Kind files: the files and directories to restore, absolute; every path of the snapshot when empty."`
 	NewName  string   `json:"newName,omitempty" jsonschema:"pattern=^[a-z_][a-z0-9_]{0\\,62}$" jsonschema_description:"Kind database: create a database of this name in the instance and load the dump into it, leaving the database it was taken of untouched; restored in place when omitted. An unconfirmed dump needs it, and it may then be the name of the dumped database, which the instance must not have."`
+	// Superuser is what a person chooses; no restore falls back to it.
+	Superuser bool `json:"superuser,omitempty" jsonschema_description:"Kind database, PostgreSQL only: run the dump with the superuser's rights instead of those of the users who own what it holds. Whoever made the dump or owned something in the database can then take over the whole instance. Needed only for a dump that is refused with backups.superuser_needed."`
 }
 
 // RestoredInplace is the result of a restore in place.
@@ -72,6 +77,8 @@ type RestoredInplace struct {
 	Targets  []string `json:"targets" jsonschema_description:"What was overwritten: the paths, the volume's mount point, <instance>/<database>, or <instance> globals."`
 	// PreRestoreSnapshot holds the targets as they were before the restore.
 	PreRestoreSnapshot string `json:"preRestoreSnapshot,omitempty" jsonschema_description:"The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed and for a database loaded into a new name."`
+	// ViewsNotFilled do not fail a restore, since a new try would end alike.
+	ViewsNotFilled []string `json:"viewsNotFilled,omitempty" jsonschema_description:"Kind database, PostgreSQL only: the materialized views that were restored without their rows, because their query failed."`
 }
 
 func (m module) restoreInplaceAction() core.ActionDef {
@@ -82,8 +89,9 @@ func (m module) restoreInplaceAction() core.ActionDef {
 			"is taken first. A database's dump can instead be loaded into a new database.",
 		LockKeys: []string{RestoreLockKey}, LockKeyPrefixes: []string{composeKeyPrefix}, StepUp: true,
 		MinScope: core.ScopeAdmin, ApplyTimeout: restoreTimeout,
-		// The plan reads the snapshot, then asks the instance of a dump.
-		AnswerTimeout: snapshotReadTimeout + instanceAskTimeout,
+		// The plan reads the snapshot, then asks the instance of a dump and
+		// reads the start of that.
+		AnswerTimeout: snapshotReadTimeout + instanceAskTimeout + dumpHeadTimeout,
 	}, restoreInplace{m: m})
 }
 
@@ -93,6 +101,9 @@ func (in RestoreInplaceInput) check() error {
 	}
 	if in.NewName != "" && in.Kind != restoreKindDatabase {
 		return invalid("/newName", "Only a database is restored into a new name")
+	}
+	if in.Superuser && in.Kind != restoreKindDatabase {
+		return invalid("/superuser", onlyPostgres)
 	}
 	switch in.Kind {
 	case restoreKindFiles:
@@ -365,7 +376,12 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	switch in.Kind {
 	case restoreKindDatabase, restoreKindGlobals:
 		keys = []string{composeKeyPrefix + t.inst.Container}
-		if diff, pre, state, err = planDatabase(ctx, instanceExecer(docker), t, in, snap, from, secrets); err != nil {
+		if api := instanceExecer(docker); isPostgres(in, t.inst) {
+			diff, pre, state, err = h.planPostgres(ctx, env, docker, api, rc, secrets, snap, t, in, from)
+		} else {
+			diff, pre, state, err = planDatabase(ctx, api, t, in, snap, from, secrets)
+		}
+		if err != nil {
 			return core.PlanOutcome{}, err
 		}
 	case restoreKindFiles:
@@ -409,9 +425,15 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	}
 	return core.PlanOutcome{
 		Diff: diff, Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
-		StateHash: digest("restore in place", repo.Location, snap.ID, in.Kind, strings.Join(in.Paths, "\n"), t.mount,
-			strings.Join(keys, "\n"), strings.Join(running, "\n"), in.NewName, state),
+		StateHash: stateHash(repo, snap, t, in, keys, running, state),
 	}, nil
+}
+
+// stateHash is the state hash of a plan, from which the task tells whether its
+// own look at the host still finds what was confirmed.
+func stateHash(repo repoRow, snap resticSnapshot, t inplaceTarget, in RestoreInplaceInput, keys, running []string, state string) string {
+	return digest("restore in place", repo.Location, snap.ID, in.Kind, strings.Join(in.Paths, "\n"), t.mount,
+		strings.Join(keys, "\n"), strings.Join(running, "\n"), in.NewName, state)
 }
 
 // Task restores under the host's backup lock. Every refusal before a
@@ -460,12 +482,12 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 		if err != nil {
 			return core.Definite(err)
 		}
-		run := inplaceRun{h: h, env: env, rc: rc, secrets: secrets, snap: snap, t: t, in: in}
+		run := inplaceRun{h: h, env: env, repo: repo, rc: rc, secrets: secrets, snap: snap, t: t, in: in}
 		switch in.Kind {
 		case restoreKindVolume:
 			out, err = run.volume(ctx, docker, unit)
 		case restoreKindDatabase:
-			out, err = run.database(ctx, instanceExecer(docker))
+			out, err = run.database(ctx, docker, instanceExecer(docker))
 		case restoreKindGlobals:
 			out, err = run.globals(ctx, instanceExecer(docker))
 		default:
@@ -501,6 +523,7 @@ func ownKeys(ctx context.Context, env core.Env) error {
 type inplaceRun struct {
 	h       restoreInplace
 	env     core.Env
+	repo    repoRow
 	rc      resticCtx
 	secrets []string
 	snap    resticSnapshot
@@ -721,6 +744,9 @@ func (r inplaceRun) refusedInSnapshot(ctx context.Context) error {
 	return nil
 }
 
+// stopStateFile is the stop-state file of the restore that change id makes.
+func stopStateFile(id string) string { return "restore-" + id + ".restore-stopped" }
+
 // volume stops the volume's running containers, listed in the restore's
 // stop-state file before the first stop, takes the pre-restore snapshot,
 // restores, and starts them again whatever happened in between. A container
@@ -733,7 +759,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		return RestoredInplace{}, core.Definite(err)
 	}
 	d := RunDeps{DB: env.DB, Docker: docker, Clock: env.Clock}
-	file := "restore-" + env.ChangeID + ".restore-stopped"
+	file := stopStateFile(env.ChangeID)
 	// An earlier attempt of this change that was cut off left its containers
 	// in the file: they run again before this attempt lists and overwrites.
 	if left, ok, err := readStopState(tree, file); err != nil {
@@ -855,6 +881,17 @@ func projectNames(keys []string) string {
 	return strings.Join(names, ", ")
 }
 
+// toldError is the failure of a restore whose text says itself what is left
+// of the target. refused is what of a dump PostgreSQL refused for want of
+// rights, "" for nothing.
+type toldError struct {
+	err     *errcode.Error
+	refused string
+}
+
+func (e *toldError) Error() string { return e.err.Error() }
+func (e *toldError) Unwrap() error { return e.err }
+
 // restore records the restore, with its pre-restore snapshot, before
 // overwrite writes the first byte, so a restore that is cut off still leaves
 // the way back on record; then runs overwrite and records how it ended.
@@ -866,23 +903,27 @@ func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target str
 	}
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO backups_restores (id, change_id, kind, snapshot, target, path, size_bytes,
-			pre_restore_snapshot, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			pre_restore_snapshot, outcome, superuser, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			env.ChangeID, env.ChangeID, out.Kind, out.Snapshot, target, string(paths), size, out.PreRestoreSnapshot, restoreRunning,
-			env.Clock.Now().UTC().Truncate(time.Second).Format(timeFormat))
+			r.in.Superuser, env.Clock.Now().UTC().Truncate(time.Second).Format(timeFormat))
 		return err
 	}); err != nil {
 		return fmt.Errorf("backups: record restore %s, so nothing was restored: %w", env.ChangeID, err)
 	}
 	restoreErr := overwrite(ctx)
-	outcome := RunSucceeded
+	outcome, refused := RunSucceeded, ""
 	if restoreErr != nil {
 		outcome = RunFailed
+	}
+	var told *toldError
+	if errors.As(restoreErr, &told) {
+		refused = told.refused
 	}
 	// The outcome is recorded even when the task's context has ended.
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	recErr := env.DB.Write(bg, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(bg, `UPDATE backups_restores SET outcome = ? WHERE id = ?`, outcome, env.ChangeID)
+		_, err := tx.ExecContext(bg, `UPDATE backups_restores SET outcome = ?, refused = ? WHERE id = ?`, outcome, refused, env.ChangeID)
 		return err
 	})
 	if restoreErr != nil {
@@ -891,16 +932,31 @@ func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target str
 		if detail == "" {
 			detail = restoreErr.Error()
 		}
-		msg := detail + "; " + strings.Join(out.Targets, ", ") + " may be partly restored"
-		if out.PreRestoreSnapshot != "" {
-			msg += ", and snapshot " + out.PreRestoreSnapshot + " holds what was there before"
+		switch {
+		case told == nil:
+			detail += "; " + mayBePartly(strings.Join(out.Targets, ", "), out.PreRestoreSnapshot)
+		case out.PreRestoreSnapshot != "":
+			detail += "; " + wayBack(out.PreRestoreSnapshot)
 		}
-		return errcode.New(shown(e.Code), msg)
+		return errcode.New(shown(e.Code), detail)
 	}
 	if recErr != nil {
 		return fmt.Errorf("backups: record the outcome of restore %s: %w", env.ChangeID, recErr)
 	}
 	return nil
+}
+
+// mayBePartly says what a restore that failed on its way left of target.
+func mayBePartly(target, preRestoreSnapshot string) string {
+	msg := target + " may be partly restored"
+	if preRestoreSnapshot != "" {
+		msg += ", and " + wayBack(preRestoreSnapshot)
+	}
+	return msg
+}
+
+func wayBack(preRestoreSnapshot string) string {
+	return "snapshot " + preRestoreSnapshot + " holds what was there before"
 }
 
 // Verify finds the restore by its change, so it also holds for recovery's
@@ -920,7 +976,7 @@ func (h restoreInplace) Verify(ctx context.Context, env core.Env, _ RestoreInpla
 	if err != nil {
 		return err
 	}
-	if _, left, err := readStopState(tree, "restore-"+env.ChangeID+".restore-stopped"); err != nil {
+	if _, left, err := readStopState(tree, stopStateFile(env.ChangeID)); err != nil {
 		return err
 	} else if left {
 		return fmt.Errorf("backups: containers stopped for restore %s have not started again", env.ChangeID)

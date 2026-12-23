@@ -97,7 +97,10 @@ func psqlVar(e dumpExec, name string) string {
 	return ""
 }
 
-func (r *dbRig) ran(program string) []dumpExec { return r.inst.ran(program) }
+// loads are the loads of MySQL dumps.
+func (r *dbRig) loads() []dumpExec {
+	return slices.DeleteFunc(r.inst.ran("mysql"), func(e dumpExec) bool { return !loads(e.cmd) })
+}
 
 // failed applies backups.restore.inplace and returns the change that
 // failed and its error.
@@ -117,11 +120,13 @@ var engineCases = []engineCase{
 	{"my1", "darkpanel-db-my1", "sql", "mysqldump", "mysql"},
 }
 
+// A PostgreSQL database is restored in ways of its own (TestRestoreSteps and
+// the tests after it).
 func TestRestoreDatabaseInPlace(t *testing.T) {
 	id := snapID(0)
 	ctx := context.Background()
 
-	for _, c := range engineCases {
+	for _, c := range engineCases[1:] {
 		t.Run(c.instance, func(t *testing.T) {
 			r := newDBRig(t)
 			file := "/" + c.instance + "/shop." + c.ext
@@ -176,8 +181,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			if got, want := r.programs(), []string{c.dump, c.load}; !slices.Equal(got, want) {
 				t.Fatalf("the instance ran %q, want the pre-restore dump and then the load: %q", got, want)
 			}
-			loads := r.ran(c.load)
-			load := loads[len(loads)-1]
+			load := r.loads()[0]
 			want := databases.LoadCmd(inst, "shop")
 			if !slices.Equal(load.cmd, want.Cmd) || !slices.Equal(load.env, want.Env) || load.container != c.container || load.in != "file "+file {
 				t.Errorf("the load is %+v, want %q in %s reading what restic dump printed", load, want.Cmd, c.container)
@@ -195,11 +199,11 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		})
 	}
 
-	// start plans and applies a restore of pg1's shop; before changes the
+	// start plans and applies a restore of my1's shop; before changes the
 	// rig first.
 	start := func(t *testing.T, before func(r *dbRig)) (*dbRig, RestoreInplaceInput) {
 		r := newDBRig(t)
-		r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+		r.dumpSnapshot("my1", "shop", "/my1/shop.sql", true)
 		if before != nil {
 			before(r)
 		}
@@ -210,20 +214,20 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		r, in := start(t, func(r *dbRig) { r.inst.fail["load"] = 3 })
 		cv, err := r.failed(in)
 		msg := err.Error()
-		if !strings.Contains(msg, "pg_restore") || !strings.Contains(msg, "exited 3") || !strings.Contains(msg, "partly restored") || !strings.Contains(msg, preRestoreID) {
+		if !strings.Contains(msg, "mysql in darkpanel-db-my1") || !strings.Contains(msg, "exited 3") || !strings.Contains(msg, "partly restored") || !strings.Contains(msg, preRestoreID) {
 			t.Errorf("error %q, want the load's exit, what may be partly restored and the pre-restore dump", msg)
 		}
 		if strings.Contains(msg, dumpSuperPassword) {
 			t.Errorf("error %q holds the superuser password", msg)
 		}
-		if got, want := r.row(cv.ID), "database pg1/shop [] "+preRestoreID+" failed"; got != want {
+		if got, want := r.row(cv.ID), "database my1/shop [] "+preRestoreID+" failed"; got != want {
 			t.Errorf("record %q, want %q", got, want)
 		}
 	})
 
 	t.Run("a dump restic cuts short fails the restore though the load exits 0", func(t *testing.T) {
 		r, in := start(t, func(r *dbRig) {
-			// pg_restore exits 0 on the start of a dump (PostgreSQL 17).
+			// mysql exits 0 when the dump ends between two statements.
 			r.inst.cutIsEOF = true
 			r.fake.dump = func(_ core.Cmd, stdout io.Writer) error {
 				_, _ = io.WriteString(stdout, "half a du")
@@ -237,7 +241,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		if got := r.row(cv.ID); !strings.HasSuffix(got, " failed") {
 			t.Errorf("record %q, want it failed", got)
 		}
-		if loads := r.ran("pg_restore"); len(loads) != 1 || loads[0].in != "half a du" {
+		if loads := r.loads(); len(loads) != 1 || loads[0].in != "half a du" {
 			t.Errorf("the load read %+v, want the half restic wrote", loads)
 		}
 	})
@@ -254,20 +258,9 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		}
 	})
 
-	// pg_restore reads no further than the last entry it loads, and its exit
-	// status tells a whole load; mysql reads to the end of its input.
-	t.Run("a pg_restore that needs no more of the dump has loaded it", func(t *testing.T) {
+	t.Run("a mysql that leaves some of the dump has not loaded it", func(t *testing.T) {
 		r, in := start(t, func(r *dbRig) { r.inst.enough = true })
-		cv, _ := r.restored(in)
-		if got := r.row(cv.ID); !strings.HasSuffix(got, " succeeded") {
-			t.Errorf("record %q, want it succeeded", got)
-		}
-	})
-	t.Run("a mysql that leaves some of the dump has not", func(t *testing.T) {
-		r := newDBRig(t)
-		r.dumpSnapshot("my1", "shop", "/my1/shop.sql", true)
-		r.inst.enough = true
-		if _, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database"}); !strings.Contains(err.Error(), "ended before its input did") {
+		if _, err := r.failed(in); !strings.Contains(err.Error(), "ended before its input did") {
 			t.Errorf("error %v, want one that says that mysql left input", err)
 		}
 	})
@@ -275,37 +268,15 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 	t.Run("a load's error shows no row of the dump", func(t *testing.T) {
 		r, in := start(t, func(r *dbRig) {
 			r.inst.fail["load"] = 1
-			r.inst.loadTail = "pg_restore: error: COPY failed for table \"users\": ERROR:  invalid input syntax for type integer: \"row-hunter2\"\n" +
-				"CONTEXT:  COPY users, line 1, column id: \"row-hunter2\"\npg_restore: warning: errors ignored on restore: 1\n"
+			r.inst.loadTail = "mysql: [Warning] users\nERROR 1366 (HY000) at line 3: Incorrect integer value: 'row-hunter2' for column 'id'\nmore of users\n"
 		})
 		_, err := r.failed(in)
 		msg := err.Error()
-		if !strings.Contains(msg, "exited 1") || !strings.Contains(msg, "pg_restore: error: COPY failed for table …") {
-			t.Errorf("error %q, want pg_restore's own error line up to what it quotes", msg)
+		if !strings.Contains(msg, "exited 1") || !strings.Contains(msg, "ERROR 1366 (HY000) at line 3: Incorrect integer value: …") {
+			t.Errorf("error %q, want mysql's own error line up to what it quotes", msg)
 		}
-		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "users") || strings.Contains(msg, "CONTEXT") || strings.Contains(msg, "errors ignored") {
-			t.Errorf("error %q holds a row of the dump, a name it quotes or a line that names no error", msg)
-		}
-	})
-
-	t.Run("a load names the roles the instance lacks", func(t *testing.T) {
-		r, in := start(t, func(r *dbRig) {
-			r.inst.fail["load"] = 1
-			missing := func(role, command string) string {
-				return "pg_restore: while PROCESSING TOC:\npg_restore: from TOC entry 215; 1259 16386 TABLE users app\n" +
-					"pg_restore: error: could not execute query: ERROR:  role \"" + role + "\" does not exist\nCommand was: " + command + "\n"
-			}
-			r.inst.loadTail = missing("app", "ALTER TABLE public.users OWNER TO app;") + missing("app", "ALTER TABLE public.orders OWNER TO app;") +
-				missing("row hunter2", "SELECT 1;") + missing("reader", "GRANT SELECT ON TABLE public.users TO reader;") +
-				"pg_restore: warning: errors ignored on restore: 4\n"
-		})
-		_, err := r.failed(in)
-		msg := err.Error()
-		if !strings.Contains(msg, "exited 1") || !strings.Contains(msg, "has no role app, reader") || !strings.Contains(msg, "create them") {
-			t.Errorf("error %q, want both roles named once and what to do", msg)
-		}
-		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "TABLE") {
-			t.Errorf("error %q holds a name that is no role's, or a statement", msg)
+		if strings.Contains(msg, "hunter2") || strings.Contains(msg, "users") {
+			t.Errorf("error %q holds a row of the dump, or a line that names no error", msg)
 		}
 	})
 
@@ -323,18 +294,18 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 	t.Run("a pre-restore dump that fails restores nothing", func(t *testing.T) {
 		r, in := start(t, func(r *dbRig) { r.inst.fail["shop"] = 1 })
 		cv, err := r.failed(in)
-		if msg := err.Error(); !strings.Contains(msg, "nothing was restored") || !strings.Contains(msg, "pg_dump: error: boom") || strings.Contains(msg, dumpSuperPassword) ||
+		if msg := err.Error(); !strings.Contains(msg, "nothing was restored") || !strings.Contains(msg, "error: boom") || strings.Contains(msg, dumpSuperPassword) ||
 			errcode.From(err).Code != errcode.DatabasesEngineRefused {
-			t.Errorf("error %q, want one that says nothing was restored and what pg_dump said, without the password, under the code that keeps that for admins", msg)
+			t.Errorf("error %q, want one that says nothing was restored and what mysqldump said, without the password, under the code that keeps that for admins", msg)
 		}
-		if len(r.fake.ran("dump")) != 0 || len(r.ran("pg_restore")) != 0 || r.row(cv.ID) != "" {
+		if len(r.fake.ran("dump")) != 0 || len(r.loads()) != 0 || r.row(cv.ID) != "" {
 			t.Errorf("restic dump ran %d times, the load %d times, record %q: want nothing after the failed dump",
-				len(r.fake.ran("dump")), len(r.ran("pg_restore")), r.row(cv.ID))
+				len(r.fake.ran("dump")), len(r.loads()), r.row(cv.ID))
 		}
 	})
 
 	t.Run("a database the instance no longer has is created and loaded", func(t *testing.T) {
-		r, in := start(t, func(r *dbRig) { r.inst.names["darkpanel-db-pg1"] = []string{"other"} })
+		r, in := start(t, func(r *dbRig) { r.inst.names["darkpanel-db-my1"] = []string{"other"} })
 		pv, err := r.planRestore("inplace", in)
 		if err != nil {
 			t.Fatal(err)
@@ -343,13 +314,13 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			t.Errorf("the plan %+v does not say that the database is created", pv.Diff)
 		}
 		cv, out := r.restored(in)
-		if got, want := r.programs(), []string{"create-database", "pg_restore"}; !slices.Equal(got, want) {
+		if got, want := r.programs(), []string{"create-database", "mysql"}; !slices.Equal(got, want) {
 			t.Errorf("the instance ran %q, want %q", got, want)
 		}
 		if len(r.fake.ran("backup")) != 0 || out.PreRestoreSnapshot != "" {
 			t.Errorf("a pre-restore dump %q was taken of a database that does not exist", out.PreRestoreSnapshot)
 		}
-		if got, want := r.row(cv.ID), "database pg1/shop []  succeeded"; got != want {
+		if got, want := r.row(cv.ID), "database my1/shop []  succeeded"; got != want {
 			t.Errorf("record %q, want %q", got, want)
 		}
 	})
@@ -369,7 +340,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		if err == nil {
 			err = r.db.Write(ctx, func(tx *sql.Tx) error {
 				_, err := tx.Exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, path, pre_restore_snapshot, outcome, created_at)
-					VALUES (?, ?, 'database', ?, 'pg1/shop', '[]', ?, 'running', ?)`, cv.ID, cv.ID, id, first, agentT0.Format(timeFormat))
+					VALUES (?, ?, 'database', ?, 'my1/shop', '[]', ?, 'running', ?)`, cv.ID, cv.ID, id, first, agentT0.Format(timeFormat))
 				return err
 			})
 		}
@@ -377,13 +348,13 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if done := r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+		if done := r.until(cv.ID, ended); done.State != core.StateCompleted {
 			t.Fatalf("change %s: %+v", done.State, done.Error)
 		}
-		if len(r.fake.ran("backup")) != 0 || !slices.Equal(r.programs(), []string{"pg_restore"}) {
+		if len(r.fake.ran("backup")) != 0 || !slices.Equal(r.programs(), []string{"mysql"}) {
 			t.Errorf("restic backup ran %d times and the instance ran %q, want only the load", len(r.fake.ran("backup")), r.programs())
 		}
-		if got, want := r.row(cv.ID), "database pg1/shop [] "+first+" succeeded"; got != want {
+		if got, want := r.row(cv.ID), "database my1/shop [] "+first+" succeeded"; got != want {
 			t.Errorf("record %q, want %q", got, want)
 		}
 	})
@@ -424,8 +395,11 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 				code:   errcode.Unavailable, says: "not running",
 			},
 			"an instance that refuses to list its databases": {
-				before: func(r *dbRig) { r.inst.failOn = "pg_database" },
-				code:   errcode.DatabasesEngineRefused, says: "statement boom",
+				before: func(r *dbRig) {
+					r.dumpSnapshot("my1", "shop", "/my1/shop.sql", true)
+					r.inst.failOn = "information_schema.schemata"
+				},
+				code: errcode.DatabasesEngineRefused, says: "instance my1 refused to answer about its databases, so nothing was restored: a statement in darkpanel-db-my1 failed with exit status 1: ERROR: statement boom",
 			},
 			"a files snapshot": {
 				before: func(r *dbRig) {
@@ -435,13 +409,16 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
-				r, in := start(t, tc.before)
+				r, in := start(t, func(r *dbRig) { r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true) })
+				if tc.before != nil {
+					tc.before(r)
+				}
 				in.Paths = tc.in.Paths
 				_, err := r.planRestore("inplace", in)
 				if e := errcode.From(err); err == nil || e.Code != tc.code || !strings.Contains(e.Detail, tc.says) {
 					t.Fatalf("plan error %v, want %s that says %q", err, tc.code, tc.says)
 				}
-				if got := append(r.changing(), r.programs()...); len(got) != 0 {
+				if got := slices.Concat(r.changing(), r.programs(), r.inst.pg.done(false)); len(got) != 0 {
 					t.Errorf("the refused plan ran %q", got)
 				}
 			})
@@ -458,7 +435,7 @@ func TestEngineError(t *testing.T) {
 	}{
 		{name: "a quoted row", stderr: "ERROR:  invalid input syntax for type integer: \"row-hunter2\"\n", want: "ERROR:  invalid input syntax for type integer: …", named: true},
 		{name: "quotes escaped inside the excerpt", stderr: `ERROR 1064 (42000) at line 3: near 'a\'row-hunter2\'b' at line 1` + "\n", want: "ERROR 1064 (42000) at line 3: near …", named: true},
-		{name: "text after a closed quote", stderr: "pg_restore: error: could not execute query: ERROR:  relation `t` has row-hunter2\n", want: "pg_restore: error: could not execute query: ERROR:  relation …", named: true},
+		{name: "text after a closed quote", stderr: "ERROR 1146 (42S02) at line 9: relation `t` has row-hunter2\n", want: "ERROR 1146 (42S02) at line 9: relation …", named: true},
 		{name: "a secret that holds a quote", stderr: "ERROR: boom pa'ss-hunter2 here\n", secrets: []string{"pa'ss-hunter2"}, want: "ERROR: boom [redacted] here", named: true},
 		{name: "a secret before the quote", stderr: "ERROR: boom s3cret near 'x'\n", secrets: []string{"s3cret"}, want: "ERROR: boom [redacted] near …", named: true},
 		{name: "the first error line only", stderr: "mysql: [Warning] noise\nERROR 1: first\nERROR 2: second\n", want: "ERROR 1: first", named: true},
@@ -475,7 +452,7 @@ func TestEngineError(t *testing.T) {
 
 func TestRestoreIntoNewName(t *testing.T) {
 	id := snapID(0)
-	for _, c := range engineCases {
+	for _, c := range engineCases[1:] {
 		t.Run(c.instance, func(t *testing.T) {
 			r := newDBRig(t)
 			file := "/" + c.instance + "/shop." + c.ext
@@ -488,9 +465,8 @@ func TestRestoreIntoNewName(t *testing.T) {
 			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "shop is not touched") }) {
 				t.Errorf("the plan %+v does not say that the original database is left alone", pv.Diff)
 			}
-			access := map[string]string{"pg1": "closed to every user", "my1": "match its name"}[c.instance]
-			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, access) }) {
-				t.Errorf("the plan %+v does not say who has access to the new database (%q)", pv.Diff, access)
+			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "match its name") }) {
+				t.Errorf("the plan %+v does not say who has access to the new database", pv.Diff)
 			}
 			cv, out := r.restored(in)
 			if got, want := r.programs(), []string{"create-database", c.load}; !slices.Equal(got, want) {
@@ -503,8 +479,7 @@ func TestRestoreIntoNewName(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			loads := r.ran(c.load)
-			if load := loads[len(loads)-1]; !slices.Equal(load.cmd, databases.LoadCmd(inst, "shop_copy").Cmd) || load.in != "file "+file {
+			if load := r.loads()[0]; !slices.Equal(load.cmd, databases.LoadCmd(inst, "shop_copy").Cmd) || load.in != "file "+file {
 				t.Errorf("the load is %+v, want %q reading the dump", load, databases.LoadCmd(inst, "shop_copy").Cmd)
 			}
 			r.inst.mu.Lock()
@@ -533,11 +508,12 @@ func TestRestoreIntoNewName(t *testing.T) {
 
 	t.Run("a database that cannot be created loads nothing", func(t *testing.T) {
 		r := newDBRig(t)
-		r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+		r.dumpSnapshot("my1", "shop", "/my1/shop.sql", true)
 		r.inst.failOn = "CREATE DATABASE"
 		_, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database", NewName: "shop_copy"})
-		if !strings.Contains(err.Error(), "statement boom") || len(r.ran("pg_restore")) != 0 || len(r.fake.ran("dump")) != 0 {
-			t.Errorf("error %v after %d loads, want the create's failure and no load", err, len(r.ran("pg_restore")))
+		if msg := err.Error(); !strings.Contains(msg, "statement boom") || !strings.Contains(msg, "nothing was restored") || strings.Contains(msg, "partly") ||
+			len(r.loads()) != 0 || len(r.fake.ran("dump")) != 0 {
+			t.Errorf("error %q after %d loads, want the create's failure, that nothing was restored, and no load", msg, len(r.loads()))
 		}
 	})
 
@@ -561,7 +537,7 @@ func TestRestoreIntoNewName(t *testing.T) {
 				if e := errcode.From(err); err == nil || e.Code != errcode.InvalidInput || !strings.Contains(e.Detail+e.Error(), tc.says) {
 					t.Fatalf("plan error %v, want invalid_input that says %q", err, tc.says)
 				}
-				if got := append(r.changing(), r.programs()...); len(got) != 0 {
+				if got := slices.Concat(r.changing(), r.programs(), r.inst.pg.done(false)); len(got) != 0 {
 					t.Errorf("the refused plan ran %q", got)
 				}
 			})

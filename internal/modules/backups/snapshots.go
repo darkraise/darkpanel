@@ -55,6 +55,8 @@ type Snapshot struct {
 	// target before overwriting it.
 	PreRestoreOf string `json:"preRestoreOf,omitempty"`
 	Unconfirmed  bool   `json:"unconfirmed,omitempty" jsonschema_description:"A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."`
+	// SuperuserNeeded names tables and functions, so it is for admins.
+	SuperuserNeeded string `json:"superuserNeeded,omitempty" jsonschema_description:"A dump of a PostgreSQL database: what PostgreSQL refused, for want of rights, in the newest restore of it that ran without superuser rights. Filled for admins of the host only."`
 }
 
 // SnapshotList is the output of backups.snapshot.list/v1: at most 200
@@ -359,6 +361,30 @@ func (r snapshotRecords) offered(rs resticSnapshot, cut map[string]bool) (ok, co
 	return !cut[rs.ID], false
 }
 
+// refusedLoads is what PostgreSQL refused, for want of rights, of each snapshot
+// in the newest restore of it that ran without superuser rights.
+func refusedLoads(ctx context.Context, q querier) (map[string]string, error) {
+	// With max() SQLite takes the other columns from the row that has it; the
+	// ids of changes, which are those of their restores, grow with time.
+	rows, err := q.QueryContext(ctx, `SELECT snapshot, refused, max(id) FROM backups_restores
+		WHERE kind = '`+restoreKindDatabase+`' AND superuser = 0 GROUP BY snapshot`)
+	if err != nil {
+		return nil, fmt.Errorf("backups: read what restores were refused: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var snapshot, refused, id string
+		if err := rows.Scan(&snapshot, &refused, &id); err != nil {
+			return nil, fmt.Errorf("backups: read what restores were refused: %w", err)
+		}
+		if refused != "" {
+			out[snapshot] = refused
+		}
+	}
+	return out, rows.Err()
+}
+
 type snapshotList struct{}
 
 // Read lists the repository's Darkpanel snapshots that are offered.
@@ -393,13 +419,19 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 		return SnapshotList{}, err
 	}
 	cut := recs.cut(repo.Destination, all)
+	var refused map[string]string
+	if env.Principal.HostAccess().On(env.HostID).Allows(core.ScopeAdmin) {
+		if refused, err = refusedLoads(ctx, env.DB.Read()); err != nil {
+			return SnapshotList{}, err
+		}
+	}
 	list := make([]Snapshot, 0, len(all))
 	for _, rs := range all {
 		if !snapshotIDPattern.MatchString(rs.ID) {
 			continue
 		}
 		s := Snapshot{ID: rs.ID, Time: rs.Time.UTC(), Plan: tagValue(rs.Tags, "plan:"), Kind: tagValue(rs.Tags, "kind:"),
-			Size: rs.Summary.TotalBytesProcessed}
+			Size: rs.Summary.TotalBytesProcessed, SuperuserNeeded: refused[rs.ID]}
 		if slices.Contains(rs.Tags, "pre-restore") {
 			s.Plan, s.PreRestoreOf = "", tagValue(rs.Tags, "restore-of:")
 		}

@@ -1319,7 +1319,7 @@ func TestRestoreTellsNoLocation(t *testing.T) {
 			r.fake.fails = map[string]error{c.sub: fails}
 			r.fake.mu.Unlock()
 			release()
-			done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+			done := r.until(id, ended)
 			if done.State != core.StateFailed || done.Error == nil {
 				t.Fatalf("change %s, want failed", done.State)
 			}

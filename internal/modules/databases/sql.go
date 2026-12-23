@@ -344,15 +344,11 @@ func DumpCmd(ctx context.Context, api Execer, inst Instance, db string) (dockera
 	}, nil
 }
 
-// LoadCmd is the command that loads a dump DumpCmd wrote into database db
-// of inst from its input: each object of the dump replaces the one of its
-// name, and what the dump does not hold stays. db must be a DumpableName and
-// exist.
+// LoadCmd is the command that loads a dump DumpCmd wrote into database db of
+// the MySQL instance inst from its input: each object of the dump replaces the
+// one of its name, and what the dump does not hold stays. db must be a
+// DumpableName and exist. A PostgreSQL dump is loaded with LoadDumpCmd.
 func LoadCmd(inst Instance, db string) dockerapi.ExecCreate {
-	if inst.Engine == EnginePostgres {
-		return dockerapi.ExecCreate{Cmd: []string{"pg_restore", "--clean", "--if-exists", "-U", "postgres", "-d", db}, User: "postgres",
-			Env: pgSession(inst), AttachStdin: true}
-	}
 	return dockerapi.ExecCreate{
 		Cmd: []string{"mysql", "-uroot", "--database=" + db},
 		Env: []string{"MYSQL_PWD=" + inst.SuperPassword}, AttachStdin: true,

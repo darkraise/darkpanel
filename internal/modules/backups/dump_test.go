@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/hex"
@@ -58,14 +59,21 @@ type dumpFake struct {
 	// enough makes a load command exit with fail["load"] once it read the
 	// first bytes of its input.
 	enough bool
+	// onLoad runs when a load of a MySQL dump begins.
+	onLoad func()
+	// pg is what a restore of a PostgreSQL database asks and runs.
+	pg *pgFake
 }
 
-// loads reports whether cmd is a command that loads a dump.
+// loads reports whether cmd is a command that loads a MySQL dump.
 func loads(cmd []string) bool {
-	return cmd[0] == "pg_restore" || cmd[0] == "mysql" && slices.ContainsFunc(cmd, func(a string) bool { return strings.HasPrefix(a, "--database=") })
+	return cmd[0] == "mysql" && slices.ContainsFunc(cmd, func(a string) bool { return strings.HasPrefix(a, "--database=") })
 }
 
 func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (int, []byte, error) {
+	if ctx.Err() != nil {
+		return 0, nil, fmt.Errorf("dockerapi: POST /containers/%s/exec: %w", container, context.Cause(ctx))
+	}
 	// An owner's settings of a database may change nothing of these sessions.
 	if ec.User == "postgres" && !slices.ContainsFunc(ec.Env, func(e string) bool { return strings.HasPrefix(e, "PGOPTIONS=") && strings.Contains(e, " role=none ") }) {
 		return 0, nil, fmt.Errorf("dumpFake: %q is not pinned: %q", ec.Cmd, ec.Env)
@@ -73,8 +81,24 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 	var in []byte
 	var inErr error
 	f.mu.Lock()
-	early, enough := f.earlyExit && loads(ec.Cmd), f.enough && loads(ec.Cmd)
+	early, enough, down, failOn := f.earlyExit && loads(ec.Cmd), f.enough && loads(ec.Cmd), f.down, f.failOn
 	f.mu.Unlock()
+	if ec.User == "postgres" && f.pg != nil && down == nil {
+		from, refused := stdin, false
+		if ec.Cmd[0] == "psql" {
+			raw, _ := io.ReadAll(stdin)
+			from, stdin = bytes.NewReader(raw), bytes.NewReader(raw)
+			refused = failOn != "" && bytes.Contains(raw, []byte(failOn))
+		}
+		if !refused {
+			if a := f.pg.exec(ctx, ec, from, stdout); a != nil {
+				return a.code, a.tail, a.err
+			}
+		}
+	}
+	if f.onLoad != nil && loads(ec.Cmd) {
+		f.onLoad()
+	}
 	if early {
 		return 0, []byte("mysql: [Warning] noise\nERROR 1064 (42000) at line 3 of " + dumpSuperPassword + ": syntax error near 'row hunter2' at line 1\n"),
 			errors.New("dockerapi: exec attach: stdin: write: broken pipe")
@@ -88,7 +112,7 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 	}
 	f.mu.Lock()
 	f.execs = append(f.execs, dumpExec{container: container, cmd: ec.Cmd, env: ec.Env, in: string(in)})
-	down, failOn, loadTail := f.down, f.failOn, f.loadTail
+	loadTail := f.loadTail
 	if f.cutIsEOF {
 		inErr = nil
 	}
@@ -184,6 +208,7 @@ func (r *runRig) useDumps(pairs ...string) *dumpFake {
 		}
 	}
 	f := &dumpFake{names: map[string][]string{}, fail: map[string]int{}}
+	f.pg = newPGFake(f)
 	r.deps.Dumps = f
 	return f
 }

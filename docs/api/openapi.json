@@ -3537,6 +3537,10 @@
             "description": "The snapshot's id.",
             "pattern": "^[0-9a-f]{8,64}$",
             "type": "string"
+          },
+          "superuser": {
+            "description": "Kind database, PostgreSQL only: run the dump with the superuser's rights instead of those of the users who own what it holds. Whoever made the dump or owned something in the database can then take over the whole instance. Needed only for a dump that is refused with backups.superuser_needed.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3569,6 +3573,13 @@
           },
           "targets": {
             "description": "What was overwritten: the paths, the volume's mount point, \u003cinstance\u003e/\u003cdatabase\u003e, or \u003cinstance\u003e globals.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "viewsNotFilled": {
+            "description": "Kind database, PostgreSQL only: the materialized views that were restored without their rows, because their query failed.",
             "items": {
               "type": "string"
             },
@@ -3927,6 +3938,10 @@
           },
           "source": {
             "description": "What was backed up: paths and volumes, a volume, or instance/database.",
+            "type": "string"
+          },
+          "superuserNeeded": {
+            "description": "A dump of a PostgreSQL database: what PostgreSQL refused, for want of rights, in the newest restore of it that ran without superuser rights. Filled for admins of the host only.",
             "type": "string"
           },
           "time": {

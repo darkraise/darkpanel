@@ -155,7 +155,8 @@ func (f *restoreFake) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, s
 		if dump != nil {
 			return dump(cmd, stdout)
 		}
-		_, err := io.WriteString(stdout, "file "+cmd.Args[2])
+		args := resticArgs(cmd)
+		_, err := io.WriteString(stdout, "file "+args[len(args)-1])
 		return err
 	case "restore":
 		target, _ := optionValue(cmd.Args, "--target")
@@ -320,6 +321,12 @@ func (r *restoreRig) until(id string, done func(core.ChangeView) bool) core.Chan
 	}
 }
 
+// ended reports whether change v has come to its end, that of its recovery
+// handler included.
+func ended(v core.ChangeView) bool {
+	return v.State != core.StateApplying && v.State != core.StateRecovering
+}
+
 func restoreRef(verb string) core.ActionRef {
 	return core.ActionRef{Name: ID + ".restore." + verb, Version: 1}
 }
@@ -345,7 +352,7 @@ func (r *restoreRig) act(verb string, in any) (core.ChangeView, error) {
 	if err != nil {
 		return cv, err
 	}
-	cv = r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying })
+	cv = r.until(cv.ID, ended)
 	if cv.Error != nil {
 		err = errcode.New(errcode.Code(cv.Error.Code), cv.Error.Message)
 	}
@@ -891,7 +898,7 @@ func TestRestoreCopyCutOff(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		cv = r.until(cv.ID, func(v core.ChangeView) bool { return v.State != core.StateApplying && v.State != core.StateRecovering })
+		cv = r.until(cv.ID, ended)
 		r.fake.restore = nil
 		if cv.State != core.StateFailed {
 			t.Fatalf("a restore cut off (with its host: %t) ended %s: %+v, want failed", host, cv.State, cv.Error)
