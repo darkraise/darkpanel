@@ -124,6 +124,9 @@ func dcFacts(t *testing.T, image, scenario string) Facts {
 				t.Fatalf("%s: published port key %q", ct.Name, key)
 			}
 			for _, b := range bs {
+				if b.HostPort == "" {
+					continue // a network without NAT: nothing listens on the host
+				}
 				hport, err := strconv.ParseUint(b.HostPort, 10, 16)
 				if err != nil {
 					t.Fatalf("%s: host port %q", ct.Name, b.HostPort)
@@ -322,9 +325,11 @@ func dcRequireBlock(t *testing.T, w dcWorld) {
 	}
 }
 
-func TestDcDecisions(t *testing.T) {
+// dcCases are the decisions of the block, which hold however Docker keeps its
+// rules.
+func dcCases() []dcCase {
 	v4, v6 := fwstate.V4, fwstate.V6
-	cases := []dcCase{
+	return []dcCase{
 		{
 			name:  "a published port is open to a source its binding allows",
 			pkt:   func(_ *testing.T, w dcWorld) fwstate.Packet { return w.arrive(v4, "198.51.100.7", 8080) },
@@ -408,6 +413,10 @@ func TestDcDecisions(t *testing.T) {
 			block: fwstate.Accept, base: fwstate.Accept,
 		},
 	}
+}
+
+func TestDcDecisions(t *testing.T) {
+	cases := dcCases()
 	for _, image := range capImages {
 		block := dcLoad(t, image, "block")
 		dcRequireBlock(t, block)

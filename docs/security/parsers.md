@@ -11,6 +11,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `netfilter.Parse` | `*-save` output of iptables and ip6tables | `./internal/platform/netfilter` | `FuzzParse` | - |
 | `netfilter.Key` | a rule parsed from `*-save` output | `./internal/platform/netfilter` | `FuzzParse` | - |
 | `netfilter.ParseRestore` | `iptables-restore` input: the UFW files of one load | `./internal/platform/netfilter` | `FuzzParseRestore` | - |
+| `netfilter.ParseNFT` | `nft list table` output of Docker's tables and Darkpanel's own | `./internal/platform/netfilter` | `FuzzParseNFT` | - |
 | `netstat.parseEntry` | a line of `/proc/net/{tcp,udp}{,6}` | `./internal/platform/netstat` | `FuzzParseSocketLine` | - |
 | `netstat.parseAddrPort` | an address and port field of `/proc/net/{tcp,udp}{,6}` | `./internal/platform/netstat` | `FuzzParseSocketLine` | - |
 | `netstat.parseRoute` | an rtnetlink route message | `./internal/platform/netstat` | `FuzzParseMessage` | - |
