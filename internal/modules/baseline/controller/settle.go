@@ -93,7 +93,7 @@ func (h *history) settle(j rules.Judgement, before string, now time.Time) news {
 		}
 		otherRules := before != "" && o.Since > last.Rules
 
-		var open []finding
+		var standing []finding       // open or accepted
 		var beyond report.Severities // how many are open and not listed
 		counted := at
 		if blurred[o.ID] && last.Counted > lately {
@@ -103,7 +103,9 @@ func (h *history) settle(j rules.Judgement, before string, now time.Time) news {
 			id := key{o.ID, g.Object}
 			f, known := was[id]
 			delete(was, id)
-			if n := beyond.Of(g.Severity); *n > 0 && (!known || f.goneAt != "") {
+			a := h.acceptance(id)
+			ended := a != nil && a.review(g, at)
+			if n := beyond.Of(g.Severity); *n > 0 && (!known || f.goneAt != "") && !a.holds() {
 				*n-- // it can be one of those
 			}
 			if !known {
@@ -111,10 +113,8 @@ func (h *history) settle(j rules.Judgement, before string, now time.Time) news {
 			}
 			f.severity, f.fingerprint, f.data, f.seenAt, f.goneAt = g.Severity, g.Fingerprint, g.Data, at, ""
 			worse := f.rate(g.Sure, g.Severity, before, at, lately)
-			open = append(open, f)
+			standing = append(standing, f)
 
-			a := h.acceptance(id)
-			ended := a != nil && a.review(g, at)
 			severe := report.Rank(g.Sure) >= report.Rank(report.SeverityHigh)
 			switch {
 			case otherRules:
@@ -139,19 +139,27 @@ func (h *history) settle(j rules.Judgement, before string, now time.Time) news {
 			delete(was, id)
 			if f.seenAt > lately {
 				f.rate("", report.SeverityCritical, before, at, lately)
-				open = append(open, f)
+				standing = append(standing, f)
 			}
 		}
 
-		slices.SortFunc(open, worstFirst)
-		listed := open[:min(len(open), report.MaxFindings)]
-		h.findings = append(h.findings, listed...)
-		if len(listed) == 0 || beyond == (report.Severities{}) {
+		if len(standing) == 0 || beyond == (report.Severities{}) {
 			beyond, counted = report.Severities{}, at
 		}
-		for _, f := range open[len(listed):] {
-			*beyond.Of(f.severity)++
-			was[f.key] = f // remembered like one that is gone
+		slices.SortFunc(standing, worstFirst)
+		listed := 0
+		for _, f := range standing {
+			// One that is accepted takes no place of an open one, and is always
+			// listed, since the report is where it is withdrawn.
+			if !h.acceptance(f.key).holds() {
+				if listed == report.MaxFindings {
+					*beyond.Of(f.severity)++
+					was[f.key] = f // remembered like one that is gone
+					continue
+				}
+				listed++
+			}
+			h.findings = append(h.findings, f)
 		}
 		if comesAndGoes(o.ID) {
 			h.findings = append(h.findings, gone(was, o.ID, at, lately)...)

@@ -75,10 +75,11 @@ export type OpenRow = { check: Check; finding: Finding } | { check: Check; more:
 export function openRows({ checks }: Report): OpenRow[] {
   const rows: [rank: number, row: OpenRow][] = []
   for (const check of checks) {
-    const { findings, more } = check
-    for (const finding of findings) if (!isAccepted(finding)) rows.push([rank(finding.severity), { check, finding }])
+    const { more } = check
+    const open = check.findings.filter((f) => !isAccepted(f))
+    for (const finding of open) rows.push([rank(finding.severity), { check, finding }])
     // Those listed are the worst, so the others stand after the last of them.
-    if (more !== null) rows.push([rank(findings[findings.length - 1]?.severity ?? "low"), { check, more: openCount(more) }])
+    if (more !== null) rows.push([rank(open[open.length - 1]?.severity ?? WORST_FIRST.find((s) => more[s] > 0)!), { check, more: openCount(more) }])
   }
   return rows.sort(([a], [b]) => a - b).map(([, row]) => row)
 }

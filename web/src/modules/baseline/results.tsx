@@ -8,7 +8,7 @@ import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo, formatDay } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
-import { checksText, isOld, itemsOf, openCount, openRows, SEVERITIES, unmadeText, type Item, type ReportTab } from "./baseline"
+import { checksText, isAccepted, isOld, itemsOf, openCount, openRows, SEVERITIES, unmadeText, type Item, type ReportTab } from "./baseline"
 import type { Report } from "./types"
 
 interface Line {
@@ -102,8 +102,13 @@ function NothingOpen({ report, now, onShow }: { report: Report; now?: number; on
 
 function OpenFindings({ report, now, onOpen, onShow }: { report: Report; now?: number; onOpen: (item: Item) => void; onShow: () => void }) {
   const lines = openRows(report).map((row): Line => {
-    if (!("finding" in row)) return { id: row.check.id, title: `and ${row.more} more of this kind`, cells: [] }
-    const { check, finding } = row
+    const { check } = row
+    if (!("finding" in row)) {
+      // Once all that are listed were accepted, no other of its kind stands above it.
+      const title = check.findings.every(isAccepted) ? `${row.more} more: ${check.title}` : `and ${row.more} more of this kind`
+      return { id: check.id, title, cells: [] }
+    }
+    const { finding } = row
     return {
       id: `${check.id} ${finding.object}`,
       title: finding.title,

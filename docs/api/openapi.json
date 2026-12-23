@@ -5491,7 +5491,7 @@
             "type": "string"
           },
           "findings": {
-            "description": "At most 50, the most severe first.",
+            "description": "At most 50 that are open, and every one that is accepted, the most severe first.",
             "items": {
               "$ref": "#/components/schemas/baseline.report.get.v1.output.Finding"
             },
@@ -5509,7 +5509,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/baseline.report.get.v1.output.Severities",
-                "description": "How many findings there are beyond those listed; null for none."
+                "description": "How many more are open than those listed; null for none."
               },
               {
                 "type": "null"

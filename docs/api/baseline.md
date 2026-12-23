@@ -226,7 +226,7 @@ Returned in the `output` field of the response.
 | `checking` | string | yes | waiting: a check was asked for and waits for those of other hosts. Values: , waiting, running. |
 | `checks` | array of object | yes |  |
 | `checks[].expected` | string | yes |  |
-| `checks[].findings` | array of object | yes | At most 50, the most severe first. |
+| `checks[].findings` | array of object | yes | At most 50 that are open, and every one that is accepted, the most severe first. |
 | `checks[].findings[].acceptance` | object or null | yes |  |
 | `checks[].findings[].expected` | string | no | Given where it is not what the check expects. |
 | `checks[].findings[].fingerprint` | string | yes | Stands for the value; baseline.finding.accept takes it. |

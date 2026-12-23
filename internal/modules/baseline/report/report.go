@@ -52,7 +52,8 @@ const (
 	EndedWithdrawn = "withdrawn" // somebody took it back
 )
 
-// MaxFindings is how many findings of one check a report holds.
+// MaxFindings is how many open findings of one check a report lists. Those that
+// are accepted stand beside them.
 const MaxFindings = 50
 
 // Report is the output of baseline.report.get: the last check of a host.
@@ -98,8 +99,8 @@ type Check struct {
 	Read     string      `json:"read" jsonschema_description:"What was read."`
 	Expected string      `json:"expected"`
 	Why      string      `json:"why" jsonschema_description:"Why it matters."`
-	Findings []Finding   `json:"findings" jsonschema_description:"At most 50, the most severe first."`
-	More     *Severities `json:"more" jsonschema:"nullable" jsonschema_description:"How many findings there are beyond those listed; null for none."`
+	Findings []Finding   `json:"findings" jsonschema_description:"At most 50 that are open, and every one that is accepted, the most severe first."`
+	More     *Severities `json:"more" jsonschema:"nullable" jsonschema_description:"How many more are open than those listed; null for none."`
 }
 
 // Severities are how many findings there are of each severity.

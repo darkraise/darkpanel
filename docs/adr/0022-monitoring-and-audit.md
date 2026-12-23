@@ -105,10 +105,10 @@ For the security check:
   no message for the checks it changed: the rules changed, and not the host.
 - **An answer of a host is not trusted.** The controller applies every limit of
   the agent again, cuts names and replaces their control characters, keeps at
-  most 50 findings of a check, and recovers from a panic in one host's run. The
-  commands it shows an admin come from fixed patterns. A name from the host
-  stands in them in single quotes, and one with anything but printable ASCII
-  gets no command.
+  most 50 open findings of a check beside those that are accepted, and recovers
+  from a panic in one host's run. The commands it shows an admin come from fixed
+  patterns. A name from the host stands in them in single quotes, and one with
+  anything but printable ASCII gets no command.
 - **A read whose handler asks for `operate`.** `baseline.report.check`, the
   button **Check now**, is a read of the class `input`, and its handler requires
   `operate` on the host it names. It changes nothing on the host, hands it to

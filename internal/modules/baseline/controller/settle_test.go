@@ -341,6 +341,65 @@ func TestMoreFindingsThanAreStored(t *testing.T) {
 	}
 }
 
+// What an admin accepted takes no place among those that are listed. It stands
+// beside them, counts apart and can be withdrawn there, however many others are
+// worse or come first by their names.
+func TestAcceptedBesideMoreThanAreListed(t *testing.T) {
+	r := newRig(t)
+	r.world("h")
+	const check, object = "docker.privileged", "container:zz"
+	var others []func(*world)
+	for i := range 60 {
+		others = append(others, runs(fmt.Sprintf("c%02d", i)))
+	}
+	hidden := func(w *world) {
+		w.facts.Docker.Containers = slices.DeleteFunc(w.facts.Docker.Containers, func(c facts.Container) bool { return c.Name >= "c50" && c.Name < "d" })
+		w.facts.Failed = append(w.facts.Failed, facts.Gap{Part: facts.PartDocker, Reason: "x", Partly: true})
+	}
+	r.days("h", 1, map[int]step{0: is(runs("zz"))})
+	r.accept("h", check, object, nil)
+	for _, c := range []struct {
+		name                         string
+		step                         step
+		high, accepted, listed, more int
+		told                         string
+	}{
+		{"60 others appear", is(others...), 60, 1, 51, 10, "New security findings on web-h: 60 high"},
+		{"nobody can look", is(loses(facts.PartDocker)), 60, 1, 51, 10, ""},
+		{"it is away", is(finds(facts.PartDocker), stops("zz")), 60, 0, 50, 10, ""},
+		// It is none of the ten that were not listed, whom nobody saw this time.
+		{"it is back beside those that are listed", is(runs("zz"), hidden), 60, 1, 51, 10, ""},
+		{"everything was seen", is(append(others[50:], finds(facts.PartDocker))...), 60, 1, 51, 10, ""},
+		{"it is withdrawn", withdraws(check, object), 61, 0, 50, 11, "Accepted findings on web-h are open again: 1 high"},
+	} {
+		told := r.days("h", 1, map[int]step{0: c.step})
+		if got := strings.TrimPrefix(strings.Join(told, "\n"), "0: "); got != c.told {
+			t.Errorf("%s: it told %q, want %q", c.name, got, c.told)
+		}
+		counts, o := r.report(admin, "h").Counts, r.outcome("h", check)
+		if counts.High != c.high || counts.Accepted != c.accepted || counts != r.row("h").Counts || len(o.Findings) != c.listed || o.More == nil || *o.More != (report.Severities{High: c.more}) {
+			t.Errorf("%s: %d high and %d accepted, %d listed and %+v more; want %d, %d, %d and %d", c.name, counts.High, counts.Accepted, len(o.Findings), o.More, c.high, c.accepted, c.listed, c.more)
+		}
+	}
+}
+
+// While nobody can look again, those that are not listed stay counted, also
+// once every one that is listed was accepted.
+func TestEveryListedFindingIsAccepted(t *testing.T) {
+	r := newRig(t)
+	r.world("h")
+	r.days("h", 1, map[int]step{0: accountsWithoutPassword("u", 52)})
+	for _, f := range r.outcome("h", "accounts.empty-password").Findings {
+		r.accept("h", "accounts.empty-password", f.Object, nil)
+	}
+	for d, s := range []step{is(loses(facts.PartAccounts)), is(finds(facts.PartAccounts))} {
+		told := r.days("h", 1, map[int]step{0: s})
+		if c := r.report(admin, "h").Counts; c.High != 2 || c.Accepted != 50 || told != nil {
+			t.Errorf("on day %d %d are high and %d accepted, told %q; want 2 and 50, and no message", d+1, c.High, c.Accepted, told)
+		}
+	}
+}
+
 // accountsWithoutPassword adds n accounts whose names begin with prefix.
 func accountsWithoutPassword(prefix string, n int) step {
 	return is(func(w *world) {
@@ -481,9 +540,10 @@ func TestTheWorstFindingsAreListed(t *testing.T) {
 	}
 }
 
-// Whatever part of a host the checks can see from day to day, one that stays
-// as it is keeps its number of findings, stores no more of them than a report
-// lists, and brings no message after the first.
+// Whatever part of a host the checks can see from day to day, and whichever of
+// its findings an admin accepts, one that stays as it is keeps its number of
+// findings, stores no more open ones than a report lists, and brings no message
+// after the first.
 func TestAHostThatStaysAsItIs(t *testing.T) {
 	random := rand.New(rand.NewPCG(7, 2026)) //nolint:gosec // G404: the same histories at every run
 	r := newRig(t)
@@ -501,6 +561,7 @@ func TestAHostThatStaysAsItIs(t *testing.T) {
 			all, running = w.facts.Accounts, w.facts.Docker.Containers
 		})
 		sights := []string{"all"}
+		accepted := 0
 		for d := range 14 {
 			sight := []string{"all", "nothing", "a part", "a part"}[random.IntN(4)]
 			if d == 0 || !slices.Contains(sights[max(0, d-5):], "all") {
@@ -519,11 +580,20 @@ func TestAHostThatStaysAsItIs(t *testing.T) {
 				w.facts.Accounts = slices.DeleteFunc(slices.Clone(all), func(facts.Account) bool { return random.Float64() < share })
 				w.facts.Docker.Containers = slices.DeleteFunc(slices.Clone(running), func(facts.Container) bool { return random.Float64() < share })
 			})})
-			if high := r.report(admin, host).Counts.High; high != 2*n || (len(told) > 0) != (d == 0) {
-				t.Fatalf("a host with %d accounts and containers, of which the checks saw %q: %d high, told %q", n, sights[1:], high, told)
+			if c := r.report(admin, host).Counts; c.High != 2*n-accepted || c.Accepted != accepted || (len(told) > 0) != (d == 0) {
+				t.Fatalf("a host with %d accounts and containers, of which the checks saw %q and %d were accepted: %+v, told %q", n, sights[1:], accepted, c, told)
 			}
-			if most := r.number(`SELECT max(n) FROM (SELECT count(*) AS n FROM baseline_findings GROUP BY host_id, check_id, gone_at <> '')`); most > report.MaxFindings {
-				t.Fatalf("%d findings of one check are stored", most)
+			if most := r.number(`SELECT coalesce(max(n), 0) FROM (SELECT count(*) AS n FROM baseline_findings f WHERE NOT EXISTS
+				(SELECT 1 FROM baseline_acceptances a WHERE a.host_id = f.host_id AND a.check_id = f.check_id AND a.object = f.object)
+				GROUP BY host_id, check_id, gone_at <> '')`); most > report.MaxFindings {
+				t.Fatalf("%d open findings of one check are stored", most)
+			}
+			for _, check := range []string{"accounts.empty-password", "docker.privileged"} {
+				listed := slices.DeleteFunc(r.outcome(host, check).Findings, func(f report.Finding) bool { return f.Acceptance != nil })
+				if len(listed) > 0 && random.IntN(2) == 0 {
+					r.accept(host, check, listed[random.IntN(len(listed))].Object, nil)
+					accepted++
+				}
 			}
 		}
 	}

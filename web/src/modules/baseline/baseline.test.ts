@@ -109,6 +109,10 @@ describe("the rows of the tab", () => {
     const { findings } = fx.reportMany.checks.find((c) => c.more !== null)!
     const mixed = change(fx.reportMany, "files.setuid-unowned", { findings: [{ ...findings[0]!, title: "critical", severity: "critical" }, { ...findings[1]!, title: "high" }] })
     expect(titles(mixed)).toEqual(["critical", "high", "12 more"])
+    // Accepted ones stand beside those that are listed, and may be less severe.
+    const aside: Finding = { ...findings[2]!, severity: "low", acceptance: itemsOf(fx.reportDefault, "accepted")[0]!.finding!.acceptance }
+    const beside = change(change(fx.reportMany, "files.setuid-unowned", { findings: [...findings, aside] }), "kernel.ptrace", { findings: [{ ...findings[3]!, title: "medium", severity: "medium" }] })
+    expect(titles(beside).slice(-2)).toEqual(["12 more", "medium"])
   })
 
   test("a check with findings and a reason is among the unknown ones too", () => {

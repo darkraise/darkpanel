@@ -134,6 +134,17 @@ describe("the tab", () => {
     expect(within(rows[51]!).queryByRole("button")).toBeNull()
   })
 
+  test("names the check of those that are not listed once all others were accepted, and puts them among their like", () => {
+    const { acceptance } = fx.reportDefault.checks.find((c) => c.id === "docker.privileged")!.findings[0]!
+    const { counts, checks } = fx.reportDefault
+    const many = fx.reportMany.checks.find((c) => c.id === "files.setuid-unowned")!
+    const all = { ...many, findings: many.findings.map((f) => ({ ...f, acceptance })) }
+    show({ ...fx.reportDefault, counts: { ...counts, high: 15, accepted: 52 }, checks: checks.map((c) => (c.id === all.id ? all : c)) })
+    const rows = [...table("Open findings").rows].map((r) => r.cells[0]!.textContent)
+    // After the last high finding, and before the first medium one.
+    expect(rows.slice(4, 7)).toEqual(["deploy can change a program that backup.service starts", "12 more: Programs that start as root", "Nothing slows down password guessing"])
+  })
+
   test("marks what the last check could not confirm", () => {
     show(fx.reportUnconfirmed)
     const marked = [...table("Open findings").rows].filter((r) => pills(r).some(([label, status]) => label === "Not confirmed" && status === "warn"))
