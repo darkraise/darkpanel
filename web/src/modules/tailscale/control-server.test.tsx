@@ -1,19 +1,24 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { Route, Routes } from "react-router"
 import { describe, expect, test } from "vitest"
 import type { Scope } from "@/api/types"
 import { servers } from "@/modules/headscale/fixtures"
+import type { Server } from "@/modules/headscale/types"
 import { SignInSettingsPage } from "@/pages/sign-in-settings"
-import { makeHost, makePlan, renderWithProviders, stubFetch } from "@/test/utils"
+import { makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { statusLoggedOut, statusRunning } from "./fixtures"
 import { NodeControls } from "./node-controls"
+import TailscaleRoutes from "./routes"
 import type { TailscaleStatus } from "./types"
 
 // Whoever runs the control server of a host decides on its network. These are the places that
 // name it.
 
 const STATUS = "GET /api/v1/hosts/h1/resources/tailscale/status"
-const HEADSCALE = servers.fine.server.url
+const LIST = "POST /api/v1/actions/headscale.server.list/v1/read"
+const { server } = servers.fine
+const HEADSCALE = server.url
 const at = (controlServer: string): TailscaleStatus => ({ ...statusRunning, controlServer })
 const signedOut: TailscaleStatus = { ...statusLoggedOut, controlServer: HEADSCALE }
 
@@ -72,5 +77,37 @@ describe("the card of sign-in by Tailscale identity", () => {
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(card.queryByText("This host is in the network of hs.example.com.") !== null).toBe(said)
     expect(card.queryByText("Its admin can name users freely, so sign-in by identity is refused.") !== null).toBe(said)
+  })
+})
+
+describe("the Tailscale tab", () => {
+  function show(status: TailscaleStatus, list: Server[], hostScope: Scope = "admin") {
+    const answer: StubHandler = { body: { output: { servers: list } } }
+    const calls = stubFetch({ [STATUS]: { body: status }, [LIST]: answer })
+    renderWithProviders(
+      <Routes>
+        <Route path="/hosts/:hostId/tailscale/*" element={<TailscaleRoutes hostId="h1" />} />
+      </Routes>,
+      { path: "/hosts/h1/tailscale", hostScope },
+    )
+    return () => calls.some((c) => LIST.endsWith(c.path))
+  }
+  // A host that was broken into can say that it runs the server of another one's name.
+  const claimed: Server = { ...server, hostId: "h-claims", host: "a-claims", recorded: false }
+
+  test.each<[string, string, Scope, Server[], string, string | undefined]>([
+    ["Tailscale", "https://controlplane.tailscale.com", "admin", [server], "Tailscale", undefined],
+    ["a server of somebody else", "https://hs.other.example", "admin", [server], "hs.other.example", undefined],
+    ["one that was deployed from here, with a link to it", HEADSCALE, "admin", [claimed, server], "hs.example.com", `/headscale/${server.hostId}`],
+    ["one that only its host tells of", HEADSCALE, "admin", [claimed], "hs.example.com", undefined],
+    ["one, for who is no admin", HEADSCALE, "operate", [server], "hs.example.com", undefined],
+  ])("names the control server: %s", async (_, controlServer, hostScope, list, name, to) => {
+    const asked = show(at(controlServer), list, hostScope)
+    const fact = await screen.findByText("Control server")
+    if (hostScope === "admin") await waitFor(() => expect(asked()).toBe(true))
+    await waitFor(() => expect(within(fact.parentElement!).queryByRole("link")?.getAttribute("href")).toBe(to))
+    expect(fact.parentElement!.lastElementChild!.textContent).toBe(name)
+    // Which host runs a server is for admins to know.
+    if (hostScope !== "admin") expect(asked()).toBe(false)
   })
 })

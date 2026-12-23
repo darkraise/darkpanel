@@ -31,7 +31,7 @@ function Facts({ status }: { status: TailscaleStatus }) {
   const other = otherControl(status.controlServer)
   // Only admins may know which host runs a server.
   const servers = useServers(useCanOnHost("admin") && other !== undefined)
-  const ours = servers.data?.servers.find((s) => s.deployed && s.url === status.controlServer)
+  const ours = servers.data?.servers.find((s) => s.deployed && s.recorded && s.url === status.controlServer)
   const facts: { label: string; value: string; mono?: boolean; to?: string }[] = [
     { label: "Version", value: orDash(status.version), mono: true },
     { label: "Control server", value: other ?? (orDash(status.controlServer) === EMPTY ? EMPTY : "Tailscale"), to: ours && serverPath(ours.hostId) },
