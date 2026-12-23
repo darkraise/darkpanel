@@ -27,8 +27,9 @@ const letsEncrypt = "letsencrypt.org"
 type Finding struct {
 	Guard string
 	// Keys name the guard, the kind of the finding and what is hit. They are
-	// stored with a change, and its undo may hit nothing else: one that is
-	// written differently in a later version makes older undos fail.
+	// stored with a change, and its undo may hit nothing else. So two harms that
+	// a person weighs differently have different keys, and one that is written
+	// differently in a later version makes older undos fail.
 	Keys    []string
 	Message string // one or more sentences
 }
@@ -101,12 +102,12 @@ func (e *examination) targets() {
 			role, through = " serves ", "HTTP and HTTPS only"
 		}
 		before, after := e.before.Answer(h.name), e.after.Answer(h.name)
-		harm := ""
+		kind, harm := "target-moved", ""
 		switch {
 		case e.silences(h.name):
-			harm = "would have no address"
+			kind, harm = "target-gone", "would have no address"
 		case getsProxied(e.before, e.after, h.name):
-			harm = "would be behind Cloudflare's proxy, which passes " + through
+			kind, harm = "target-proxied", "would be behind Cloudflare's proxy, which passes "+through
 		case !before.given() || before.same(after):
 			continue
 		case len(after.Servers) > 0:
@@ -116,7 +117,11 @@ func (e *examination) targets() {
 		default:
 			harm = "would answer another address"
 		}
-		e.find(GuardMail, "target", h.name+role+some(names)+" and "+harm+".", names...)
+		var hit []string
+		for _, name := range names {
+			hit = append(hit, name+"/"+h.name)
+		}
+		e.find(GuardMail, kind, h.name+role+some(names)+" and "+harm+".", hit...)
 	}
 }
 

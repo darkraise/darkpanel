@@ -24,35 +24,35 @@ var guardCases = map[string]struct {
 		[]string{"cloudflare.mail/last/sub.example.com: After this sub.example.com has no MX record, so mail to it can be refused."}},
 	"mail: one of two MX goes": {"@ MX 10 mx1.example.net.\n@ MX 20 mx2.example.net.", "- @ MX 10 mx1.example.net.", nil},
 	"mail: the server loses its address": {"@ MX 10 mail\nmail A 203.0.113.20", "- mail A 203.0.113.20",
-		[]string{"cloudflare.mail/target/example.com: mail.example.com receives the mail of example.com and would have no address."}},
+		[]string{"cloudflare.mail/target-gone/example.com/mail.example.com: mail.example.com receives the mail of example.com and would have no address."}},
 	"mail: the server gets another address": {"@ MX 10 mail\nmail A 203.0.113.20", "mail A 203.0.113.20 > mail A 203.0.113.21",
-		[]string{"cloudflare.mail/target/example.com: mail.example.com receives the mail of example.com and would answer another address."}},
+		[]string{"cloudflare.mail/target-moved/example.com/mail.example.com: mail.example.com receives the mail of example.com and would answer another address."}},
 	"mail: the server gets one more address": {"@ MX 10 mail\nmail A 203.0.113.20", "+ mail AAAA 2001:db8::20",
-		[]string{"cloudflare.mail/target/example.com: mail.example.com receives the mail of example.com and would answer another address."}},
+		[]string{"cloudflare.mail/target-moved/example.com/mail.example.com: mail.example.com receives the mail of example.com and would answer another address."}},
 	"mail: the server gets behind the proxy": {"@ MX 10 mail\nmail A 203.0.113.20", "mail A 203.0.113.20 > mail A 203.0.113.20 proxied",
-		[]string{"cloudflare.mail/target/example.com: mail.example.com receives the mail of example.com and would be behind Cloudflare's proxy, which passes no mail."}},
+		[]string{"cloudflare.mail/target-proxied/example.com/mail.example.com: mail.example.com receives the mail of example.com and would be behind Cloudflare's proxy, which passes no mail."}},
 	"mail: the server gets other name servers": {"@ MX 10 mx.sub\nmx.sub A 203.0.113.20", "+ sub NS ns1.example.org.",
-		[]string{"cloudflare.mail/target/example.com: mx.sub.example.com receives the mail of example.com and would be left to the name server ns1.example.org.",
+		[]string{"cloudflare.mail/target-moved/example.com/mx.sub.example.com: mx.sub.example.com receives the mail of example.com and would be left to the name server ns1.example.org.",
 			"cloudflare.names/delegation/mx.sub.example.com: 1 name at or below sub.example.com stops answering from here: mx.sub.example.com."}},
 	"mail: it gets others than now": {"@ MX 10 mx.sub\nsub NS ns1.example.org.", "sub NS ns1.example.org. > sub NS ns2.example.org.",
-		[]string{"cloudflare.mail/target/example.com: mx.sub.example.com receives the mail of example.com and would be left to the name server ns2.example.org."}},
+		[]string{"cloudflare.mail/target-moved/example.com/mx.sub.example.com: mx.sub.example.com receives the mail of example.com and would be left to the name server ns2.example.org."}},
 	"mail: it gets one more": {"@ MX 10 mx.sub\nsub NS ns1.example.org.", "+ sub NS ns2.example.org.",
-		[]string{"cloudflare.mail/target/example.com: mx.sub.example.com receives the mail of example.com and would be left to the name servers ns1.example.org and ns2.example.org."}},
+		[]string{"cloudflare.mail/target-moved/example.com/mx.sub.example.com: mx.sub.example.com receives the mail of example.com and would be left to the name servers ns1.example.org and ns2.example.org."}},
 	"mail: they go, and a wildcard answers": {"@ MX 10 mx.sub\nsub NS ns1.example.org.\n* A 203.0.113.99", "- sub NS ns1.example.org.",
-		[]string{"cloudflare.mail/target/example.com: mx.sub.example.com receives the mail of example.com and would no longer be answered by ns1.example.org."}},
+		[]string{"cloudflare.mail/target-moved/example.com/mx.sub.example.com: mx.sub.example.com receives the mail of example.com and would no longer be answered by ns1.example.org."}},
 	"mail: they go, and nothing answers": {"@ MX 10 mx.sub\nsub NS ns1.example.org.", "- sub NS ns1.example.org.",
-		[]string{"cloudflare.mail/target/example.com: mx.sub.example.com receives the mail of example.com and would have no address."}},
+		[]string{"cloudflare.mail/target-gone/example.com/mx.sub.example.com: mx.sub.example.com receives the mail of example.com and would have no address."}},
 	"mail: the address of its name server goes": {"@ MX 10 mx.sub\nsub NS ns1.sub\nns1.sub A 203.0.113.5", "- ns1.sub A 203.0.113.5",
-		[]string{"cloudflare.mail/target/example.com: mx.sub.example.com receives the mail of example.com and would have no address."}},
+		[]string{"cloudflare.mail/target-gone/example.com/mx.sub.example.com: mx.sub.example.com receives the mail of example.com and would have no address."}},
 	"mail: the domain takes no mail":   {"@ MX 0 .\n@ A 203.0.113.10", "- @ MX 0 .", nil},
 	"mail: the domain is to take none": {"@ MX 10 mx.example.net.", "@ MX 10 mx.example.net. > @ MX 0 .", nil},
 	"mail: a server of five domains and a service": {"a MX 10 mail\nb MX 10 mail\nb MX 20 mail\nc MX 10 mail\nd MX 10 mail\ne MX 10 mail\n_submission._tcp SRV 5 6 7 mail\nmail A 203.0.113.20",
 		"- mail A 203.0.113.20",
-		[]string{"cloudflare.mail/target/a.example.com, cloudflare.mail/target/b.example.com, cloudflare.mail/target/c.example.com, " +
-			"cloudflare.mail/target/d.example.com, cloudflare.mail/target/e.example.com: mail.example.com receives the mail of a.example.com, b.example.com, c.example.com and 2 more and would have no address.",
-			"cloudflare.mail/target/_submission._tcp.example.com: mail.example.com serves _submission._tcp.example.com and would have no address."}},
+		[]string{"cloudflare.mail/target-gone/a.example.com/mail.example.com, cloudflare.mail/target-gone/b.example.com/mail.example.com, cloudflare.mail/target-gone/c.example.com/mail.example.com, " +
+			"cloudflare.mail/target-gone/d.example.com/mail.example.com, cloudflare.mail/target-gone/e.example.com/mail.example.com: mail.example.com receives the mail of a.example.com, b.example.com, c.example.com and 2 more and would have no address.",
+			"cloudflare.mail/target-gone/_submission._tcp.example.com/mail.example.com: mail.example.com serves _submission._tcp.example.com and would have no address."}},
 	"mail: a service gets behind the proxy": {"_sip._tcp SRV 5 6 7 sip\nsip CNAME pbx\npbx A 203.0.113.20", "pbx A 203.0.113.20 > pbx A 203.0.113.20 proxied",
-		[]string{"cloudflare.mail/target/_sip._tcp.example.com: sip.example.com serves _sip._tcp.example.com and would be behind Cloudflare's proxy, which passes HTTP and HTTPS only."}},
+		[]string{"cloudflare.mail/target-proxied/_sip._tcp.example.com/sip.example.com: sip.example.com serves _sip._tcp.example.com and would be behind Cloudflare's proxy, which passes HTTP and HTTPS only."}},
 	"mail: the first address of the server": {"@ MX 10 mail", "+ mail A 203.0.113.20", nil},
 	"mail: a server elsewhere":              {"@ MX 10 mx.example.net.\nmail A 203.0.113.20", "- mail A 203.0.113.20", nil},
 	"mail: the SPF record is changed": {`@ TXT "v=spf1 -all"`, `@ TXT "v=spf1 -all" > @ TXT "v=spf1 mx -all"`,
@@ -315,9 +315,11 @@ func TestReverse(t *testing.T) {
 		"a first mail server":     {"", "+ @ MX 10 mx.example.net.", []string{"cloudflare.mail/last/example.com"}, "www A 203.0.113.10", nil},
 		"an SPF record":           {`@ TXT "v=spf1 -all"`, `@ TXT "v=spf1 -all" > @ TXT "v=spf1 mx -all"`, []string{"cloudflare.mail/sender/example.com"}, "www A 203.0.113.10", nil},
 		"a deletion":              {"www A 203.0.113.10", "- www A 203.0.113.10", nil, "* A 203.0.113.11", nil},
-		"an address for mail":     {"", "+ mail A 203.0.113.20", nil, "@ MX 10 mail", []string{"cloudflare.mail/target/example.com"}},
-		"one more server of mail": {"@ MX 10 mail", "+ mail A 203.0.113.20", []string{"cloudflare.mail/target/example.com"}, "sub MX 10 mail", []string{"cloudflare.mail/target/sub.example.com"}},
+		"an address for mail":     {"", "+ mail A 203.0.113.20", nil, "@ MX 10 mail", []string{"cloudflare.mail/target-gone/example.com/mail.example.com"}},
+		"one more server of mail": {"@ MX 10 mail", "+ mail A 203.0.113.20", []string{"cloudflare.mail/target-gone/example.com/mail.example.com"}, "sub MX 10 mail", []string{"cloudflare.mail/target-gone/sub.example.com/mail.example.com"}},
 		"a target of a CNAME":     {"", "+ web A 203.0.113.10", nil, "shop CNAME web", []string{"cloudflare.names/pointer/shop.example.com"}},
+		"another server of the same mail": {"@ MX 10 mail\nwww A 203.0.113.10", "+ * A 203.0.113.20", []string{"cloudflare.mail/target-gone/example.com/mail.example.com", "cloudflare.names/wildcard/*.example.com"},
+			"@ MX 20 mail2", []string{"cloudflare.mail/target-gone/example.com/mail2.example.com"}},
 		"the proxy": {"shop A 203.0.113.10", "shop A 203.0.113.10 > shop A 203.0.113.10 proxied", []string{"cloudflare.origin/203.0.113.10/shop.example.com"},
 			"api A 203.0.113.10 proxied", []string{"cloudflare.origin/203.0.113.10/api.example.com"}},
 		"a delegation": {"a.sub A 203.0.113.10", "+ sub NS ns1.example.org.", []string{"cloudflare.names/delegation/a.sub.example.com"},
@@ -357,6 +359,23 @@ func TestReverse(t *testing.T) {
 			later.After.ID = "later"
 		}
 		refusal(t, name, z.With(later), c, errcode.InvalidInput, "/name", tc.text)
+	}
+
+	// To take back a second address of a mail server leaves it the first one. Once that is gone, this is another harm.
+	for _, tc := range []struct{ zone, later, want string }{
+		{"@ MX 10 mail\nmail A 203.0.113.20", "mail A 203.0.113.20 > mail A 203.0.113.22", "cloudflare.mail/target-moved/example.com/mail.example.com"},
+		{"@ MX 10 mail\nmail A 203.0.113.20", "- mail A 203.0.113.20", "cloudflare.mail/target-gone/example.com/mail.example.com"},
+		{"@ MX 10 mail\nmail A 203.0.113.20\n* A 203.0.113.20 proxied", "- mail A 203.0.113.20", "cloudflare.mail/target-proxied/example.com/mail.example.com"},
+	} {
+		z := zone(t, tc.zone)
+		c := change(t, z, "+ mail A 203.0.113.21")
+		z, c = z.With(c), z.Reverse(c)
+		if got, moved := keys(z, c), []string{"cloudflare.mail/target-moved/example.com/mail.example.com"}; !slices.Equal(got, moved) {
+			t.Errorf("the reverse of a second address hits %q, want %q", got, moved)
+		}
+		if got := keys(z.With(change(t, z, tc.later)), c); !slices.Contains(got, tc.want) {
+			t.Errorf("after %q it hits %q, want %q", tc.later, got, tc.want)
+		}
 	}
 
 	// The proxy of one of two names shows nothing while the other shows the address, and does once that is proxied too.
