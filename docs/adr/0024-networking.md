@@ -104,6 +104,33 @@ For the WireGuard networks:
   again. A key that a host uses unasked is taken over after a day or when an
   admin says so. The audit log names every key that was taken over unasked and
   every one that a host was told to replace.
+- **One address for each host, or none.** It is enough when one of two hosts
+  reaches the other. Darkpanel proposes the address, an admin chooses, and when
+  the others reach a host elsewhere the page offers that place. The kernel
+  itself follows a peer to where its packets come from. So the agent names it
+  the address of a peer only when the peer is new, when an admin changed the
+  address, or after three minutes of silence: in a trial, a wrong address that
+  was named again cut a working pair for 15 seconds. A normal stop saves where
+  the peers were. Without that a host that only connects out came back after two
+  minutes, and with it at once.
+- **Ports, ranges and packets.** The UDP port is opened only on a host that has
+  an address. A host where the port is taken gets the next free one, since many
+  have a WireGuard of their own on 51820. The lower half of a range is for hosts
+  and the upper half for devices, so one firewall rule can name either. A
+  network has one MTU, 80 less than the smallest of the interfaces through which
+  its hosts reach each other.
+- **Devices have their hosts as peers.** A device is attached to up to eight
+  hosts and reaches each directly, so no host passes anything on for it. Hosts
+  send each other a packet every 25 seconds, which keeps the firewalls between
+  them open and makes three minutes of silence a fault. A device sends none,
+  because that would only cost its battery.
+- **What is open at first.** In a new network the hosts reach every port of each
+  other, and devices do not: hosts are joined to work together, and a phone gets
+  lost.
+- **Only a host that answers can be added.** The plan asks it whether its
+  kernel, the range and the port fit, and remembers a good answer for ten
+  minutes, for the plan that the engine makes again at the apply. The agent
+  checks everything once more before it changes anything.
 - **Who has to go goes first.** A pass first takes peers away, then sets up the
   hosts whose keys the others wait for, then does the rest. Taking peers away
   never waits, and a host that refuses its settings as a whole gets that part
