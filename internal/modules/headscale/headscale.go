@@ -11,6 +11,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
 )
@@ -38,6 +39,13 @@ func (m module) Manifest() core.Manifest {
 // Controller contributes the service that watches the servers of the fleet.
 func (module) Controller(deps ext.Deps) ([]ext.Route, []ext.Service, error) {
 	return nil, controller.Services(deps), nil
+}
+
+var _ core.NameUser = module{}
+
+// NamesInUse answers the names of the servers of the fleet.
+func (module) NamesInUse(ctx context.Context, db *store.DB) ([]core.UsedName, error) {
+	return controller.NamesInUse(ctx, db)
 }
 
 // dockerCheck says what an admin has to do on a host whose Docker Engine cannot be used.

@@ -73,8 +73,11 @@ func (u *usedNames) ofModule(ctx context.Context, id string, user core.NameUser)
 
 // moduleWords names a module in a sentence.
 func moduleWords(id string) string {
-	if id == "derp" {
+	switch id {
+	case "derp":
 		id = "DERP"
+	case "headscale":
+		id = "Headscale"
 	}
 	return "the " + id + " module"
 }
