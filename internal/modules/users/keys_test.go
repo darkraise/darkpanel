@@ -155,6 +155,30 @@ func TestKeyAddKeepsLines(t *testing.T) {
 	wantCode(t, "add after the UID changed", err, errcode.InvalidInput)
 }
 
+// dsaLine is the public half of a key that ssh-keygen -t dsa made for this
+// test.
+const dsaLine = "ssh-dss AAAAB3NzaC1kc3MAAACBALL8c+3AFY+Vh/mPdAsrz1KWm4VF4K8r/1sAuCiWVHt2BHhNlGlLj91vqBk7J4rxAQ+b/tEalFKWmtXUXJnoQWlPLAPH6E78D6YWnZ" +
+	"brNXJlkIPRVkCSMSqqvo//l+GDZ0gR9AsftfJDlgc/0pYipbai4R1a3d31xxugkjTh6jvTAAAAFQD2FW8hWRHNIBz4tTaZNjidfviLoQAAAIEAhsTo/IRMavhwr//O2LrsnLaU" +
+	"UUv7taS45JjpkD6285L8hw8WD5tUvUWg9wByTUWewJFPJIXzaiqyH0Pu0wUf/GnLHNWY8fd7kzqPEQJoYGf0Wiykt0/xkT7ZTz/QZNkAnjq6ePB4sekaBbObdBLjEBes4WaVI" +
+	"qlyUOqF9oFiRSAAAACAR+qBQMmxvisOcpj78iZ1juHZdfTQORQEYfoNOMjjPp9Hb7lJVxjfQGckGAEwgRgJWp+JK3ovH38WN9jR/8ZtWuSrkBbIlpqA7TFXzkhVusGz8N6TbZP" +
+	"oyOcXHVT1OAmqgEZUHotxp1x/b5XpICS1PJa2CF8KCbKXbkmu1vBGBBg= web-1"
+
+func TestKeyBits(t *testing.T) {
+	ec521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line, want := range map[string]int{ed25519Line(t, "a"): 256, rsaLine(t, 2048): 2048, pubLine(t, &ec521.PublicKey, "e"): 521, dsaLine: 1024} {
+		key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := KeyBits(key); got != want {
+			t.Errorf("%s has %d bits, want %d", key.Type(), got, want)
+		}
+	}
+}
+
 func TestKeyValidation(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)

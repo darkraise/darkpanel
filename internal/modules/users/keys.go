@@ -115,14 +115,14 @@ func parseNewKey(path, line string) (ssh.PublicKey, string, error) {
 		!strings.HasPrefix(line, pub.Type()+" ") {
 		return nil, "", notKey
 	}
-	if bits := keyBits(pub); pub.Type() == ssh.KeyAlgoRSA && bits < minRSABits {
+	if bits := KeyBits(pub); pub.Type() == ssh.KeyAlgoRSA && bits < minRSABits {
 		return nil, "", invalid(path, fmt.Sprintf("RSA keys need at least %d bits", minRSABits))
 	}
 	return pub, line, nil
 }
 
-// keyBits is the size of pub's key, 0 when the type does not say.
-func keyBits(pub ssh.PublicKey) int {
+// KeyBits is the size of pub's key, 0 when the type does not say.
+func KeyBits(pub ssh.PublicKey) int {
 	if c, ok := pub.(ssh.CryptoPublicKey); ok {
 		if k, ok := c.CryptoPublicKey().(*rsa.PublicKey); ok {
 			return k.N.BitLen()
@@ -135,6 +135,8 @@ func keyBits(pub ssh.PublicKey) int {
 		return 384
 	case ssh.KeyAlgoECDSA521:
 		return 521
+	case "ssh-dss": // DSA, of which SSH knows no other size
+		return 1024
 	}
 	return 0
 }
@@ -153,7 +155,7 @@ func parseKeys(data []byte) []keyLine {
 		kl := keyLine{text: string(line)}
 		pub, comment, options, _, err := ssh.ParseAuthorizedKey(line)
 		if err == nil {
-			kl.key = Key{Type: pub.Type(), Bits: keyBits(pub), Fingerprint: ssh.FingerprintSHA256(pub), Comment: comment,
+			kl.key = Key{Type: pub.Type(), Bits: KeyBits(pub), Fingerprint: ssh.FingerprintSHA256(pub), Comment: comment,
 				Options: strings.Join(options, ",")}
 		}
 		out = append(out, kl)
