@@ -598,6 +598,24 @@ func TestCompositeReleaseOfOneThatWaitsForItsHost(t *testing.T) {
 			}
 		})
 	}
+	// A step on the controller may ask a host too, and wait until it is back.
+	t.Run("a step on the controller, whose host is away", func(t *testing.T) {
+		f := newCfxFixture(t)
+		f.bad.set(cstStep("a", refCstGet, `{"name":"x"}`))
+		f.kids.setUnreachable(true)
+		v := f.applyC(refCfxBad, `{"name":"web"}`, core.ApplyOptions{})
+		f.await(v.ID, core.StateRecovering)
+		if _, err := f.ctrlDB.Writer().Exec("UPDATE core_composite_steps SET host_id = '' WHERE change_id = ?", v.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.ctrl.Release(ctx, cfxRoot, v.ID, "the host is away", nil); err != nil {
+			t.Errorf("Release: %v", err)
+		}
+		if owner := f.lockOwner("composite:cfx"); owner != "" {
+			t.Errorf("the module's lock is still held by %s", owner)
+		}
+		f.await(v.ID, core.StateAbandoned)
+	})
 	t.Run("not while the controller itself is at work", func(t *testing.T) {
 		f := newCfxFixture(t, cfuModule{})
 		v, _ := held(t, f)

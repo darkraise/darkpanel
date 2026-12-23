@@ -332,12 +332,19 @@ func (e *Engine) decideStep(ctx context.Context, p core.Principal, id, stepID, a
 }
 
 // waitsForHost reports whether composite c, which its runner owns, is at a step
-// that runs on a host. Nothing bounds how long that takes: a host may be gone,
-// or say for ever that it is at work. A step on the controller ends by itself.
+// that runs on a host, or waits for a host that cannot be reached, which a step
+// on the controller may have asked. Nothing bounds how long that takes: a host
+// may be gone, or say for ever that it is at work. Any other step on the
+// controller ends by itself.
 func waitsForHost(c compositeRow, steps []stepRow) bool {
+	if c.Owner != core.OwnerComposite {
+		return false
+	}
 	switch c.State {
-	case core.StateApplying, core.StateUndoing, core.StateRecovering:
-		return c.Owner == core.OwnerComposite && c.Cursor >= 0 && c.Cursor < len(steps) && steps[c.Cursor].Host != ""
+	case core.StateRecovering:
+		return true
+	case core.StateApplying, core.StateUndoing:
+		return c.Cursor >= 0 && c.Cursor < len(steps) && steps[c.Cursor].Host != ""
 	}
 	return false
 }
