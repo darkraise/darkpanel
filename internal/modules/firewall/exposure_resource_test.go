@@ -377,7 +377,7 @@ func TestXvManualNotes(t *testing.T) {
 	}}
 	facts := dockerfw.Facts{Networks: []dockerfw.Network{{Name: "bridge", Driver: "bridge", Bridge: "docker0",
 		Subnets: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}}}}
-	notes := exposureManualNotes(cfg, facts)
+	notes := exposureManualNotes(cfg, fwstate.Loaded{}, facts)
 	if len(notes) != 1 || !strings.Contains(notes[0], "172.17.0.2") || !strings.HasSuffix(notes[0], "no effect without a Darkpanel binding") {
 		t.Errorf("notes %q, want one for the manual route rule to a container", notes)
 	}

@@ -222,6 +222,7 @@ func (r *evRun) unnamed(named []netip.Prefix) []netip.Addr {
 
 // origin says where the rule or the policy that ended a walk comes from.
 func origin(res fwstate.Result) string {
+	table, _, _ := strings.Cut(res.Decided, "/")
 	chain := evChain(res.Decided)
 	own, isUFW := strings.CutPrefix(chain, "ufw-")
 	if !isUFW {
@@ -231,6 +232,10 @@ func origin(res fwstate.Result) string {
 	switch {
 	case chain == "":
 		return OriginPolicy
+	case table == fwstate.GateTable:
+		return OriginDarkpanel
+	case table == fwstate.DockerTable:
+		return OriginDocker
 	case isUFW && part == "user":
 		// The chain of a port that Darkpanel opens to a container ends in
 		// UFW's chain of routed rules, where the container's rule stands.

@@ -165,7 +165,10 @@ func (f fw) exposureOf(ctx context.Context, env core.Env, in exposureInput, ufw 
 		view.DockerUnavailable = in.st.reason
 		view.Notes = append(view.Notes, "Docker is unavailable ("+in.st.reason+"): published ports are not listed")
 	}
-	view.Notes = append(view.Notes, exposureManualNotes(in.cfg, in.st.facts)...)
+	if unread := in.cur.NFT.Unread(); len(unread) > 0 {
+		view.Notes = append(view.Notes, "Darkpanel does not know parts of Docker's nftables tables, so what they may decide is unknown: "+strings.Join(unread, ", "))
+	}
+	view.Notes = append(view.Notes, exposureManualNotes(in.cfg, in.cur, in.st.facts)...)
 
 	view.Rows, view.Defaults = exposureRows(in), exposureDefaults(in, false)
 	return view, nil
@@ -391,8 +394,8 @@ func exposureInputs(in exposureInput) (inputs [2]exposure.Input, rules [2][]mode
 		}
 	}
 	rules = [2][]model.Rule{model.Merge(in.cfg.Rules4, nil), model.Merge(nil, in.cfg.Rules6)}
-	for i, rs := range [2]*netfilter.Ruleset{in.cur.V4, in.cur.V6} {
-		family := [2]fwstate.Family{fwstate.V4, fwstate.V6}[i]
+	for i, family := range [2]fwstate.Family{fwstate.V4, fwstate.V6} {
+		rs := in.cur.Evaluated(family, true)
 		inputs[i] = exposure.Input{
 			Rules: rs, Family: family, Route: route, Ifaces: xvWithDefaults(ifaces, in.routes, family),
 			Private: in.st.cfg.Settings.PrivateSources, ShieldsUp: in.shieldsUp, Describe: exposureDescribe(rs, rules[i]),
@@ -563,6 +566,10 @@ func xvOrigin(table string, chain *netfilter.Chain, i int, rules []model.Rule) s
 		return " [ufw " + ruleText(ofDir[i]) + "]"
 	}
 	switch {
+	case table == fwstate.GateTable:
+		return " [Darkpanel Docker table]"
+	case table == fwstate.DockerTable:
+		return " [Docker nftables]"
 	case name == dockerfw.ChainDockerUser:
 		// The block's rules here only return or jump, so one that decides was
 		// put there by hand.
@@ -583,11 +590,71 @@ func xvOrigin(table string, chain *netfilter.Chain, i int, rules []model.Rule) s
 
 // exposureManualNotes warns about the manual route rules to containers: UFW
 // holds them, but a published port reaches a container only through a
-// Darkpanel binding.
-func exposureManualNotes(cfg fwstate.Config, facts dockerfw.Facts) []string {
-	var out []string
+// Darkpanel binding. Where Docker keeps its rules in nftables, those that
+// refuse do have an effect.
+func exposureManualNotes(cfg fwstate.Config, cur fwstate.Loaded, facts dockerfw.Facts) []string {
+	var denials, out []string
+	if cur.NFT != nil && (cur.NFT.Docker4 != nil || cur.NFT.Docker6 != nil) {
+		denials = manualDenials(cfg, facts)
+	}
 	for _, text := range statusManualRoutes(cfg, facts) {
-		out = append(out, text+": no effect without a Darkpanel binding")
+		if !slices.Contains(denials, text) {
+			out = append(out, text+": no effect without a Darkpanel binding")
+		}
+	}
+	for _, text := range denials {
+		out = append(out, text+": closes a container's port, whatever Darkpanel allows")
 	}
 	return out
+}
+
+// manualDenials describes the manual route rules that close a published port of
+// a container on a host whose Docker keeps its rules in nftables. UFW's own
+// routed rules come before its line for what Darkpanel's table allows there.
+func manualDenials(cfg fwstate.Config, facts dockerfw.Facts) []string {
+	var out []string
+	for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
+		if r.Origin == model.OriginManual && r.Direction == model.DirRoute && r.Raw == "" &&
+			(r.Action == model.ActionDeny || r.Action == model.ActionReject) &&
+			slices.ContainsFunc(facts.Containers, func(c dockerfw.Container) bool { return xvReaches(r, c) }) {
+			out = append(out, ruleText(r))
+		}
+	}
+	return out
+}
+
+// xvReaches reports whether the route rule r can match a packet to a published
+// port of c.
+func xvReaches(r model.Rule, c dockerfw.Container) bool {
+	to, err := netip.ParsePrefix(r.To)
+	if err != nil {
+		if a, err := netip.ParseAddr(r.To); err == nil {
+			to = netip.PrefixFrom(a, a.BitLen())
+		}
+	}
+	return slices.ContainsFunc(c.Endpoints, func(e dockerfw.Endpoint) bool {
+		if prefix, wild := strings.CutSuffix(r.OutIface, "+"); r.OutIface != "" && r.OutIface != e.Bridge && !(wild && strings.HasPrefix(e.Bridge, prefix)) {
+			return false
+		}
+		addressed := func(a netip.Addr) bool {
+			return a.IsValid() && (r.Family == model.FamilyBoth || a.Is4() == (r.Family == model.FamilyV4)) && (r.To == model.Any || to.Contains(a))
+		}
+		return (addressed(e.Addr4) || addressed(e.Addr6)) && slices.ContainsFunc(c.Ports, func(p dockerfw.Published) bool {
+			return (r.Proto == model.ProtoAny || string(r.Proto) == p.Proto) && xvPortIn(r.ToPort, p.ContainerPort)
+		})
+	})
+}
+
+// xvPortIn reports whether port is in list, the ports and ranges of a rule, of
+// which none means every port.
+func xvPortIn(list string, port uint16) bool {
+	return list == "" || slices.ContainsFunc(strings.Split(list, ","), func(item string) bool {
+		first, last, isRange := strings.Cut(item, ":")
+		if !isRange {
+			last = first
+		}
+		lo, errLo := strconv.Atoi(first)
+		hi, errHi := strconv.Atoi(last)
+		return errLo == nil && errHi == nil && lo <= int(port) && int(port) <= hi
+	})
 }
