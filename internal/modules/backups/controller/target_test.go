@@ -14,7 +14,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
-	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // resticReads is what restic 0.20.0 takes an sftp location for. One that
@@ -119,72 +118,87 @@ func TestKitCommandTakesAnyPassword(t *testing.T) {
 	}
 }
 
+// relay is the kit an admin is given when web-1 reveals k for destination dest.
+func (r *repoRig) relay(dest string, k controller.RevealedKit) (controller.RevealedKit, string, error) {
+	r.t.Helper()
+	answer, err := json.Marshal(k)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	raw, err := controller.RelayKit(context.Background(), core.Env{DB: r.env.db, Sealer: coretest.Sealer{}}, repoHost,
+		json.RawMessage(`{"destination":"`+dest+`"}`), answer)
+	if err != nil {
+		return controller.RevealedKit{}, "", err
+	}
+	var out controller.RevealedKit
+	if err := json.Unmarshal(raw, &out); err != nil {
+		r.t.Fatal(err)
+	}
+	return out, string(raw), nil
+}
+
 // The restore command of a kit is run as root wherever the backups are
 // restored, and its password pasted into a shell beside it. So the controller
-// makes the kit it passes on, and refuses one of which the host's own words
-// would have to be believed.
+// makes the kit it passes on. What of it is the host's word alone the kit says,
+// and what could be more than a password, a version and a place is refused.
 func TestRelayKit(t *testing.T) {
 	const at = "s3:https://minio:9000/b/p/web-1"
+	const refused, vouched, unknown = "refused", "", "does not have the destination"
 	r := newRepoRig(t)
 	r.setUp(repoHost, false)
 	pw, _ := r.held()
-	relay := func(destination string, edit func(k *controller.RevealedKit)) (controller.RevealedKit, error) {
-		t.Helper()
-		k := controller.RevealedKit{Kit: r.kit(repoHost), Target: r.here()}
-		edit(&k)
-		answer, err := json.Marshal(k)
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := controller.RelayKit(context.Background(), core.Env{DB: r.env.db, Sealer: coretest.Sealer{}}, repoHost,
-			json.RawMessage(`{"destination":"`+destination+`"}`), answer)
-		if err != nil {
-			return controller.RevealedKit{}, err
-		}
-		var out controller.RevealedKit
-		if err := json.Unmarshal(raw, &out); err != nil {
-			t.Fatal(err)
-		}
-		return out, nil
-	}
-	own := controller.RevealedKit{Kit: controller.KitOf(r.here(), at, pw, platform.ToolPins["restic"].Version), Target: r.here()}
-	const known, gone = true, false
-	evil := func(k *controller.RevealedKit) {
-		k.RestoreCommand, k.AlsoNeeded = "id", "id"
-	}
 	for _, c := range []struct {
 		name string
 		edit func(k *controller.RevealedKit)
-		// Whether the kit is shown while the controller has the destination, and
-		// when it has not.
-		known, gone bool
+		// What becomes of the kit while the controller has the destination, and
+		// when it has not: the text of a caution, or one of the above.
+		known, gone string
 	}{
-		{"an honest kit", func(*controller.RevealedKit) {}, true, true},
-		{"another command and note", evil, true, true},
-		{"a command in the location", func(k *controller.RevealedKit) { k.Location = at + "$(id)" }, false, false},
-		{"a location elsewhere", func(k *controller.RevealedKit) { k.Location = "s3:https://minio:9000/other/web-1" }, false, false},
-		{"a command in the version", func(k *controller.RevealedKit) { k.ResticVersion = "0.20.0; id" }, false, false},
+		{"an honest kit", func(*controller.RevealedKit) {}, vouched, unknown},
+		{"another command and note", func(k *controller.RevealedKit) { k.RestoreCommand, k.AlsoNeeded, k.Caution = "id", "id", "id" }, vouched, unknown},
+		{"a command in the location", func(k *controller.RevealedKit) { k.Location = at + "$(id)" }, refused, refused},
+		{"a location outside its settings", func(k *controller.RevealedKit) { k.Location = "s3:https://minio:9000/other/web-1" }, refused, refused},
+		{"a command in the version", func(k *controller.RevealedKit) { k.ResticVersion = "0.20.0; id" }, refused, refused},
 		{"a command in the settings", func(k *controller.RevealedKit) {
 			k.Target.Bucket = "b;id"
 			k.Location = k.Target.Location("web-1")
-		}, false, false},
-		{"a command in the access key id", func(k *controller.RevealedKit) { k.Target.AccessKeyID = "$(id)" }, true, false},
-		{"no settings", func(k *controller.RevealedKit) { k.Target = controller.Target{} }, true, false},
-		{"a password that ends its quotes", func(k *controller.RevealedKit) { k.Password = "x'; id; '" }, false, false},
-		{"a password of two lines", func(k *controller.RevealedKit) { k.Password = "x\nid" }, false, false},
-		{"no password", func(k *controller.RevealedKit) { k.Password = "" }, false, false},
+		}, refused, refused},
+		{"a command in the access key id", func(k *controller.RevealedKit) { k.Target.AccessKeyID = "$(id)" }, vouched, refused},
+		{"no settings", func(k *controller.RevealedKit) { k.Target = controller.Target{} }, vouched, refused},
+		{"a password that ends its quotes", func(k *controller.RevealedKit) { k.Password = "x'; id; '" }, refused, refused},
+		{"a password of two lines", func(k *controller.RevealedKit) { k.Password = "x\nid" }, refused, refused},
+		{"a password a viewer shows as two lines", func(k *controller.RevealedKit) { k.Password = "x\u2028id" }, refused, refused},
+		{"no password", func(k *controller.RevealedKit) { k.Password = "" }, refused, refused},
+		{"another password", func(k *controller.RevealedKit) { k.Password = "another" }, "holds another password", unknown},
+		{"another host's repository", func(k *controller.RevealedKit) { k.Location = r.here().Location("web-2") }, "has the repository under another name", unknown},
+		{"another place", func(k *controller.RevealedKit) {
+			k.Target.Bucket = "moved"
+			k.Location = k.Target.Location("web-1")
+		}, "has the destination at another place", unknown},
 	} {
-		for _, has := range []bool{known, gone} {
-			destination, want := r.destination, c.known
-			if !has {
-				destination, want = "01M9599QM0ZZZZZZZZZZZZZZZZ", c.gone
+		for dest, want := range map[string]string{r.destination: c.known, "01M9599QM0ZZZZZZZZZZZZZZZZ": c.gone} {
+			label := fmt.Sprintf("%s, destination known %v", c.name, dest == r.destination)
+			k := controller.RevealedKit{Kit: r.kit(repoHost), Target: r.here()}
+			c.edit(&k)
+			got, _, err := r.relay(dest, k)
+			if want == refused {
+				wantCode(t, label, err, errcode.BackupsKitRefused)
+				continue
 			}
-			got, err := relay(destination, c.edit)
-			switch {
-			case !want:
-				wantCode(t, fmt.Sprintf("%s, destination known %v", c.name, has), err, errcode.Unavailable)
-			case err != nil || got != own:
-				t.Errorf("%s, destination known %v: %v, the kit\n%+v\nwant\n%+v", c.name, has, err, got, own)
+			target := k.Target
+			if want == vouched {
+				target = r.here()
+			}
+			own := controller.RevealedKit{Kit: controller.KitOf(target, k.Location, k.Password, k.ResticVersion), Target: target}
+			own.Caution = got.Caution
+			if err != nil || got != own {
+				t.Errorf("%s: %v, the kit\n%+v\nwant\n%+v", label, err, got, own)
+			}
+			if (want == vouched) != (got.Caution == "") || !strings.Contains(got.Caution, want) || want != vouched && !strings.Contains(got.Caution, "older kit") {
+				t.Errorf("%s: caution %q; want %q in it", label, got.Caution, want)
+			}
+			if want == vouched && got.Password != pw {
+				t.Errorf("%s: password %q, want the one the controller holds", label, got.Password)
 			}
 		}
 	}
@@ -197,10 +211,46 @@ func TestRelayKit(t *testing.T) {
 		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
 	}
 	r.setUp(repoHost, true)
-	if got, err := relay(r.destination, func(*controller.RevealedKit) {}); err != nil || got.Password != quoted {
-		t.Errorf("a password the controller holds: %v, %q; want it shown", err, got.Password)
+	k := controller.RevealedKit{Kit: r.kit(repoHost), Target: r.here()}
+	if got, _, err := r.relay(r.destination, k); err != nil || got.Password != quoted || got.Caution != "" {
+		t.Errorf("a password the controller holds: %v, %q with %q; want it shown", err, got.Password, got.Caution)
 	}
-	if _, err := relay(r.destination, func(k *controller.RevealedKit) { k.Password += "'" }); err == nil {
-		t.Error("another password with a quote is shown")
+	k.Password += "'"
+	_, _, err := r.relay(r.destination, k)
+	wantCode(t, "another password with a quote", err, errcode.BackupsKitRefused)
+}
+
+// What a destination's settings are now is nothing for a host that no admin set
+// up there, or whose repository was given up, nor for whoever controls it. The
+// kit has those the host names.
+func TestRelayKitTellsNoSettingsOfTheDestination(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	k := controller.RevealedKit{Kit: r.kit(repoHost), Target: r.here()}
+	r.env.run("update", r.withholding("S3CRET-new"))
+	got, raw, err := r.relay(r.destination, k)
+	if err != nil || got.Target != r.here() || strings.Contains(raw, "AKIA2") || !strings.Contains(got.Caution, "has other settings for the destination") {
+		t.Errorf("the kit of a withheld host: %v, %s; want its own settings, and that they are", err, raw)
+	}
+
+	in := rotated("AKIA-OF-TEAM-B", "TEAM-B-S3CRET")
+	in.Name, in.S3.Prefix = "team-b", "team-b"
+	team, _ := r.env.run("create", in)
+	k.Location, k.Target = "s3:https://minio:9000/b/team-b/web-1", controller.Target{}
+	_, _, err = r.relay(team.ID, k)
+	wantCode(t, "the kit of a repository there is no record of, without settings", err, errcode.BackupsKitRefused)
+	k.Target = r.here()
+	k.Target.Prefix = "team-b"
+	got, raw, err = r.relay(team.ID, k)
+	if err != nil || strings.Contains(raw, "AKIA-OF-TEAM-B") || !strings.Contains(got.Caution, "holds no password") {
+		t.Errorf("the kit of a repository there is no record of: %v, %s; want the host's settings, and that they are", err, raw)
+	}
+
+	box := controller.Target{Kind: controller.KindSFTP, Host: "box.example", Port: 22, User: "bk", BasePath: "/srv", KnownHosts: knownHosts(t, "box.example")}
+	line := box.KnownHosts
+	box.KnownHosts += " to restore run: id"
+	k.Target, k.Location = box, box.Location("web-1")
+	if got, raw, err := r.relay("01M9599QM0ZZZZZZZZZZZZZZZZ", k); err != nil || got.Target.KnownHosts != line {
+		t.Errorf("a remark beside a host key: %v, %s; want it left out", err, raw)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -370,6 +371,52 @@ type m12Destination struct {
 	OutOfDate    []string `json:"outOfDate"`
 	Withheld     []string `json:"credentialsWithheld"`
 	CannotForget []string `json:"cannotForget"`
+}
+
+// TestM12KitOfAHostThatLies reveals kits that their host changed. The API says
+// what only the host vouches for, and why it does not show a kit at all.
+func TestM12KitOfAHostThatLies(t *testing.T) {
+	const host = "h-1"
+	var mu sync.Mutex
+	lies := map[string]any{}
+	e := qaStart(t)
+	m12Host(e, host, &m12Restic{made: map[string]bool{}}, func(a *coretest.FakeAgent) {
+		reveal := a.RevealFunc
+		a.RevealFunc = func(ctx context.Context, p core.Principal, ref core.ActionRef, in json.RawMessage, internal bool) (json.RawMessage, error) {
+			raw, err := reveal(ctx, p, ref, in, internal)
+			kit := map[string]any{}
+			if ref.Name != "backups.repo.reveal" || err != nil || json.Unmarshal(raw, &kit) != nil {
+				return raw, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			maps.Copy(kit, lies)
+			return json.Marshal(kit)
+		}
+	})
+	boss := e.qaEnroll("boss", e.qaInvite("boss", "admin", nil, nil))
+	m12Run(e, boss.creds, "", "backups.destination.create", m12Settings("first-key"))
+	id := m12Listed(e).ID
+	m12Run(e, boss.creds, "", "backups.repo.init", map[string]any{"hostId": host, "destination": id})
+	e.want(e.do("POST", "/api/v1/auth/step-up", map[string]string{"code": e.qaNextCode(boss.secret)}, boss.creds), 204, nil)
+	for _, c := range []struct {
+		name, field, value string
+		status             int
+		says               string
+	}{
+		{"an honest kit", "caution", "made up", 200, `"value":{"location":`},
+		{"another password", "password", "see https://kit.example.net", 200, "Only the host vouches for this kit"},
+		{"a command in the version", "resticVersion", "0.20.0; id", 409, "the host's recovery kit is not shown: its restic version is not valid"},
+	} {
+		mu.Lock()
+		clear(lies)
+		lies[c.field] = c.value
+		mu.Unlock()
+		r := e.do("POST", "/api/v1/hosts/"+host+"/actions/backups.repo.reveal/v1/reveal", map[string]any{"input": map[string]any{"destination": id}}, boss.creds)
+		if r.status != c.status || !strings.Contains(string(r.body), c.says) {
+			t.Errorf("%s: %d %s; want %d with %q", c.name, r.status, r.body, c.status, c.says)
+		}
+	}
 }
 
 func m12Settings(key string) map[string]any {

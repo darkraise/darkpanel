@@ -35,6 +35,10 @@
     "$defs": {
       "Kit": {
         "properties": {
+          "caution": {
+            "type": "string",
+            "description": "What of the kit only the host vouches for; absent when the controller does."
+          },
           "location": {
             "type": "string"
           },

@@ -194,6 +194,7 @@ const (
 	BackupsDestinationInUse Code = "backups.destination_in_use"
 	BackupsSourceRefused    Code = "backups.source_refused"
 	BackupsWithheld         Code = "backups.withheld"
+	BackupsKitRefused       Code = "backups.kit_refused"
 	// BackupsResticFailed carries restic's own words.
 	BackupsResticFailed Code = "backups.restic_failed"
 )
@@ -377,6 +378,7 @@ var registry = map[Code]info{
 	BackupsDestinationInUse:          {http.StatusConflict, "Destination in use"},
 	BackupsSourceRefused:             {http.StatusUnprocessableEntity, "Backup source refused"},
 	BackupsWithheld:                  {http.StatusConflict, "Credentials withheld"},
+	BackupsKitRefused:                {http.StatusConflict, "Recovery kit refused"},
 	BackupsResticFailed:              {http.StatusConflict, "restic failed"},
 	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
 	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},

@@ -100,6 +100,8 @@ export interface SnapshotEntry {
 }
 
 export interface RecoveryKit {
+  // What of the kit only its host vouches for.
+  caution?: string
   location: string
   password: string
   resticVersion: string

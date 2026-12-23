@@ -105,6 +105,17 @@ describe("repositories", () => {
     expect(document.body.innerHTML).not.toContain(recoveryKit.password)
   })
 
+  test("a kit that only its host vouches for says so", async () => {
+    const caution = "Only the host vouches for this kit: the controller does not have the destination."
+    render("admin", { [REVEAL]: { body: { value: { ...recoveryKit, caution } } } })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
+    await user.click(screen.getByRole("menuitem", { name: "Reveal recovery kit" }))
+    const dialog = await screen.findByRole("dialog", { name: /^Recovery kit of/ })
+    expect(within(dialog).getByRole("alert").textContent).toBe(caution)
+    expect(kitText("web-1", { ...recoveryKit, caution }).split("\n").slice(1, 4)).toEqual(["Store this outside Darkpanel; without it the backups cannot be read.", caution, ""])
+  })
+
   test("a cancelled code shows no error, a refused reveal its reason", async () => {
     let answer = problem(403, "auth.step_up_required", "enter an authenticator code to continue")
     render("admin", { [REVEAL]: () => answer })

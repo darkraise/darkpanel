@@ -1481,6 +1481,31 @@ func TestExistingRepositoryWithoutAPassword(t *testing.T) {
 	}
 }
 
+// A host can say that a password opens the repository which was only made for a
+// setup that failed. The kit that shows it leaves the older one its worth.
+func TestKitWithAPasswordOnlyTheHostVouchesFor(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	if _, cv := r.init(false); cv.State == core.StateCompleted {
+		t.Fatalf("a new repository where there is one: %s", cv.State)
+	}
+	_, cv := r.init(true)
+	if cv.State != core.StateCompleted {
+		t.Fatalf("a setup with the existing one: %s, error %+v", cv.State, cv.Error)
+	}
+	if k := r.output(cv.ID); k.Password == "" || !strings.Contains(k.Caution, "older kit") {
+		t.Errorf("the kit shows the password %q with the caution %q; want both", k.Password, k.Caution)
+	}
+
+	r = newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.forget(repoHost)
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	if _, cv := r.init(true); r.output(cv.ID).Caution != "" {
+		t.Errorf("a password that was shown before has the caution %q", r.output(cv.ID).Caution)
+	}
+}
+
 // Where a repository lies the admin says, from its kit. What was recorded wrong
 // is put right by another adoption.
 func TestAdoptionPutsThePlaceRight(t *testing.T) {

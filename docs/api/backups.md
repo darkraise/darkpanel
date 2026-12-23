@@ -713,6 +713,7 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `alsoNeeded` | string | yes |  |
+| `caution` | string | no | What of the kit only the host vouches for; absent when the controller does. |
 | `location` | string | yes |  |
 | `password` | string | yes | Secret. |
 | `resticVersion` | string | yes |  |
@@ -778,6 +779,7 @@ Returned in the `value` field of the response.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `alsoNeeded` | string | yes |  |
+| `caution` | string | no | What of the kit only the host vouches for; absent when the controller does. |
 | `location` | string | yes |  |
 | `password` | string | yes | Secret. |
 | `resticVersion` | string | yes |  |

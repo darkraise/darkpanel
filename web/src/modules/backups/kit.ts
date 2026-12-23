@@ -18,6 +18,7 @@ export function kitText(hostName: string, kit: RecoveryKit): string {
   return [
     `Recovery kit of ${hostName}`,
     KEEP,
+    ...(kit.caution === undefined ? [] : [kit.caution]),
     "",
     `Location: ${kit.location}`,
     `Password: ${kit.password === "" ? "unchanged; Reveal in Darkpanel shows it" : kit.password}`,

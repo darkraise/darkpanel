@@ -62,6 +62,11 @@ export function RecoveryKitDialog({ hostId, hostName, destination, kit: given, m
         </DialogHeader>
         {kit !== null && (
           <div className="flex min-w-0 flex-col gap-4">
+            {kit.caution !== undefined && (
+              <Alert variant="warning" role="alert">
+                <AlertDescription className="wrap-anywhere">{kit.caution}</AlertDescription>
+              </Alert>
+            )}
             <CopyField id="kit-location" label="Location" value={kit.location} />
             {kit.password === "" ? (
               <p className="text-sm">The password is unchanged; Reveal shows it (step-up).</p>

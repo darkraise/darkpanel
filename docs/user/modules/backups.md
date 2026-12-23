@@ -268,7 +268,8 @@ repository's menu shows it. Each host has one repository per destination; a repo
 
 The controller keeps the new password from before the host is told it. When a
 setup fails after the host made the repository, set it up again with the
-existing one: the kit then shows the password.
+existing one: the kit then shows the password, and says that only the host
+vouches for it.
 
 The controller runs one setup at a time, and each waits for its host. Nothing
 bounds how long that takes, so a host that has gone silent holds up the setups
@@ -300,10 +301,16 @@ and by its own record, never by where the host says that the repository is.
 The old snapshots are then restorable again. The repository holds no plans:
 create the backup plans again, after you have restored what you need.
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
-the host is online. The host knows its password; the restore command and the
-rest are the controller's own, since a kit is pasted into a root shell
-somewhere else. It shows none when the host's answer does not fit the
-destination.
+the host is online. The host answers its password, the repository's name and the
+restic version; the controller makes the rest, since a kit is pasted into a root
+shell somewhere else, and compares the answer with what it has on record. When it
+holds no password for the repository or another one, has the repository or the
+destination at another place or does not have the destination at all, as after it
+was restored from an older backup, only the host vouches for the kit, and the kit
+says so: keep any older one, and list the snapshots with this one before you rely
+on it. An answer that holds anything else than a kit is refused with
+`backups.kit_refused`. For a repository that was given up, the kit names the
+destination's settings as the host has them, not those of now.
 
 `backups.repo.forget` removes Darkpanel's record and secrets of a repository
 on the host; its confirmation phrase is the host's name. The data at the
@@ -739,6 +746,7 @@ the undo of an earlier one.
 | `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
 | `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot, or release the setup. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller, and when it would bring back those of the backup the controller was restored from. See [Destinations](#destinations). |
 | `backups.restic_failed` | restic failed for another reason, which the message ends with: the destination refuses the key, does not answer or is damaged. Check it from the host with **Test** on the destination. |
+| `backups.kit_refused` | What the host answered is no recovery kit, for the reason the message gives, so it is not shown. Use the kit you kept, and find out what is wrong with the host. |
 | `backups.withheld` | The host is sent no credentials of the destination since its repository there was given up, and a test would give it the current ones. Test from another host, or set the repository up again. |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |

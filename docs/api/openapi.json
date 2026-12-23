@@ -3056,6 +3056,10 @@
           "alsoNeeded": {
             "type": "string"
           },
+          "caution": {
+            "description": "What of the kit only the host vouches for; absent when the controller does.",
+            "type": "string"
+          },
           "location": {
             "type": "string"
           },
@@ -3188,6 +3192,10 @@
       "backups.repo.reveal.v1.output.RevealedKit": {
         "properties": {
           "alsoNeeded": {
+            "type": "string"
+          },
+          "caution": {
+            "description": "What of the kit only the host vouches for; absent when the controller does.",
             "type": "string"
           },
           "location": {

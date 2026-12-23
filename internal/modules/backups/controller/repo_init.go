@@ -484,7 +484,7 @@ func (initComposer) Steps(ctx context.Context, env core.Env, in InitInput) ([]co
 // somebody may have been shown leaves it out: the output is taken without
 // step-up, and reading a held password again is backups.repo.reveal, which needs
 // it.
-func (initComposer) Output(ctx context.Context, env core.Env, _ InitInput, steps map[string]json.RawMessage) (Kit, error) {
+func (initComposer) Output(ctx context.Context, env core.Env, in InitInput, steps map[string]json.RawMessage) (Kit, error) {
 	var stored Stored
 	if err := json.Unmarshal(steps["store"], &stored); err != nil {
 		return Kit{}, fmt.Errorf("backups: decode the init's store output: %w", err)
@@ -508,7 +508,11 @@ func (initComposer) Output(ctx context.Context, env core.Env, _ InitInput, steps
 	}
 	// The destination may have another user than when the step ran.
 	target := d.target()
-	return KitOf(target, target.Location(path.Base(stored.Location)), pw, platform.ToolPins["restic"].Version), nil
+	kit := KitOf(target, target.Location(path.Base(stored.Location)), pw, platform.ToolPins["restic"].Version)
+	if in.Existing && stored.New {
+		kit.Caution = "Only the host says that this password, made for a setup that did not complete, opens the repository that was there." + keepOlder
+	}
+	return kit, nil
 }
 
 func repoSecret(ctx context.Context, env core.Env, in SecretInput) (core.Revealed[RepoSecrets], error) {
