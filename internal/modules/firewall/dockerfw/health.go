@@ -54,6 +54,10 @@ type HealthInput struct {
 	// UFWOff is true while the integration is on and UFW is not. Gate is true
 	// while Darkpanel's nftables table is loaded, which filters without UFW.
 	UFWOff, Gate bool
+	// SetIn and AlsoIn are the files that both name Docker's backend, and OwnLine is
+	// true when Darkpanel wrote what stands in the first.
+	SetIn, AlsoIn string
+	OwnLine       bool
 }
 
 // Health reports every problem with the Docker integration, in a fixed order:
@@ -91,7 +95,21 @@ func Health(in HealthInput) []Issue {
 			}
 		}
 	}
-	return append(out, hlUFWOff(in)...)
+	return slices.Concat(out, hlSettings(in), hlUFWOff(in))
+}
+
+// hlSettings is what goes wrong at Docker's next start by its own settings, on both
+// of its backends.
+func hlSettings(in HealthInput) []Issue {
+	var out []Issue
+	if in.AlsoIn != "" {
+		detail := fmt.Sprintf("In %s and in %s.", in.SetIn, in.AlsoIn)
+		if in.OwnLine {
+			detail += " Darkpanel wrote the first. It goes when you turn the integration off, or delete it by hand."
+		}
+		out = append(out, Issue{Level: Degraded, Reason: `Docker does not start again: "firewall-backend" is set twice.`, Detail: detail})
+	}
+	return out
 }
 
 // hlIncoming is what concerns the port forwards of others and what docker-proxy

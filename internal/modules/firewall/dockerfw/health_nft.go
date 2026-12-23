@@ -1,7 +1,6 @@
 package dockerfw
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
@@ -73,8 +72,6 @@ type HealthNFTInput struct {
 	Forwarding                Forwarding
 	// NoIPForward is true when Docker is told not to look at forwarding.
 	NoIPForward bool
-	// SetIn and AlsoIn are the files that both name Docker's backend.
-	SetIn, AlsoIn string
 	// NFTables is true while nftables.service runs.
 	NFTables bool
 }
@@ -122,6 +119,7 @@ func HealthNFT(in HealthNFTInput) []Issue {
 		add(Degraded, "Darkpanel's table is not loaded at boot: its unit is missing or off.", "After the next start published ports stay closed until the agent runs.", true)
 	}
 	out = append(out, hlNextStart(in)...)
+	out = append(out, hlSettings(in.HealthInput)...)
 	if len(in.ForeignRules) > 0 {
 		add(Degraded, "DOCKER-USER holds rules that stop working at the next start.", strings.Join(in.ForeignRules, "; "), false)
 	}
@@ -145,7 +143,7 @@ func HealthNFT(in HealthNFTInput) []Issue {
 }
 
 // HealthNext reports what a host whose Docker still uses iptables lacks for its
-// next start, which will use nftables.
+// next start, which will use nftables, beside what Health says.
 func HealthNext(in HealthNFTInput) []Issue {
 	var out []Issue
 	if in.Table == TableMissing || in.Table == TableDifferent {
@@ -195,9 +193,6 @@ func hlNextStart(in HealthNFTInput) []Issue {
 	}
 	for _, name := range in.Forwarding.AcceptRA {
 		add(name+" loses its IPv6 route when forwarding is turned on.", "The kernel then drops the route it learned from the router.", in.Forwarding.Command())
-	}
-	if in.AlsoIn != "" {
-		add(`Docker does not start again: "firewall-backend" is set twice.`, fmt.Sprintf("In %s and in %s.", in.SetIn, in.AlsoIn), "")
 	}
 	if in.NFTables {
 		add("nftables.service is running.", "Stopping or restarting it clears every firewall rule of this host.", "sudo systemctl disable nftables")

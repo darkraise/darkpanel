@@ -276,7 +276,7 @@ func statusNFTInput(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) dock
 	in := dockerfw.HealthNFTInput{
 		HealthInput: statusHealthInput(cfg, cur, st), Unit: st.seen.gateUnit, Routed: routedPasses(cur),
 		ForeignRules: statusForeignRules(cfg, cur), Missing: st.nftMissing,
-		Forwarding: st.seen.forwarding, NoIPForward: st.start.NoIPForward, SetIn: st.start.SetIn, AlsoIn: st.start.AlsoIn, NFTables: st.seen.nftables,
+		Forwarding: st.seen.forwarding, NoIPForward: st.start.NoIPForward, NFTables: st.seen.nftables,
 	}
 	in.Table, in.Chain = gateState(cfg, cur, st)
 	in.Unread, in.Unlisted = cur.NFT.Unread()

@@ -311,6 +311,14 @@ func TestHealthNFT(t *testing.T) {
 			h.write(daemon, []byte(`{"firewall-backend": "nftables"}`))
 			h.write("/usr/lib/systemd/system/docker.service", []byte("[Service]\nExecStart=/usr/bin/dockerd --firewall-backend=nftables\n"))
 		}, []dockerfw.Issue{degraded(`Docker does not start again: "firewall-backend" is set twice.`, "In /etc/docker/daemon.json and in /usr/lib/systemd/system/docker.service.", false, "")}},
+		"Darkpanel wrote one of the two": {func(t *testing.T, h *nbHost) {
+			h.write(daemon, []byte(`{"firewall-backend": "nftables"}`))
+			h.write("/usr/lib/systemd/system/docker.service", []byte("[Service]\nExecStart=/usr/bin/dockerd --firewall-backend=nftables\n"))
+			if err := writeDockerHost(t.Context(), h.db, dockerHost{Pinned: true}); err != nil {
+				t.Fatal(err)
+			}
+		}, []dockerfw.Issue{degraded(`Docker does not start again: "firewall-backend" is set twice.`, "In /etc/docker/daemon.json and in /usr/lib/systemd/system/docker.service. "+
+			"Darkpanel wrote the first. It goes when you turn the integration off, or delete it by hand.", false, "")}},
 		"nftables.service runs": {func(_ *testing.T, h *nbHost) { h.active = true }, []dockerfw.Issue{
 			degraded("nftables.service is running.", "Stopping or restarting it clears every firewall rule of this host.", false, "sudo systemctl disable nftables")}},
 		"a rule in DOCKER-USER": {func(t *testing.T, h *nbHost) {
@@ -365,6 +373,38 @@ func TestHealthBeforeTheMove(t *testing.T) {
 	h.load(t, "", "", h.gate(t))
 	if ds = h.status(t); ds.Backend.Table != dockerfw.TableLoaded || slices.Contains(ds.Issues, row) {
 		t.Errorf("prepared: %+v, issues %+v", ds.Backend, ds.Issues)
+	}
+}
+
+// TestNamedTwice: a Docker whose backend stands both in its settings and on its command
+// line does not start again, also when both name iptables. The host says so.
+func TestNamedTwice(t *testing.T) {
+	h := &nbHost{deeHost: deeNewHost(t)}
+	h.store(t, dockerConfig{Enabled: true, Settings: dockerfw.DefaultSettings()})
+	h.write("/usr/lib/systemd/system/docker.service", []byte("[Service]\nExecStart=/usr/bin/dockerd\n"))
+	h.write("/etc/docker/daemon.json", []byte(`{"firewall-backend": "iptables"}`))
+	const reason = `Docker does not start again: "firewall-backend" is set twice.`
+	row := func() string {
+		for _, is := range h.status(t).Issues {
+			if is.Reason == reason {
+				return string(is.Level) + " " + is.Detail
+			}
+		}
+		return ""
+	}
+	if got := row(); got != "" {
+		t.Errorf("named once: %q", got)
+	}
+	h.write("/etc/systemd/system/docker.service.d/10.conf", []byte("[Service]\nExecStart=\nExecStart=/usr/bin/dockerd --firewall-backend=iptables\n"))
+	const where = "degraded In /etc/docker/daemon.json and in /etc/systemd/system/docker.service.d/10.conf."
+	if got := row(); got != where {
+		t.Errorf("an admin's line: %q", got)
+	}
+	if err := writeDockerHost(t.Context(), h.db, dockerHost{Pinned: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := row(); got != where+" Darkpanel wrote the first. It goes when you turn the integration off, or delete it by hand." {
+		t.Errorf("Darkpanel's line: %q", got)
 	}
 }
 
