@@ -93,13 +93,19 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 		// that failed since.
 		`INSERT INTO core_module_state (host_id, module_id, enabled, available, checked_at)
 			VALUES ('h-in', 'baseline', 1, 1, '` + at + `'), ('h-out', 'baseline', 1, 1, '` + at + `')`,
-		`INSERT INTO baseline_reports (host_id, rule_set, checked_at) VALUES ('h-in', 1, '2026-11-24T00:00:00Z')`,
-		`INSERT INTO baseline_reports (host_id, rule_set, checked_at, attempt_at, attempt_code, attempt_text)
-			VALUES ('h-out', 1, '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z', 'internal', 'outside-host did not answer in time.')`,
+		`INSERT INTO baseline_reports (host_id, rule_set, checked_at, outcomes_json) VALUES ('h-in', 1, '2026-11-24T00:00:00Z',
+			'[{"id": "accounts.uid0", "outcome": "passed", "read": "user id 0: root"}, {"id": "ports.no-login-service", "outcome": "finding"}]')`,
+		`INSERT INTO baseline_reports (host_id, rule_set, checked_at, outcomes_json, attempt_at, attempt_code, attempt_text) VALUES ('h-out', 1, '2026-11-23T00:00:00Z',
+			'[{"id": "accounts.uid0", "outcome": "unknown", "reason": "outside-host did not say."}, {"id": "docker.privileged", "outcome": "finding"}]',
+			'2026-11-24T00:00:00Z', 'internal', 'outside-host did not answer in time.')`,
 		`INSERT INTO baseline_findings (host_id, check_id, object, severity, fingerprint, data_json, first_seen, seen_at)
-			VALUES ('h-in', 'ports.no-login-service', 'port:tcp/6379', 'critical', '0123456789abcdef', '{}', '2026-11-24T00:00:00Z', '2026-11-24T00:00:00Z')`,
+			VALUES ('h-in', 'ports.no-login-service', 'port:tcp/6379', 'critical', '0123456789abcdef',
+			'{"title": "Redis (6379/tcp) is open to everybody", "value": "process redis-server", "read": "address 0.0.0.0; process redis-server", "cause": "ufw"}',
+			'2026-11-24T00:00:00Z', '2026-11-24T00:00:00Z')`,
 		`INSERT INTO baseline_findings (host_id, check_id, object, severity, fingerprint, data_json, first_seen, seen_at)
-			VALUES ('h-out', 'docker.privileged', 'container:outside-host', 'high', '0123456789abcdef', '{}', '2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z')`,
+			VALUES ('h-out', 'docker.privileged', 'container:outside-host', 'high', '0123456789abcdef',
+			'{"title": "Container outside-host has the rights of the host", "value": "privileged", "read": "rights privileged", "cause": "privileged", "args": {"where": ["outside-host"]}}',
+			'2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z')`,
 		`INSERT INTO baseline_acceptances (host_id, check_id, object, fingerprint, severity, value, reason, by_actor, at, seen_at)
 			VALUES ('h-out', 'docker.privileged', 'container:outside-host', '0123456789abcdef', 'high', 'privileged', 'outside-host needs it', 'user:x',
 			'2026-11-23T00:00:00Z', '2026-11-23T00:00:00Z')`,
@@ -241,6 +247,9 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 			served[s.Name] = true
 			if wantIn[s.Name] && !strings.Contains(body, "h-in") {
 				t.Errorf("%s, %s: body %s holds no h-in row", how, s.Name, body)
+			}
+			if strings.HasPrefix(s.Name, "baseline.") && !strings.Contains(body, "Redis (6379/tcp) is open to everybody") {
+				t.Errorf("%s, %s: body %s holds no finding of h-in", how, s.Name, body)
 			}
 			for _, leak := range leaks {
 				if strings.Contains(body, leak) {
