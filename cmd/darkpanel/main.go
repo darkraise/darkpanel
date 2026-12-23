@@ -259,7 +259,7 @@ func newServeCmd() *cobra.Command {
 			// interrupt end a shutdown that hangs.
 			context.AfterFunc(ctx, stop)
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-			disableHugePages(log)
+			keepSmall(ctx, log)
 			return endInTime(ctx, log, func() error {
 				return startupCancelled(ctx, serveRun(ctx, server.Options{
 					Paths: p, Listen: specs, Dev: dev, Log: log,
@@ -281,11 +281,12 @@ func newServeCmd() *cobra.Command {
 	return cmd
 }
 
-// disableHugePages keeps a service that stays up small. It serves without.
-func disableHugePages(log *slog.Logger) {
+// keepSmall keeps a service that stays up small until ctx ends. It serves without.
+func keepSmall(ctx context.Context, log *slog.Logger) {
 	if err := platform.DisableHugePages(); err != nil {
 		log.Warn("The service may use more memory than it needs.", "error", err)
 	}
+	go platform.KeepSmall(ctx, log)
 }
 
 func writeVersion(w io.Writer, v versionInfo, asJSON bool) error {

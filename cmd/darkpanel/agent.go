@@ -255,7 +255,7 @@ func newAgentRunCmd() *cobra.Command {
 			// interrupt end a shutdown that hangs.
 			context.AfterFunc(ctx, stop)
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-			disableHugePages(log)
+			keepSmall(ctx, log)
 			host, err := openAgent(ctx, p, log)
 			if err != nil {
 				return startupCancelled(ctx, err)
