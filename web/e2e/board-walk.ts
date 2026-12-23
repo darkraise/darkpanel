@@ -7,7 +7,8 @@ import { axeScan, clipped, cutOff, escaping, lostTabs, overprinted, settle, sque
 // is audited for sideways scroll, cut text and WCAG 2.1 AA, and each of its states is
 // saved as <name>-<board>-<state>-<width>-<theme>.png to BOARDS_DIR, or to the
 // Playwright results. A long list shows its first 2400 pixels.
-const VIEWPORTS = [{ width: 1440, height: 900 }, { width: 1082, height: 900 }, { width: 768, height: 1024 }, { width: 375, height: 812 }] as const
+const NARROWEST_TABLES = { width: 1082, height: 900 } as const
+const VIEWPORTS = [{ width: 1440, height: 900 }, NARROWEST_TABLES, { width: 768, height: 1024 }, { width: 375, height: 812 }] as const
 const OUT = process.env.BOARDS_DIR ?? "node_modules/.playwright-results/boards"
 const TALLEST = 2400
 
@@ -17,6 +18,9 @@ export interface BoardWalk {
   boards: string[]
   // The time that the pages believe it is.
   now: string
+  // The tables that scroll sideways in the narrowest window for tables, as they do on
+  // the page that has them.
+  scroll?: string[]
   // Brings the states of a board to what no fixture can hold.
   prepare?: (page: Page, states: Locator) => Promise<void>
 }
@@ -46,11 +50,12 @@ export function inEveryView(name: string, view: (page: Page, suffix: string) => 
   }
 }
 
-// audit measures the page as it stands.
-export async function audit(page: Page) {
+// audit measures the page as it stands. The tables named in scroll may be wider than
+// their frame.
+export async function audit(page: Page, scroll: string[] = []) {
   expect.soft(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways page scroll").toBe(true)
   expect.soft(await escaping(page), "nothing runs past the viewport outside a scroll box").toEqual([])
-  expect.soft(await cutOff(page), "no table is wider than its frame").toEqual([])
+  expect.soft((await cutOff(page)).filter((table) => !scroll.some((name) => table.startsWith(`${name}: `))), "no table is wider than its frame").toEqual([])
   expect.soft(await clipped(page), "text stays inside its cell").toEqual([])
   expect.soft(await overprinted(page), "no text runs over the next table cell").toEqual([])
   expect.soft(await squeezed(page), "no table column is squeezed below 12 characters a line").toEqual([])
@@ -68,7 +73,7 @@ export function walkBoards(walk: BoardWalk) {
       const states = await openBoard(page, walk, board)
       await walk.prepare?.(page, states)
       await settle(page)
-      await audit(page)
+      await audit(page, page.viewportSize()!.width === NARROWEST_TABLES.width ? walk.scroll : [])
       for (const state of await states.all()) {
         const box = (await state.boundingBox())!
         await page.screenshot({
