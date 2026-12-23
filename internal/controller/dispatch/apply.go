@@ -204,15 +204,21 @@ func noChange(err error) bool {
 }
 
 // index records the host of an agent change, so Change, Confirm and Revert
-// find it. A failure is logged, not returned: the change exists and its
-// apply response may carry a secret output shown only once.
+// find it. The answer to an apply is the word of its host alone: a change that
+// the audit log has from another enrolled host stays off the record, and find
+// decides each time. A failure is logged, not returned: the change exists and
+// its apply response may carry a secret output shown only once.
 func (d *Dispatcher) index(ctx context.Context, hostID string, v core.ChangeView) {
 	ctx = context.WithoutCancel(ctx)
 	err := d.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
 			`INSERT INTO core_change_index (change_id, host_id, action, version, created_at)
-			 VALUES (?, ?, ?, ?, ?) ON CONFLICT (change_id) DO NOTHING`,
-			v.ID, hostID, v.Action, v.Version, v.CreatedAt.UTC().Format(timeFormat))
+			 SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
+			   SELECT 1 FROM core_audit a JOIN core_hosts h ON h.id = a.host_id
+			   WHERE a.id >= ? AND a.change_id = ? AND a.host_id <> ? AND h.state = ?)
+			 ON CONFLICT (change_id) DO NOTHING`,
+			v.ID, hostID, v.Action, v.Version, v.CreatedAt.UTC().Format(timeFormat),
+			dayBefore(v.ID), v.ID, hostID, core.HostEnrolled)
 		return err
 	})
 	if err != nil {
