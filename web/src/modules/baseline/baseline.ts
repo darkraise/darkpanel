@@ -97,8 +97,9 @@ const openObjects = (check: Check | undefined) => check?.findings.filter((f) => 
 const unlisted = (check: Check | undefined) => (check?.more ? openCount(check.more) : 0)
 
 // changesText says how many findings of after were not open in before, and how many
-// of those are gone. Where a check has more than are listed, only their numbers
-// are compared: one that moved up into the list is not new.
+// of those that were are gone, which one that was accepted is not. Where a check
+// has more than are listed, only their numbers are compared: one that moved up into
+// the list is not new.
 export function changesText(before: Report, after: Report): string {
   let added = 0
   let fixed = 0
@@ -111,7 +112,7 @@ export function changesText(before: Report, after: Report): string {
       fixed += Math.max(-more, 0)
     } else {
       added += is.filter((o) => !was.includes(o)).length
-      fixed += was.filter((o) => !is.includes(o)).length
+      fixed += was.filter((o) => !check.findings.some((f) => f.object === o)).length
     }
   }
   const parts = []

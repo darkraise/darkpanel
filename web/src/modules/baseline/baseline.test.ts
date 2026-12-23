@@ -39,6 +39,7 @@ describe("two reports", () => {
   test.each<[string, before: Report, after: Report, string]>([
     ["alike", fx.reportDefault, fx.reportDefault, "Nothing changed"],
     ["with everything repaired", fx.reportDefault, fx.reportClean, "10 fixed"],
+    ["with one accepted meanwhile", fx.reportReopened, change(fx.reportReopened, "docker.privileged", { findings: fx.reportDefault.checks.find((c) => c.id === "docker.privileged")!.findings }), "Nothing changed"],
     ["with new findings", fx.reportClean, fx.reportReopened, "8 new findings"],
     // Two of those listed are gone, so two others moved up into the list.
     ["with more findings of a check than are listed", change(listed(50, 12), "files.setuid-unowned", { findings: [...open(48), { ...open(1)[0]!, object: "a" }, { ...open(1)[0]!, object: "b" }] }), listed(50, 10), "2 fixed"],
