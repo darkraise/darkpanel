@@ -434,7 +434,8 @@ type NetworkStatus struct {
 	MTU        int          `json:"mtu"`
 	State      string       `json:"state" jsonschema:"enum=up,enum=missing,enum=different" jsonschema_description:"Whether the interface is as the record has it."`
 	Difference string       `json:"difference" jsonschema_description:"In what it differs, in words."`
-	BootUnit   bool         `json:"bootUnit" jsonschema_description:"Whether the unit that brings it back at boot is in place and turned on."`
+	BootUnit   bool         `json:"bootUnit" jsonschema_description:"Whether the unit that brings it back at boot is as this version of Darkpanel writes it, turned on and active."`
+	HasUnit    bool         `json:"hasUnit" jsonschema_description:"Whether that unit has a file at all. An uninstall takes it away, with the firewall rules."`
 	PathMTU    int          `json:"pathMtu" jsonschema_description:"The smallest MTU of the interfaces through which it reaches its peers; 0 without a peer that has an address."`
 	PortOpen   string       `json:"portOpen" jsonschema:"enum=yes,enum=no,enum=unknown" jsonschema_description:"Whether the firewall lets the peers in to the port."`
 	Rules      RuleStates   `json:"rules"`

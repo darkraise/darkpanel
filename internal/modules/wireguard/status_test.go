@@ -132,3 +132,27 @@ func TestPortOpen(t *testing.T) {
 		}
 	}
 }
+
+// TestUnitStates: only an uninstall takes the unit's file away. A unit that was
+// stopped or that an older agent wrote is there, and not as it should be.
+func TestUnitStates(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change     func(m *machine) error
+		boots, has bool
+	}{
+		"as it was made":      {func(*machine) error { return nil }, true, true},
+		"stopped":             {func(m *machine) error { return m.Stop(m.t.Context(), unitName("office")) }, false, true},
+		"of an older version": {func(m *machine) error { return os.WriteFile(m.unitFile(unitName("office")), []byte("[Unit]\n"), 0o600) }, false, true},
+		"uninstalled": {func(m *machine) error {
+			return errors.Join(m.Stop(m.t.Context(), unitName("office")), os.Remove(m.unitLink(unitName("office"))), os.Remove(m.unitFile(unitName("office"))))
+		}, false, false},
+	} {
+		m, _ := member(t)
+		if err := tt.change(m); err != nil {
+			t.Fatal(err)
+		}
+		if n := m.status().Networks[0]; n.BootUnit != tt.boots || n.HasUnit != tt.has {
+			t.Errorf("%s: the host says %+v", name, n)
+		}
+	}
+}

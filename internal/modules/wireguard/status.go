@@ -151,7 +151,7 @@ func (h host) network(ctx context.Context, env core.Env, r record, held firewall
 	if err != nil {
 		return s, err
 	}
-	s.BootUnit, s.PathMTU = u.placed(r.Name), h.pathMTU(env, r, interfaces)
+	s.BootUnit, s.HasUnit, s.PathMTU = u.placed(r.Name), u.text != "", h.pathMTU(env, r, interfaces)
 	s.PortOpen = h.portOpen(ctx, env, r, d, held, families)
 	return s, nil
 }

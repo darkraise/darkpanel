@@ -316,7 +316,7 @@ func (n *network) placed(m *member, in *firewall.RulesApplyInput, ids []string) 
 func (m *member) took(in mesh.InterfaceApplyInput, key string, rules mesh.RuleStates) {
 	before := m.observed.status()
 	m.observed.Status = &mesh.NetworkStatus{Network: in.Network, Revision: in.Revision, PublicKey: publicKey(key), Address: in.Address, Port: in.Port, MTU: in.MTU,
-		State: mesh.InterfaceUp, BootUnit: true, PathMTU: before.PathMTU, PortOpen: before.PortOpen, Rules: rules}
+		State: mesh.InterfaceUp, BootUnit: true, HasUnit: true, PathMTU: before.PathMTU, PortOpen: before.PortOpen, Rules: rules}
 	peers := make([]observedPeer, len(in.Peers))
 	for i, p := range in.Peers {
 		if peers[i] = m.observed.peer(p.PublicKey); peers[i].PublicKey == "" {

@@ -50,7 +50,7 @@ func Settle(ctx context.Context, db *store.DB, name string, now time.Time, says 
 			o := says(m.name)
 			if o.Status == nil {
 				o.Status = &mesh.NetworkStatus{Network: n.id, Name: n.name, Revision: in.Revision, PublicKey: m.publicKey, Address: in.Address, Port: in.Port,
-					MTU: in.MTU, State: mesh.InterfaceUp, BootUnit: true, PathMTU: 1500, PortOpen: mesh.PortYes,
+					MTU: in.MTU, State: mesh.InterfaceUp, BootUnit: true, HasUnit: true, PathMTU: 1500, PortOpen: mesh.PortYes,
 					Rules: mesh.RuleStates{Port: held(mesh.KindPort), Hosts: held(mesh.KindHosts), Devices: held(mesh.KindDevices)}}
 			}
 			if o.Peers == nil {

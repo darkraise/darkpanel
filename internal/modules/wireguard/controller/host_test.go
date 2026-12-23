@@ -43,6 +43,7 @@ type held struct {
 	foreign bool
 	state   string                    // of its interface, up when empty
 	noUnit  bool                      // which would bring it up at boot
+	stopped bool                      // the unit is there, and not as it should be
 	at      map[string]netip.AddrPort // where it looks for a peer, by its key, when that is not where it was told to
 	since   map[string]time.Time      // when its session with a device began, by the key of that
 }
@@ -85,7 +86,7 @@ func (e *env) holds(host string) mesh.HostStatus {
 			return mesh.RuleMissing
 		}
 		s := mesh.NetworkStatus{Network: id, Name: h.Name, Foreign: h.foreign, Revision: h.Revision, PublicKey: h.key, Address: h.Address, Port: h.Port, MTU: h.MTU,
-			State: cmp.Or(h.state, mesh.InterfaceUp), BootUnit: !h.noUnit, PathMTU: 1500, PortOpen: mesh.PortYes,
+			State: cmp.Or(h.state, mesh.InterfaceUp), BootUnit: !h.noUnit && !h.stopped, HasUnit: !h.noUnit, PathMTU: 1500, PortOpen: mesh.PortYes,
 			Rules: mesh.RuleStates{Port: rule(mesh.KindPort), Hosts: rule(mesh.KindHosts), Devices: rule(mesh.KindDevices)}}
 		if s.Rules.Port == mesh.RuleMissing || s.Rules.Port == mesh.RuleChanged {
 			s.PortOpen = mesh.PortNo

@@ -297,9 +297,10 @@ func (n *network) observe(m *member, r reading) {
 	}
 	m.observed, m.observedAt = o, r.at
 
-	// Without these the rules went with the state of the host, and nobody
-	// deleted them: it was rebuilt, restored, or Darkpanel was uninstalled there.
-	if s := o.status(); !s.BootUnit || s.Revision != "" && s.Revision != m.confirmed && s.Revision != m.tried {
+	// Then the rules went with the state of the host, and nobody deleted them: it
+	// was rebuilt, restored, or Darkpanel was uninstalled there. A unit that was
+	// stopped, or that an older agent wrote, is no sign of that.
+	if s := o.status(); !s.HasUnit && s.State != mesh.InterfaceUp || s.Revision != "" && s.Revision != m.confirmed && s.Revision != m.tried {
 		m.rulesPlaced = nil
 	}
 	for _, kind := range mesh.Kinds {
@@ -312,7 +313,7 @@ func (n *network) observe(m *member, r reading) {
 // accepted is what s says of a network itself, without its peers.
 func accepted(s mesh.NetworkStatus) *mesh.NetworkStatus {
 	out := &mesh.NetworkStatus{Network: s.Network, Foreign: s.Foreign, PublicKey: publicKey(s.PublicKey), Address: s.Address, Port: s.Port, MTU: s.MTU,
-		State: oneOf(s.State, mesh.InterfaceUp, mesh.InterfaceMissing, mesh.InterfaceDifferent), Difference: brief(s.Difference), BootUnit: s.BootUnit,
+		State: oneOf(s.State, mesh.InterfaceUp, mesh.InterfaceMissing, mesh.InterfaceDifferent), Difference: brief(s.Difference), BootUnit: s.BootUnit, HasUnit: s.HasUnit,
 		PortOpen: oneOf(s.PortOpen, mesh.PortYes, mesh.PortNo, mesh.PortUnknown)}
 	if len(s.Revision) <= 128 {
 		out.Revision = s.Revision

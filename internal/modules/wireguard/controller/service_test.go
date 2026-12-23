@@ -561,6 +561,19 @@ func TestDeletedRuleStays(t *testing.T) {
 	if m := e.member("web-1"); m.HostsRule != "deleted" || m.State != "current" {
 		t.Errorf("web-1 is %+v", m)
 	}
+	for what, change := range map[string]func(h *held){
+		"its unit is stopped, or that of an older agent":  func(h *held) { h.stopped = true },
+		"its unit was stopped, and the interface with it": func(h *held) { h.stopped, h.state = true, mesh.InterfaceMissing },
+		"its unit could not be written":                   func(h *held) { h.noUnit = true },
+	} {
+		e.clock.Advance(25 * time.Hour)
+		e.pass()
+		change(e.held("web-1"))
+		e.changed(what, e.pass(), "web-1 apply")
+		if m := e.member("web-1"); m.HostsRule != "deleted" || e.has("web-1") != "port" {
+			t.Errorf("%s: web-1 has the rules %q and is %+v", what, e.has("web-1"), m)
+		}
+	}
 	e.run("device.add", phone("web-1"))
 	e.run("network.update", mesh.NetworkUpdateInput{Network: "office", DevicesOpen: yes()})
 	e.changed("another rule of the network is added", e.pass(), "web-1 rules", "web-1 apply")

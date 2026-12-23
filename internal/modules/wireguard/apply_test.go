@@ -75,7 +75,7 @@ func TestApplyCutOff(t *testing.T) {
 				Addresses: []mesh.HostAddress{{Interface: "eth0", Address: netip.MustParsePrefix("203.0.113.7/24"), MTU: 1500, Default: true}}, Families: []string{"ipv4"},
 				Docker: mesh.DockerAbsent, Firewall: mesh.FirewallState{Installed: true, Active: true}, StrayRules: []mesh.StrayRule{}, Unmanaged: []mesh.Unmanaged{},
 				Networks: []mesh.NetworkStatus{{Network: testNetwork, Name: "office", Revision: in.Revision, PublicKey: r.PublicKey, Address: in.Address, Port: in.Port, MTU: in.MTU,
-					State: mesh.InterfaceUp, BootUnit: true, PathMTU: 1500, PortOpen: mesh.PortYes, Rules: mesh.RuleStates{Port: mesh.RuleHeld, Hosts: mesh.RuleMissing, Devices: mesh.RuleMissing},
+					State: mesh.InterfaceUp, BootUnit: true, HasUnit: true, PathMTU: 1500, PortOpen: mesh.PortYes, Rules: mesh.RuleStates{Port: mesh.RuleHeld, Hosts: mesh.RuleMissing, Devices: mesh.RuleMissing},
 					Peers: []mesh.PeerStatus{{PublicKey: in.Peers[0].PublicKey, Endpoint: in.Peers[0].Endpoint, HandshakeAge: age}, {PublicKey: in.Peers[1].PublicKey, HandshakeAge: age}}}},
 			}
 			if got := m.status(); !reflect.DeepEqual(got, want) || r.PublicKey == in.RetireKey {
@@ -143,8 +143,8 @@ func TestUnitFails(t *testing.T) {
 	m.broken = true
 	_, err := m.set(in)
 	refusal(t, "a unit that does not start", err, errcode.Unavailable, "darkpanel-wg-office.service did not start and is activating (auto-restart)")
-	if s := m.status().Networks; len(s) != 1 || s[0].State != mesh.InterfaceUp || s[0].BootUnit {
-		t.Errorf("the host says %+v, want the interface up and no unit", s)
+	if s := m.status().Networks; len(s) != 1 || s[0].State != mesh.InterfaceUp || s[0].BootUnit || !s[0].HasUnit {
+		t.Errorf("the host says %+v, want the interface up and a unit that does not run", s)
 	}
 	m.broken = false
 	if diff, err := m.set(in); err != nil || diff != "+ darkpanel-wg-office.service, which brings wg-office up at boot\n" || !m.status().Networks[0].BootUnit {
