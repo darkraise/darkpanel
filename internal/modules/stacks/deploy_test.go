@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -270,6 +272,9 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 		if err != nil {
 			return core.CmdResult{ExitCode: 1}, nil
 		}
+		if !strings.HasPrefix(f, w.treeDir) {
+			continue // A configuration Compose resolved, not a file of the repository.
+		}
 		verb, _, _ := strings.Cut(c.verb, " ")
 		how := " as committed"
 		if strings.HasPrefix(string(text), checkedHeader) {
@@ -294,6 +299,16 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 			return core.CmdResult{ExitCode: 1, Stderr: []byte(err.Error())}, nil
 		}
 		return core.CmdResult{Stdout: cfg}, nil
+	case c.verb == "config --hash *":
+		cfg, _, err := w.resolve(c)
+		if err != nil {
+			return core.CmdResult{ExitCode: 1}, nil
+		}
+		var out strings.Builder
+		for name, hash := range serviceHashes(cfg) {
+			fmt.Fprintf(&out, "%s %s\n", name, hash)
+		}
+		return core.CmdResult{Stdout: []byte(out.String())}, nil
 	case c.verb == "pull":
 		w.mu.Lock()
 		hook := w.onPull
@@ -314,14 +329,14 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 			}
 		}
 	case strings.HasPrefix(c.verb, "up "):
-		_, images, err := w.resolve(c)
+		cfg, images, err := w.resolve(c)
 		if err != nil {
 			return core.CmdResult{ExitCode: 1}, nil
 		}
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.event(c.verb)
-		w.up(c.project, images)
+		w.up(c.project, images, serviceHashes(cfg))
 		w.listsSinceUp = 0
 	case c.verb == "down":
 		w.mu.Lock()
@@ -336,9 +351,20 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 	return core.CmdResult{}, nil
 }
 
+// serviceHashes is a hash of each service of a resolved configuration.
+func serviceHashes(cfg []byte) map[string]string {
+	svcs, _ := services(cfg)
+	out := map[string]string{}
+	for name, s := range svcs {
+		b, _ := json.Marshal(s)
+		out[name] = fmt.Sprintf("%x", sha256.Sum256(b))
+	}
+	return out
+}
+
 // up makes one running container per service from the image its reference
 // is tagged as, and removes the project's other containers.
-func (w *world) up(project string, images map[string]string) {
+func (w *world) up(project string, images, hashes map[string]string) {
 	for id, ct := range w.containers {
 		if ct.Config.Labels[projectLabel] == project {
 			if _, ok := images[ct.Config.Labels["com.docker.compose.service"]]; !ok {
@@ -356,7 +382,8 @@ func (w *world) up(project string, images map[string]string) {
 		cid := project + "-" + svc
 		ct := dockerapi.ContainerJSON{
 			ID: cid, Name: "/" + cid + "-1", Image: id,
-			Config:     dockerapi.ContainerConfig{Image: ref, Labels: map[string]string{projectLabel: project, "com.docker.compose.service": svc}},
+			Config: dockerapi.ContainerConfig{Image: ref, Labels: map[string]string{projectLabel: project, "com.docker.compose.service": svc,
+				"com.docker.compose.config-hash": hashes[svc]}},
 			State:      dockerapi.ContainerState{Status: "running", Running: true},
 			HostConfig: dockerapi.HostConfig{RestartPolicy: dockerapi.RestartPolicy{Name: "unless-stopped"}},
 		}
@@ -1055,6 +1082,91 @@ func TestPlansTakeTheStoredEnv(t *testing.T) {
 	}
 }
 
+// Compose makes a container anew when an env value it uses changed since the last
+// deploy, though the commit says the same of its service.
+func TestDeployPlanNamesServicesWithAnotherEnv(t *testing.T) {
+	const old, now = "0ld-S3CRET", "n3w-S3CRET"
+	const anew, same = "service web: configuration changed (env values or settings of the stack)", "service web is unchanged"
+	file := "services:\n  web:\n    image: nginx:1\n    environment:\n      TOKEN: ${TOKEN}\n  db:\n    image: redis:7\n"
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": file})
+	r.w.commit(c2, map[string]string{"compose.yaml": file + "    restart: always\n"})
+	env := func(token string) core.ChangeView {
+		return r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"TOKEN": token}})
+	}
+	plan := func(when, commit, want, not string) core.PlanOutcome {
+		t.Helper()
+		pv, err := r.planDeploy("shop", commit)
+		if err != nil || !says(pv.Diff, want) || not != "" && says(pv.Diff, not) {
+			t.Errorf("%s the plan says %+v (%v), want %q and not %q", when, pv.Diff, err, want, not)
+		}
+		r.leaks([]string{old, now}, pv)
+		return pv
+	}
+	env(old)
+	r.mustDeploy("shop", c1)
+	before := plan("after a deploy", c1, same, anew)
+	set := env(now)
+	if pv := plan("after an env value changed", c1, anew, same); pv.StateHash == before.StateHash {
+		t.Error("a plan made before an env value changed can still be applied, though it does not name web")
+	}
+	if pv := plan("with a commit that changes db", c2, anew, same); !says(pv.Diff, "service db: configuration changed (restart)") {
+		t.Errorf("the plan of c2 says %+v, want db changed by the commit alone", pv.Diff)
+	}
+	host := filepath.Join(r.treeDir, "shop", envFileName)
+	for how, change := range map[string]func() error{
+		"lost":   func() error { return os.Remove(host) },
+		"edited": func() error { return os.WriteFile(host, []byte("TOKEN='"+old+"'\n"), 0o600) },
+	} {
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		plan("with the host's file "+how, c1, anew, same)
+	}
+	r.rig.undo(set.ID)
+	plan("after the value was put back", c1, same, anew)
+
+	// Compose hashes the ID of web's container with the service that uses its network.
+	const perhaps = ": configuration changed (perhaps env values or settings of the stack)"
+	r.exec("UPDATE stacks_stacks SET trusted = 1 WHERE name = 'shop'")
+	r.w.commit(c3, map[string]string{"compose.yaml": file + "  vpn:\n    image: app:1\n    network_mode: service:web\n"})
+	r.mustDeploy("shop", c3)
+	r.w.containers["shop-vpn"].Config.Labels[configHashLabel] = "of more than the file says"
+	if pv := plan("with a shared network", c3, "service vpn"+perhaps, "service vpn is unchanged"); !says(pv.Diff, same) {
+		t.Errorf("the plan of c3 says %+v, want %q", pv.Diff, same)
+	}
+	r.w.failListAt = r.w.listsSinceUp + 1
+	plan("without an answer of Docker", c3, "service web"+perhaps, same)
+}
+
+// The hash Compose writes on a container covers what the service's env_file
+// holds, as if the Compose file did.
+func TestConfigHashesCoverAnEnvFile(t *testing.T) {
+	run, dir := machineCompose(t), t.TempDir()
+	hashes := func(env string) []string {
+		file := filepath.Join(dir, "compose.yaml")
+		for path, text := range map[string]string{file: "services:\n  web:\n    image: nginx:1\n" + env, filepath.Join(dir, "app.env"): "A=1\n"} {
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		st := stackCtx{exec: run, name: "shop", runtime: dir, trusted: true, lstat: enginetest.Lstat, readFile: enginetest.ReadFile,
+			project: update.Project{Name: "shop", Dir: dir, Files: []string{file}}}
+		cfg, err := composeConfig(context.Background(), st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := configHashes(context.Background(), st, cfg)
+		if err != nil || len(got["web"]) != 2 {
+			t.Fatalf("hashes %q (%v), want two of web", got, err)
+		}
+		return got["web"]
+	}
+	if want, got := hashes("    environment: {A: \"1\"}\n"), hashes("    env_file: app.env\n"); !slices.Contains(got, want[0]) {
+		t.Errorf("the hashes of a service with an env_file are %q, want %s among them", got, want[0])
+	}
+}
+
 // What a failed docker compose config tells the operator to run has to show them
 // the failure. The files of a commit whose deploy was refused are gone: the plan
 // removed them, or the previous commit is checked out again.
@@ -1612,10 +1724,13 @@ func TestDeployVectorsPassTheExecRule(t *testing.T) {
 	extract.Dir = TreeDir + "/shop/" + planDirPrefix + "0123456789abcdef/deploy"
 	extract.Files = []string{extract.Dir + "/compose.yaml"}
 	extract.EnvFiles = []string{agentRuntimeDir + "/stacks-env-1234567890/" + envFileName}
+	resolved := extract
+	resolved.Files = []string{agentRuntimeDir + "/stacks-config-1234567890/compose.json"}
 	repo := TreeDir + "/shop/" + repoDir
 	cmds := []core.Cmd{
 		{Path: update.DockerPath, Args: p.Args("config", "--format", "json")},
 		{Path: update.DockerPath, Args: extract.Args("config", "--format", "json")},
+		{Path: update.DockerPath, Args: resolved.Args("config", "--hash", "*")},
 		{Path: update.DockerPath, Args: p.Args("up", "-d", "--no-build", "--remove-orphans")},
 		{Path: platform.GitPath, Args: []string{"-C", repo, "archive", "--format=tar", c1}},
 		{Path: platform.GitPath, Args: []string{"-C", repo, "checkout", "--force", "--detach", c1}},

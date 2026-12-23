@@ -214,7 +214,10 @@ runs in a unit of its own and has 30 minutes.
 The plan fetches the branch, then previews the commit without touching what
 runs: it shows the commits between the deployed commit and this one, and the
 services that are added, removed or changed, naming each service and the
-keys that changed, never a value. It takes the stored env values, as the deploy
+keys that changed, never a value. A service that is the same in both commits is
+named too when an env value it uses, or a setting of the stack, changed since its
+containers were made: the deploy makes them anew. The plan says "perhaps" when it
+cannot tell. It takes the stored env values, as the deploy
 does, and not the `.env` file on the host. For an untrusted stack it previews the
 untrusted stack policy on the commit and lists the data directories the
 deploy creates. The preview reads the commit as `git archive` writes it,

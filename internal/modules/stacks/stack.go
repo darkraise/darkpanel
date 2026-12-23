@@ -33,6 +33,9 @@ const (
 	composeKeyPrefix = "compose:"
 	stackKeyPrefix   = ID + ":"
 	projectLabel     = "com.docker.compose.project"
+	serviceLabel     = "com.docker.compose.service"
+	oneOffLabel      = "com.docker.compose.oneoff"
+	configHashLabel  = "com.docker.compose.config-hash"
 	timeFormat       = "2006-01-02T15:04:05Z"
 	aptGet           = "/usr/bin/apt-get"
 
@@ -71,6 +74,8 @@ type row struct {
 	// HostKey is the known_hosts line ssh recorded on the first fetch
 	// without a pasted one.
 	HostKey string
+	// SecretsTag changes whenever the stack's secrets do.
+	SecretsTag string
 }
 
 type querier interface {
@@ -79,13 +84,13 @@ type querier interface {
 }
 
 const rowColumns = `name, url, branch, subdirectory, files_json, profiles_json, auth, known_hosts, poll_minutes,
-	health_minutes, auto_deploy, trusted, key_public, https_ct IS NOT NULL, created_at, host_key`
+	health_minutes, auto_deploy, trusted, key_public, https_ct IS NOT NULL, created_at, host_key, secrets_tag`
 
 func scanRow(scan func(dest ...any) error) (row, error) {
 	var r row
 	var files, profiles string
 	if err := scan(&r.Name, &r.URL, &r.Branch, &r.Subdirectory, &files, &profiles, &r.Auth, &r.KnownHosts, &r.PollMinutes,
-		&r.HealthWaitMinutes, &r.AutoDeploy, &r.Trusted, &r.PublicKey, &r.HasCredentials, &r.CreatedAt, &r.HostKey); err != nil {
+		&r.HealthWaitMinutes, &r.AutoDeploy, &r.Trusted, &r.PublicKey, &r.HasCredentials, &r.CreatedAt, &r.HostKey, &r.SecretsTag); err != nil {
 		return row{}, err
 	}
 	if err := json.Unmarshal([]byte(files), &r.ComposeFiles); err != nil {

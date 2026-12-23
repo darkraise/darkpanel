@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 const (
@@ -284,7 +286,7 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	}
 	diff = append(diff, preview...)
 	fields, _ := json.Marshal(r.fields)
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t\x00%s", r.Name, from, in.Commit, r.Trusted, fields))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t\x00%s\x00%s", r.Name, from, in.Commit, r.Trusted, fields, r.SecretsTag))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
 }
 
@@ -469,8 +471,8 @@ func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit st
 	return diff, nil
 }
 
-// running is the services of the deployed commit, read from the checkout,
-// known false when they cannot be read.
+// running is the services of the deployed commit, read from the checkout and
+// marked by markStale, known false when they cannot be read.
 func (h deploy) running(ctx context.Context, st stackCtx, from string) (map[string]map[string]json.RawMessage, bool) {
 	if from == "" {
 		return nil, false
@@ -483,7 +485,74 @@ func (h deploy) running(ctx context.Context, st stackCtx, from string) (map[stri
 		return nil, false
 	}
 	old, err := services(cfg)
+	if err == nil {
+		h.markStale(ctx, st, cfg, old)
+	}
 	return old, err == nil
+}
+
+// hashesMore finds what makes Compose hash more of a service than its
+// configuration: the container whose network, processes or volumes it uses, or
+// what a provider or a model runner answered. Only a trusted stack can have it.
+var hashesMore = regexp.MustCompile(`"(network_mode|pid|ipc)": *"service:|"(volumes_from|provider|models)": *[\[{]`)
+
+// markStale adds a key to each service of old, the services of cfg, that has a
+// container Compose made from another configuration, by the hash it wrote on
+// it: neither commit shows that an env value changed since. The .env file on the
+// host does not tell, since set-secrets writes it at once.
+func (h deploy) markStale(ctx context.Context, st stackCtx, cfg []byte, old map[string]map[string]json.RawMessage) {
+	key := "env values or settings of the stack"
+	hashes, err := configHashes(ctx, st, cfg)
+	list, lerr := h.m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: projectFilter(st.name)})
+	if err != nil || lerr != nil {
+		for _, s := range old {
+			s["perhaps "+key] = nil
+		}
+		return
+	}
+	if hashesMore.Match(cfg) {
+		key = "perhaps " + key
+	}
+	for _, c := range list {
+		name := c.Labels[serviceLabel]
+		if s, ok := old[name]; ok && c.Labels[projectLabel] == st.name && !strings.EqualFold(c.Labels[oneOffLabel], "true") &&
+			!slices.Contains(hashes[name], c.Labels[configHashLabel]) {
+			s[key] = nil
+		}
+	}
+}
+
+// configHashes are the hashes that Compose can have written on a container of
+// each service of cfg, which composeConfig just answered for st. It hashes what
+// an env_file holds and a label_file by its name; config --hash takes both by
+// name from the files, and what both hold from cfg.
+func configHashes(ctx context.Context, st stackCtx, cfg []byte) (map[string][]string, error) {
+	dir, err := st.callDir("config")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	file := filepath.Join(dir, "compose.json")
+	if err := os.WriteFile(file, cfg, 0o600); err != nil {
+		return nil, fmt.Errorf("stacks: write the configuration of %s for a plan: %w", st.name, err)
+	}
+	// The plan does without an answer that takes longer.
+	st.trusted, st.configTimeout = true, 10*time.Second
+	resolved := st
+	resolved.project.Files = []string{file}
+	hashes := map[string][]string{}
+	for _, from := range []stackCtx{st, resolved} {
+		out, err := runConfig(ctx, from, "--hash", "*")
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(string(out)) {
+			if name, hash, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+				hashes[name] = append(hashes[name], hash)
+			}
+		}
+	}
+	return hashes, nil
 }
 
 func planID() (string, error) {
@@ -575,13 +644,19 @@ func writeChecked(ctx context.Context, st stackCtx) error {
 }
 
 // composeConfig is the configuration of st's project as docker compose config
-// resolves it, once engine.CheckComposeRun passed. The Compose files of an
+// resolves it.
+func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
+	return runConfig(ctx, st, "--format", "json")
+}
+
+// runConfig is what docker compose config prints of st's project in the given
+// format, once engine.CheckComposeRun passed. The Compose files of an
 // untrusted stack are checked before and written back as CheckRaw read them:
 // this run, and an up or a down after it, read nothing that was not checked. So
 // whoever has it read the checkout holds the stack's mutex until the last of
 // those runs has ended. A failure leaves out what Compose printed, which may
 // hold values of the stack's environment.
-func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
+func runConfig(ctx context.Context, st stackCtx, format ...string) ([]byte, error) {
 	limit := cmp.Or(st.configTimeout, configTimeout)
 	cctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -598,7 +673,7 @@ func composeConfig(ctx context.Context, st stackCtx) ([]byte, error) {
 	if err := engine.CheckComposeRun(st.lstat, st.readFile); err != nil {
 		return nil, err
 	}
-	verb, project := []string{"config", "--format", "json"}, st.project
+	verb, project := append([]string{"config"}, format...), st.project
 	if st.env != nil {
 		dir, err := st.callDir("env")
 		if err != nil {
