@@ -76,6 +76,8 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `tailscale.keyringFingerprints` | an OpenPGP keyring | `./internal/modules/tailscale` | `FuzzKeyringFingerprints` | - |
 | `stun.Parse` | STUN replies | `./internal/modules/tailscale/stun` | `FuzzParse` | - |
 | `stun.decodeAddress` | the address attributes of STUN replies | `./internal/modules/tailscale/stun` | `FuzzParse` | - |
+| `control.ParseServer` | a control server, as a person typed it | `./internal/modules/tailscale/control` | `FuzzParseServer` | - |
+| `control.(*Result).classify` | what a control server answers to a probe | `./internal/modules/tailscale/control` | `FuzzProbeAnswer` | - |
 | `policy.Apply` | a tailnet policy file in HuJSON and the edits to patch into it | `./internal/modules/tailnet/policy` | `FuzzApply` | - |
 | `policy.pointerTokens` | a JSON pointer of a policy edit | `./internal/modules/tailnet/policy` | `FuzzApply` | - |
 | `policy.Canonical` | a tailnet policy file in HuJSON | `./internal/modules/tailnet/policy` | `FuzzCanonical` | - |
