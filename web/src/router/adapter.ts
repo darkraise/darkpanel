@@ -1,12 +1,13 @@
 import { useLocation, useNavigate } from "react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import type { RouterAdapter } from "darkraise-ui/router"
+import { asksToStay } from "@/lib/leave-question"
 import { AdapterLink } from "./adapter-link"
 
 function useAdapterNavigate(): (to: string) => void {
   const navigate = useNavigate()
   return (to) => {
-    void navigate(to)
+    if (!asksToStay()) void navigate(to)
   }
 }
 

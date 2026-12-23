@@ -382,7 +382,8 @@ test("a network is made, a device added and a host removed by keyboard", async (
 
 test("the private key of a device is gone with its dialog, which asks before it closes", async ({ page }) => {
   await begin(page, { viewport: WIDE, theme: "light" })
-  await open(page, OFFICE, {}, heading(page, "office"))
+  await open(page, LIST, {}, heading(page, "WireGuard"))
+  await page.getByRole("link", { name: "office", exact: true }).click()
   await button(page, "Add device").click()
   const device = dialog(page, "Add a device")
   await device.getByLabel("Name", { exact: true }).fill("watch")
@@ -394,19 +395,27 @@ test("the private key of a device is gone with its dialog, which asks before it 
   await expect(config.getByText(key)).toBeVisible()
 
   const question = page.getByRole("alertdialog", { name: "Close without saving?" })
-  for (const close of [() => button(config, "Close").click(), () => page.mouse.click(5, 5), () => page.keyboard.press("Escape")]) {
+  const back = () => page.evaluate(() => history.back())
+  async function search() {
+    await page.keyboard.press("Control+k")
+    await page.getByRole("option", { name: "Monitors" }).click()
+  }
+  for (const close of [() => button(config, "Close").click(), () => page.mouse.click(5, 5), () => page.keyboard.press("Escape"), back, back, search]) {
     await close()
     await expect(question.getByText("It cannot be shown again.")).toBeVisible()
     await button(question, "Keep open").click()
     await expect(question).toHaveCount(0)
     await expect(config.getByText(key)).toBeVisible()
   }
+  await expect(page).toHaveURL(new RegExp(`${OFFICE}$`))
   await button(config, "Close").click()
   await button(question, "Close").click()
   await noDialog(page)
   expect(await page.content()).not.toContain(key)
   expect(page.url()).not.toContain(key)
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state]))).not.toContain(key)
+  await page.goBack()
+  await expect(heading(page, "WireGuard")).toBeVisible()
 })
 
 // ---- Every state

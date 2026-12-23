@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router"
 import { useRouterAdapter, type RouterLinkProps } from "darkraise-ui/router"
 import { afterEach, expect, test, vi } from "vitest"
+import { useLeaveQuestion } from "@/lib/leave-question"
 import { Providers } from "@/providers"
 import { routerAdapter } from "./adapter"
 
@@ -126,4 +127,28 @@ test.each([
 ])("a host's Overview link on %s has aria-current %s", (path, current) => {
   renderAt(path)
   expect(screen.getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBe(current)
+})
+
+test("the shell does not leave a page that asks first", async () => {
+  const ask = vi.fn()
+  function Asks({ active }: { active: boolean }) {
+    useLeaveQuestion(active, ask)
+    return <Links />
+  }
+  const page = (active: boolean) => (
+    <MemoryRouter initialEntries={["/audit"]}>
+      <Providers client={new QueryClient()}>
+        <Asks active={active} />
+      </Providers>
+    </MemoryRouter>
+  )
+  const { rerender } = render(page(true))
+  const go = () => userEvent.setup().click(screen.getByRole("button", { name: "Go" }))
+  await go()
+  expect(ask).toHaveBeenCalledTimes(1)
+  expect(screen.getByTestId("path").textContent).toBe("/audit")
+  rerender(page(false))
+  await go()
+  expect(screen.getByTestId("path").textContent).toBe("/settings/tokens")
+  expect(ask).toHaveBeenCalledTimes(1)
 })

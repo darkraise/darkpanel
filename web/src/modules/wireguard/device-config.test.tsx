@@ -1,9 +1,12 @@
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { Route, Routes } from "react-router"
-import { expect, test } from "vitest"
+import { QueryClient } from "@tanstack/react-query"
+import { BrowserRouter, Route, Routes } from "react-router"
+import { expect, test, vi } from "vitest"
 import type { Change } from "@/api/types"
+import { Providers } from "@/providers"
 import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { DeviceConfig } from "./device-config"
 import { devicesAdded, hostIdOf, networks } from "./fixtures"
 import { NetworkPage } from "./network-page"
 
@@ -73,4 +76,33 @@ test("a change that still runs at its answer is followed to its end, also when i
   now = kept
   await act(() => client.invalidateQueries())
   expect((await screen.findByRole("dialog", { name: "Configuration of phone" })).textContent).toContain(LOST)
+})
+
+test("Back and a reload ask before the configuration is lost", async () => {
+  window.history.replaceState(null, "", "/wireguard")
+  window.history.pushState({ idx: 1 }, "", "/wireguard/office")
+  const closed = vi.fn()
+  render(
+    <BrowserRouter>
+      <Providers client={new QueryClient()}>
+        <Routes>
+          <Route path="/wireguard/office" element={<DeviceConfig network="office" device={{ name: "phone", ownKey: false, config: devicesAdded.oneHost.config }} onRemove={() => undefined} onClose={closed} />} />
+          <Route path="*" element={<p>Another page</p>} />
+        </Routes>
+      </Providers>
+    </BrowserRouter>,
+  )
+  const user = userEvent.setup()
+  await screen.findByRole("dialog", { name: "Configuration of phone" })
+  expect(fireEvent(window, new Event("beforeunload", { cancelable: true }))).toBe(false)
+
+  for (let i = 0; i < 2; i++) {
+    act(() => window.history.back())
+    await screen.findByRole("alertdialog", { name: "Close without saving?" })
+    await waitFor(() => expect(window.location.pathname).toBe("/wireguard/office"))
+    expect(screen.queryByText("Another page")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Keep open" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  }
+  expect(closed).not.toHaveBeenCalled()
 })

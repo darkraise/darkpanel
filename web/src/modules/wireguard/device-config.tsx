@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CommandBlock } from "@/components/command-block"
 import { QrCode } from "@/components/qr-code"
 import { downloadText } from "@/lib/download"
+import { useLeaveQuestion } from "@/lib/leave-question"
 
 // NewDevice is what the change that added a device answered. It holds the private key
 // of the device, so whoever has it keeps it in its own state only.
@@ -30,10 +31,11 @@ export interface DeviceConfigProps {
 }
 
 // DeviceConfig shows the configuration of a new device the one time that it is there.
-// Every way of closing it but Done asks first.
+// Every way of closing it but Done asks first, and so does leaving the page.
 export function DeviceConfig({ network, device, onRemove, onClose }: DeviceConfigProps) {
   const { name, ownKey, config } = device
   const [asking, setAsking] = useState(false)
+  useLeaveQuestion(config !== null, () => setAsking(true))
   return (
     <Dialog
       open
