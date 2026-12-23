@@ -3,8 +3,8 @@
 0	docker run -d --restart always --name web -p 8080:80 -p 127.0.0.1:8081:80 -p 203.0.113.1:8082:80 -p 5053:53/udp server:1
 0	docker network create -o com.docker.network.bridge.name=dpcustom --subnet 172.30.0.0/24 custom
 0	docker run -d --restart always --name app --network custom --ip 172.30.0.2 -p 9090:80 -p 5055:53/udp server:1
-0	docker network create --ipv6 --subnet 172.18.0.0/16 --subnet fd00:dead::/64 v6net
-0	docker run -d --restart always --name six --network v6net --ip 172.18.0.2 --ip6 fd00:dead::2 -p 8443:80 -p 8444:80 -p 5054:53/udp -p 5056:53/udp server:1
+0	docker network create --ipv6 --subnet 172.29.0.0/16 --subnet fd00:dead::/64 v6net
+0	docker run -d --restart always --name six --network v6net --ip 172.29.0.2 --ip6 fd00:dead::2 -p 8443:80 -p 8444:80 -p 5054:53/udp -p 5056:53/udp server:1
 0	docker network create --subnet 172.19.0.0/16 plain
 0	docker run -d --restart always --name plain --network plain --ip 172.19.0.2 -p 9191:80 server:1
 0	docker run -d --restart always --name unpublished --network plain --ip 172.19.0.3 server:1

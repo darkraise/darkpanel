@@ -6,15 +6,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "a7abb8e7fde6d329c902c899fc7297e9f658fd5afb14641c9de43ec9edba8bd7": {
-        "EndpointID": "cbea4fe20e940e0b2f0a3c1870ffd5bce05fe2ba1b31c8c28a9284cf97b9ae49",
+      "f738339b202554d27ca178c29cd7bdf038930f1f926114dd1c143bc111093e7c": {
+        "EndpointID": "41ea39d44502501ba1cbcc97ba4c2babb9f9548a67edfc8ca84685ed9ec31fa5",
         "IPv4Address": "172.23.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "2a:f3:08:2b:c7:d2",
+        "MacAddress": "5e:fa:09:63:24:1f",
         "Name": "apart"
       }
     },
-    "Created": "2026-12-23T12:54:10.392634043Z",
+    "Created": "2026-12-23T15:31:13.158080241Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -28,7 +28,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "5a9a28fb4a0e8f9396d6d2a3070a8cb2e801b60a842ba6b2b88dfe23a9896fdb",
+    "Id": "317793eccdb334bb96b6c92ea12cd7105f224da8a7f4767504c4f3bac1b053cb",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -56,15 +56,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "7aab683441485b9b4505bfac672331c14a8f995deea7b406a6f10b0bf4dd604f": {
-        "EndpointID": "ae4d9c6c472a2183e1ac222438181b02bd3e7562bd5a2bfefa9bbfbd3826c3cf",
+      "f1b573af812d86e550f0139511975e99c80446d2c4af807dce13a18010d2e337": {
+        "EndpointID": "430a2ac6ce3e0293a76b52709ce966b2ebe2771ff43fec45a3d033b97a27b320",
         "IPv4Address": "172.17.0.2/16",
         "IPv6Address": "",
-        "MacAddress": "c6:de:34:bb:bc:be",
+        "MacAddress": "ea:9e:61:10:51:cf",
         "Name": "web"
       }
     },
-    "Created": "2026-12-23T12:51:59.1762906Z",
+    "Created": "2026-12-23T15:29:27.263954227Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -78,7 +78,7 @@
       "Driver": "default",
       "Options": null
     },
-    "Id": "f320bd2703766f42cb4ffc634fa6461ae6fd623c7d96c83ee2bf51ea2b50840b",
+    "Id": "918331b5958ea6d750bf58e772fddc141f1ab9d25819ccc756be6308c0de4f34",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -110,15 +110,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "a432177a2bef560080297eb61e614740ab1658850143175de9e43ea73eb5bf42": {
-        "EndpointID": "f6bad6a3e6243c118355246ae074f4f03f99c10f897b2fae8e3f560b50824fd4",
+      "97cf14c9220d17bafa293292f35658654e59b0c255cb5772a969667abb63dc95": {
+        "EndpointID": "7daff33ce0646e29c079f3585dd1f050430524a3277f61d7fa1a2b70398dada8",
         "IPv4Address": "172.30.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "1a:f3:e2:e0:23:cd",
+        "MacAddress": "06:c2:98:17:8e:6e",
         "Name": "app"
       }
     },
-    "Created": "2026-12-23T12:53:10.358788643Z",
+    "Created": "2026-12-23T15:30:29.498761317Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -132,7 +132,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "278dff2aea7edb40515ee2cca4ae066594a115ebf8400a12952c7ba4c18fc22a",
+    "Id": "72adc90a4a0115d902f19eccb99291bb0d106afa42f009c557720e239062ccdd",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -159,7 +159,7 @@
     },
     "ConfigOnly": false,
     "Containers": {},
-    "Created": "2026-12-23T12:51:59.113311077Z",
+    "Created": "2026-12-23T15:29:27.239703803Z",
     "Driver": "host",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -168,7 +168,7 @@
       "Driver": "default",
       "Options": null
     },
-    "Id": "b737506180c8d5a4804d8dcc6d1184f6c971a11b44b4712b7e1f778eb16f4f05",
+    "Id": "f2a2188388f3779ee22c8db6bce44ab88fb115e31c7bd756b4e06639b5c20dc8",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -186,15 +186,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "fd794b7ca146d068658f79a0b665e13a9bc8d37eaa9d290e4b6c7d398efb0daa": {
-        "EndpointID": "d3df8feaf65094670b2d259671ef1bf8b6193ea0b47021abf1612e7b6f07063f",
+      "c41738a2c03101b1c960df52c9af9c6534cac41fe72bb8525d0c5f5c586a536c": {
+        "EndpointID": "cfa5c9d2cdebc73cb7d7d8d755f2111dc290eecd1d5f58d2e8f0cd093d53e7b8",
         "IPv4Address": "172.22.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "42:1e:28:50:22:51",
+        "MacAddress": "fa:36:76:f6:4a:c0",
         "Name": "internal"
       }
     },
-    "Created": "2026-12-23T12:54:01.836679152Z",
+    "Created": "2026-12-23T15:31:06.895582143Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -208,7 +208,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "1f6eff6eba65aafe3f4d68b4f8a6dbe764d6410713ab406318dae7ea08aeb44e",
+    "Id": "1c2c1993e1e629f9045cb84fb4b0f9d738818409b298d16aaca50788be0d68f0",
     "Ingress": false,
     "Internal": true,
     "Labels": {},
@@ -235,15 +235,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "176ef76bd301dd177a00aff92a5f4fe8770213a9e5ebe94e113b54df3644a1be": {
-        "EndpointID": "1c69fa0c977718f2ee68ffee201f5fe56ad8578ff74d1278ce2f5499084d673e",
+      "e1be77c49342b49aa3886bb899b0497e3fbe7c9ac438b0a592efd4d697e4ac96": {
+        "EndpointID": "d614a7e6b28c506e6b3e1808a6759c828679a94b43767de5434b2c3d8fb37af3",
         "IPv4Address": "172.28.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "82:79:3c:d1:ae:3f",
+        "MacAddress": "4e:dd:75:e2:5e:ef",
         "Name": "isolated"
       }
     },
-    "Created": "2026-12-23T12:54:59.266891411Z",
+    "Created": "2026-12-23T15:31:51.080167881Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -256,7 +256,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "e1a2a473813a0fe28756bfb05d2aee875c1ec7f050397c59c560ebb460568812",
+    "Id": "0da618228db97717dc3d0df9b642a83fc794be224ea2cb39f94e3f7d378887ba",
     "Ingress": false,
     "Internal": true,
     "Labels": {},
@@ -284,7 +284,7 @@
     },
     "ConfigOnly": false,
     "Containers": {},
-    "Created": "2026-12-23T12:51:59.011462715Z",
+    "Created": "2026-12-23T15:29:27.201537886Z",
     "Driver": "null",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -293,7 +293,7 @@
       "Driver": "default",
       "Options": null
     },
-    "Id": "3ced190984939dc6de1af280aeef35a6184e79f5fd248314223a68fc6ed5e387",
+    "Id": "cbea31895275386bebde962eb66ecefad678c75120ba0309de4a196ea468c22b",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -311,22 +311,22 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "38a9881eb8d690c53398ed9e63a3da132dc9713ad8cc9928b2c76819d5791c92": {
-        "EndpointID": "22b601799e23200077f9b1234a01af5a4f97f594df9d68492b279eb42f9b4129",
+      "cb406d3c005cbce324f5a7f5659ef55e4c1db39b8c4e7c8bb55346120cbe9079": {
+        "EndpointID": "3f317cfa5ea42707ae9622c8a8bf77481166ba39d1d81446e2d5dba2dd7044a4",
         "IPv4Address": "172.19.0.2/16",
         "IPv6Address": "",
-        "MacAddress": "6a:7c:dc:4e:2f:37",
+        "MacAddress": "82:52:3b:5e:0f:52",
         "Name": "plain"
       },
-      "f61fdfab0c3114ab35e3f7f8c91a71f640a2b436337107309805404ef16607e8": {
-        "EndpointID": "ce35d3fb2166dba981bc7d4d067f43b878c6664e690d1c4a37bcbc6cecaa4307",
+      "cbc8c9796dfec9dd3b9394479d3372281ac07c7f1c388a1b8f83559a978379c6": {
+        "EndpointID": "5d96cd64094c23217224a94414bca654171ac1696723e99c349ae86dd86ed300",
         "IPv4Address": "172.19.0.3/16",
         "IPv6Address": "",
-        "MacAddress": "9e:da:41:08:22:26",
+        "MacAddress": "0a:c5:f8:19:73:3f",
         "Name": "unpublished"
       }
     },
-    "Created": "2026-12-23T12:53:28.119130337Z",
+    "Created": "2026-12-23T15:30:43.757093142Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -340,7 +340,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "3d25e38baecfd0bae409e95e6b5d40da7725788430b6eddfdd1df025556976f3",
+    "Id": "441d17bdfc6453cebcf34c847d5cea79c5a6d01218f9a4bee212dd6deee91090",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -365,15 +365,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "baedb109f544c3ec2b8c944b3b10ea822c23f6c2746382e040c6e4746599db4d": {
-        "EndpointID": "9304a43d085bfc8ccec4a5d4a08a5ff42b8d27b0f27cf4f38edff5d2f6dac1c6",
+      "a53381d82599fda6e3ebc2ee938b0a18bd8151708f2e92c6b5c4b02f91767ed5": {
+        "EndpointID": "d26b814b0fc764f0bf5cfb62dd336f5c33bb751eb2d598b7556fa634a4359571",
         "IPv4Address": "172.26.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "66:ef:71:78:0d:4b",
+        "MacAddress": "c2:a1:dc:c2:29:1a",
         "Name": "plainsource"
       }
     },
-    "Created": "2026-12-23T12:54:39.432657753Z",
+    "Created": "2026-12-23T15:31:36.596241135Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -387,7 +387,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "c0c64b3b8738cdcbaa167cc0264080a67697b6bc7eae218ba7e58f59869843da",
+    "Id": "259b4bcaf492216fc6b878c842fd86ed97ec2dc8f8e4dfe67da812258b77aca5",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -415,15 +415,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "200cc608f073f77fc9072efc9b0de8f72cc209938c65d9864325d63aa4ed4424": {
-        "EndpointID": "6044751bfc79a104076c24e0bc8de4c63cfb84f0b67ed338fdc62c7e63d9279f",
+      "d8d193d7e3c5995af1a0d4bb20b25d57d773f7bfb1cc4b4a62817ecad07e31a0": {
+        "EndpointID": "261a7de69b56ce183d80dcc5b81f2240b535a71929b25b57d860a6c43931d311",
         "IPv4Address": "172.20.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "4a:75:4c:93:ed:db",
+        "MacAddress": "92:28:a6:ab:00:a5",
         "Name": "routed"
       }
     },
-    "Created": "2026-12-23T12:53:43.757007421Z",
+    "Created": "2026-12-23T15:30:54.767060301Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -437,7 +437,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "45a3b39694f8e8fa4f39f8f8ad9a66ee094eb0818641d7ac9c1e2fb5499feaaf",
+    "Id": "3f21f4e1e94d0445fa67c3fe9489a4a8c205594962ac29c9619877e7f85adeac",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -465,15 +465,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "fd9855f1104f968353c0b00f1de91356f8f7cc799f9cb4084cc78c2e50d978b4": {
-        "EndpointID": "0038df518d8063838336ff7a05e7c96fadf5718b27ee6604cb33d433600e235f",
+      "d7e30295b657c2157c2d3a3e10b1e4f6542a6bf135748155002c3712d6570ba1": {
+        "EndpointID": "698527dff99d3fa3e2aba6cd6267c1073c161e36fae12d25396747b608a1930f",
         "IPv4Address": "172.27.0.2/24",
         "IPv6Address": "2001:db8:77::2/64",
-        "MacAddress": "9e:ea:6e:db:a0:8e",
+        "MacAddress": "1e:1d:2a:2c:4b:9a",
         "Name": "routed6"
       }
     },
-    "Created": "2026-12-23T12:54:48.770875087Z",
+    "Created": "2026-12-23T15:31:44.591922548Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": true,
@@ -491,7 +491,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "5d7d25d02afe951d6c82c6ff17338ab25afa21e78199d4572714b0e15ffed882",
+    "Id": "2071566dfcb9ea95f9a732e7bdb11f3d53928514ce1d626b8b8c34e3a22e3002",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -523,15 +523,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "1a8c6d0a8a582ad9799ccfa052f6252242103d04d62b157c1e53c174b368511b": {
-        "EndpointID": "892e7c95fed89abcfa054020d4610a7b537b97873b4087a2e9683d9865782d39",
+      "15e9a45454108d7557b0cc21356dbfa6ebd6f92bbb45e00ded1fbfd390b6ff0f": {
+        "EndpointID": "d3a837112de1be8de77a3e0e32cf4fff3f6b9de55414d48a8e04b03276f1c893",
         "IPv4Address": "172.25.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "fe:aa:c5:2f:cc:d6",
+        "MacAddress": "32:5c:7d:ab:38:54",
         "Name": "source"
       }
     },
-    "Created": "2026-12-23T12:54:29.564875161Z",
+    "Created": "2026-12-23T15:31:27.478253396Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -545,7 +545,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "67c5528a06d6e24bfdefe09085aa6aa3fec6855602b2253886ffdd47921c1644",
+    "Id": "5d1b6403f92b3a0317e5f4b4268c427ca0a8bee3d9cb2d2fc72029669680954a",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -573,15 +573,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "bf7f4877b4d341e48318445d336c0c5a498d44500d44313fd2b1e02adb0f438c": {
-        "EndpointID": "5fb82bc4c4bd2e1d951e27e073bb13e08fc5a6ee9dea5c3427e472e844382018",
+      "22b17564a1499f15a595b06db19ccea9f84b92e90fc98f6e5020c98b13db03b7": {
+        "EndpointID": "789cc0dd842f79390a1b9def50ec89b5fe17c72f9288dcae83154270697098b0",
         "IPv4Address": "172.24.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "5a:e7:6f:35:78:1a",
+        "MacAddress": "22:3a:a1:f3:d8:c8",
         "Name": "trusting"
       }
     },
-    "Created": "2026-12-23T12:54:19.533699758Z",
+    "Created": "2026-12-23T15:31:19.597934886Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -595,7 +595,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "c51b2bbc1f2387f273d516ec0e60868f1eb49a998d34c4d2189b18b8ade104f8",
+    "Id": "4701c52ac86759823da8c30bb99ce1d8059e079e6246dcd6d35b34dd08d1e568",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -623,15 +623,15 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "b06c76341bff28f83026f7e8e9ed46bf9eddd20d0b0a6e25c84c9cfd8ec6dafd": {
-        "EndpointID": "99a851e8abbac044e64020317b8ddf0dee4cdf455003cd6ba1d89f18820fa1d2",
+      "5ff86dc0873a4c26d63d2827e0a9495a74182bd0ffcfc5cbc4b4d96594a7e8b8": {
+        "EndpointID": "8717102419c5f6ed951b14cb62473a63f3b12ff68ea0dbbea510c7c338924573",
         "IPv4Address": "172.21.0.2/24",
         "IPv6Address": "",
-        "MacAddress": "22:83:89:bd:27:a2",
+        "MacAddress": "da:d3:75:ca:86:36",
         "Name": "unprotected"
       }
     },
-    "Created": "2026-12-23T12:53:53.225423166Z",
+    "Created": "2026-12-23T15:31:00.94766775Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": false,
@@ -645,7 +645,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "99e4063916b1bfed1ee7d0ecb4f06dd9f903f9d8009847b1909128f56e25a49c",
+    "Id": "70d025bae8deb493f32c4edc48267a6daaa6c4e2821896af8dda1d1b9194380f",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -673,23 +673,23 @@
     },
     "ConfigOnly": false,
     "Containers": {
-      "841e5a3c7e970657982441c3a9d8b2fafcdc5e0d4eca166c8934193312bbb35c": {
-        "EndpointID": "bd9ab48f7afd20530d820111d1cd47c72e4f3c0620f610db66cd953625a8bd69",
-        "IPv4Address": "172.18.0.2/16",
+      "0d17e9361418e5a8b9625a8d356fc8ce535f9b5da630cc38a7b19ccc68de19d3": {
+        "EndpointID": "f026e3c225db83e161a00d56fbd90868308b32321b8b88d9c8f1ddb7e932e189",
+        "IPv4Address": "172.29.0.2/16",
         "IPv6Address": "fd00:dead::2/64",
-        "MacAddress": "82:f3:b6:f3:56:d7",
+        "MacAddress": "3a:5c:66:fb:ac:f4",
         "Name": "six"
       }
     },
-    "Created": "2026-12-23T12:53:19.775943163Z",
+    "Created": "2026-12-23T15:30:36.393816868Z",
     "Driver": "bridge",
     "EnableIPv4": true,
     "EnableIPv6": true,
     "IPAM": {
       "Config": [
         {
-          "Gateway": "172.18.0.1",
-          "Subnet": "172.18.0.0/16"
+          "Gateway": "172.29.0.1",
+          "Subnet": "172.29.0.0/16"
         },
         {
           "Gateway": "fd00:dead::1",
@@ -699,7 +699,7 @@
       "Driver": "default",
       "Options": {}
     },
-    "Id": "cfb136d5033353bb820a92768f1affd20d5c0c249805c336f617826c4d704b00",
+    "Id": "aad835668401d47004be0237750d4a463f5e2b412520f739c9c115412541863f",
     "Ingress": false,
     "Internal": false,
     "Labels": {},
@@ -709,7 +709,7 @@
     "Status": {
       "IPAM": {
         "Subnets": {
-          "172.18.0.0/16": {
+          "172.29.0.0/16": {
             "DynamicIPsAvailable": 65532,
             "IPsInUse": 4
           },

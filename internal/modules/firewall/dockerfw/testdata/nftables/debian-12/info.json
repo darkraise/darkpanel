@@ -51,7 +51,7 @@
   "GenericResources": null,
   "HttpProxy": "",
   "HttpsProxy": "",
-  "ID": "cb88a96d-09a8-4105-8b8b-043e91099a48",
+  "ID": "31694c34-0ee9-4e50-9d68-73f6b028accb",
   "IPv4Forwarding": true,
   "Images": 2,
   "IndexServerAddress": "https://index.docker.io/v1/",
@@ -149,6 +149,6 @@
     "NodeID": "",
     "RemoteManagers": null
   },
-  "SystemTime": "2026-12-23T12:58:37.438698579Z",
+  "SystemTime": "2026-12-23T15:35:34.96042582Z",
   "Warnings": null
 }
