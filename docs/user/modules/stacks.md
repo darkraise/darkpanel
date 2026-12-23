@@ -196,9 +196,9 @@ A fetch answers, and the stack keeps until the next one:
 
 A fetch that fails keeps the head and commits of the last one that
 succeeded. One that could not run git, as on a host without the SSH client,
-is kept as `unreachable`. A fetch has 5 minutes. While a deploy or another fetch of the
-same stack is running git, a fetch answers what the stack keeps without
-calling git.
+is kept as `unreachable`. A fetch has 5 minutes, and one that needs longer is
+kept as `timeout`. While a deploy or another fetch of the same stack is running
+git, a fetch answers what the stack keeps without calling git.
 
 git runs without the host's or a user's git configuration, without hooks,
 symlinks, submodules or redirects, and only over HTTPS and SSH. The HTTPS
