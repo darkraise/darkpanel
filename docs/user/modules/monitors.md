@@ -32,7 +32,56 @@ down, because hosts and networks come back first.
 
 A monitor is `unmeasured` when its last result is older than its interval and 2
 minutes: its place is offline or cannot check, or the controller was not running.
-The detail says which. That neither ends an outage nor begins one.
+It is also `unmeasured` while its place is cut off from it. The detail says
+which. That neither ends an outage nor begins one.
+
+### Dead target or lost connection
+
+When a target does not answer, it can be dead, or its place can have lost its
+own connection. So before a monitor goes `down` for that reason, the place also
+checks others that it reaches in the same way: on the internet, on its tailnet,
+or anywhere for a private address. The names it looks up are compared likewise.
+
+- When one of them answers at the same moment, the target is `down`.
+- When none of them answers any more, the place is **cut off**. Its monitors are
+  `unmeasured`, one alert names the place, and a few monitors are tried every
+  20 seconds until one answers.
+- When there is no other that can tell, the monitor goes `down`, and its message
+  says that the connection of the place can be the cause too.
+
+A failure that the target itself gives, such as an error page or an expired
+certificate, needs no comparison. Let each place check at least two targets at
+different addresses, and under two domains when it checks names. Some cases stay
+undecided:
+
+- Two targets that die together look like a lost connection when nothing else
+  the place checks answers.
+- A lost tunnel to a private network, such as a WireGuard one, looks like dead
+  machines while any other private or public target answers.
+- A router whose line is down may answer every `http` address with a page of its
+  own. Set `expectText`, or use `https`.
+- A line that drops for a few seconds again and again, or a target that fails
+  now and then, can count as `down`. Raise `downAfter` for it.
+
+### Alerts and messages
+
+| Alert | When | Severity |
+|---|---|---|
+| "shop is down" | From the moment a monitor is `down` until it is `up`. When the certificate is why, the title says so. | The monitor's; a warning when only the intermediate certificate is missing |
+| "The certificate of shop ends in 13 days" | From its warning until it is renewed, with a second message for the last step: 7 days before the end, or 5 % of the lifetime when that is shorter. Once it has ended the monitor goes `down`, or a third message says so when it has `acceptUntrusted`. | A warning, then the monitor's |
+| "web-1 reaches no address on the internet", and others like it | While the place is cut off. | Critical when one of the monitors behind it is |
+| "Monitors checked from web-1 get no result" | When a monitor has had no result for its interval and 10 minutes: the module is off, the host was revoked, or it may not send pings, for instance. An offline host is left to the [rule for offline hosts](../metrics-and-alerts.md#alert-rules) when one covers it. | The same |
+
+Each is told once when it begins and once when it is over, through the
+[notification channels](../notifications.md). The alerts of a monitor go to the
+channels of the host it belongs to; those of a monitor of no host reach only
+channels without host groups. An alert about a place goes to the channels of
+that host. Messages name neither the address nor the expected text.
+
+When more than ten monitors change within a minute, one message names them:
+"37 monitors are down". One alert sends at most 10 messages an hour, so a monitor
+that goes up and down all day stays quiet. All monitors of a place send at most
+60, and after that one every 10 minutes. What waits is told as it is then.
 
 ## Before you start
 
@@ -157,6 +206,8 @@ The plan of a new or changed monitor names the
 none does. Two alerts about a certificate are warnings whatever the severity of
 the monitor: the first one before it ends, and the one about a missing
 intermediate certificate. When fewer channels take these, the plan says so too.
+An alert that fires goes on when you change the severity or the host, and its end
+goes to the channels that got its beginning.
 
 ### Undo
 

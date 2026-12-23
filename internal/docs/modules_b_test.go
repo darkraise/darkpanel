@@ -96,7 +96,7 @@ var dnPages = []dnPage{
 	}},
 	{"monitors", "docs/user/modules/monitors.md", []string{
 		"monitors.limit", "monitors.not_running", "monitors.undo_refused", "169.254.169.254", "500 monitors", "after 24 hours",
-		"/etc/ssl/certs/ca-certificates.crt", "Darkpanel-Monitor", "--input -", "former place checks 200 monitors",
+		"/etc/ssl/certs/ca-certificates.crt", "Darkpanel-Monitor", "--input -", "former place checks 200 monitors", "cut off", "10 messages an hour", "60, and after that one every 10 minutes",
 	}},
 	{"baseline", "docs/user/modules/baseline.md", []string{
 		"baseline.not_running", "baseline.finding_changed", "module.unavailable", "New security findings", "once a day", "It changes nothing",
