@@ -466,6 +466,47 @@ func TestRelaysSet(t *testing.T) {
 	}
 }
 
+// TestAPIKeyStaysOnItsHost: the key to the server is in nothing that the controller plans, answers, records, journals or
+// logs while its composites make a server and change it, nor in what the agents journal, which its audit log holds too.
+func TestAPIKeyStaysOnItsHost(t *testing.T) {
+	f := newFleet(t)
+	said := []any{f.compose("server.deploy", wire.DeployInput{HostID: "h1", Domain: rigDomain, Proxy: wire.ProxyNPM})}
+	f.says["h2 derp.server.status"] = derp.ServerStatus{Installed: true, Mode: "ip", HostName: home.HostName, CertName: home.CertName}
+	f.says["h2 tailscale.status"] = tailscale.Status{Version: "1.106.7", BackendState: "NeedsLogin", ControlServer: "https://controlplane.tailscale.com"}
+	f.says["h2 tailscale.control.check"] = tailscale.ControlCheck{State: "ok", ServerKey: f.status().ServerKey}
+	said = append(said, f.compose("relays.set", wire.RelaysSetInput{HostID: "h1", Tailscale: true, Relays: []wire.RelayChoice{{HostID: "h2", RegionID: 900, Code: "home", Name: "Home"}}}),
+		f.compose("host.join", wire.JoinInput{ServerHostID: "h1", HostID: "h2", Tags: []string{"tag:server"}}), f.done("apikey.renew", wire.APIKeyInput{Force: true}))
+	for _, c := range said {
+		if c := c.(core.ChangeView); c.State != core.StateCompleted {
+			t.Fatalf("%s ended %s: %+v", c.Action, c.State, c.Error)
+		}
+	}
+	text, err := json.Marshal(append(said, f.status(), f.journal.Entries()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file string
+	if err := f.dbs[""].Read().QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{file, file + "-wal"} {
+		stored, err := os.ReadFile(name) //nolint:gosec // G304: the test's own database
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		text = append(text, stored...)
+	}
+	text = append(text, f.log.String()...)
+	if !strings.Contains(string(text), "headscale.server.run") || len(f.docker.keys) != 2 {
+		t.Fatalf("%d keys were made, and %d bytes were said of them", len(f.docker.keys), len(text))
+	}
+	for _, key := range f.docker.keys {
+		if strings.Contains(string(text), key[strings.LastIndexByte(key, '-')+1:]) {
+			t.Error("the API key left its host")
+		}
+	}
+}
+
 // A server counts as published for as long as something in Nginx Proxy Manager is reserved for it, and as long it is not
 // removed: nobody could take that away afterwards.
 func TestPublishedServer(t *testing.T) {
