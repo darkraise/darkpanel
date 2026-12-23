@@ -18,6 +18,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform/sysctlconf"
 )
 
 // sysctlFile sorts after 99-sysctl.conf, so it wins among the sysctl.d
@@ -28,10 +29,6 @@ const (
 	sysctlLockKey = "sysctl"
 	fileHeader    = "# Written by Darkpanel (tuning.sysctl.apply); Darkpanel rewrites this file.\n"
 )
-
-// sysctlDirs are the directories systemd-sysctl reads, first first: a file
-// name in an earlier one hides the same name in a later one.
-var sysctlDirs = []string{"/etc/sysctl.d", "/run/sysctl.d", "/usr/local/lib/sysctl.d", "/usr/lib/sysctl.d", "/lib/sysctl.d"}
 
 // SysctlKeyState is one kernel parameter of tuning.sysctl.get.
 type SysctlKeyState struct {
@@ -105,38 +102,6 @@ func invalid(path, msg string) error {
 	return core.Definite(&errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: path, Message: msg}}})
 }
 
-// assignment is one key = value line of a sysctl file.
-type assignment struct{ name, value string }
-
-// assignments are the key = value lines of data, keys dotted, a leading
-// "-" (ignore errors) dropped.
-func assignments(data []byte) []assignment {
-	var out []assignment
-	for line := range strings.Lines(string(data)) {
-		line = strings.TrimSpace(line)
-		if line == "" || line[0] == '#' || line[0] == ';' {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		k = strings.TrimPrefix(strings.TrimSpace(k), "-")
-		out = append(out, assignment{name: strings.ReplaceAll(k, "/", "."), value: fromKernel(v)})
-	}
-	return out
-}
-
-// sets reports whether an assignment's key, which may hold a glob, names
-// name.
-func (a assignment) sets(name string) bool {
-	if a.name == name {
-		return true
-	}
-	ok, err := path.Match(strings.ReplaceAll(a.name, ".", "/"), strings.ReplaceAll(name, ".", "/"))
-	return err == nil && ok
-}
-
 // render is the file holding values, nil when values is empty.
 func render(values map[string]string) []byte {
 	if len(values) == 0 {
@@ -166,47 +131,28 @@ func (m module) readOurs() ([]byte, bool, error) {
 // sysctlConf is one sysctl file and its assignments.
 type sysctlConf struct {
 	path string
-	set  []assignment
+	set  []sysctlconf.Assignment
 }
 
 // laterFiles are the files applied after 99-zz-darkpanel.conf at boot:
 // the sysctl.d files whose names sort after it, then UFW's, which UFW
 // applies after systemd-sysctl.
 func (m module) laterFiles() ([]sysctlConf, error) {
-	ours := path.Base(sysctlFile)
-	byName := map[string]string{}
-	for _, dir := range sysctlDirs {
-		paths, err := m.d.glob(dir + "/*.conf")
-		if err != nil {
-			return nil, fmt.Errorf("tuning: list %s: %w", dir, err)
-		}
-		for _, p := range paths {
-			if name := path.Base(p); byName[name] == "" {
-				byName[name] = p
-			}
-		}
+	files, err := sysctlconf.Files(m.d.glob)
+	if err != nil {
+		return nil, fmt.Errorf("tuning: %w", err)
 	}
-	var names []string
-	for name := range byName {
-		if name > ours {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-	paths := make([]string, 0, len(names)+1)
-	for _, name := range names {
-		paths = append(paths, byName[name])
-	}
+	files = slices.DeleteFunc(files, func(p string) bool { return path.Base(p) <= path.Base(sysctlFile) })
 	var out []sysctlConf
-	for _, p := range append(paths, ufwSysctlFile) {
+	for _, p := range append(files, ufwSysctlFile) {
 		data, err := m.d.readFile(p)
 		switch {
-		case p == ufwSysctlFile && errors.Is(err, fs.ErrNotExist):
+		case errors.Is(err, fs.ErrNotExist): // UFW is not installed, or a link leads nowhere
 			continue
 		case err != nil:
 			return nil, fmt.Errorf("tuning: read %s: %w", p, err)
 		}
-		out = append(out, sysctlConf{path: p, set: assignments(data)})
+		out = append(out, sysctlConf{path: p, set: sysctlconf.Assignments(data)})
 	}
 	return out, nil
 }
@@ -262,8 +208,8 @@ func (g sysctlGetter) Read(ctx context.Context, env core.Env, _ struct{}) (Sysct
 		return SysctlState{}, err
 	}
 	set := map[string]string{}
-	for _, a := range assignments(ours) {
-		set[a.name] = a.value
+	for _, a := range sysctlconf.Assignments(ours) {
+		set[a.Name] = a.Value
 	}
 	later, err := g.m.laterFiles()
 	if err != nil {
@@ -279,7 +225,7 @@ func (g sysctlGetter) Read(ctx context.Context, env core.Env, _ struct{}) (Sysct
 			s.Choices = g.m.congestionChoices()
 		}
 		for _, f := range later {
-			if slices.ContainsFunc(f.set, func(a assignment) bool { return a.sets(k.name) }) {
+			if slices.ContainsFunc(f.set, func(a sysctlconf.Assignment) bool { return a.Sets(k.name) }) {
 				s.LaterFiles = append(s.LaterFiles, f.path)
 			}
 		}
@@ -381,8 +327,8 @@ func (t sysctlTarget) diff() []core.DiffLine {
 	}
 	split := func(b []byte) []string {
 		var out []string
-		for _, a := range assignments(b) {
-			out = append(out, a.name+" = "+a.value)
+		for _, a := range sysctlconf.Assignments(b) {
+			out = append(out, a.Name+" = "+a.Value)
 		}
 		return out
 	}

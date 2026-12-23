@@ -478,8 +478,19 @@ func TestLaterFiles(t *testing.T) {
 	r.files["/usr/lib/sysctl.d/99-zzz-local.conf"] = "net.core.somaxconn = 9\n" // hidden by /etc's file of that name
 	r.files["/usr/lib/sysctl.d/zz-vendor.conf"] = "vm.dirty_*ratio = 15\n"
 	r.files[ufwSysctlFile] = "net/ipv4/ip_forward=1\nvm/swappiness=0\n"
+	r.files["/etc/sysctl.d/.#99-zzz-local.conf"] = "vm.swappiness = 7\n" // an editor's
+	const gone = "/etc/sysctl.d/99-zzzz-gone.conf"                       // a link that leads nowhere
+	r.files[gone] = ""
 
-	st, err := sysctlGetter{m: r.module()}.Read(ctx, r.env(), struct{}{})
+	m := r.module()
+	read := m.d.readFile
+	m.d.readFile = func(name string) ([]byte, error) {
+		if name == gone {
+			return nil, fs.ErrNotExist
+		}
+		return read(name)
+	}
+	st, err := sysctlGetter{m: m}.Read(ctx, r.env(), struct{}{})
 	if err != nil {
 		t.Fatal(err)
 	}

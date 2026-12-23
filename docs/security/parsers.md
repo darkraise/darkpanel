@@ -32,6 +32,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `platform.execMatchSshd` | the connection an `sshd -C` argument names | `./internal/platform` | `FuzzSshdConn` | - |
 | `platform.execGateScript` | the text Darkpanel gives to `nft` to load | `./internal/platform` | `FuzzGateScript` | - |
 | `sshdconf.Parse` | `sshd -T` and `sshd -G` output | `./internal/platform/sshdconf` | `FuzzParse` | - |
+| `sysctlconf.Assignments` | the files of `sysctl.d`, and UFW's `sysctl.conf` | `./internal/platform/sysctlconf` | `FuzzAssignments` | - |
 | `dockerapi.(*LogStream).Next` | the multiplexed log stream of the Docker Engine API | `./internal/platform/dockerapi` | `FuzzLogStream` | - |
 | `dockerapi.parseVersion` | a Docker Engine API version string | `./internal/platform/dockerapi` | `FuzzCompareVersions` | - |
 | `dockerapi.compareVersions` | two Docker Engine API version strings | `./internal/platform/dockerapi` | `FuzzCompareVersions` | - |
