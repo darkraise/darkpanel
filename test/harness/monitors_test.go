@@ -389,7 +389,9 @@ func (r *monitorsRun) load(t *testing.T) {
 	}
 	agent, own := r.agentOn(t, "agent", r.f.agent), r.agentOn(t, "controller", r.f.controller)
 	r.sleep(t, 30*time.Second) // for the checks under way
-	idle := r.memory(t, "without a monitor", 30*time.Second, agent, own)
+	// The agent gives memory back every two minutes, so only a look that is longer
+	// sees what it holds at most.
+	idle := r.memory(t, "without a monitor", 150*time.Second, agent, own)
 	within := func(what string, used, limit int64) {
 		t.Helper()
 		if used > limit {
