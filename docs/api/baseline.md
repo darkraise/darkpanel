@@ -263,7 +263,7 @@ Returned in the `output` field of the response.
 | `counts.medium` | integer | yes |  |
 | `counts.notApplicable` | integer | yes |  |
 | `counts.passed` | integer | yes |  |
-| `counts.unknown` | integer | yes | Checks that could not be made. They have not passed. |
+| `counts.unknown` | integer | yes | Checks that could not be made, or only in part. They have not passed. |
 | `failed` | object or null | yes |  |
 | `hostId` | string | yes |  |
 | `nextAt` | string | yes | When the next daily check is due; empty when none is. |
@@ -295,7 +295,7 @@ Returned in the `output` field of the response.
 | `hosts` | array of object | yes | Every host the caller may read, by name. |
 | `hosts[].checkedAt` | string | yes |  |
 | `hosts[].checking` | string | yes | Values: , waiting, running. |
-| `hosts[].counts` | object | yes |  |
+| `hosts[].counts` | object | yes | Of the last report of a host in the state checked; zero in any other. |
 | `hosts[].counts.accepted` | integer | yes |  |
 | `hosts[].counts.critical` | integer | yes |  |
 | `hosts[].counts.high` | integer | yes |  |
@@ -303,7 +303,7 @@ Returned in the `output` field of the response.
 | `hosts[].counts.medium` | integer | yes |  |
 | `hosts[].counts.notApplicable` | integer | yes |  |
 | `hosts[].counts.passed` | integer | yes |  |
-| `hosts[].counts.unknown` | integer | yes | Checks that could not be made. They have not passed. |
+| `hosts[].counts.unknown` | integer | yes | Checks that could not be made, or only in part. They have not passed. |
 | `hosts[].failed` | object or null | yes |  |
 | `hosts[].hostId` | string | yes |  |
 | `hosts[].hostName` | string | yes |  |

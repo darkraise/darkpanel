@@ -8,6 +8,13 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/baseline/report"
 )
 
+// What becomes of a check that somebody asks for.
+const (
+	resultStarted = "started"
+	resultRunning = "running"
+	resultRecent  = "recent"
+)
+
 // CheckResult is the output of baseline.report.check.
 type CheckResult struct {
 	State string `json:"state" jsonschema:"enum=started,enum=running,enum=recent" jsonschema_description:"started: the host is checked as soon as there is room; running: a check of it runs already; recent: one has just ended."`
@@ -38,5 +45,9 @@ func (checkNow) Read(ctx context.Context, env core.Env, in HostInput) (CheckResu
 	if why, ok := notChecked[h.state()]; ok {
 		return CheckResult{}, errcode.New(errcode.ModuleUnavailable, why)
 	}
-	return CheckResult{}, errcode.New(errcode.BaselineNotRunning, "The controller is starting or restoring a backup. Try again in a minute.")
+	s := current.Load()
+	if s == nil {
+		return CheckResult{}, errcode.New(errcode.BaselineNotRunning, "The controller is starting or restoring a backup. Try again in a minute.")
+	}
+	return CheckResult{State: s.ask(h.id)}, nil
 }

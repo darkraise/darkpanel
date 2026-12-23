@@ -58,7 +58,7 @@
           },
           "unknown": {
             "type": "integer",
-            "description": "Checks that could not be made. They have not passed."
+            "description": "Checks that could not be made, or only in part. They have not passed."
           },
           "passed": {
             "type": "integer"
@@ -141,7 +141,8 @@
             ]
           },
           "counts": {
-            "$ref": "#/$defs/Counts"
+            "$ref": "#/$defs/Counts",
+            "description": "Of the last report of a host in the state checked; zero in any other."
           },
           "worst": {
             "oneOf": [

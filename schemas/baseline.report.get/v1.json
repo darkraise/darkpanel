@@ -199,7 +199,7 @@
           },
           "unknown": {
             "type": "integer",
-            "description": "Checks that could not be made. They have not passed."
+            "description": "Checks that could not be made, or only in part. They have not passed."
           },
           "passed": {
             "type": "integer"

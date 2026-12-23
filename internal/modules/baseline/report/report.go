@@ -83,7 +83,7 @@ type Counts struct {
 	Medium        int `json:"medium"`
 	Low           int `json:"low"`
 	Accepted      int `json:"accepted"`
-	Unknown       int `json:"unknown" jsonschema_description:"Checks that could not be made. They have not passed."`
+	Unknown       int `json:"unknown" jsonschema_description:"Checks that could not be made, or only in part. They have not passed."`
 	Passed        int `json:"passed"`
 	NotApplicable int `json:"notApplicable"`
 }
@@ -173,7 +173,7 @@ type Row struct {
 	CheckedAt  string   `json:"checkedAt"`
 	LastSeenAt string   `json:"lastSeenAt" jsonschema_description:"When the host was last seen; empty when it never was."`
 	Failed     *Attempt `json:"failed" jsonschema:"nullable"`
-	Counts     Counts   `json:"counts"`
+	Counts     Counts   `json:"counts" jsonschema_description:"Of the last report of a host in the state checked; zero in any other."`
 	Worst      *Worst   `json:"worst" jsonschema:"nullable" jsonschema_description:"The most severe open finding; null when none is open."`
 }
 

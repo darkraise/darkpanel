@@ -5583,7 +5583,7 @@
             "type": "integer"
           },
           "unknown": {
-            "description": "Checks that could not be made. They have not passed.",
+            "description": "Checks that could not be made, or only in part. They have not passed.",
             "type": "integer"
           }
         },
@@ -5896,7 +5896,7 @@
             "type": "integer"
           },
           "unknown": {
-            "description": "Checks that could not be made. They have not passed.",
+            "description": "Checks that could not be made, or only in part. They have not passed.",
             "type": "integer"
           }
         },
@@ -5941,7 +5941,8 @@
             "type": "string"
           },
           "counts": {
-            "$ref": "#/components/schemas/baseline.report.list.v1.output.Counts"
+            "$ref": "#/components/schemas/baseline.report.list.v1.output.Counts",
+            "description": "Of the last report of a host in the state checked; zero in any other."
           },
           "failed": {
             "oneOf": [

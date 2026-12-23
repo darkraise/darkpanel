@@ -3,164 +3,17 @@ package controller_test
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/darkraise/darkpanel/internal/controller/coreactions"
-	"github.com/darkraise/darkpanel/internal/controller/dispatch"
 	"github.com/darkraise/darkpanel/internal/core"
-	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
-	"github.com/darkraise/darkpanel/internal/core/store"
-	"github.com/darkraise/darkpanel/internal/modules/baseline"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/controller"
+	"github.com/darkraise/darkpanel/internal/modules/baseline/facts"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/report"
-	"github.com/darkraise/darkpanel/internal/modules/docker"
-	"github.com/darkraise/darkpanel/internal/modules/hostinfo"
 )
-
-var admin = core.Principal{Actor: "user:u1", UserID: "u1", Scope: core.ScopeAdmin}
-
-// member is a principal with one scope on single hosts.
-func member(scope core.Scope, hosts ...string) core.Principal {
-	p := core.Principal{Actor: "user:u2", UserID: "u2", Access: core.Access{Hosts: map[string]core.Scope{}}}
-	for _, h := range hosts {
-		p.Access.Hosts[h] = scope
-	}
-	return p
-}
-
-// rig is a controller database with the module's tables, and the agents that
-// report to it.
-type rig struct {
-	t      *testing.T
-	db     *store.DB
-	clock  *coretest.FakeClock
-	reg    *core.Registry
-	agents *dispatch.StaticClients
-	hosts  *dispatch.Hosts
-}
-
-func newRig(t *testing.T) *rig {
-	t.Helper()
-	ctx := context.Background()
-	dir := t.TempDir()
-	db, err := store.Open(ctx, filepath.Join(dir, "controller.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	coreSet, err := store.CoreMigrations(store.SideController)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &rig{t: t, db: db, clock: coretest.NewFakeClock(time.Date(2026, 12, 22, 11, 59, 30, 123456789, time.UTC)), agents: dispatch.NewStaticClients()}
-	man := baseline.Module().Manifest()
-	opts := store.MigrateOptions{Side: store.SideController, BinaryVersion: "test", BackupRoot: filepath.Join(dir, "backups"), Keep: 5, Now: r.clock.Now()}
-	res, err := store.Migrate(ctx, db, opts, coreSet, []store.MigrationSet{{Module: man.ID, FS: man.Migrations[core.SideController]}})
-	if err != nil || len(res.Failed) != 0 {
-		t.Fatalf("migrate: %+v, %v", res, err)
-	}
-	mods := []core.Module{hostinfo.Module(), docker.Module(), baseline.Module()}
-	if r.reg, err = core.NewRegistry(append(mods, coreactions.Module(coreactions.Deps{Modules: mods}))...); err != nil {
-		t.Fatal(err)
-	}
-	r.hosts = dispatch.NewHosts(dispatch.HostsConfig{DB: db, Registry: r.reg, Clients: r.agents, Clock: r.clock, Log: slog.New(slog.DiscardHandler)})
-	return r
-}
-
-func (r *rig) exec(query string, args ...any) {
-	r.t.Helper()
-	if _, err := r.db.Writer().Exec(query, args...); err != nil {
-		r.t.Fatalf("%s: %v", query, err)
-	}
-}
-
-// host adds a host. Its agent has reported modules, or nothing yet without
-// any.
-func (r *rig) host(id, state string, modules ...string) {
-	r.t.Helper()
-	r.exec(`INSERT INTO core_hosts (id, name, created_at, state) VALUES (?, ?, ?, ?)`, id, "web-"+id, "2026-12-01T00:00:00.000000000Z", state)
-	if len(modules) > 0 {
-		r.hello(id, modules...)
-	}
-}
-
-// hello connects an agent that has modules.
-func (r *rig) hello(id string, modules ...string) {
-	r.t.Helper()
-	h := core.AgentHello{ProtocolVersion: 1, HostID: id}
-	for _, m := range modules {
-		h.Modules = append(h.Modules, core.ModuleStatus{ID: m, Version: 1, Available: true})
-	}
-	r.agents.Add(id, &coretest.FakeAgent{
-		HelloFunc:            func(context.Context) (core.AgentHello, error) { return h, nil },
-		SetModuleEnabledFunc: func(context.Context, string, bool) error { return nil },
-	})
-	if err := r.hosts.Hello(context.Background(), id); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
-// turnOff turns a module off on a host.
-func (r *rig) turnOff(id, module string) {
-	r.t.Helper()
-	def, ok := r.reg.Action(core.ActionRef{Name: "core.module.disable", Version: 1})
-	if !ok {
-		r.t.Fatal("no action core.module.disable")
-	}
-	raw, err := json.Marshal(coreactions.ModuleInput{HostID: id, ModuleID: module})
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	if _, err := def.Handler.Apply(context.Background(), r.env(admin), raw); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
-func action(t *testing.T, name string) core.ActionDef {
-	t.Helper()
-	i := slices.IndexFunc(controller.Actions(), func(d core.ActionDef) bool { return d.Spec.Name == name })
-	if i < 0 {
-		t.Fatalf("no action %s", name)
-	}
-	return controller.Actions()[i]
-}
-
-func (r *rig) env(p core.Principal) core.Env {
-	return core.Env{DB: r.db, Principal: p, Clock: r.clock, Agents: r.hosts, Log: slog.New(slog.DiscardHandler)}
-}
-
-// read runs the read name with in as p and decodes its answer into out.
-func (r *rig) read(p core.Principal, name string, in map[string]any, out any) error {
-	r.t.Helper()
-	raw, err := json.Marshal(in)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	got, err := action(r.t, name).Handler.Read(context.Background(), r.env(p), raw)
-	if err != nil {
-		return err
-	}
-	if strings.Contains(string(got), `"checks":null`) || strings.Contains(string(got), `"hosts":null`) {
-		r.t.Errorf("%s answers a list that is null: %s", name, got)
-	}
-	if err := json.Unmarshal(got, out); err != nil {
-		r.t.Fatal(err)
-	}
-	return nil
-}
-
-func wantCode(t *testing.T, err error, code errcode.Code, detail string) {
-	t.Helper()
-	if e := errcode.From(err); err == nil || e.Code != code || e.Detail != detail {
-		t.Errorf("error %v, want %s with %q", err, code, detail)
-	}
-}
 
 // Both reads say why a host has no report, and when it was checked last.
 func TestReportStates(t *testing.T) {
@@ -231,24 +84,18 @@ func TestReportStates(t *testing.T) {
 		if err := r.read(admin, "baseline.report.get", map[string]any{"hostId": w.HostID}, &rep); err != nil {
 			t.Fatalf("%s: %v", w.HostID, err)
 		}
-		ruleSet := 0
+		ruleSet, next := 0, ""
 		if w.CheckedAt != "" {
 			ruleSet = 1
 		}
-		if got, want := mustJSON(t, rep), mustJSON(t, report.Report{HostID: w.HostID, State: w.State, CheckedAt: w.CheckedAt, RuleSet: ruleSet,
+		if slices.Contains([]string{report.StateNever, report.StateChecked, report.StateFailed}, w.State) {
+			next = controller.Slot(w.HostID, r.clock.Now()).Add(day).Format(time.RFC3339)
+		}
+		if got, want := mustJSON(t, rep), mustJSON(t, report.Report{HostID: w.HostID, State: w.State, CheckedAt: w.CheckedAt, NextAt: next, RuleSet: ruleSet,
 			Failed: w.Failed, Checks: []report.Check{}}); got != want {
 			t.Errorf("report of %s\n%s\nwant\n%s", w.HostID, got, want)
 		}
 	}
-}
-
-func mustJSON(t *testing.T, v any) string {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }
 
 func TestReportListShowsTheCallersHosts(t *testing.T) {
@@ -325,6 +172,45 @@ func TestNoFindingToDecideOn(t *testing.T) {
 		keys, err := def.Spec.LockKeysFor(json.RawMessage(`{"hostId":"h1","check":"ssh.password"}`))
 		if err != nil || !slices.Equal(keys, []string{"baseline:h1"}) {
 			t.Errorf("%s locks %v, %v; want the findings of its host", name, keys, err)
+		}
+	}
+}
+
+// Commands, and where the program of a unit lies, are for admins of the host.
+// So is the reason that names such a program.
+func TestCommandsAreForAdmins(t *testing.T) {
+	r := newRig(t)
+	r.world("h")
+	r.world("other")
+	r.change("h", unlocked("guest"), func(w *world) {
+		w.facts.Files = []facts.File{{Path: "/opt/backup/run.sh", Unit: "backup.service", Owner: "deploy", Group: "deploy", Members: []string{"deploy"}, Mode: "0755"}}
+		w.facts.Apt = &facts.Apt{Settings: []string{"APT::Get::AllowUnauthenticated"}}
+		w.facts.Failed = append(w.facts.Failed, facts.Gap{Part: facts.PartFiles, Reason: "lstat /opt/hidden/run.sh: permission denied", Partly: true})
+	})
+	r.check("h")
+	r.turnOff("h", "users")
+	everyone := core.Principal{Actor: "user:u3", UserID: "u3", Access: core.Access{All: core.ScopeOperate, Hosts: map[string]core.Scope{"other": core.ScopeAdmin}}}
+	for name, who := range map[string]core.Principal{"a viewer": member(core.ScopeRead, "h"), "an operator": member(core.ScopeOperate, "h"),
+		"an operator of all who is an admin elsewhere": everyone, "a token that may only read": {Actor: "token:t1", UserID: "u1", TokenID: "t1", Access: core.Access{Fleet: true, All: core.ScopeRead}}} {
+		text := mustJSON(t, r.report(who, "h"))
+		for _, secret := range []string{"/opt/", "grep -rsniE", "darkpanel module enable", `"commands":[{`} {
+			if strings.Contains(text, secret) {
+				t.Errorf("%s reads %q", name, secret)
+			}
+		}
+		for _, open := range []string{"deploy can change a program that backup.service starts", "owner deploy", "An admin can see why.", "guest has no password",
+			"The Users and SSH module is turned off on this host. Turn it on first."} {
+			if !strings.Contains(text, open) {
+				t.Errorf("%s does not read %q", name, open)
+			}
+		}
+	}
+	for name, who := range map[string]core.Principal{"an admin": admin, "an admin of the host": member(core.ScopeAdmin, "h")} {
+		text := mustJSON(t, r.report(who, "h"))
+		for _, want := range []string{"path /opt/backup/run.sh", "lstat /opt/hidden/run.sh", "grep -rsniE", "darkpanel module enable --host-id h --module-id users"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not read %q", name, want)
+			}
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/controller"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/facts"
 )
@@ -48,4 +49,11 @@ func (module) Manifest() core.Manifest {
 			{Name: facts.DockerSocket, Ops: []string{core.UnitOpState}},
 		},
 	}
+}
+
+var _ ext.Controller = module{}
+
+// Controller contributes the service that checks the hosts.
+func (module) Controller(deps ext.Deps) ([]ext.Route, []ext.Service, error) {
+	return nil, controller.Services(deps), nil
 }
