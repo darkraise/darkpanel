@@ -147,10 +147,15 @@ func (p *nftParser) parseLine(line string) error {
 		case open < 0:
 			return errors.New("unbalanced braces")
 		default:
-			c.Rules = append(c.Rules, p.rule(toks, nftText(line))...)
+			rules := p.rule(toks, nftText(line))
 			if open > 0 {
 				p.in, p.back, p.depth = nftInOther, nftInChain, open
+				if len(rules) > 0 && !rules[0].Opaque() {
+					rules = rules[:1]
+					rules[0].Unsupported = []string{"nft statement over several lines"}
+				}
 			}
+			c.Rules = append(c.Rules, rules...)
 		}
 	}
 	return nil
