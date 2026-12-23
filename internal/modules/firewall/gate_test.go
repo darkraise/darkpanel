@@ -267,7 +267,10 @@ func (u gnUnits) Disable(_ context.Context, names ...string) error {
 		return fmt.Errorf("gn: units %q do not exist", names)
 	}
 	u.h.log = append(u.h.log, "unit off")
-	return os.Remove(filepath.Join(u.h.root, gateWants))
+	if err := os.Remove(filepath.Join(u.h.root, gateWants)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (h *gnHost) fw() fw {
