@@ -35,12 +35,14 @@ func wantInOrder(t *testing.T, text string, parts ...string) {
 func TestGrantStatements(t *testing.T) {
 	// PostgreSQL: the statements of spec 3, with every name a psql variable.
 	create := createDatabaseScript(EnginePostgres, "app_db", "", nil)
-	wantInOrder(t, create.text, "CREATE DATABASE", `REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;`)
-	if want := map[string]string{"db": "app_db", "owner": "", "others": "[]"}; !maps.Equal(create.vars, want) {
+	wantInOrder(t, create.text, "CREATE DATABASE", `REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;`,
+		`GRANT CONNECT, CREATE, TEMPORARY ON DATABASE %I TO %I', :'db', u) FROM json_array_elements_text(:'others'::json)`,
+		`GRANT CONNECT ON DATABASE %I TO %I', :'db', u) FROM json_array_elements_text(:'guests'::json)`)
+	if want := map[string]string{"db": "app_db", "owner": "", "others": "[]", "guests": "[]"}; !maps.Equal(create.vars, want) {
 		t.Errorf("a database of the superuser is created with %v, want %v", create.vars, want)
 	}
-	owned := createDatabaseScript(EnginePostgres, "app_db", "app", []string{"web", `o"dd`}).vars
-	if want := map[string]string{"db": "app_db", "owner": "app", "others": `["web","o\"dd"]`}; !maps.Equal(owned, want) {
+	owned := createDatabaseScript(EnginePostgres, "app_db", "app", []string{"web", `o"dd`}, "reader").vars
+	if want := map[string]string{"db": "app_db", "owner": "app", "others": `["web","o\"dd"]`, "guests": `["reader"]`}; !maps.Equal(owned, want) {
 		t.Errorf("a database of app is created with %v, want %v", owned, want)
 	}
 	owner := grantScript(EnginePostgres, AccessOwner, "app_db", "u")
