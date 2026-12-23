@@ -29,6 +29,8 @@ interface Module {
 }
 
 const listOf = (list: Monitor[]): MonitorList => ({ ...fx.lists.empty, monitors: list })
+// A toast stands in the page twice, once for screen readers.
+const toast = (page: Page, title: string) => page.locator(".dr-toast-title", { hasText: title })
 const later = <T>(answer: T) => new Promise<T>((resolve) => setTimeout(() => resolve(answer), 1000))
 
 // serve answers for the module, and keeps what was planned.
@@ -85,13 +87,15 @@ async function choose(page: Page, menu: Locator, item: string) {
   await page.keyboard.press("Enter")
 }
 
-// apply reads the plan in the dialog with this title, applies it and closes it.
-async function apply(page: Page, title: string) {
+// apply reads the plan in the dialog with this title, applies it and closes it, once
+// what goes is gone from the page behind it.
+async function apply(page: Page, title: string, goes?: string) {
   const dialog = page.getByRole("dialog", { name: title })
   const button = dialog.getByRole("button", { name: "Apply" })
   await expect(button).toBeEnabled()
   await press(page, button)
   await expect(dialog.getByTestId("change-done")).toBeVisible()
+  if (goes !== undefined) await expect(page.getByRole("button", { name: goes, includeHidden: true })).toHaveCount(0)
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
 }
@@ -119,7 +123,7 @@ test("the first monitor is tested and added", async ({ page }) => {
   await apply(page, "Add shop.example.com")
 
   await expect(form).toBeHidden()
-  await expect(page.getByText("Monitor shop.example.com added")).toBeVisible()
+  await expect(toast(page, "Monitor shop.example.com added")).toBeVisible()
   const row = page.getByRole("row", { name: /shop\.example\.com/ })
   await expect(row).toContainText("Waiting")
   await expect(page.getByRole("button", { name: "Add monitor" })).toBeFocused()
@@ -176,7 +180,7 @@ test("a monitor is paused, resumed and deleted from its page", async ({ page }) 
   await tabTo(page, dialog.getByLabel("Type shop to confirm"))
   await page.keyboard.type("shop")
   await press(page, dialog.getByRole("button", { name: "Apply" }))
-  await expect(page.getByText("Monitor shop deleted")).toBeVisible()
+  await expect(toast(page, "Monitor shop deleted")).toBeVisible()
   await expect(page).toHaveURL(url("/monitors"))
   await expect(page.getByText("No monitors yet")).toBeVisible()
   const { id } = details.monitor
@@ -207,7 +211,7 @@ test("a form that is left gives the focus back, and a row that goes gives it to 
   const dialog = page.getByRole("dialog", { name: "Delete mail" })
   await tabTo(page, dialog.getByLabel("Type mail to confirm"))
   await page.keyboard.type("mail")
-  await apply(page, "Delete mail")
+  await apply(page, "Delete mail", "Actions for mail")
   await expect(menu).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Add monitor" })).toBeFocused()
 })
@@ -267,7 +271,7 @@ test("two suggestions are tested and added", async ({ page }) => {
   await apply(page, "Add 2 monitors")
 
   await expect(dialog).toBeHidden()
-  await expect(page.getByText("2 monitors added")).toBeVisible()
+  await expect(toast(page, "2 monitors added")).toBeVisible()
   for (const name of names) await expect(page.getByRole("link", { name, exact: true })).toBeVisible()
   await expect(suggest).toBeFocused()
   expect(planned.map(({ action, input }) => [action, (input.monitors as { name: string }[]).map((m) => m.name)])).toEqual([["monitors.suggestion.add", names]])

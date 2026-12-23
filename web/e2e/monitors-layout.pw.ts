@@ -136,7 +136,9 @@ for (const theme of THEMES) {
       await answer(page, "monitors.monitor.list", ok(fx.lists.default))
       await page.goto(url("/monitors"))
       const menu = page.getByRole("button", { name: "Actions for shop" })
-      if (vp.width === 1440) await expect(menu, "the row menu needs no sideways scroll").toBeInViewport({ ratio: 1 })
+      await expect(menu).toBeVisible()
+      const first = page.getByRole("button", { name: /^Actions for/ }).first() // in sight without scrolling down
+      if (vp.width === 1440) await expect(first, "the row menu needs no sideways scroll").toBeInViewport({ ratio: 1 })
       // A change reads the list again, and this time it fails.
       await answer(page, "monitors.monitor.list", busy)
       await answer(page, "monitors.monitor.check", ok({ results: [fx.checks.passed] }))
