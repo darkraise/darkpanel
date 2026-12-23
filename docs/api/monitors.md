@@ -60,7 +60,7 @@ Returned in the `output` field of the response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `results` | array of object | yes | One for each id, in order. |
+| `results` | array of object | yes | One for each id, in order, but none for a monitor that was deleted meanwhile. |
 | `results[].id` | string | yes |  |
 | `results[].monitor` | object | yes | The monitor afterwards. |
 | `results[].monitor.address` | string | yes | The target; a URL is cut to its scheme, host and port below admin. |
@@ -84,7 +84,7 @@ Returned in the `output` field of the response.
 | `results[].monitor.run` | object or null | yes |  |
 | `results[].monitor.severity` | string | yes | Of its alerts. Values: warning, critical. |
 | `results[].monitor.since` | string (date-time) | yes | When the state began. |
-| `results[].monitor.state` | string | yes | waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target. Values: waiting, up, down, unmeasured, paused. |
+| `results[].monitor.state` | string | yes | waiting: since it was added, resumed or changed it has neither passed a check nor failed often enough to be down. unmeasured: nothing is known at the moment, which says nothing about the target. Values: waiting, up, down, unmeasured, paused. |
 | `results[].monitor.uptime30` | number or null | yes |  |
 | `results[].problem` | string | yes | Why it was not checked, in words; empty when it was, whether the check passed or failed. |
 
@@ -260,7 +260,7 @@ Returned in the `output` field of the response.
 | `monitor.run` | object or null | yes |  |
 | `monitor.severity` | string | yes | Of its alerts. Values: warning, critical. |
 | `monitor.since` | string (date-time) | yes | When the state began. |
-| `monitor.state` | string | yes | waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target. Values: waiting, up, down, unmeasured, paused. |
+| `monitor.state` | string | yes | waiting: since it was added, resumed or changed it has neither passed a check nor failed often enough to be down. unmeasured: nothing is known at the moment, which says nothing about the target. Values: waiting, up, down, unmeasured, paused. |
 | `monitor.uptime30` | number or null | yes |  |
 | `uptime` | array of object | yes | For the last 24 hours, and for the last 7, 30 and 90 days in UTC, today included. |
 | `uptime[].downSeconds` | integer | yes |  |
@@ -345,7 +345,7 @@ Returned in the `output` field of the response.
 | `monitors[].run` | object or null | yes |  |
 | `monitors[].severity` | string | yes | Of its alerts. Values: warning, critical. |
 | `monitors[].since` | string (date-time) | yes | When the state began. |
-| `monitors[].state` | string | yes | waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target. Values: waiting, up, down, unmeasured, paused. |
+| `monitors[].state` | string | yes | waiting: since it was added, resumed or changed it has neither passed a check nor failed often enough to be down. unmeasured: nothing is known at the moment, which says nothing about the target. Values: waiting, up, down, unmeasured, paused. |
 | `monitors[].uptime30` | number or null | yes |  |
 | `places` | array of object | yes | The hosts that check these monitors, by name, without those the caller may not read. |
 | `places[].detail` | string | yes | The problem in words. |

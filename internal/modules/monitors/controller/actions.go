@@ -256,7 +256,8 @@ func doc(definitions map[string]Definition) core.StateDoc {
 }
 
 // record journals that a change turns the definitions before into after, writes it with do in one transaction, and
-// notes that it is made. An error of do that is Definite says that nothing was written.
+// notes that it is made. An error of do that is Definite says that nothing was written. The checks this makes due begin
+// at once.
 func record(ctx context.Context, env core.Env, resource string, before, after map[string]Definition, do func(tx *sql.Tx) error) error {
 	post := doc(after)
 	seq, err := env.Effects.Intend(ctx, core.Effect{Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true,
@@ -270,6 +271,7 @@ func record(ctx context.Context, env core.Env, resource string, before, after ma
 		}
 		return err
 	}
+	wake()
 	return env.Effects.Made(ctx, seq, resource, post)
 }
 
@@ -319,6 +321,7 @@ func (undo) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) 
 }
 
 func (undo) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
+	defer wake()
 	now := env.Clock.Now().Unix()
 	return core.InverseResult{}, env.DB.Write(ctx, func(tx *sql.Tx) error {
 		list, former, err := reversal(ctx, tx, e)
@@ -720,7 +723,7 @@ func (monitorPause) Apply(ctx context.Context, env core.Env, in PauseInput) (Nam
 
 // pause moves m into the state of a paused monitor. What its last check found stays, for whoever looks at it.
 func pause(ctx context.Context, tx *sql.Tx, m monitor, now int64) error {
-	at, err := note(ctx, tx, m.n, now, statePaused)
+	at, err := note(ctx, tx, m.n, now, change{at: now, state: statePaused})
 	if err != nil {
 		return err
 	}
@@ -802,6 +805,7 @@ func (monitorResume) Plan(ctx context.Context, env core.Env, in ResumeInput) (co
 }
 
 func (monitorResume) Apply(ctx context.Context, env core.Env, in ResumeInput) (NamedList, error) {
+	defer wake()
 	var list []monitor
 	err := env.DB.Write(ctx, func(tx *sql.Tx) (err error) {
 		if list, err = several(ctx, tx, in.IDs); err != nil {
@@ -820,11 +824,13 @@ func (monitorResume) Apply(ctx context.Context, env core.Env, in ResumeInput) (N
 	return namesOf(list), err
 }
 
+// resume ends the pause of m, which then counts as never checked: a check that was on its way when it was paused does not
+// count either, and holds up no new one.
 func resume(ctx context.Context, tx *sql.Tx, m monitor, now int64) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE monitors_monitors SET paused_at = NULL, paused_until = NULL WHERE n = ?`, m.n); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE monitors_monitors SET paused_at = NULL, paused_until = NULL, rev = rev + 1 WHERE n = ?`, m.n); err != nil {
 		return fmt.Errorf("monitors: resume monitor %s: %w", m.id, err)
 	}
-	return wait(ctx, tx, m.n, now)
+	return wait(ctx, tx, m.n, m.IntervalSeconds, now)
 }
 
 func (monitorResume) Verify(ctx context.Context, env core.Env, in ResumeInput, _ NamedList) error {

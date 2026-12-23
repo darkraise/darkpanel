@@ -159,6 +159,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `check.issuerText` | the issuer in the certificate of a monitored server | `./internal/modules/monitors/check` | `FuzzCertificate` | - |
 | `check.parseEcho` | ICMP packets that reach the host while it pings | `./internal/modules/monitors/check` | `FuzzEcho` | - |
 | `check.find` | the answer of a monitored server | `./internal/modules/monitors/check` | `FuzzFinder` | - |
+| `controller.accepted` | what a host answers about the checks of monitors | `./internal/modules/monitors/controller` | `FuzzAnswer` | - |
 
 ## Not fuzzed
 

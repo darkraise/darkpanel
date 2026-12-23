@@ -71,6 +71,11 @@ const (
 
 var allFaults = [...]string{Expired, NotYetValid, WrongName, SelfSigned, UnknownAuthority, IncompleteChain, ExpiredIntermediate, InvalidChain}
 
+// IsStrange reports whether a certificate with this fault can be that of another server than the one which was asked for.
+func IsStrange(fault string) bool {
+	return fault == WrongName || fault == SelfSigned || fault == UnknownAuthority
+}
+
 // reasons holds each reason with the number that stored results keep for it, the outcome a check with it has ("" when
 // no check ran) and its words. A number is never changed or used again; a new reason gets the next one.
 var reasons = [...]struct {

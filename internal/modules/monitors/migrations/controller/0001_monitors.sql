@@ -5,8 +5,8 @@
 
 -- n is the key of the other tables. It is never used again, so what a deleted monitor left behind belongs to nobody.
 -- host_id is the host a monitor belongs to and place_id the one that checks it; both are NULL for none, which is also
--- what the deletion of the host leaves. rev rises with each edit of what is checked, so that a result of an earlier
--- definition can be told and dropped.
+-- what the deletion of the host leaves. rev rises with each edit of what is checked and at the end of a pause, so that a
+-- result from before can be told and dropped.
 CREATE TABLE monitors_monitors (
     n                INTEGER PRIMARY KEY AUTOINCREMENT,
     id               TEXT NOT NULL UNIQUE,
@@ -47,6 +47,7 @@ CREATE TABLE monitors_state (
     settled          TEXT NOT NULL DEFAULT '' CHECK (settled IN ('', 'up', 'down')), -- the last verdict, kept while nothing is measured
     alone            INTEGER NOT NULL DEFAULT 0 CHECK (alone IN (0, 1)), -- down, while no other monitor could tell whether its place is cut off
     checked_at       INTEGER NOT NULL DEFAULT 0, -- when the last check that brought a result began; 0: there is none
+    counts_until     INTEGER NOT NULL DEFAULT 0, -- when that result is too old to count, or the wait for the first one too long
     code             INTEGER NOT NULL DEFAULT 0, -- the reason of that check, 0 when it passed
     ms               INTEGER NOT NULL DEFAULT 0,
     status           INTEGER NOT NULL DEFAULT 0,
@@ -140,5 +141,5 @@ CREATE TABLE monitors_places (
     host_id       TEXT PRIMARY KEY REFERENCES core_hosts (id) ON DELETE CASCADE,
     cuts          TEXT NOT NULL DEFAULT '{}',
     problem       INTEGER NOT NULL DEFAULT 0, -- the number of a reason
-    problem_since INTEGER NOT NULL DEFAULT 0
+    problem_since INTEGER NOT NULL DEFAULT 0  -- when it began, whatever it says while problem is 0
 ) STRICT;

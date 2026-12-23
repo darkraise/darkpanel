@@ -19,11 +19,20 @@ A monitor is in one of five states:
 
 | State | Meaning |
 |---|---|
-| `waiting` | It was added, resumed or changed, and its first check is still to come. |
+| `waiting` | Since it was added, resumed or changed it has neither passed a check nor failed often enough to be `down`. |
 | `up` | It passed, and has not failed often enough in a row since to be `down`. |
 | `down` | Three checks in a row failed, or as many as you set. After two that pass, or as many as you set, it is up again. |
 | `unmeasured` | Nothing is known at the moment. That says nothing about the target. |
 | `paused` | An admin paused it: no checks and no alerts. |
+
+While its checks speak for another state than the one it is in, a monitor is
+checked every 20 seconds instead of at its interval, so three failed checks take
+40 seconds. In the two minutes after a start of the controller no monitor goes
+down, because hosts and networks come back first.
+
+A monitor is `unmeasured` when its last result is older than its interval and 2
+minutes: its place is offline or cannot check, or the controller was not running.
+The detail says which. That neither ends an outage nor begins one.
 
 ## Before you start
 
@@ -96,6 +105,10 @@ and `checks.json`:
 {"checks": [{"id": "shop", "kind": "http", "target": "https://shop.example.com/", "timeoutSeconds": 10}]}
 ```
 
+`monitor check` answers when the checks have ended, after 45 seconds at most.
+A check that began in the last 5 seconds counts as one, and a paused monitor is
+refused.
+
 A member sees the monitors of the hosts they may read and no others: a monitor
 of another host or of no host answers `not_found`, as an unknown one does. The
 place is named only to those who may read that host.
@@ -130,7 +143,8 @@ the plan shows the monitor before and after. When it changes what is checked,
 which is the target, the server name, the status, the text, the redirects, the
 accepted certificate, the timeout or the place, the monitor starts over: it
 waits for its first check, and its alert ends without a message. Any other
-change keeps its state and its alert.
+change keeps its state and its alert, and a new interval counts from the change
+on.
 
 A pause ends by itself after `minutes`, from 5 to 10,080, or lasts until you
 resume the monitor. It ends the alerts of the monitor without a message. An
@@ -172,7 +186,7 @@ place. An admin turns it off for a host with
 | Code | What it means |
 |---|---|
 | `monitors.limit` | The fleet has 500 monitors, or the host you chose checks 200. Choose another host to check from, or delete a monitor. An undo answers it when the former host is full: edit the monitor instead. |
-| `monitors.not_running` | The controller takes no checks now, for instance while a restored backup waits for its release. Try again later. |
+| `monitors.not_running` | The controller takes no checks now, for instance while a restored backup waits for its release, or after a start until its clock is synchronised, which it waits 10 minutes for at most. Try again later. |
 | `monitors.undo_refused` | A monitor is older than a day, was changed or was deleted since, or what the undo would bring back is gone. Edit or delete the monitor instead. |
 | `core.undo_conflict` | A later change was about the same monitor or its former name. Undo that one first, or edit the monitor instead. |
 | `request.invalid_input` | A setting is not allowed, or its kind does not use it. The answer names every such setting at once. |

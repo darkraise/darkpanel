@@ -21752,7 +21752,7 @@
       "monitors.monitor.check.v1.output.CheckOutput": {
         "properties": {
           "results": {
-            "description": "One for each id, in order.",
+            "description": "One for each id, in order, but none for a monitor that was deleted meanwhile.",
             "items": {
               "$ref": "#/components/schemas/monitors.monitor.check.v1.output.Checked"
             },
@@ -21826,7 +21826,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/monitors.monitor.check.v1.output.CertificateState",
-                "description": "The certificate that counts; null when none was seen."
+                "description": "The certificate that counts, of several seen lately the one that ends first; null when none was seen. One that is for another name, self-signed or from an unknown authority counts only until another is seen, unless the monitor accepts untrusted ones."
               },
               {
                 "type": "null"
@@ -21945,7 +21945,7 @@
             "type": "string"
           },
           "state": {
-            "description": "waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target.",
+            "description": "waiting: since it was added, resumed or changed it has neither passed a check nor failed often enough to be down. unmeasured: nothing is known at the moment, which says nothing about the target.",
             "enum": [
               "waiting",
               "up",
@@ -22480,7 +22480,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/monitors.monitor.get.v1.output.CertificateState",
-                "description": "The certificate that counts; null when none was seen."
+                "description": "The certificate that counts, of several seen lately the one that ends first; null when none was seen. One that is for another name, self-signed or from an unknown authority counts only until another is seen, unless the monitor accepts untrusted ones."
               },
               {
                 "type": "null"
@@ -22599,7 +22599,7 @@
             "type": "string"
           },
           "state": {
-            "description": "waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target.",
+            "description": "waiting: since it was added, resumed or changed it has neither passed a check nor failed often enough to be down. unmeasured: nothing is known at the moment, which says nothing about the target.",
             "enum": [
               "waiting",
               "up",
@@ -22956,7 +22956,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/monitors.monitor.list.v1.output.CertificateState",
-                "description": "The certificate that counts; null when none was seen."
+                "description": "The certificate that counts, of several seen lately the one that ends first; null when none was seen. One that is for another name, self-signed or from an unknown authority counts only until another is seen, unless the monitor accepts untrusted ones."
               },
               {
                 "type": "null"
@@ -23075,7 +23075,7 @@
             "type": "string"
           },
           "state": {
-            "description": "waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target.",
+            "description": "waiting: since it was added, resumed or changed it has neither passed a check nor failed often enough to be down. unmeasured: nothing is known at the moment, which says nothing about the target.",
             "enum": [
               "waiting",
               "up",

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/controller"
 )
@@ -37,6 +38,13 @@ func (m module) Manifest() core.Manifest {
 	return core.Manifest{ID: ID, Version: 1, DefaultEnabled: true,
 		Actions:    append([]core.ActionDef{m.checkRun(), m.checkTry()}, controller.Actions()...),
 		Migrations: map[core.Side]fs.FS{core.SideController: tables}}
+}
+
+var _ ext.Controller = module{}
+
+// Controller contributes the service that takes the checks.
+func (module) Controller(deps ext.Deps) ([]ext.Route, []ext.Service, error) {
+	return nil, controller.Services(deps), nil
 }
 
 // checkRun declares monitors.check.run, which carries the checks of the schedule. An admin's API token must not reach

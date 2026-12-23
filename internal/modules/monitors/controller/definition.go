@@ -155,8 +155,8 @@ func resolve(ctx context.Context, q querier, m monitor, d Definition) (terms, []
 	if err != nil {
 		return t, nil, err
 	}
-	if p.refusal != "" {
-		refuse("/placeId", p.refusal)
+	if why := p.refusal(); why != "" {
+		refuse("/placeId", why)
 	}
 	t.PlaceID, t.place = p.id, p.name
 	return t, errs, nil
@@ -191,38 +191,60 @@ func hostName(ctx context.Context, q querier, id string) (name string, err error
 	return name, nil
 }
 
-// place is a host that is to check.
+// place is a host that checks, or is to: what tells whether it can.
 type place struct {
 	id, name string
-	refusal  string // why it cannot, "" when it can
+	state    string
+	version  string       // of its agent, "" before that connected for the first time
+	enabled  sql.NullBool // whether the module is on; NULL when its agent never reported the module
 }
 
-// findPlace looks up host id, "" for the controller's own.
-func findPlace(ctx context.Context, q querier, id string) (p place, err error) {
-	var state string
-	var connected bool // once at least, which brings a row of each module that the agent knows
-	var enabled sql.NullBool
-	err = q.QueryRowContext(ctx, `SELECT h.id, h.name, h.state, h.agent_version IS NOT NULL, s.enabled FROM core_hosts h
-		LEFT JOIN core_module_state s ON s.host_id = h.id AND s.module_id = ?
-		WHERE h.id = ? OR ? = '' AND h.is_local = 1`, moduleID, id, id).Scan(&p.id, &p.name, &state, &connected, &enabled)
+// places reads the hosts that a condition on h selects.
+func places(ctx context.Context, q querier, condition string, args ...any) ([]place, error) {
+	rows, err := q.QueryContext(ctx, `SELECT h.id, h.name, h.state, coalesce(h.agent_version, ''), s.enabled FROM core_hosts h
+		LEFT JOIN core_module_state s ON s.host_id = h.id AND s.module_id = ? WHERE `+condition, append([]any{moduleID}, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("monitors: read the hosts that check: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []place
+	for rows.Next() {
+		var p place
+		if err := rows.Scan(&p.id, &p.name, &p.state, &p.version, &p.enabled); err != nil {
+			return nil, fmt.Errorf("monitors: read the hosts that check: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// findPlace looks up host id, "" for the controller's own. It answers an empty place when there is none.
+func findPlace(ctx context.Context, q querier, id string) (place, error) {
+	list, err := places(ctx, q, "h.id = ? OR ? = '' AND h.is_local = 1", id, id)
+	if err != nil || len(list) == 0 {
+		return place{}, err
+	}
+	return list[0], nil
+}
+
+// refusal is why p cannot be chosen, "" when it can. A host that is offline can.
+func (p place) refusal() string {
 	words := check.Words{Place: p.name}
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return place{refusal: noHost}, nil
-	case err != nil:
-		return p, fmt.Errorf("monitors: read the host that checks: %w", err)
-	case state == core.HostRevoked:
-		p.refusal = check.Sentence(check.PlaceRevoked, words)
-	case state != core.HostEnrolled:
-		p.refusal = p.name + " is not enrolled yet"
-	case !enabled.Valid && !connected:
-		p.refusal = p.name + " has not connected yet"
-	case !enabled.Valid:
-		p.refusal = "the agent of " + p.name + " does not know the monitors module; update it"
-	case !enabled.Bool:
-		p.refusal = check.Sentence(check.ModuleOff, words)
+	case p.id == "":
+		return noHost
+	case p.state == core.HostRevoked:
+		return check.Sentence(check.PlaceRevoked, words)
+	case p.state != core.HostEnrolled:
+		return p.name + " is not enrolled yet"
+	case !p.enabled.Valid && p.version == "": // the first connection brings a row of each module the agent knows
+		return p.name + " has not connected yet"
+	case !p.enabled.Valid:
+		return "the agent of " + p.name + " does not know the monitors module; update it"
+	case !p.enabled.Bool:
+		return check.Sentence(check.ModuleOff, words)
 	}
-	return p, nil
+	return ""
 }
 
 // room refuses n more monitors at a place when the limits do not leave that many. Monitor id, "" for none, does not
@@ -344,11 +366,12 @@ func insert(ctx context.Context, tx *sql.Tx, id string, d Definition, now int64)
 	if err != nil {
 		return fmt.Errorf("monitors: store a monitor: %w", err)
 	}
-	return wait(ctx, tx, n, now)
+	return wait(ctx, tx, n, d.IntervalSeconds, now)
 }
 
 // rewrite gives m the definition d. An edit of what is checked starts it over: the old verdict says nothing about the
-// new target.
+// new target. After any other the last result counts on. A new interval begins at once, so the next result is not due
+// before now.
 func rewrite(ctx context.Context, tx *sql.Tx, m monitor, d Definition, now int64) error {
 	over := m.startsOver(d)
 	if _, err := tx.ExecContext(ctx, `UPDATE monitors_monitors SET name = ?, target = ?, server_name = ?, expect_status = ?,
@@ -359,7 +382,13 @@ func rewrite(ctx context.Context, tx *sql.Tx, m monitor, d Definition, now int64
 		return fmt.Errorf("monitors: store monitor %s: %w", m.id, err)
 	}
 	switch {
+	case !over && d.IntervalSeconds == m.IntervalSeconds:
+		return nil
 	case !over:
+		if _, err := tx.ExecContext(ctx, `UPDATE monitors_state SET counts_until = max(iif(checked_at = 0, since, checked_at) + ?1, ?2) + ?3
+			WHERE monitor = ?4 AND counts_until >= ?2`, d.IntervalSeconds, now, resultSlack, m.n); err != nil {
+			return fmt.Errorf("monitors: store how long the last result of monitor %s counts: %w", m.id, err)
+		}
 		return nil
 	case m.pausedAt != 0:
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO monitors_state (monitor, state, since)
@@ -371,7 +400,7 @@ func rewrite(ctx context.Context, tx *sql.Tx, m monitor, d Definition, now int64
 	if err := dropAlerts(ctx, tx, m.n); err != nil {
 		return err
 	}
-	return wait(ctx, tx, m.n, now)
+	return wait(ctx, tx, m.n, d.IntervalSeconds, now)
 }
 
 // startsOver reports whether an edit of m to d changes what is checked.
@@ -379,26 +408,27 @@ func (m monitor) startsOver(d Definition) bool {
 	return m.measured() != d.measured() || m.PlaceID != d.PlaceID
 }
 
-// wait makes monitor n one that was never checked.
-func wait(ctx context.Context, tx *sql.Tx, n, now int64) error {
-	at, err := note(ctx, tx, n, now, stateWaiting)
+// wait makes monitor n, which has that interval, one that was never checked.
+func wait(ctx context.Context, tx *sql.Tx, n int64, interval int, now int64) error {
+	at, err := note(ctx, tx, n, now, change{at: now, state: stateWaiting})
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO monitors_state (monitor, state, since) VALUES (?, ?, ?)`,
-		n, stateWaiting, at); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO monitors_state (monitor, state, since, counts_until) VALUES (?, ?, ?, ?)`,
+		n, stateWaiting, at, lasting(at, interval)); err != nil {
 		return fmt.Errorf("monitors: store the state of a monitor: %w", err)
 	}
 	return nil
 }
 
-// note writes into the history that monitor n is in state from now on and answers the time it wrote, which is a second
-// after the change before it at the earliest: a change dated like another would hide it.
-func note(ctx context.Context, tx *sql.Tx, n, now int64, state string) (at int64, err error) {
-	err = tx.QueryRowContext(ctx, `INSERT INTO monitors_changes (monitor, at, state)
-		SELECT ?, max(?, coalesce(max(at) + 1, 0)), ? FROM monitors_changes WHERE monitor = ? AND at <= ?
-		ON CONFLICT DO UPDATE SET state = excluded.state, reason = 0, status = 0, fault = '' RETURNING at`,
-		n, now, state, n, now).Scan(&at)
+// note writes a change of monitor n into the history and answers the time it wrote. That is not later than now, whatever
+// clock dated c, and a second after the change before it at the earliest, of those that do not lie after now, because a
+// change dated like another would hide it.
+func note(ctx context.Context, tx *sql.Tx, n, now int64, c change) (at int64, err error) {
+	err = tx.QueryRowContext(ctx, `INSERT INTO monitors_changes (monitor, at, state, reason, status, fault)
+		SELECT ?, max(min(?, ?), coalesce(max(at) + 1, 0)), ?, ?, ?, ? FROM monitors_changes WHERE monitor = ? AND at <= ?
+		ON CONFLICT DO UPDATE SET state = excluded.state, reason = excluded.reason, status = excluded.status, fault = excluded.fault
+		RETURNING at`, n, c.at, now, c.state, c.reason, c.status, c.fault, n, now).Scan(&at)
 	if err != nil {
 		return 0, fmt.Errorf("monitors: note a change of state: %w", err)
 	}

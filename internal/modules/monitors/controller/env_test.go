@@ -35,7 +35,8 @@ var (
 type env struct {
 	*testing.T
 	db     *store.DB
-	clock  *coretest.FakeClock
+	time   core.Clock
+	clock  *coretest.FakeClock // the same, unless the test has another one
 	audit  *coretest.MemAudit
 	agents coretest.MapHosts // the hosts that are online
 	engine *lifecycle.Engine
@@ -44,6 +45,14 @@ type env struct {
 // newEnv is a controller with its own host ctl and the hosts web-1 and web-2, all enrolled, online and with the module
 // on. The id of a host is its name.
 func newEnv(t *testing.T) *env {
+	t.Helper()
+	clock := coretest.NewFakeClock(t0)
+	e := newEnvAt(t, clock)
+	e.clock = clock
+	return e
+}
+
+func newEnvAt(t *testing.T, clock core.Clock) *env {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(t.Context(), filepath.Join(dir, "controller.db"))
@@ -64,7 +73,7 @@ func newEnv(t *testing.T) *env {
 	if _, err := store.Migrate(t.Context(), db, opts, coreSet, sets); err != nil {
 		t.Fatal(err)
 	}
-	e := &env{T: t, db: db, clock: coretest.NewFakeClock(t0), audit: &coretest.MemAudit{}, agents: coretest.MapHosts{}}
+	e := &env{T: t, db: db, time: clock, audit: &coretest.MemAudit{}, agents: coretest.MapHosts{}}
 	for _, host := range []string{"ctl", "web-1", "web-2"} {
 		e.host(host)
 	}
@@ -82,7 +91,7 @@ func (e *env) start(m core.Module) *lifecycle.Engine {
 	}
 	eng, err := lifecycle.New(lifecycle.Config{
 		Side: core.SideController, Registry: reg, Validator: schema.NewValidator(), Journal: e.audit, Redact: schema.Redact,
-		Base: core.Env{DB: e.db, Sealer: coretest.Sealer{}, Clock: e.clock, Log: slog.New(slog.DiscardHandler), Agents: e.agents},
+		Base: core.Env{DB: e.db, Sealer: coretest.Sealer{}, Clock: e.time, Log: slog.New(slog.DiscardHandler), Agents: e.agents},
 	})
 	if err != nil {
 		e.Fatal(err)

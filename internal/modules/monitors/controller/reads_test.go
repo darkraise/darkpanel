@@ -378,6 +378,13 @@ func TestCertificate(t *testing.T) {
 			t.Errorf("a certificate %s is %s", tt.name, short(c))
 		}
 	}
+	// A certificate can name any year, and one that nobody could read would keep the whole list from being read.
+	if c := show(firstYear(0).Unix()-t0.Unix(), firstYear(0).Unix()+14*days-t0.Unix(), 30); c.Level != "ended" || !c.WarnsAt.Equal(firstYear(0)) || !c.CriticalAt.After(c.WarnsAt) {
+		t.Errorf("a certificate of the year 0 is %s", short(c))
+	}
+	if c := show(0, lastYear(0).Unix()-t0.Unix(), 0); c.Level != "fine" || !c.NotAfter.Equal(lastYear(0)) {
+		t.Errorf("a certificate without an end is %s", short(c))
+	}
 	e.sql(`UPDATE monitors_state SET cert_issuer = 'Test CA', cert_faults = 'self_signed,wrong_name', cert_newer = ?`, t0.Add(80*24*time.Hour).Unix())
 	c := show(0, 13*days, 0)
 	if want := []string{"the certificate is self-signed", "the certificate is for another name"}; !slices.Equal(c.Faults, want) || c.Issuer != "Test CA" ||
@@ -631,6 +638,9 @@ func TestAlerts(t *testing.T) {
 func TestNotRunning(t *testing.T) {
 	e := newEnv(t)
 	id := e.at("shop", "web-1", "ctl")
+	if e.list(admin).Running {
+		t.Error("without the service the list says that checks run")
+	}
 	for name, in := range map[string]any{
 		"monitor.check":   controller.CheckInput{IDs: []string{id}},
 		"monitor.test":    controller.TestInput{Checks: []check.Check{{ID: "a", Kind: "ping", Target: "192.0.2.1", TimeoutSeconds: 1}}},

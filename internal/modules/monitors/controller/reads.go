@@ -9,31 +9,14 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
-	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
 	"github.com/darkraise/darkpanel/internal/modules/notify"
 )
 
-// The states of a monitor.
 const (
-	stateWaiting    = "waiting"
-	stateUp         = "up"
-	stateDown       = "down"
-	stateUnmeasured = "unmeasured"
-	statePaused     = "paused"
-)
-
-const (
-	hour = 3600 // seconds
-	day  = 24 * hour
-
-	// resultSlack is how much longer than its interval a result counts: a restart of the controller fits in it.
-	resultSlack = 120 // seconds
-
 	recentResolved = day // how long monitors.alert.list keeps a resolved alert
 	eventPage      = 50
 )
@@ -60,7 +43,7 @@ func reads() []core.ActionDef {
 			Name: moduleID + ".monitor.check", Version: 1, Side: core.SideController, HostData: core.HostDataNone,
 			MinScope: core.ScopeOperate, AnyHostScope: true,
 			Summary: "Check monitors now and wait for the results. It needs operate on the host each monitor belongs to, or on the whole fleet for one of no host.",
-		}, notRunning[CheckInput, CheckOutput]{}),
+		}, monitorCheck{}),
 		core.DefineRead[TestInput, TestOutput](core.ActionSpec{
 			Name: moduleID + ".monitor.test", Version: 1, Side: core.SideController, HostData: core.HostDataFleet,
 			MinScope: core.ScopeAdmin,
@@ -95,7 +78,7 @@ type Monitor struct {
 	Severity        string            `json:"severity" jsonschema:"enum=warning,enum=critical" jsonschema_description:"Of its alerts."`
 	IntervalSeconds int               `json:"intervalSeconds"`
 	CreatedAt       time.Time         `json:"createdAt"`
-	State           string            `json:"state" jsonschema:"enum=waiting,enum=up,enum=down,enum=unmeasured,enum=paused" jsonschema_description:"waiting: it has not been checked since it was added, resumed or changed. unmeasured: nothing is known at the moment, which says nothing about the target."`
+	State           string            `json:"state" jsonschema:"enum=waiting,enum=up,enum=down,enum=unmeasured,enum=paused" jsonschema_description:"waiting: since it was added, resumed or changed it has neither passed a check nor failed often enough to be down. unmeasured: nothing is known at the moment, which says nothing about the target."`
 	Detail          string            `json:"detail" jsonschema_description:"Why it is in that state, in words; empty when it is up or paused."`
 	Since           time.Time         `json:"since" jsonschema_description:"When the state began."`
 	Last            *Last             `json:"last" jsonschema:"nullable" jsonschema_description:"The last check that brought a result; null without one."`
@@ -103,7 +86,7 @@ type Monitor struct {
 	FinalHost       string            `json:"finalHost" jsonschema_description:"http: the host the last redirect led to, when it is not the target's."`
 	Uptime30        *float64          `json:"uptime30" jsonschema:"nullable" jsonschema_description:"The percentage of the measured time of the last 30 days in which it was up, rounded down to two decimals; null when nothing was measured."`
 	Measured30      *float64          `json:"measured30" jsonschema:"nullable" jsonschema_description:"The percentage of the last 30 days that was measured, without the time before its creation and the pauses; null when nothing was measured."`
-	Certificate     *CertificateState `json:"certificate" jsonschema:"nullable" jsonschema_description:"The certificate that counts; null when none was seen."`
+	Certificate     *CertificateState `json:"certificate" jsonschema:"nullable" jsonschema_description:"The certificate that counts, of several seen lately the one that ends first; null when none was seen. One that is for another name, self-signed or from an unknown authority counts only until another is seen, unless the monitor accepts untrusted ones."`
 	PausedUntil     *time.Time        `json:"pausedUntil" jsonschema:"nullable" jsonschema_description:"When the pause ends by itself; null when it does not, or when it is not paused."`
 	MayCheck        bool              `json:"mayCheck" jsonschema_description:"Whether the caller may check it now with monitors.monitor.check."`
 }
@@ -228,7 +211,7 @@ type CheckInput struct {
 
 // CheckOutput is the output of monitors.monitor.check/v1.
 type CheckOutput struct {
-	Results []Checked `json:"results" jsonschema_description:"One for each id, in order."`
+	Results []Checked `json:"results" jsonschema_description:"One for each id, in order, but none for a monitor that was deleted meanwhile."`
 }
 
 // Checked is what monitors.monitor.check found out about one monitor.
@@ -298,15 +281,11 @@ type Suggestion struct {
 	Sources         []string `json:"sources" jsonschema_description:"Where Darkpanel knows it from, in words, such as: Nginx Proxy Manager on web-1."`
 }
 
-// running is whether the service that takes the checks is at work.
-var running atomic.Bool
-
 // notRunning answers a read that needs the service of the checks.
 type notRunning[In, Out any] struct{}
 
 func (notRunning[In, Out]) Read(context.Context, core.Env, In) (out Out, err error) {
-	return out, errcode.New(errcode.MonitorsNotRunning,
-		"the controller runs no checks now, for instance while a restored backup waits for its release")
+	return out, errNotRunning()
 }
 
 // known is a stored monitor with what is known of it.
@@ -314,32 +293,10 @@ type known struct {
 	monitor
 	host, place string // their names
 	standing
-	problem      string // what keeps its place from checking, a reason
-	cut          string // what its place is cut off from, a reason; it checks all the same
-	problemSince int64  // when the problem began, or else the cut
-}
-
-// standing is where a monitor stands, a row of monitors_state.
-type standing struct {
-	state        string
-	reason       int
-	detailStatus int
-	detailFault  string
-	since        int64
-	settled      string
-	checkedAt    int64
-	code         int
-	ms           int
-	status       int
-	fault        string
-	finalHost    string
-	failures     int
-	successes    int
-	certFrom     int64
-	certUntil    int64
-	certIssuer   string
-	certFaults   string
-	certNewer    int64
+	problem      string   // what keeps its place from checking, a reason
+	cut          string   // what its place is cut off from, a reason; it checks all the same
+	problemSince int64    // when the problem began, or else the cut
+	changes      []change // of its state, that are to be written
 }
 
 // cutOrder is which of several scopes a place is cut off from stands for all of them.
@@ -347,10 +304,8 @@ var cutOrder = []string{check.CutAll, check.CutPublic, check.CutTailnet, check.C
 
 // survey reads the monitors that a condition on m selects, "TRUE" for all, with what is known of them, by name.
 func survey(ctx context.Context, q querier, condition string, args ...any) ([]known, error) {
-	rows, err := q.QueryContext(ctx, `SELECT `+monitorColumns+`, coalesce(h.name, ''), coalesce(p.name, ''), s.state, s.reason,
-		s.detail_status, s.detail_fault, s.since, s.settled, s.checked_at, s.code, s.ms, s.status, s.fault, s.final_host, s.failures,
-		s.successes, s.cert_from, s.cert_until, s.cert_issuer, s.cert_faults, s.cert_newer, coalesce(l.problem, 0),
-		coalesce(l.problem_since, 0), coalesce(l.cuts, '{}')
+	rows, err := q.QueryContext(ctx, `SELECT `+monitorColumns+`, `+standingColumns+`, coalesce(h.name, ''), coalesce(p.name, ''),
+		coalesce(l.problem, 0), coalesce(l.problem_since, 0), coalesce(l.cuts, '{}')
 		FROM monitors_monitors m JOIN monitors_state s ON s.monitor = m.n LEFT JOIN core_hosts h ON h.id = m.host_id
 		LEFT JOIN core_hosts p ON p.id = m.place_id LEFT JOIN monitors_places l ON l.host_id = m.place_id
 		WHERE `+condition+` ORDER BY m.name`, args...)
@@ -363,9 +318,8 @@ func survey(ctx context.Context, q querier, condition string, args ...any) ([]kn
 		var k known
 		var problem int
 		var cutsJSON string
-		if err := rows.Scan(append(k.fields(), &k.host, &k.place, &k.state, &k.reason, &k.detailStatus, &k.detailFault, &k.since,
-			&k.settled, &k.checkedAt, &k.code, &k.ms, &k.status, &k.fault, &k.finalHost, &k.failures, &k.successes, &k.certFrom,
-			&k.certUntil, &k.certIssuer, &k.certFaults, &k.certNewer, &problem, &k.problemSince, &cutsJSON)...); err != nil {
+		if err := rows.Scan(append(append(k.monitor.fields(), k.standing.fields()...), &k.host, &k.place, &problem, &k.problemSince,
+			&cutsJSON)...); err != nil {
 			return nil, fmt.Errorf("monitors: read the monitors: %w", err)
 		}
 		var cuts map[string]struct {
@@ -419,9 +373,9 @@ func (r reader) placeName(k known) string {
 	return k.place
 }
 
-// address is d's target as others than admins see it: a URL is cut to its scheme, host and port, because the rest can
+// cutTarget is d's target as others than admins see it: a URL is cut to its scheme, host and port, because the rest can
 // hold a token.
-func (d Definition) address() string {
+func (d Definition) cutTarget() string {
 	if d.Kind != check.KindHTTP {
 		return d.Target
 	}
@@ -435,7 +389,7 @@ func (d Definition) address() string {
 func (r reader) view(k known) Monitor {
 	r.catchUp(&k)
 	place := r.placeName(k)
-	out := Monitor{ID: k.id, Name: k.Name, Kind: k.Kind, Address: k.address(), HostID: k.HostID, HostName: k.host,
+	out := Monitor{ID: k.id, Name: k.Name, Kind: k.Kind, Address: k.cutTarget(), HostID: k.HostID, HostName: k.host,
 		PlaceName: place, PlaceGone: k.PlaceID == "", Severity: k.Severity, IntervalSeconds: k.IntervalSeconds, CreatedAt: r.at(k.createdAt),
 		State: k.state, Since: r.at(k.since), FinalHost: k.finalHost, Certificate: r.certificate(k)}
 	// For a monitor of no host this is the scope on every host.
@@ -450,18 +404,19 @@ func (r reader) view(k known) Monitor {
 		until := time.Unix(k.pausedUntil, 0).UTC()
 		out.PausedUntil = &until
 	}
-	words := func(status int, fault string) check.Words {
-		return check.Words{Place: place, TimeoutSeconds: k.TimeoutSeconds, Status: status, Fault: fault}
-	}
-	switch k.state {
-	case stateDown, stateUnmeasured:
-		out.Detail = check.Sentence(check.Reason(k.reason), words(k.detailStatus, k.detailFault))
-	case stateWaiting:
-		out.Detail = k.firstCheck(place)
+	why := func(reason, status int, fault string) string {
+		return check.Sentence(check.Reason(reason), check.Words{Place: place, TimeoutSeconds: k.TimeoutSeconds, Status: status, Fault: fault})
 	}
 	if k.checkedAt != 0 {
-		out.Last = &Last{At: r.at(k.checkedAt), Passed: k.code == 0, Ms: k.ms, Status: k.status,
-			Detail: check.Sentence(check.Reason(k.code), words(k.status, k.fault))}
+		out.Last = &Last{At: r.at(k.checkedAt), Passed: k.code == 0, Detail: why(k.code, k.status, k.fault), Ms: k.ms, Status: k.status}
+	}
+	switch {
+	case k.state == stateDown || k.state == stateUnmeasured:
+		out.Detail = why(k.reason, k.detailStatus, k.detailFault)
+	case k.state == stateWaiting && out.Last != nil: // it failed, and the next ones decide
+		out.Detail = out.Last.Detail
+	case k.state == stateWaiting:
+		out.Detail = k.firstCheck(place)
 	}
 	switch {
 	case k.settled != stateDown && k.failures > 0:
@@ -472,47 +427,39 @@ func (r reader) view(k known) Monitor {
 	return out
 }
 
-// firstCheck says when a waiting monitor is checked. place is the name of the host that does it, "" for a reader who may
-// not see it.
+// firstCheck says when a waiting monitor is checked, or why its last check brought no result. place is the name of the
+// host that checks, "" for a reader who may not see it.
 func (k known) firstCheck(place string) string {
+	words := check.Words{Place: place}
 	switch {
 	case k.PlaceID == "":
-		return check.Sentence(check.PlaceGone, check.Words{})
+		return check.Sentence(check.PlaceGone, words)
 	case !running.Load():
 		return "the first check runs when the controller checks again"
 	case k.problem != "":
-		return check.Sentence(k.problem, check.Words{Place: place}) + ": the first check runs when it is back"
+		return check.Sentence(k.problem, words) + ": the first check runs when it is back"
+	case k.miss != 0:
+		return check.Sentence(check.Reason(k.miss), words)
 	}
 	return "the first check runs now"
 }
 
-// stateChange is a state that a monitor came into.
-type stateChange struct {
-	at     int64
-	state  string
-	reason string
-}
-
 // catchUp brings k to the time of r while no service does it: a pause that is over ends, after which a monitor counts as
 // never checked, and a monitor whose last result is too old is not measured. It answers the changes of state this takes,
-// which no history holds, the newest first.
-func (r reader) catchUp(k *known) (changes []stateChange) {
+// which no history holds.
+func (r reader) catchUp(k *known) []change {
 	if running.Load() {
 		return nil
 	}
 	if k.state == statePaused && k.pausedUntil != 0 && k.pausedUntil <= r.now {
-		k.standing = standing{state: stateWaiting, since: k.pausedUntil}
-		k.pausedAt, k.pausedUntil = 0, 0
-		changes = append(changes, stateChange{at: k.since, state: k.state})
+		end := k.pausedUntil
+		k.standing, k.pausedAt, k.pausedUntil = standing{countsUntil: lasting(end, k.IntervalSeconds)}, 0, 0
+		k.enter(change{at: end, state: stateWaiting})
 	}
-	if k.state == statePaused || k.state == stateUnmeasured {
-		return changes
+	if k.state != statePaused {
+		k.lapse(r.now, "")
 	}
-	if end := cmp.Or(k.checkedAt, k.since) + int64(k.IntervalSeconds) + resultSlack; r.now > end {
-		k.state, k.reason, k.since, k.failures, k.successes = stateUnmeasured, check.Number(check.Stopped), end, 0, 0
-		changes = slices.Insert(changes, 0, stateChange{at: end, state: k.state, reason: check.Stopped})
-	}
-	return changes
+	return k.changes
 }
 
 func (r reader) certificate(k known) *CertificateState {
@@ -521,7 +468,7 @@ func (r reader) certificate(k known) *CertificateState {
 	}
 	warns, critical := steps(k.certFrom, k.certUntil, k.CertDays)
 	c := &CertificateState{Level: level(k.certUntil, warns, critical, r.now), Issuer: k.certIssuer, NotAfter: time.Unix(k.certUntil, 0).UTC(),
-		WarnsAt: time.Unix(warns, 0).UTC(), CriticalAt: time.Unix(critical, 0).UTC(), Faults: []string{}}
+		WarnsAt: check.Sendable(time.Unix(warns, 0)), CriticalAt: check.Sendable(time.Unix(critical, 0)), Faults: []string{}}
 	if k.certNewer != 0 {
 		newer := time.Unix(k.certNewer, 0).UTC()
 		c.Newer = &newer
@@ -725,10 +672,10 @@ func (monitorEvents) Read(ctx context.Context, env core.Env, in EventsInput) (Ev
 	}
 	out := EventList{Events: []Event{}}
 	last := r.now // when the next older event ended
-	for _, c := range r.catchUp(&k) {
+	for _, c := range slices.Backward(r.catchUp(&k)) {
 		if c.at < before {
-			out.Events = append(out.Events, Event{At: time.Unix(c.at, 0).UTC(), State: c.state, Detail: check.Sentence(c.reason, check.Words{}),
-				Seconds: int(last - c.at)})
+			out.Events = append(out.Events, Event{At: time.Unix(c.at, 0).UTC(), State: c.state, Seconds: int(last - c.at),
+				Detail: check.Sentence(check.Reason(c.reason), check.Words{})})
 		}
 		last = c.at
 	}
