@@ -393,11 +393,13 @@ IPv6, and only the ports the internet can reach. A host with an unsupported
 configuration has no rows, and the page says why.
 
 A verdict covers the whole class, so one banned address already makes an open
-port `partial`, and a rate limit makes it `unknown`. In the output of
-`darkpanel firewall exposure get`, the class `internet` therefore also has a
-`stranger`: what happens to the first connection of an address that no rule
-names. It comes in by an interface that a default route leaves through, so a
-rule that trusts a VPN or an inner network does not count.
+port `partial`, and a rate limit makes it `unknown`. The exposure page then adds
+"an address that no rule names is let in" where that is so. In the output of
+`darkpanel firewall exposure get`, the class `internet` has a `stranger` for it:
+what happens to the first connection of an address that no rule names. It comes
+in by an interface that a default route leaves through, so a rule that trusts a
+VPN or an inner network does not count. The [security check](baseline.md) goes
+by it too.
 
 - `open`: it is let in at a public address of the host.
 - `inside`: it is let in at a private address that a default route leaves

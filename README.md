@@ -84,6 +84,13 @@ releases with automatic rollback.
   [charted](docs/user/metrics-and-alerts.md) for up to 90 days, and alert rules
   send [notifications](docs/user/notifications.md) to ntfy, Telegram, Discord,
   email or a webhook, as do failed changes and updates.
+- **Security check.** Once a day Darkpanel [checks each
+  host](docs/user/modules/baseline.md) for what lets an attacker in or keeps a
+  problem hidden: sign-in over SSH, accounts, updates, the firewall and open
+  ports, Docker, files that root runs and kernel settings. Each finding says why
+  it matters and what to do and leads to the page that repairs it, admins accept
+  the ones that are fine, and new critical and high ones send a notification. It
+  only reads, and what a check could not look at never counts as passed.
 - **One look.** The web interface follows one
   [design language](docs/dev/design-language.md), Glass on
   darkraise-ui: status shows as dots, pills, gauges and charts that always

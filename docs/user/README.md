@@ -5,7 +5,7 @@ with a CLI and a web UI, for owners of unmanaged Linux servers. It starts with
 a Docker-aware UFW firewall, Docker, Tailscale and DERP, reverse-proxy exposure
 and safe self-update, and administers each host's services, users and SSH,
 intrusion prevention, scheduled jobs and kernel tuning, with a root console for
-admins.
+admins. Once a day it checks the security of each host.
 
 ## Get started
 
@@ -22,8 +22,9 @@ admins.
   all of them, with host groups and enrollment links.
 - [Sign-in methods](sign-in.md) adds an OIDC provider and Tailscale identity
   to the password and code.
-- [Notifications](notifications.md) sends alerts, failed changes and failed
-  updates to ntfy, Telegram, Discord, email or a webhook.
+- [Notifications](notifications.md) sends alerts, failed changes, failed
+  updates and new security findings to ntfy, Telegram, Discord, email or a
+  webhook.
 - [Metrics and alerts](metrics-and-alerts.md) charts each host's history and
   raises alerts from it.
 

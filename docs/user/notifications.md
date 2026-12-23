@@ -2,9 +2,10 @@
 
 Darkpanel sends a message when an alert fires or resolves, a change fails or
 is reverted automatically, a rollout fails on a host, an update is rolled
-back, a [backup](modules/backups.md#runs) fails or is overdue, or a container
-registry no longer takes the sign-in stored on a host. You choose where those
-messages go by adding channels in Settings, then Notifications.
+back, a [backup](modules/backups.md#runs) fails or is overdue, the [security
+check](modules/baseline.md#messages) of a host finds something new, or a
+container registry no longer takes the sign-in stored on a host. You choose
+where those messages go by adding channels in Settings, then Notifications.
 
 ## Channels
 
@@ -60,7 +61,9 @@ history lists every change meanwhile. New images and refused
 and the rest is sent later.
 
 Messages carry the host name, the action, the change id, the state and the
-error code, never an action's input or output. A webhook body is:
+error code, never an action's input or output. That of a security check carries
+the host name and how many critical and high findings are new, never what they
+are. A webhook body is:
 
 ```json
 {"id": "<event id>", "kind": "alert.firing", "severity": "warning", "hostId": "<host id>", "title": "…", "body": "…", "createdAt": "…"}

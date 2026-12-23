@@ -1,6 +1,7 @@
 package docs_test
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/darkraise/darkpanel/internal/cli"
+	"github.com/darkraise/darkpanel/internal/modules/baseline/rules"
 	"github.com/darkraise/darkpanel/internal/registry"
 )
 
@@ -98,6 +100,9 @@ var dnPages = []dnPage{
 	}},
 	{"baseline", "docs/user/modules/baseline.md", []string{
 		"baseline.not_running", "baseline.finding_changed", "module.unavailable", "New security findings", "once a day", "It changes nothing",
+		"medium after 2 days, high after 7 days", "more than 3 days old", "high after 14 days", "Medium 30 days after", "180 days before",
+		"Portainer, Traefik and Watchtower", "sudo rules that come from LDAP", "a second SSH server", "a firewall of your provider",
+		"addresses that a router forwards", "files on network drives", "a host that lies", "only the name of the method",
 	}},
 }
 
@@ -142,6 +147,26 @@ func TestDnPagesStateTheirFacts(t *testing.T) {
 	for _, p := range dnPages {
 		t.Run(p.module, func(t *testing.T) { dcMentions(t, p.path, p.facts...) })
 	}
+}
+
+// TestDnSecurityCheckNamesEveryCheck: the page's table has each group of
+// checks with their titles, in the order the report shows them.
+func TestDnSecurityCheckNamesEveryCheck(t *testing.T) {
+	const page = "docs/user/modules/baseline.md"
+	checks := rules.Checks()
+	var groups []string
+	titles := map[string][]string{}
+	for _, c := range checks {
+		if !slices.Contains(groups, c.Group) {
+			groups = append(groups, c.Group)
+		}
+		titles[c.Group] = append(titles[c.Group], c.Title)
+	}
+	var rows strings.Builder
+	for _, g := range groups {
+		fmt.Fprintf(&rows, "| %s | %s |\n", g, strings.Join(titles[g], ", "))
+	}
+	dcMentions(t, page, fmt.Sprintf("The rules are %d checks:", len(checks)), rows.String())
 }
 
 func TestDnPagesHaveTheirSections(t *testing.T) {
