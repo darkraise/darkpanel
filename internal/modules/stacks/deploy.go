@@ -1084,7 +1084,11 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	if err := h.m.prepare(ctx, env, next, in.Commit); err != nil {
 		return Deployed{}, h.refused(ctx, env, st, r, seq, from, in.Commit, err)
 	}
-	if err := update.PullUp(ctx, d, st.project, h.m.healthWait(r)); err != nil {
+	p := st.project
+	if from != "" && from != in.Commit {
+		p.Commit = short(in.Commit)
+	}
+	if err := update.PullUp(ctx, d, p, h.m.healthWait(r)); err != nil {
 		return Deployed{}, h.failed(ctx, env, st, r, seq, before, in.Commit, err)
 	}
 	// The stack runs the commit now: the row says so before anything else

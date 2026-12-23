@@ -1226,6 +1226,41 @@ func TestConfigFailureSaysWhereToLook(t *testing.T) {
 	}
 }
 
+// The same goes for a pull or an up that failed, when the deploy has put another
+// commit back by then: a pull shows the failure in a clone too, and nothing
+// shows that of the up.
+func TestPullFailureSaysWhereToLook(t *testing.T) {
+	const failed, onHost = " command of project shop failed with exit status 1; ", "to see why, run this on the host: docker compose --project-directory "
+	for name, c := range map[string]struct {
+		verb, runs, deploys, want string
+	}{
+		"a pull":                         {"pull", c1, c2, "to see why, run docker compose pull in a clone of the repository at commit " + c2[:7] + "; commit " + c1[:7]},
+		"an up":                          {"up", c1, c2, "commit " + c1[:7]},
+		"a pull of the commit that runs": {"pull", c1, c1, onHost},
+		"a pull of a first deploy":       {"pull", "", c1, onHost},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDeployRig(t)
+			r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+			r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
+			if c.runs != "" {
+				r.mustDeploy("shop", c.runs)
+			}
+			r.w.onCompose = func(call composeCall) {
+				if verb, _, _ := strings.Cut(call.verb, " "); verb == c.verb {
+					r.w.onCompose = nil
+					_ = os.Remove(call.files[0])
+				}
+			}
+			_, _, err := r.deploy("shop", c.deploys)
+			wantCode(t, err, errcode.DockerComposeUnavailable)
+			if detail := errcode.From(err).Detail; !strings.HasPrefix(detail, "the docker compose "+c.verb+failed+c.want) {
+				t.Errorf("error %q, want it to go on with %q", detail, c.want)
+			}
+		})
+	}
+}
+
 // A deploy and an update wait as long as the stack says, 3 minutes unless it
 // says otherwise. The other tests replace the wait.
 func TestHealthWaitIsTheStacksOwn(t *testing.T) {

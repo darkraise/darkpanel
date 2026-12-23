@@ -62,11 +62,14 @@ type Deps struct {
 }
 
 // Project is a Compose project as the exec allowlist takes it: every path
-// absolute and clean. RemoveOrphans adds --remove-orphans to every up.
+// absolute and clean. RemoveOrphans adds --remove-orphans to every up. Commit,
+// when set, is the one the files are of, in whose place the caller puts another
+// after a failure.
 type Project struct {
 	Name, Dir                 string
 	Files, EnvFiles, Profiles []string
 	RemoveOrphans             bool
+	Commit                    string
 }
 
 // Image is the image one service ran: its ID, and the reference the
@@ -133,8 +136,8 @@ func shellWord(s string) string {
 }
 
 // compose runs one Compose verb on p, once engine.CheckComposeRun passed. A
-// failure names the command and leaves out what Compose printed, which may
-// hold values of the project's environment.
+// failure names a command that shows it, if there is one, and leaves out what
+// Compose printed, which may hold values of the project's environment.
 func compose(ctx context.Context, d Deps, p Project, verb ...string) error {
 	if d.Lstat == nil || d.ReadFile == nil {
 		return errors.New("update: the Compose run check has no file access")
@@ -148,9 +151,16 @@ func compose(ctx context.Context, d Deps, p Project, verb ...string) error {
 		return fmt.Errorf("update: docker compose %s for project %s: %w", verb[0], p.Name, err)
 	}
 	if res.ExitCode != 0 {
+		look := "; to see why, run this on the host: " + HostCommand(args)
+		switch {
+		case p.Commit == "":
+		case verb[0] == "pull":
+			look = "; to see why, run docker compose pull in a clone of the repository at commit " + p.Commit
+		default:
+			look = ""
+		}
 		return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf(
-			"the docker compose %s command of project %s failed with exit status %d; to see why, run this on the host: %s",
-			verb[0], p.Name, res.ExitCode, HostCommand(args)))
+			"the docker compose %s command of project %s failed with exit status %d%s", verb[0], p.Name, res.ExitCode, look))
 	}
 	return nil
 }
