@@ -583,7 +583,7 @@ func (r *m12Run) uninstall(t *testing.T) {
 	if left := r.root(t, units+"; systemctl list-units --all --plain --no-legend 'darkpanel-backup-*' || true"); left != "" {
 		t.Errorf("the uninstall left backup units:\n%s", left)
 	}
-	if left := r.root(t, "ls -d "+platform.ToolsDir+" "+backups.CacheDir+" 2>/dev/null || true"); left != "" {
+	if left := r.root(t, "ls -d "+platform.ToolsDir+" "+backups.CacheDir+" "+m12SignInDir+" 2>/dev/null || true"); left != "" {
 		t.Errorf("the uninstall left %s", left)
 	}
 	t.Run("rebuilt-record", r.rebuiltRecord)

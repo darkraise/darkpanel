@@ -32,9 +32,9 @@ const m12Deadline = 120 * time.Minute
 
 // TestM12 is the M12 harness job: backups with the pinned restic to a real S3
 // server and a real sshd, managed PostgreSQL and MySQL instances, Compose
-// stacks from a Git server, image updates from a registry, and an uninstall
-// with a rebuilt host, through the API on a real agent of -os. The workflow selects it with -run, -os, -m2
-// and -m12.
+// stacks from a Git server, image updates from a registry, sign-ins to one with
+// passwords, and an uninstall with a rebuilt host, through the API on a real
+// agent of -os. The workflow selects it with -run, -os, -m2 and -m12.
 func TestM12(t *testing.T) {
 	if *osFlag == "" || *m2Flag == "" || !*m12Flag {
 		t.Skip("no -os, -m2 or -m12 given: the VM tests run in .github/workflows/harness.yml")
@@ -48,6 +48,7 @@ func TestM12(t *testing.T) {
 		{"databases", false, r.databases},
 		{"stacks", false, r.stacks},
 		{"images", false, r.images},
+		{"registry", false, r.registrySignIn},
 		// Last: it takes the agent's host apart and enrolls it anew.
 		{"uninstall", false, r.uninstall},
 	})
