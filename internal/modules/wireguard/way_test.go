@@ -21,13 +21,14 @@ func TestAgentPath(t *testing.T) {
 		_, in.Peers[0].PublicKey = newKey(m.t)
 	}
 	changes := map[string]func(m *machine, in *mesh.InterfaceApplyInput){
-		"a new key":              func(m *machine, in *mesh.InterfaceApplyInput) { in.RetireKey = m.record().PublicKey },
-		"another address":        func(_ *machine, in *mesh.InterfaceApplyInput) { in.Address = netip.MustParsePrefix("10.83.7.9/24") },
-		"without the peer":       func(_ *machine, in *mesh.InterfaceApplyInput) { in.Peers = in.Peers[1:] },
-		"a cut of the peer":      func(_ *machine, in *mesh.InterfaceApplyInput) { in.Peers, in.Cut = in.Peers[1:], true },
-		"another key of it":      otherKey,
-		"without the other peer": func(_ *machine, in *mesh.InterfaceApplyInput) { in.Peers = in.Peers[:1] },
-		"another MTU":            func(_ *machine, in *mesh.InterfaceApplyInput) { in.MTU = 1380 },
+		"a new key":               func(m *machine, in *mesh.InterfaceApplyInput) { in.RetireKey = m.record().PublicKey },
+		"another address":         func(_ *machine, in *mesh.InterfaceApplyInput) { in.Address = netip.MustParsePrefix("10.83.7.9/24") },
+		"without the peer":        func(_ *machine, in *mesh.InterfaceApplyInput) { in.Peers = in.Peers[1:] },
+		"a cut of the peer":       func(_ *machine, in *mesh.InterfaceApplyInput) { in.Peers, in.Cut = in.Peers[1:], true },
+		"another key of it":       otherKey,
+		"without the other peer":  func(_ *machine, in *mesh.InterfaceApplyInput) { in.Peers = in.Peers[:1] },
+		"a cut of the other peer": func(_ *machine, in *mesh.InterfaceApplyInput) { in.Peers, in.Cut = in.Peers[:1], true },
+		"another MTU":             func(_ *machine, in *mesh.InterfaceApplyInput) { in.MTU = 1380 },
 	}
 	// here makes the machine the controller's, to which its own agent comes
 	// over loopback.
@@ -47,10 +48,10 @@ func TestAgentPath(t *testing.T) {
 		"by its session": {func(m *machine) {
 			m.sockets[2] = socket("tcp", "10.83.7.1:40000", "10.83.7.2:8443", agentPID, "darkpanel")
 			m.env.ControllerAddrs = []string{"198.51.100.10"} // the name leads elsewhere by now
-		}, self, []string{"without the other peer", "another MTU"}},
+		}, self, []string{"without the other peer", "a cut of the other peer", "another MTU"}},
 		"by the name, without a session": {func(m *machine) {
 			m.sockets, m.env.ControllerAddrs = m.sockets[:2], []string{"10.83.7.2"}
-		}, self, []string{"without the other peer", "another MTU"}},
+		}, self, []string{"without the other peer", "a cut of the other peer", "another MTU"}},
 		"by a name of a family that the kernel has not": {func(m *machine) {
 			m.sockets, m.env.ControllerAddrs = m.sockets[:2], []string{"2001:db8::10", "198.51.100.10"}
 			real := m.h.route
@@ -60,15 +61,21 @@ func TestAgentPath(t *testing.T) {
 				}
 				return real(q)
 			}
-		}, "", []string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "another MTU"}},
+		}, "", []string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},
 		"neither is known": {func(m *machine) { m.sockets, m.env.ControllerAddrs = m.sockets[:2], nil }, cannot, []string{"another MTU"}},
 		"elsewhere, though the name leads here": {func(m *machine) { m.env.ControllerAddrs = []string{"10.83.7.2"} }, "",
-			[]string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "another MTU"}},
-		"web-2 comes to the controller here": {func(m *machine) { here(m, &core.GuardContext{Complete: true, AgentPeers: []netip.Addr{web2}}) },
-			"web-2 reaches the controller through the network office, and this change would cut it off.", []string{"another key of it", "without the other peer", "another MTU"}},
+			[]string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},
+		"web-2 comes to the controller here": {func(m *machine) { here(m, &core.GuardContext{AgentsComplete: true, AgentPeers: []netip.Addr{web2}}) },
+			"web-2 reaches the controller through the network office, and this change would cut it off.", []string{"another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},
+		"nobody comes here through it, while a panel listener waits for its address": {func(m *machine) {
+			here(m, &core.GuardContext{AgentsComplete: true, AgentPeers: []netip.Addr{netip.MustParseAddr("198.51.100.77")}})
+		}, "", []string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},
 		"nobody knows who comes here": {func(m *machine) { here(m, &core.GuardContext{AgentPeers: []netip.Addr{web2}}) }, untold, []string{"another key of it", "another MTU"}},
 	} {
-		free := map[string]bool{}
+		free, code := map[string]bool{}, errcode.WireGuardAgentPath
+		if tt.want == untold {
+			code = errcode.WireGuardAgentsUnknown
+		}
 		for _, c := range tt.free {
 			free[c] = true
 		}
@@ -84,9 +91,9 @@ func TestAgentPath(t *testing.T) {
 				}
 				continue
 			}
-			refusal(t, name+", "+what, err, errcode.WireGuardAgentPath, tt.want)
+			refusal(t, name+", "+what, err, code, tt.want)
 			_, err = interfaceApply{m.h}.Apply(t.Context(), m.env, in)
-			refusal(t, name+", "+what+" without a plan", err, errcode.WireGuardAgentPath, tt.want)
+			refusal(t, name+", "+what+" without a plan", err, code, tt.want)
 			if len(m.applied) != before || len(m.devices["wg-office"].Peers) != 2 {
 				t.Errorf("%s, %s: the interface was changed", name, what)
 			}
@@ -100,6 +107,6 @@ func TestAgentPath(t *testing.T) {
 			}
 			continue
 		}
-		refusal(t, name+", a removal", err, errcode.WireGuardAgentPath, tt.want)
+		refusal(t, name+", a removal", err, code, tt.want)
 	}
 }

@@ -290,7 +290,8 @@ func TestPushWait(t *testing.T) {
 
 	// A host that was busy or whose answer was lost is told again in the next pass.
 	e.run("host.sync", mesh.HostSyncInput{Network: "office", HostID: "web-1"})
-	for _, err := range []error{errcode.New(errcode.LockHeld, "lock wireguard is held"), errcode.New(errcode.HostOffline, "host is offline"), errors.New("connection reset by peer")} {
+	for _, err := range []error{errcode.New(errcode.LockHeld, "lock wireguard is held"), errcode.New(errcode.HostOffline, "host is offline"), errors.New("connection reset by peer"),
+		errcode.New(errcode.WireGuardAgentsUnknown, "the controller cannot tell now who is connected to it")} {
 		e.hosts["web-1"].refuses = func(string) error { return err }
 		e.pass()
 		if m := e.member("web-1"); m.State != "working" {

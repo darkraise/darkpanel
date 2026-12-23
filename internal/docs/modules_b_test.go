@@ -31,7 +31,7 @@ var dnPages = []dnPage{
 		"-verify-clients", "letsencrypt", "sha256-raw:", "30 days", "omitDefaultRegions", "tailscaled", "an id from 900 to 999",
 	}},
 	{"wireguard", "docs/user/modules/wireguard.md", []string{
-		"wireguard.unsupported", "wireguard.range_in_use", "wireguard.port_in_use", "wireguard.name_in_use", "wireguard.agent_path",
+		"wireguard.unsupported", "wireguard.range_in_use", "wireguard.port_in_use", "wireguard.name_in_use", "wireguard.agent_path", "wireguard.agents_unknown",
 		"wireguard.not_ready", "wireguard.limit_reached", "wireguard.lockout", "/var/lib/darkpanel/agent/wireguard/office.json",
 		"/etc/systemd/system/darkpanel-wg-office.service", "`wg-office`", "`WireGuard office`", "the lowest from 51820", "modprobe wireguard", "/etc/modules-load.d",
 		"20, and 8 on one host", "| Hosts in a network | 64 |", "| Devices in a network | 100 |", "every 20 seconds", "It is shown once",

@@ -90,7 +90,7 @@ func told(env core.Env, in core.Guarded) []*core.GuardContext {
 func agents(guards []*core.GuardContext) (from []netip.Addr, all bool) {
 	all = len(guards) > 0
 	for _, g := range guards {
-		all = all && g.Complete
+		all = all && g.AgentsComplete
 		for _, a := range g.AgentPeers {
 			from = append(from, a.Unmap())
 		}
@@ -98,7 +98,7 @@ func agents(guards []*core.GuardContext) (from []netip.Addr, all bool) {
 	return from, all
 }
 
-var errUntold = errcode.New(errcode.WireGuardAgentPath, "the controller cannot tell now who is connected to it")
+var errUntold = errcode.New(errcode.WireGuardAgentsUnknown, "the controller cannot tell now who is connected to it")
 
 // loss is what a change takes from the interface of a network.
 type loss struct {

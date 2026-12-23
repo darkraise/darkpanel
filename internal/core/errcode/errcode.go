@@ -254,9 +254,12 @@ const (
 	WireGuardNameInUse   Code = "wireguard.name_in_use"
 	// WireGuardAgentPath refuses a change that would end the way by which an
 	// agent reaches the controller.
-	WireGuardAgentPath    Code = "wireguard.agent_path"
-	WireGuardNotReady     Code = "wireguard.not_ready"
-	WireGuardLimitReached Code = "wireguard.limit_reached"
+	WireGuardAgentPath Code = "wireguard.agent_path"
+	// WireGuardAgentsUnknown is for a moment in which nobody can say whether a
+	// change does that.
+	WireGuardAgentsUnknown Code = "wireguard.agents_unknown"
+	WireGuardNotReady      Code = "wireguard.not_ready"
+	WireGuardLimitReached  Code = "wireguard.limit_reached"
 )
 
 // Codes of the headscale module. What they say is for admins only, see
@@ -493,6 +496,7 @@ var registry = map[Code]info{
 	WireGuardPortInUse:               {http.StatusConflict, "Port in use"},
 	WireGuardNameInUse:               {http.StatusConflict, "Name in use"},
 	WireGuardAgentPath:               {http.StatusConflict, "The controller is reached through this network"},
+	WireGuardAgentsUnknown:           {http.StatusServiceUnavailable, "Connected agents not known"},
 	WireGuardNotReady:                {http.StatusConflict, "Host not set up yet"},
 	WireGuardLimitReached:            {http.StatusConflict, "Limit reached"},
 	HeadscaleNotDeployed:             {http.StatusConflict, "No Headscale server"},

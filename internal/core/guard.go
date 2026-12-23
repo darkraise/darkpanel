@@ -30,6 +30,10 @@ type GuardContext struct {
 	// an IP address and for system principals. A guard
 	// treats a context whose Complete is false as an unknown topology.
 	Complete bool `json:"complete,omitempty"`
+	// AgentsComplete is true when AgentPeers alone is complete, for a guard that
+	// protects nothing but agents. A panel listener that waits for its address
+	// does not concern it.
+	AgentsComplete bool `json:"agentsComplete,omitempty"`
 }
 
 // Peer is one end of a connection.

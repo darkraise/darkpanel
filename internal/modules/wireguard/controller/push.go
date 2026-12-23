@@ -46,7 +46,7 @@ func transient(err error) bool {
 		return true
 	}
 	switch e.Code {
-	case errcode.HostOffline, errcode.LockHeld, errcode.ChangeBusy, errcode.PlanStateChanged, errcode.ModuleUnavailable:
+	case errcode.HostOffline, errcode.LockHeld, errcode.ChangeBusy, errcode.PlanStateChanged, errcode.ModuleUnavailable, errcode.WireGuardAgentsUnknown:
 		return true
 	}
 	return false

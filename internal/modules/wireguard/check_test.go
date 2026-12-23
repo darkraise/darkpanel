@@ -141,12 +141,12 @@ func TestApplyRefusesAgents(t *testing.T) {
 		code    errcode.Code
 		want    string
 	}{
-		"an agent":              {&core.GuardContext{Complete: true, AgentPeers: []netip.Addr{somebody}}, nil, false, errcode.WireGuardRangeInUse, "where an agent comes from"},
-		"an agent of the apply": {&core.GuardContext{Complete: true}, &core.GuardContext{Complete: true, AgentPeers: []netip.Addr{somebody}}, false, errcode.WireGuardRangeInUse, "where an agent comes from"},
-		"the browser":           {&core.GuardContext{Complete: true, Client: &core.Peer{Addr: somebody}}, nil, false, errcode.WireGuardRangeInUse, "the address your browser comes from"},
-		"another client":        {&core.GuardContext{Complete: true}, nil, true, errcode.WireGuardRangeInUse, "where a client of the controller comes from"},
-		"not everybody known":   {&core.GuardContext{}, nil, false, errcode.WireGuardAgentPath, "the controller cannot tell now who is connected to it"},
-		"nobody known":          {nil, nil, false, errcode.WireGuardAgentPath, "the controller cannot tell now who is connected to it"},
+		"an agent":              {&core.GuardContext{AgentsComplete: true, AgentPeers: []netip.Addr{somebody}}, nil, false, errcode.WireGuardRangeInUse, "where an agent comes from"},
+		"an agent of the apply": {&core.GuardContext{AgentsComplete: true}, &core.GuardContext{AgentsComplete: true, AgentPeers: []netip.Addr{somebody}}, false, errcode.WireGuardRangeInUse, "where an agent comes from"},
+		"the browser":           {&core.GuardContext{AgentsComplete: true, Client: &core.Peer{Addr: somebody}}, nil, false, errcode.WireGuardRangeInUse, "the address your browser comes from"},
+		"another client":        {&core.GuardContext{AgentsComplete: true}, nil, true, errcode.WireGuardRangeInUse, "where a client of the controller comes from"},
+		"not everybody known":   {&core.GuardContext{}, nil, false, errcode.WireGuardAgentsUnknown, "the controller cannot tell now who is connected to it"},
+		"nobody known":          {nil, nil, false, errcode.WireGuardAgentsUnknown, "the controller cannot tell now who is connected to it"},
 	} {
 		for _, here := range []bool{true, false} {
 			m, in := newMachine(t), wantedOffice(t)

@@ -113,8 +113,8 @@ func (a *addition) protect(ctx context.Context, in core.Guarded) error {
 		}
 	}
 	if in.Guard != nil {
-		if !in.Guard.Complete {
-			return errcode.New(errcode.WireGuardAgentPath, "the controller cannot tell now who is connected to it")
+		if !in.Guard.AgentsComplete {
+			return errcode.New(errcode.WireGuardAgentsUnknown, "the controller cannot tell now who is connected to it")
 		}
 		for _, p := range in.Guard.AgentPeers {
 			a.needs = append(a.needs, needed{p.Unmap(), "the address of an agent"})

@@ -447,6 +447,7 @@ it.
 | `wireguard.port_in_use` | Something else on the host has taken the UDP port, and the message names it where it can. Stop it and choose **Try again**. Or remove the host from the network and add it again: it then gets the next free port. |
 | `wireguard.name_in_use` | There is a network or a device of this name. Or the host has an interface of this name that belongs to nobody or to another network, or still has to drop a deleted network of this name. |
 | `wireguard.agent_path` | The change would cut an agent off from the controller. See [Agents that come through a network](#agents-that-come-through-a-network). |
+| `wireguard.agents_unknown` | The controller is starting or stopping and cannot say which agents are connected to it, so nobody can tell whether the change would cut one off. Try again in a moment. |
 | `wireguard.not_ready` | A host for the device has not made its key yet, or has no address that a device can reach. |
 | `wireguard.limit_reached` | One of the [limits](#limits) is reached, or the range has no address left for another host or device. |
 | `plan.guard_failed` | The guard `wireguard.lockout`: you use the panel through this network, and the change ends that. When you have another way to the panel, override it: with the tick in the review, or with `--override wireguard.lockout`. |

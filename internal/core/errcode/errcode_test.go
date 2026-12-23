@@ -223,6 +223,7 @@ func TestSection11Codes(t *testing.T) {
 		{WireGuardPortInUse, "wireguard.port_in_use", 409, "Port in use"},
 		{WireGuardNameInUse, "wireguard.name_in_use", 409, "Name in use"},
 		{WireGuardAgentPath, "wireguard.agent_path", 409, "The controller is reached through this network"},
+		{WireGuardAgentsUnknown, "wireguard.agents_unknown", 503, "Connected agents not known"},
 		{WireGuardNotReady, "wireguard.not_ready", 409, "Host not set up yet"},
 		{WireGuardLimitReached, "wireguard.limit_reached", 409, "Limit reached"},
 		{HeadscaleNotDeployed, "headscale.not_deployed", 409, "No Headscale server"},

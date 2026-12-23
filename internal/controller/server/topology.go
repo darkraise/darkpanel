@@ -80,7 +80,8 @@ func (t *topology) setNoAgents() {
 
 // read is the topology now. It is complete once all four sources have
 // registered, no open runtime listener waits for a bind and the server has
-// not begun to shut down; what the runtime listeners and the session
+// not begun to shut down, and its agents are once the session registry has and
+// could read every address; what the runtime listeners and the session
 // registry could not read is dropped from it after what the bound listeners
 // drop.
 func (t *topology) read() dispatch.Topology {
@@ -107,6 +108,7 @@ func (t *topology) read() dispatch.Topology {
 	out := topologyOf(webBound, runtimeAddrs, agentBound, agentPeers)
 	out.Dropped = append(append(out.Dropped, runtimeDropped...), peersDropped...)
 	out.Complete = !closed && web != nil && runtime != nil && agent != nil && peers != nil && runtimeUnbound == 0
+	out.AgentsComplete = !closed && peers != nil && len(peersDropped) == 0
 	return out
 }
 

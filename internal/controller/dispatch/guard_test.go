@@ -365,23 +365,26 @@ func TestGuardContextProxyPathIsACopyWithoutZones(t *testing.T) {
 }
 
 // TestGuardContextComplete: the guard context is complete only when the
-// topology says every source registered and no address was dropped; each
-// dropped address is logged at Warn with its value.
+// topology says every source registered and no address was dropped, and its
+// agents are when the topology's are; each dropped address is logged at Warn with
+// its value.
 func TestGuardContextComplete(t *testing.T) {
-	full := dgTopology
-	full.Complete = true
+	full, agents := dgTopology, dgTopology
+	full.Complete, full.AgentsComplete, agents.AgentsComplete = true, true, true
 	dropped := full
 	dropped.Dropped = []string{"@agent-abstract", "fleet:7"}
 	for _, tc := range []struct {
 		name     string
 		topo     func() Topology
 		complete bool
+		agents   bool
 		warns    int
 	}{
-		{"complete", func() Topology { return full }, true, 0},
-		{"not every source registered", func() Topology { return dgTopology }, false, 0},
-		{"an address dropped", func() Topology { return dropped }, false, 2},
-		{"no topology", nil, false, 0},
+		{"complete", func() Topology { return full }, true, true, 0},
+		{"not every source registered", func() Topology { return dgTopology }, false, false, 0},
+		{"a panel listener without its address", func() Topology { return agents }, false, true, 0},
+		{"an address of a listener dropped", func() Topology { return dropped }, false, true, 2},
+		{"no topology", nil, false, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, seen, _ := newDg(t, tc.topo)
@@ -390,8 +393,8 @@ func TestGuardContextComplete(t *testing.T) {
 			if _, err := d.Plan(context.Background(), alice, testHost, refDgAgent, json.RawMessage(`{"name":"a"}`), core.PlanOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			if g := seen.guard(core.SideAgent); g == nil || g.Complete != tc.complete {
-				t.Errorf("guard %s, want complete %v", dgJSON(t, g), tc.complete)
+			if g := seen.guard(core.SideAgent); g == nil || g.Complete != tc.complete || g.AgentsComplete != tc.agents {
+				t.Errorf("guard %s, want complete %v, its agents %v", dgJSON(t, g), tc.complete, tc.agents)
 			}
 			logs := buf.String()
 			if got := strings.Count(logs, "level=WARN"); got != tc.warns {
