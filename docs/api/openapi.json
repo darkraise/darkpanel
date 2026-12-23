@@ -25159,6 +25159,10 @@
               }
             ]
           },
+          "otherConfig": {
+            "description": "Whether the server runs with other relays or settings than Darkpanel gave it, such as those of a restored backup. A restart puts that right.",
+            "type": "boolean"
+          },
           "phase": {
             "description": "creating: it is being set up; updating: it is being updated.",
             "enum": [
@@ -25251,6 +25255,7 @@
           "relaysFrom",
           "lastError",
           "dataMissing",
+          "otherConfig",
           "keptData"
         ],
         "type": "object"
@@ -25524,6 +25529,10 @@
               }
             ]
           },
+          "otherConfig": {
+            "description": "Whether the server runs with other relays or settings than Darkpanel gave it, such as those of a restored backup. A restart puts that right.",
+            "type": "boolean"
+          },
           "phase": {
             "description": "creating: it is being set up; updating: it is being updated.",
             "enum": [
@@ -25616,6 +25625,7 @@
           "relaysFrom",
           "lastError",
           "dataMissing",
+          "otherConfig",
           "keptData"
         ],
         "type": "object"

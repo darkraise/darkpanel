@@ -145,6 +145,46 @@ func TestDataDelete(t *testing.T) {
 	refused(errcode.NotFound, volumeName)
 }
 
+// TestRestoredConfig: a backup brings the configuration that the server had then. Its status says so until a restart
+// writes the present one, also when the server goes on accepting Darkpanel's key.
+func TestRestoredConfig(t *testing.T) {
+	renewed := home
+	renewed.CertName = "sha256-raw:" + strings.Repeat("cd", 32)
+	for name, change := range map[string]struct{ then, now wire.RelaysInput }{
+		"Tailscale's relays were on":      {wire.RelaysInput{Tailscale: true, Relays: []wire.Relay{home}}, wire.RelaysInput{Relays: []wire.Relay{home}}},
+		"Tailscale's relays were off":     {wire.RelaysInput{Relays: []wire.Relay{home}}, wire.RelaysInput{Tailscale: true, Relays: []wire.Relay{home}}},
+		"a relay had another certificate": {wire.RelaysInput{Relays: []wire.Relay{home}}, wire.RelaysInput{Relays: []wire.Relay{renewed}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.deploy(wire.RunInput{Domain: rigDomain})
+			r.done("relays.apply", change.then)
+			config := filepath.Join(r.docker.volumes[volumeName].Mountpoint, configDir)
+			backup := t.TempDir()
+			if err := os.CopyFS(backup, os.DirFS(config)); err != nil {
+				t.Fatal(err)
+			}
+			r.done("relays.apply", change.now)
+			r.goesBy(change.now.Tailscale, change.now.Relays...)
+			// The restore stops the container, puts the files back and starts it again.
+			if _, err := r.docker.StopContainer(t.Context(), containerName, 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(os.RemoveAll(config), os.CopyFS(config, os.DirFS(backup))); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.docker.StartContainer(t.Context(), containerName); err != nil {
+				t.Fatal(err)
+			}
+			if s := r.status(); !s.Healthy || s.Key != wire.KeyOK || !s.OtherConfig {
+				t.Errorf("the restored server is %+v, want it to run with another configuration", s)
+			}
+			r.done("server.restart", wire.RestartInput{})
+			r.goesBy(change.now.Tailscale, change.now.Relays...)
+		})
+	}
+}
+
 // TestAPIKeyNeverLeaves: the key to the server is in nothing that a change, a read, a record or a log says, also when
 // the command that makes it prints it where its errors go.
 func TestAPIKeyNeverLeaves(t *testing.T) {

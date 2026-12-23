@@ -523,6 +523,11 @@ server for as long as restic reads, which is seconds.
 
 - **The container is gone, the data is there.** Press **Start** on the server's
   page. The server comes back at its old address.
+- **The data has to go back to an earlier state.** Restore a snapshot of the
+  volume in place on the host's **Backups** tab, which stops the server
+  meanwhile and starts it again. Then press **Restart**: the snapshot also
+  brought back the relays and settings of its time, and a restart writes the
+  present ones. The server's page says so until then.
 - **The data is gone too.** Create the volume `darkpanel-headscale-data` on the
   host's **Docker** tab, restore its newest snapshot in place on the **Backups**
   tab, then press **Start**. A restore in place needs a volume that exists.
@@ -686,10 +691,12 @@ can take its last address away there, or switch Cloudflare's proxy on for it.
 
 More can stand on the page. "Devices that restart while this server is down lose
 their addresses": press **Add the line**. "Relay ... changed" or "no longer
-exists": press **Update the relay list**. "The API key was not renewed", "The
-controller could not read this server the last time" and "The server runs, but
-could not be read in full" come with the reason. The first has **Renew key**, the
-others have **Check now**, which says so when it finds nothing out either.
+exists": press **Update the relay list**. "The server runs with other relays or
+settings than Darkpanel gave it": press **Restart**. "The API key was not
+renewed", "The controller could not read this server the last time" and "The
+server runs, but could not be read in full" come with the reason. The first has
+**Renew key**, the others have **Check now**, which says so when it finds nothing
+out either.
 
 ### Error codes
 

@@ -986,6 +986,7 @@ Returned in the `output` field of the change that apply returns.
 | `network` | string | yes | The Docker network of the server, which a proxy in a container has to join. |
 | `nodes` | integer or null | yes |  |
 | `nodesOnline` | integer or null | yes |  |
+| `otherConfig` | boolean | yes | Whether the server runs with other relays or settings than Darkpanel gave it, such as those of a restored backup. A restart puts that right. |
 | `phase` | string | yes | creating: it is being set up; updating: it is being updated. Values: , creating, ready, updating. |
 | `pinnedImage` | string | yes | The image that this release of Darkpanel runs. An update is due when it is another one. |
 | `proxy` | string | yes | npm: Darkpanel publishes it through Nginx Proxy Manager; own: a proxy of yours does. Values: , npm, own. |
@@ -1075,6 +1076,7 @@ Returned in the `output` field of the response.
 | `network` | string | yes | The Docker network of the server, which a proxy in a container has to join. |
 | `nodes` | integer or null | yes |  |
 | `nodesOnline` | integer or null | yes |  |
+| `otherConfig` | boolean | yes | Whether the server runs with other relays or settings than Darkpanel gave it, such as those of a restored backup. A restart puts that right. |
 | `phase` | string | yes | creating: it is being set up; updating: it is being updated. Values: , creating, ready, updating. |
 | `pinnedImage` | string | yes | The image that this release of Darkpanel runs. An update is due when it is another one. |
 | `proxy` | string | yes | npm: Darkpanel publishes it through Nginx Proxy Manager; own: a proxy of yours does. Values: , npm, own. |

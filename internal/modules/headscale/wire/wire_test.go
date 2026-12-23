@@ -160,11 +160,11 @@ func TestJSON(t *testing.T) {
 		want string
 	}{
 		{wire.Status{Facts: facts, Network: "darkpanel-headscale", Image: "i1", PinnedImage: "i2", Users: &one, RelaysFrom: &at},
-			`{` + factsJSON + `,"network":"darkpanel-headscale","image":"i1","pinnedImage":"i2","users":1,"relaysFrom":"2026-12-23T14:07:00Z","lastError":"","dataMissing":false,"keptData":null}`},
+			`{` + factsJSON + `,"network":"darkpanel-headscale","image":"i1","pinnedImage":"i2","users":1,"relaysFrom":"2026-12-23T14:07:00Z","lastError":"","dataMissing":false,"otherConfig":false,"keptData":null}`},
 		{wire.Status{Facts: wire.Facts{Relays: []wire.Relay{}}, KeptData: &wire.KeptData{Domain: "hs.example.com", Version: "0.31.0", Reason: "r"}},
 			`{"deployed":false,"phase":"","url":"","domain":"","baseDomain":"","address":"","proxy":"","container":"","busy":"","healthy":false,"serverKey":"",` +
 				`"version":"","key":"","keyExpires":null,"nodes":null,"nodesOnline":null,"cacheLine":null,"relays":[],"network":"","image":"","pinnedImage":"",` +
-				`"users":null,"relaysFrom":null,"lastError":"","dataMissing":false,"keptData":{"domain":"hs.example.com","version":"0.31.0","usable":false,"reason":"r"}}`},
+				`"users":null,"relaysFrom":null,"lastError":"","dataMissing":false,"otherConfig":false,"keptData":{"domain":"hs.example.com","version":"0.31.0","usable":false,"reason":"r"}}`},
 		{wire.Server{HostID: "h1", Host: "web-1", Online: true, Recorded: true, Facts: facts, RelayDrift: []wire.Drift{{Name: "Home", State: wire.DriftChanged}},
 			Public: wire.Public{State: wire.PublicUnknown}, CheckedAt: &at},
 			`{"hostId":"h1","host":"web-1","online":true,"off":false,"recorded":true,` + factsJSON + `,"updateAvailable":"","keptDomain":"",` +

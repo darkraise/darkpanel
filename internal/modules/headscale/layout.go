@@ -151,6 +151,26 @@ func configFiles(r *row, relays string) ([]file, error) {
 	return files, nil
 }
 
+// strayed reports whether the volume v has another configuration than the server of r is to run with. A restored backup
+// brings its own, and a restart of the server writes the right one.
+func strayed(v *dockerapi.Volume, r *row) (bool, error) {
+	files, err := configFiles(r, "")
+	if err != nil {
+		return false, err
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f.name, "/") {
+			continue
+		}
+		if text, err := kept(v, f.name, maxRelayFile); err != nil || string(text) != f.text {
+			return true, nil
+		}
+	}
+	// The list changes by itself, but not whether there is one.
+	public, err := kept(v, relaysFile, maxRelayFile)
+	return err != nil || (string(public) == noRelays) != r.RelaysFrom.IsZero(), nil
+}
+
 // archive packs files as the Engine unpacks them, written at now.
 func archive(files []file, now time.Time) (*bytes.Buffer, error) {
 	var buf bytes.Buffer

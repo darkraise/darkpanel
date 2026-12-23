@@ -25,7 +25,7 @@ var (
 func (r *rig) goesBy(tailscale bool, relays ...wire.Relay) {
 	r.t.Helper()
 	s := r.status()
-	if !s.Healthy || s.Phase != wire.PhaseReady || (s.RelaysFrom != nil) != tailscale || !reflect.DeepEqual(s.Relays, append([]wire.Relay{}, relays...)) {
+	if !s.Healthy || s.OtherConfig || s.Phase != wire.PhaseReady || (s.RelaysFrom != nil) != tailscale || !reflect.DeepEqual(s.Relays, append([]wire.Relay{}, relays...)) {
 		r.t.Errorf("the server is %+v, want one with Tailscale's relays %v and %+v", s, tailscale, relays)
 	}
 	at := r.docker.volumes[volumeName].Mountpoint

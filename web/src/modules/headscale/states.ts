@@ -1,5 +1,5 @@
 import type { Status } from "@/components/visual/status"
-import { asSentences, enableOf, hostPath, publishOf, renewKeyOf, serverPath, startOf, VOLUME, websocketsOf, type ServerReview } from "./headscale"
+import { asSentences, enableOf, hostPath, publishOf, renewKeyOf, restartOf, serverPath, startOf, VOLUME, websocketsOf, type ServerReview } from "./headscale"
 import type { Server, ServerStatus } from "./types"
 
 // Seen is a server as a page knows it: what the controller last read of it, and, where its
@@ -162,6 +162,17 @@ const publicName: TroubleOf = (server, { cloudflare }) => {
   }
 }
 
+// A restored backup brings the relays and settings of its time.
+const otherConfig: TroubleOf = (server) =>
+  server.otherConfig !== true
+    ? null
+    : {
+        id: "config",
+        status: "warn",
+        lines: ["The server runs with other relays or settings than Darkpanel gave it, such as those of a restored backup.", "A restart puts that right."],
+        offers: [{ label: "Restart", review: restartOf(server) }],
+      }
+
 const missingLine: TroubleOf = ({ cacheLine }, { typing = false }) =>
   cacheLine !== false
     ? null
@@ -190,7 +201,7 @@ export const blockedBy: TroubleOf = (server, around) => standing(server, around)
 export function troublesOf(server: Seen, around: Around): Trouble[] {
   const down = standing(server, around)
   if (down !== null) return frozen(server, around) ? [down] : [down, lastLook(server, around)].filter((t) => t !== null)
-  return [refusedKey, publicName, oldKey, lastLook, unread, missingLine].flatMap((of) => of(server, around) ?? []).concat(changedRelays(server))
+  return [refusedKey, publicName, oldKey, lastLook, unread, otherConfig, missingLine].flatMap((of) => of(server, around) ?? []).concat(changedRelays(server))
 }
 
 export interface State {

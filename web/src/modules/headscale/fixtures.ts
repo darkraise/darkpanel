@@ -33,7 +33,7 @@ const facts: Facts = {
 const unread: Partial<Facts> = { healthy: false, serverKey: "", key: "unknown", nodes: null, nodesOnline: null, cacheLine: null }
 
 type Own = Omit<ServerStatus, keyof Facts>
-const own: Own = { network: "darkpanel-headscale", image: IMAGE, pinnedImage: IMAGE, users: 3, relaysFrom: at(2 * DAY), lastError: "", dataMissing: false, keptData: null }
+const own: Own = { network: "darkpanel-headscale", image: IMAGE, pinnedImage: IMAGE, users: 3, relaysFrom: at(2 * DAY), lastError: "", dataMissing: false, otherConfig: false, keptData: null }
 
 // Found is a server as the controller knows it, and what its host answers; null when that is
 // not asked or does not answer.
@@ -77,6 +77,7 @@ export const servers = {
   notRead: found({}, { checkedAt: at(4000), error: "web-1 did not answer in time" }),
   // Its health answers, and its lists do not.
   halfRead: found({ key: "unknown", nodes: null, nodesOnline: null, cacheLine: null }, {}, { users: null, lastError: "the server did not answer in time" }),
+  otherConfig: found({}, {}, { otherConfig: true }),
   lineMissing: found({ cacheLine: false }),
   relayChanged: found({ relays: [relay] }, { relayDrift: [{ name: relay.name, state: "changed" }] }),
   relayGone: found({ relays: [relay] }, { relayDrift: [{ name: relay.name, state: "gone" }] }),

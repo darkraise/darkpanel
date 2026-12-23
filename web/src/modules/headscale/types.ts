@@ -49,6 +49,7 @@ export interface ServerStatus extends Facts {
   relaysFrom: string | null
   lastError: string
   dataMissing: boolean
+  otherConfig: boolean
   keptData: KeptData | null
 }
 

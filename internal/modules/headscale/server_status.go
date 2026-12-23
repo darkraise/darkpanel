@@ -96,6 +96,13 @@ func (m module) status(ctx context.Context, env core.Env, r *row) (wire.Status, 
 	if s.container != wire.ContainerRunning {
 		return out, nil
 	}
+	v, err := m.volume(ctx)
+	if err == nil {
+		out.OtherConfig, err = strayed(v, r)
+	}
+	if err != nil {
+		return wire.Status{}, err
+	}
 	api, err := m.client(env, r)
 	if err != nil {
 		// A key that cannot be opened is as good as a refused one: only another one helps.

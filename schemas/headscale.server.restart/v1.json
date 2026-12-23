@@ -275,6 +275,10 @@
             "type": "boolean",
             "description": "Whether the server's data is gone too, so that it cannot be started again before a backup is restored."
           },
+          "otherConfig": {
+            "type": "boolean",
+            "description": "Whether the server runs with other relays or settings than Darkpanel gave it, such as those of a restored backup. A restart puts that right."
+          },
           "keptData": {
             "oneOf": [
               {
@@ -314,6 +318,7 @@
           "relaysFrom",
           "lastError",
           "dataMissing",
+          "otherConfig",
           "keptData"
         ]
       }

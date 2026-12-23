@@ -123,6 +123,7 @@ type Status struct {
 	RelaysFrom  *time.Time `json:"relaysFrom" jsonschema:"nullable" jsonschema_description:"When the list of Tailscale's public relays was read; null when the devices do not use them."`
 	LastError   string     `json:"lastError" jsonschema_description:"Why the server does not run, such as the last line of its log; at most 300 characters."`
 	DataMissing bool       `json:"dataMissing" jsonschema_description:"Whether the server's data is gone too, so that it cannot be started again before a backup is restored."`
+	OtherConfig bool       `json:"otherConfig" jsonschema_description:"Whether the server runs with other relays or settings than Darkpanel gave it, such as those of a restored backup. A restart puts that right."`
 	KeptData    *KeptData  `json:"keptData" jsonschema:"nullable" jsonschema_description:"What an earlier server left on this host; null when that is nothing."`
 }
 

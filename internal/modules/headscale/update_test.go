@@ -1,6 +1,7 @@
 package headscale
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -30,6 +31,11 @@ func (r *rig) runs(image string) {
 		r.docker.images[image] = true
 		r.docker.containers[containerName].Config.Image = image
 		r.docker.volumes[volumeName].server.SetRelease(releaseOf(image))
+		at := filepath.Join(r.docker.volumes[volumeName].Mountpoint, markerFile)
+		mark, err := os.ReadFile(at) //nolint:gosec // G304: a file of the test's own volume
+		if err = errors.Join(err, os.WriteFile(at, bytes.Replace(mark, []byte(`"version":"`+releaseOf(Image)), []byte(`"version":"`+releaseOf(image)), 1), 0o600)); err != nil {
+			r.t.Fatal(err)
+		}
 	})
 }
 
@@ -71,7 +77,7 @@ const killedCopy = ".01KILLED.tar.darkpanel-00112233445566aa"
 func (r *rig) serves(image string, devices ...string) {
 	r.t.Helper()
 	s := r.status()
-	if s.Image != image || s.Version != releaseOf(image) || s.Phase != wire.PhaseReady || !s.Healthy || s.Key != wire.KeyOK || r.docker.image() != image {
+	if s.Image != image || s.Version != releaseOf(image) || s.Phase != wire.PhaseReady || !s.Healthy || s.OtherConfig || s.Key != wire.KeyOK || r.docker.image() != image {
 		r.t.Errorf("the server is %+v in a container of %s, want one of %s that is ready", s, r.docker.image(), image)
 	}
 	var names []string
