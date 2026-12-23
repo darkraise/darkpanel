@@ -200,9 +200,13 @@ func TestExecAttachStderrCap(t *testing.T) {
 		_, _ = rw.Write(frame(2, bytes.Repeat([]byte("a"), 136<<10)))
 		_, _ = rw.Write(frame(2, bytes.Repeat([]byte("b"), 64<<10)))
 	})
-	_, tail, err := c.ExecAttach(t.Context(), "db", ExecCreate{Cmd: []string{"x"}}, nil, io.Discard)
+	var all bytes.Buffer
+	_, tail, err := c.ExecAttach(t.Context(), "db", ExecCreate{Cmd: []string{"x"}, Stderr: &all}, nil, io.Discard)
 	if err != nil || len(tail) != 64<<10 || bytes.Contains(tail, []byte("a")) {
 		t.Fatalf("tail %d bytes (holds 'a': %v), %v; want the last 64 KiB", len(tail), bytes.Contains(tail, []byte("a")), err)
+	}
+	if all.Len() != 200<<10 || !bytes.HasSuffix(all.Bytes(), tail) || !bytes.HasPrefix(all.Bytes(), []byte("a")) {
+		t.Errorf("Stderr got %d bytes, want all 200 KiB in order", all.Len())
 	}
 }
 

@@ -17,12 +17,15 @@ import (
 
 // ExecCreate is the command an exec instance runs, the user it runs as
 // ("uid:gid", or empty for the container's user), its extra environment
-// (KEY=VALUE) and whether ExecAttach feeds it stdin.
+// (KEY=VALUE) and whether ExecAttach feeds it stdin. Stderr, when set, gets
+// all of the command's stderr from ExecAttach as it arrives, for a command
+// whose first complaint counts more than its last.
 type ExecCreate struct {
 	Cmd         []string
 	Env         []string
 	User        string
 	AttachStdin bool
+	Stderr      io.Writer
 }
 
 // ExecInspect is the state of an exec instance. ExitCode is nil until the
@@ -181,7 +184,11 @@ func (c *Client) ExecAttach(ctx context.Context, container string, ec ExecCreate
 		fed <- nil
 	}
 	tail := &tailBuffer{limit: maxExecStderr}
-	if err := demux(br, stdout, tail); err != nil {
+	var stderr io.Writer = tail
+	if ec.Stderr != nil {
+		stderr = io.MultiWriter(tail, ec.Stderr)
+	}
+	if err := demux(br, stdout, stderr); err != nil {
 		return 0, tail.bytes(), c.attachErr(ctx, path, err)
 	}
 	var fedErr error
