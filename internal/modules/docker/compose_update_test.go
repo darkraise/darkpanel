@@ -3,6 +3,10 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -48,6 +53,14 @@ func newUpWorld(t *testing.T) *upWorld {
 // hashes scripts the output of `config --hash *`.
 func (w *upWorld) hashes(out string) {
 	w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "config", "--hash", "*"))] = core.CmdResult{Stdout: []byte(out)}
+}
+
+// resolved scripts what `config --hash *` answers for the resolved
+// configuration, which it reads from its stdin.
+func (w *upWorld) resolved(res core.CmdResult) {
+	p := w.p
+	p.Files = []string{"/dev/stdin"}
+	w.h.results[cuKey(composeArgs(p, p.Profiles, "config", "--hash", "*"))] = res
 }
 
 func (w *upWorld) before(cmd core.Cmd) {
@@ -204,6 +217,33 @@ func TestComposeUpdate(t *testing.T) {
 		w.hashes("")
 		_, err = w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
 		ccRefused(t, err, errcode.DockerComposeConfigChanged, "web")
+	})
+
+	// Compose hashes what an env_file holds, and config --hash its name.
+	t.Run("env file", func(t *testing.T) {
+		w := newUpWorld(t)
+		w.hashes("web " + strings.Repeat("b", 64) + "\n")
+		w.resolved(core.CmdResult{Stdout: []byte("web " + uwHash + "\n")})
+		def := w.h.dk().composeUpdate()
+		if _, err := def.Handler.Plan(ctx, w.env("", core.ActorAutoUpdate), json.RawMessage(cuInput)); err != nil {
+			t.Fatalf("Plan: %v", err)
+		}
+		if last := w.h.cmds[len(w.h.cmds)-1]; string(last.Stdin) != cuConfigJSON || !slices.Contains(last.Args, "/dev/stdin") {
+			t.Errorf("the last command is %q with %q on its stdin, want the hashes of the resolved configuration", last.Args, last.Stdin)
+		}
+		if out, err := w.task(t, w.env("chg1", core.ActorAutoUpdate), cuInput); err != nil || !slices.Equal(out.Changed, []string{"web"}) {
+			t.Fatalf("Task = %+v, %v", out, err)
+		}
+		if _, err := def.Handler.Inverse(ctx, w.env("chg2", ""), w.h.journal.effects()[0]); err != nil {
+			t.Fatalf("Inverse: %v", err)
+		}
+
+		w = newUpWorld(t)
+		w.hashes("web " + strings.Repeat("b", 64) + "\n")
+		w.resolved(core.CmdResult{ExitCode: 1, Stderr: v1r05Stderr()})
+		_, err := w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
+		ccRefused(t, err, errcode.DockerComposeUnavailable, "project shop")
+		v1r05Clean(t, err)
 	})
 
 	t.Run("owned", func(t *testing.T) {
@@ -368,6 +408,126 @@ func TestComposeUpdate(t *testing.T) {
 			t.Error("a person's update recorded an automatic attempt")
 		}
 	})
+}
+
+// machineCompose runs the machine's Compose as the agent may, without a daemon
+// and in a home of its own.
+func machineCompose(t *testing.T) core.Runner {
+	t.Helper()
+	if err := exec.Command(composeDockerPath, "compose", "version").Run(); err != nil { //nolint:gosec // G204: a constant path
+		t.Skip("this machine has no Docker Compose")
+	}
+	home, rules := t.TempDir(), platform.ProductionRules()
+	i := slices.IndexFunc(rules, func(r platform.ExecRule) bool { return r.Path == composeDockerPath })
+	return platform.NewRunner([]platform.ExecRule{{Path: composeDockerPath, Match: rules[i].Match,
+		FixedEnv: []string{"HOME=" + home, "DOCKER_CONFIG=" + home, "DOCKER_HOST=unix://" + home + "/none.sock"}}})
+}
+
+// The label Compose writes on a container covers what the env files of its
+// service held at the up, as if the Compose file had the values. The machine's
+// Compose tells whether a file changed since, for every way to name one.
+func TestComposeUpdateKnowsEnvFiles(t *testing.T) {
+	ctx, run, h, dir := context.Background(), machineCompose(t), newDKHost(t), t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory
+		t.Fatal(err)
+	}
+	for p := dir; p != "/"; p = filepath.Dir(p) {
+		h.files[p] = dkFile{Mode: ccDirMode}
+	}
+	h.files[pluginDir], h.files[pluginDir+"/docker-compose"] = dkFile{Mode: ccDirMode}, dkFile{Mode: 0o755}
+	k := h.dk()
+	fake := k.d.lstat
+	k.d.tryOpen, k.d.readFile, k.d.lstat = tryOpen, os.ReadFile, func(name string) (fs.FileInfo, error) {
+		if strings.HasPrefix(name, dir) {
+			return os.Lstat(name)
+		}
+		return fake(name)
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const held, other = "m12-env-value-one", "m12-env-value-two"
+	files := map[string]string{"short.env": "A=" + held + "\n", "list.env": "B=" + held + "\n", "more.env": "C=1\n", "long.env": "D=" + held + "\n", ".env": "TAG=" + held + "\n"}
+	for name, text := range files {
+		write(name, text)
+	}
+	write("compose.yaml", `services:
+  beside: {image: "nginx:1.27", environment: {T: "${TAG}"}}
+  dotenv: {image: "nginx:1.27", env_file: .env}
+  list: {image: "nginx:1.27", env_file: [list.env, more.env]}
+  long:
+    image: nginx:1.27
+    env_file: [{path: long.env}, {path: gone.env, required: false}]
+  short: {image: "nginx:1.27", env_file: short.env}
+`)
+	write("labels.yaml", `services:
+  beside: {image: "nginx:1.27", environment: {T: `+held+`}}
+  dotenv: {image: "nginx:1.27", environment: {TAG: `+held+`}}
+  list: {image: "nginx:1.27", environment: {B: `+held+`, C: "1"}}
+  long: {image: "nginx:1.27", environment: {D: `+held+`}}
+  short: {image: "nginx:1.27", environment: {A: `+held+`}}
+`)
+	p := ccDiscover(t, h, "shop", dir, []string{filepath.Join(dir, "compose.yaml")}, nil)
+	same := p
+	same.Files = []string{filepath.Join(dir, "labels.yaml")}
+	res, err := run.Run(ctx, core.Cmd{Path: composeDockerPath, Args: composeArgs(same, nil, "config", "--hash", "*")})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("config --hash: %v, %s", err, res.Stderr)
+	}
+	for line := range strings.Lines(string(res.Stdout)) {
+		service, hash, _ := strings.Cut(strings.TrimSpace(line), " ")
+		h.docker.put(dkContainer("shop-"+service+"-1", dkRunning, dkLabels(map[string]string{
+			projectLabelName: "shop", serviceLabel: service, configHashLabel: hash,
+		})))
+	}
+	plan := func() (core.PlanOutcome, error) {
+		env := h.env("")
+		env.Exec = run
+		return k.composeUpdate().Handler.Plan(ctx, env, json.RawMessage(cuInput))
+	}
+	refused := func(code errcode.Code, detail ...string) {
+		t.Helper()
+		_, err := plan()
+		ccRefused(t, err, code, detail...)
+		if text := err.Error() + errcode.From(err).Detail; strings.Contains(text, held) || strings.Contains(text, other) {
+			t.Errorf("the refusal %q holds a value of an env file", text)
+		}
+	}
+
+	out, err := plan()
+	if err != nil {
+		t.Fatalf("the plan of a project nobody changed since its up: %v", err)
+	}
+	for _, l := range out.Diff {
+		if strings.Contains(l.Text, held) {
+			t.Errorf("the plan line %q holds a value of an env file", l.Text)
+		}
+	}
+	files["gone.env"] = "A=1\n"
+	for name, service := range map[string]string{"short.env": "short", "more.env": "list", "long.env": "long", "gone.env": "long", ".env": "beside"} {
+		write(name, files[name]+"E="+other+"\nTAG="+other+"\n")
+		refused(errcode.DockerComposeConfigChanged, "service "+service+" runs a configuration other than the one the project's files declare now")
+		if name == "gone.env" {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		write(name, files[name])
+	}
+
+	short := filepath.Join(dir, "short.env")
+	if err := os.Remove(short); err != nil {
+		t.Fatal(err)
+	}
+	refused(errcode.DockerComposeUnavailable, "env file "+short+" of service short does not exist")
+	if err := os.Mkdir(short, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refused(errcode.DockerComposeUnavailable, "env file "+short+" of service short cannot be read")
 }
 
 // Every update of a host's projects takes its lock "docker", and the

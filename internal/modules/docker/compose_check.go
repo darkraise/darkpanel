@@ -48,6 +48,7 @@ type composeRun struct {
 	Profiles []string // the input's, else the stored list
 	Hash     string   // configHash now
 	Config   compose.Config
+	Resolved []byte // what Config was read from, with the values of env files
 }
 
 // composeArgs builds the allowlisted argument vector: compose
@@ -145,6 +146,9 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (
 		return composeRun{}, fmt.Errorf("docker: run compose config: %w", err)
 	}
 	if res.ExitCode != 0 {
+		if err := k.checkServiceEnvFiles(ctx, env, row, profiles); err != nil {
+			return composeRun{}, err
+		}
 		return composeRun{}, composeUnavailable("%s", composeFailureDetail("config", composeArgs(row, profiles, "config"), res.ExitCode))
 	}
 	cfg, err := compose.Parse(res.Stdout)
@@ -156,7 +160,47 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (
 	if err := k.validateConfig(ctx, row.Name, cfg); err != nil {
 		return composeRun{}, err
 	}
-	return composeRun{Project: row, Profiles: profiles, Hash: hash, Config: cfg}, nil
+	return composeRun{Project: row, Profiles: profiles, Hash: hash, Config: cfg, Resolved: res.Stdout}, nil
+}
+
+// checkServiceEnvFiles names an env_file that a failed `config` needs for a
+// service and that is gone or cannot be read, and is nil when it finds none. It
+// has the project's files read without interpolation, so a path is only what
+// they write: one that holds a variable is not named.
+func (k dk) checkServiceEnvFiles(ctx context.Context, env core.Env, p projectRow, profiles []string) error {
+	res, err := env.Exec.Run(ctx, core.Cmd{Path: composeDockerPath, Args: composeArgs(p, profiles, "config", "--format", "json", "--no-interpolate")})
+	var cfg struct {
+		Services map[string]struct {
+			Profiles []string `json:"profiles"`
+			EnvFile  []struct {
+				Path     string `json:"path"`
+				Required bool   `json:"required"`
+			} `json:"env_file"`
+		} `json:"services"`
+	}
+	if err != nil || json.Unmarshal(res.Stdout, &cfg) != nil {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		s := cfg.Services[name]
+		if len(s.Profiles) > 0 && !slices.ContainsFunc(s.Profiles, func(p string) bool { return slices.Contains(profiles, p) }) {
+			continue
+		}
+		for _, f := range s.EnvFile {
+			if !filepath.IsAbs(f.Path) || strings.Contains(f.Path, "$") {
+				continue
+			}
+			err := k.d.tryOpen(f.Path)
+			switch missing := errors.Is(err, fs.ErrNotExist); {
+			case err == nil, missing && !f.Required:
+			case missing:
+				return composeUnavailable("env file %s of service %s does not exist", f.Path, name)
+			default:
+				return core.Definite(errcode.Wrap(errcode.DockerComposeUnavailable, err, "env file "+f.Path+" of service "+name+" cannot be read"))
+			}
+		}
+	}
+	return nil
 }
 
 // checkProjectPaths checks the project's directory, Compose files and env

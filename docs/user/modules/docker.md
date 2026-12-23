@@ -279,7 +279,9 @@ checks before it plans and again before it applies. It refuses with
   which the Docker CLI would run first; or one of those three directories
   exists and is not owned by root or is writable by its group or others;
 - `docker compose config` fails, which includes a remote `include` or `extends`
-  from Git or OCI, because Darkpanel turns both remote loaders off;
+  from Git or OCI, because Darkpanel turns both remote loaders off, and an
+  `env_file` that does not exist or cannot be read. The message names that file
+  and its service, unless its path in the Compose file holds a variable;
 - a service has a `provider` key, which would make Compose run a program on the
   host;
 - the resolved configuration has a key that Compose's documented schema does
@@ -371,8 +373,8 @@ recreated container loses its
 writable layer, and the plan says so, with the image each service runs.
 
 The update applies no configuration you have not reviewed: it refuses with
-`docker.compose_config_changed` when a service's configuration, as
-`docker compose config --hash` computes it from the project's files, differs
+`docker.compose_config_changed` when a service's configuration, as Compose
+hashes it from the project's files with the values of its env files, differs
 from the one its container runs with, when a service has no container, or
 when a container belongs to a service the files no longer declare. Run
 `docker.compose.up` first to apply the new configuration. It refuses with

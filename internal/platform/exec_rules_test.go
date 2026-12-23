@@ -108,6 +108,8 @@ func TestProductionRules(t *testing.T) {
 			{compose("-f", "/srv/a/c.yml", "pull"), true},
 			{compose("-f", "/srv/a/c.yml", "restart"), true},
 			{compose("-f", "/srv/a/c.yml", "config", "--format", "json"), true},
+			{compose("-f", "/srv/a/c.yml", "config", "--format", "json", "--no-interpolate"), true},
+			{compose("-f", "/srv/a/c.yml", "config", "--no-interpolate"), false},
 			{compose("-f", "c.yml", "up", "-d", "--no-build"), false},
 			{compose("up", "-d", "--no-build"), false},
 			{compose("-f", "/srv/a/c.yml", "exec", "web", "sh"), false},
@@ -421,6 +423,7 @@ func TestComposeConfigHash(t *testing.T) {
 		ok   bool
 	}{
 		{[]string{"config", "--hash", "*"}, true},
+		{[]string{"config", "--hash", "*", "--no-interpolate"}, false},
 		{[]string{"config", "--hash", "web"}, false},
 		{[]string{"config", "--hash"}, false},
 		{[]string{"config", "--hash", "*", "web"}, false},

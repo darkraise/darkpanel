@@ -177,6 +177,16 @@ func (h *dkHost) dk() dk {
 			}
 			return bytes.Clone(f.Data), nil
 		},
+		tryOpen: func(name string) error {
+			f, ok := h.files[name]
+			switch {
+			case !ok:
+				return &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+			case f.Mode.IsDir():
+				return &fs.PathError{Op: "read", Path: name, Err: syscall.EISDIR}
+			}
+			return nil
+		},
 		secrets: func(context.Context, core.Env, string) ([][]byte, error) { return h.secrets, nil },
 	}}
 }

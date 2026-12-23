@@ -325,7 +325,8 @@ func execMatchDocker(args []string) error {
 	if files == 0 {
 		return errExecVector
 	}
-	verbs := [][]string{{"up", "-d", "--no-build"}, {"down"}, {"pull"}, {"restart"}, {"config", "--format", "json"}, {"config", "--hash", "*"}}
+	verbs := [][]string{{"up", "-d", "--no-build"}, {"down"}, {"pull"}, {"restart"}, {"config", "--format", "json"},
+		{"config", "--format", "json", "--no-interpolate"}, {"config", "--hash", "*"}}
 	if slices.ContainsFunc(composeOrphanTrees, func(tree string) bool { return strings.HasPrefix(args[2], tree) }) {
 		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"})
 	}

@@ -93,38 +93,22 @@ func (k dk) prepareUpdate(ctx context.Context, env core.Env, project string) (co
 	return r, cs, services, nil
 }
 
-// checkConfigHash compares the configuration hash of each service, as
-// `config --hash *` computes it from the recorded files, with the
-// config-hash label of the service's containers. A service without a
-// container, a container of a service the files no longer declare, or a
-// different hash answers docker.compose_config_changed: up would apply
-// configuration nobody reviewed with docker.compose.up.
+// checkConfigHash compares the configuration hash of each service, as the
+// recorded files declare it now, with the config-hash label of the service's
+// containers. A service without a container, a container of a service the files
+// no longer declare, or a different hash answers docker.compose_config_changed:
+// up would apply configuration nobody reviewed with docker.compose.up.
 func (k dk) checkConfigHash(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) ([]string, error) {
 	name := r.Project.Name
-	args := composeArgs(r.Project, r.Profiles, "config", "--hash", "*")
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: composeDockerPath, Args: args})
+	want, err := composeHashes(ctx, env, r.Project, r.Profiles, nil)
 	if err != nil {
-		return nil, fmt.Errorf("docker: run compose config --hash: %w", err)
-	}
-	if res.ExitCode != 0 {
-		return nil, composeUnavailable("%s", composeFailureDetail("config", args, res.ExitCode))
-	}
-	want := map[string]string{}
-	for line := range strings.Lines(string(res.Stdout)) {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		service, hash, ok := strings.Cut(line, " ")
-		if !ok || service == "" || strings.TrimSpace(hash) == "" {
-			return nil, composeUnavailable("the configuration hashes of project %s could not be read", name)
-		}
-		want[service] = strings.TrimSpace(hash)
+		return nil, err
 	}
 	changed := func(format string, a ...any) error {
 		return refuse(errcode.DockerComposeConfigChanged, "%s; apply the configuration of project %s with docker.compose.up first, so an "+
 			"update never applies configuration nobody reviewed", fmt.Sprintf(format, a...), name)
 	}
+	var resolved map[string]string
 	seen := map[string]bool{}
 	for _, c := range cs {
 		labels := c.Config.Labels
@@ -133,11 +117,21 @@ func (k dk) checkConfigHash(ctx context.Context, env core.Env, r composeRun, cs 
 		}
 		service := labels[serviceLabel]
 		hash, ok := want[service]
-		switch {
-		case !ok:
+		if !ok {
 			return nil, changed("container %s belongs to service %s, which the project's files no longer declare", containerName(c), service)
-		case labels[configHashLabel] != hash:
-			return nil, changed("service %s runs a configuration other than the one the project's files declare now", service)
+		}
+		// Compose labels a container by the values its env files held, and
+		// config --hash takes such a file by its name. What Compose resolved
+		// from the files has the values in its place.
+		if labels[configHashLabel] != hash {
+			if resolved == nil {
+				if resolved, err = composeHashes(ctx, env, r.Project, r.Profiles, r.Resolved); err != nil {
+					return nil, err
+				}
+			}
+			if hash, ok = resolved[service]; !ok || labels[configHashLabel] != hash {
+				return nil, changed("service %s runs a configuration other than the one the project's files declare now", service)
+			}
 		}
 		seen[service] = true
 	}
@@ -148,6 +142,40 @@ func (k dk) checkConfigHash(ctx context.Context, env core.Env, r composeRun, cs 
 		}
 	}
 	return services, nil
+}
+
+// composeHashes is what `config --hash *` computes for each service from the
+// files of p, or from resolved in their place. It holds the values of env
+// files, so Compose reads it from its stdin and it is written nowhere.
+func composeHashes(ctx context.Context, env core.Env, p projectRow, profiles []string, resolved []byte) (map[string]string, error) {
+	if resolved != nil {
+		p.Files = []string{"/dev/stdin"}
+	}
+	args := composeArgs(p, profiles, "config", "--hash", "*")
+	res, err := env.Exec.Run(ctx, core.Cmd{Path: composeDockerPath, Args: args, Stdin: resolved})
+	if err != nil {
+		return nil, fmt.Errorf("docker: run compose config --hash: %w", err)
+	}
+	if res.ExitCode != 0 && resolved == nil {
+		return nil, composeUnavailable("%s", composeFailureDetail("config", args, res.ExitCode))
+	}
+	unreadable := composeUnavailable("the configuration hashes of project %s could not be read", p.Name)
+	if res.ExitCode != 0 {
+		return nil, unreadable
+	}
+	hashes := map[string]string{}
+	for line := range strings.Lines(string(res.Stdout)) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		service, hash, ok := strings.Cut(line, " ")
+		if !ok || service == "" || strings.TrimSpace(hash) == "" {
+			return nil, unreadable
+		}
+		hashes[service] = strings.TrimSpace(hash)
+	}
+	return hashes, nil
 }
 
 // Plan names the services whose images are pulled. An automatic update's

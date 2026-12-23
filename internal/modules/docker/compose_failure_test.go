@@ -3,6 +3,7 @@ package docker
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -49,6 +50,38 @@ func TestV1r05FailedConfigReportsOnlyTheExitStatus(t *testing.T) {
 				tc.code, strings.Join(composeArgs(p, nil, "config"), " "))
 			if got := errcode.From(err).Detail; got != want {
 				t.Errorf("detail %q, want %q", got, want)
+			}
+			v1r05Clean(t, err)
+		})
+	}
+}
+
+// The file is named as the Compose files write it, so a path that holds a
+// variable, whose value is another env file's, is left to the operator.
+func TestFailedConfigNamesTheEnvFileItNeeds(t *testing.T) {
+	const general = "to see why, run this on the host: "
+	for name, c := range map[string]struct{ service, want string }{
+		"gone":              {`"env_file": [{"path": "/srv/shop/.env", "required": true}, {"path": "/srv/shop/app.env", "required": true}]`, "env file /srv/shop/app.env of service web does not exist"},
+		"a directory":       {`"env_file": [{"path": "/srv/shop/dir.env", "required": false}]`, "env file /srv/shop/dir.env of service web cannot be read"},
+		"active profile":    {`"profiles": ["debug"], "env_file": [{"path": "/srv/shop/app.env", "required": true}]`, "env file /srv/shop/app.env of service web does not exist"},
+		"another profile":   {`"profiles": ["other"], "env_file": [{"path": "/srv/shop/app.env", "required": true}]`, general},
+		"not required":      {`"env_file": [{"path": "/srv/shop/app.env", "required": false}]`, general},
+		"variable":          {`"env_file": [{"path": "/srv/shop/${STAGE}.env", "required": true}]`, general},
+		"a pipe":            {`"env_file": [{"path": "/srv/shop/pipe.env", "required": true}]`, general},
+		"every file there":  {`"env_file": [{"path": "/srv/shop/.env", "required": true}]`, general},
+		"unexpected answer": {`"env_file": "/srv/shop/app.env"`, general},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, profiles := newDKHost(t), []string{"debug"}
+			p := ccProject(t, h, "shop")
+			h.files["/srv/shop/dir.env"], h.files["/srv/shop/pipe.env"] = dkFile{Mode: ccDirMode}, dkFile{Mode: fs.ModeNamedPipe | 0o600}
+			h.results[cuKey(composeArgs(p, profiles, "config", "--format", "json"))] = core.CmdResult{ExitCode: 1, Stderr: v1r05Stderr()}
+			h.results[cuKey(composeArgs(p, profiles, "config", "--format", "json", "--no-interpolate"))] =
+				core.CmdResult{Stdout: []byte(`{"name": "shop", "services": {"db": {"image": "postgres:17"}, "web": {` + c.service + `}}}`)}
+			_, err := ccPrepare(h, "shop", &profiles)
+			ccRefused(t, err, errcode.DockerComposeUnavailable, c.want)
+			if c.want == general && strings.Contains(errcode.From(err).Detail, "env file") {
+				t.Errorf("error %q names an env file", errcode.From(err).Detail)
 			}
 			v1r05Clean(t, err)
 		})

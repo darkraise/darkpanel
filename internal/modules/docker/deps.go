@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ type deps struct {
 	docker   dockerAPI
 	lstat    func(name string) (fs.FileInfo, error)                                        // os.Lstat; Sys() is *syscall.Stat_t in production
 	readFile func(name string) ([]byte, error)                                             // os.ReadFile
+	tryOpen  func(name string) error                                                       // tryOpen
 	secrets  func(ctx context.Context, env core.Env, containerID string) ([][]byte, error) // production: the source registered for the container's module
 }
 
@@ -122,6 +124,23 @@ func newDockerClient(socket string) dockerAPI { return dockerClient{dockerapi.Ne
 // missing socket.
 const absentSocket = "/nonexistent/darkpanel/docker.sock"
 
+// tryOpen is why Compose cannot read the env file at name, or the file a link
+// there leads to. It opens that once and reads nothing: O_NONBLOCK keeps a pipe
+// from blocking the open, and the type is that of the open file. A pipe or a
+// device passes, because Compose reads those as well.
+func tryOpen(name string) error {
+	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC|syscall.O_NOCTTY, 0) //nolint:gosec // G304: a path the project's Compose files name
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err == nil && info.IsDir() {
+		err = &fs.PathError{Op: "read", Path: name, Err: syscall.EISDIR}
+	}
+	return err
+}
+
 // productionDK wires the module to the host's Docker daemon and file system.
 func productionDK() dk {
 	socket := dockerapi.DefaultSocket
@@ -133,6 +152,7 @@ func productionDK() dk {
 		docker:   client,
 		lstat:    os.Lstat,
 		readFile: os.ReadFile,
+		tryOpen:  tryOpen,
 		secrets:  logSecretRegistry.secretsVia(client),
 	}}
 }
