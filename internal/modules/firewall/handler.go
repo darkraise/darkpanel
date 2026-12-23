@@ -253,10 +253,10 @@ func (m mutation[In]) Revert(ctx context.Context, env core.Env, snapshot []byte)
 	return revert(ctx, env, m.f.d, snapshot)
 }
 
-// Observe reads the resource of one effect (observe).
+// Observe reads the resource of one effect (observeMade).
 func (m mutation[In]) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
 	defer m.f.lockRead()()
-	return observe(ctx, env, m.f.d, e)
+	return observeMade(ctx, env, m.f.d, e)
 }
 
 // run makes a prepared change, each step a journaled effect (spec 2.5),

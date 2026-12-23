@@ -236,7 +236,7 @@ func TestRevertWireGuard(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, snap := rvTestSetup(t)
-			rvTestRemoveOwnRule(h)
+			rvTestConflict(h)
 			h.loaded = fwstate.Loaded{Variant: "nft", V6: fhParse(t, fhSave),
 				V4: fhParse(t, "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n"+tt.rule+"\nCOMMIT\n")}
 			h.sysctl["net/ipv4/conf/wg-office/rp_filter"], h.sysctl["net/ipv4/conf/tailscale0/rp_filter"] = "0", "0"

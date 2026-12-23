@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
-	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 )
 
@@ -37,30 +36,27 @@ func TestW11c11FailedRestoreRevertsTheEnable(t *testing.T) {
 	}
 }
 
-// IPv4 has loaded when the IPv6 restore fails, so the one effect covering both
-// families matches neither its before-state nor its after-state. An unresolved
-// effect blocks the whole revert (spec 1.2), so the IPv4 chains stay loaded.
-func TestW11c11FailedIPv6RestoreLeavesTheChangeForRepair(t *testing.T) {
+// TestW11c11FailedIPv6RestoreRevertsTheEnable: IPv4 has loaded when the IPv6 load
+// fails. One effect covers both families, and with one of them as before and the other
+// as intended it counts as made, so the change is undone and no chain stays.
+func TestW11c11FailedIPv6RestoreRevertsTheEnable(t *testing.T) {
 	h := deeNewHost(t)
 	exec := &w11c11FailRestore{deeHost: h, program: "/ip6tables-nft-restore"}
 	eng := deeEngineWith(t, h, exec)
 	_, cv, err := deePlanApply(t, eng, "firewall.docker.enable", `{}`)
-	if err != nil || !exec.failed || cv.State != core.StateNeedsRepair {
-		t.Fatalf("enable = %+v, %v (restore failed: %v); want needs_repair", cv, err, exec.failed)
-	}
-	if cv.Error == nil || cv.Error.Code != string(errcode.NeedsRepair) || cv.Error.Cause != string(errcode.ChangeRevertFailed) {
-		t.Errorf("change error = %+v, want core.needs_repair caused by change.revert_failed", cv.Error)
+	if err != nil || !exec.failed || cv.State != core.StateReverted {
+		t.Fatalf("enable = %+v, %v, %+v (restore failed: %v); want reverted", cv, err, cv.Error, exec.failed)
 	}
 	effects, err := eng.Effects(context.Background(), cv.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	i := slices.IndexFunc(effects, func(e core.EffectView) bool { return e.Resource == blockChainsResource })
-	if i < 0 || effects[i].State != core.EffectUnresolved || effects[i].Reason != core.ReasonAmbiguous {
-		t.Errorf("effects = %+v, want %s unresolved as ambiguous", effects, blockChainsResource)
+	if i < 0 || effects[i].State != core.EffectUndone {
+		t.Errorf("effects = %+v, want %s undone", effects, blockChainsResource)
 	}
-	if !deChainsLoaded(h.loaded.V4) || deChainsLoaded(h.loaded.V6) {
-		t.Errorf("owned chains = %v, want the IPv4 chains kept and no IPv6 chains", deeOwnedChains(h))
+	if owned := deeOwnedChains(h); len(owned) != 0 {
+		t.Errorf("the revert left the chains %v loaded", owned)
 	}
 }
 

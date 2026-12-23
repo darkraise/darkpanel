@@ -47,9 +47,15 @@ func inverse(ctx context.Context, env core.Env, d deps, snap snapshot, e core.Ef
 		return nil
 	}
 	if noun == nounGate {
-		// What the snapshot holds of the gate counts, and not the state that the
-		// effect found: a table that was not the one of its file has no text.
-		if err := undoGate(ctx, env, snap.State.Gate, e.Resource); err != nil {
+		// The gate's three parts are undone together, also one that has no effect:
+		// a host that started in the middle of the change has loaded the table from
+		// the file. What the snapshot holds counts, and not the state that the effect
+		// found: a table that was not the one of its file has no text.
+		cur, err := d.readLoaded(ctx, env)
+		if err == nil {
+			err = fw{d: d}.settleGate(ctx, env, snap.State.Gate, cur)
+		}
+		if err != nil {
 			return fmt.Errorf("firewall: undo effect %d (%s): %w", e.Seq, e.Resource, err)
 		}
 		return nil

@@ -184,7 +184,7 @@ func (f fw) keepForeign(ctx context.Context, env core.Env, owner string, known [
 	if err := transition(); err != nil {
 		return false, err
 	}
-	return reloadDockerUser(ctx, env, owner, cur.Variant, rec)
+	return reloadDockerUser(ctx, env, owner, cur.Variant, rec, foreignRecord{})
 }
 
 // mergeLayouts combines the layouts an earlier attempt recorded with those
@@ -240,7 +240,8 @@ func mergeLayouts(rec, cur map[fwstate.Family]dockerfw.Layout) map[fwstate.Famil
 // family is reloaded with the record merged with the loaded chain, as
 // keepForeign merges a record an earlier attempt left.
 //
-// With keepLoaded, the reload only puts back the rules the record adds: each
+// With keepLoaded the record stays, with its known files alone, and the reload only
+// puts back the rules the record adds: each
 // family keeps the non-foreign lines its chain holds now in place of the
 // record's block, and a family whose chain already holds every recorded
 // rule is not reloaded. That is for a record whose transition is being
@@ -305,7 +306,11 @@ func (f fw) finishForeign(ctx context.Context, env core.Env, owner string, keepL
 		rec.Block = block
 	}
 	rec.Layouts = merged
-	return reloadDockerUser(ctx, env, owner, cur.Variant, rec)
+	rest := foreignRecord{}
+	if keepLoaded {
+		rest.Known = rec.Known
+	}
+	return reloadDockerUser(ctx, env, owner, cur.Variant, rec, rest)
 }
 
 // ownLines returns the save text of the rules of c that are not foreign to
@@ -325,9 +330,10 @@ func ownLines(c *netfilter.Chain, known []netfilter.Rule, fam fwstate.Family) []
 }
 
 // reloadDockerUser loads, IPv4 first, the DOCKER-USER of each family rec
-// has a layout for, and deletes owner's record once every family loaded. A
-// failed load keeps the record and loads no later family.
-func reloadDockerUser(ctx context.Context, env core.Env, owner, variant string, rec foreignRecord) (interleaved bool, err error) {
+// has a layout for, and once every family loaded leaves rest of owner's record, or
+// none when rest knows no files. A failed load keeps the record and loads no later
+// family.
+func reloadDockerUser(ctx context.Context, env core.Env, owner, variant string, rec, rest foreignRecord) (interleaved bool, err error) {
 	for _, fam := range preserveFamilies {
 		layout, ok := rec.Layouts[fam]
 		if !ok {
@@ -344,8 +350,10 @@ func reloadDockerUser(ctx context.Context, env core.Env, owner, variant string, 
 				"family", fam, "order", layout.Order)
 		}
 	}
-	if err := deleteForeign(ctx, env.DB, owner); err != nil {
-		return false, err
+	if len(rest.Known) > 0 {
+		err = putForeign(ctx, env.DB, owner, rest, env.Clock.Now())
+	} else {
+		err = deleteForeign(ctx, env.DB, owner)
 	}
-	return interleaved, nil
+	return interleaved && err == nil, err
 }

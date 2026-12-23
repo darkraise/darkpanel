@@ -84,6 +84,14 @@ func rvTestRemoveOwnRule(h *fakeHost) {
 	h.setState(s)
 }
 
+// rvTestConflict sets the default that the change has set to a third value, as an
+// operator would.
+func rvTestConflict(h *fakeHost) {
+	s := h.state()
+	s.Output = "REJECT"
+	h.setState(s)
+}
+
 func rvTestNoPostHashes(t *testing.T, h *fakeHost) {
 	t.Helper()
 	if err := h.db.Write(context.Background(), func(tx *sql.Tx) error {
@@ -148,21 +156,24 @@ func TestRevert(t *testing.T) {
 		},
 		{
 			name:        "conflict, guard passes: the rest undone, the conflict left",
+			set:         func(_ *testing.T, h *fakeHost, _ snapshot) { rvTestConflict(h) },
+			wantEffects: []rvTestEffect{{1, core.EffectUndone, "", ""}, {2, core.EffectUnresolved, core.ReasonConflict, `"REJECT"`}},
+			wantRuns:    []string{strings.Join(model.DeleteArgs(efTestRule), " ")}, wantGuard: 1, wantPinned: true,
+		},
+		{
+			// Somebody has removed the change's rule, or an undo that was cut off has.
+			name:        "one effect is as before already: undone",
 			set:         func(_ *testing.T, h *fakeHost, _ snapshot) { rvTestRemoveOwnRule(h) },
-			wantEffects: []rvTestEffect{{1, core.EffectUnresolved, core.ReasonConflict, "null"}, {2, core.EffectUndone, "", ""}},
-			wantRuns:    []string{"default allow outgoing"}, wantGuard: 1, wantPinned: true,
-			// The operator's removal of the change's rule and the undone
-			// default leave the files as the snapshot holds them.
-			wantRestored: true,
+			wantEffects: undone, wantRuns: []string{"default allow outgoing"}, wantRestored: true,
 		},
 		{
 			name: "conflict, guard fails: emergency restore",
 			set: func(_ *testing.T, h *fakeHost, _ snapshot) {
-				rvTestRemoveOwnRule(h)
+				rvTestConflict(h)
 				h.guardOK, h.guardDetail = false, "ssh from 203.0.113.7 is dropped"
 			},
 			wantOverride: true, wantRestored: true, wantGuard: 1, wantPinned: true,
-			wantEffects: []rvTestEffect{{1, core.EffectUnresolved, core.ReasonConflict, "null"}, {2, core.EffectUndone, "", ""}},
+			wantEffects: []rvTestEffect{{1, core.EffectUndone, "", ""}, {2, core.EffectUnresolved, core.ReasonConflict, `"REJECT"`}},
 		},
 		{
 			name: "unresolved at start, guard passes: nothing written",
@@ -222,11 +233,11 @@ func TestRevert(t *testing.T) {
 		{
 			name: "guard cannot be evaluated: treated as failing",
 			set: func(_ *testing.T, h *fakeHost, _ snapshot) {
-				rvTestRemoveOwnRule(h)
+				rvTestConflict(h)
 				h.guardErr = errors.New("routes unreadable")
 			},
 			wantOverride: true, wantRestored: true, wantGuard: 1, wantPinned: true,
-			wantEffects: []rvTestEffect{{1, core.EffectUnresolved, core.ReasonConflict, "null"}, {2, core.EffectUndone, "", ""}},
+			wantEffects: []rvTestEffect{{1, core.EffectUndone, "", ""}, {2, core.EffectUnresolved, core.ReasonConflict, `"REJECT"`}},
 		},
 		{
 			name: "an effect cannot be observed: left as uncertain",
@@ -432,10 +443,10 @@ func TestAxRevertFinishesAnInterruptedEmergencyRestore(t *testing.T) {
 	}{
 		{
 			name: "over a conflict",
-			set:  rvTestRemoveOwnRule,
+			set:  rvTestConflict,
 			wantEffects: []rvTestEffect{
-				{1, core.EffectUnresolved, core.ReasonConflict, "null"},
-				{2, core.EffectUndone, "", ""},
+				{1, core.EffectUndone, "", ""},
+				{2, core.EffectUnresolved, core.ReasonConflict, `"REJECT"`},
 			},
 		},
 		{
@@ -618,7 +629,7 @@ func TestRevertReaddsAManualRuleWithoutItsComment(t *testing.T) {
 func TestRevertOverrideDetailUnread(t *testing.T) {
 	ctx := context.Background()
 	h, snap := rvTestSetup(t)
-	rvTestRemoveOwnRule(h)
+	rvTestConflict(h)
 	h.guardOK = false
 	d := h.deps()
 	readConfig, readLoaded := d.readConfig, d.readLoaded

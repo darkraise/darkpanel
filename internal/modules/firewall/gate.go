@@ -550,34 +550,6 @@ func (f fw) settleGate(ctx context.Context, env core.Env, was *snapshotGate, cur
 	return nil
 }
 
-// undoGate undoes one of the gate's effects with what the change's snapshot holds.
-// The table follows the file, so it is loaded again also where only the file was
-// there before.
-func undoGate(ctx context.Context, env core.Env, was *snapshotGate, resource string) error {
-	var g snapshotGate
-	if was != nil {
-		g = *was
-	}
-	switch {
-	case resource == deGateFile:
-		return writeGate(ctx, env, g.File)
-	case resource == deGateUnit:
-		return setGateUnit(ctx, env, g.Unit)
-	case was != nil && g.File == nil:
-		return nil
-	}
-	return nftGate(ctx, env, g.File)
-}
-
-// gateUndone reports whether now is what undoGate leaves of the effect e, so that
-// an undo that was cut off can run again.
-func gateUndone(was *snapshotGate, e core.Effect, now core.StateDoc) bool {
-	if e.Resource == deGateTable && was != nil && was.File != nil {
-		return jsonEqual(now.State, mustJSON(gateHash(withGateText(nil, was.File))))
-	}
-	return isGate(e.Resource) && stateEqual(now, e.Before)
-}
-
 // repairGate is the change of a repair that only writes and loads the gate.
 func (f fw) repairGate(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) (change, error) {
 	c := change{gateOnly: true}

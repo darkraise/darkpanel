@@ -39,11 +39,18 @@ type kfwPlan struct {
 }
 
 // kfwPlanOf plans a restore or undo that takes the after files from now to
-// after (absent or missing entries are files without a block), leaves UFW
-// enabled or not and IPv6 on or off, and, when flush, runs a transition that
-// rewrites DOCKER-USER, over the loaded state before.
-func kfwPlanOf(now, after map[string]core.RestoreEntry, enabled, ipv6, flush bool, before fwstate.Loaded) kfwPlan {
-	p := kfwPlan{block: map[fwstate.Family][]netfilter.Rule{}, next: map[fwstate.Family][]string{}, before: before}
+// after (absent or missing entries are files without a block), leaves the block of
+// the files loaded or not and IPv6 on or off, and, when flush, runs a transition
+// that rewrites DOCKER-USER, over the loaded state before. The rules of the files
+// in known are the block's as well.
+func kfwPlanOf(now, after map[string]core.RestoreEntry, known [][]byte, loaded, ipv6, flush bool, before fwstate.Loaded) kfwPlan {
+	p := kfwPlan{block: map[fwstate.Family][]netfilter.Rule{}, next: map[fwstate.Family][]string{}, known: slices.Clone(known), before: before}
+	for _, file := range known {
+		rules, _ := kfwBlockRules(file)
+		for _, fam := range preserveFamilies {
+			p.block[fam] = append(p.block[fam], rules...)
+		}
+	}
 	afterBlock := map[fwstate.Family][]netfilter.Rule{}
 	holds := map[fwstate.Family]bool{}
 	for i, fam := range preserveFamilies {
@@ -64,7 +71,7 @@ func kfwPlanOf(now, after map[string]core.RestoreEntry, enabled, ipv6, flush boo
 			holds[fam] = holds[fam] && !holdsMark(file.Data, fam)
 		}
 	}
-	p.loads = enabled && (holds[fwstate.V4] || (ipv6 && holds[fwstate.V6]))
+	p.loads = loaded && (holds[fwstate.V4] || (ipv6 && holds[fwstate.V6]))
 	if p.loads {
 		for _, fam := range preserveFamilies {
 			if !holds[fam] || (fam == fwstate.V6 && before.V6 == nil) {
@@ -280,6 +287,10 @@ func (f fw) finishRecordedLogged(ctx context.Context, env core.Env, owner string
 // load is handed to the revert's own keepForeign, which loads its rules with
 // the revert's; when it cannot be handed over, the intent keeps owning it. A
 // cleanup the revert runs itself records its own intent again.
+//
+// What the record says of the block's rules stays until the revert has ended
+// (knownBlocks): the cleanup may have taken the block out of the files and not yet
+// out of the kernel, and its lines there are nobody else's.
 func (f fw) endChangeCleanup(ctx context.Context, env core.Env) error {
 	if env.ChangeID == "" {
 		return nil
@@ -292,6 +303,16 @@ func (f fw) endChangeCleanup(ctx context.Context, env core.Env) error {
 		}
 	}
 	return endCleanup(ctx, env.DB, env.ChangeID)
+}
+
+// knownBlocks are the after files whose block an attempt to undo the change, or its
+// cleanup, may have left in the kernel although the files on disk no longer have it.
+func knownBlocks(ctx context.Context, env core.Env) ([][]byte, error) {
+	if env.ChangeID == "" {
+		return nil, nil
+	}
+	rec, _, err := foreignOf(ctx, env.DB, env.ChangeID)
+	return rec.Known, err
 }
 
 // kfwUndoOrder returns made with each Docker chains effect that found the
@@ -329,10 +350,12 @@ func kfwUndoOrder(made []core.Effect) []core.Effect {
 }
 
 // undoKeepingForeign runs the inverses of the made effects not in
-// conflicts, newest first, and for a repair's snapshot then loads its
+// conflicts or back, newest first, and for a repair's snapshot then loads its
 // before-image, keeping the foreign DOCKER-USER rules that a reload or the
-// image flushes.
-func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot, made []core.Effect, conflicts map[int]core.EffectOutcome) error {
+// image flushes. When the change or an earlier undo of it was cut off, which may have
+// been in the middle of a ufw command, UFW is reloaded unless it is in step.
+func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot, made []core.Effect, conflicts map[int]core.EffectOutcome, back map[int]bool) error {
+	cut := len(back) > 0 || snap.PostHashes == nil
 	var undone []core.Effect
 	for _, e := range made {
 		if _, ok := conflicts[e.Seq]; !ok {
@@ -340,10 +363,13 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 		}
 	}
 	body := func() error {
-		if err := undoNewestFirst(ctx, env, f.d, snap, kfwUndoOrder(made), conflicts); err != nil {
+		if err := f.undoNewestFirst(ctx, env, snap, kfwUndoOrder(made), conflicts, back); err != nil {
 			return err
 		}
 		if snap.State.Image == nil || snap.State.Live {
+			if cut {
+				return f.reloadUnlessInSync(ctx, env)
+			}
 			return nil
 		}
 		switch changed, err := imageFilesChanged(f.d, snap); {
@@ -367,8 +393,12 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 	if err != nil {
 		return fmt.Errorf("firewall: read the loaded state to keep foreign DOCKER-USER rules: %w", err)
 	}
+	known, err := knownBlocks(ctx, env)
+	if err != nil {
+		return err
+	}
 	after := maps.Clone(cfg.Files)
-	enabled, flush := cfg.Enabled, false
+	enabled, flush := cfg.Enabled, cut
 	for _, e := range undone {
 		noun, ident, err := splitResource(e.Resource)
 		if err != nil {
@@ -389,7 +419,7 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 			flush = true
 		}
 	}
-	p := kfwPlanOf(cfg.Files, after, enabled, cfg.IPv6, flush, cur)
+	p := kfwPlanOf(cfg.Files, after, known, enabled, cfg.IPv6, flush, cur)
 	if slices.ContainsFunc(undone, func(e core.Effect) bool { return e.Resource == blockChainsResource }) {
 		p.dropNextWithoutChains(snap.State.Image)
 	}

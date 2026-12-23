@@ -222,6 +222,40 @@ func sysctlDoc(ctx context.Context, env core.Env, key string) (core.StateDoc, er
 	return core.StateDoc{State: mustJSON(v)}, nil
 }
 
+// observeMade is observe for deciding whether an effect was made, by the engine and
+// by an undo. The call of an effect on several parts, such as the rules of both
+// families, can be cut off between them: with some parts as before and the others as
+// intended it counts as made, because its undo brings all of them back from there.
+func observeMade(ctx context.Context, env core.Env, d deps, e core.Effect) (core.Observation, error) {
+	obs, err := observe(ctx, env, d, e)
+	if err == nil && e.After != nil && partsMade(e.Before.State, e.After.State, obs.Current.State) {
+		obs.Current.State = e.After.State
+	}
+	return obs, err
+}
+
+// partsMade reports whether cur is a JSON object of which every member is that of
+// before or that of after, and not all are those of before.
+func partsMade(before, after, cur json.RawMessage) bool {
+	var b, a, c map[string]json.RawMessage
+	if json.Unmarshal(before, &b) != nil || json.Unmarshal(after, &a) != nil || json.Unmarshal(cur, &c) != nil {
+		return false
+	}
+	made := false
+	for _, parts := range []map[string]json.RawMessage{b, a, c} {
+		for name := range parts {
+			switch {
+			case jsonEqual(c[name], b[name]):
+			case jsonEqual(c[name], a[name]):
+				made = true
+			default:
+				return false
+			}
+		}
+	}
+	return made
+}
+
 // observe reads the resource of one effect (the Observer of every firewall
 // action, spec 1.2 and 2.5). Current has the shape of the effect's Before,
 // After and Post. A rule creation reports how many rules its id matches,

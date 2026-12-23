@@ -156,6 +156,11 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 	if err != nil {
 		return rep, fmt.Errorf("firewall: restore: %w", err)
 	}
+	if recorded && tr == fwstate.TransEnable && ufwRunning(before) {
+		// The attempt that was cut off has started UFW, and a second start would
+		// load nothing.
+		tr = fwstate.TransReload
+	}
 	if snap.State.Image == nil {
 		cfgS, err := snapshotStart(snap)
 		if err != nil {
@@ -194,8 +199,12 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 			restored[e.Path] = e
 		}
 	}
+	known, err := knownBlocks(ctx, env)
+	if err != nil {
+		return rep, err
+	}
 	cfgS, startErr := snapshotStart(snap)
-	kp := kfwPlanOf(onDisk, restored, snap.State.Enabled, startErr == nil && cfgS.IPv6, true, before)
+	kp := kfwPlanOf(onDisk, restored, known, snap.State.Enabled, startErr == nil && cfgS.IPv6, true, before)
 	// A declaration of DOCKER-USER flushes the chain, and with no block loaded
 	// afterwards nothing would load its foreign rules back.
 	if snap.State.Live && !kp.loads {

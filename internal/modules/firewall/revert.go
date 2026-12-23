@@ -63,17 +63,20 @@ type effectOverwrite struct {
 // revert reverts a firewall change from its snapshot (spec 2.5, revert of
 // a change; spec 1.2, one precedence rule), deciding before it writes:
 //
-//  1. Check: every made effect is observed against its Post; one that
-//     differs is a conflict, left in place. An effect already unresolved
-//     (or still intended) blocks every write.
-//  2. Whole restore, when nothing is unresolved, nothing conflicts and
+//  1. Check: every made effect is observed against its Post. One that is as
+//     before the change already is undone: an attempt that was cut off has done
+//     it, or somebody by hand. Any other difference is a conflict, left in
+//     place. An effect already unresolved (or still intended) blocks every
+//     write.
+//  2. Whole restore, when nothing is unresolved, undone or in conflict and
 //     every state file's hash equals the post-apply hash (after a mid-apply
 //     crash: the hash expected after the last settled effect; with neither
 //     recorded, never).
 //  3. Otherwise the inverses of the made effects, newest first, skipping
-//     conflicts and stopping at the first failure, then "ufw reload" when
-//     a rule, default or logging inverse ran on an active UFW after a change
-//     that ran a UFW transition, and, for a
+//     conflicts and what is undone and stopping at the first failure, then "ufw
+//     reload" when a rule, default or logging inverse ran on an active UFW after
+//     a change that ran a UFW transition, or when the change or its undo was cut
+//     off and the loaded chains are not what the files say, and, for a
 //     repair's snapshot, the before-image loaded over the loaded chains
 //     while every state file is as the snapshot captured it. A changed
 //     file is an edit whose rules the image would drop from the loaded
@@ -96,6 +99,15 @@ type effectOverwrite struct {
 // it changed no rule of UFW, and the rules of its host may not be Darkpanel's to
 // settle.
 func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.RevertOutcome, error) {
+	out, err := revertChange(ctx, env, d, snapBytes)
+	if err == nil && env.ChangeID != "" {
+		// Until here it tells the block's rules from those of others (endChangeCleanup).
+		err = deleteForeign(ctx, env.DB, env.ChangeID)
+	}
+	return out, err
+}
+
+func revertChange(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.RevertOutcome, error) {
 	snap, err := getSnapshot(ctx, env.DB, string(snapBytes))
 	if err != nil {
 		return core.RevertOutcome{}, fmt.Errorf("firewall: revert: %w", err)
@@ -131,16 +143,25 @@ func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.R
 	}
 
 	apart := apartAlone(effects)
-	conflicts := map[int]core.EffectOutcome{}
+	conflicts, back := map[int]core.EffectOutcome{}, map[int]bool{}
+	first := map[string]core.StateDoc{} // each resource as the change found it
 	for _, e := range made {
-		obs, err := observe(ctx, env, d, e)
+		if _, ok := first[e.Resource]; !ok {
+			first[e.Resource] = e.Before
+		}
+		if isPin(e.Resource) || isGate(e.Resource) {
+			// Their undo brings them back from any state.
+			continue
+		}
+		obs, err := observeMade(ctx, env, d, e)
 		switch {
-		case err == nil && (isPin(e.Resource) || gateUndone(snap.State.Gate, e, obs.Current)):
-			// Their undo can run twice, so one that was cut off comes to its end.
 		case err != nil:
 			env.Log.Warn("firewall: revert cannot observe an effect", "change", env.ChangeID, "effect", e.Seq, "error", err)
 			conflicts[e.Seq] = core.EffectOutcome{Seq: e.Seq, State: core.EffectUnresolved, Reason: core.ReasonUncertain}
-		case e.Post == nil || !stateEqual(obs.Current, *e.Post):
+		case e.Post != nil && stateEqual(obs.Current, *e.Post):
+		case stateEqual(obs.Current, e.Before), stateEqual(obs.Current, first[e.Resource]):
+			back[e.Seq] = true
+		default:
 			cur := obs.Current
 			conflicts[e.Seq] = core.EffectOutcome{Seq: e.Seq, State: core.EffectUnresolved, Reason: core.ReasonConflict, Current: &cur}
 		}
@@ -150,20 +171,18 @@ func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.R
 	switch {
 	case len(blocked) > 0:
 	case apart:
-		writeErr = undoNewestFirst(ctx, env, d, snap, made, conflicts)
-	default:
-		if len(conflicts) == 0 && hashesAsApplied(d, snap, made) {
-			rep, err := restore(ctx, env, d, snap)
-			if err == nil {
-				logVanished(env, rep.Vanished)
-				if len(rep.Interleaved) > 0 {
-					err = interleavedError(rep.Interleaved)
-				}
+		writeErr = f.undoNewestFirst(ctx, env, snap, made, conflicts, back)
+	case len(conflicts)+len(back) == 0 && hashesAsApplied(d, snap, made):
+		rep, err := restore(ctx, env, d, snap)
+		if err == nil {
+			logVanished(env, rep.Vanished)
+			if len(rep.Interleaved) > 0 {
+				err = interleavedError(rep.Interleaved)
 			}
-			writeErr = err
-		} else {
-			writeErr = f.undoKeepingForeign(ctx, env, snap, made, conflicts)
 		}
+		writeErr = err
+	default:
+		writeErr = f.undoKeepingForeign(ctx, env, snap, made, conflicts, back)
 	}
 	writeErr = errors.Join(writeErr, cleanupErr)
 	if len(blocked) == 0 && len(conflicts) == 0 && writeErr == nil {
@@ -325,21 +344,23 @@ func expectedHashes(snap snapshot, made []core.Effect) map[string]string {
 // undoNewestFirst runs the inverses of the made effects not in conflicts,
 // newest first, stopping at the first failure, then reloads an active UFW when
 // a ufw inverse ran or a file came back and the change ran a UFW transition. A
-// before-image brings back what a file does without that.
-func undoNewestFirst(ctx context.Context, env core.Env, d deps, snap snapshot, made []core.Effect, conflicts map[int]core.EffectOutcome) error {
-	reload, files := false, false
+// before-image brings back what a file does without that. Those in back are as
+// before already and are left alone, but for UFW's state, after which the sysctl
+// values may still be missing. The gate comes back or goes as one.
+func (f fw) undoNewestFirst(ctx context.Context, env core.Env, snap snapshot, made []core.Effect, conflicts map[int]core.EffectOutcome, back map[int]bool) error {
+	reload, files, gate := false, false, false
 	// A live change and a default change make no such effect: their inverses
 	// run live, or restart UFW through "ufw default" itself.
 	transition := slices.ContainsFunc(made, func(e core.Effect) bool { return e.Resource == resourceEnabled })
 	for i := len(made) - 1; i >= 0; i-- {
 		e := made[i]
-		if _, ok := conflicts[e.Seq]; ok {
+		if _, ok := conflicts[e.Seq]; ok || back[e.Seq] && e.Resource != resourceEnabled || gate && isGate(e.Resource) {
 			continue
 		}
-		if err := inverse(ctx, env, d, snap, e); err != nil {
+		if err := inverse(ctx, env, f.d, snap, e); err != nil {
 			return err
 		}
-		reload = reload || ufwEffect(e)
+		reload, gate = reload || ufwEffect(e), gate || isGate(e.Resource)
 		switch noun, _, _ := splitResource(e.Resource); noun {
 		case nounFile:
 			files = snap.State.Image == nil
@@ -348,9 +369,26 @@ func undoNewestFirst(ctx context.Context, env core.Env, d deps, snap snapshot, m
 		}
 	}
 	if (reload || files) && transition {
-		return reloadIfActive(ctx, env, d)
+		return reloadIfActive(ctx, env, f.d)
 	}
 	return nil
+}
+
+// reloadUnlessInSync reloads UFW when the loaded chains are not what its files say.
+func (f fw) reloadUnlessInSync(ctx context.Context, env core.Env) error {
+	cfg, err := f.d.readConfig(f.d.root)
+	if err != nil {
+		return fmt.Errorf("firewall: read the configured state after the undo: %w", err)
+	}
+	st, err := f.d.readLoaded(ctx, env)
+	if err != nil {
+		return fmt.Errorf("firewall: read the loaded state after the undo: %w", err)
+	}
+	diffs, err := f.syncDiffs(cfg, st)
+	if err != nil || len(diffs) == 0 {
+		return err
+	}
+	return reloadIfActive(ctx, env, f.d)
 }
 
 // ufwEffect reports whether undoing e changes a rule of UFW, a default or the

@@ -475,9 +475,7 @@ func TestKfwReloadsRecorded(t *testing.T) {
 func TestKfwEmergencyOrder(t *testing.T) {
 	ctx := context.Background()
 	h, d, snap := kfwRevertHost(t)
-	s := h.state()
-	s.Output = "ACCEPT"
-	h.setState(s)
+	rvTestConflict(h)
 	h.guardOK, h.guardDetail = false, "the guard fails"
 	kfwSet(t, h, kfwWith(kfwBlockLines, 1, kfwForeign), true)
 	out, err := revert(ctx, h.env(), d, []byte(snap.ID))
