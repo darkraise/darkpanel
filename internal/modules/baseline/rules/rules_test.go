@@ -246,7 +246,7 @@ const (
 	low      = report.SeverityLow
 )
 
-var allCases = [][]testCase{sshCases, accountCases, updateCases, portCases, dockerCases}
+var allCases = [][]testCase{sshCases, accountCases, updateCases, portCases, dockerCases, fileCases, kernelCases}
 
 func (c testCase) run(t *testing.T) Outcome {
 	t.Helper()

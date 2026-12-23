@@ -29,7 +29,7 @@ type Check struct {
 }
 
 // groups are the checks in the order the report shows them.
-var groups = [...][]Check{sshChecks, accountChecks, updateChecks, portChecks, dockerChecks}
+var groups = [...][]Check{sshChecks, accountChecks, updateChecks, portChecks, dockerChecks, fileChecks, kernelChecks}
 
 // Checks lists the checks in the order the report shows them.
 func Checks() []Check { return slices.Concat(groups[:]...) }
