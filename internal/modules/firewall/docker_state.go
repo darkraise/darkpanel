@@ -183,9 +183,9 @@ func (f fw) dockerStored(ctx context.Context, env core.Env, cur fwstate.Loaded) 
 
 // dockerState reads the Docker state of the host whose loaded firewall is
 // cur. An unreachable daemon is not an error, so the integration can still be
-// turned off, and a stopped one is not started; every other failure is an error. The interfaces are read before the
-// networks, so that a network made in between is not taken for a bridge of
-// somebody else's.
+// turned off, and one that somebody has stopped is not started; every other
+// failure is an error. The interfaces are read before the networks, so that a
+// network made in between is not taken for a bridge of somebody else's.
 func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (dockerState, error) {
 	st, err := f.dockerStored(ctx, env, cur)
 	if err != nil {

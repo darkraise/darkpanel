@@ -356,7 +356,7 @@ func (f fw) unpin(ctx context.Context, env core.Env) error {
 			file = core.RestoreEntry{Path: file.Path}
 		}
 		if err := env.Files.Restore(ctx, ID, file); err != nil {
-			return fmt.Errorf("firewall: write %s: %w", dockerfw.DaemonFile, err)
+			return errcode.New(errcode.FirewallUnsupportedIntegration, "Darkpanel's line cannot be taken out of "+dockerfw.DaemonFile+": "+strings.TrimPrefix(err.Error(), "platform: "))
 		}
 	}
 	host.Pinned, host.PinCreated = false, false

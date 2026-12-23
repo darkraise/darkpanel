@@ -411,8 +411,19 @@ func TestPinNotWritten(t *testing.T) {
 			h.is(t, fmt.Sprintf("the repair, %d writes fail", fail), before, false)
 		}
 
-		// Docker refuses the file, and the old one cannot be put back at once: the undo does it.
 		h := pkNewHost(t, before)
+		deeConfirm(t, h.engine(t), pkOn, pkEnable)
+		h.fail = 1
+		const stays = "Darkpanel's line cannot be taken out of /etc/docker/daemon.json: pk: the disk is full"
+		if _, cv, err := deePlanApply(t, h.engine(t), "firewall.docker.disable", `{}`); err != nil || cv.Error == nil || cv.Error.Message != stays {
+			t.Errorf("disable, and the write fails: %+v, %v; want it undone with %q", cv, err, stays)
+		}
+		if row, err := readDockerHost(t.Context(), h.db); err != nil || !row.Pinned || !strings.Contains(h.file(t), "iptables") {
+			t.Errorf("after the undo of disable the row is %+v (%v) and the file %q", row, err, h.file(t))
+		}
+
+		// Docker refuses the file, and the old one cannot be put back at once: the undo does it.
+		h = pkNewHost(t, before)
 		h.refuses, h.let, h.fail = "firewall-backend", 1, 1
 		if _, cv, err := deePlanApply(t, h.engine(t), pkOn, pkEnable); err != nil || cv.State != core.StateReverted {
 			t.Errorf("refused, and the old file not put back: %+v, %v; want the change undone", cv, err)
