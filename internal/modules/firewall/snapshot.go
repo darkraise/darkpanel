@@ -100,6 +100,10 @@ func capture(ctx context.Context, env core.Env, d deps, gc *core.GuardContext, k
 	if err != nil {
 		return nil, fmt.Errorf("firewall: snapshot: %w", err)
 	}
+	gate, err := fw{d: d}.takeGate(st)
+	if err != nil {
+		return nil, fmt.Errorf("firewall: snapshot: %w", err)
+	}
 	state := snapshotState{
 		Enabled:        cfg.Enabled,
 		Sysctl:         maps.Clone(st.Sysctl),
@@ -108,6 +112,7 @@ func capture(ctx context.Context, env core.Env, d deps, gc *core.GuardContext, k
 		DockerSettings: &dc.Settings,
 		ContainerRules: rows,
 		Pinned:         pin.Darkpanel,
+		Gate:           gate,
 	}
 	if state.Sysctl == nil {
 		state.Sysctl = map[string]string{}
@@ -141,12 +146,17 @@ func attach(ctx context.Context, env core.Env) (string, error) {
 	return attachNewest(ctx, env.DB, env.ChangeID)
 }
 
-// recordPostHashes records on snapshot id the hash of every UFW file as it
-// stands right after the change applied (spec 2.5); Apply calls it last.
+// recordPostHashes records on snapshot id the hash of every UFW file, and of the
+// gate's file and unit, as it stands right after the change applied (spec 2.5);
+// Apply calls it last.
 func recordPostHashes(ctx context.Context, env core.Env, d deps, id string) error {
 	cfg, err := d.readConfig(d.root)
 	if err != nil {
 		return fmt.Errorf("firewall: post-apply hashes: %w", err)
 	}
-	return setPostHashes(ctx, env.DB, id, fileHashes(cfg.Files))
+	gate, err := fw{d: d}.hostGate()
+	if err != nil {
+		return fmt.Errorf("firewall: post-apply hashes: %w", err)
+	}
+	return setPostHashes(ctx, env.DB, id, gate.with(fileHashes(cfg.Files)))
 }

@@ -100,7 +100,11 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 				if err != nil {
 					return change{}, err
 				}
-				return containerChange(env, cfg, st, ops(in), batch)
+				c, err := containerChange(env, cfg, st, ops(in), batch)
+				if err != nil || !st.cfg.Enabled {
+					return c, err
+				}
+				return f.withGate(c, cfg, cur, st)
 			}
 		},
 		check: func(ctx context.Context, env core.Env, in In, _ fwstate.Config) error {
@@ -129,10 +133,8 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
 			"container rules cannot change while the integration is on and Docker is unavailable: "+st.reason)
 	}
-	// The rules that are made for a Docker on iptables would open ports there
-	// that nothing closes again.
 	if st.cfg.Enabled && dockerread.OnNFTables(st.det.Driver) {
-		if reasons := dockerRefusal(st); len(reasons) > 0 {
+		if reasons := dockerUnsupported(st); len(reasons) > 0 {
 			return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
 				"the Docker integration is not supported on this host: "+strings.Join(reasons, "; "))
 		}
@@ -201,8 +203,11 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 				c.files[p] = data
 			}
 		}
-		c.reload = len(c.files) > 0
-		desired = st.realized.Rules
+		c.reload = len(c.files) > 0 || st.stray()
+		desired = realizedRules(st)
+		if st.onNFT() {
+			c.notes = deniedNotes(cfg, st.facts, add)
+		}
 	}
 	ruleOps, err := containerRuleOps(cfg, desired, newID)
 	if err != nil {
@@ -210,6 +215,21 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 	}
 	c.ops = ruleOps
 	return c, nil
+}
+
+// deniedNotes says which manual route rules close a port of a container that the
+// new rules allow, as they do where Docker uses nftables.
+func deniedNotes(cfg fwstate.Config, facts dockerfw.Facts, add []dockerfw.ContainerRule) []core.DiffLine {
+	facts.Containers = slices.DeleteFunc(slices.Clone(facts.Containers), func(c dockerfw.Container) bool {
+		return !slices.ContainsFunc(add, func(r dockerfw.ContainerRule) bool {
+			return r.Kind == dockerfw.Allow && r.Binding.Selects(c.Name, c.Project, c.Service)
+		})
+	})
+	var out []core.DiffLine
+	for _, text := range manualDenials(cfg, facts) {
+		out = append(out, core.DiffLine{Op: " ", Text: "manual route rule " + text + manualCloses})
+	}
+	return out
 }
 
 // containerRowsCheck is the verify of the container rule actions: every row

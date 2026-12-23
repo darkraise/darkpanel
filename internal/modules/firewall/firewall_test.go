@@ -38,8 +38,8 @@ func (u *mfUnits) Start(_ context.Context, unit string) error {
 // TestManifestDeclaresTheHost: the module is registered, enabled by
 // default, migrates its snapshot tables, runs its preflight, and declares
 // UFW's state files and sysctl file and Docker's own file (kind restore) with
-// its directory, the sysctl keys of spec 2.1 (kind sysctl) and three units of
-// others (state only).
+// its directory, the file and the unit of its own table for Docker, the sysctl
+// keys of spec 2.1 (kind sysctl) and three units of others (state only).
 func TestManifestDeclaresTheHost(t *testing.T) {
 	m := Module().Manifest()
 	if m.ID != ID || m.Version != 1 || !m.DefaultEnabled {
@@ -69,6 +69,8 @@ func TestManifestDeclaresTheHost(t *testing.T) {
 		{Path: "/etc/ufw/sysctl.conf", Kind: core.OwnedRestore},
 		{Path: "/etc/docker/daemon.json", Kind: core.OwnedRestore},
 		{Path: "/etc/docker", Kind: core.OwnedDir},
+		{Path: "/etc/ufw/darkpanel-docker.nft", Kind: core.OwnedFile},
+		{Path: "/etc/systemd/system/darkpanel-docker-gate.service", Kind: core.OwnedUnit},
 		{Path: "net/ipv4/ip_forward", Kind: core.OwnedSysctl, Pattern: "^[01]$"},
 		{Path: "net/ipv6/conf/<iface>/forwarding", Kind: core.OwnedSysctl, Pattern: "^[01]$"},
 		{Path: "net/ipv6/conf/<iface>/accept_ra", Kind: core.OwnedSysctl, Pattern: "^[012]$"},

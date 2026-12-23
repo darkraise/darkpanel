@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
-	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 )
 
@@ -25,8 +23,8 @@ type DockerEnableInput struct {
 type DockerDisableInput struct{ core.Guarded }
 
 // dockerEnable is firewall.docker.enable: turn the Docker integration on,
-// writing the block and the stored rows' container rules in one change; a
-// no-op when it is on.
+// writing the block and the stored rows' container rules in one change, and the
+// gate where Docker uses nftables now or next; a no-op when it is on.
 func (f fw) dockerEnable() core.ActionDef {
 	return defineMutation(core.ActionSpec{Name: "firewall.docker.enable", Summary: "Enable the Docker integration."}, mutation[DockerEnableInput]{
 		f:       f,
@@ -38,6 +36,9 @@ func (f fw) dockerEnable() core.ActionDef {
 					return change{}, err
 				}
 				c, err := dockerEnableChange(env, cfg, cur, st)
+				if err == nil && c.flag != nil {
+					c, err = f.withGate(c, cfg, cur, st)
+				}
 				if err != nil || !in.PinBackend {
 					return c, err
 				}
@@ -53,23 +54,27 @@ func (f fw) dockerEnable() core.ActionDef {
 }
 
 // dockerDisable is firewall.docker.disable: turn the Docker integration off,
-// removing the block, the container rules and the owned chains while keeping
-// the stored rows and settings; a no-op when it is off.
+// removing the block, the container rules, the owned chains and the gate while
+// keeping the stored rows and settings; a no-op when it is off.
 func (f fw) dockerDisable() core.ActionDef {
 	return defineMutation(core.ActionSpec{Name: "firewall.docker.disable", Summary: "Disable the Docker integration."}, mutation[DockerDisableInput]{
 		f:       f,
 		guarded: func(in DockerDisableInput) core.Guarded { return in.Guarded },
 		build: func(ctx context.Context, env core.Env, _ DockerDisableInput) buildFunc {
-			return func(cfg fwstate.Config, _ fwstate.Loaded) (change, error) {
+			return func(cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 				// Removing the block needs no facts, and turning the integration
 				// off must not depend on the daemon answering.
 				dc, err := readDockerConfig(ctx, env.DB)
 				if err != nil {
 					return change{}, err
 				}
-				c, err := dockerDisableChange(env, cfg, dockerState{cfg: dc})
+				st := dockerState{cfg: dc}
+				c, err := dockerDisableChange(env, cfg, st)
 				if err != nil || c.flag == nil {
 					return c, err
+				}
+				if c, err = f.withGate(c, cfg, cur, st); err != nil {
+					return change{}, err
 				}
 				return f.withoutPin(ctx, env, c)
 			}
@@ -90,7 +95,7 @@ func dockerEnableChange(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, st
 	if !st.available {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration, "the Docker integration needs Docker: "+st.reason)
 	}
-	if reasons := dockerRefusal(st); len(reasons) > 0 {
+	if reasons := dockerUnsupported(st); len(reasons) > 0 {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
 			"the Docker integration is not supported on this host: "+strings.Join(reasons, "; "))
 	}
@@ -114,16 +119,13 @@ func dockerEnableChange(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, st
 	if err != nil {
 		return change{}, err
 	}
-	ops, err := containerRuleOps(cfg, st.realized.Rules, newULID(env))
+	ops, err := containerRuleOps(cfg, realizedRules(st), newULID(env))
 	if err != nil {
 		return change{}, err
 	}
 	var notes []core.DiffLine
-	manual := statusManualRoutes(cfg, st.facts)
-	for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
-		if text := ruleText(r); slices.Contains(manual, text) {
-			notes = append(notes, core.DiffLine{Op: " ", Text: "manual route rule " + text + ": no effect without a Darkpanel binding"})
-		}
+	for _, text := range exposureManualNotes(cfg, cur, st.facts) {
+		notes = append(notes, core.DiffLine{Op: " ", Text: "manual route rule " + text})
 	}
 	on := true
 	return change{flag: &on, files: files, reload: true, ops: ops, notes: notes}, nil

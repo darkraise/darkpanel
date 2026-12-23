@@ -231,7 +231,7 @@ func observe(ctx context.Context, env core.Env, d deps, e core.Effect) (core.Obs
 		return core.Observation{}, err
 	}
 	switch noun {
-	case nounSetting, nounContainer, nounChains:
+	case nounSetting, nounContainer, nounChains, nounGate:
 		return deObserve(ctx, env, d, e, noun, ident)
 	}
 	if noun == nounSysctl {

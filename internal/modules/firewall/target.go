@@ -37,8 +37,20 @@ type change struct {
 	// DiscardForeign and Manual both set); prepare then skips
 	// dockerUserInUse.
 	discardForeign bool
-	pin            *bool // the setting that keeps Docker on iptables: written, or taken out; nil leaves it
-	pinOnly        bool  // the change is that setting alone, and nothing of UFW counts for it
+	pin            *bool       // the setting that keeps Docker on iptables: written, or taken out; nil leaves it
+	pinOnly        bool        // the change is that setting alone
+	gate           *gateChange // what becomes of Darkpanel's nftables table for Docker; nil leaves it
+	gateOnly       bool        // the change is that table alone
+}
+
+// apart reports whether c leaves UFW alone, so that nothing of UFW counts for it:
+// neither that the host is out of sync or unsupported, nor a foreign rule.
+func (c change) apart() bool { return c.pinOnly || c.gateOnly }
+
+// load is the load of c's Docker block over a host with the configuration before,
+// which c has brought to cfg.
+func (c change) load(before, cfg fwstate.Config) blockLoad {
+	return blockLoad{before: before, cfg: cfg, discard: c.discardForeign}
 }
 
 // target is where a change ends.
@@ -82,7 +94,8 @@ var (
 // their chains load, so only reload, never files alone, makes a change to
 // an active UFW load them. The owned-chain cleanup runs before the transition
 // commands, so every prediction starts from the loaded state without
-// Darkpanel's chains, which a reload alone leaves loaded.
+// Darkpanel's chains, which a reload alone leaves loaded. The gate is in the
+// prediction as its text says, in both of Docker's strategies.
 func (f fw) predictTarget(cfg0 fwstate.Config, cur fwstate.Loaded, c change) (target, error) {
 	tg := target{cfgN: cfg0}
 	for _, op := range c.ops {
@@ -112,11 +125,13 @@ func (f fw) predictTarget(cfg0 fwstate.Config, cur fwstate.Loaded, c change) (ta
 	if c.enable != nil {
 		want = *c.enable
 	}
+	var err error
 	if c.cleanup {
-		cur = predictChainCleanup(cur)
+		if cur, err = predictChainCleanup(cfg0, cur); err != nil {
+			return target{}, err
+		}
 	}
 	sysctlTr := fwstate.TransNone
-	var err error
 	switch running := ufwRunning(cur); {
 	case want && !cfg0.Enabled:
 		tg.tr, sysctlTr = fwstate.TransEnable, fwstate.TransEnable
@@ -132,7 +147,7 @@ func (f fw) predictTarget(cfg0 fwstate.Config, cur fwstate.Loaded, c change) (ta
 		tg.tr, sysctlTr = tr, tr
 		err = f.selfTransition(&tg, cur, tr)
 		if err == nil && c.reload {
-			err = predictBlockChains(&tg, cur)
+			err = f.predictBlockChains(&tg, c.load(cfg0, tg.cfgN), cur)
 		}
 	case want && (len(c.ops) > 0 || c.restore != nil || c.repair || c.reload):
 		tg.tr, sysctlTr = fwstate.TransReload, fwstate.TransReload
@@ -141,8 +156,14 @@ func (f fw) predictTarget(cfg0 fwstate.Config, cur fwstate.Loaded, c change) (ta
 		tg.tr, tg.final = fwstate.TransNone, tg.cfgN
 		tg.pred, err = f.d.predict(tg.cfgN, cur, fwstate.TransNone)
 	}
+	if err == nil && (tg.tr == fwstate.TransReload || tg.tr == fwstate.TransEnable) && chainsStay(tg.cfgN, tg.pred) {
+		err = f.predictBlockChains(&tg, c.load(cfg0, tg.cfgN), tg.pred)
+	}
 	if err != nil {
 		return target{}, err
+	}
+	if c.gate != nil {
+		tg.pred.NFT = withGateText(cur.NFT, c.gate.text)
 	}
 	sysctl, err := f.d.sysctl(tg.final, cur.Sysctl, sysctlTr)
 	if err != nil {
@@ -261,11 +282,33 @@ func overlayBlockFiles(cfg fwstate.Config, files map[string][]byte) (fwstate.Con
 	return out, nil
 }
 
-// predictChainCleanup predicts the owned-chain cleanup on cur: in each
-// family's filter table every darkpanel-* and dp-b-* chain is gone and
-// DOCKER-USER holds only -j RETURN, declared when it was not loaded, as the
-// cleanup's restore input declares it. Nothing cur holds is modified.
-func predictChainCleanup(cur fwstate.Loaded) fwstate.Loaded {
+// predictChainCleanup predicts the owned-chain cleanup on cur, whose files are
+// cfg's: in each family's filter table every darkpanel-* and dp-b-* chain is gone
+// and DOCKER-USER holds only -j RETURN, declared when it was not loaded, as the
+// cleanup's restore input declares it. Where Docker uses nftables, foreign rules
+// stay in DOCKER-USER and UFW's line for the gate's mark goes. Nothing cur holds
+// is modified.
+func predictChainCleanup(cfg fwstate.Config, cur fwstate.Loaded) (fwstate.Loaded, error) {
+	if dockerOnNFT(cur) {
+		inputs := map[fwstate.Family][]byte{}
+		users := map[fwstate.Family][]byte{}
+		for i, fam := range preserveFamilies {
+			rs := familyRules(cur, fam)
+			left := len(cleanupOwned(rs)) > 0
+			if left || dockerfw.HasMarkLine(rs, fam) {
+				inputs[fam] = dockerfw.CleanupInput(rs)
+			}
+			if left {
+				known, _ := kfwBlockRules(cfg.Files[cleanupFiles[i]].Data)
+				users[fam] = dockerfw.DockerUserInput(nil, dockerfw.LayoutOf(cleanupUserChain(cur, fam), known, fam))
+			}
+		}
+		err := applyBlockInputs(&cur, inputs)
+		if err == nil {
+			err = applyBlockInputs(&cur, users)
+		}
+		return cur, err
+	}
 	parsed, err := netfilter.ParseRestore(strings.NewReader("*filter\n:DOCKER-USER - [0:0]\n-A DOCKER-USER -j RETURN\nCOMMIT\n"))
 	if err != nil {
 		panic(fmt.Sprintf("firewall: parse the cleanup's DOCKER-USER rule: %v", err))
@@ -296,7 +339,7 @@ func predictChainCleanup(cur fwstate.Loaded) fwstate.Loaded {
 		return &out
 	}
 	cur.V4, cur.V6 = clean(cur.V4), clean(cur.V6)
-	return cur
+	return cur, nil
 }
 
 // snapshotConfig reads a snapshot's configuration: its files, written

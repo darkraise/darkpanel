@@ -9,7 +9,6 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
-	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -96,17 +95,17 @@ func (f fw) reconcileRead(ctx context.Context, env core.Env) (cfg fwstate.Config
 }
 
 // reconcileWith decides, from the configuration cfg, the loaded state cur
-// and the Docker state st, which action brings the host in step, and
-// applies it. Only differences in Darkpanel's own chains are repaired: no
-// automatic operation rewrites chains Darkpanel does not own, and a change
-// applied over such a difference would fail its plan's guard.
+// and the Docker state st, which action brings the host in step, the gate
+// included, and applies it. Only differences that are Darkpanel's own are
+// repaired: no automatic operation rewrites chains Darkpanel does not own, and a
+// change applied over such a difference would fail its plan's guard.
 func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.Config, cur fwstate.Loaded, st dockerState) error {
 	log := tc.Env.Log
 	if !st.available {
 		log.Warn("reconcile skipped: the integration is on and Docker is unavailable", "reason", st.reason)
 		return nil
 	}
-	if reasons := dockerRefusal(st); len(reasons) > 0 {
+	if reasons := dockerUnsupported(st); len(reasons) > 0 {
 		log.Warn("reconcile skipped: unsupported Docker integration", "reasons", reasons)
 		return nil
 	}
@@ -114,14 +113,16 @@ func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.
 	if err != nil {
 		return fmt.Errorf("firewall: reconcile: %w", err)
 	}
+	gate, err := f.gateDiffs(cur)
+	if err != nil {
+		return fmt.Errorf("firewall: reconcile: %w", err)
+	}
 	var action string
 	var input any
-	if len(diffs) > 0 {
+	if len(diffs)+len(gate) > 0 {
 		var outside []string
 		for _, d := range diffs {
-			// The block's chains are all in the filter table; a darkpanel-*
-			// chain of another table is not the integration's to repair.
-			if d.Table != "filter" || !dockerfw.Owned(d.Chain) {
+			if !ownedChainDiffs([]fwstate.ChainDiff{d}) {
 				outside = append(outside, string(d.Family)+" "+d.Table+" "+d.Chain)
 			}
 		}
@@ -135,11 +136,15 @@ func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.
 		if err != nil {
 			return fmt.Errorf("firewall: reconcile: %w", err)
 		}
-		ops, err := containerRuleOps(cfg, st.realized.Rules, newULID(tc.Env))
+		ops, err := containerRuleOps(cfg, realizedRules(st), newULID(tc.Env))
 		if err != nil {
 			return fmt.Errorf("firewall: reconcile: %w", err)
 		}
-		inStep := len(ops) == 0
+		c, err := f.withGate(change{}, cfg, cur, st)
+		if err != nil {
+			return fmt.Errorf("firewall: reconcile: %w", err)
+		}
+		inStep := len(ops) == 0 && c.gate == nil && !st.stray()
 		for _, p := range []string{"/etc/ufw/after.rules", "/etc/ufw/after6.rules"} {
 			inStep = inStep && bytes.Equal(files[p], cfg.Files[p].Data)
 		}

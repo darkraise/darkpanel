@@ -69,7 +69,7 @@ func TestW11c11BlockInputsSkipIPv6WhenOff(t *testing.T) {
 	deeConfirm(t, deeEngine(t, h), "firewall.docker.enable", `{}`)
 	cfg := h.config()
 	cfg.IPv6 = false
-	inputs, err := blockChainInputs(cfg, h.loaded)
+	inputs, err := h.fw().blockChainInputs(blockLoad{before: cfg, cfg: cfg}, h.loaded)
 	if err != nil {
 		t.Fatal(err)
 	}

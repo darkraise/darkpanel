@@ -58,7 +58,7 @@ type snapshot struct {
 	Entries    []core.RestoreEntry
 	State      snapshotState
 	Hashes     map[string]string // fileHash of every entry at capture, by path
-	PostHashes map[string]string // fileHash of every entry right after the change applied; nil until recorded
+	PostHashes map[string]string // fileHash of every entry, and of the gate's file and unit, right after the change applied; nil until recorded
 }
 
 // snapshotState is a snapshot's logical state, the state column (spec 2.1,
@@ -84,6 +84,10 @@ type snapshotState struct {
 	// Darkpanel's. Only what undoes or repairs the snapshot's own change reads
 	// it: a snapshot of last month does not write into Docker's file.
 	Pinned bool `json:"pinned,omitempty"`
+
+	// Gate is Darkpanel's nftables table for Docker with its file and unit; nil
+	// for a host without one, and in the snapshot of an older agent.
+	Gate *snapshotGate `json:"gate,omitempty"`
 }
 
 // snapshotFilter narrows listSnapshots.

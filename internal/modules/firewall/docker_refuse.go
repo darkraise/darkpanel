@@ -18,9 +18,10 @@ import (
 // 2.6, "Adoption of DOCKER-USER"). A family whose DOCKER-USER chain is not
 // loaded has nothing to refuse. A damaged block fails with a plain error:
 // it cannot say which rules are Darkpanel's, and no override must clear
-// that.
+// that. Where Docker uses nftables nothing is refused: the chain decides nothing
+// any more after the next start of the host.
 func dockerUserInUse(cur fwstate.Loaded, cfg fwstate.Config, flag bool) error {
-	if !flag {
+	if !flag || dockerOnNFT(cur) {
 		return nil
 	}
 	var listed []string

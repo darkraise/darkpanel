@@ -44,9 +44,9 @@ type prepared struct {
 // be supported too. Between the build and the prediction it refuses the
 // change (firewall.docker_user_in_use) while the Docker integration is on
 // before or after it and DOCKER-USER holds a foreign rule, unless the change
-// discards those rules on purpose. A change of Docker's own setting alone is
-// refused for none of this, since it touches no rule. Plan and Apply both start
-// here.
+// discards those rules on purpose; where Docker uses nftables the plan only says
+// what becomes of them. A change that leaves UFW alone is refused for none of
+// this. Plan and Apply both start here.
 func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepared, error) {
 	cfg0, err := f.d.readConfig(f.d.root)
 	if err != nil {
@@ -57,27 +57,39 @@ func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepare
 		return prepared{}, fmt.Errorf("firewall: read the loaded state: %w", err)
 	}
 	c, err := build(cfg0, cur)
-	if reasons := hostUnsupported(cfg0, cur); len(reasons) > 0 && !c.pinOnly {
+	if reasons := hostUnsupported(cfg0, cur); len(reasons) > 0 && !c.apart() {
 		return prepared{}, errcode.New(errcode.FirewallUnsupportedConfiguration,
 			"the host is an unsupported configuration: "+strings.Join(reasons, "; "))
 	}
 	if err != nil {
 		return prepared{}, err
 	}
-	if c.pinOnly {
-		return prepared{cfg0: cfg0, cur: cur, c: c, tg: target{cfgN: cfg0, final: cfg0, tr: fwstate.TransNone, pred: cur}}, nil
+	if c.apart() {
+		pred := cur
+		if c.gate != nil {
+			pred.NFT = withGateText(cur.NFT, c.gate.text)
+		}
+		return prepared{cfg0: cfg0, cur: cur, c: c, tg: target{cfgN: cfg0, final: cfg0, tr: fwstate.TransNone, pred: pred}}, nil
 	}
 	// The stored flag is read only when DOCKER-USER holds something to
 	// refuse, so a change on a host without the integration's state never
 	// reads the Docker store.
 	if !c.discardForeign {
-		if refusal := dockerUserInUse(cur, cfg0, true); refusal != nil {
+		refusal := dockerUserInUse(cur, cfg0, true)
+		var foreign []string
+		if dockerOnNFT(cur) {
+			foreign = statusForeignRules(cfg0, cur)
+		}
+		if refusal != nil || len(foreign) > 0 {
 			stored, err := readDockerConfig(ctx, env.DB)
 			if err != nil {
 				return prepared{}, fmt.Errorf("firewall: read the Docker integration flag: %w", err)
 			}
 			if stored.Enabled || (c.flag != nil && *c.flag) {
-				return prepared{}, refusal
+				if refusal != nil {
+					return prepared{}, refusal
+				}
+				c.notes = append(slices.Clone(c.notes), core.DiffLine{Op: " ", Text: "DOCKER-USER holds rules that stop working at the next start: " + strings.Join(foreign, "; ")})
 			}
 		}
 	}
@@ -96,10 +108,10 @@ func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepare
 // prepare it refuses a change of manual rules without manual: true
 // (firewall.manual_required); lists every change of the logical state
 // (R39) and, on a host out of sync with its configuration, each differing
-// chain; reports the lockout guard; and hashes the input with the state it
-// read. On an out-of-sync host the guard fails as a hard refusal, which
-// overrides cannot pass, except for a repair whose difference lies in UFW's
-// and Darkpanel's own chains: its guard runs on the target as usual.
+// chain, the gate's included; reports the lockout guard; and hashes the input
+// with the state it read. On an out-of-sync host the guard fails as a hard
+// refusal, which overrides cannot pass, except for a repair whose difference lies
+// in UFW's and Darkpanel's own chains: its guard runs on the target as usual.
 // Otherwise the guard runs on the predicted loaded state with the plan's
 // guard context, the apply's refresh, the retired exposures and the real
 // evaluator, and a failing guard listed in overrides passes as overridden.
@@ -109,8 +121,8 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 		return core.PlanOutcome{}, err
 	}
 	var diffs []fwstate.ChainDiff
-	if !p.c.pinOnly {
-		if diffs, err = f.syncDiffs(p.cfg0, p.cur); err != nil {
+	if !p.c.apart() {
+		if diffs, err = f.outOfSync(p.cfg0, p.cur); err != nil {
 			return core.PlanOutcome{}, err
 		}
 	}
@@ -133,19 +145,19 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 		return core.PlanOutcome{}, err
 	}
 	out.Guards = []core.Guard{g}
-	pin := ""
-	if p.c.pin != nil {
-		if pin, err = f.pinHash(); err != nil {
-			return core.PlanOutcome{}, err
-		}
+	settings, err := f.dockerHash()
+	if err != nil {
+		return core.PlanOutcome{}, err
 	}
-	if out.StateHash, err = stateHash(req.input, p.cfg0, p.cur, pin, env.Call.RepairOf); err != nil {
+	if out.StateHash, err = stateHash(req.input, p.cfg0, p.cur, settings, env.Call.RepairOf); err != nil {
 		return core.PlanOutcome{}, err
 	}
 	return out, nil
 }
 
-// planGuard is the lockout guard of a plan.
+// planGuard is the lockout guard of a plan. The background pass and a change of
+// the gate alone carry out rules that are stored already, so a flow that was closed
+// before must not keep them from putting the rest right.
 func (f fw) planGuard(ctx context.Context, env core.Env, gd core.Guarded, p prepared, diffs []fwstate.ChainDiff) (core.Guard, error) {
 	if p.c.pinOnly {
 		return core.Guard{ID: guard.GuardID, OK: true, Message: "no firewall rule changes"}, nil
@@ -163,6 +175,12 @@ func (f fw) planGuard(ctx context.Context, env core.Env, gd core.Guarded, p prep
 		}
 	}
 	in := guard.Input{Plan: gd.Guard, Refresh: env.Call.GuardRefresh, Retired: env.Call.Retired, Before: &p.cur, Eval: eval.Evaluate}
+	switch {
+	case p.c.gateOnly:
+		in.Compare = guard.CompareSame
+	case systemActor(env.Principal.Actor):
+		in.Compare = guard.CompareClosed
+	}
 	g, _, err := f.check(ctx, env, p.tg.pred, in)
 	if err != nil {
 		return core.Guard{}, fmt.Errorf("firewall: the lockout guard: %w", err)
@@ -202,20 +220,21 @@ func outOfSyncMessage(diffs []fwstate.ChainDiff, repair bool) string {
 }
 
 // stateHash hashes what a plan depends on: the input, every file of the
-// configured state, every loaded chain with its policy and rule keys, the
-// sysctl values, pin, which stands for Docker's settings when the change writes
-// one, and the change a repair repairs. Apply re-plans and refuses when it
-// differs (plan.state_changed).
-func stateHash(input any, cfg fwstate.Config, cur fwstate.Loaded, pin, repairOf string) (string, error) {
+// configured state, every loaded chain with its policy and rule keys, those of the
+// nftables tables for Docker, the sysctl values, docker, which is dockerHash, and
+// the change a repair repairs. Apply re-plans and refuses when it differs
+// (plan.state_changed).
+func stateHash(input any, cfg fwstate.Config, cur fwstate.Loaded, docker, repairOf string) (string, error) {
 	doc := struct {
 		Input    any               `json:"input"`
 		Files    map[string]string `json:"files"`
 		Variant  string            `json:"variant"`
 		Loaded   []string          `json:"loaded"`
 		Sysctl   map[string]string `json:"sysctl"`
-		Pin      string            `json:"pin,omitempty"`
+		NFT      []string          `json:"nft,omitempty"`
+		Docker   string            `json:"docker"`
 		RepairOf string            `json:"repairOf,omitempty"`
-	}{input, fileHashes(cfg.Files), cur.Variant, loadedKeys(cur), cur.Sysctl, pin, repairOf}
+	}{input, fileHashes(cfg.Files), cur.Variant, loadedKeys(cur), cur.Sysctl, nftKeys(cur.NFT), docker, repairOf}
 	b, err := json.Marshal(doc)
 	if err != nil {
 		return "", fmt.Errorf("firewall: state hash: %w", err)

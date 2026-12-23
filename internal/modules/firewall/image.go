@@ -292,28 +292,34 @@ func staleChains(t imageTable, cur *netfilter.Ruleset, skip map[string]bool) (st
 }
 
 // imageBlock returns the image's DOCKER-USER and Darkpanel chains of fam as
-// a *filter ... COMMIT block, or false when it holds none of them.
+// a *filter ... COMMIT block, or false when it holds none of them. UFW's chain
+// with the line for the gate's mark is in it, too, undeclared, as
+// dockerfw.ChainsInput wants it.
 func imageBlock(img *beforeImage, fam fwstate.Family) ([]byte, bool) {
 	tables := img.V4
 	if fam == fwstate.V6 {
 		tables = img.V6
 	}
+	chain, key := dockerfw.MarkLine(fam)
 	var decl, rules []string
 	for _, t := range tables {
 		if t.Name != "filter" {
 			continue
 		}
 		for _, c := range t.Chains {
-			if !dockerfw.Owned(c.Name) {
+			marked := c.Name == chain && slices.ContainsFunc(c.Rules, func(r imageRule) bool { return r.Key == key })
+			if !marked && !dockerfw.Owned(c.Name) {
 				continue
 			}
-			decl = append(decl, ":"+c.Name+" - [0:0]")
+			if !marked {
+				decl = append(decl, ":"+c.Name+" - [0:0]")
+			}
 			for _, r := range c.Rules {
 				rules = append(rules, r.Text)
 			}
 		}
 	}
-	if len(decl) == 0 {
+	if len(decl)+len(rules) == 0 {
 		return nil, false
 	}
 	var b bytes.Buffer

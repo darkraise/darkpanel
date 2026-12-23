@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 )
@@ -14,7 +15,7 @@ import (
 // fwstate.ChainDiff, with the prediction on one side and the loaded state on
 // the other. Rules are netfilter keys.
 type ChainDifference struct {
-	Family          string   `json:"family"` // v4 or v6
+	Family          string   `json:"family"` // v4 or v6; inet for Darkpanel's nftables table for Docker
 	Table           string   `json:"table"`
 	Chain           string   `json:"chain"`
 	PolicyPredicted string   `json:"policyPredicted,omitempty"` // set only when the built-in policies differ
@@ -90,7 +91,17 @@ func (f fw) syncDiffs(cfg fwstate.Config, cur fwstate.Loaded) ([]fwstate.ChainDi
 	if err != nil {
 		return nil, fmt.Errorf("firewall: predict the loaded state of the configuration: %w", err)
 	}
-	return f.d.compare(pred, cur, keep), nil
+	return withoutUserChain(cur, f.d.compare(pred, cur, keep)), nil
+}
+
+// withoutUserChain is diffs without DOCKER-USER where Docker uses nftables: the
+// chain decides nothing there after the next start, so that a foreign rule in it
+// stops no change.
+func withoutUserChain(cur fwstate.Loaded, diffs []fwstate.ChainDiff) []fwstate.ChainDiff {
+	if !dockerOnNFT(cur) {
+		return diffs
+	}
+	return slices.DeleteFunc(diffs, func(d fwstate.ChainDiff) bool { return d.Table == "filter" && d.Chain == dockerfw.ChainDockerUser })
 }
 
 // builtinNames are the names of the built-in chains of the five tables.
@@ -122,7 +133,7 @@ func (f fw) verifyDiffs(cfg fwstate.Config, cur fwstate.Loaded) ([]fwstate.Chain
 		return nil, fmt.Errorf("firewall: predict the loaded state of the configuration: %w", err)
 	}
 	var out []fwstate.ChainDiff
-	for _, d := range f.d.compare(pred, cur, verifyKeep) {
+	for _, d := range withoutUserChain(cur, f.d.compare(pred, cur, verifyKeep)) {
 		if !reappended(d, cur) {
 			out = append(out, d)
 		}
@@ -154,14 +165,14 @@ func reappended(d fwstate.ChainDiff, cur fwstate.Loaded) bool {
 
 // confined reports whether every difference between the prediction pred
 // and the loaded state cur lies in UFW's and Darkpanel's own chains, which
-// a repair may bring back (spec 2.3): a UFW or Darkpanel chain, or a
+// a repair may bring back (spec 2.3): a UFW or Darkpanel chain, the gate, or a
 // built-in chain of the filter table whose rules other than bare jumps to such
 // chains are the same, in order, on both sides (its policy and those jumps
 // are UFW's). Any other difference is a foreign chain's.
 func confined(diffs []fwstate.ChainDiff, pred, cur fwstate.Loaded) bool {
 	for _, d := range diffs {
 		switch {
-		case firewallChain(d.Chain):
+		case firewallChain(d.Chain), d.Table == fwstate.GateTable:
 		case d.Table == "filter" && slices.Contains(builtinChains, d.Chain):
 			a, b := familyRules(pred, d.Family), familyRules(cur, d.Family)
 			if !slices.Equal(foreignKeys(a, d.Chain, d.Family), foreignKeys(b, d.Chain, d.Family)) {

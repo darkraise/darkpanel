@@ -18,11 +18,11 @@ import (
 // against the stored integration configuration and container rules. A change
 // that holds no Docker state reads no store and gives no line.
 func dockerLines(ctx context.Context, env core.Env, cfg0 fwstate.Config, c change) ([]core.DiffLine, error) {
-	if c.pinOnly {
-		return c.notes, nil
+	if c.apart() {
+		return append(c.gate.diff(), c.notes...), nil
 	}
 	if c.flag == nil && c.sources == nil && len(c.rowsAdd) == 0 && len(c.rowsDel) == 0 &&
-		len(c.files) == 0 && len(c.notes) == 0 && !c.cleanup {
+		len(c.files) == 0 && len(c.notes) == 0 && !c.cleanup && c.gate == nil {
 		return nil, nil
 	}
 	before, err := readDockerConfig(ctx, env.DB)
@@ -40,7 +40,8 @@ func dockerLines(ctx context.Context, env core.Env, cfg0 fwstate.Config, c chang
 // before, rows and cfg0 hold: the integration flag, the private sources and
 // the forward exemptions, each as an old and a new line when it changes; each
 // container rule added, then each removed; each after file's block written
-// or removed; the removal of the owned chains; and last c's notes as given.
+// or removed; the removal of the owned chains; the gate; and last c's notes as
+// given.
 // Removing a rule rows does not hold and malformed block markers are errors.
 func dockerDiff(before dockerConfig, rows []dockerfw.ContainerRule, cfg0 fwstate.Config, c change) ([]core.DiffLine, error) {
 	var out []core.DiffLine
@@ -98,7 +99,7 @@ func dockerDiff(before dockerConfig, rows []dockerfw.ContainerRule, cfg0 fwstate
 	if c.cleanup {
 		out = append(out, core.DiffLine{Op: "-", Text: "Docker chains removed"})
 	}
-	return append(out, c.notes...), nil
+	return slices.Concat(out, c.gate.diff(), c.notes), nil
 }
 
 func ddfIntegrationText(on bool) string {

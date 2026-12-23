@@ -36,7 +36,7 @@ const (
 // apply has run; nil is the JSON null.
 type dockerOp struct {
 	Kind     core.EffectKind
-	Resource string // firewall.setting:docker, firewall.setting:sources, firewall.container:<rule id>, firewall.chains:docker or firewall.chains:block
+	Resource string // firewall.setting:docker, firewall.setting:sources, firewall.container:<rule id>, firewall.chains:docker, firewall.chains:block or one of the gate's
 	After    any
 	apply    func(ctx context.Context, env core.Env) error
 }
@@ -114,6 +114,12 @@ func dockerDoc(ctx context.Context, env core.Env, d deps, resource string) (json
 		return nil, err
 	}
 	switch {
+	case noun == nounGate:
+		s, err := fw{d: d}.gateDoc(ctx, env, resource)
+		if err != nil {
+			return nil, fmt.Errorf("firewall: %s: %w", resource, err)
+		}
+		return mustJSON(s), nil
 	case resource == deResourcePin:
 		s, err := fw{d: d}.pinNow(ctx, env)
 		if err != nil {
@@ -158,10 +164,14 @@ func dockerDoc(ctx context.Context, env core.Env, d deps, resource string) (json
 }
 
 // deChainsLoaded reports whether rs declares a darkpanel-* or dp-b-* chain
-// in any table; DOCKER-USER is Docker's own and does not count.
+// in any table, or holds UFW's line for the gate's mark; DOCKER-USER is Docker's
+// own and does not count.
 func deChainsLoaded(rs *netfilter.Ruleset) bool {
 	if rs == nil {
 		return false
+	}
+	if dockerfw.HasMarkLine(rs, fwstate.V4) || dockerfw.HasMarkLine(rs, fwstate.V6) {
+		return true
 	}
 	for _, t := range rs.Tables {
 		for _, c := range t.Chains {
@@ -227,12 +237,12 @@ func deObserve(ctx context.Context, env core.Env, d deps, e core.Effect, noun, i
 }
 
 // blockChainsState is the State of blockChainsResource: per loaded family,
-// the rule keys of every Darkpanel chain of the filter table. DOCKER-USER is
-// left out because another program may append to it after the apply, and a
-// State that held its rule would make the effect a revert conflict; verify
-// checks that chain after the apply. Keys, not rule text, compare a
-// prediction with the kernel's save output, which normalizes what a block
-// spells differently.
+// the rule keys of every Darkpanel chain of the filter table, and of UFW's chain
+// the line for the gate's mark alone. DOCKER-USER is left out because another
+// program may append to it after the apply, and a State that held its rule would
+// make the effect a revert conflict; verify checks that chain after the apply.
+// Keys, not rule text, compare a prediction with the kernel's save output, which
+// normalizes what a block spells differently.
 func blockChainsState(st fwstate.Loaded) map[fwstate.Family]map[string][]string {
 	out := map[fwstate.Family]map[string][]string{}
 	for _, fam := range preserveFamilies {
@@ -253,41 +263,95 @@ func blockChainsState(st fwstate.Loaded) map[fwstate.Family]map[string][]string 
 				chains[c.Name] = keys
 			}
 		}
+		if dockerfw.HasMarkLine(rs, fam) {
+			chain, key := dockerfw.MarkLine(fam)
+			chains[chain] = []string{key}
+		}
 		out[fam] = chains
 	}
 	return out
 }
 
-// blockChainInputs returns the iptables-restore -n input of each family
-// whose after file in cfg holds the Docker block and whose rules st has
-// loaded. IPv6 also needs cfg to have IPv6 on. A family without a block gets
-// no input: firewall.docker.disable's cleanup removes its chains instead.
-func blockChainInputs(cfg fwstate.Config, st fwstate.Loaded) (map[fwstate.Family][]byte, error) {
+// blockLoad is a load of the Docker block of cfg into a running firewall.
+type blockLoad struct {
+	before fwstate.Config // the configuration before the change, whose block may be loaded
+	cfg    fwstate.Config
+	// discard drops the foreign rules of DOCKER-USER, which otherwise stay where
+	// Docker uses nftables. Elsewhere a change has refused them before.
+	discard bool
+}
+
+// blockChainInputs returns the iptables-restore -n input of each family whose
+// after file holds the Docker block that l loads and whose rules st has loaded.
+// IPv6 also needs IPv6 to be on. A family without a block gets no input:
+// firewall.docker.disable's cleanup removes its chains instead. Where the block is
+// the line for the gate's mark, the line goes where a reload of UFW would put it.
+func (f fw) blockChainInputs(l blockLoad, st fwstate.Loaded) (map[fwstate.Family][]byte, error) {
 	inputs := map[fwstate.Family][]byte{}
-	for _, f := range statusAfterFiles {
-		rs := familyRules(st, f.family)
-		if rs == nil || (f.family == fwstate.V6 && !cfg.IPv6) {
+	var reloaded *fwstate.Loaded
+	for _, after := range statusAfterFiles {
+		fam := after.family
+		rs := familyRules(st, fam)
+		if rs == nil || (fam == fwstate.V6 && !l.cfg.IPv6) {
 			continue
 		}
-		block, ok, err := dockerfw.BlockOf(cfg.Files[f.path].Data)
+		block, ok, err := dockerfw.BlockOf(l.cfg.Files[after.path].Data)
 		if err != nil {
-			return nil, fmt.Errorf("firewall: read the Docker block of %s: %w", f.path, err)
+			return nil, fmt.Errorf("firewall: read the Docker block of %s: %w", after.path, err)
 		}
-		if ok {
-			inputs[f.family] = dockerfw.ChainsInput(block, rs)
+		if !ok {
+			continue
 		}
+		if dockerfw.IsMarkBlock(block, fam) {
+			if reloaded == nil {
+				next, err := f.d.predict(l.cfg, st, fwstate.TransReload)
+				if err != nil {
+					return nil, fmt.Errorf("firewall: predict the loaded state of the configuration: %w", err)
+				}
+				reloaded = &next
+			}
+			user := cleanupUserChain(st, fam)
+			var known []netfilter.Rule
+			for _, cfg := range []fwstate.Config{l.before, l.cfg} {
+				rules, _ := kfwBlockRules(cfg.Files[after.path].Data)
+				known = append(known, rules...)
+			}
+			if l.discard && user != nil {
+				known = user.Rules
+			}
+			block = dockerfw.MarkBlockAmong(familyRules(*reloaded, fam), user, known, fam)
+		}
+		inputs[fam] = dockerfw.ChainsInput(block, rs)
 	}
 	return inputs, nil
 }
 
-// predictBlockChains makes tg's prediction the loaded state after its
-// configuration's Docker block has loaded over cur.
-func predictBlockChains(tg *target, cur fwstate.Loaded) error {
-	inputs, err := blockChainInputs(tg.cfgN, cur)
+// predictBlockChains makes tg's prediction the loaded state after l has loaded
+// over cur.
+func (f fw) predictBlockChains(tg *target, l blockLoad, cur fwstate.Loaded) error {
+	inputs, err := f.blockChainInputs(l, cur)
 	if err != nil {
 		return err
 	}
 	return applyBlockInputs(&tg.pred, inputs)
+}
+
+// marksIn reports whether the Docker block of cfg is the line for the gate's mark.
+func marksIn(cfg fwstate.Config) bool {
+	for _, after := range statusAfterFiles {
+		if block, ok, err := dockerfw.BlockOf(cfg.Files[after.path].Data); err == nil && ok && dockerfw.IsMarkBlock(block, after.family) {
+			return true
+		}
+	}
+	return false
+}
+
+// chainsStay reports whether st, the state after UFW has restarted with cfg, holds
+// chains of the block for a Docker on iptables that nothing loads any more. UFW
+// does not know them, so its restart leaves them there, and they would go on
+// refusing traffic until the host starts again.
+func chainsStay(cfg fwstate.Config, st fwstate.Loaded) bool {
+	return marksIn(cfg) && blockChainsLeft(st)
 }
 
 // applyBlockInputs replaces each family of st that inputs names with the
@@ -311,14 +375,14 @@ func applyBlockInputs(st *fwstate.Loaded, inputs map[fwstate.Family][]byte) erro
 	return nil
 }
 
-// loadChains loads the Docker block of cfg into the running firewall from
-// the state loaded now, for a change that UFW otherwise applies live.
-func (f fw) loadChains(ctx context.Context, env core.Env, cfg fwstate.Config) error {
+// loadChains makes the load l over the state loaded now, for a change that UFW
+// otherwise applies live.
+func (f fw) loadChains(ctx context.Context, env core.Env, l blockLoad) error {
 	st, err := f.d.readLoaded(ctx, env)
 	if err != nil {
 		return fmt.Errorf("firewall: %s: %w", blockChainsResource, err)
 	}
-	inputs, err := blockChainInputs(cfg, st)
+	inputs, err := f.blockChainInputs(l, st)
 	if err != nil {
 		return err
 	}

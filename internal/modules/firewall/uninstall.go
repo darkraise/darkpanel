@@ -8,6 +8,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
 
@@ -95,10 +96,10 @@ func (f fw) uninstallDocker(ctx context.Context, env core.Env, hasUFW bool) erro
 	return f.cleanupChains(ctx, env, "uninstall", cleanupRefuse)
 }
 
-// dockerLeft reports whether the Docker integration left its block in an
-// after file or a darkpanel-* or dp-b-* chain loaded. Foreign DOCKER-USER
-// rules alone do not count: the cleanup would refuse them on a host that
-// never enabled the integration.
+// dockerLeft reports whether the Docker integration left its block in an after
+// file, a darkpanel-* or dp-b-* chain loaded or UFW's line for the gate's mark.
+// Foreign DOCKER-USER rules alone do not count: the cleanup would refuse them on
+// a host that never enabled the integration.
 func (f fw) dockerLeft(ctx context.Context, env core.Env, hasUFW bool) (bool, error) {
 	cfg, err := f.d.readConfig(f.d.root)
 	switch {
@@ -127,7 +128,7 @@ func (f fw) dockerLeft(ctx context.Context, env core.Env, hasUFW bool) (bool, er
 	if err != nil {
 		return false, fmt.Errorf("read the loaded state: %w", err)
 	}
-	return len(cleanupOwned(cur.V4)) > 0 || len(cleanupOwned(cur.V6)) > 0, nil
+	return blockChainsLeft(cur) || dockerfw.HasMarkLine(cur.V4, fwstate.V4) || dockerfw.HasMarkLine(cur.V6, fwstate.V6), nil
 }
 
 // removeRules deletes every Darkpanel rule, then reloads an active UFW. A

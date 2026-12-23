@@ -91,9 +91,10 @@ type effectOverwrite struct {
 // A restore of this snapshot that a crash cut off is finished first,
 // whatever the checks would say: the files are partly the snapshot's.
 //
-// A change of nothing but Docker's own setting is undone by its inverse alone,
-// without a whole restore, the guard or the connectivity exception: it changed no
-// rule, and the rules of its host may not be Darkpanel's to settle.
+// A change of nothing but Docker's own setting or the gate is undone by its
+// inverses alone, without a whole restore, the guard or the connectivity exception:
+// it changed no rule of UFW, and the rules of its host may not be Darkpanel's to
+// settle.
 func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.RevertOutcome, error) {
 	snap, err := getSnapshot(ctx, env.DB, string(snapBytes))
 	if err != nil {
@@ -129,13 +130,13 @@ func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.R
 		return finishRestore(ctx, env, d, snap, rec, blocked, made)
 	}
 
-	apart := pinAlone(effects)
+	apart := apartAlone(effects)
 	conflicts := map[int]core.EffectOutcome{}
 	for _, e := range made {
 		obs, err := observe(ctx, env, d, e)
 		switch {
-		case err == nil && e.Resource == deResourcePin:
-			// settlePin serves every state, also that of an undo cut off in it.
+		case err == nil && (isPin(e.Resource) || gateUndone(snap.State.Gate, e, obs.Current)):
+			// Their undo can run twice, so one that was cut off comes to its end.
 		case err != nil:
 			env.Log.Warn("firewall: revert cannot observe an effect", "change", env.ChangeID, "effect", e.Seq, "error", err)
 			conflicts[e.Seq] = core.EffectOutcome{Seq: e.Seq, State: core.EffectUnresolved, Reason: core.ReasonUncertain}
@@ -221,11 +222,12 @@ func seqList(effects []core.Effect) string {
 	return strings.Join(s, ", ")
 }
 
-// hashesAsApplied reports whether every state file's hash equals the hash
-// recorded right after the change applied, or, without that record (a
-// mid-apply crash or a failed apply), the hash expected after the last
-// settled effect: the capture hash overlaid, effect by effect, with each
-// made effect's post-call hashes. With neither, it is false.
+// hashesAsApplied reports whether the hash of every state file, and of the gate's
+// file and unit where one is known, equals the hash recorded right after the
+// change applied, or, without that record (a mid-apply crash or a failed apply),
+// the hash expected after the last settled effect: the capture hash overlaid,
+// effect by effect, with each made effect's post-call hashes. With neither, it is
+// false.
 func hashesAsApplied(d deps, snap snapshot, made []core.Effect) bool {
 	expected := snap.PostHashes
 	if expected == nil {
@@ -241,6 +243,15 @@ func hashesAsApplied(d deps, snap snapshot, made []core.Effect) bool {
 	for _, e := range snap.Entries {
 		want, ok := expected[e.Path]
 		if !ok || fileHash(cfg.Files[e.Path]) != want {
+			return false
+		}
+	}
+	gate, err := fw{d: d}.hostGate()
+	if err != nil {
+		return false
+	}
+	for p, h := range gate.with(map[string]string{}) {
+		if want, ok := expected[p]; ok && h != want {
 			return false
 		}
 	}
@@ -280,7 +291,17 @@ func expectedHashes(snap snapshot, made []core.Effect) map[string]string {
 		if err != nil {
 			continue
 		}
-		if noun == nounFile {
+		if e.Resource == deGateUnit {
+			var s gateUnitState
+			if json.Unmarshal(e.Post.State, &s) == nil {
+				out[gateUnit], recorded = s.File, true
+			}
+			continue
+		}
+		if noun == nounFile || e.Resource == deGateFile {
+			if e.Resource == deGateFile {
+				ident = gatePath
+			}
 			var h string
 			if json.Unmarshal(e.Post.State, &h) == nil {
 				out[ident], recorded = h, true

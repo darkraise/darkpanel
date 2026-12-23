@@ -10,8 +10,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/eval"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
-	"github.com/darkraise/darkpanel/internal/modules/firewall/loaded"
-	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 	"github.com/darkraise/darkpanel/internal/platform/sysctlconf"
 )
@@ -49,8 +47,9 @@ const (
 
 const (
 	// gateUnit loads gatePath at boot, once it is linked into gateWants.
-	gateUnit  = "/etc/systemd/system/darkpanel-docker-gate.service"
-	gateWants = "/etc/systemd/system/multi-user.target.wants/darkpanel-docker-gate.service"
+	gateUnitName = "darkpanel-docker-gate.service"
+	gateUnit     = core.UnitSetDir + "/" + gateUnitName
+	gateWants    = core.UnitSetDir + "/multi-user.target.wants/" + gateUnitName
 	// nftablesUnit is the distributions' unit, which empties the ruleset when it
 	// stops.
 	nftablesUnit = "nftables.service"
@@ -169,12 +168,8 @@ func gateState(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) (state, c
 	case !st.gateLoaded:
 		return dockerfw.TableMissing, ""
 	}
-	wanted := &fwstate.DockerNFT{Gate4: cur.NFT.Gate4, Gate6: cur.NFT.Gate6}
 	if want != nil {
-		loaded.SetGate(wanted, want, nil)
-	}
-	for _, g := range [][2]*netfilter.Table{{wanted.Gate4, cur.NFT.Gate4}, {wanted.Gate6, cur.NFT.Gate6}} {
-		if chain := dockerfw.GateDiff(g[0], g[1]); chain != "" {
+		if chain := gateDiffers(want, cur.NFT); chain != "" {
 			return dockerfw.TableDifferent, chain
 		}
 	}

@@ -59,14 +59,15 @@ func (m module) Manifest() core.Manifest {
 
 // ownedPaths are the files a snapshot restores (kind restore: UFW's state
 // files and its sysctl file, which uninstall never removes), Docker's own file
-// with its directory, into which goes one line, and the sysctl keys a restore
-// writes back.
+// with its directory, into which goes one line, the gate's file and unit, and the
+// sysctl keys a restore writes back.
 func ownedPaths() []core.OwnedPath {
 	var out []core.OwnedPath
 	for _, p := range append(append([]string(nil), fwstate.StateFiles...), ufwSysctlFile) {
 		out = append(out, core.OwnedPath{Path: p, Kind: core.OwnedRestore})
 	}
-	out = append(out, core.OwnedPath{Path: dockerfw.DaemonFile, Kind: core.OwnedRestore}, core.OwnedPath{Path: path.Dir(dockerfw.DaemonFile), Kind: core.OwnedDir})
+	out = append(out, core.OwnedPath{Path: dockerfw.DaemonFile, Kind: core.OwnedRestore}, core.OwnedPath{Path: path.Dir(dockerfw.DaemonFile), Kind: core.OwnedDir},
+		core.OwnedPath{Path: gatePath, Kind: core.OwnedFile}, core.OwnedPath{Path: gateUnit, Kind: core.OwnedUnit})
 	for _, k := range sysctlKeys {
 		out = append(out, core.OwnedPath{Path: k.key, Kind: core.OwnedSysctl, Pattern: k.pattern})
 	}

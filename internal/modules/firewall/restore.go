@@ -98,6 +98,11 @@ func restoreKeep(_ fwstate.Family, table, chain string) bool {
 // configuration (or the before-image) and every sysctl value; and clears
 // the record. Built-in chains the before-image had to leave as they are
 // make it fail after the rest is restored and verified.
+//
+// The gate of the snapshot is loaded before all that, and one the snapshot does
+// not have goes after it, so that no port opens in between. A gate that does not
+// load fails the restore only at its end: UFW's part may be what lets the admin in
+// again.
 func restore(ctx context.Context, env core.Env, d deps, snap snapshot) (restoreReport, error) {
 	return restoreOver(ctx, env, d, snap, nil)
 }
@@ -163,6 +168,13 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 		// reload or boot to start from.
 		if err := predict.IPv6Refusal(cfgS, before, tr); err != nil {
 			return rep, err
+		}
+	}
+	gate := snap.State.Gate
+	var gateErr error
+	if gate != nil && gate.File != nil {
+		if gateErr = f.settleGate(ctx, env, gate, before); gateErr != nil {
+			env.Log.Warn("firewall: the restore goes on without Darkpanel's table for Docker", "snapshot", snap.ID, "error", gateErr)
 		}
 	}
 	// A restore is how a configuration that no longer reads is repaired, so
@@ -258,6 +270,12 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 	if err := verifyRestore(d, verified, tr, kp.without(before), kp.without(after), plan); err != nil {
 		return rep, err
 	}
+	if gate == nil || gate.File == nil {
+		gateErr = f.settleGate(ctx, env, gate, after)
+	}
+	if gateErr != nil {
+		return rep, fmt.Errorf("firewall: restore Darkpanel's table for Docker: %w", gateErr)
+	}
 	if err := f.restorePin(ctx, env, snap); err != nil {
 		return rep, err
 	}
@@ -285,7 +303,7 @@ func (f fw) restorePin(ctx context.Context, env core.Env, snap snapshot) error {
 	if err != nil {
 		return fmt.Errorf("firewall: restore: read the change's effects: %w", err)
 	}
-	if pin, _ := pinEffects(effects); len(pin) == 0 {
+	if pin, _ := splitEffects(effects, isPin); len(pin) == 0 {
 		return nil
 	}
 	return f.settlePin(ctx, env, snap.State.Pinned)

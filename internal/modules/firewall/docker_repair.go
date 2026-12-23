@@ -20,13 +20,14 @@ type DockerRepairInput struct {
 	DiscardForeign bool `json:"discardForeign,omitempty" jsonschema_description:"Discards the foreign rules DOCKER-USER holds; the plan lists each. Needs manual: true."`
 	Manual         bool `json:"manual,omitempty" jsonschema_description:"Confirms discardForeign."`
 	PinBackend     bool `json:"pinBackend,omitempty" jsonschema_description:"Repairs nothing, but keeps Docker on its iptables backend with one line in /etc/docker/daemon.json; Docker is not restarted. Not with discardForeign."`
+	GateOnly       bool `json:"gateOnly,omitempty" jsonschema_description:"Repairs nothing but Darkpanel's nftables table for Docker with its file and unit, also on a host where UFW cannot be changed and before Docker starts with nftables. Not with discardForeign or pinBackend."`
 }
 
 // dockerRepair is firewall.docker.repair: rewrite the Docker block into both
 // after files, realize the stored rows and reload UFW, as a repair of UFW's
 // loaded state, or load the block's chains live when every difference lies
-// in Darkpanel's own chains. Its plan lists each foreign DOCKER-USER rule it
-// discards.
+// in Darkpanel's own chains. Where Docker uses nftables now or next it writes and
+// loads the gate again. Its plan lists each foreign DOCKER-USER rule it discards.
 func (f fw) dockerRepair() core.ActionDef {
 	def := defineMutation(core.ActionSpec{Name: "firewall.docker.repair", Summary: "Rewrite and reload the Docker integration's block."}, mutation[DockerRepairInput]{
 		f:       f,
@@ -38,8 +39,18 @@ func (f fw) dockerRepair() core.ActionDef {
 				if err != nil {
 					return change{}, err
 				}
-				if in.PinBackend {
-					return f.repairPin(ctx, env, in, st)
+				switch {
+				case in.PinBackend && in.DiscardForeign, in.GateOnly && (in.DiscardForeign || in.PinBackend):
+					const msg = "discardForeign, pinBackend and gateOnly are different repairs; ask for one of them"
+					field := "/pinBackend"
+					if in.GateOnly {
+						field = "/gateOnly"
+					}
+					return change{pinOnly: true}, &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: field, Message: msg}}}
+				case in.PinBackend:
+					return f.repairPin(ctx, env, st)
+				case in.GateOnly:
+					return f.repairGate(cfg, cur, st)
 				}
 				c, err := dockerRepairChange(cfg, in, st, newULID(env))
 				if err != nil {
@@ -47,7 +58,7 @@ func (f fw) dockerRepair() core.ActionDef {
 				}
 				diffs, err := f.syncDiffs(cfg, cur)
 				c.liveRepair = err == nil && ownedChainDiffs(diffs)
-				return c, nil
+				return f.withGate(c, cfg, cur, st)
 			}
 		},
 		check: func(ctx context.Context, env core.Env, _ DockerRepairInput, cfg fwstate.Config) error {
@@ -100,12 +111,8 @@ func (f fw) dockerRepair() core.ActionDef {
 }
 
 // repairPin is the change of a repair that only keeps Docker on iptables.
-func (f fw) repairPin(ctx context.Context, env core.Env, in DockerRepairInput, st dockerState) (change, error) {
-	switch {
-	case in.DiscardForeign:
-		const msg = "pinBackend and discardForeign are two different repairs; ask for one of them"
-		return change{pinOnly: true}, &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: "/pinBackend", Message: msg}}}
-	case !st.cfg.Enabled:
+func (f fw) repairPin(ctx context.Context, env core.Env, st dockerState) (change, error) {
+	if !st.cfg.Enabled {
 		return change{pinOnly: true}, errcode.New(errcode.InvalidInput, "the Docker integration is off, so Darkpanel does not keep Docker on iptables")
 	}
 	return f.pinChange(ctx, env, st)
@@ -128,26 +135,29 @@ func dockerRepairChange(cfg fwstate.Config, in DockerRepairInput, st dockerState
 	if !st.available {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration, "Docker is unavailable: "+st.reason)
 	}
-	if reasons := dockerRefusal(st); len(reasons) > 0 {
+	if reasons := dockerUnsupported(st); len(reasons) > 0 {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration, strings.Join(reasons, "; "))
 	}
 	files, err := blockFiles(cfg, st, true)
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: repair the Docker block: %w", err)
 	}
-	ops, err := containerRuleOps(cfg, st.realized.Rules, newID)
+	ops, err := containerRuleOps(cfg, realizedRules(st), newID)
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: repair the container rules: %w", err)
 	}
 	return change{repair: true, reload: true, files: files, ops: ops, discardForeign: in.DiscardForeign && in.Manual}, nil
 }
 
-// ownedChainDiffs reports whether every difference is in a filter-table
-// chain of Darkpanel's, so loading those chains settles them without a UFW
-// restart.
+// ownedChainDiffs reports whether every difference is Darkpanel's alone, so
+// loading the block settles them without a UFW restart: one in a chain of its own,
+// or one of nothing but its line in UFW's chain. The block is all in the filter
+// table, so a darkpanel-* chain of another one is not the integration's.
 func ownedChainDiffs(diffs []fwstate.ChainDiff) bool {
 	return !slices.ContainsFunc(diffs, func(d fwstate.ChainDiff) bool {
-		return d.Table != "filter" || !dockerfw.Owned(d.Chain)
+		chain, key := dockerfw.MarkLine(d.Family)
+		line := d.Chain == chain && !d.OrderDiffers && !slices.ContainsFunc(slices.Concat(d.OnlyA, d.OnlyB), func(k string) bool { return k != key })
+		return d.Table != "filter" || !dockerfw.Owned(d.Chain) && !line
 	})
 }
 

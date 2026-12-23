@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -42,7 +43,9 @@ func (f fw) stateRepair() core.ActionDef {
 		guarded: func(in RepairInput) core.Guarded { return in.Guarded },
 		manual:  func(in RepairInput) bool { return in.Manual },
 		build: func(ctx context.Context, env core.Env, in RepairInput) buildFunc {
-			return func(cfg fwstate.Config, _ fwstate.Loaded) (change, error) { return f.repairChange(ctx, env, in, cfg) }
+			return func(cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
+				return f.repairChange(ctx, env, in, cfg, cur)
+			}
 		},
 		check: func(ctx context.Context, env core.Env, in RepairInput, cfg fwstate.Config) error {
 			if env.Call.RepairOf == "" {
@@ -53,7 +56,9 @@ func (f fw) stateRepair() core.ActionDef {
 				return err
 			}
 			if in.Outcome == outcomeKeep {
-				if paths := changedFiles(cfg, s.PostHashes); len(paths) > 0 {
+				if paths, err := f.changedFiles(cfg, s.PostHashes); err != nil {
+					return err
+				} else if len(paths) > 0 {
 					return mismatch("%s differ from what change %s left", strings.Join(paths, ", "), env.Call.RepairOf)
 				}
 				return nil
@@ -80,13 +85,14 @@ func (f fw) stateRepair() core.ActionDef {
 }
 
 // repairChange is the repair's change. Without a repaired change it reloads
-// (or stops) UFW from its configuration. Repairing a change, restore brings
+// (or stops) UFW from its configuration and loads the gate's file where another
+// gate or none is loaded. Repairing a change, restore brings
 // the change's snapshot back, and keep reloads UFW from the files the
 // change left, which must still hash as it recorded them right after it
 // applied. With the Docker integration on afterwards a repair refuses an
 // incoming policy of ACCEPT, and a restore brings back the snapshot's
 // Docker state; rewriting the block is firewall.docker.repair's job.
-func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg fwstate.Config) (change, error) {
+func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 	refuse := func(msg string) error {
 		return &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: "/outcome", Message: msg}}}
 	}
@@ -94,7 +100,11 @@ func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg 
 		if in.Outcome != "" {
 			return change{}, refuse("only the repair of a change takes an outcome")
 		}
-		return f.repairReload(ctx, env, cfg)
+		c, err := f.repairReload(ctx, env, cfg)
+		if err != nil {
+			return change{}, err
+		}
+		return f.withGateFile(ctx, env, c, cfg, cur)
 	}
 	if in.Outcome != "" && in.Outcome != outcomeRestore && in.Outcome != outcomeKeep {
 		return change{}, refuse(fmt.Sprintf("the outcome %q is neither %s nor %s", in.Outcome, outcomeRestore, outcomeKeep))
@@ -109,7 +119,9 @@ func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg 
 	if s.PostHashes == nil {
 		return change{}, refuse(fmt.Sprintf("change %s recorded no post-apply state; repair it with outcome restore", env.Call.RepairOf))
 	}
-	if paths := changedFiles(cfg, s.PostHashes); len(paths) > 0 {
+	if paths, err := f.changedFiles(cfg, s.PostHashes); err != nil {
+		return change{}, err
+	} else if len(paths) > 0 {
 		return change{}, refuse(fmt.Sprintf("%s differ from what change %s left; repair it with outcome restore",
 			strings.Join(paths, ", "), env.Call.RepairOf))
 	}
@@ -139,13 +151,19 @@ func repairedSnapshot(ctx context.Context, env core.Env) (snapshot, error) {
 	return getSnapshot(ctx, env.DB, id)
 }
 
-// changedFiles lists the files whose hashes differ from want, sorted.
-func changedFiles(cfg fwstate.Config, want map[string]string) []string {
+// changedFiles lists the files whose hashes differ from want, sorted: UFW's, and
+// the gate's file and unit when want has them.
+func (f fw) changedFiles(cfg fwstate.Config, want map[string]string) ([]string, error) {
+	gate, err := f.hostGate()
+	if err != nil {
+		return nil, err
+	}
+	now := gate.with(fileHashes(cfg.Files))
 	var out []string
 	for _, p := range slices.Sorted(maps.Keys(want)) {
-		if fileHash(cfg.Files[p]) != want[p] {
+		if cmp.Or(now[p], gateAbsent) != want[p] {
 			out = append(out, p)
 		}
 	}
-	return out
+	return out, nil
 }

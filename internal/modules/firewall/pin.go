@@ -327,32 +327,34 @@ func (f fw) settlePin(ctx context.Context, env core.Env, was bool) error {
 	return nil
 }
 
-// pinEffects splits the effects that a change made, or may have made, into its
-// pin and the others.
-func pinEffects(effects []core.Effect) (pin, others []core.Effect) {
+// splitEffects splits the effects that a change made, or may have made, into
+// those whose resource is one of these and the others.
+func splitEffects(effects []core.Effect, these func(resource string) bool) (of, others []core.Effect) {
 	for _, e := range effects {
 		switch {
 		case e.State == core.EffectSkipped:
-		case e.Resource == deResourcePin:
-			pin = append(pin, e)
+		case these(e.Resource):
+			of = append(of, e)
 		default:
 			others = append(others, e)
 		}
 	}
-	return pin, others
+	return of, others
 }
 
-// pinAlone reports whether the pin is all that the effects of a change concern.
-// Its undo and its check then leave UFW alone, on a host whose rules may not be
-// Darkpanel's to settle.
-func pinAlone(effects []core.Effect) bool {
-	pin, others := pinEffects(effects)
-	return len(pin) > 0 && len(others) == 0
+func isPin(resource string) bool { return resource == deResourcePin }
+
+// apartAlone reports whether the effects of a change concern nothing but the pin
+// and the gate. Its undo and its check then leave UFW alone, on a host whose rules
+// may not be Darkpanel's to settle.
+func apartAlone(effects []core.Effect) bool {
+	of, others := splitEffects(effects, func(r string) bool { return isPin(r) || isGate(r) })
+	return len(of) > 0 && len(others) == 0
 }
 
 // verifyPin checks that the pin is as the change left it.
 func (f fw) verifyPin(ctx context.Context, env core.Env, effects []core.Effect) error {
-	pin, _ := pinEffects(effects)
+	pin, _ := splitEffects(effects, isPin)
 	for _, e := range pin {
 		now, err := f.pinNow(ctx, env)
 		if err != nil {
@@ -365,14 +367,17 @@ func (f fw) verifyPin(ctx context.Context, env core.Env, effects []core.Effect) 
 	return nil
 }
 
-// pinHash is what the pin depends on, for the plan's hash.
-func (f fw) pinHash() (string, error) {
-	file, _, err := f.daemonFile()
+// dockerHash stands, in the hash of a plan, for what decides about the pin and the
+// gate beside the loaded rules: Docker's settings, and the gate's file and unit. A
+// file of Docker's that cannot be read keeps no other change from being planned.
+func (f fw) dockerHash() (string, error) {
+	file, _, unread := f.daemonFile()
+	start, _ := dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))
+	gate, err := f.hostGate()
 	if err != nil {
 		return "", err
 	}
-	start, _ := dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s %+v", fileHash(file), start))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s %v %+v %s %s %t", fileHash(file), unread, start, fileHash(gate.file), fileHash(gate.unit), gate.on))
 	return hex.EncodeToString(sum[:]), nil
 }
 

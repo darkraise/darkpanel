@@ -115,7 +115,7 @@ func (f fw) status(ctx context.Context, env core.Env) (Status, error) {
 	if !st.Supported {
 		return st, nil
 	}
-	diffs, err := f.syncDiffs(cfg, cur)
+	diffs, err := f.outOfSync(cfg, cur)
 	if err != nil {
 		st.SyncError = err.Error()
 		return st, nil

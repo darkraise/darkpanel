@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -13,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerread"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
@@ -63,6 +65,7 @@ type dockerState struct {
 	gateFile   []byte   // the content of gatePath, nil without the file
 	gateLoaded bool     // Darkpanel's nftables table is there
 	markLine   bool     // UFW holds the line for that table's mark
+	chains     bool     // the kernel holds chains of the block for a Docker on iptables
 	nftMissing []string // what Docker's nftables tables lack
 	seen       dockerSeen
 }
@@ -72,6 +75,35 @@ type dockerState struct {
 func (st dockerState) onNFT() bool { return st.backend == dockerfw.BackendNFTables }
 func (st dockerState) nftNext() bool {
 	return cmp.Or(st.start.Backend, st.backend) == dockerfw.BackendNFTables
+}
+
+// stray reports whether the kernel still holds rules of Darkpanel's that are for
+// Docker's other backend.
+func (st dockerState) stray() bool {
+	if st.onNFT() {
+		return st.chains
+	}
+	return st.markLine
+}
+
+// after is st with what change c stores: the flag, the settings and the container
+// rules, and what they come to.
+func (st dockerState) after(c change) dockerState {
+	if c.flag != nil {
+		st.cfg.Enabled = *c.flag
+	}
+	if c.sources != nil {
+		st.cfg.Settings = *c.sources
+	}
+	st.rows = append(slices.DeleteFunc(slices.Clone(st.rows), func(r dockerfw.ContainerRule) bool { return slices.Contains(c.rowsDel, r.ID) }), c.rowsAdd...)
+	st.realized = dockerfw.Realize(st.rows, st.facts, st.cfg.Settings)
+	return st
+}
+
+// dockerOnNFT tells from the loaded tables alone whether Docker keeps its rules in
+// nftables: a change that is not about Docker does not ask the daemon.
+func dockerOnNFT(cur fwstate.Loaded) bool {
+	return cur.NFT != nil && (cur.NFT.Docker4 != nil || cur.NFT.Docker6 != nil)
 }
 
 // dockerState reads the Docker state of the host whose loaded firewall is
@@ -99,6 +131,7 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 	st := dockerState{cfg: cfg, rows: rows, interfaces: ifs, host: host,
 		gateLoaded: cur.NFT != nil && cur.NFT.Gate4 != nil,
 		markLine:   dockerfw.HasMarkLine(cur.V4, fwstate.V4) || dockerfw.HasMarkLine(cur.V6, fwstate.V6),
+		chains:     blockChainsLeft(cur),
 	}
 	st.start, st.startErr = dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))
 	if st.gateFile, err = os.ReadFile(f.hostPath(gatePath)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -134,7 +167,7 @@ func backendInUse(cur fwstate.Loaded, st dockerState) dockerfw.Backend {
 		return chainOf(cur.V4, table, "DOCKER") != nil || chainOf(cur.V6, table, "DOCKER") != nil
 	}
 	switch {
-	case cur.NFT != nil && (cur.NFT.Docker4 != nil || cur.NFT.Docker6 != nil):
+	case dockerOnNFT(cur):
 		return dockerfw.BackendNFTables
 	case docker("filter") || docker("nat"):
 		return dockerfw.BackendIPTables
@@ -179,21 +212,22 @@ func dockerUnsupported(st dockerState) []string {
 	return append(dockerfw.Unsupported(st.det), dockerfw.BadBridges(st.facts.Networks)...)
 }
 
-// dockerRefusal is dockerUnsupported for a change that writes the integration's
-// rules. They are those for a Docker on iptables: with its nftables backend they
-// would open ports that nothing closes, because no change loads Darkpanel's table.
-func dockerRefusal(st dockerState) []string {
-	reasons := dockerUnsupported(st)
-	if len(reasons) == 0 && st.onNFT() {
-		reasons = []string{"Docker uses its nftables backend, for which Darkpanel cannot write rules yet"}
+// realizedRules are the rules of UFW's that the container rules need. Where
+// Docker uses nftables these are only the incoming ones, for what docker-proxy
+// serves: a routed rule cannot name the host's port there, and it would open the
+// port when the gate is missing.
+func realizedRules(st dockerState) []model.Rule {
+	if !st.onNFT() {
+		return st.realized.Rules
 	}
-	return reasons
+	return slices.DeleteFunc(slices.Clone(st.realized.Rules), func(r model.Rule) bool { return r.Direction == model.DirRoute })
 }
 
 // blockFiles returns the contents of /etc/ufw/after.rules and
-// /etc/ufw/after6.rules with the realized Docker block of their family
-// (enabled) or without any block. It writes nothing, and refuses to write a
-// block over a bridge name the block cannot carry.
+// /etc/ufw/after6.rules with the Docker block of their family (enabled) or
+// without any block: the realized one, or the line for the gate's mark where
+// Docker uses nftables. It writes nothing, and refuses to write a block over a
+// bridge name the block cannot carry.
 func blockFiles(cfg fwstate.Config, st dockerState, enabled bool) (map[string][]byte, error) {
 	if bad := dockerfw.BadBridges(st.facts.Networks); enabled && len(bad) > 0 {
 		return nil, errcode.New(errcode.FirewallUnsupportedIntegration, strings.Join(bad, "; "))
@@ -213,7 +247,11 @@ func blockFiles(cfg fwstate.Config, st dockerState, enabled bool) (map[string][]
 		var data []byte
 		var err error
 		if enabled {
-			data, err = dockerfw.WithBlock(e.Data, dockerfw.Render(st.realized.Block, p.family))
+			block := dockerfw.MarkBlock(p.family)
+			if !st.onNFT() {
+				block = dockerfw.Render(st.realized.Block, p.family)
+			}
+			data, err = dockerfw.WithBlock(e.Data, block)
 		} else {
 			data, err = dockerfw.WithoutBlock(e.Data)
 		}

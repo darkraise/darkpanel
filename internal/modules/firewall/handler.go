@@ -119,7 +119,7 @@ func (m mutation[In]) imageFor(ctx context.Context, env core.Env, in In) imageKi
 func liveTarget(p prepared) bool {
 	return p.tg.tr == fwstate.TransLive ||
 		(hasDefaultOp(p.c) && p.tg.tr == fwstate.TransReload && len(p.tg.cmds) == 0) ||
-		(p.tg.tr == fwstate.TransNone && p.tg.final.Enabled && ufwRunning(p.cur) && !p.c.pinOnly)
+		(p.tg.tr == fwstate.TransNone && p.tg.final.Enabled && ufwRunning(p.cur) && !p.c.apart())
 }
 
 // Apply attaches the snapshot, makes the change as journaled effects
@@ -160,15 +160,18 @@ func (m mutation[In]) Apply(ctx context.Context, env core.Env, in In) (ChangeOut
 // (fw.verifySysctl): a difference means UFW or the kernel did not do what
 // the prediction said (firewall.prediction_mismatch, which reverts). It
 // reads only the host, the change's journal and snapshot, so it also serves
-// startup recovery. A change that wrote nothing but Docker's setting is checked
-// for that alone.
+// startup recovery. A change that wrote nothing but Docker's setting or the gate is
+// checked for that alone.
 func (m mutation[In]) Verify(ctx context.Context, env core.Env, in In, _ ChangeOutput) error {
 	defer m.f.lockRead()()
 	effects, err := env.Effects.List(ctx)
 	if err != nil {
 		return fmt.Errorf("firewall: verify: read the change's effects: %w", err)
 	}
-	if err := m.f.verifyPin(ctx, env, effects); err != nil || pinAlone(effects) {
+	if err := m.f.verifyPin(ctx, env, effects); err != nil {
+		return err
+	}
+	if err := m.f.verifyGate(ctx, env, effects); err != nil || apartAlone(effects) {
 		return err
 	}
 	cfg, err := m.f.d.readConfig(m.f.d.root)
@@ -184,18 +187,27 @@ func (m mutation[In]) Verify(ctx context.Context, env core.Env, in In, _ ChangeO
 	if err != nil {
 		return fmt.Errorf("firewall: verify: %w", err)
 	}
-	diffs, err := m.f.verifyDiffs(cfg, st)
+	if err := m.f.asPredicted(cfg, st); err != nil {
+		return err
+	}
+	return m.f.verifySysctl(ctx, env, cfg, st.Sysctl)
+}
+
+// asPredicted fails with firewall.prediction_mismatch unless the loaded state st
+// is what a change that left the configuration cfg predicted.
+func (f fw) asPredicted(cfg fwstate.Config, st fwstate.Loaded) error {
+	diffs, err := f.verifyDiffs(cfg, st)
 	if err != nil {
 		return fmt.Errorf("firewall: verify: %w", err)
 	}
-	if len(diffs) > 0 {
-		texts := make([]string, len(diffs))
-		for i, d := range diffs {
-			texts[i] = chainDiffText(d)
-		}
-		return errcode.New(errcode.FirewallPredictionMismatch, "the loaded state differs from the prediction: "+strings.Join(texts, "; "))
+	if len(diffs) == 0 {
+		return nil
 	}
-	return m.f.verifySysctl(ctx, env, cfg, st.Sysctl)
+	texts := make([]string, len(diffs))
+	for i, d := range diffs {
+		texts[i] = chainDiffText(d)
+	}
+	return errcode.New(errcode.FirewallPredictionMismatch, "the loaded state differs from the prediction: "+strings.Join(texts, "; "))
 }
 
 // verifySysctl compares the live sysctl values live with the ones the
@@ -248,14 +260,24 @@ func (m mutation[In]) Observe(ctx context.Context, env core.Env, e core.Effect) 
 }
 
 // run makes a prepared change, each step a journaled effect (spec 2.5),
-// stopping at the first failure: the cleanup of Darkpanel's Docker chains; a
-// restore's files; the Docker flag, settings and container rows; the after
-// files the change writes whole; the change's ufw commands; the load of the
-// Docker block's chains on a UFW that applies the change live; the
-// transition commands; a restore's sysctl values; and Docker's setting.
+// stopping at the first failure: the gate the host shall have; the cleanup of
+// Darkpanel's Docker chains; a restore's files; the Docker flag, settings and
+// container rows; the after files the change writes whole; the change's ufw
+// commands; the load of the Docker block's chains on a UFW that applies the change
+// live; the transition commands; a restore's sysctl values; the removal of a gate
+// the host shall not have; and Docker's setting. So the gate decides about ports
+// before UFW's part changes and until it has.
 func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 	if err := checkBlockFiles(p.c.files); err != nil {
 		return err
+	}
+	if g := p.c.gate; g != nil && g.text != nil {
+		if err := f.setGate(ctx, env, g.text); err != nil {
+			return err
+		}
+	}
+	if p.c.gateOnly {
+		return nil
 	}
 	// The cleanup learns which DOCKER-USER rules are the block's from the
 	// after files on disk, and strips the block from them itself. Run after a
@@ -278,13 +300,23 @@ func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 	if err := f.writeBlockFiles(ctx, env, p.c.files); err != nil {
 		return err
 	}
+	block := p.c.load(p.cfg0, p.tg.cfgN)
+	live := p.tg.tr == fwstate.TransLive && p.c.reload
+	// The block needs UFW's routed rules for containers, so these come before it.
+	// The line for the gate's mark does without them and comes before they go.
+	marks := marksIn(p.tg.cfgN)
+	if live && marks {
+		if err := f.loadChains(ctx, env, block); err != nil {
+			return err
+		}
+	}
 	for _, op := range p.c.ops {
 		if err := runUfw(ctx, env, f.d, op); err != nil {
 			return err
 		}
 	}
-	if p.tg.tr == fwstate.TransLive && p.c.reload {
-		if err := f.loadChains(ctx, env, p.tg.cfgN); err != nil {
+	if live && !marks {
+		if err := f.loadChains(ctx, env, block); err != nil {
 			return err
 		}
 	}
@@ -293,8 +325,24 @@ func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 			return err
 		}
 	}
+	if marks && (p.tg.tr == fwstate.TransReload || p.tg.tr == fwstate.TransEnable) {
+		st, err := f.d.readLoaded(ctx, env)
+		if err != nil {
+			return fmt.Errorf("firewall: read the loaded state after UFW's restart: %w", err)
+		}
+		if chainsStay(p.tg.cfgN, st) {
+			if err := f.loadChains(ctx, env, block); err != nil {
+				return err
+			}
+		}
+	}
 	if p.c.restore != nil {
 		if err := f.restoreSysctl(ctx, env, p.c.restore.State.Sysctl); err != nil {
+			return err
+		}
+	}
+	if g := p.c.gate; g != nil && g.text == nil {
+		if err := f.removeGate(ctx, env); err != nil {
 			return err
 		}
 	}

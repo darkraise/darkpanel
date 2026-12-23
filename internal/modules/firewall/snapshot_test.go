@@ -180,7 +180,9 @@ func TestAttachAndPostHashes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := fileHashes(h.config().Files); !reflect.DeepEqual(got.PostHashes, want) {
+	want := fileHashes(h.config().Files)
+	want["/etc/ufw/darkpanel-docker.nft"], want["/etc/systemd/system/darkpanel-docker-gate.service"] = "absent", "absent"
+	if !reflect.DeepEqual(got.PostHashes, want) {
 		t.Errorf("post hashes = %v, want %v", got.PostHashes, want)
 	}
 	if got.PostHashes["/etc/ufw/user.rules"] == got.Hashes["/etc/ufw/user.rules"] {

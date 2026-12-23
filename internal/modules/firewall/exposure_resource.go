@@ -221,7 +221,7 @@ func (f fw) exposureDocker(ctx context.Context, env core.Env, cfg dockerConfig) 
 // exposureSyncNotes says where the loaded rules are not those of UFW's
 // configuration.
 func (f fw) exposureSyncNotes(cfg fwstate.Config, cur fwstate.Loaded) []string {
-	diffs, err := f.syncDiffs(cfg, cur)
+	diffs, err := f.outOfSync(cfg, cur)
 	switch {
 	case err != nil:
 		return []string{"the comparison with UFW's configuration failed: " + err.Error()}
@@ -595,7 +595,7 @@ func xvOrigin(table string, chain *netfilter.Chain, i int, rules []model.Rule) s
 // refuse do have an effect.
 func exposureManualNotes(cfg fwstate.Config, cur fwstate.Loaded, facts dockerfw.Facts) []string {
 	var denials, out []string
-	if cur.NFT != nil && (cur.NFT.Docker4 != nil || cur.NFT.Docker6 != nil) {
+	if dockerOnNFT(cur) {
 		denials = manualDenials(cfg, facts)
 	}
 	for _, text := range statusManualRoutes(cfg, facts) {
@@ -604,10 +604,13 @@ func exposureManualNotes(cfg fwstate.Config, cur fwstate.Loaded, facts dockerfw.
 		}
 	}
 	for _, text := range denials {
-		out = append(out, text+": closes a container's port, whatever Darkpanel allows")
+		out = append(out, text+manualCloses)
 	}
 	return out
 }
+
+// manualCloses says of a manual route rule what one of manualDenials does.
+const manualCloses = ": closes a container's port, whatever Darkpanel allows"
 
 // manualDenials describes the manual route rules that close a published port of
 // a container on a host whose Docker keeps its rules in nftables. UFW's own

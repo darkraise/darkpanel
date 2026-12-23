@@ -24,7 +24,7 @@ type DockerSourcesInput struct {
 
 // dockerSourcesSet is firewall.docker.set-sources: store the Docker
 // integration's private sources and forward exemptions and, while the
-// integration is on, rewrite the block with them and reload UFW.
+// integration is on, rewrite the block and the gate with them and reload UFW.
 func (f fw) dockerSourcesSet() core.ActionDef {
 	return defineMutation(core.ActionSpec{Name: "firewall.docker.set-sources", Summary: "Set the Docker integration's private sources and forward exemptions."}, mutation[DockerSourcesInput]{
 		f:       f,
@@ -35,7 +35,11 @@ func (f fw) dockerSourcesSet() core.ActionDef {
 				if err != nil {
 					return change{}, err
 				}
-				return dockerSourcesChange(cfg, in, st, newULID(env))
+				c, err := dockerSourcesChange(cfg, in, st, newULID(env))
+				if err != nil || !st.cfg.Enabled || c.sources == nil {
+					return c, err
+				}
+				return f.withGate(c, cfg, cur, st)
 			}
 		},
 		check: func(ctx context.Context, env core.Env, in DockerSourcesInput, _ fwstate.Config) error {
@@ -99,7 +103,7 @@ func dockerSourcesChange(cfg fwstate.Config, in DockerSourcesInput, st dockerSta
 	if !st.available {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration, "Docker is unavailable: "+st.reason)
 	}
-	if reasons := dockerRefusal(st); len(reasons) > 0 {
+	if reasons := dockerUnsupported(st); len(reasons) > 0 {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration, strings.Join(reasons, "; "))
 	}
 	if err := refuseOpenIncoming(true, cfg); err != nil {
@@ -111,7 +115,7 @@ func dockerSourcesChange(cfg fwstate.Config, in DockerSourcesInput, st dockerSta
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: rewrite the Docker block: %w", err)
 	}
-	ops, err := containerRuleOps(cfg, st.realized.Rules, newID)
+	ops, err := containerRuleOps(cfg, realizedRules(st), newID)
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: realize the container rules: %w", err)
 	}

@@ -59,16 +59,22 @@ func cleanupOwned(rs *netfilter.Ruleset) []string {
 	return out
 }
 
+// blockChainsLeft reports whether a family of st has chains of the Docker block.
+func blockChainsLeft(st fwstate.Loaded) bool {
+	return len(cleanupOwned(st.V4)) > 0 || len(cleanupOwned(st.V6)) > 0
+}
+
 // cleanChainsPreserving is the cleanup the inverse of the chains effect
 // runs: it never refuses for foreign rules, it keeps them.
 func (f fw) cleanChainsPreserving(ctx context.Context, env core.Env, owner string) error {
 	return f.cleanupChains(ctx, env, owner, cleanupPreserve)
 }
 
-// cleanupChains removes the Docker block from the files and its chains from
-// the kernel, leaving DOCKER-USER with -j RETURN, for owner (a change id or
-// "uninstall"). Its intent is recorded until the cleanup is verified, so
-// that finishCleanups repeats one that failed or was cut off.
+// cleanupChains removes the Docker block from the files and its chains, or
+// UFW's line for the gate's mark, from the kernel, leaving DOCKER-USER with
+// -j RETURN where the chains were, for owner (a change id or "uninstall"). Its
+// intent is recorded until the cleanup is verified, so that finishCleanups
+// repeats one that failed or was cut off.
 func (f fw) cleanupChains(ctx context.Context, env core.Env, owner string, mode cleanupMode) error {
 	return f.runCleanup(ctx, env, owner, mode, false)
 }
@@ -120,8 +126,9 @@ func (f fw) runCleanup(ctx context.Context, env core.Env, owner string, mode cle
 		}
 	}
 	// Refusing before anything is recorded or written means a refused
-	// cleanup changes nothing.
-	if mode == cleanupRefuse && !held {
+	// cleanup changes nothing. Where Docker uses nftables its next start leaves
+	// DOCKER-USER behind, so a foreign rule there refuses nothing and stays.
+	if mode == cleanupRefuse && !held && !dockerOnNFT(cur) {
 		var found []string
 		for _, fam := range preserveFamilies {
 			for _, r := range dockerfw.Foreign(cleanupUserChain(cur, fam), rules, fam) {
@@ -149,7 +156,7 @@ func (f fw) runCleanup(ctx context.Context, env core.Env, owner string, mode cle
 	// added since then are kept after the recorded ones. The interleaved
 	// result is dropped: with no block line left, every foreign rule sits in
 	// its original order ahead of -j RETURN.
-	if held || len(cleanupOwned(cur.V4)) > 0 || len(cleanupOwned(cur.V6)) > 0 {
+	if held || blockChainsLeft(cur) {
 		if _, err := f.keepForeign(ctx, env, owner, known, nil, steps); err != nil {
 			return err
 		}
@@ -166,18 +173,19 @@ func (f fw) runCleanup(ctx context.Context, env core.Env, owner string, mode cle
 }
 
 // cleanupSteps writes the files of cfg that hold the block without it,
-// removes the block's chains from each family that has them and, when reload
-// is set and outside a change, reloads UFW when it was active (before) and
-// something changed. Inside a change the files and the chains are journaled
-// effects, and the change's own chain load or transition completes them.
+// removes the block's chains and the line for the gate's mark from each family
+// that has them and, when reload is set and outside a change, reloads UFW when it
+// was active (before) and something changed but that line: a reload opens the
+// host's own ports for a moment. Inside a change the files and the chains are
+// journaled effects, and the change's own chain load or transition completes them.
 func (f fw) cleanupSteps(ctx context.Context, env core.Env, cfg fwstate.Config, before fwstate.Loaded, reload bool) error {
 	changed := false
-	for _, p := range cleanupFiles {
+	for i, p := range cleanupFiles {
 		entry := cfg.Files[p]
 		if !entry.Present {
 			continue
 		}
-		_, ok, err := dockerfw.BlockOf(entry.Data)
+		block, ok, err := dockerfw.BlockOf(entry.Data)
 		if err != nil {
 			return fmt.Errorf("firewall: cleanup: %s: %w", p, err)
 		}
@@ -194,7 +202,7 @@ func (f fw) cleanupSteps(ctx context.Context, env core.Env, cfg fwstate.Config, 
 		} else if err := env.Files.Restore(ctx, ID, entry); err != nil {
 			return fmt.Errorf("firewall: cleanup: %s: %w", p, err)
 		}
-		changed = true
+		changed = changed || !dockerfw.IsMarkBlock(block, preserveFamilies[i])
 	}
 	now, err := f.d.readLoaded(ctx, env)
 	if err != nil {
@@ -203,7 +211,7 @@ func (f fw) cleanupSteps(ctx context.Context, env core.Env, cfg fwstate.Config, 
 	rulesets := map[fwstate.Family]*netfilter.Ruleset{fwstate.V4: now.V4, fwstate.V6: now.V6}
 	var families []fwstate.Family
 	for _, fam := range preserveFamilies {
-		if len(cleanupOwned(rulesets[fam])) > 0 {
+		if len(cleanupOwned(rulesets[fam])) > 0 || dockerfw.HasMarkLine(rulesets[fam], fam) {
 			families = append(families, fam)
 		}
 	}
@@ -226,7 +234,7 @@ func (f fw) cleanupSteps(ctx context.Context, env core.Env, cfg fwstate.Config, 
 		if err != nil {
 			return err
 		}
-		changed = true
+		changed = changed || blockChainsLeft(now)
 	}
 	// UFW's chains stay loaded after its package is removed, until a reboot,
 	// so the loaded state alone does not show that its program exists.
@@ -236,10 +244,10 @@ func (f fw) cleanupSteps(ctx context.Context, env core.Env, cfg fwstate.Config, 
 	return nil
 }
 
-// verifyCleanup checks the loaded state after a cleanup: no block chain is
-// loaded in either family, and DOCKER-USER holds no rule of blockRules
-// other than -j RETURN. Foreign rules the cleanup kept are not in
-// blockRules.
+// verifyCleanup checks the loaded state after a cleanup: no block chain and no
+// line for the gate's mark is loaded in either family, and DOCKER-USER holds no
+// rule of blockRules other than -j RETURN. Foreign rules the cleanup kept are
+// not in blockRules.
 func (f fw) verifyCleanup(ctx context.Context, env core.Env, blockRules []netfilter.Rule) error {
 	now, err := f.d.readLoaded(ctx, env)
 	if err != nil {
@@ -252,6 +260,9 @@ func (f fw) verifyCleanup(ctx context.Context, env core.Env, blockRules []netfil
 		}
 		if owned := cleanupOwned(rs); len(owned) > 0 {
 			return fmt.Errorf("firewall: verify the cleanup: %s chains %s are still loaded", fam, strings.Join(owned, ", "))
+		}
+		if dockerfw.HasMarkLine(rs, fam) {
+			return fmt.Errorf("firewall: verify the cleanup: UFW's %s line for the mark of Darkpanel's table is still loaded", fam)
 		}
 		c := cleanupUserChain(now, fam)
 		if c == nil {

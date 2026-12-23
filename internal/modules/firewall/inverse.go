@@ -48,6 +48,14 @@ func inverse(ctx context.Context, env core.Env, d deps, snap snapshot, e core.Ef
 		}
 		return nil
 	}
+	if noun == nounGate {
+		// What the snapshot holds of the gate counts, and not the state that the
+		// effect found: a table that was not the one of its file has no text.
+		if err := undoGate(ctx, env, snap.State.Gate, e.Resource); err != nil {
+			return fmt.Errorf("firewall: undo effect %d (%s): %w", e.Seq, e.Resource, err)
+		}
+		return nil
+	}
 	switch noun {
 	case nounRule:
 		if e.Kind == core.EffectCreate {
