@@ -583,6 +583,16 @@ var resticCommands = map[string]struct {
 		},
 		check: func(ops []string, _ map[string][]string) error { return resticAll(ops, resticSnapshotID.MatchString) },
 	},
+	// Without an id restic would change every snapshot of the repository.
+	"tag": {
+		flags: map[string]resticFlag{"--add": resticTags, "--retry-lock": resticRetryLock},
+		check: func(ops []string, given map[string][]string) error {
+			if len(ops) == 0 {
+				return errExecVector
+			}
+			return resticWith(given, "--add", resticAll(ops, resticSnapshotID.MatchString))
+		},
+	},
 	"prune": {flags: map[string]resticFlag{"--retry-lock": resticRetryLock}, check: resticNoOperands},
 	"check": {flags: map[string]resticFlag{"--retry-lock": resticRetryLock}, check: resticNoOperands},
 	"restore": {

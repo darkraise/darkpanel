@@ -247,9 +247,9 @@ func runningPlans(ctx context.Context, env core.Env) ([]string, error) {
 }
 
 // findSnapshot reads the Darkpanel snapshot id of the repository, which
-// must be one the snapshot list offers, as q's records tell, and says
+// must be one the snapshot list offers, as this host's records tell, and says
 // whether it is an unconfirmed one.
-func findSnapshot(ctx context.Context, q querier, rc resticCtx, repo repoRow, secrets []string, id string) (resticSnapshot, error) {
+func findSnapshot(ctx context.Context, env core.Env, rc resticCtx, repo repoRow, secrets []string, id string) (resticSnapshot, error) {
 	out := &cappedOutput{limit: maxSnapshotsOutput}
 	if err := resticPipe(ctx, rc, nil, out, "snapshots", "--json", "--no-lock", id); err != nil {
 		return resticSnapshot{}, resticFailure("read the snapshot", err, secrets)
@@ -260,11 +260,11 @@ func findSnapshot(ctx context.Context, q querier, rc resticCtx, repo repoRow, se
 	}
 	for _, s := range all {
 		if strings.HasPrefix(s.ID, id) && slices.Contains(s.Tags, "darkpanel") {
-			recs, err := recorded(ctx, q)
+			recs, err := recorded(ctx, env.DB.Read())
 			if err != nil {
 				return resticSnapshot{}, err
 			}
-			cut := recs.cut(repo.Destination, all)
+			cut := recs.cut(repo.Destination, env.HostID, all)
 			if cut[s.ID] {
 				// Only the first in its window was cut, which the other
 				// snapshots of its plan tell.
@@ -272,7 +272,7 @@ func findSnapshot(ctx context.Context, q querier, rc resticCtx, repo repoRow, se
 				if err != nil {
 					return resticSnapshot{}, resticFailure("read the snapshots of its plan", err, secrets)
 				}
-				cut = recs.cut(repo.Destination, peers)
+				cut = recs.cut(repo.Destination, env.HostID, peers)
 			}
 			ok, confirmed := recs.offered(s, cut)
 			if !ok {
@@ -422,7 +422,7 @@ func (h restoreCopy) Task(ctx context.Context, env core.Env, in RestoreCopyInput
 
 func (h restoreCopy) copy(ctx context.Context, env core.Env, rc resticCtx, repo repoRow, secrets []string, in RestoreCopyInput) (RestoredCopy, error) {
 	id, root := env.ChangeID, h.m.d.restoresDir
-	snap, err := findSnapshot(ctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
+	snap, err := findSnapshot(ctx, env, rc, repo, secrets, in.Snapshot)
 	if err != nil {
 		return RestoredCopy{}, core.Definite(err)
 	}

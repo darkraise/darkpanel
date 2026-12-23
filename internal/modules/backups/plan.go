@@ -108,6 +108,9 @@ type PlanChanged struct {
 
 // planRecord is a plan's settings as its backups_plans row holds them.
 type planRecord struct {
+	// ID is the change that created the plan: a later plan of its name has
+	// another.
+	ID                 string    `json:"id"`
 	Slug               string    `json:"slug"`
 	Repo               string    `json:"repo"`
 	Sources            Sources   `json:"sources"`
@@ -348,9 +351,9 @@ func loadPlan(ctx context.Context, q querier, slug string) (*planRecord, error) 
 	var p planRecord
 	var sources, excludes, retention, delay string
 	var enabled int
-	err := q.QueryRowContext(ctx, `SELECT slug, repo, sources_json, excludes_json, schedule, random_delay, retention_json,
+	err := q.QueryRowContext(ctx, `SELECT id, slug, repo, sources_json, excludes_json, schedule, random_delay, retention_json,
 		timeout_s, enabled, created_at, enabled_at, scheduled_at FROM backups_plans WHERE slug = ?`, slug).
-		Scan(&p.Slug, &p.Repo, &sources, &excludes, &p.Schedule, &delay, &retention, &p.TimeoutSeconds, &enabled, &p.CreatedAt,
+		Scan(&p.ID, &p.Slug, &p.Repo, &sources, &excludes, &p.Schedule, &delay, &retention, &p.TimeoutSeconds, &enabled, &p.CreatedAt,
 			&p.EnabledAt, &p.ScheduledAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -412,16 +415,16 @@ func storePlan(ctx context.Context, tx *sql.Tx, p planRecord, now time.Time) err
 	if p.Enabled {
 		enabled, enabledAt = 1, at
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO backups_plans (slug, repo, sources_json, excludes_json, schedule, random_delay,
-		retention_json, timeout_s, enabled, created_at, enabled_at, scheduled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (slug) DO UPDATE SET repo = excluded.repo, sources_json = excluded.sources_json,
+	_, err = tx.ExecContext(ctx, `INSERT INTO backups_plans (id, slug, repo, sources_json, excludes_json, schedule, random_delay,
+		retention_json, timeout_s, enabled, created_at, enabled_at, scheduled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (slug) DO UPDATE SET id = excluded.id, repo = excluded.repo, sources_json = excluded.sources_json,
 		excludes_json = excluded.excludes_json, schedule = excluded.schedule, random_delay = excluded.random_delay,
 		retention_json = excluded.retention_json, timeout_s = excluded.timeout_s, enabled = excluded.enabled,
 		created_at = excluded.created_at,
 		enabled_at = CASE WHEN excluded.enabled = 1 AND backups_plans.enabled = 0 THEN excluded.enabled_at ELSE backups_plans.enabled_at END,
 		scheduled_at = CASE WHEN excluded.schedule = backups_plans.schedule AND excluded.random_delay = backups_plans.random_delay
 			THEN backups_plans.scheduled_at ELSE excluded.scheduled_at END`,
-		p.Slug, p.Repo, string(sources), string(excludes), p.Schedule, strconv.Itoa(p.RandomDelaySeconds), string(retention),
+		p.ID, p.Slug, p.Repo, string(sources), string(excludes), p.Schedule, strconv.Itoa(p.RandomDelaySeconds), string(retention),
 		p.TimeoutSeconds, enabled, p.CreatedAt, enabledAt, at)
 	if err != nil {
 		return fmt.Errorf("backups: write plan %s: %w", p.Slug, err)
@@ -717,9 +720,9 @@ func (h planWrite) plan(ctx context.Context, env core.Env, in PlanInput) (planCh
 	case h.verb == "update" && now == nil:
 		return planChange{}, invalid("/slug", "There is no plan "+want.Slug)
 	case now == nil:
-		want.Enabled, want.CreatedAt = true, env.Clock.Now().UTC().Format(timeFormat)
+		want.ID, want.Enabled, want.CreatedAt = env.ChangeID, true, env.Clock.Now().UTC().Format(timeFormat)
 	default:
-		want.Enabled, want.CreatedAt = now.Enabled, now.CreatedAt
+		want.ID, want.Enabled, want.CreatedAt = now.ID, now.Enabled, now.CreatedAt
 		if bytes.Equal(h.m.doc(now).State, h.m.doc(&want).State) {
 			return planChange{}, invalid("", "Plan "+want.Slug+" is like this already")
 		}
@@ -742,9 +745,9 @@ func (h planWrite) Plan(ctx context.Context, env core.Env, in PlanInput) (core.P
 		{Op: op, Text: filepath.Join(h.m.d.unitDir, serviceName(c.slug))},
 		{Op: op, Text: filepath.Join(h.m.d.unitDir, timerName(c.slug))},
 	}
-	// The apply plans again and gives a new plan its own creation time.
+	// The apply plans again and gives a new plan its own id and creation time.
 	want := *c.want
-	want.CreatedAt = ""
+	want.ID, want.CreatedAt = "", ""
 	return core.PlanOutcome{Diff: diff, StateHash: digest(string(h.m.doc(c.now).State), string(h.m.doc(&want).State))}, nil
 }
 
@@ -768,7 +771,7 @@ func (h planWrite) Verify(ctx context.Context, env core.Env, in PlanInput, _ Pla
 	if now == nil {
 		return fmt.Errorf("backups: plan %s is not on the host", want.Slug)
 	}
-	want.Enabled, want.CreatedAt = now.Enabled, now.CreatedAt
+	want.ID, want.Enabled, want.CreatedAt = now.ID, now.Enabled, now.CreatedAt
 	return h.m.verifyPlan(ctx, env, want.Slug, &want)
 }
 

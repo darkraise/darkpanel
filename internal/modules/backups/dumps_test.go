@@ -20,28 +20,47 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
-// resticRepo is a repository behind a run rig's pipeFake: restic backup
-// adds a snapshot, snapshots lists them by tag, and forget removes the ids
-// it is given or applies --keep-last to each group of equal tags.
+// resticRepo is a repository behind the pipeFake of a run rig, or of several:
+// restic backup adds a snapshot, snapshots lists them, tag puts a changed one
+// in the place of the old, and forget removes the ids it is given or applies
+// --keep-last to each group of equal tags.
 type resticRepo struct {
 	r     *runRig
 	taken int
 	snaps []resticSnapshot
+	// unread are the directories in which restic cannot read a file.
+	unread map[string]bool
 }
 
 func (r *runRig) useRepository() *resticRepo {
-	repo := &resticRepo{r: r}
+	repo := &resticRepo{r: r, unread: map[string]bool{}}
+	r.attach(repo)
+	return repo
+}
+
+// attach puts repo behind the rig too, as when another host uses it.
+func (r *runRig) attach(repo *resticRepo) {
 	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
 		repo.taken++
 		id := snapshotN(repo.taken)
-		repo.add(id, r.clock.Now(), "/"+values(cmd.Args, "--stdin-filename")[0], strings.Split(values(cmd.Args, "--tag")[0], ",")...)
-		_, err := fmt.Fprintf(stdout, `{"message_type":"summary","total_files_processed":1,"data_added":512,"snapshot_id":%q}`+"\n", id)
-		return err
+		paths := operands(cmd.Args)
+		if file := values(cmd.Args, "--stdin-filename"); len(file) == 1 {
+			paths = []string{"/" + file[0]}
+		}
+		repo.snaps = append(repo.snaps, resticSnapshot{ID: id, Time: r.clock.Now(), Host: values(cmd.Args, "--host")[0], Paths: paths,
+			Tags: strings.Split(values(cmd.Args, "--tag")[0], ",")})
+		if _, err := fmt.Fprintf(stdout, `{"message_type":"summary","total_files_processed":1,"data_added":512,"snapshot_id":%q}`+"\n", id); err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(paths, func(p string) bool { return repo.unread[p] }); i >= 0 {
+			return &platform.StreamExit{Path: cmd.Path, Code: 3, Stderr: "error: open " + paths[i] + "/f: input/output error\n"}
+		}
+		return nil
 	}
 	r.pipe.list = func(cmd core.Cmd) (string, error) {
 		held := []resticSnapshot{}
 		for _, s := range repo.snaps {
-			if repo.tagged(s, values(cmd.Args, "--tag")[0]) {
+			if repo.picks(cmd.Args, s) {
 				held = append(held, s)
 			}
 		}
@@ -52,6 +71,8 @@ func (r *runRig) useRepository() *resticRepo {
 		switch cmd.Args[0] {
 		case "stats":
 			return core.CmdResult{Stdout: []byte(`{"total_size":1}`)}, nil
+		case "tag":
+			return repo.tag(cmd.Args), nil
 		case "forget":
 		default:
 			return core.CmdResult{}, nil
@@ -63,15 +84,36 @@ func (r *runRig) useRepository() *resticRepo {
 		repo.snaps = slices.DeleteFunc(repo.snaps, func(s resticSnapshot) bool { return slices.Contains(ids, s.ID) })
 		return core.CmdResult{}, nil
 	}
-	return repo
 }
 
 func (p *resticRepo) add(id string, at time.Time, file string, tags ...string) {
-	p.snaps = append(p.snaps, resticSnapshot{ID: id, Time: at, Paths: []string{file}, Tags: tags})
+	p.snaps = append(p.snaps, resticSnapshot{ID: id, Time: at, Host: runHost, Paths: []string{file}, Tags: tags})
 }
 
-func (p *resticRepo) tagged(s resticSnapshot, tags string) bool {
-	return !slices.ContainsFunc(strings.Split(tags, ","), func(t string) bool { return !slices.Contains(s.Tags, t) })
+// picks reports whether restic considers s for args: --host names its host,
+// and it has every tag of one --tag.
+func (p *resticRepo) picks(args []string, s resticSnapshot) bool {
+	if host := values(args, "--host"); len(host) > 0 && !slices.Contains(host, s.Host) {
+		return false
+	}
+	lists := values(args, "--tag")
+	return len(lists) == 0 || slices.ContainsFunc(lists, func(tags string) bool {
+		return !slices.ContainsFunc(strings.Split(tags, ","), func(t string) bool { return !slices.Contains(s.Tags, t) })
+	})
+}
+
+// tag is restic tag --add, which stores a changed snapshot under a new id.
+func (p *resticRepo) tag(args []string) core.CmdResult {
+	for i, s := range p.snaps {
+		if !slices.Contains(operands(args), s.ID) {
+			continue
+		}
+		p.taken++
+		p.snaps[i].ID, p.snaps[i].Tags = snapshotN(p.taken), append(slices.Clone(s.Tags), values(args, "--add")...)
+		return core.CmdResult{Stdout: fmt.Appendf(nil, `{"message_type":"changed","old_snapshot_id":%q,"new_snapshot_id":%q}`+"\n"+
+			`{"message_type":"summary","changed_snapshots":1}`+"\n", s.ID, p.snaps[i].ID)}
+	}
+	return core.CmdResult{ExitCode: 1, Stderr: []byte("Fatal: no matching ID found")}
 }
 
 func (p *resticRepo) beyondLast(args []string) []string {
@@ -79,10 +121,13 @@ func (p *resticRepo) beyondLast(args []string) []string {
 	if err != nil {
 		p.r.t.Fatal(err)
 	}
+	if by := values(args, "--group-by"); !slices.Equal(by, []string{"tags"}) {
+		p.r.t.Fatalf("restic forget groups by %q, which this repository cannot", by)
+	}
 	groups := map[string][]resticSnapshot{}
 	for _, s := range p.snaps {
-		if p.tagged(s, values(args, "--tag")[0]) {
-			key := strings.Join(s.Tags, ",")
+		if p.picks(args, s) {
+			key := strings.Join(slices.Sorted(slices.Values(s.Tags)), ",")
 			groups[key] = append(groups[key], s)
 		}
 	}
@@ -366,7 +411,7 @@ func TestDumpEndsWhileTheRecordsAreRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		offered, confirmed := recs.offered(snap, recs.cut("D1", []resticSnapshot{snap}))
+		offered, confirmed := recs.offered(snap, recs.cut("D1", "", []resticSnapshot{snap}))
 		switch {
 		case !offered:
 			seen["not offered"]++
@@ -393,7 +438,7 @@ func TestRestoreInPlaceAfterAKilledRun(t *testing.T) {
 	repo.killed("nightly", "pg1/shop.pgdump", true)
 	restore := func(n int) RestoreInplaceInput {
 		s := repo.snaps[n-1]
-		r.fake.snap = map[string]any{"id": s.ID, "time": s.Time, "paths": s.Paths, "tags": s.Tags}
+		r.fake.snap = map[string]any{"id": s.ID, "time": s.Time, "hostname": s.Host, "paths": s.Paths, "tags": s.Tags}
 		return RestoreInplaceInput{Repo: "D1", Snapshot: s.ID, Kind: "database"}
 	}
 	if _, err := r.planRestore("inplace", restore(2)); errcode.From(err).Code != errcode.NotFound {

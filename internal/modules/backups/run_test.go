@@ -341,7 +341,7 @@ func values(args []string, name string) []string {
 // operands are the arguments of a restic backup call that are no option or
 // option value.
 func operands(args []string) []string {
-	valued := map[string]bool{"--tag": true, "--host": true, "--retry-lock": true, "--exclude": true, "--repo": true, "--cache-dir": true, "-o": true,
+	valued := map[string]bool{"--tag": true, "--add": true, "--host": true, "--retry-lock": true, "--exclude": true, "--repo": true, "--cache-dir": true, "-o": true,
 		"--stdin-filename": true, "--group-by": true, "--keep-last": true, "--keep-hourly": true, "--keep-daily": true, "--keep-weekly": true,
 		"--keep-monthly": true, "--keep-yearly": true}
 	var out []string
@@ -379,7 +379,7 @@ func TestRunFilesSnapshot(t *testing.T) {
 	if got := operands(c.Args); !slices.Equal(got, []string{"/srv", "/", appdataPath}) {
 		t.Errorf("backup targets %q, want /srv, / and the volume's mount point", got)
 	}
-	if got := values(c.Args, "--tag"); !slices.Equal(got, []string{"darkpanel,plan:a,run,kind:files"}) {
+	if got := values(c.Args, "--tag"); !slices.Equal(got, []string{"darkpanel,plan:a,run,kind:files," + r.row("a").series("files", "/", "/srv", "volume appdata")}) {
 		t.Errorf("tags %q", got)
 	}
 	if got := values(c.Args, "--host"); !slices.Equal(got, []string{runHost}) {

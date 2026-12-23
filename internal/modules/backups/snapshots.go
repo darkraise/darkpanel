@@ -196,6 +196,7 @@ func (w *lineOutput) end() error {
 type resticSnapshot struct {
 	ID      string    `json:"id"`
 	Time    time.Time `json:"time"`
+	Host    string    `json:"hostname"` // the id of the host that took it
 	Paths   []string  `json:"paths"`
 	Tags    []string  `json:"tags"`
 	Summary struct {
@@ -235,9 +236,10 @@ type begunDump struct {
 	began, windowEnd         time.Time
 }
 
-// wrote reports whether snapshot s can be the one dump d left.
-func (d begunDump) wrote(s resticSnapshot) bool {
-	return tagValue(s.Tags, "kind:") == "db" && tagValue(s.Tags, "plan:") == d.plan && tagValue(s.Tags, "instance:") == d.instance &&
+// wrote reports whether snapshot s can be the one that dump d left, a dump of
+// the host with the id host.
+func (d begunDump) wrote(host string, s resticSnapshot) bool {
+	return s.Host == host && tagValue(s.Tags, "kind:") == "db" && tagValue(s.Tags, "plan:") == d.plan && tagValue(s.Tags, "instance:") == d.instance &&
 		tagValue(s.Tags, "db:") == d.db && !s.Time.Before(d.began) && s.Time.Before(d.windowEnd)
 }
 
@@ -321,11 +323,11 @@ func (r snapshotRecords) named(id string) bool {
 	return ok || r.complete[id]
 }
 
-// cut are the snapshots, by id, that dumps cut short left among all, a
-// listing of the repository at destination repo. Each dump left at most one,
-// the first in its window: when a record names that one the dump finished
-// after all, and a later one is another dump's.
-func (r snapshotRecords) cut(repo string, all []resticSnapshot) map[string]bool {
+// cut are the snapshots, by id, that dumps of this host, whose id is host, cut
+// short left among all, a listing of the repository at destination repo. Each
+// dump left at most one, the first in its window: when a record names that one
+// the dump finished after all, and a later one is another dump's.
+func (r snapshotRecords) cut(repo, host string, all []resticSnapshot) map[string]bool {
 	out := map[string]bool{}
 	for _, d := range r.begun {
 		if d.repo != repo {
@@ -333,7 +335,7 @@ func (r snapshotRecords) cut(repo string, all []resticSnapshot) map[string]bool 
 		}
 		var first *resticSnapshot
 		for i := range all {
-			if d.wrote(all[i]) && (first == nil || all[i].Time.Before(first.Time)) {
+			if d.wrote(host, all[i]) && (first == nil || all[i].Time.Before(first.Time)) {
 				first = &all[i]
 			}
 		}
@@ -392,7 +394,7 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 	if err != nil {
 		return SnapshotList{}, err
 	}
-	cut := recs.cut(repo.Destination, all)
+	cut := recs.cut(repo.Destination, env.HostID, all)
 	list := make([]Snapshot, 0, len(all))
 	for _, rs := range all {
 		if !snapshotIDPattern.MatchString(rs.ID) {

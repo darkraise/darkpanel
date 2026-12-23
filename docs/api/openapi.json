@@ -3813,6 +3813,10 @@
           "id": {
             "type": "string"
           },
+          "incomplete": {
+            "description": "restic could not read all of the source, so the snapshot lacks files.",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "files",

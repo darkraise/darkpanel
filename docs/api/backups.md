@@ -1017,6 +1017,7 @@ Returned in the `output` field of the response.
 | `runs[].snapshots[].errorCode` | string | no |  |
 | `runs[].snapshots[].files` | integer | yes |  |
 | `runs[].snapshots[].id` | string | no |  |
+| `runs[].snapshots[].incomplete` | boolean | no | restic could not read all of the source, so the snapshot lacks files. |
 | `runs[].snapshots[].kind` | string | yes | Values: files, volume, db. |
 | `runs[].snapshots[].source` | string | yes |  |
 | `runs[].snapshots[].state` | string | yes | Values: succeeded, partial, failed. |

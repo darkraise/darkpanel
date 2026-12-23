@@ -152,6 +152,7 @@ type SnapshotRun struct {
 	Files      int64  `json:"files"`
 	BytesAdded int64  `json:"bytesAdded"`
 	State      string `json:"state" jsonschema:"enum=succeeded,enum=partial,enum=failed"`
+	Incomplete bool   `json:"incomplete,omitempty" jsonschema_description:"restic could not read all of the source, so the snapshot lacks files."`
 	ErrorCode  string `json:"errorCode,omitempty"`
 	Cause      string `json:"cause,omitempty"`
 }
@@ -276,6 +277,8 @@ type runner struct {
 	plan  *planRecord
 	rc    resticCtx
 	snaps []SnapshotRun
+	// series are the tags of the series that the run added a snapshot to.
+	series []string
 	// code and cause are the run's own failure, before any snapshot.
 	code, cause string
 	// keepCode and keepCause are why retention or the check failed.
@@ -375,12 +378,18 @@ func (r *runner) files(ctx context.Context) {
 	r.snaps = append(r.snaps, r.snapshot(ctx, "files", "", strings.Join(names, ", "), from))
 }
 
+// sourceNames are the sources that the source of a run's files snapshot
+// lists.
+func sourceNames(source string) []string { return strings.Split(source, ", ") }
+
 // snapshot takes one restic backup of from, tagged kind and the extra tags
 // (each with a leading comma), with the plan's and the fixed excludes. The
 // tag run is on every snapshot of a run and on no other: the recovery kit
 // finds a run's files by it.
 func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from []place) SnapshotRun {
-	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",run,kind:" + kind + tags, "--host", r.d.HostID, "--retry-lock", "30m"}
+	series := r.plan.series(kind, sourceNames(source)...)
+	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",run,kind:" + kind + tags + "," + series,
+		"--host", r.d.HostID, "--retry-lock", "30m"}
 	args = append(args, planExcludeArgs(r.plan.Excludes, from)...)
 	targets := make([]string, len(from))
 	for i, p := range from {
@@ -401,7 +410,7 @@ func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from [
 		snap.State = RunSucceeded
 	case ok && exitCode(err) == resticIncomplete:
 		// restic saved the snapshot without the files it could not read.
-		snap.State = RunPartial
+		snap.State, snap.Incomplete = RunPartial, true
 		snap.ErrorCode, snap.Cause = failureIn(ctx, err, r.secrets())
 	case err == nil:
 		snap.State = RunFailed
@@ -413,7 +422,52 @@ func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from [
 	if ok {
 		snap.ID, snap.Files, snap.BytesAdded = sum.SnapshotID, sum.TotalFilesProcessed, sum.DataAdded
 	}
+	if snap.Incomplete {
+		id, err := markIncomplete(ctx, r.rc, snap.ID)
+		if err != nil {
+			// Unmarked it would take the place of a whole one in this run.
+			_, why := failureIn(ctx, err, r.secrets())
+			snap.Cause = clip(snap.Cause + "; the snapshot was not marked as incomplete: " + why)
+			return snap
+		}
+		snap.ID = id
+	}
+	if snap.State != RunFailed {
+		r.stored(series)
+	}
 	return snap
+}
+
+// stored notes that the run added a snapshot to series.
+func (r *runner) stored(series string) {
+	if !slices.Contains(r.series, series) {
+		r.series = append(r.series, series)
+	}
+}
+
+// tagIncomplete is on a snapshot that lacks files restic could not read. The
+// keep rules count such snapshots by themselves, so they never take the place
+// of a whole one, and every host that has the repository can tell them.
+const tagIncomplete = "incomplete"
+
+// markIncomplete gives snapshot id tagIncomplete and answers the id it has
+// then: restic stores the changed snapshot as a new one.
+func markIncomplete(ctx context.Context, rc resticCtx, id string) (string, error) {
+	out, err := resticRun(ctx, rc, "tag", "--json", "--add", tagIncomplete, "--retry-lock", "30m", id)
+	if err != nil {
+		return "", err
+	}
+	for line := range bytes.Lines(out) {
+		var m struct {
+			Type string `json:"message_type"`
+			Old  string `json:"old_snapshot_id"`
+			New  string `json:"new_snapshot_id"`
+		}
+		if json.Unmarshal(line, &m) == nil && m.Type == "changed" && m.Old == id && snapshotIDPattern.MatchString(m.New) {
+			return m.New, nil
+		}
+	}
+	return "", errors.New("restic did not say which snapshot it changed")
 }
 
 // Seams for tests.

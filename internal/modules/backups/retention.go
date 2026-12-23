@@ -51,13 +51,21 @@ func keepArgs(k Retention) []string {
 	return out
 }
 
+// series is the tag of the snapshots that count together in the plan's keep
+// rules: those that this very plan stored of the same sources, which kind and
+// the names of the sources tell. The names are the plan's own, so a source
+// that a link leads elsewhere by now stays the same one.
+func (p *planRecord) series(kind string, sources ...string) string {
+	return "series:" + digest(slices.Concat([]string{p.ID, kind}, slices.Sorted(slices.Values(sources)))...)[:16]
+}
+
 // retain applies the plan's retention to its repository once the run's
 // snapshots are taken, under the same host lock (spec 2.4 step 6): first it
 // forgets what dumps that were cut short left, since that would take the
-// place of a good dump in the keep rules; then come the keep rules; the
-// pre-restore snapshots older than 30 days; and a prune and a check, each
-// when the repository's last one is a week old. It stops at the first step
-// that fails, and the next run starts over.
+// place of a good dump in the keep rules; then come the keep rules, for the
+// series that the run added to; the pre-restore snapshots older than 30 days;
+// and a prune and a check, each when the repository's last one is a week old.
+// It stops at the first step that fails, and the next run starts over.
 func (r *runner) retain(ctx context.Context) error {
 	var lastPrune, lastCheck string
 	if err := r.d.DB.Read().QueryRowContext(ctx, `SELECT last_prune, last_check FROM backups_repos WHERE destination_id = ?`, r.plan.Repo).
@@ -68,9 +76,17 @@ func (r *runner) retain(ctx context.Context) error {
 		return err
 	}
 	now := r.d.Clock.Now()
-	args := append([]string{"forget", "--tag", "plan:" + r.plan.Slug, "--group-by", "tags"}, keepArgs(r.plan.Retention)...)
-	if _, err := resticRun(ctx, r.rc, append(args, "--retry-lock", "30m")...); err != nil {
-		return err
+	// Without a --tag restic would thin out the whole repository.
+	if len(r.series) > 0 {
+		// The host tells apart a machine that was cloned with its plans.
+		args := []string{"forget", "--host", r.d.HostID}
+		for _, tag := range r.series {
+			args = append(args, "--tag", tag)
+		}
+		args = slices.Concat(args, []string{"--group-by", "tags"}, keepArgs(r.plan.Retention), []string{"--retry-lock", "30m"})
+		if _, err := resticRun(ctx, r.rc, args...); err != nil {
+			return err
+		}
 	}
 	if err := r.forgetPreRestore(ctx, now); err != nil {
 		return err
@@ -137,7 +153,7 @@ func (r *runner) forgetCut(ctx context.Context) error {
 	for _, own := range r.snaps {
 		recs.complete[own.ID] = true
 	}
-	if err := r.forgetIDs(ctx, slices.Collect(maps.Keys(recs.cut(r.plan.Repo, all)))); err != nil {
+	if err := r.forgetIDs(ctx, slices.Collect(maps.Keys(recs.cut(r.plan.Repo, r.d.HostID, all)))); err != nil {
 		return err
 	}
 	ids := make([]int64, len(recs.begun))
@@ -147,8 +163,8 @@ func (r *runner) forgetCut(ctx context.Context) error {
 	return r.endDumps(ctx, r.snaps, ids...)
 }
 
-// forgetPreRestore forgets the pre-restore snapshots taken more than 30
-// days ago on the host clock, whatever the keep rules say of them.
+// forgetPreRestore forgets the pre-restore snapshots that this host took more
+// than 30 days ago on its clock, whatever the keep rules say of them.
 func (r *runner) forgetPreRestore(ctx context.Context, now time.Time) error {
 	all, err := listSnapshots(ctx, r.rc, "darkpanel,pre-restore")
 	if err != nil {
@@ -156,7 +172,7 @@ func (r *runner) forgetPreRestore(ctx context.Context, now time.Time) error {
 	}
 	var ids []string
 	for _, s := range all {
-		if slices.Contains(s.Tags, "darkpanel") && slices.Contains(s.Tags, "pre-restore") && now.Sub(s.Time) > preRestoreKept {
+		if s.Host == r.d.HostID && slices.Contains(s.Tags, "darkpanel") && slices.Contains(s.Tags, "pre-restore") && now.Sub(s.Time) > preRestoreKept {
 			ids = append(ids, s.ID)
 		}
 	}

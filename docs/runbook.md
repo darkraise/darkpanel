@@ -505,9 +505,10 @@ sudo sh install.sh --role agent --token-file <token-file>
    snapshot](user/modules/backups.md#restoring-a-snapshot) explains both. A
    database first needs its managed instance, with the users that own its
    tables.
-6. Create the backup plans again: they were on the old machine only. Do this
-   after the restore, because a plan's retention counts the old snapshots of a
-   plan of its name, and runs without the host's data would take their place.
+6. Create the backup plans again: they were on the old machine only. Their runs
+   leave the snapshots from before alone, also those of a plan that had the same
+   name. These stay until you
+   [remove them yourself](user/modules/backups.md#snapshots-that-no-run-removes).
 
 ### Without the host's record
 
@@ -565,8 +566,10 @@ export AWS_ACCESS_KEY_ID='<key-id>' AWS_SECRET_ACCESS_KEY='<secret-key>'
 restic -r <location> snapshots
 ```
 
-   Each run of a backup plan leaves several, all tagged `run`, and their other
-   tags say what each holds:
+   Each run of a backup plan leaves several, all tagged `run` and
+   `plan:<plan>`. Those that one plan took of the same sources also share a tag
+   `series:<id>`: a plan that was made again under its old name, or got other
+   paths, began a new series. The other tags say what each holds:
    - `kind:files`: the paths of the plan in `plan:<plan>`, and the volumes it
      read without stopping their containers.
    - `kind:volume`: the volume in `volume:<name>`.
@@ -574,6 +577,8 @@ restic -r <location> snapshots
      `instance:<instance>`, or the instance's users and grants when it has no
      `db:` tag.
    - `pre-restore`: what a restore was about to overwrite. Skip these.
+   - `incomplete`: restic could not read every file. Look for what is missing in
+     an older one of the same series without this tag.
 4. Restore the newest snapshot of each plan's files, of each volume, and of
    each instance's databases, users and grants, one after the other, by the id
    the list shows:

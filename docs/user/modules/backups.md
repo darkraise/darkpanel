@@ -328,6 +328,14 @@ goes by that and by its own record, never by where the host says that the
 repository is.
 The old snapshots are then restorable again. The repository holds no plans:
 create the backup plans again, after you have restored what you need.
+
+A second host can use the repository of another one in this way, for instance to
+restore something of it there. The plans of the two leave each other's
+snapshots alone, also when they have the same name. Both hosts hold the password,
+though, so whoever controls one of them can read and delete the backups of the
+other, and whoever may read one in Darkpanel sees the snapshots of both. The
+one-line command of the recovery kit restores the newest files of either host:
+list the snapshots and pick one by its host.
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
 the host is online. The host answers its password, the repository's name and the
 restic version; the controller makes the rest, since a kit is pasted into a root
@@ -392,7 +400,9 @@ random delay but does not set it; the API and the CLI do. Its settings:
   as scheduled jobs are, and a random delay of up to 6 hours, 1 hour by
   default.
 - **Retention:** snapshots to keep per period (last, hourly, daily, weekly,
-  monthly, yearly); daily 7, weekly 4 and monthly 6 by default.
+  monthly, yearly); daily 7, weekly 4 and monthly 6 by default. They count what
+  this plan stored of the sources it has now: see
+  [Which snapshots a run removes](#which-snapshots-a-run-removes).
 - **Timeout:** 10 minutes to 24 hours, 6 hours by default, counted from when
   the run has the host's backup lock. A run that takes longer reads nothing
   more, starts again the containers it stopped and ends `partial`, or
@@ -402,7 +412,8 @@ Each plan is two systemd units: `darkpanel-backup-<plan>.service`, which runs
 `darkpanel agent backup run <plan>` at low CPU and I/O priority, and
 `darkpanel-backup-<plan>.timer`, which starts it on the schedule and catches
 up a run missed while the host was off. Deleting a plan removes its units and
-leaves its snapshots in the repository. While the module is off on a host,
+leaves its snapshots in the repository, where no run removes them any more, not
+even that of a new plan with its name. While the module is off on a host,
 every plan timer is stopped; turning it on starts again the ones that ran.
 When a change of a plan fails or is cut off, its record may already be the
 new one while its units are not: undo the change, which puts both back.
@@ -415,9 +426,10 @@ restore in place that waits for a run does not hold it up: it changes nothing
 before it has the lock, and lends the run the keys of the projects and
 instances it holds. The run backs up the paths and the volumes without "Stop
 containers while reading" in one snapshot tagged `darkpanel`, `plan:<plan>`,
-`run` and `kind:files`, with the host's id as restic's host, so renaming the
-host never splits retention. Every snapshot of a run has the tag `run`, and none
-that a restore takes.
+`run`, `kind:files` and `series:<id>`, with the host's id as restic's host, so
+renaming the host never splits retention. Every snapshot of a run has the tag
+`run`, and none that a restore takes. The snapshots of one series count together
+in the plan's retention.
 Every run leaves out `/proc`, `/sys`, `/dev`, `/run`, `/etc/darkpanel`,
 `/var/lib/darkpanel`, `/var/cache/darkpanel-restic` and
 `/var/lib/darkpanel-data/restores`, also where a symbolic link on the host
@@ -434,6 +446,11 @@ the process number in the lock belongs to another program by then, the lock
 is left alone until it is 30 minutes old, because restic would send that
 program a signal; until then a run can end `partial`, and a restore can
 fail.
+
+When restic cannot read every file, the snapshot lacks those files. It is then
+tagged `incomplete` too, the run ends `partial`, and its record names a file and
+the reason. This happens when a file goes away while restic reads its directory,
+as on a busy system, and when a disk fails.
 
 A volume with "Stop containers while reading" gets a snapshot of its own,
 tagged `kind:volume` and `volume:<name>`. The run first takes the lock key
@@ -490,14 +507,14 @@ It first forgets the database snapshot that a dump cut short left behind, so
 that one never takes the place of a good dump in the keep rules. A run notes
 each dump before it starts it, so after a kill or a power cut the next run
 knows which one was cut; a dump that this host merely has no record of stays.
-restic then forgets the plan's snapshots beyond the keep rules, counted for
-each source by itself, and the snapshots that restores took of their targets
-once they are 30 days old. At most once in 7 days for each repository,
-whichever of its plans runs, the run then removes the data no snapshot needs
-any more (a prune) and checks the repository's structure, without reading the
-data back. When one of these steps fails, the run ends `partial` with that
-error, after that of a source that failed as well, and the rest waits for the
-next run.
+restic then forgets the plan's snapshots beyond the keep rules, as
+[Which snapshots a run removes](#which-snapshots-a-run-removes) explains, and
+the snapshots that restores on this host took of their targets once they are 30
+days old. At most once in 7 days for each repository, whichever of its plans
+runs, the run then removes the data no snapshot needs any more (a prune) and
+checks the repository's structure, without reading the data back. When one of
+these steps fails, the run ends `partial` with that error, after that of a
+source that failed as well, and the rest waits for the next run.
 
 Each run record also holds when the plan is next due: the first time on its
 schedule after the plan's last success, or after the plan was last turned on
@@ -522,6 +539,49 @@ or the plan being turned on again. A disabled plan, or a plan on a host with
 the module off, is never overdue. When a host comes back online, the
 controller also sends it the destination credentials that changed while it was
 away, unless it is sent none any more (see [Destinations](#destinations)).
+
+### Which snapshots a run removes
+
+The keep rules of a plan remove only snapshots that this plan took on this host
+of the same sources, and only after a run stored a new one of them. They count
+each of these by itself:
+
+- the plan's paths together with its volumes that are read without a stop, which
+  one snapshot holds;
+- each volume with "Stop containers while reading";
+- each database of an instance, and the instance's users and grants.
+
+Adding or removing a path, or a volume that is read without a stop, begins a new
+count. Another order of the paths, other excludes, another schedule and the like
+do not, and neither does a path that has become a link to another disk. The undo
+of an edit goes on with the count from before it.
+
+When a path or a volume is not there at a run, the snapshot of the rest counts
+apart, and so does one that is `incomplete`. A disk that is gone for a while, or
+that has errors, therefore never pushes out the good copies of its files.
+
+### Snapshots that no run removes
+
+These stay in the repository until you remove them, and take room there:
+
+- the snapshots of a plan that was deleted, also when a new plan has its name;
+- those a plan took before its paths or volumes changed, and those of a volume
+  or an instance that left it;
+- the last dumps of a database that its instance no longer has;
+- those in the repository that a plan used before you gave it another one;
+- those a host took before it was rebuilt or enrolled under a new record.
+
+Darkpanel has no action that deletes a snapshot. Remove them with restic: open
+the repository as [Without Darkpanel](../../runbook.md#without-darkpanel) shows,
+list what the plans of a name took, and give the ids that you no longer need.
+
+```sh
+restic -r <location> snapshots --tag plan:<plan>
+restic -r <location> forget <snapshot-id> <snapshot-id>
+```
+
+The snapshots that still count have the same `series:<id>` tag as the plan's
+newest of that kind. The next weekly prune of a run frees the room.
 
 ### Snapshots
 

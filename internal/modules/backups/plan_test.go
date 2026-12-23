@@ -360,7 +360,7 @@ func (r *planRig) newEngine() *lifecycle.Engine {
 }
 
 func (r *planRig) env(p core.Principal) core.Env {
-	return core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: hookedFiles{r.writer, r.units}, Units: r.units, Tools: fakeTools{}, Sealer: coretest.Sealer{},
+	return core.Env{HostID: runHost, DB: r.db, Exec: r.run, Files: hookedFiles{r.writer, r.units}, Units: r.units, Tools: fakeTools{}, Sealer: coretest.Sealer{},
 		Principal: p, Clock: r.clock, Log: slog.New(slog.DiscardHandler)}
 }
 

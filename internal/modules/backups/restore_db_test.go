@@ -142,7 +142,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			if name, _ := optionValue(b, "--stdin-filename"); name != file[1:] || !slices.Contains(b, "--stdin") {
 				t.Errorf("the pre-restore dump is stored as %q, want %q from restic's input", name, file[1:])
 			}
-			if host, _ := optionValue(b, "--host"); host != "h1" {
+			if host, _ := optionValue(b, "--host"); host != runHost {
 				t.Errorf("the pre-restore dump has --host %q, want this host's id", host)
 			}
 			if !slices.Equal(r.fake.inputs, []string{"dump of shop"}) {

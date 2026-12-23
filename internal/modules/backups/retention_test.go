@@ -168,7 +168,10 @@ func TestForgetKeepRules(t *testing.T) {
 		}
 		return bare(calls[0]), len(r.pipe.ran("prune")) > prunes
 	}
-	rules := []string{"forget", "--tag", "plan:a", "--group-by", "tags", "--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "6", "--retry-lock", "30m"}
+	rules := []string{"forget", "--host", runHost, "--tag", r.row("a").series("files", "/srv"), "--group-by", "tags",
+		"--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "6", "--retry-lock", "30m"}
+	rulesOfB := []string{"forget", "--host", runHost, "--tag", r.row("b").series("files", "/srv"), "--group-by", "tags",
+		"--keep-last", "3", "--keep-hourly", "24", "--keep-yearly", "2", "--retry-lock", "30m"}
 	want := func(when, slug string, rules []string, prune bool) {
 		t.Helper()
 		if got, pruned := kept(slug); !slices.Equal(got, rules) || pruned != prune {
@@ -176,8 +179,7 @@ func TestForgetKeepRules(t *testing.T) {
 		}
 	}
 	want("day 0", "a", rules, true)
-	want("plan b, whose repository plan a has just pruned", "b", []string{"forget", "--tag", "plan:b", "--group-by", "tags", "--keep-last", "3",
-		"--keep-hourly", "24", "--keep-yearly", "2", "--retry-lock", "30m"}, false)
+	want("plan b, whose repository plan a has just pruned", "b", rulesOfB, false)
 	if prune, _ := r.marks("D1"); prune != start.Format(timeFormat) {
 		t.Errorf("last prune %q, want day 0", prune)
 	}
@@ -230,8 +232,7 @@ func TestForgetKeepRules(t *testing.T) {
 		t.Errorf("last prune %q after a failed prune, want day 8 still", prune)
 	}
 	r.pipe.run = nil
-	want("after a failed prune", "b", []string{"forget", "--tag", "plan:b", "--group-by", "tags", "--keep-last", "3",
-		"--keep-hourly", "24", "--keep-yearly", "2", "--retry-lock", "30m"}, true)
+	want("after a failed prune", "b", rulesOfB, true)
 }
 
 func TestForgetCutDbSnapshots(t *testing.T) {
@@ -244,7 +245,7 @@ func TestForgetCutDbSnapshots(t *testing.T) {
 	now := r.clock.Now()
 	db := []string{"darkpanel", "plan:a", "kind:db", "instance:pg1", "db:shop"}
 	snap := func(n int, at time.Time, tags ...string) map[string]any {
-		return map[string]any{"id": snapshotN(n), "time": at.Format(time.RFC3339Nano), "tags": tags}
+		return map[string]any{"id": snapshotN(n), "time": at.Format(time.RFC3339Nano), "hostname": runHost, "tags": tags}
 	}
 	// Three dumps did not end as far as the record tells: shop's at began,
 	// the globals' right after, and an earlier one of shop that a run record
@@ -257,8 +258,12 @@ func TestForgetCutDbSnapshots(t *testing.T) {
 	r.begin("D2", "a", "pg1", "shop", agentT0.Add(5*time.Hour))
 	r.begin("D1", "b", "pg1", "shop", began)
 	r.addRuns("a", named, 1, snapshotN(10))
+	// Another host that uses the repository dumped a database of the same
+	// names when this one's was cut.
+	theirs := snap(23, began, db...)
+	theirs["hostname"] = otherHost
 	// 1 and 2 are this run's.
-	r.lists(map[string]string{"plan:a": listing(t,
+	r.lists(map[string]string{"plan:a": listing(t, theirs,
 		snap(1, now, db...), snap(2, now, "darkpanel", "plan:a", "kind:db", "instance:pg1"),
 		snap(10, named.Add(time.Second), db...), snap(11, named.Add(2*time.Second), db...),
 		snap(12, began, "darkpanel", "pre-restore", "restore-of:a", "kind:db", "instance:pg1", "db:shop"),
@@ -300,7 +305,7 @@ func TestForgetCutDbSnapshots(t *testing.T) {
 
 func TestForgetCutFailsClosed(t *testing.T) {
 	const at = "2026-12-06T13:00:00Z"
-	cut := `[{"id":"` + snapshotN(40) + `","time":"` + at + `","tags":["darkpanel","plan:a","kind:db","instance:pg1","db:shop"]}]`
+	cut := `[{"id":"` + snapshotN(40) + `","time":"` + at + `","hostname":"` + runHost + `","tags":["darkpanel","plan:a","kind:db","instance:pg1","db:shop"]}]`
 	rig := func(t *testing.T) *runRig {
 		r := newRunRig(t)
 		r.apply("create", validPlan("a"))
@@ -356,9 +361,13 @@ func TestPreRestoreForget(t *testing.T) {
 	r.clock.Advance(60 * day)
 	now := r.clock.Now()
 	snap := func(n int, age time.Duration, tags ...string) map[string]any {
-		return map[string]any{"id": snapshotN(n), "time": now.Add(-age).Format(time.RFC3339Nano), "tags": append([]string{"darkpanel", "pre-restore"}, tags...)}
+		return map[string]any{"id": snapshotN(n), "time": now.Add(-age).Format(time.RFC3339Nano), "hostname": runHost,
+			"tags": append([]string{"darkpanel", "pre-restore"}, tags...)}
 	}
-	r.lists(map[string]string{"darkpanel,pre-restore": listing(t,
+	// Another host that uses the repository forgets its own, by its own clock.
+	theirs := snap(55, 45*day, "restore-of:a")
+	theirs["hostname"] = otherHost
+	r.lists(map[string]string{"darkpanel,pre-restore": listing(t, theirs,
 		snap(50, 29*day, "restore-of:a"), snap(51, 30*day, "restore-of:a"),
 		snap(53, 31*day+time.Hour, "restore-of:a"), snap(52, 31*day, "restore-of:a"),
 		snap(54, 45*day, "restore-of:gone"),
@@ -740,10 +749,11 @@ func TestRenameKeepsGroup(t *testing.T) {
 		t.Errorf("backup --host %q after the rename, want the host id", got)
 	}
 	for i, f := range forgets {
-		if !slices.Equal(values(f.Args, "--group-by"), []string{"tags"}) || !slices.Equal(values(f.Args, "--tag"), []string{"plan:a"}) ||
-			slices.Contains(f.Args, "--host") || !slices.Equal(values(f.Args, "--repo"), values(backups[0].Args, "--repo")) ||
+		if series := values(f.Args, "--tag"); len(series) != 1 || !strings.HasSuffix(values(backups[0].Args, "--tag")[0], ","+series[0]) ||
+			!slices.Equal(values(f.Args, "--group-by"), []string{"tags"}) || !slices.Equal(values(f.Args, "--host"), []string{runHost}) ||
+			!slices.Equal(values(f.Args, "--repo"), values(backups[0].Args, "--repo")) ||
 			slices.ContainsFunc(f.Args, func(a string) bool { return strings.Contains(a, "web-9") }) {
-			t.Errorf("forget %d is %q, want the plan's tag grouped by tags in the same repository, no host", i, f.Args)
+			t.Errorf("forget %d is %q, want the series of the snapshots, of the host's id, grouped by tags in the same repository", i, f.Args)
 		}
 	}
 }

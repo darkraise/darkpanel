@@ -269,11 +269,15 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, 
 		code, cause := failureIn(ctx, err, secrets)
 		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
+	series := r.plan.series("db", instance)
 	tags := "darkpanel,plan:" + r.plan.Slug + ",run,kind:db,instance:" + instance
 	if db != "" {
 		tags += ",db:" + db
 	}
-	snap, left := stdinSnapshot(ctx, r.rc, r.d.HostID, tags, source, file, secrets, feed)
+	snap, left := stdinSnapshot(ctx, r.rc, r.d.HostID, tags+","+series, source, file, secrets, feed)
+	if snap.State == RunSucceeded {
+		r.stored(series)
+	}
 	if !left {
 		// A row that stays all the same does no harm to a good dump: the
 		// run's record names it.

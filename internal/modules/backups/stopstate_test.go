@@ -283,7 +283,8 @@ func (r *runRig) useStopDocker() *stopDocker {
 	d.sock = serveDocker(r.t, mux)
 	r.deps.Docker = dockerapi.New(d.sock)
 	r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
-		d.add("restic " + strings.Join(values(cmd.Args, "--tag"), " "))
+		tags, _, _ := strings.Cut(strings.Join(values(cmd.Args, "--tag"), " "), ",series:")
+		d.add("restic " + tags)
 		return summaryOK(cmd, stdout)
 	}
 	for _, v := range []string{"pgdata", "cache", "rootbind", "disk"} {
@@ -585,7 +586,7 @@ func TestRunPastItsTimeout(t *testing.T) {
 	r.apply("create", in)
 	r.exec(`UPDATE backups_plans SET timeout_s = 2`)
 	r.pipe.hangs = func(cmd core.Cmd) bool {
-		if tags := values(cmd.Args, "--tag"); !slices.Contains(tags, "darkpanel,plan:a,run,kind:volume,volume:pgdata") {
+		if tags := strings.Join(values(cmd.Args, "--tag"), " "); !strings.HasPrefix(tags, "darkpanel,plan:a,run,kind:volume,volume:pgdata,") {
 			return false
 		}
 		d.add("restic hangs")

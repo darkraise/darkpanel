@@ -243,7 +243,7 @@ func TestInplaceFiles(t *testing.T) {
 		if got := operands(b); !slices.Equal(got, []string{"/srv/a"}) {
 			t.Errorf("the pre-restore snapshot reads %q, want the one target that exists, /srv/a", got)
 		}
-		if host, _ := optionValue(b, "--host"); host != "h1" {
+		if host, _ := optionValue(b, "--host"); host != runHost {
 			t.Errorf("the pre-restore snapshot has --host %q, want this host's id", host)
 		}
 		if ex := values(b, "--exclude"); !slices.Equal(ex, fixedExcludes) {
@@ -984,7 +984,7 @@ func TestRecoveryKitTakesARunsFiles(t *testing.T) {
 	kit := controller.KitOf(s3Target(), s3Target().Location("web-1"), repoPassword, resticVersion())
 	asked := strings.Split(strings.Join(values(strings.Fields(kit.RestoreCommand), "--tag"), " "), ",")
 	takes := func(c core.Cmd) bool {
-		tags := strings.Split(strings.Join(values(c.Args, "--tag"), " "), ",")
+		tags := strings.Split(strings.Join(values(c.Args, "--tag"), ","), ",")
 		return !slices.ContainsFunc(asked, func(tag string) bool { return !slices.Contains(tags, tag) })
 	}
 	if !takes(runs[0]) {
@@ -1017,8 +1017,10 @@ func TestRunbookKnowsTheSnapshotsOfARun(t *testing.T) {
 	}
 	_, section, _ := strings.Cut(string(page), "\n### Without Darkpanel\n")
 	list, rest, _ := strings.Cut(section, "\n4. ")
+	items := strings.Split(list, "\n   - `")
+	everyRun := items[0]
 	said := map[string][]string{} // the tags that the list explains, by the kind
-	for _, item := range strings.Split(list, "\n   - `")[1:] {
+	for _, item := range items[1:] {
 		spans := strings.Split(item, "`")
 		for i := 2; i < len(spans); i += 2 {
 			if tag, _, ok := strings.Cut(spans[i], ":<"); ok {
@@ -1039,7 +1041,7 @@ func TestRunbookKnowsTheSnapshotsOfARun(t *testing.T) {
 				continue
 			}
 			wrote[kind] = append(wrote[kind], name)
-			if name != "plan" && !slices.Contains(said[kind], name) {
+			if !strings.Contains(everyRun, "`"+name+":<") && !slices.Contains(said[kind], name) {
 				t.Errorf("the runbook does not say what the tag %s of a snapshot of %s is", tag, kind)
 			}
 		}

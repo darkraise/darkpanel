@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/store"
@@ -53,8 +52,7 @@ func LastCovering(ctx context.Context, db *store.DB, paths, volumes []string) (a
 		var sources []string
 		for _, s := range snaps {
 			if s.State == RunSucceeded && (s.Kind == "files" || s.Kind == "volume") {
-				// A files snapshot's source is its sources joined by ", ".
-				sources = append(sources, strings.Split(s.Source, ", ")...)
+				sources = append(sources, sourceNames(s.Source)...)
 			}
 		}
 		for item, names := range want {

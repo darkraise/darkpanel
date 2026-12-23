@@ -348,7 +348,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	snap, err := findSnapshot(rctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
+	snap, err := findSnapshot(rctx, env, rc, repo, secrets, in.Snapshot)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -452,7 +452,7 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 			return core.Definite(err)
 		}
 		unlockStale(ctx, rc, env.Clock.Now(), secrets)
-		snap, err := findSnapshot(ctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
+		snap, err := findSnapshot(ctx, env, rc, repo, secrets, in.Snapshot)
 		if err != nil {
 			return core.Definite(err)
 		}
