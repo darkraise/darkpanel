@@ -1501,12 +1501,36 @@ CREATE ROLE is_replica REPLICATION; CREATE ROLE is_bypass BYPASSRLS; CREATE ROLE
 		pg.super(t, "postgres", "CREATE ROLE is_"+role+"; GRANT "+role+" TO is_"+role)
 		want["is_"+role] = slices.Contains(harmless, role)
 	}
+	// A user that a restore made is nobody to the facts. Whoever runs
+	// statements as the superuser can give its name to others.
+	loader := liveLoader()
+	pg.prepare(t, LoadChoice{Users: []string{"ordinary_app"}}, "ordinary", loader, false, true)
+	for _, theirs := range []struct {
+		name, attributes string
+		plain            bool
+	}{
+		{loaderPrefix + "helper", "SUPERUSER", false},
+		{liveLoader(), "SUPERUSER LOGIN PASSWORD 'pw'", false},
+		{liveLoader(), "SUPERUSER VALID UNTIL 'epoch'", false},
+		{liveLoader(), "VALID UNTIL 'epoch' IN ROLE pg_execute_server_program", false},
+		{liveLoader() + helperSuffix, "VALID UNTIL 'epoch' CREATEROLE", false},
+		{liveLoader(), "LOGIN", true},
+		{liveLoader(), "LOGIN VALID UNTIL 'infinity'", true},
+		{loaderPrefix + "me", "LOGIN VALID UNTIL 'epoch'", true},
+	} {
+		pg.super(t, "postgres", `CREATE ROLE "`+theirs.name+`" `+theirs.attributes)
+		want[theirs.name] = theirs.plain
+	}
 	f, err := ReadLoadFacts(t.Context(), pg.api, pg.inst, "ordinary", "ordinary")
 	if err != nil {
 		t.Fatal(err)
 	}
+	pg.remove(t, LoadChoice{}, loader)
 	got := map[string]bool{}
 	for _, u := range f.Users {
+		if u.Name == loader || u.Name == loader+helperSuffix {
+			t.Errorf("the facts name %s, which a restore made", u.Name)
+		}
 		if _, ok := want[u.Name]; ok {
 			got[u.Name] = u.Plain
 		} else if serverRole(u.Name) && u.Plain {
@@ -1523,7 +1547,7 @@ CREATE ROLE is_replica REPLICATION; CREATE ROLE is_bypass BYPASSRLS; CREATE ROLE
 	}
 	for name := range want {
 		if name != "ordinary_app" {
-			pg.super(t, "postgres", "DROP ROLE "+name)
+			pg.super(t, "postgres", `DROP ROLE "`+name+`"`)
 		}
 	}
 }

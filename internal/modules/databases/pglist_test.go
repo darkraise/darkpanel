@@ -782,6 +782,26 @@ func TestChooseLoadersOfTheDump(t *testing.T) {
 	}
 }
 
+// A user of the instance that has the name of a loader is none: a restore
+// that took it for one would have its rights.
+func TestChooseUserNamedLikeALoader(t *testing.T) {
+	for _, name := range []string{testLoader, testLoader + "-owners"} {
+		for _, plain := range []bool{true, false} {
+			f := shopFacts()
+			f.Users, f.Owners = append(f.Users, LoadName{name, plain}), append(f.Owners, name)
+			c := choose(t, f, true, false, "TABLE public a app", "TABLE public b "+name)
+			c.ReadNames([]byte("GRANT SELECT ON TABLE public.a TO \""+name+"\";\n"), f, false)
+			users, need := []string{"app", name}, []string(nil)
+			if !plain {
+				users, need = users[:1], []string{"TABLE public.b: belongs to " + name}
+			}
+			if len(c.Loaders)+len(c.Missing) != 0 || !slices.Equal(c.Users, users) || !slices.Equal(c.NeedSuperuser, need) {
+				t.Errorf("with the user %s, ordinary %t, the choice is %+v, want no loader, the users %q and to need the superuser for %q", name, plain, c, users, need)
+			}
+		}
+	}
+}
+
 func TestChooseUsersWhoInheritNothing(t *testing.T) {
 	f := shopFacts()
 	f.NoInherit = []string{"reader", "web"}

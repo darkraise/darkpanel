@@ -24,7 +24,8 @@ import (
 // in its name.
 const (
 	loaderPrefix = "darkpanel-restore-"
-	loaderForm   = `^` + loaderPrefix + `[0-9A-Z]{26}$`
+	loaderName   = loaderPrefix + `[0-9A-Z]{26}`
+	loaderForm   = `^` + loaderName + `$`
 	helperSuffix = "-owners"
 )
 
@@ -161,8 +162,11 @@ const (
 	// at themselves; what it lists of a session's temporary schema goes with
 	// the session. A user is plain when neither it nor a role it is a member
 	// of has rights beyond the databases; of the server's own roles only the
-	// ones named here are known not to give any. A limit on a database's
-	// connections counts everybody's and holds all but the superuser.
+	// ones named here are known not to give any. A loader is left out, with
+	// its helper, unless it has such rights: a dump that is loaded as the
+	// superuser can take its name for a user of its own. A limit on a
+	// database's connections counts everybody's and holds all but the
+	// superuser.
 	pgLoadFacts = `SELECT json_build_object(
   'owner', (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'db'),
   'bytes', COALESCE((SELECT pg_database_size(oid) FROM pg_database WHERE datname = :'of'), 0),
@@ -185,11 +189,13 @@ const (
         WHERE current_database() = :'db' AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
           AND NOT EXISTS (SELECT FROM pg_depend e WHERE e.classid = c.class AND e.objid = c.oid AND e.deptype = 'e')
       UNION SELECT lomowner FROM pg_largeobject_metadata WHERE current_database() = :'db') x(o)), '[]'::json),
-  'users', (SELECT json_agg(json_build_object('name', r.rolname, 'plain', r.rolname !~ '^pg_' AND NOT EXISTS (
-      SELECT FROM pg_roles p WHERE pg_has_role(r.oid, p.oid, 'MEMBER') AND (p.rolsuper OR p.rolcreaterole OR p.rolreplication OR p.rolbypassrls
-        OR p.rolname ~ '^pg_' AND p.rolname NOT IN ('pg_database_owner', 'pg_monitor', 'pg_read_all_settings', 'pg_read_all_stats',
-          'pg_stat_scan_tables', 'pg_signal_backend', 'pg_signal_autovacuum_worker', 'pg_checkpoint', 'pg_use_reserved_connections', 'pg_maintain')))))
-    FROM pg_roles r WHERE r.rolname !~ '^` + loaderPrefix + `'),
+  'users', (SELECT json_agg(json_build_object('name', name, 'plain', plain)) FROM (
+      SELECT r.rolname, r.rolvaliduntil, r.rolname !~ '^pg_' AND NOT EXISTS (
+        SELECT FROM pg_roles p WHERE pg_has_role(r.oid, p.oid, 'MEMBER') AND (p.rolsuper OR p.rolcreaterole OR p.rolreplication OR p.rolbypassrls
+          OR p.rolname ~ '^pg_' AND p.rolname NOT IN ('pg_database_owner', 'pg_monitor', 'pg_read_all_settings', 'pg_read_all_stats',
+            'pg_stat_scan_tables', 'pg_signal_backend', 'pg_signal_autovacuum_worker', 'pg_checkpoint', 'pg_use_reserved_connections', 'pg_maintain')))
+      FROM pg_roles r) u(name, until, plain)
+    WHERE NOT plain OR until IS DISTINCT FROM to_timestamp(0) OR name !~ '^` + loaderName + `(` + helperSuffix + `)?$'),
   'noInherit', COALESCE((SELECT json_agg(rolname) FROM pg_roles
     WHERE NOT rolinherit AND current_setting('server_version_num')::int < 160000), '[]'::json),
   'schemas', (SELECT json_agg(json_build_object('name', nspname, 'owner', pg_get_userbyid(nspowner))) FROM pg_namespace),
@@ -349,9 +355,9 @@ type LoadFacts struct {
 	Open int
 	// Full tells that the database's own limit lets no more users connect.
 	Full bool
-	// Users are the instance's roles, plain when an ordinary user, and
-	// Offered the extensions its image has, plain when an ordinary user may
-	// create them.
+	// Users are the instance's roles but its loaders, plain when an ordinary
+	// user, and Offered the extensions its image has, plain when an ordinary
+	// user may create them.
 	Users, Offered []LoadName
 	// Owners are the users who own something in the database now, Extensions
 	// those it has, Left the loaders of earlier restores, and NoInherit the

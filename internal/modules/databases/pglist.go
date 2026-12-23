@@ -405,6 +405,7 @@ func ChooseLoad(list []byte, f LoadFacts, inPlace, superuser bool) (LoadChoice, 
 		trust, offered := trusted[e.name]
 		foreign := e.owner != "" && !ours(e.owner)
 		loader, ofLoader := loaderOf(e.owner)
+		ofLoader = ofLoader && e.lacks
 		left, need := false, ""
 		switch {
 		case ofLoader && e.kind.name == "DEFAULT ACL":
@@ -509,10 +510,11 @@ func (c *LoadChoice) chooseUsers(entries []dumpEntry, f LoadFacts, dumpOwner str
 	case inPlace:
 		owner = f.Owner
 		for _, u := range f.Owners {
-			if ordinary[u] {
+			loader, ofLoader := loaderOf(u)
+			switch plain, known := ordinary[u]; {
+			case plain:
 				owns[u]++
-			}
-			if loader, ok := loaderOf(u); ok {
+			case ofLoader && !known:
 				c.Loaders = append(c.Loaders, loader)
 			}
 		}
@@ -733,9 +735,10 @@ func (c *LoadChoice) ReadNames(text []byte, f LoadFacts, superuser bool) {
 	for _, name := range slices.Concat(n.users, n.grantors) {
 		loader, ofLoader := loaderOf(name)
 		switch {
+		case known[name], serverRole(name):
 		case ofLoader:
 			c.Loaders = append(c.Loaders, loader)
-		case !known[name] && !serverRole(name):
+		default:
 			c.Missing = append(c.Missing, flat(name))
 		}
 	}
