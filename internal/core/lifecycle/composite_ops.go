@@ -420,7 +420,8 @@ func (e *Engine) releaseComposite(ctx context.Context, p core.Principal, id, rea
 // parent. A child that cannot answer now (its agent unreachable, an owner
 // such as a running repair, a live task unit) is retried at the next poll.
 // Once every child is settled, the step rows are released and the composite
-// is abandoned.
+// is abandoned, with its lock if it still has it: earlier versions kept it until
+// now.
 func (e *Engine) releaseStep(ctx context.Context, c compositeRow, steps []stepRow) error {
 	kids, err := e.kids()
 	if err != nil {
@@ -469,7 +470,7 @@ func (e *Engine) releaseStep(ctx context.Context, c compositeRow, steps []stepRo
 		e.publishStep(c.ID, s.ID, s.Host, core.StepReleased, s.ChildID)
 	}
 	if _, err := e.transition(ctx, c.ID, transition{
-		from: core.StateReleasing, to: core.StateAbandoned, owner: newOwner(""),
+		from: core.StateReleasing, to: core.StateAbandoned, owner: newOwner(""), release: true,
 		phase: phaseRelease, result: resultOK, actor: ActorRecovery,
 	}); err != nil {
 		return err

@@ -681,6 +681,28 @@ func TestCompositeReleaseEndsACallThatHangs(t *testing.T) {
 	}
 }
 
+// Earlier versions kept the module's lock until a release had ended. One that
+// such a version accepted still frees it then.
+func TestCompositeReleaseOfAnEarlierVersion(t *testing.T) {
+	f := newCfxFixture(t)
+	v, _ := stuckForward(t, f)
+	if _, err := f.ctrlDB.Writer().Exec("UPDATE core_changes SET state = ?, recovery_owner = ? WHERE id = ?",
+		core.StateReleasing, core.OwnerComposite, v.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.reopenCtrl()
+	if owner := f.lockOwner("composite:cfx"); owner != v.ID {
+		t.Fatalf("the module's lock is held by %q, want the releasing composite", owner)
+	}
+	if err := f.ctrl.RecoverComposites(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.await(v.ID, core.StateAbandoned)
+	if owner := f.lockOwner("composite:cfx"); owner != "" {
+		t.Errorf("the module's lock is still held by %s, which is abandoned", owner)
+	}
+}
+
 // A repair runs under the composite's lock, which a restore of the controller
 // can have taken from it.
 func TestCompositeRepairTakesItsLock(t *testing.T) {
