@@ -62,7 +62,11 @@ func (e *APIError) Error() string {
 	if e.Code == "" {
 		return fmt.Sprintf("harness: the API answered %d: %s", e.Status, e.Detail)
 	}
-	return fmt.Sprintf("harness: the API answered %d %s: %s", e.Status, e.Code, e.Detail)
+	text := fmt.Sprintf("harness: the API answered %d %s: %s", e.Status, e.Code, e.Detail)
+	for _, f := range e.Fields {
+		text += fmt.Sprintf("; %s: %s", f.Path, f.Message)
+	}
+	return text
 }
 
 // Change is the part of a change the scenarios read.
