@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useNavigate } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -262,6 +262,24 @@ describe("navigation and states", () => {
       { path: "/etc/nginx", confirm: "/etc/nginx" },
       { path: "/etc/fstab" },
     ])
+  })
+
+  test("a dialog acts in the folder it was opened in, also after the browser's back", async () => {
+    const calls = render({
+      [`GET ${FILES}/list`]: listing({ "/etc": filesDefault, "/etc/nginx": { ...filesDefault, path: "/etc/nginx" } }),
+      [`POST ${FILES}/delete`]: { status: 204 },
+    })
+    await userEvent.setup().click(await screen.findByRole("button", { name: "nginx/" }))
+    await screen.findByRole("table", { name: "Files in /etc/nginx" })
+    const user = await menuOf("fstab")
+    await user.click(item("Delete"))
+    const dialog = await screen.findByRole("dialog", { name: "Delete fstab" })
+    fireEvent.click(screen.getByText("Browser back"))
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/?path=/etc"))
+    expect(within(dialog).getByText("/etc/nginx/fstab is deleted from the host; this cannot be undone")).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ path: "/etc/nginx/fstab" }])
   })
 
   test("rename, permissions and new folder send their changes", async () => {

@@ -38,6 +38,8 @@ type Pick = "download" | "edit" | Op
 
 interface Pending {
   op: Op
+  // The folder shown when the dialog opened: the browser's back can show another one.
+  dir: string
   entry?: FileInfo
 }
 
@@ -143,8 +145,8 @@ function PathBar({ path, onGo }: { path: string; onGo: (path: string) => void })
 
 // OpDialog asks what a file change needs: a name, a mode, a typed path or
 // only a confirmation.
-function OpDialog({ hostId, dir, pending, onClose, onDone }: { hostId: string; dir: string; pending: Pending; onClose: () => void; onDone: () => void }) {
-  const entry = pending.entry
+function OpDialog({ hostId, pending, onClose, onDone }: { hostId: string; pending: Pending; onClose: () => void; onDone: () => void }) {
+  const { dir, entry } = pending
   const target = entry === undefined ? dir : childPath(dir, entry.name)
   const dirDelete = pending.op === "delete" && entry?.type === "dir"
   const initial = pending.op === "rename" ? (entry?.name ?? "") : pending.op === "mode" ? (entry?.mode ?? "") : ""
@@ -331,7 +333,7 @@ export function FilesView({ hostId }: { hostId: string }) {
     })
   }
 
-  const refresh = () => void client.invalidateQueries({ queryKey: filesKey(hostId, path) })
+  const refresh = (dir: string) => void client.invalidateQueries({ queryKey: filesKey(hostId, dir) })
 
   async function download(target: string) {
     try {
@@ -345,7 +347,7 @@ export function FilesView({ hostId }: { hostId: string }) {
     const target = childPath(path, entry.name)
     if (p === "download") void download(target)
     else if (p === "edit") setEditing({ path: target, size: entry.size })
-    else setPending({ op: p, entry })
+    else setPending({ op: p, dir: path, entry })
   }
 
   async function startUpload(file: File) {
@@ -354,7 +356,7 @@ export function FilesView({ hostId }: { hostId: string }) {
     try {
       await uploadFile(hostId, path, file, (sent) => setUploading((u) => (u === null ? u : { ...u, sent })), up.abort.signal)
       toast.success(`Uploaded ${file.name}`)
-      refresh()
+      refresh(path)
     } catch (err) {
       if (up.abort.signal.aborted) toast(`Upload of ${file.name} cancelled`)
       else toast.error(`Couldn't upload ${file.name}`, { description: errorMessage(err) })
@@ -405,7 +407,7 @@ export function FilesView({ hostId }: { hostId: string }) {
               {uploading === null && <Upload aria-hidden="true" />}
               Upload
             </BusyButton>
-            <Button variant="outline" disabled={protectedDir !== undefined} onClick={() => setPending({ op: "mkdir" })}>
+            <Button variant="outline" disabled={protectedDir !== undefined} onClick={() => setPending({ op: "mkdir", dir: path })}>
               <FolderPlus aria-hidden="true" />
               New folder
             </Button>
@@ -515,12 +517,11 @@ export function FilesView({ hostId }: { hostId: string }) {
       {pending !== null && (
         <OpDialog
           hostId={hostId}
-          dir={path}
           pending={pending}
           onClose={() => setPending(null)}
           onDone={() => {
             setPending(null)
-            refresh()
+            refresh(pending.dir)
           }}
         />
       )}
