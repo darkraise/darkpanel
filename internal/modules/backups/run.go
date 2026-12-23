@@ -423,14 +423,10 @@ func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from [
 		snap.ID, snap.Files, snap.BytesAdded = sum.SnapshotID, sum.TotalFilesProcessed, sum.DataAdded
 	}
 	if snap.Incomplete {
-		id, err := markIncomplete(ctx, r.rc, snap.ID)
-		if err != nil {
-			// Unmarked it would take the place of a whole one in this run.
-			_, why := failureIn(ctx, err, r.secrets())
-			snap.Cause = clip(snap.Cause + "; the snapshot was not marked as incomplete: " + why)
-			return snap
+		// Retention marks it before its keep rules when this fails.
+		if id, err := markIncomplete(ctx, r.rc, snap.ID); err == nil {
+			snap.ID = id
 		}
-		snap.ID = id
 	}
 	if snap.State != RunFailed {
 		r.stored(series)

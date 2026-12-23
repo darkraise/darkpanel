@@ -223,13 +223,14 @@ func TestIncompleteSnapshotIsMarked(t *testing.T) {
 	}
 	allowedByRules(t, r.pipe.ran("tag"))
 
-	// Unmarked it would count as a whole one, so nothing of its series goes.
+	// One that could not be marked is marked before the next keep rules, which
+	// would count it as a whole one and forget the good copy for it.
 	good := r.pipe.run
 	for what, bad := range map[string]core.CmdResult{
 		"repository is already locked": {ExitCode: 11, Stderr: []byte("repository is already locked")},
 		"restic did not say":           {Stdout: []byte(`{"message_type":"summary","changed_snapshots":0}` + "\n")},
 	} {
-		held := len(repo.snaps)
+		lacks := rec.Snapshots[0].ID
 		r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
 			if cmd.Args[0] == "tag" {
 				return bad, nil
@@ -237,12 +238,14 @@ func TestIncompleteSnapshotIsMarked(t *testing.T) {
 			return good(cmd)
 		}
 		r.clock.Advance(time.Hour)
-		s := r.mustRun("nightly").Snapshots[0]
-		if !s.Incomplete || !repo.holds(s.ID) || !strings.HasPrefix(s.Cause, "error: open /srv/photos/f: ") || !strings.Contains(s.Cause, "not marked as incomplete: "+what) {
-			t.Errorf("%s: snapshot %+v, held %v; want it incomplete, with both reasons", what, s, repo.holds(s.ID))
+		rec = r.mustRun("nightly")
+		if s := rec.Snapshots[0]; rec.State != RunPartial || !s.Incomplete || !strings.Contains(rec.Cause, "input/output error; retention or check: ") || !strings.Contains(rec.Cause, what) {
+			t.Errorf("%s: record %+v, want an incomplete snapshot and both reasons", what, rec)
 		}
-		if len(repo.snaps) != held+1 {
-			t.Errorf("%s: %d snapshots became %d, want one more", what, held, len(repo.snaps))
-		}
+		repo.left("after a run that could not mark its snapshot", whole, []string{lacks, rec.Snapshots[0].ID})
+		r.pipe.run = good
+		r.clock.Advance(time.Hour)
+		rec = r.mustRun("nightly")
+		repo.left("after the run that marked it", whole, []string{rec.Snapshots[0].ID})
 	}
 }

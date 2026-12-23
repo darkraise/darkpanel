@@ -65,18 +65,18 @@ func (p *planRecord) series(kind string, sources ...string) string {
 
 // retain applies the plan's retention to its repository once the run's
 // snapshots are taken, under the same host lock (spec 2.4 step 6): first it
-// forgets what dumps that were cut short left, since that would take the
-// place of a good dump in the keep rules; then come the keep rules, for the
-// series that the run added to; the pre-restore snapshots older than 30 days;
-// and a prune and a check, each when the repository's last one is a week old.
-// It stops at the first step that fails, and the next run starts over.
+// settles what would take the place of a good snapshot in the keep rules; then
+// come the keep rules, for the series that the run added to; the pre-restore
+// snapshots older than 30 days; and a prune and a check, each when the
+// repository's last one is a week old. It stops at the first step that fails,
+// and the next run starts over.
 func (r *runner) retain(ctx context.Context) error {
 	var lastPrune, lastCheck string
 	if err := r.d.DB.Read().QueryRowContext(ctx, `SELECT last_prune, last_check FROM backups_repos WHERE destination_id = ?`, r.plan.Repo).
 		Scan(&lastPrune, &lastCheck); err != nil {
 		return fmt.Errorf("backups: read when repository %s was last pruned: %w", r.plan.Repo, err)
 	}
-	if err := r.forgetCut(ctx); err != nil {
+	if err := r.settle(ctx); err != nil {
 		return err
 	}
 	now := r.d.Clock.Now()
@@ -136,21 +136,45 @@ func (r *runner) forgetIDs(ctx context.Context, ids []string) error {
 	return err
 }
 
-// forgetCut forgets what the plan's dumps that were cut short left in its
-// repository, this run's included when their own forget failed, and takes
-// them off the record. With none on record there is nothing to list.
-func (r *runner) forgetCut(ctx context.Context) error {
+// settle makes good on what the plan's runs, this one included, left undone in
+// its repository: it marks the snapshots that lack files and could not be
+// marked, and forgets what dumps that were cut short left and takes them off
+// the record. With neither on record there is nothing to list.
+func (r *runner) settle(ctx context.Context) error {
 	recs, err := recorded(ctx, r.d.DB.Read())
 	if err != nil {
 		return err
 	}
 	recs.begun = slices.DeleteFunc(recs.begun, func(d begunDump) bool { return d.plan != r.plan.Slug || d.repo != r.plan.Repo })
-	if len(recs.begun) == 0 {
+	lacking := map[string]bool{}
+	for _, s := range slices.AppendSeq(slices.Clone(r.snaps), maps.Values(recs.runs)) {
+		if s.Incomplete {
+			lacking[s.ID] = true
+		}
+	}
+	if len(recs.begun) == 0 && len(lacking) == 0 {
 		return nil
 	}
 	all, err := listSnapshots(ctx, r.rc, "plan:"+r.plan.Slug)
 	if err != nil {
 		return err
+	}
+	for _, s := range all {
+		if !lacking[s.ID] || slices.Contains(s.Tags, tagIncomplete) {
+			continue
+		}
+		id, err := markIncomplete(ctx, r.rc, s.ID)
+		if err != nil {
+			return fmt.Errorf("mark the incomplete snapshot %s: %w", shortID(s.ID), err)
+		}
+		for i := range r.snaps {
+			if r.snaps[i].ID == s.ID {
+				r.snaps[i].ID = id
+			}
+		}
+	}
+	if len(recs.begun) == 0 {
+		return nil
 	}
 	// A dump that this run finished is not a cut one, though its end could
 	// not be recorded.
