@@ -285,7 +285,7 @@ func closedBut(open []opening) string {
 // statusNFTInput is the input of the health checks for Docker's nftables backend.
 func statusNFTInput(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) dockerfw.HealthNFTInput {
 	in := dockerfw.HealthNFTInput{
-		HealthInput: statusHealthInput(cfg, cur, st), Unit: st.seen.gateUnit && st.gateFile != nil, Routed: routedPasses(cur),
+		HealthInput: statusHealthInput(cfg, cur, st), Unit: st.seen.gateUnit && st.gateFile != nil, Routed: routedPasses(cur), Opens: len(st.seen.openOff) > 0,
 		ForeignRules: statusForeignRules(cfg, cur), Missing: st.nftMissing,
 		Forwarding: st.seen.forwarding, NoIPForward: st.start.NoIPForward, NFTables: st.seen.nftables,
 	}

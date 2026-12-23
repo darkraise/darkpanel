@@ -240,6 +240,7 @@ func TestHealthNFT(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	const opensPort = "-A ufw-user-forward -d 172.30.0.2/32 -p tcp -m tcp --dport 80 -j ACCEPT\nCOMMIT"
 	routedRow := degraded("UFW lets routed traffic pass by default.", "If Darkpanel's table fails to load, published ports are open.", true, "")
 
 	healthy := nbNewHost(t).status(t)
@@ -258,6 +259,10 @@ func TestHealthNFT(t *testing.T) {
 	}{
 		"no table": {func(t *testing.T, h *nbHost) { h.load(t, h.ip, h.ip6, "") }, []dockerfw.Issue{
 			broken("Darkpanel's table for Docker is not loaded.", "Published ports are closed, and containers have no connections.", true, "")}},
+		"no table, and a rule of the admin's opens a port": {func(t *testing.T, h *nbHost) {
+			h.load(t, h.ip, h.ip6, "")
+			h.edit(t, "v4", "filter", "COMMIT", opensPort)
+		}, []dockerfw.Issue{broken("Darkpanel's table for Docker is not loaded.", "Published ports are closed but for those that rules of UFW open, and containers have no connections.", true, "")}},
 		"no table, and routed traffic passes": {func(t *testing.T, h *nbHost) { h.load(t, h.ip, h.ip6, ""); h.routed(t) }, []dockerfw.Issue{
 			broken("Darkpanel's table for Docker is not loaded.", "UFW lets routed traffic pass, so published ports are open.", true, ""), routedRow}},
 		"another table": {func(t *testing.T, h *nbHost) {
@@ -295,6 +300,8 @@ func TestHealthNFT(t *testing.T) {
 		"the unit is off":         {func(t *testing.T, h *nbHost) { remove(t, h, gateWants) }, []dockerfw.Issue{noUnit("published ports stay closed until the agent runs.")}},
 		"the unit is another one": {func(_ *testing.T, h *nbHost) { h.write(gateUnit, []byte("[Service]\nExecStart=/bin/true\n")) }, []dockerfw.Issue{noUnit("published ports stay closed until the agent runs.")}},
 		"the unit has no file":    {func(t *testing.T, h *nbHost) { remove(t, h, gatePath) }, []dockerfw.Issue{noUnit("published ports stay closed until the agent runs.")}},
+		"nor does UFW close all":  {func(t *testing.T, h *nbHost) { remove(t, h, gateUnit); h.edit(t, "v4", "filter", "COMMIT", opensPort) }, []dockerfw.Issue{noUnit("published ports that rules of UFW open are open until the agent runs.")}},
+		"nor does UFW close any":  {func(t *testing.T, h *nbHost) { remove(t, h, gateUnit); h.routed(t) }, []dockerfw.Issue{routedRow, noUnit("published ports are open until the agent runs.")}},
 		"IPv4 forwarding is off at boot": {func(_ *testing.T, h *nbHost) {
 			h.write(sysctls, []byte(strings.Replace(nbForwards, "ip_forward = 1", "ip_forward = 0", 1)))
 		}, []dockerfw.Issue{degraded("IPv4 forwarding is not turned on at boot.", "After the next start Docker does not start.", false, `printf '%s\n' 'net.ipv4.ip_forward = 1' `+conf)}},

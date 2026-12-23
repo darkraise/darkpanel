@@ -58,8 +58,9 @@ type HealthNFTInput struct {
 	Table, Chain string
 	// Unit is true when the unit that loads the table at boot is there and on.
 	Unit bool
-	// Routed is true while UFW lets routed traffic pass by default.
-	Routed bool
+	// Routed is true while UFW lets routed traffic pass by default, and Opens while
+	// rules of its own open published ports without Darkpanel's table.
+	Routed, Opens bool
 	// NoMarkLine are the families in which UFW lacks the line for the gate's
 	// mark, and NoReplies those in which it does not let a packet of an open
 	// connection through to a container.
@@ -89,8 +90,11 @@ func HealthNFT(in HealthNFTInput) []Issue {
 	switch in.Table {
 	case TableMissing:
 		detail := "Published ports are closed, and containers have no connections."
-		if in.Routed || in.UFWOff {
+		switch {
+		case in.Routed || in.UFWOff:
 			detail = "UFW lets routed traffic pass, so published ports are open."
+		case in.Opens:
+			detail = "Published ports are closed but for those that rules of UFW open, and containers have no connections."
 		}
 		add(Broken, "Darkpanel's table for Docker is not loaded.", detail, true)
 	case TableDifferent:
@@ -118,7 +122,14 @@ func HealthNFT(in HealthNFTInput) []Issue {
 		add(Degraded, "UFW lets routed traffic pass by default.", "If Darkpanel's table fails to load, published ports are open.", true)
 	}
 	if in.Table != "" && !in.Unit {
-		add(Degraded, hlNoUnit, "After the next start published ports stay closed until the agent runs.", true)
+		detail := "After the next start published ports stay closed until the agent runs."
+		switch {
+		case in.Routed || in.UFWOff:
+			detail = "After the next start published ports are open until the agent runs."
+		case in.Opens:
+			detail = "After the next start published ports that rules of UFW open are open until the agent runs."
+		}
+		add(Degraded, hlNoUnit, detail, true)
 	}
 	out = append(out, hlNextStart(in)...)
 	out = append(out, hlSettings(in.HealthInput)...)
