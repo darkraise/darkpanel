@@ -140,6 +140,9 @@ export interface ServerReview extends Review {
   agent?: boolean
   // What is said when the change failed and nothing of it stands.
   unchanged?: string
+  // What is said in its place when a host made the change, or may have, and still ended it as
+  // failed, as when the server went silent right after.
+  doubtful?: string
 }
 
 // useServerReviews is useReviews for the changes of servers. Nothing tells the controller
@@ -180,7 +183,7 @@ export const websocketsOf = ({ hostId, domain }: Of): ServerReview => ({
 // updateOf brings the release that this one of Darkpanel runs.
 export const updateOf = ({ hostId, domain, version, updateAvailable }: Of & Pick<Server, "version" | "updateAvailable">): ServerReview => ({
   hostId, agent: true, action: "headscale.server.update", title: `Update ${domain} to ${updateAvailable}`, input: {}, note: "The data is copied first.", doing: "Copying the data, then starting the new release.",
-  done: `${domain} runs Headscale ${updateAvailable}`, unchanged: `${domain} runs Headscale ${version}, as before.`,
+  done: `${domain} runs Headscale ${updateAvailable}`, unchanged: `${domain} runs Headscale ${version}, as before.`, doubtful: `Look at its version: it may run ${updateAvailable} all the same.`,
 })
 
 // renewKeyOf gives Darkpanel another key. Without force a key that is good stays.

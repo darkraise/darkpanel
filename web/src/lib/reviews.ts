@@ -71,7 +71,7 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, o
     if (failure !== null) {
       if (shown === change.id) return
       toast.error(`Failed: ${of.title}`, {
-        description: explain?.({ code: "", message: failure, ...change.error, fields: [], hostId: change.hostId, state: change.state }) ?? failure,
+        description: explain?.({ code: "", message: failure, ...change.error, fields: [], hostId: change.hostId, changeId: change.id, state: change.state }) ?? failure,
         action: { label: "View change", onClick: () => void navigate(`/changes/${encodeURIComponent(change.id)}`) },
         // Nothing else on the page says it.
         duration: Infinity,

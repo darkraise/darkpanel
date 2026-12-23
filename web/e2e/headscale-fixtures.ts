@@ -36,7 +36,7 @@ interface Answer {
 const ACTION = /^\/api\/v1\/(?:hosts\/([^/]+)\/)?actions\/([^/]+)\/v1\/(read|plan|apply)$/
 const OUTPUT = /^\/api\/v1\/changes\/([^/]+)\/output$/
 const NODE = /^\/api\/v1\/hosts\/([^/]+)\/resources\/tailscale\/status$/
-const CHANGE = /^\/api\/v1\/changes\/([^/]+)(\/steps)?$/
+const CHANGE = /^\/api\/v1\/changes\/([^/]+)(\/steps|\/effects)?$/
 // The changes of the module; npm and the core have more, which other pages use.
 const OURS = /^(headscale\.|npm\.proxyhost\.websockets$|core\.module\.enable$)/
 const WEB_1 = fx.hostIdOf("web-1")
@@ -269,8 +269,9 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
     const join = action === "headscale.host.join"
     const [step, error] = join ? ["login", { code: "tailscale.login_failed", message: fx.loginRefused }] : ["cert", { code: "npm.certificate_failed", message: fx.certificateRefused }]
     const child = make(join ? "tailscale.node.login" : "npm.certificate.request", WEB_1, { state: "failed", error })
-    const change = make(action, null, { class: "composite", state: "failed", error: { code: error.code, message: `step ${step} failed: ${error.message}` } })
-    steps.set(change.id, [{ id: step, ordinal: 1, host: WEB_1, action: `${child.action}/v1`, state: "failed", attempt: 1, childChangeId: child.id, earlierChildChangeIds: null, childDeadline: null, error }])
+    // What the steps before it made was taken back, which is another end than one without any.
+    const change = make(action, null, { class: "composite", state: "reverted", error: { code: error.code, message: `step ${step} failed: ${error.message}` } })
+    steps.set(change.id, [{ id: step, ordinal: 1, host: WEB_1, action: `${child.action}/v1`, state: "undone", attempt: 1, childChangeId: child.id, earlierChildChangeIds: null, childDeadline: null, error }])
     return { status: 202, json: { ...change, state: "applying", error: null } }
   }
 
@@ -286,8 +287,9 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
       secrets.delete(told)
       return value === undefined ? problem(404, "not_found", "this output was taken before") : { json: { value } }
     }
-    const [, id = "", ofSteps] = CHANGE.exec(path) ?? []
+    const [, id = "", of] = CHANGE.exec(path) ?? []
     const change = changes.get(id)
-    return change === undefined ? null : { json: ofSteps === undefined ? change : { steps: steps.get(id) ?? [] } }
+    if (change === undefined) return null
+    return { json: of === undefined ? change : of === "/steps" ? { steps: steps.get(id) ?? [] } : { effects: [] } }
   }
 }

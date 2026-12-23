@@ -40,7 +40,7 @@ export function AddDevice({ server, hidden, onCancel, onReview }: AddDeviceProps
     action: REGISTER,
     hostId,
     fields: ["code", "user"],
-    onPlanned: (made, input) => onReview({ hostId, agent: true, action: REGISTER, title: `Let a device in to ${domain}`, input, plan: made, done: "The device is in the network", unchanged: "No device was added." }),
+    onPlanned: (made, input) => onReview({ hostId, agent: true, action: REGISTER, title: `Let a device in to ${domain}`, input, plan: made, done: "The device is in the network", unchanged: "No device was added.", doubtful: "Look at Devices: it may have been let in all the same." }),
   })
   const problems = {
     code: code.trim() === "" ? "Enter the link or the code that the device shows." : undefined,

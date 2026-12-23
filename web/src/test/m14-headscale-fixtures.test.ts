@@ -142,9 +142,10 @@ describe("the Headscale mock API", () => {
     change(mock, "headscale.server.update", {}, ID)
   })
 
-  test("a composite that fails names the step, whose change says why", () => {
+  // The engine calls a composite failed only when no step before had made anything.
+  test("a composite that fails takes back what it made, and names the step, whose change says why", () => {
     const mock = headscaleMock({ list: "empty", fail: true })
-    expect(change(mock, "headscale.server.deploy", { hostId: ID, domain: "hs.example.com", proxy: "npm" }).state).toBe("failed")
+    expect(change(mock, "headscale.server.deploy", { hostId: ID, domain: "hs.example.com", proxy: "npm" }).state).toBe("reverted")
     expect(rows(mock)).toEqual([])
   })
 })

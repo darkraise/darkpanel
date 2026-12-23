@@ -1,9 +1,11 @@
 import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { MoreHorizontal } from "lucide-react"
 import { Link } from "react-router"
 import { Alert, AlertDescription, type AlertVariant } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
+import { effectsQueryKey, listEffects } from "@/api/client"
 import { LeavingButton } from "@/components/busy-button"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, ShowMore } from "@/components/section"
@@ -166,21 +168,34 @@ export function Troubles({ troubles, checking, opening, onReview, onOpen, onChec
   ))
 }
 
+// Left says what a change left that a host ended as failed: nothing, or perhaps what it was to
+// do, which only its effects tell.
+function Left({ changeId, unchanged, doubtful }: { changeId: string; unchanged: string; doubtful?: string }) {
+  const effects = useQuery({ queryKey: effectsQueryKey(changeId), queryFn: () => listEffects(changeId), retry: false })
+  if (effects.isPending) return null
+  return <p>{effects.data?.every((e) => e.state === "skipped" || e.state === "undone") ? unchanged : doubtful}</p>
+}
+
+// The ends of a change that failed without anything left to repair. A composite whose earlier
+// steps were taken back is reverted.
+const OVER = ["failed", "reverted", "interrupted"]
+
 // ReviewServer shows the change of a server that a page reviews. A failed step's words stand
 // there as sentences, and below them what the change left when nothing of it stands.
 export function ReviewServer({ reviews }: { reviews: Reviews<ServerReview> }) {
-  const { hostId, agent, unchanged } = reviews.review ?? {}
+  const { hostId, agent = false, unchanged, doubtful } = reviews.review ?? {}
   return (
     <ReviewDialog
       reviews={reviews}
-      hostId={agent === true ? hostId : undefined}
-      refusal={({ message, state }) =>
+      hostId={agent ? hostId : undefined}
+      refusal={({ message, changeId, state = "" }) =>
         unchanged !== undefined &&
-        state === "failed" && (
+        changeId !== undefined &&
+        OVER.includes(state) && (
           <Alert variant="destructive" role="alert">
             <AlertDescription className="flex flex-col gap-1 wrap-anywhere">
               <p>{asSentences(message)}</p>
-              <p>{unchanged}</p>
+              {agent ? <Left changeId={changeId} unchanged={unchanged} doubtful={doubtful} /> : <p>{unchanged}</p>}
             </AlertDescription>
           </Alert>
         )

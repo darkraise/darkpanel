@@ -186,13 +186,14 @@ describe("the dialog that deploys a server", () => {
     return {
       [onController(action, "apply")]: { status: 202, body: change },
       "GET /api/v1/changes/c1": { body: change },
-      "GET /api/v1/changes/c1/steps": { body: { steps: [{ id: "cert", ordinal: 1, host: ID, action: "npm.certificate.request/v1", state: "failed", attempt: 1, childChangeId: "c2", earlierChildChangeIds: null, childDeadline: null, error: { code: error.code, message: "failed" } }] } },
+      "GET /api/v1/changes/c1/steps": { body: { steps: [{ id: "cert", ordinal: 1, host: ID, action: "npm.certificate.request/v1", state: "undone", attempt: 1, childChangeId: "c2", earlierChildChangeIds: null, childDeadline: null, error: { code: error.code, message: "failed" } }] } },
       "GET /api/v1/changes/c2": { body: makeChange("npm.certificate.request", null, { id: "c2", state: "failed", error }) },
     }
   }
   const NOTHING_LEFT = "Nothing was left behind."
 
-  test.each([["failed", true], ["needs_repair", false]])("a certificate that is refused, and the change ends %s", async (state, undone) => {
+  // It ends reverted once the steps before were taken back, and failed when there was none.
+  test.each([["reverted", true], ["failed", true], ["needs_repair", false]])("a certificate that is refused, and the change ends %s", async (state, undone) => {
     await open({ [onController(DEPLOY, "plan")]: { body: deployPlan }, ...failing(DEPLOY, state, { code: "npm.certificate_failed", message: certificateRefused }) })
     await type("Server name", "hs.example.com")
     await press("Review change")
@@ -206,10 +207,10 @@ describe("the dialog that deploys a server", () => {
     expect((await screen.findByLabelText<HTMLInputElement>("Server name")).value).toBe("hs.example.com")
   })
 
-  test("a host that does not join is as it was before", async () => {
+  test.each(["reverted", "failed"])("a host that does not join is as it was before, and the change ends %s", async (state) => {
     show(`/headscale/${ID}`, {
       [LIST]: ok(serverLists.one), [statusOf("web-1")]: ok(servers.fine.status), [HOSTS]: ok(hostLists.default), [POLICY]: ok(policies.first),
-      [onController("headscale.host.join", "plan")]: { body: joinPlan }, ...failing("headscale.host.join", "failed", { code: "tailscale.login_failed", message: loginRefused }),
+      [onController("headscale.host.join", "plan")]: { body: joinPlan }, ...failing("headscale.host.join", state, { code: "tailscale.login_failed", message: loginRefused }),
     })
     await press("Add host")
     await screen.findByRole("checkbox", { name: "tag:server" })
