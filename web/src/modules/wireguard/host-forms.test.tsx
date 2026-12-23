@@ -95,3 +95,20 @@ test("Change address in Add a device leads back to the form with what was typed"
   await screen.findByRole("dialog", { name: "Add a device" })
   expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("watch")
 })
+
+test("Try again is offered only where it changes something", async () => {
+  const items = async (user: User, host: string) => {
+    await user.click(await screen.findByRole("button", { name: `Actions for ${host}` }))
+    const labels = (await screen.findAllByRole("menuitem")).map((i) => i.textContent)
+    await user.keyboard("{Escape}")
+    return labels
+  }
+  let details: NetworkDetails = networks.waiting
+  const { client, user } = show({ [GET]: () => ({ body: { output: details } }) })
+  for (const host of ["web-1", "web-2", "home-2"]) expect(await items(user, host)).toEqual(["Change address", "Remove"])
+  for (const [next, host] of [[networks.refused, "web-2"], [networks.anotherKey, "web-2"], [networks.ruleDeleted, "web-3"]] as const) {
+    details = next
+    await act(() => client.invalidateQueries({ queryKey: wireguardKey() }))
+    await waitFor(async () => expect(await items(user, host)).toEqual(["Change address", "Try again", "Remove"]))
+  }
+})

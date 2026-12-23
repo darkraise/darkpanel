@@ -24,7 +24,7 @@ import { HostSheet } from "./host-sheet"
 import { ActionsHead, AsOf, DialogMenu, News, Steps, type OnReview } from "./parts"
 import type { Device, Member, Network, NetworkDetails } from "./types"
 import {
-  connectionsText, deleteNetworkOf, deviceNotes, devicePill, memberPill, networkPill, networkRefresh, newValuesOf, portText, reachOf, readNetwork, removeDeviceOf, removeHostOf, stepsOf, syncOf, wireguardKey, type Reach,
+  canTryAgain, connectionsText, deleteNetworkOf, deviceNotes, devicePill, memberPill, networkPill, networkRefresh, newValuesOf, portText, reachOf, readNetwork, removeDeviceOf, removeHostOf, stepsOf, syncOf, wireguardKey, type Reach,
 } from "./wireguard"
 
 const DEVICES_AT_ONCE = 50
@@ -119,7 +119,7 @@ function HostsTable({ network, members, onOpen, onReview }: { network: Network; 
                     of={m.host}
                     items={[
                       ["Change address", () => onOpen({ kind: "address", hostId: m.hostId })],
-                      ["Try again", () => onReview(syncOf(network, m))],
+                      ...(canTryAgain(m) ? [["Try again", () => onReview(syncOf(network, m))] satisfies [string, () => void]] : []),
                       ["Remove", () => onReview(removeHostOf(network, m))],
                     ]}
                   />

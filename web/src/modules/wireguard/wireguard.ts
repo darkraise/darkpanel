@@ -202,6 +202,11 @@ export function reachOf({ network, members }: NetworkDetails, who: "hosts" | "de
 
 type Of = Pick<Network, "name">
 
+// canTryAgain is whether it changes anything to tell a host its part again: it waits for
+// its next try, a rule of it was deleted, or the others do not know its key.
+export const canTryAgain = ({ state, retryAt, portRule, hostsRule, devicesRule }: Member) =>
+  retryAt !== null || state === "key" || [portRule, hostsRule, devicesRule].includes("deleted")
+
 export const syncOf = ({ name }: Of, { host, hostId }: Member): Review => ({
   action: "wireguard.host.sync",
   title: `Try again on ${host}`,

@@ -308,3 +308,10 @@ test("a failed refresh of the tab of a host keeps the old rows", async () => {
   expect(await screen.findByText("Couldn't load WireGuard: boom")).toBeTruthy()
   expect(table()).not.toBeNull()
 })
+
+test("a removal that waits for its host has nothing to try again", async () => {
+  show("/wireguard", { [LIST]: ok(networkLists.default) })
+  await rows("Still to be removed", networkLists.default.removals.length)()
+  const waiting = networkLists.default.removals.filter((r) => r.retryAt !== null)
+  expect(screen.getAllByRole("button", { name: /^Actions for (lab|test) on / }).map((b) => b.getAttribute("aria-label"))).toEqual(waiting.map((r) => `Actions for ${r.name} on ${r.host}`))
+})

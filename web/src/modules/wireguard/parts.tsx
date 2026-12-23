@@ -136,10 +136,12 @@ export function RemovalsTable({ removals, onReview }: { removals: Removal[]; onR
                   ))}
                 </div>
               </TableCell>
-              <TableCell className={STACKED_CELL}>
-                <div className="flex w-full justify-end">
-                  <DialogMenu of={`${r.name} on ${r.host}`} items={[["Try again", () => onReview(clearAgainOf(r))]]} />
-                </div>
+              <TableCell className={r.retryAt === null ? "@max-3xl:hidden" : STACKED_CELL}>
+                {r.retryAt !== null && (
+                  <div className="flex w-full justify-end">
+                    <DialogMenu of={`${r.name} on ${r.host}`} items={[["Try again", () => onReview(clearAgainOf(r))]]} />
+                  </div>
+                )}
               </TableCell>
             </TableRow>
           ))}
