@@ -599,6 +599,79 @@ func TestTaskVerifyCutOffByCloseLeavesTheChangeOwned(t *testing.T) {
 	}
 }
 
+// TestTaskReadsForModules: a task that plans again compares its hash with the
+// plan's, and a recovery handler tells how the task before it ended.
+func TestTaskReadsForModules(t *testing.T) {
+	ctx := context.Background()
+	const mirror = "the package mirror is unreachable"
+	for _, c := range []struct {
+		name string
+		row  string // how the task's process leaves its row, "" for a unit that never starts
+		past time.Duration
+		want core.ChangeError
+		cut  bool
+	}{
+		{"succeeded", taskRowSucceeded, 0, core.ChangeError{}, false},
+		{"failed", taskRowFailed, 0, core.ChangeError{Code: string(errcode.Unavailable), Message: mirror}, false},
+		{"died", taskRowRunning, 0, core.ChangeError{Code: string(errcode.Internal), Message: "the task ended without recording a result"}, true},
+		{"outran its time", taskRowRunning, tskTimeout + time.Second,
+			core.ChangeError{Code: string(errcode.DeadlineExceeded), Message: "the task did not finish within 5m0s"}, true},
+		{"never started", "", 0, core.ChangeError{Code: string(errcode.Unavailable), Message: "the task unit did not start"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newTaskFixture(t)
+			f.tsk.set("a", "0")
+			if c.row == "" {
+				f.units.startErr = errors.New("the bus connection dropped")
+			}
+			v := f.taskApplyStart(refTskInstall, `{"name":"a","value":"1"}`)
+			if hash, err := PlanStateHash(ctx, f.db, v.ID); err != nil || hash != "a=0" {
+				t.Errorf("PlanStateHash = %q, %v; want the one its Plan gave, a=0", hash, err)
+			}
+			if _, _, err := TaskFailure(ctx, f.db, v.ID); err == nil {
+				t.Error("TaskFailure of a task that has not ended gave no error")
+			}
+			to := core.StateFailed
+			if c.row != "" {
+				name := TaskUnitName(v.ID, core.TaskOpApply, 1)
+				f.taskPoll(func() {
+					f.units.set(name, true)
+					f.taskRowTo(v.ID, core.TaskOpApply, 1, taskRowRunning, "", "", "")
+				})
+				f.taskPoll(func() {
+					switch c.row {
+					case taskRowSucceeded:
+						to = core.StateCompleted
+						f.tsk.set("a", "1")
+						f.taskRowTo(v.ID, core.TaskOpApply, 1, taskRowSucceeded, `{"value":"1","token":"tok-a"}`, "", "")
+					case taskRowFailed:
+						f.taskRowTo(v.ID, core.TaskOpApply, 1, taskRowFailed, "", string(errcode.Unavailable), mirror)
+					}
+					if c.past > 0 {
+						f.recoverExec("UPDATE core_task_runs SET started_at = ? WHERE change_id = ?", formatTime(f.clock.Now().Add(-c.past)), v.ID)
+					}
+					f.units.set(name, false)
+				})
+			}
+			done := f.taskUntil(v.ID, to)
+			got, cut, err := TaskFailure(ctx, f.db, v.ID)
+			if got == nil {
+				got = &core.ChangeError{}
+			}
+			if err != nil || *got != c.want || cut != c.cut {
+				t.Errorf("TaskFailure = %+v, cut %t, %v; want %+v, cut %t", *got, cut, err, c.want, c.cut)
+			}
+			if done.Error != nil && done.Error.Code != c.want.Code {
+				t.Errorf("the change failed with %+v, want the code that TaskFailure tells: %s", *done.Error, c.want.Code)
+			}
+		})
+	}
+	f := newTaskFixture(t)
+	if _, err := PlanStateHash(ctx, f.db, "01JZZZZZZZZZZZZZZZZZZZZZZZ"); err == nil {
+		t.Error("PlanStateHash of a change that does not exist gave no error")
+	}
+}
+
 func TestTaskStartFence(t *testing.T) {
 	t.Run("a unit that never starts is fenced", func(t *testing.T) {
 		f := newTaskFixture(t)

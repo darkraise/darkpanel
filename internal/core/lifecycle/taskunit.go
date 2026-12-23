@@ -12,6 +12,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
 )
 
 // Task unit polling (1.3c): the follower reads the row and the unit every
@@ -55,6 +56,13 @@ type taskEnd struct {
 	Output json.RawMessage
 	Err    *core.ChangeError
 }
+
+// The errors of an attempt whose process left no result of its own: it died,
+// or it outlived its task's time.
+const (
+	taskDied    = "the task ended without recording a result"
+	taskOverdue = "the task did not finish within "
+)
 
 func taskCancelled() taskEnd {
 	return taskEnd{Row: taskRowCancelled, Err: &core.ChangeError{
@@ -187,11 +195,9 @@ func (e *Engine) followTask(ctx context.Context, changeID, op string, attempt in
 		case r.state == taskRowFailed:
 			return taskEnd{Row: taskRowFailed, Err: &core.ChangeError{Code: r.code, Message: r.message}}, nil
 		case r.state == taskRowRunning:
-			ce := &core.ChangeError{Code: string(errcode.Internal), Message: "the task ended without recording a result"}
+			ce := &core.ChangeError{Code: string(errcode.Internal), Message: taskDied}
 			if !now.Before(r.started.Add(timeout)) {
-				ce = &core.ChangeError{
-					Code: string(errcode.DeadlineExceeded), Message: fmt.Sprintf("the task did not finish within %s", timeout),
-				}
+				ce = &core.ChangeError{Code: string(errcode.DeadlineExceeded), Message: taskOverdue + timeout.String()}
 			}
 			dead, err := e.taskRowUpdate(ctx,
 				`UPDATE core_task_runs SET state = ?, error_code = ?, error_message = ?, finished_at = ?
@@ -479,4 +485,38 @@ func (e *Engine) taskRecover(ctx context.Context, def core.ActionDef, changeID s
 		return out, fmt.Errorf("lifecycle: decode the recovery outcome of %s: %w", changeID, err), nil
 	}
 	return out, nil, nil
+}
+
+// PlanStateHash returns the state hash of the plan that change changeID
+// applies. An action whose Task waits before it acts makes its plan again and
+// answers plan.state_changed when the two differ.
+func PlanStateHash(ctx context.Context, db *store.DB, changeID string) (string, error) {
+	var hash string
+	if err := db.Read().QueryRowContext(ctx,
+		"SELECT p.state_hash FROM core_changes c JOIN core_plans p ON p.id = c.plan_id WHERE c.id = ?", changeID).Scan(&hash); err != nil {
+		return "", fmt.Errorf("lifecycle: read the plan of %s: %w", changeID, err)
+	}
+	return hash, nil
+}
+
+// TaskFailure returns how the task of change changeID ended, for the
+// recovery handler that runs after it: its error as a client may see it, nil
+// for a success. cut tells that the task left no result of its own, because
+// its process died, outlived its time or never started.
+func TaskFailure(ctx context.Context, db *store.DB, changeID string) (e *core.ChangeError, cut bool, err error) {
+	var state string
+	e = &core.ChangeError{}
+	if err := db.Read().QueryRowContext(ctx, `SELECT state, error_code, error_message FROM core_task_runs
+		WHERE change_id = ? AND op = ? ORDER BY attempt DESC LIMIT 1`, changeID, core.TaskOpApply).Scan(&state, &e.Code, &e.Message); err != nil {
+		return nil, false, fmt.Errorf("lifecycle: read the task run of %s: %w", changeID, err)
+	}
+	switch state {
+	case taskRowSucceeded:
+		return nil, false, nil
+	case taskRowCancelled:
+		return taskCancelled().Err, true, nil
+	case taskRowFailed:
+		return e, e.Message == taskDied || strings.HasPrefix(e.Message, taskOverdue), nil
+	}
+	return nil, false, fmt.Errorf("lifecycle: the task of %s has not ended", changeID)
 }
