@@ -32,3 +32,9 @@ A host in the network `office` has:
 | `/etc/systemd/system/darkpanel-wg-office.service` | Brings the interface up at boot, before Docker and the agent, and takes it down at a stop. |
 
 A host that is in no network has none of these.
+
+Only Docker and the agent wait for the interface at boot. Anything else that
+needs it from the start, such as a service that listens on the host's address in
+the network or a mount that goes through it, has to be told to: give the service
+`After=darkpanel-wg-office.service`, or the line in `/etc/fstab` the option
+`x-systemd.after=darkpanel-wg-office.service`.

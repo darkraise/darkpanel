@@ -21,16 +21,37 @@ import (
 
 // fakeKernel holds the interfaces of a host.
 type fakeKernel struct {
-	devices  map[string]wg.Device
-	foreign  string // an interface of another kind
-	applied  []wg.Config
-	applyErr error
-	now      time.Time
+	t         *testing.T
+	dir       string // whoever asks for something holds its lock
+	devices   map[string]wg.Device
+	foreign   string // an interface of another kind
+	applied   []wg.Config
+	during    func() // runs within apply
+	readErr   error
+	applyErr  error
+	removeErr error
+	now       time.Time
+}
+
+// locked checks that the commands work under the lock of the directory.
+func (k *fakeKernel) locked(what string) {
+	k.t.Helper()
+	// lockDir with its time over still takes a lock that is free.
+	over, cancel := context.WithCancel(k.t.Context())
+	cancel()
+	if release, err := lockDir(over, k.dir); err == nil {
+		release()
+		k.t.Errorf("%s without the lock", what)
+	}
 }
 
 func (k *fakeKernel) read(name string) (wg.Device, error) {
+	k.locked("read")
 	if name == k.foreign {
 		return wg.Device{}, wg.ErrForeign
+	}
+	if k.readErr != nil {
+		return wg.Device{}, k.readErr
 	}
 	d, ok := k.devices[name]
 	if !ok {
@@ -42,7 +63,11 @@ func (k *fakeKernel) read(name string) (wg.Device, error) {
 // apply makes the interface, down when it is to fail, and tells it where its
 // new peers are.
 func (k *fakeKernel) apply(c wg.Config) (bool, error) {
+	k.locked("apply")
 	k.applied = append(k.applied, c)
+	if k.during != nil {
+		k.during()
+	}
 	d, ok := k.devices[c.Name]
 	if !ok {
 		d = wg.Device{Name: c.Name, Peers: slices.Clone(c.Peers)}
@@ -53,8 +78,12 @@ func (k *fakeKernel) apply(c wg.Config) (bool, error) {
 }
 
 func (k *fakeKernel) remove(name string) error {
+	k.locked("remove")
 	if name == k.foreign {
 		return wg.ErrForeign
+	}
+	if k.removeErr != nil {
+		return k.removeErr
 	}
 	delete(k.devices, name)
 	return nil
@@ -64,8 +93,8 @@ func (k *fakeKernel) remove(name string) error {
 // journal.
 func bootHost(t *testing.T, r record) (boot, *fakeKernel, Host, *strings.Builder) {
 	t.Helper()
-	k := &fakeKernel{devices: map[string]wg.Device{}, now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
-	b := boot{dir: t.TempDir(), read: k.read, apply: k.apply, remove: k.remove, now: func() time.Time { return k.now }}
+	k := &fakeKernel{t: t, dir: t.TempDir(), devices: map[string]wg.Device{}, now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
+	b := boot{dir: k.dir, read: k.read, apply: k.apply, remove: k.remove, now: func() time.Time { return k.now }}
 	if err := os.WriteFile(filepath.Join(b.dir, recordFile(r.Name)), encode(t, r), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +149,8 @@ func TestUpRefuses(t *testing.T) {
 			t.Errorf("%s: %v, want an error that says %q", name, err, tt.want)
 			continue
 		}
-		if k.devices["wg-office"].Up || (k.applyErr == nil && len(k.applied) != 0) {
-			t.Errorf("%s: the interface was brought up", name)
+		if len(k.devices) != 0 || (k.applyErr == nil && len(k.applied) != 0) {
+			t.Errorf("%s: the interface was brought up, or left behind", name)
 		}
 		if strings.Contains(err.Error()+journal.String(), private.Text()) {
 			t.Errorf("%s: %v shows the key", name, err)
@@ -226,41 +255,104 @@ func TestUpLeavesARunningInterface(t *testing.T) {
 	}
 }
 
-// TestDown: a stop needs neither an interface nor a record, and leaves alone
-// what is of another kind.
+// TestFailedStart: systemd runs no stop after a start that failed or that it
+// ended, so up takes away what it has not brought up. An interface that runs is
+// left as it is.
+func TestFailedStart(t *testing.T) {
+	r, _ := office(t)
+	stuck := errors.New("fake: device or resource busy")
+	for _, tt := range []struct {
+		name    string
+		before  *wg.Device // the interface before the start
+		fail    func(k *fakeKernel, stop func())
+		want    error
+		remains bool
+	}{
+		{"a taken port", nil, func(k *fakeKernel, _ func()) { k.applyErr = unix.EADDRINUSE }, unix.EADDRINUSE, false},
+		{"after a start that was killed", &wg.Device{Name: "wg-office"}, func(k *fakeKernel, _ func()) { k.applyErr = unix.EADDRINUSE }, unix.EADDRINUSE, false},
+		{"a stop meanwhile", nil, func(k *fakeKernel, stop func()) { k.during = stop }, context.Canceled, false},
+		{"it cannot be taken away", nil, func(k *fakeKernel, _ func()) { k.applyErr, k.removeErr = unix.EADDRINUSE, stuck }, stuck, true},
+		{"an interface that runs", &wg.Device{Name: "wg-office", Up: true}, func(k *fakeKernel, _ func()) { k.applyErr = unix.EINVAL }, unix.EINVAL, true},
+	} {
+		b, k, h, _ := bootHost(t, r)
+		if tt.before != nil {
+			k.devices["wg-office"] = *tt.before
+		}
+		saved := filepath.Join(b.dir, seenFile("office"))
+		if err := os.WriteFile(saved, encode(t, seen{At: k.now}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		tt.fail(k, stop)
+		if err := b.up(ctx, "office", h); !errors.Is(err, tt.want) {
+			t.Errorf("%s: up = %v, want %v", tt.name, err, tt.want)
+		}
+		if _, ok := k.devices["wg-office"]; ok != tt.remains {
+			t.Errorf("%s: the interface is there afterwards: %t, want %t", tt.name, ok, tt.remains)
+		}
+		if _, err := os.Stat(saved); err != nil {
+			t.Errorf("%s: the saved addresses are lost to the next start: %v", tt.name, err)
+		}
+	}
+}
+
+// TestDown: a stop takes the interface away whatever else fails, and tells the
+// journal what it could not do.
 func TestDown(t *testing.T) {
 	r, _ := office(t)
-	b, k, h, journal := bootHost(t, r)
-	if err := b.down(t.Context(), "office", h.Log); err != nil {
-		t.Errorf("without an interface: %v", err)
+	for _, tt := range []struct {
+		name    string
+		change  func(b boot, k *fakeKernel) error
+		journal string // "" is nothing
+	}{
+		{"a network that is up", func(boot, *fakeKernel) error { return nil }, ""},
+		{"no interface", func(_ boot, k *fakeKernel) error { return k.remove("wg-office") }, ""},
+		{"no record", func(b boot, _ *fakeKernel) error { return os.Remove(filepath.Join(b.dir, recordFile("office"))) }, ""},
+		{"nothing can be saved", func(b boot, _ *fakeKernel) error {
+			return os.Mkdir(filepath.Join(b.dir, seenFile("office")), 0o700)
+		}, "is a directory"},
+		{"no directory", func(b boot, _ *fakeKernel) error { return os.RemoveAll(b.dir) }, "no such file or directory"},
+		{"it cannot be read", func(_ boot, k *fakeKernel) error { k.readErr = errors.New("fake: dump interrupted"); return nil }, "dump interrupted"},
+	} {
+		b, k, h, journal := bootHost(t, r)
+		if err := b.up(t.Context(), "office", h); err != nil {
+			t.Fatal(err)
+		}
+		if err := locked(t, b, func() error { return tt.change(b, k) }); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.down(t.Context(), "office", h.Log); err != nil || len(k.devices) != 0 {
+			t.Errorf("%s: down = %v, interfaces %v; want none left", tt.name, err, k.devices)
+		}
+		if got := journal.String(); (tt.journal == "") != (got == "") || !strings.Contains(got, tt.journal) || (got != "" && !strings.Contains(got, "network=office")) {
+			t.Errorf("%s: the journal says %q, want %q of the network", tt.name, got, tt.journal)
+		}
 	}
-	if err := b.up(t.Context(), "office", h); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(b.dir, recordFile("office"))); err != nil {
-		t.Fatal(err)
-	}
-	// Saving fails, and the interface goes all the same.
-	if err := os.Mkdir(filepath.Join(b.dir, seenFile("office")), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.down(t.Context(), "office", h.Log); err != nil || len(k.devices) != 0 {
-		t.Errorf("without a record: %v, interfaces %v", err, k.devices)
-	}
-	if !strings.Contains(journal.String(), "network=office") {
-		t.Errorf("the journal does not say that the addresses were not saved: %q", journal)
-	}
+	b, k, h, _ := bootHost(t, r)
 	k.foreign = "wg-office"
 	if err := b.down(t.Context(), "office", h.Log); !errors.Is(err, wg.ErrForeign) {
 		t.Errorf("an interface of another kind: %v", err)
 	}
 }
 
-// TestUpWaitsForTheLock: up does not touch an interface while somebody else
-// works on it, and ends with the unit.
+// locked runs f with the lock of b.
+func locked(t *testing.T, b boot, f func() error) error {
+	t.Helper()
+	release, err := lockDir(t.Context(), b.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	return f()
+}
+
+// TestUpWaitsForTheLock: neither command touches an interface while somebody
+// else works on it, and both end with the unit.
 func TestUpWaitsForTheLock(t *testing.T) {
 	r, _ := office(t)
 	b, k, h, _ := bootHost(t, r)
+	k.devices["wg-office"] = wg.Device{Name: "wg-office", Up: true}
 	release, err := lockDir(t.Context(), b.dir)
 	if err != nil {
 		t.Fatal(err)
@@ -271,8 +363,8 @@ func TestUpWaitsForTheLock(t *testing.T) {
 	for name, run := range map[string]func() error{
 		"up": func() error { return b.up(ctx, "office", h) }, "down": func() error { return b.down(ctx, "office", h.Log) },
 	} {
-		if err := run(); !errors.Is(err, context.DeadlineExceeded) || len(k.applied) != 0 {
-			t.Errorf("%s = %v with %d changes, want it to wait until its time is over", name, err, len(k.applied))
+		if err := run(); !errors.Is(err, context.DeadlineExceeded) || len(k.applied) != 0 || len(k.devices) != 1 {
+			t.Errorf("%s = %v with %d changes, interfaces %v; want it to wait until its time is over", name, err, len(k.applied), k.devices)
 		}
 	}
 }

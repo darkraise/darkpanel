@@ -18,9 +18,12 @@ func unitName(name string) string { return unitPrefix + name + ".service" }
 //
 // UFW starts before network-pre.target, so the rules are there first. Docker
 // comes after, because a container that is published on the address of the
-// interface does not start without it. There is no limit to the tries: it
-// would also refuse a start by hand, and a port that is taken for a minute at
-// boot would keep the network down.
+// interface does not start without it. The unit has no place before
+// network.target: systemd mounts what comes over the network after it, and where
+// a directory that the unit needs is such a mount, it would break the circle by
+// leaving the mount out. There is no limit to the tries: it would also refuse a
+// start by hand, and a port that is taken for a minute at boot would keep the
+// network down.
 func unitText(name string) string {
 	command := paths.Production().Binary() + " agent wireguard "
 	return strings.Join([]string{
@@ -29,7 +32,7 @@ func unitText(name string) string {
 		"Description=Darkpanel WireGuard network " + name,
 		"Wants=network-pre.target",
 		"After=network-pre.target",
-		"Before=network.target docker.service darkpanel-agent.service",
+		"Before=docker.service darkpanel-agent.service",
 		"RequiresMountsFor=/var/lib/darkpanel /etc/darkpanel /usr/local/lib/darkpanel",
 		"StartLimitIntervalSec=0",
 		"",
@@ -40,7 +43,7 @@ func unitText(name string) string {
 		"ExecStop=" + command + "down " + name,
 		"TimeoutStartSec=30s",
 		"Restart=on-failure",
-		"RestartSec=30s",
+		"RestartSec=20s",
 		"",
 		"[Install]",
 		"WantedBy=multi-user.target",

@@ -13,7 +13,7 @@ func TestUnitText(t *testing.T) {
 Description=Darkpanel WireGuard network office
 Wants=network-pre.target
 After=network-pre.target
-Before=network.target docker.service darkpanel-agent.service
+Before=docker.service darkpanel-agent.service
 RequiresMountsFor=/var/lib/darkpanel /etc/darkpanel /usr/local/lib/darkpanel
 StartLimitIntervalSec=0
 
@@ -24,7 +24,7 @@ ExecStart=/usr/local/lib/darkpanel/darkpanel agent wireguard up office
 ExecStop=/usr/local/lib/darkpanel/darkpanel agent wireguard down office
 TimeoutStartSec=30s
 Restart=on-failure
-RestartSec=30s
+RestartSec=20s
 
 [Install]
 WantedBy=multi-user.target

@@ -78,8 +78,7 @@ func (b boot) up(ctx context.Context, name string, h Host) error {
 	}
 	saved := filepath.Join(b.dir, seenFile(name))
 	if !d.Up {
-		// A failed start leaves its interface down, and the next one looks for
-		// the peers at the same places.
+		// It is not there, or a start was killed before it was up.
 		file, _ := os.ReadFile(saved) //nolint:gosec // G304: a file of the module's own directory
 		at := readSeen(file, b.now())
 		for i, p := range c.Peers {
@@ -88,9 +87,18 @@ func (b boot) up(ctx context.Context, name string, h Host) error {
 			}
 		}
 	}
-	if _, err := b.apply(c); err != nil {
-		if errors.Is(err, unix.EADDRINUSE) {
-			return fmt.Errorf("wireguard: %d/udp is in use, which the network %s needs: %w", c.Port, name, err)
+	_, err = b.apply(c)
+	switch {
+	case errors.Is(err, unix.EADDRINUSE):
+		err = fmt.Errorf("wireguard: %d/udp is in use, which the network %s needs: %w", c.Port, name, err)
+	case err == nil && ctx.Err() != nil:
+		err = fmt.Errorf("wireguard: the start of the network %s was ended: %w", name, ctx.Err())
+	}
+	if err != nil {
+		// systemd runs no stop after a start that failed or that it ended, so
+		// nobody else would take the interface away.
+		if !d.Up {
+			err = errors.Join(err, b.remove(c.Name))
 		}
 		return err
 	}
@@ -100,21 +108,31 @@ func (b boot) up(ctx context.Context, name string, h Host) error {
 	return nil
 }
 
-// down needs no record, so that a stop works in any case: the unit exists only
-// for an interface that Darkpanel made.
+// down needs no record and takes the interface away whatever else fails,
+// because systemctl stop reports success all the same. The unit exists only for
+// an interface that Darkpanel made.
 func (b boot) down(ctx context.Context, name string, log *slog.Logger) error {
 	release, err := lockDir(ctx, b.dir)
-	if err != nil {
-		return err
+	switch {
+	case err == nil:
+		defer release()
+	case ctx.Err() != nil:
+		return err // somebody else still works on the interface
+	default:
+		log.Warn("wireguard: take the interface down without the lock", "network", name, "error", err)
 	}
-	defer release()
 	d, err := b.read(mesh.Interface(name))
-	if errors.Is(err, wg.ErrNotFound) {
-		return nil
+	if err == nil {
+		err = b.save(name, d)
 	}
-	if err != nil {
-		return err
+	if err != nil && !errors.Is(err, wg.ErrNotFound) {
+		log.Warn("wireguard: save where the peers are", "network", name, "error", err)
 	}
+	return b.remove(mesh.Interface(name))
+}
+
+// save writes down where the peers of d are that it still hears from.
+func (b boot) save(name string, d wg.Device) error {
 	s := seen{At: b.now(), Peers: map[string]netip.AddrPort{}}
 	for _, p := range d.Peers {
 		if p.Endpoint.IsValid() && !p.Silent(s.At) {
@@ -122,11 +140,8 @@ func (b boot) down(ctx context.Context, name string, log *slog.Logger) error {
 		}
 	}
 	file, err := json.Marshal(s)
-	if err == nil {
-		err = os.WriteFile(filepath.Join(b.dir, seenFile(name)), file, 0o600)
-	}
 	if err != nil {
-		log.Warn("wireguard: save where the peers are", "network", name, "error", err)
+		return err
 	}
-	return b.remove(d.Name)
+	return os.WriteFile(filepath.Join(b.dir, seenFile(name)), file, 0o600)
 }
