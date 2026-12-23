@@ -30,8 +30,8 @@ What the module does not do:
   servers](derp.md) of yours.
 - **Replace all that Tailscale has.** Funnel, `tailscale cert` and roles for
   users need Tailscale's own server.
-- **Send alerts.** Let a [monitor](monitors.md) watch
-  `https://hs.example.com/health`.
+- **Send alerts.** Let a [monitor](monitors.md#suggested-websites) watch
+  `https://hs.example.com/health`, which **Suggest monitors** offers.
 
 ## Before you start
 
@@ -68,7 +68,7 @@ there, and no other machine does. The proxy has to
 - pass on the `Upgrade` and `Connection` headers, also of `POST` requests;
 - ask for no password, since Tailscale's apps cannot answer.
 
-An example for nginx:
+An example for nginx, as a file in `/etc/nginx/conf.d`:
 
 ```nginx
 map $http_upgrade $connection_upgrade {
@@ -643,7 +643,7 @@ and `server check` the states of its name stand in `public.state`.
 | State | What it means | What to do |
 |---|---|---|
 | Running | The server answers on its host, and its name leads to it. | Nothing. |
-| Being set up, Updating | A change of the server is under way, and no other can begin. | Wait. If that change was cut off for good, **Remove** clears a server that was being set up, and `headscale server restart` one that was being updated. |
+| Being set up, Updating | A change of the server is under way, and no other can begin. | Wait. If that change was cut off for good, **Remove** clears a server that was being set up, and **Restart** brings back one that was being updated. |
 | Stopped for a backup, Stopped for a restore | A run or a restore reads or writes the server's volume. | Nothing. It starts again by itself. |
 | Stopped | The container does not run. | **Start**. |
 | Fails to start | The container ends again and again. The page shows the last line of its log. | Read that line, then **Start**. |
