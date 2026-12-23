@@ -4,7 +4,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 
 ## Scope
 
-- Covered: the controller, the agents it manages, the modules shipped in v1 (firewall, Docker, Tailscale, tailnet, DERP, Nginx Proxy Manager, Cloudflare, panel exposure, system, notifications and metrics) and the host administration modules (services, users, fail2ban, console, jobs and tuning), the security check, the sign-in methods (password and TOTP, OIDC, Tailscale identity), the CLI, the web UI, backup and restore, and the update path.
+- Covered: the controller, the agents it manages, the modules shipped in v1 (firewall, Docker, Tailscale, tailnet, DERP, Nginx Proxy Manager, Cloudflare, panel exposure, system, notifications, metrics and monitors) and the host administration modules (services, users, fail2ban, console, jobs and tuning), the security check, the sign-in methods (password and TOTP, OIDC, Tailscale identity), the CLI, the web UI, backup and restore, and the update path.
 - Not covered: a compromised root account on a host (the agent runs as root, so a root attacker already holds the host), physical access, and the security of Tailscale, Cloudflare, Let's Encrypt and Docker themselves.
 - Not covered: a malicious administrator. An admin can do everything an admin may do; the model limits what a lower scope, a stolen credential or a mistake can do.
 
@@ -25,6 +25,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - Notification channel credentials: ntfy topics and tokens, Telegram bot tokens, Discord and webhook URLs, webhook signing keys and SMTP passwords, and the OIDC client secret. Theft lets an attacker post to those destinations or act as Darkpanel at the provider.
 - The packages of every managed host and Docker's data on it. A wrong package change removes what keeps the host reachable or bootable; a purge deletes every container, image and volume.
 - Root on every host where the console or jobs module is on, and the login accounts and SSH configuration of every host. A misuse of the console or a job is a root action; a wrong SSH change locks every account out.
+- The monitors: the addresses of services, those inside the network among them, which can hold tokens, and how long each service was up. Disclosure shows what there is to attack; a wrong state hides an outage.
 - The security reports: the weaknesses of every host with what was read of it. Disclosure tells an attacker where to begin; a report that is wrong, or a finding accepted without a good reason, leaves a hole open that somebody would have closed.
 
 ## Actors
@@ -68,6 +69,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - Outbound HTTPS to the Tailscale and Cloudflare APIs with sealed credentials and 15-second timeouts. Only reads and deletes are retried, and a write whose outcome is uncertain has an explicit procedure.
 - Let's Encrypt is reached only through Nginx Proxy Manager on the agent's host.
 - Outbound notification requests to ntfy, Telegram, Discord, SMTP servers and webhooks, and OIDC discovery and token requests to the configured provider: 15-second timeouts, no redirects followed, and a provider's response body never reaches an error, a log or the UI.
+- The targets of monitors are asked by the agent of the host that checks them, never by the controller: with TCP connections, TLS, HTTP/1.1 and echo requests, at the addresses an admin named and those a redirect leads to. Their answers are untrusted. Besides them only the name servers of that host are asked.
 
 ## Areas
 
@@ -511,6 +513,45 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - Whether a registry refused a sign-in is read from Docker's words, which differ by release and by registry. An answer that is read wrong can set a good sign-in aside until it is asked about again, or leave an expired one in use.
 - An operator can pull any image that the host's sign-ins can read, though only an admin can run it there, and can remove the sign-ins by uninstalling Docker.
 - The plan of a sign-in has Docker connect to the host and port that an admin names, and tells what kind of answer came. Only an admin can do this, after a step-up, and an admin can run containers on that host anyway.
+
+### Monitoring
+
+The `monitors` module lets a host of the fleet, the place of a monitor, ask websites, ports, certificates and machines every minute, from an agent that is root and at addresses that an admin named. ADR 0022 records its decisions.
+
+#### Threats
+
+- A member reading the monitors, figures or alerts of a host outside their grants, the name of such a host as the place of a monitor, or a token in an address.
+- An operator pointing a check at an inner address, or using **Check now** to flood a target or to hold up the checks of others.
+- Whoever holds an API token searching the network of a host, or reading an inner page letter by letter with the expected text, without a trace.
+- A check reaching the metadata service of a cloud, which hands out the credentials of the server, or a service that only the place reaches, through an address, a name or a redirect.
+- A compromised place inventing results, flooding the notification channels or slowing the controller with its answers.
+- A hostile or broken target exhausting the agent or ending it, with an answer that never ends, is huge or cannot be parsed.
+- The server that a redirect leads to reading the address before it, with its token.
+- Somebody between the place and the target answering for the target.
+- Whoever reads a notification channel, or runs its service, learning addresses inside the network.
+
+#### Mitigations
+
+- The reads drop what belongs to a host outside the caller's grants, or answer `not_found` for it, and show a monitor of no host only to who may read the whole fleet. Every number counts what the caller may see. Below admin an address is cut to its host and port, the expected text is left out, and the place is named only to those who may read that host. A test reads each of them as a member (`internal/modules/monitors/controller/reads.go`, `internal/controller/api/leak_test.go`). What a change records reads `[redacted]` below admin (`internal/controller/api/scope.go`, `internal/controller/coreactions/audit.go`).
+- Only an admin names a target. **Check now** takes a monitor as it is defined and needs `operate` on the host it belongs to. It repeats no check that began less than 5 seconds ago, and has one batch at a place, beside the three of the schedule (`internal/modules/monitors/controller/checknow.go`, `internal/modules/monitors/controller/schedule.go`).
+- The read that carries the checks of the schedule has no route, no command and no page, so no token reaches it (`internal/core/contract.go`, `internal/controller/api/actions.go`). A test and every change need an admin and leave an audit entry with the caller and the targets. That of a test names hosts and ports only (`internal/modules/monitors/monitors.go`).
+- No check goes to a link-local, multicast, reserved or metadata address. After a redirect from a public address none goes to a private one, to the place itself or into a network of the place that the redirect did not come from. The rule judges the address that is dialled, after the lookup, and an IPv4 address written as an IPv6 one as what it is (`internal/netguard/netguard.go`, `internal/modules/monitors/check/connect.go`).
+- The controller takes only results it asked for, with reasons it knows, numbers in range and an address that fits its network (`internal/modules/monitors/controller/answer.go`, `internal/modules/monitors/check/check.go`). A batch has 50 seconds. The alerts of a place send 60 messages an hour and after that one every 10 minutes, and a single alert sends 10 an hour (`internal/modules/monitors/controller/service.go`, `internal/modules/monitors/controller/limits.go`).
+- An answer is bounded by the timeout of the check, 64 KiB of headers, 1 MiB of text that is read 4 KiB at a time and not kept, and 5 redirects. What a target sends is read on goroutines that recover, so a panic fails one check and does not end the agent. Kept of it are only the status, the times, the host a redirect led to and, of the certificate, its dates, its faults and its issuer in printable characters (`internal/modules/monitors/check/website.go`, `internal/modules/monitors/check/certificate.go`). A host has 64 checks open at most (`internal/modules/monitors/check/check.go`).
+- Every redirect gets a new connection, and no header of the request names the address before it (`internal/modules/monitors/check/website.go`).
+- The certificate is judged before the request is sent, so a server that cannot be verified never sees the path or a token. Only an admin lets a monitor accept a certificate that is not valid (`internal/modules/monitors/check/website.go`).
+- A message names the monitor or the host it is about and says what is wrong, but no address, no expected text and no other host that checks. A test goes through every alert, scope and reason (`internal/modules/monitors/controller/texts.go`, `internal/modules/monitors/controller/texts_test.go`).
+
+#### Residual risk
+
+- An address with a token lies in clear text in `controller.db`, which only the controller's user can read, and is shown to admins. Each change keeps it in the change record and the audit log, which nothing deletes, also after the monitor is gone. The user guide advises an address without one.
+- An admin, or whoever holds an admin's API token, can search the networks of the hosts with monitors and tests, though not without a trace.
+- Whoever owns a monitored name can lead it to an inner address of the place. A plain `http` check then sends that server a `GET` with the path that the admin chose. No answer reaches the owner of the name.
+- A compromised place can hide an outage of what only it checks, or report one that is none.
+- A place that reaches no second target in the same way cannot tell its own lost connection from a dead target. The message says so.
+- Every target sees the address of the place.
+- Where a monitor accepts a certificate that is not valid, anybody between the place and the target can answer for the target.
+- A compromised host can fill the list of suggested websites with names, as proxy hosts it claims to have. Nothing is checked until an admin adds it.
 
 ### Security check
 

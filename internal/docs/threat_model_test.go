@@ -36,6 +36,7 @@ var w10tmOutline = []string{
 	"### Package management",
 	"### Host administration",
 	"### Data services",
+	"### Monitoring",
 	"### Security check",
 	"## Known residual risks",
 }
@@ -65,6 +66,7 @@ var w10tmFacts = map[string][]string{
 	"Data services": {
 		"temporary user", "forged archive", "superuser rights", "act as each other", "separate instances", "by closing it to connections", "`pg_restore`",
 	},
+	"Monitoring":     {"not_found", "metadata", "redirect", "expected text", "without a trace", "60 messages an hour", "recover", "in clear text"},
 	"Security check": {"not_found", "fingerprint", "single quotes", "1 MiB", "the host's own word", "API token", "clear text"},
 }
 
@@ -81,6 +83,7 @@ var w10tmMitigationPaths = map[string][]string{
 	"DERP host":                    {"internal/modules/derp/artifact", "release/releasetool"},
 	"Host administration":          {"internal/controller/auth", "internal/platform", "internal/agent/runtime", "internal/modules/console"},
 	"Data services":                {"internal/modules/databases/pgload.go", "internal/modules/backups/restore_pgload.go", "internal/modules/backups/restore_recover.go"},
+	"Monitoring":                   {"internal/netguard", "internal/modules/monitors/check", "internal/modules/monitors/controller", "internal/controller/api/leak_test.go"},
 	"Security check":               {"internal/modules/baseline/facts", "internal/modules/baseline/rules", "internal/modules/baseline/controller", "internal/controller/api/leak_test.go", "internal/modules/notify"},
 }
 
