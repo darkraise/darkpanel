@@ -528,6 +528,18 @@ func (pg livePG) same(t *testing.T) {
 	}
 }
 
+// withoutPostgres is text without the rights that the superuser gives on what he
+// makes later. A database of his has some for each of its users, and a new one
+// belongs to an ordinary user and gets none of them.
+func withoutPostgres(t *testing.T, text string) string {
+	t.Helper()
+	his := regexp.MustCompile(`(?s)--\n-- Name: DEFAULT PRIVILEGES FOR [A-Z]+; Type: DEFAULT ACL; Schema: public; Owner: postgres\n.*?;\n\n\n`)
+	if n := len(his.FindAllString(text, -1)); n != 2 {
+		t.Fatalf("the superuser gives rights on %d kinds of later objects, want on tables and sequences:\n%s", n, text)
+	}
+	return his.ReplaceAllString(text, "")
+}
+
 // superusersOwn restores a database as databases.database.create makes one:
 // it belongs to the superuser, and a user may create in it. The superuser has
 // also made an extension there.
@@ -547,14 +559,10 @@ func (pg livePG) superusersOwn(t *testing.T) {
 	wantSameText(t, "in place", pg.text(t, "made"), want)
 
 	c := pg.mustRestore(t, dump, "made_new", "made", false)
-	if c.Owner != "made_app" || c.Left != 1 {
-		t.Errorf("the choice for a new database is %+v, want it to belong to made_app with one entry left out", c)
+	if c.Owner != "made_app" || c.Left != 2 {
+		t.Errorf("the choice for a new database is %+v, want it to belong to made_app with the superuser's two entries left out", c)
 	}
-	defaults := regexp.MustCompile(`(?s)--\n-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: postgres\n.*?TO made_reader;\n\n\n`)
-	if !defaults.MatchString(want) {
-		t.Fatalf("the database has no default rights of the superuser:\n%s", want)
-	}
-	wantSameText(t, "a new database", pg.text(t, "made_new"), defaults.ReplaceAllString(want, ""))
+	wantSameText(t, "a new database", pg.text(t, "made_new"), withoutPostgres(t, want))
 }
 
 // group restores a database in which everything belongs to a role that nobody
@@ -568,12 +576,15 @@ func (pg livePG) group(t *testing.T) {
 	pg.as(t, "grouped_app", "grouped", `CREATE TABLE a (i int); INSERT INTO a VALUES (1); ALTER TABLE a OWNER TO "Whole Group"`)
 	want, dump := pg.text(t, "grouped"), pg.dump(t, "grouped")
 	pg.as(t, "grouped_app", "grouped", "DROP TABLE a")
-	for _, db := range []string{"grouped", "grouped_new"} {
-		if c := pg.mustRestore(t, dump, db, "grouped", false); !slices.Equal(c.Users, []string{"Whole Group"}) {
-			t.Errorf("%s is loaded by %q, want the group", db, c.Users)
+	// The one who may create in a new database may open it, too.
+	for db, users := range map[string][]string{"grouped": {"Whole Group"}, "grouped_new": {"Whole Group", "grouped_app"}} {
+		if c := pg.mustRestore(t, dump, db, "grouped", false); !slices.Equal(c.Users, users) {
+			t.Errorf("%s is loaded by %q, want %q", db, c.Users, users)
 		}
-		wantSameText(t, db, pg.text(t, db), want)
 	}
+	wantSameText(t, "in place", pg.text(t, "grouped"), want)
+	wantSameText(t, "a new database", pg.text(t, "grouped_new"), withoutPostgres(t, want))
+	pg.as(t, "grouped_app", "grouped_new", "INSERT INTO a VALUES (2)")
 }
 
 // temporary has sessions with objects of their own in a database, which go
