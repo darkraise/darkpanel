@@ -37,6 +37,7 @@ type dockerAPI interface {
 	StopContainer(ctx context.Context, id string, timeout time.Duration) (bool, error)
 	RestartContainer(ctx context.Context, id string, timeout time.Duration) error
 	RemoveContainer(ctx context.Context, id string, o dockerapi.RemoveContainerOptions) error
+	CopyFromContainer(ctx context.Context, id, path string) (io.ReadCloser, error)
 	CopyToContainer(ctx context.Context, id, path string, archive io.Reader) error
 	ExecAttach(ctx context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (exitCode int, stderrTail []byte, err error)
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
@@ -49,6 +50,8 @@ type dockerAPI interface {
 // deps is what the module reaches beside core.Env; tests replace it.
 type deps struct {
 	docker dockerAPI
+	// copies is the directory of copiesDir.
+	copies string
 	// base is where the server at an address of its network listens, and dial how the module gets there.
 	base       func(address netip.Addr) string
 	dial       func(ctx context.Context, network, address string) (net.Conn, error)
@@ -70,6 +73,7 @@ type deps struct {
 func production() deps {
 	return deps{
 		docker:    dockerClient{dockerapi.New(dockerapi.DefaultSocket)},
+		copies:    copiesDir,
 		base:      func(a netip.Addr) string { return "http://" + net.JoinHostPort(a.String(), strconv.Itoa(serverPort)) },
 		dial:      (&net.Dialer{}).DialContext,
 		relayList: fetchRelays, look: control.Look, routes: netstat.Routes, interfaces: netstat.Interfaces, sources: internetSources,

@@ -78,6 +78,7 @@ type Node struct {
 	Addresses []string
 	NodeKey   string // public; another one after each sign-in
 	Online    bool
+	Ephemeral bool // the server removes it once it has been offline for a while
 	LastSeen  *time.Time
 	Expires   *time.Time // nil for never
 	Offered   []string   // the routes it offers

@@ -19,8 +19,9 @@ import (
 const relayList = "https://controlplane.tailscale.com/derpmap/default"
 
 const (
-	// ownRegions is the first id of the regions that a network may give its own relays.
+	// ownRegions and lastRegion are the first and the last id of the regions that a network may give its own relays.
 	ownRegions = 900
+	lastRegion = 999
 	noRelays   = "regions: {}\n"
 )
 
@@ -69,6 +70,11 @@ func (n node) good(regionID int) bool {
 		address(n.IPv4, true) && address(n.IPv6, false) && n.STUNPort >= -1 && n.STUNPort <= 65535 && n.DERPPort >= 0 && n.DERPPort <= 65535
 }
 
+// relayTitle reports whether s can be the name of a region that people read.
+func relayTitle(s string) bool {
+	return s == hsapi.Line(s) && s != "" && utf8.RuneCountInString(s) <= 64
+}
+
 // relayRegions reads Tailscale's relay list and leaves out what does not have the form it must have. A list without a
 // region is an error.
 func relayRegions(list []byte) ([]region, error) {
@@ -79,8 +85,7 @@ func relayRegions(list []byte) ([]region, error) {
 	var out []region
 	for key, r := range said.Regions {
 		r.Nodes = slices.DeleteFunc(r.Nodes, func(n node) bool { return !n.good(r.ID) })
-		named := r.Name == hsapi.Line(r.Name) && r.Name != "" && utf8.RuneCountInString(r.Name) <= 64
-		if key == strconv.Itoa(r.ID) && r.ID > 0 && r.ID < ownRegions && relayCode.MatchString(r.Code) && named && len(r.Nodes) > 0 {
+		if key == strconv.Itoa(r.ID) && r.ID > 0 && r.ID < ownRegions && relayCode.MatchString(r.Code) && relayTitle(r.Name) && len(r.Nodes) > 0 {
 			out = append(out, r)
 		}
 	}

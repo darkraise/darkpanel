@@ -123,6 +123,141 @@ func saveRow(ctx context.Context, db *store.DB, now time.Time, r *row) error {
 	return nil
 }
 
+// A renewal of the API key runs beside a change of the container. Each of them records its own columns alone, so that
+// neither takes back what the other wrote meanwhile.
+
+// saveServer records what r says of the container, its configuration and its phase.
+func saveServer(ctx context.Context, db *store.DB, now time.Time, r *row) error {
+	return db.Write(ctx, func(tx *sql.Tx) error { return setServer(ctx, tx, now, r) })
+}
+
+func setServer(ctx context.Context, tx *sql.Tx, now time.Time, r *row) error {
+	relays, err := json.Marshal(append([]wire.Relay{}, r.Relays...))
+	if err != nil {
+		return fmt.Errorf("headscale: encode the relays: %w", err)
+	}
+	r.UpdatedAt = now
+	if _, err := tx.ExecContext(ctx, "UPDATE headscale_server SET image = ?, container_id = ?, relays = ?, relays_from = ?, phase = ?, failure = ?, updated_at = ? WHERE id = 1",
+		r.Image, r.ContainerID, string(relays), sql.NullString{String: timeText(r.RelaysFrom), Valid: !r.RelaysFrom.IsZero()}, r.Phase, r.Failure, timeText(now)); err != nil {
+		return fmt.Errorf("headscale: record the server: %w", err)
+	}
+	return nil
+}
+
+// saveKey records the API key of r.
+func saveKey(ctx context.Context, db *store.DB, now time.Time, r *row) error {
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE headscale_server SET api_key_ct = ?, api_key_prefix = ?, api_key_expires_at = ?, old_key_prefix = ?, updated_at = ? WHERE id = 1",
+			r.APIKeyCT, r.APIKeyPrefix, timeText(r.APIKeyExpires), r.OldKeyPrefix, timeText(now))
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("headscale: record the API key: %w", err)
+	}
+	return nil
+}
+
+// saveFailure records why a change of the server failed, "" once somebody was told.
+func saveFailure(ctx context.Context, db *store.DB, text string) error {
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE headscale_server SET failure = ? WHERE id = 1", text)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("headscale: record why a change of the server failed: %w", err)
+	}
+	return nil
+}
+
+// publicRelays is the file with Tailscale's relays, and when its list was read.
+type publicRelays struct {
+	Text string    `json:"text"`
+	From time.Time `json:"from"`
+}
+
+// keepRelays records what a change of the relays replaces, for the way back. An effect of the journal cannot hold it:
+// what a change that failed had sealed there is gone before Recover asks for it.
+func keepRelays(ctx context.Context, db *store.DB, l publicRelays) error {
+	text, err := json.Marshal(l)
+	if err != nil {
+		return fmt.Errorf("headscale: encode the relay list: %w", err)
+	}
+	err = db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE headscale_server SET relays_before = ? WHERE id = 1", string(text))
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("headscale: record the relay list: %w", err)
+	}
+	return nil
+}
+
+// relaysBefore returns what the last change of the relays replaced.
+func relaysBefore(ctx context.Context, db *store.DB) (l publicRelays, err error) {
+	var text string
+	if err = db.Read().QueryRowContext(ctx, "SELECT relays_before FROM headscale_server WHERE id = 1").Scan(&text); err == nil {
+		err = json.Unmarshal([]byte(text), &l)
+	}
+	if err == nil && l.Text == "" {
+		err = errors.New("there is none")
+	}
+	if err != nil {
+		return l, fmt.Errorf("headscale: read the relay list from before the last change: %w", err)
+	}
+	return l, nil
+}
+
+// How far an update has got. Each phase is recorded before what it covers is done, but copied, which says that the copy
+// of the data is whole.
+const (
+	updateRecorded   = "recorded"
+	updateStopped    = "stopped"
+	updateCopied     = "copied"
+	updateStarting   = "starting"
+	updateDone       = "done"
+	updateRolledBack = "rolled_back"
+	updateFailed     = "failed" // the release before did not come back either
+)
+
+// update is a row of headscale_updates: the update that a change makes.
+type update struct {
+	changeID, from, to string // the images
+	copy, sum          string // the file with the data from before and its SHA-256, "" until it is whole
+	nodes, users       int    // that the server knew before, those apart that go by themselves
+	phase              string
+}
+
+const updateColumns = `change_id, from_image, to_image, copy, sha256, nodes, users, phase`
+
+// loadUpdate returns the update of a change, nil when that has not begun one.
+func loadUpdate(ctx context.Context, db *store.DB, changeID string) (*update, error) {
+	var u update
+	err := db.Read().QueryRowContext(ctx, "SELECT "+updateColumns+" FROM headscale_updates WHERE change_id = ?", changeID).Scan(
+		&u.changeID, &u.from, &u.to, &u.copy, &u.sum, &u.nodes, &u.users, &u.phase)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("headscale: read the update: %w", err)
+	}
+	return &u, nil
+}
+
+// saveUpdate records how far u has got, together with the server r when that changes with it.
+func saveUpdate(ctx context.Context, db *store.DB, now time.Time, u *update, r *row) error {
+	return db.Write(ctx, func(tx *sql.Tx) error {
+		if r != nil {
+			if err := setServer(ctx, tx, now, r); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO headscale_updates ("+updateColumns+", updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			u.changeID, u.from, u.to, u.copy, u.sum, u.nodes, u.users, u.phase, timeText(now)); err != nil {
+			return fmt.Errorf("headscale: record the update: %w", err)
+		}
+		return nil
+	})
+}
+
 // forget deletes what this host knows of its server, the sealed key included.
 func forget(ctx context.Context, db *store.DB) error {
 	err := db.Write(ctx, func(tx *sql.Tx) error {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -16,7 +17,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -80,11 +83,13 @@ type fakeDocker struct {
 	exec       func(key string) (code int, stdout, stderr string) // nil for the key as the command prints it
 	keys       []string                                           // every API key that the command made
 	requests   int
+	saved      map[string]*fake.Server // the data that was copied out of a volume, by what stands for it in the copy
+	lacks      string                  // the file that such a copy lacks
 }
 
 func newFakeDocker(t *testing.T) *fakeDocker {
 	d := &fakeDocker{t: t, dir: t.TempDir(), images: map[string]bool{}, networks: map[string]*dockerapi.Network{}, volumes: map[string]*fakeVolume{},
-		containers: map[string]*dockerapi.ContainerJSON{}}
+		containers: map[string]*dockerapi.ContainerJSON{}, saved: map[string]*fake.Server{}}
 	d.srv = httptest.NewServer(d)
 	t.Cleanup(d.srv.Close)
 	return d
@@ -304,6 +309,7 @@ func (d *fakeDocker) StartContainer(_ context.Context, name string) (bool, error
 		return false, errors.New("fakeDocker: the server cannot write its data")
 	}
 	c.State = dockerapi.ContainerState{Status: "running", Running: true}
+	v.server.SetRelease(releaseOf(c.Config.Image))
 	e := c.NetworkSettings.Networks[networkName]
 	e.IPAddress = e.IPAMConfig.IPv4Address
 	return true, nil
@@ -345,6 +351,26 @@ func (d *fakeDocker) RemoveContainer(_ context.Context, name string, _ dockerapi
 	return nil
 }
 
+// CopyFromContainer archives the data directory of a server that is stopped, as it is then.
+func (d *fakeDocker) CopyFromContainer(_ context.Context, name, path string) (io.ReadCloser, error) {
+	if err := d.do("copy data"); err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.containers[name]; c == nil || path != volumePath+"/data" {
+		return nil, errNone
+	} else if c.State.Running {
+		return nil, errors.New("fakeDocker: the server writes to its data while that is copied")
+	}
+	id := d.id("data")
+	d.saved[id] = d.volumes[volumeName].server.Copy()
+	content := []file{{name: dataDir, mode: 0o700, owner: serverUser}, {name: dataDir + "db.sqlite", text: id, mode: 0o600, owner: serverUser},
+		{name: dataDir + "noise_private.key", text: "privkey", mode: 0o600, owner: serverUser}}
+	packed, err := archive(slices.DeleteFunc(content, func(f file) bool { return f.name == d.lacks }), rigT0)
+	return io.NopCloser(packed), err
+}
+
 func (d *fakeDocker) CopyToContainer(_ context.Context, name, path string, archive io.Reader) error {
 	if err := d.do("write files"); err != nil {
 		return err
@@ -375,6 +401,9 @@ func (d *fakeDocker) CopyToContainer(_ context.Context, name, path string, archi
 		if err == nil {
 			_ = os.Remove(at)
 			err = errors.Join(os.WriteFile(at, text, 0o600), os.Chtimes(at, h.ModTime, h.ModTime))
+			if s := d.saved[string(text)]; s != nil {
+				v.server = s.Copy()
+			}
 		}
 		if err != nil {
 			return err
@@ -450,10 +479,80 @@ func (d *fakeDocker) left() []string {
 	return out
 }
 
+// image is the one that the server's container was made of, "" without a container.
+func (d *fakeDocker) image() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.containers[containerName]; c != nil {
+		return c.Config.Image
+	}
+	return ""
+}
+
 func (d *fakeDocker) server() *fake.Server {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.volumes[volumeName].server
+}
+
+// files writes the copies of the server's data, under the names that the manifest allows.
+type files struct {
+	core.FileWriter
+	d *fakeDocker
+}
+
+func (f files) WriteManaged(_ context.Context, module, dir, name string, data []byte, mode fs.FileMode, _, _ int) error {
+	if module != ID || !regexp.MustCompile(copyPattern).MatchString(name) || mode != 0o600 {
+		return fmt.Errorf("files: %s may not write %s with mode %o", module, name, mode)
+	}
+	return errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, name), data, mode))
+}
+
+func (f files) RemoveManaged(_ context.Context, _, dir, name string) error {
+	return errors.Join(f.d.do("remove copy"), os.Remove(filepath.Join(dir, name)))
+}
+
+// taskUnits runs a task unit as the agent's task process does: the unit is active until its attempt ends or somebody
+// kills it, after which nobody waits for what it still does.
+type taskUnits struct {
+	core.Units
+	mu     sync.Mutex
+	active map[string]bool
+	run    func(change, op string, attempt int)
+}
+
+func (u *taskUnits) set(name string, on bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.active[name] = on
+}
+
+func (u *taskUnits) kill() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	clear(u.active)
+}
+
+func (u *taskUnits) StartTransientService(_ context.Context, name string, svc core.TransientService) error {
+	u.set(name, true)
+	u.mu.Lock()
+	run := u.run
+	u.mu.Unlock()
+	go func() {
+		defer u.set(name, false)
+		attempt, _ := strconv.Atoi(svc.ExecStart[5])
+		run(svc.ExecStart[3], svc.ExecStart[4], attempt)
+	}()
+	return nil
+}
+
+func (u *taskUnits) State(_ context.Context, name string) (core.UnitState, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.active[name] {
+		return core.UnitState{LoadState: "loaded", ActiveState: "active"}, nil
+	}
+	return core.UnitState{LoadState: "not-found", ActiveState: "inactive"}, nil
 }
 
 // rig is an agent's database and engine with the module, on a host that hs.example.com leads to.
@@ -466,6 +565,7 @@ type rig struct {
 	journal *coretest.MemJournal
 	clock   *coretest.FakeClock
 	log     *syncBuffer
+	units   *taskUnits
 	engine  *lifecycle.Engine
 	// relays is what the read of Tailscale's list answers, and leads what a look at a name does.
 	relays func() ([]byte, error)
@@ -494,11 +594,11 @@ func (s *syncBuffer) String() string {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	r := &rig{t: t, dbFile: filepath.Join(t.TempDir(), "agent.db"), docker: newFakeDocker(t), journal: &coretest.MemJournal{}, clock: coretest.NewFakeClock(rigT0),
-		log: &syncBuffer{}, relays: func() ([]byte, error) { return []byte(rigRelays), nil }}
+		log: &syncBuffer{}, units: &taskUnits{active: map[string]bool{}}, relays: func() ([]byte, error) { return []byte(rigRelays), nil }}
 	host := netip.MustParsePrefix("203.0.113.7/24")
 	r.leads = func() ([]netip.Addr, bool, error) { return []netip.Addr{host.Addr()}, false, nil }
 	r.m = module{d: deps{
-		docker: r.docker, base: func(netip.Addr) string { return r.docker.srv.URL }, dial: (&net.Dialer{}).DialContext,
+		docker: r.docker, copies: filepath.Join(t.TempDir(), "copies"), base: func(netip.Addr) string { return r.docker.srv.URL }, dial: (&net.Dialer{}).DialContext,
 		relayList: func(context.Context) ([]byte, error) {
 			if err := r.docker.do("read relays"); err != nil {
 				return nil, err
@@ -541,11 +641,24 @@ func (r *rig) open() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	r.engine, err = lifecycle.New(lifecycle.Config{
+	cfg := lifecycle.Config{
 		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: r.journal, Redact: schema.Redact,
-		Base: core.Env{HostID: "h1", DB: r.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.NewTextHandler(r.log, nil))},
-	})
+		Base: core.Env{HostID: "h1", DB: r.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.NewTextHandler(r.log, nil)), Files: files{d: r.docker}},
+	}
+	process, err := lifecycle.New(cfg)
 	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(process.Close)
+	r.units.mu.Lock()
+	r.units.run = func(change, op string, attempt int) {
+		if err := process.RunTask(context.Background(), change, op, attempt); err != nil {
+			r.log.Write([]byte("the task process: " + err.Error()))
+		}
+	}
+	r.units.mu.Unlock()
+	cfg.Units, cfg.TaskBinary = r.units, "/usr/local/bin/darkpanel"
+	if r.engine, err = lifecycle.New(cfg); err != nil {
 		r.t.Fatal(err)
 	}
 	r.t.Cleanup(r.engine.Close)
@@ -592,6 +705,9 @@ func (r *rig) ended(id string) core.ChangeView {
 		}
 		if time.Now().After(deadline) {
 			r.t.Fatalf("change %s is still %s", id, c.State)
+		}
+		if r.clock.Pending() > 0 {
+			r.clock.Advance(lifecycle.TaskPoll)
 		}
 	}
 }

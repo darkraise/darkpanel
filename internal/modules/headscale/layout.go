@@ -46,6 +46,7 @@ const (
 	maxRelayFile  = 1 << 20
 	networkBits   = 28
 	stopGrace     = 30 * time.Second
+	configMode    = 0o444
 )
 
 // networkPools are the ranges that the server's network is taken from.
@@ -138,15 +139,14 @@ func configFiles(r *row, relays string) ([]file, error) {
 	if err != nil {
 		return nil, fmt.Errorf("headscale: encode the marker: %w", err)
 	}
-	const mode = 0o444
 	files := []file{
 		{name: configDir, mode: 0o755},
-		{name: configFile, text: strings.NewReplacer("<domain>", r.Domain, "<base domain>", r.BaseDomain).Replace(configText), mode: mode},
-		{name: ownRelaysFile, text: ownText, mode: mode},
-		{name: markerFile, text: string(mark) + "\n", mode: mode},
+		{name: configFile, text: strings.NewReplacer("<domain>", r.Domain, "<base domain>", r.BaseDomain).Replace(configText), mode: configMode},
+		{name: ownRelaysFile, text: ownText, mode: configMode},
+		{name: markerFile, text: string(mark) + "\n", mode: configMode},
 	}
 	if relays != "" {
-		files = append(files, file{name: relaysFile, text: relays, mode: mode})
+		files = append(files, file{name: relaysFile, text: relays, mode: configMode})
 	}
 	return files, nil
 }

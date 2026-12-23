@@ -77,6 +77,11 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in wire.RemoveInp
 			return core.PlanOutcome{}, err
 		}
 		diff = append(diff, line("-", "volume %s with the data; every device would have to be signed in again", volumeName), last)
+		older, err := h.m.lastCopy()
+		if err != nil {
+			return core.PlanOutcome{}, err
+		}
+		diff = append(diff, older...)
 	default:
 		diff = append(diff, line(" ", "the volume %s with the data stays, and the server can be deployed on it again", volumeName))
 	}
@@ -121,6 +126,23 @@ func lastBackup(ctx context.Context, env core.Env) (core.DiffLine, error) {
 	return line(" ", "last backed up on %s%s", last.At.UTC().Format("2 Jan 2006, 15:04 MST"), but), nil
 }
 
+// dropData deletes the server's data and the copy of it from before the last update.
+func (m module) dropData(ctx context.Context, env core.Env) error {
+	if err := m.dropVolume(ctx); err != nil {
+		return err
+	}
+	return m.dropCopies(ctx, env, "")
+}
+
+// lastCopy says that the copy from before the last update goes with the data, when there is one.
+func (m module) lastCopy() ([]core.DiffLine, error) {
+	names, err := m.copies()
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	return []core.DiffLine{line("-", "the copy of the data from before the last update")}, nil
+}
+
 // Apply deletes the record last, so that a removal that was cut off can be run again.
 func (h removeHandler) Apply(ctx context.Context, env core.Env, in wire.RemoveInput) (wire.Removed, error) {
 	r, o, err := h.prepare(ctx, env)
@@ -136,7 +158,7 @@ func (h removeHandler) Apply(ctx context.Context, env core.Env, in wire.RemoveIn
 	}
 	switch {
 	case in.DeleteData:
-		if err := h.m.dropVolume(ctx); err != nil {
+		if err := h.m.dropData(ctx, env); err != nil {
 			return wire.Removed{}, err
 		}
 	case o.volume != nil:
@@ -201,15 +223,19 @@ func (h dataHandler) Plan(ctx context.Context, env core.Env, _ wire.DataDeleteIn
 	if k.Domain != "" {
 		whose = k.Domain
 	}
-	return core.PlanOutcome{Diff: []core.DiffLine{line("-", "volume %s with the data of %s; every device would have to be signed in again", volumeName, whose), last},
-		Confirmation: volumeName, StateHash: stateHash(v.CreatedAt, k)}, nil
+	older, err := h.m.lastCopy()
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	diff := []core.DiffLine{line("-", "volume %s with the data of %s; every device would have to be signed in again", volumeName, whose), last}
+	return core.PlanOutcome{Diff: append(diff, older...), Confirmation: volumeName, StateHash: stateHash(v.CreatedAt, k)}, nil
 }
 
 func (h dataHandler) Apply(ctx context.Context, env core.Env, _ wire.DataDeleteInput) (wire.DataDeleted, error) {
 	if _, err := h.prepare(ctx, env); err != nil {
 		return wire.DataDeleted{}, err
 	}
-	return wire.DataDeleted{Volume: volumeName}, h.m.dropVolume(ctx)
+	return wire.DataDeleted{Volume: volumeName}, h.m.dropData(ctx, env)
 }
 
 func (h dataHandler) Verify(ctx context.Context, _ core.Env, _ wire.DataDeleteInput, _ wire.DataDeleted) error {

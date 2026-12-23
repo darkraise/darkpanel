@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -38,7 +39,7 @@ type node struct {
 	user              *user // nil for a device with tags
 	tags, addresses   []string
 	offered, approved []string
-	online            bool
+	online, ephemeral bool
 	expires           *time.Time
 	created, seen     time.Time
 }
@@ -177,6 +178,56 @@ func (s *Server) SetOnline(name string, online bool) {
 	n.online, n.seen = online, time.Now()
 }
 
+// SetEphemeral has a device be one that signed in with an ephemeral key.
+func (s *Server) SetEphemeral(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.named(name).ephemeral = true
+}
+
+// Lose has the server forget a device.
+func (s *Server) Lose(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nodes = slices.DeleteFunc(s.nodes, func(n *node) bool { return n.given == name })
+}
+
+// SetRelease has the server be of a release, such as "0.29.8".
+func (s *Server) SetRelease(release string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.version = "v" + release
+}
+
+// Copy is another server on a copy of the data of s.
+func (s *Server) Copy() *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := New()
+	c.publicKey, c.version, c.policy, c.stored, c.inUse, c.made = s.publicKey, s.version, s.policy, s.stored, s.policy, maps.Clone(s.made)
+	owners := map[*user]*user{nil: nil}
+	for _, u := range s.users {
+		mine := *u
+		owners[u] = &mine
+		c.users = append(c.users, &mine)
+	}
+	for _, n := range s.nodes {
+		mine := *n
+		mine.user = owners[n.user]
+		c.nodes = append(c.nodes, &mine)
+	}
+	for _, k := range s.keys {
+		mine := *k
+		mine.user = owners[k.user]
+		c.keys = append(c.keys, &mine)
+	}
+	for _, k := range s.apiKeys {
+		mine := *k
+		c.apiKeys = append(c.apiKeys, &mine)
+	}
+	return c
+}
+
 // Offer has a device offer a way to these networks.
 func (s *Server) Offer(name string, routes ...string) {
 	s.mu.Lock()
@@ -290,8 +341,12 @@ func (n *node) object(listed bool) object {
 			}
 		}
 	}
+	var key any
+	if n.ephemeral {
+		key = object{"id": "1", "ephemeral": true}
+	}
 	return object{"id": strconv.Itoa(n.id), "nodeKey": n.key, "ipAddresses": list(n.addresses), "name": n.name, "user": owner, "lastSeen": stamp(&n.seen),
-		"expiry": stamp(n.expires), "preAuthKey": nil, "createdAt": stamp(&n.created), "givenName": n.given, "online": n.online,
+		"expiry": stamp(n.expires), "preAuthKey": key, "createdAt": stamp(&n.created), "givenName": n.given, "online": n.online,
 		"approvedRoutes": list(n.approved), "availableRoutes": list(n.offered), "subnetRoutes": list(serving), "tags": list(n.tags)}
 }
 

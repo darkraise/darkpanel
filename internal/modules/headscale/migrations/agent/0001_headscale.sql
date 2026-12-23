@@ -5,9 +5,12 @@
 -- The one Headscale server of this host. relays is a JSON array of the DERP
 -- servers of the fleet that its devices use, and relays_from when the list of
 -- Tailscale's public relays was read, null when they use none of those.
+-- relays_before is that list as it was before the last change of the relays,
+-- as a JSON object, for the way back.
 -- api_key_ct is the key to the server's API, sealed with associated data
 -- "headscale_server.api_key_ct.1"; old_key_prefix names the key before it while
--- that is not deleted. failure is why a deployment failed. made_network and
+-- that is not deleted. failure is why the last deployment, update or change of
+-- the relays failed, until that was told. made_network and
 -- made_volume say that the change change_id made these, not an earlier server.
 CREATE TABLE headscale_server (
     id                 INTEGER PRIMARY KEY CHECK (id = 1),
@@ -19,6 +22,7 @@ CREATE TABLE headscale_server (
     container_id       TEXT NOT NULL,
     relays             TEXT NOT NULL,
     relays_from        TEXT,
+    relays_before      TEXT NOT NULL DEFAULT '{}',
     api_key_ct         BLOB,
     api_key_prefix     TEXT NOT NULL,
     api_key_expires_at TEXT NOT NULL,
@@ -34,7 +38,8 @@ CREATE TABLE headscale_server (
 
 -- One row per headscale.server.update change: its transaction on this host.
 -- copy is the file with the server's data from before the update, and nodes and
--- users how many of them the server knew then.
+-- users how many of them the server knew then, without the devices that go by
+-- themselves.
 CREATE TABLE headscale_updates (
     change_id  TEXT PRIMARY KEY,
     from_image TEXT NOT NULL,

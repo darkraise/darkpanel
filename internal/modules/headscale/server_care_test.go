@@ -69,8 +69,12 @@ func TestServerRemove(t *testing.T) {
 	}
 
 	r.deploy(wire.RunInput{Domain: rigDomain, UseExisting: true})
-	if c := r.apply("server.remove", all); c.State != core.StateCompleted || len(r.docker.left()) != 0 {
-		t.Errorf("the removal with the data ended %s and left %q: %+v", c.State, r.docker.left(), c.Error)
+	r.copied("01EARLIER.tar")
+	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "- the copy of the data from before the last update") {
+		t.Errorf("the plan after an update is %v\n%s", err, text(p))
+	}
+	if c := r.apply("server.remove", all); c.State != core.StateCompleted || len(r.docker.left())+len(r.copies()) != 0 {
+		t.Errorf("the removal with the data ended %s and left %q and %q: %+v", c.State, r.docker.left(), r.copies(), c.Error)
 	}
 }
 
@@ -93,7 +97,8 @@ func TestDataDelete(t *testing.T) {
 	if err != nil || p.Confirmation != volumeName || !strings.Contains(text(p), "the data of hs.example.com") || !strings.Contains(text(p), "never backed up") {
 		t.Errorf("the plan asks for %q, %v\n%s", p.Confirmation, err, text(p))
 	}
-	if c := r.apply("data.delete", wire.DataDeleteInput{}); c.State != core.StateCompleted || slices.Contains(r.docker.left(), "volume") {
+	r.copied("01EARLIER.tar")
+	if c := r.apply("data.delete", wire.DataDeleteInput{}); c.State != core.StateCompleted || slices.Contains(r.docker.left(), "volume") || len(r.copies()) != 0 {
 		t.Errorf("the deletion ended %s and left %q: %+v", c.State, r.docker.left(), c.Error)
 	}
 }
@@ -122,7 +127,9 @@ func TestAPIKeyNeverLeaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	said = append(said, p, r.apply("server.remove", wire.RemoveInput{}), r.journal.Entries())
+	r.runs(older)
+	said = append(said, p, r.apply("server.update", wire.UpdateInput{}), r.apply("relays.apply", wire.RelaysInput{Relays: []wire.Relay{home}}),
+		r.apply("apikey.renew", wire.APIKeyInput{Force: true}), r.apply("server.remove", wire.RemoveInput{}), r.journal.Entries())
 	text, err := json.Marshal(said)
 	if err != nil {
 		t.Fatal(err)
@@ -135,8 +142,8 @@ func TestAPIKeyNeverLeaves(t *testing.T) {
 		text = append(text, stored...)
 	}
 	text = append(text, r.log.String()...)
-	if len(r.docker.keys) != 4 {
-		t.Fatalf("%d keys were made, want 4", len(r.docker.keys))
+	if len(r.docker.keys) != 5 {
+		t.Fatalf("%d keys were made, want 5", len(r.docker.keys))
 	}
 	for _, key := range r.docker.keys {
 		if secret := key[strings.LastIndexByte(key, '-')+1:]; strings.Contains(string(text), secret) {
@@ -221,8 +228,8 @@ func TestStatusBusy(t *testing.T) {
 	}
 }
 
-// TestRelayListOffline: a server is started again, and its container made anew at its address, on a host that cannot
-// read Tailscale's relay list now: the list from before stays.
+// TestRelayListOffline: a server is started again, its container made anew at its address, and it is updated, given
+// another key and relays of the fleet, on a host that cannot read Tailscale's relay list now: the list from before stays.
 func TestRelayListOffline(t *testing.T) {
 	r := newRig(t)
 	r.deploy(wire.RunInput{Domain: rigDomain})
@@ -234,21 +241,27 @@ func TestRelayListOffline(t *testing.T) {
 	r.relays = func() ([]byte, error) { return nil, errors.New("no route") }
 	r.clock.Advance(48 * time.Hour)
 	first := r.docker.containers[containerName].ID
-	restart := func() {
+	goesThrough := func(action string, in any) {
 		t.Helper()
-		if c := r.apply("server.restart", wire.RestartInput{}); c.State != core.StateCompleted {
-			t.Fatalf("the restart ended %s: %+v", c.State, c.Error)
-		}
+		r.done(action, in)
 		s := r.status()
 		if now, err := os.ReadFile(file); err != nil || string(now) != string(before) || !s.Healthy || s.Address != "172.31.254.242" || //nolint:gosec // G304: as above
 			s.RelaysFrom == nil || !s.RelaysFrom.Equal(rigT0) {
-			t.Errorf("after it the relays are %s, %v, and the server is %+v", now, err, s)
+			t.Errorf("after %s the relays are %s, %v, and the server is %+v", action, now, err, s)
 		}
+	}
+	restart := func() {
+		t.Helper()
+		goesThrough("server.restart", wire.RestartInput{})
 	}
 	restart()
 	if r.docker.containers[containerName].ID != first {
 		t.Error("the restart made the container anew")
 	}
+	goesThrough("apikey.renew", wire.APIKeyInput{Force: true})
+	goesThrough("relays.apply", wire.RelaysInput{Tailscale: true, Relays: []wire.Relay{home}})
+	r.runs(older)
+	goesThrough("server.update", wire.UpdateInput{})
 	r.docker.change(func() { clear(r.docker.containers) })
 	if s := r.status(); s.Container != wire.ContainerMissing || s.DataMissing || s.LastError != "the container is gone; the data is still there" {
 		t.Errorf("without its container the server is %+v", s)

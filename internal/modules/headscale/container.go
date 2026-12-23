@@ -1,6 +1,7 @@
 package headscale
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -199,6 +200,77 @@ func (m module) dropVolume(ctx context.Context) error {
 		return dockerError("remove the volume "+volumeName, err)
 	}
 	return nil
+}
+
+// noVolume says that the server's volume is gone, and how to get it back.
+func noVolume() error {
+	return refuse(errcode.HeadscaleDataMissing, "the volume %s does not exist; create it on the Docker tab, restore it in place on the Backups tab, "+
+		"then press Start, or remove the server and deploy it again", volumeName)
+}
+
+func (m module) volume(ctx context.Context) (*dockerapi.Volume, error) {
+	v, err := m.d.docker.InspectVolume(ctx, volumeName)
+	switch {
+	case dockerapi.IsNotFound(err):
+		return nil, noVolume()
+	case err != nil:
+		return nil, dockerError("look for the volume "+volumeName, err)
+	}
+	return &v, nil
+}
+
+// mounting are the containers beside the server's that have its volume, by name.
+func (m module) mounting(ctx context.Context) ([]string, error) {
+	list, err := m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"volume": {volumeName}}})
+	if err != nil {
+		return nil, dockerError("list the containers with the volume "+volumeName, err)
+	}
+	return slices.DeleteFunc(names(list), func(name string) bool { return name == containerName }), nil
+}
+
+// remake puts the container that r describes in the place of the one that is there, and files into the volume. data is
+// an archive of the data directory that goes there too; nil leaves the data as it is.
+func (m module) remake(ctx context.Context, env core.Env, r *row, files []file, data []byte) error {
+	if err := m.dropContainer(ctx); err != nil {
+		return err
+	}
+	id, err := m.d.docker.CreateContainer(ctx, containerOf(r))
+	if err != nil {
+		return dockerError("create the container "+containerName, err)
+	}
+	r.ContainerID = id
+	if err := m.put(ctx, env, files); err != nil || data == nil {
+		return err
+	}
+	if err := m.d.docker.CopyToContainer(ctx, containerName, volumePath, bytes.NewReader(data)); err != nil {
+		return dockerError("write the server's data", err)
+	}
+	return nil
+}
+
+// begin starts the server of r, or starts it again, and waits until it answers.
+func (m module) begin(ctx context.Context, r *row) error {
+	if err := m.d.docker.RestartContainer(ctx, containerName, stopGrace); err != nil {
+		return dockerError("start the container "+containerName, err)
+	}
+	return m.awaitHealthy(ctx, r)
+}
+
+// explain records why a change of the server failed for Recover, which ends the change. An agent that is stopped says
+// nothing; late is what a change says that ran out of time.
+func (m module) explain(ctx context.Context, env core.Env, cause error, late string) {
+	text := said(cause)
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		text = late
+	case ctx.Err() != nil:
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := saveFailure(ctx, env.DB, text); err != nil {
+		env.Log.Warn("headscale: a change of the server failed", "cause", cause, "error", err)
+	}
 }
 
 // put writes files into the volume through the server's container, which may be stopped.

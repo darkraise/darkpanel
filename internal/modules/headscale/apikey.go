@@ -9,7 +9,10 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -69,7 +72,7 @@ func (m module) makeKey(ctx context.Context, env core.Env, r *row) error {
 	}
 	now := env.Clock.Now()
 	r.APIKeyCT, r.APIKeyPrefix, r.APIKeyExpires = sealed, prefix, now.Add(keyLife)
-	return saveRow(ctx, env.DB, now, r)
+	return saveKey(ctx, env.DB, now, r)
 }
 
 // soleKey deletes every API key of the server but the one that Darkpanel holds. Whoever took one from a lost host would
@@ -86,4 +89,143 @@ func (m module) soleKey(ctx context.Context, env core.Env, r *row) error {
 		}
 	}
 	return m.answer(ctx, env, r, err)
+}
+
+func (m module) keyRenew() core.ActionDef {
+	return core.DefineMutating[wire.APIKeyInput, wire.APIKey](changing("apikey.renew",
+		"Make another API key for Darkpanel at the Headscale server of this host when the present one ends soon or is refused.", core.ClassCompensable,
+		core.ActionSpec{LockKeys: []string{ID + ".apikey"}, ApplyTimeout: 45 * time.Second, ForwardOnly: true, Converges: true}), keyRenewal{m: m})
+}
+
+type keyRenewal struct{ m module }
+
+// keyCare is what a renewal has to do.
+type keyCare struct {
+	r       *row
+	refused bool // the server does not accept the key
+	due     bool // another key is made
+}
+
+// prepare asks the server about the key. One that cannot be opened is as good as a refused one.
+func (h keyRenewal) prepare(ctx context.Context, env core.Env, in wire.APIKeyInput) (keyCare, error) {
+	r, err := h.m.deployed(ctx, env)
+	if err != nil {
+		return keyCare{}, err
+	}
+	if r.Phase != wire.PhaseReady {
+		return keyCare{}, refuse(errcode.HeadscaleNotReady, "%s", h.m.trouble(ctx, env, r))
+	}
+	c := keyCare{r: r}
+	if api, cerr := h.m.client(env, r); cerr != nil {
+		c.refused, err = true, healthy(ctx, hsapi.New(h.m.d.base(r.Address), "", h.m.toServer(r)))
+	} else if err = api.Check(ctx); errors.Is(err, hsapi.ErrKeyRefused) {
+		c.refused, err = true, nil
+	}
+	if err != nil {
+		return keyCare{}, h.m.answer(ctx, env, r, err)
+	}
+	c.due = c.refused || in.Force || r.APIKeyExpires.Sub(env.Clock.Now()) < keySpare
+	return c, nil
+}
+
+func (h keyRenewal) Plan(ctx context.Context, env core.Env, in wire.APIKeyInput) (core.PlanOutcome, error) {
+	c, err := h.prepare(ctx, env, in)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	var diff []core.DiffLine
+	if c.due {
+		diff = append(diff, line("+", "API key that works for 90 days, sealed on this host"))
+	}
+	switch {
+	case c.refused:
+		diff = append(diff, line("-", "every other API key of the server, since it refuses the present one: its data may be an older copy"))
+	case c.due:
+		diff = append(diff, line("-", "the API key that Darkpanel held before"))
+	case c.r.OldKeyPrefix != "":
+		diff = append(diff, line("-", "the API key before the present one, which could not be deleted the last time"))
+	}
+	return core.PlanOutcome{Diff: diff, StateHash: stateHash(c.r.ChangeID, c.r.APIKeyPrefix, c.r.OldKeyPrefix, c.refused, c.due)}, nil
+}
+
+func (h keyRenewal) Apply(ctx context.Context, env core.Env, in wire.APIKeyInput) (wire.APIKey, error) {
+	c, err := h.prepare(ctx, env, in)
+	if err != nil {
+		return wire.APIKey{}, err
+	}
+	r := c.r
+	if c.due {
+		r.OldKeyPrefix = r.APIKeyPrefix
+		if err := h.m.makeKey(ctx, env, r); err != nil {
+			return wire.APIKey{}, err
+		}
+	}
+	out := wire.APIKey{Renewed: c.due, Expires: r.APIKeyExpires}
+	if err := h.Verify(ctx, env, in, out); err != nil {
+		return wire.APIKey{}, err
+	}
+	// A key that stays ends by itself, and the next renewal deletes it.
+	if err := h.retire(ctx, env, r, c.refused); err != nil {
+		env.Log.Warn("headscale: an API key that is no longer used could not be deleted", "error", err)
+	}
+	if c.due && !r.RelaysFrom.IsZero() {
+		if err := h.m.refreshRelays(ctx, env); err != nil {
+			env.Log.Warn("headscale: the relay list stays as it is", "error", err)
+		}
+	}
+	return out, nil
+}
+
+// retire deletes the key before the one of r, or every other one.
+func (h keyRenewal) retire(ctx context.Context, env core.Env, r *row, all bool) error {
+	switch {
+	case all:
+		if err := h.m.soleKey(ctx, env, r); err != nil {
+			return err
+		}
+	case r.OldKeyPrefix == "":
+		return nil
+	default:
+		api, err := h.m.client(env, r)
+		if err != nil {
+			return err
+		}
+		// The server refuses to delete only a key that it does not know.
+		if err := api.DeleteAPIKey(ctx, r.OldKeyPrefix); err != nil && !hsapi.Answered(err) {
+			return h.m.answer(ctx, env, r, err)
+		}
+	}
+	r.OldKeyPrefix = ""
+	return saveKey(ctx, env.DB, env.Clock.Now(), r)
+}
+
+// refreshRelays gives the running server Tailscale's present relay list, which it reads again by itself. A change that
+// writes the configuration too holds the container meanwhile: then that change or the next renewal does it.
+func (m module) refreshRelays(ctx context.Context, env core.Env) error {
+	text, from, err := m.relays(ctx, env, nil)
+	if err != nil {
+		return err
+	}
+	// The key goes with the change's own at its end.
+	held, err := lifecycle.HoldLockKey(ctx, env.DB, lockKey, env.ChangeID)
+	if err != nil || !held {
+		return err
+	}
+	r, err := m.deployed(ctx, env)
+	if err != nil || r.Phase != wire.PhaseReady || r.RelaysFrom.IsZero() {
+		return err
+	}
+	if err := m.put(ctx, env, []file{{name: relaysFile, text: text, mode: configMode}}); err != nil {
+		return err
+	}
+	r.RelaysFrom = from
+	return saveServer(ctx, env.DB, env.Clock.Now(), r)
+}
+
+func (h keyRenewal) Verify(ctx context.Context, env core.Env, _ wire.APIKeyInput, _ wire.APIKey) error {
+	r, api, err := h.m.open(ctx, env)
+	if err != nil {
+		return err
+	}
+	return h.m.answer(ctx, env, r, api.Check(ctx))
 }

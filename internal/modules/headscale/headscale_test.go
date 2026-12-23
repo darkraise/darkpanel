@@ -23,8 +23,9 @@ func (d daemon) Version(context.Context) (dockerapi.VersionInfo, error) {
 
 func TestManifest(t *testing.T) {
 	m := module{d: deps{docker: daemon{}}}.Manifest()
-	if m.ID != "headscale" || m.Version != 1 || !m.DefaultEnabled || len(m.OwnedPaths) != 0 {
-		t.Errorf("manifest %+v, want a module that is on and owns nothing on a host", m)
+	if m.ID != "headscale" || m.Version != 1 || !m.DefaultEnabled || len(m.OwnedPaths) != 1 ||
+		m.OwnedPaths[0].Path != "/var/lib/darkpanel/agent/headscale-copies" || m.OwnedPaths[0].Kind != core.OwnedManagedDir {
+		t.Errorf("manifest %+v, want a module that is on and owns the copies of the data alone", m)
 	}
 	if len(m.Preflight) != 1 || m.Preflight[0].ID != "headscale.docker" {
 		t.Fatalf("preflight %+v, want the one Docker check", m.Preflight)

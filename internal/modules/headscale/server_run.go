@@ -232,7 +232,7 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in wire.RunInput) (
 		return wire.Run{}, err
 	}
 	if err := h.deploy(ctx, env, r, d); err != nil {
-		h.explain(ctx, env, err)
+		h.m.explain(ctx, env, err, "the server was not ready within "+strconv.Itoa(int(runTime.Minutes()))+" minutes")
 		return wire.Run{}, err
 	}
 	obs, err := h.Observe(ctx, env, core.Effect{ChangeID: env.ChangeID, State: core.EffectIntended})
@@ -324,27 +324,6 @@ func (h runHandler) ensurePolicy(ctx context.Context, env core.Env, r *row) erro
 		}
 	}
 	return h.m.answer(ctx, env, r, err)
-}
-
-// explain records why the deployment failed for Recover, which ends the change. An agent that is stopped says nothing.
-func (h runHandler) explain(ctx context.Context, env core.Env, cause error) {
-	text := said(cause)
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		text = "the server was not ready within " + strconv.Itoa(int(runTime.Minutes())) + " minutes"
-	case ctx.Err() != nil:
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	r, err := loadRow(ctx, env.DB)
-	if err == nil && r != nil {
-		r.Failure = text
-		err = saveRow(ctx, env.DB, env.Clock.Now(), r)
-	}
-	if err != nil {
-		env.Log.Warn("headscale: record why the deployment failed", "error", err)
-	}
 }
 
 func (h runHandler) Verify(ctx context.Context, env core.Env, in wire.RunInput, _ wire.Run) error {

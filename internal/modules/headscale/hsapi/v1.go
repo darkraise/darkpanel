@@ -193,6 +193,7 @@ type nodeJSON struct {
 	CreatedAt                                     time.Time
 	Online                                        bool
 	ApprovedRoutes, AvailableRoutes, SubnetRoutes []string
+	PreAuthKey                                    struct{ Ephemeral bool } // that it signed in with, while the server has it
 }
 
 // moment is nil for the year 1 as well, which the server writes for a time that was never set.
@@ -205,7 +206,8 @@ func moment(t *time.Time) *time.Time {
 
 func (n nodeJSON) node() Node {
 	out := Node{ID: n.ID, Name: n.GivenName, Hostname: n.Name, Tags: n.Tags, Addresses: n.IPAddresses, NodeKey: n.NodeKey, Online: n.Online,
-		LastSeen: moment(n.LastSeen), Expires: moment(n.Expiry), Offered: n.AvailableRoutes, Approved: n.ApprovedRoutes, Serving: n.SubnetRoutes,
+		Ephemeral: n.PreAuthKey.Ephemeral,
+		LastSeen:  moment(n.LastSeen), Expires: moment(n.Expiry), Offered: n.AvailableRoutes, Approved: n.ApprovedRoutes, Serving: n.SubnetRoutes,
 		CreatedAt: n.CreatedAt}
 	// The list gives every device with tags to a user that does not exist.
 	if len(n.Tags) == 0 && n.User != nil {

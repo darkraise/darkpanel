@@ -41,8 +41,7 @@ func (h restartHandler) prepare(ctx context.Context, env core.Env) (start, error
 		return start{}, err
 	}
 	if s.found.volume == nil {
-		return start{}, refuse(errcode.HeadscaleDataMissing, "the volume %s does not exist; create it on the Docker tab, restore it in place on the Backups tab, "+
-			"then press Start, or remove the server and deploy it again", volumeName)
+		return start{}, noVolume()
 	}
 	if n := s.found.network; n != nil {
 		if subnet, ok := subnetOf(n); !ok || subnet != r.Subnet {
@@ -84,59 +83,68 @@ func (h restartHandler) Plan(ctx context.Context, env core.Env, _ wire.RestartIn
 }
 
 func (h restartHandler) Apply(ctx context.Context, env core.Env, _ wire.RestartInput) (wire.Status, error) {
-	s, err := h.prepare(ctx, env)
+	if err := h.bringUp(ctx, env); err != nil {
+		return wire.Status{}, err
+	}
+	r, err := h.m.deployed(ctx, env)
 	if err != nil {
-		return wire.Status{}, err
-	}
-	r := s.r
-	if s.anew {
-		if err := h.m.ensureImage(ctx, env, r.Image); err != nil {
-			return wire.Status{}, err
-		}
-		if err := h.m.dropContainer(ctx); err != nil {
-			return wire.Status{}, err
-		}
-		if s.found.network == nil {
-			if _, err := h.m.d.docker.CreateNetwork(ctx, networkOf(r.Subnet)); err != nil {
-				return wire.Status{}, dockerError("create the network "+networkName, err)
-			}
-		}
-		if r.ContainerID, err = h.m.d.docker.CreateContainer(ctx, containerOf(r)); err != nil {
-			return wire.Status{}, dockerError("create the container "+containerName, err)
-		}
-	}
-	if err := h.m.configure(ctx, env, r, s.found.volume); err != nil {
-		return wire.Status{}, err
-	}
-	if err := h.m.d.docker.RestartContainer(ctx, containerName, stopGrace); err != nil {
-		return wire.Status{}, dockerError("start the container "+containerName, err)
-	}
-	if err := h.m.awaitHealthy(ctx, r); err != nil {
-		return wire.Status{}, err
-	}
-	r.Phase = wire.PhaseReady
-	if err := saveRow(ctx, env.DB, env.Clock.Now(), r); err != nil {
 		return wire.Status{}, err
 	}
 	return h.m.status(ctx, env, r)
 }
 
-// configure writes the configuration of r anew. The volume v is the one it goes to: when Tailscale's relay list cannot
-// be read, its file there stays.
-func (m module) configure(ctx context.Context, env core.Env, r *row, v *dockerapi.Volume) error {
+// bringUp has the server run as its record says: it writes the configuration again and starts the container, or one that
+// it makes anew.
+func (h restartHandler) bringUp(ctx context.Context, env core.Env) error {
+	s, err := h.prepare(ctx, env)
+	if err != nil {
+		return err
+	}
+	r := s.r
+	if s.anew {
+		if err := h.m.ensureImage(ctx, env, r.Image); err != nil {
+			return err
+		}
+	}
+	files, err := h.m.config(ctx, env, r, s.found.volume)
+	if err != nil {
+		return err
+	}
+	if s.found.network == nil {
+		if err := h.m.dropContainer(ctx); err != nil {
+			return err
+		}
+		if _, err := h.m.d.docker.CreateNetwork(ctx, networkOf(r.Subnet)); err != nil {
+			return dockerError("create the network "+networkName, err)
+		}
+	}
+	if s.anew {
+		err = h.m.remake(ctx, env, r, files, nil)
+	} else {
+		err = h.m.put(ctx, env, files)
+	}
+	if err == nil {
+		err = h.m.begin(ctx, r)
+	}
+	if err != nil {
+		return err
+	}
+	r.Phase = wire.PhaseReady
+	return saveServer(ctx, env.DB, env.Clock.Now(), r)
+}
+
+// config is the configuration of r, with Tailscale's relay list as it is now. When that cannot be read, its file on the
+// volume v stays.
+func (m module) config(ctx context.Context, env core.Env, r *row, v *dockerapi.Volume) ([]file, error) {
 	relays := noRelays
 	if !r.RelaysFrom.IsZero() {
 		text, from, err := m.relays(ctx, env, v)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		relays, r.RelaysFrom = text, from
 	}
-	files, err := configFiles(r, relays)
-	if err != nil {
-		return err
-	}
-	return m.put(ctx, env, files)
+	return configFiles(r, relays)
 }
 
 func (h restartHandler) Verify(ctx context.Context, env core.Env, _ wire.RestartInput, _ wire.Status) error {

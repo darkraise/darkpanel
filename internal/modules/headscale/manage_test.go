@@ -188,6 +188,17 @@ func TestLocksPerObject(t *testing.T) {
 		t.Errorf("the undo left the devices as %+v", n)
 	}
 	r.undone(run)
+
+	r = outdated(t)
+	update := r.done("server.update", wire.UpdateInput{})
+	r.done("node.rename", wire.NodeRenameInput{Node: "1", Name: "db-1"})
+	r.done("apikey.renew", wire.APIKeyInput{Force: true})
+	r.undone(update)
+	r.serves(older, "db-1", "laptop", "web-2")
+	update = r.done("server.update", wire.UpdateInput{})
+	r.done("server.restart", wire.RestartInput{})
+	_, err = r.undo(update.ID)
+	refuses(t, "the undo of an update after a restart", err, errcode.UndoConflict, "a later change")
 }
 
 // TestPlanHash: a plan stays good while devices come and go and keys are used, and not when what it changes has changed.

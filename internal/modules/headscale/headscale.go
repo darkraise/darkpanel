@@ -31,6 +31,7 @@ func (m module) Manifest() core.Manifest {
 		Version:        1,
 		DefaultEnabled: true,
 		Actions:        slices.Concat(m.serverActions(), m.manageActions(), m.careActions(), controller.Actions()),
+		OwnedPaths:     []core.OwnedPath{{Path: copiesDir, Kind: core.OwnedManagedDir, Pattern: copyPattern}},
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
 		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations(), core.SideController: controllerMigrations()},
 	}
