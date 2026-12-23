@@ -43,6 +43,9 @@ Check the files with `bash scripts/check-adrs.sh --complete`.
   in use, the address an agent dials, WireGuard networks that a service keeps on
   the hosts, and Headscale servers; amends ADR 0014 on calls to a local server,
   and ADR 0018 and ADR 0019 on Tailscale identities
+- [ADR 0025: Docker's nftables backend](0025-docker-nftables.md); adds a table
+  of Darkpanel's own for published ports, and to ADR 0009 the check of what a
+  program reads
 
 ## Format
 
