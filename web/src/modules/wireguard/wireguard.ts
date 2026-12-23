@@ -57,7 +57,7 @@ const ABSENT: MemberState[] = ["revoked", ...UNREACHED]
 
 // networkPill is the state of a network in a word or two. Only its members tell which
 // hosts it waits for.
-export function networkPill({ state, hosts }: Network, members: Member[] = []): Pill {
+export function networkPill({ state, hosts, pairs }: Network, members: Member[] = []): Pill {
   switch (state) {
     case "attention":
       return { status: "error", label: "Needs attention" }
@@ -68,7 +68,8 @@ export function networkPill({ state, hosts }: Network, members: Member[] = []): 
       return { status: "warn", label: absent.length === 0 ? "Waiting" : `Waiting for ${absent.length === 1 ? absent[0]!.host : `${absent.length} hosts`}` }
     }
     case "ok":
-      return { status: "ok", label: hosts < 2 ? "Ready" : "Connected" }
+      if (hosts < 2) return { status: "ok", label: "Ready" }
+      return pairs === 0 ? { status: "warn", label: "No connection possible" } : { status: "ok", label: "Connected" }
   }
 }
 

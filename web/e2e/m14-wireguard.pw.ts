@@ -498,7 +498,7 @@ inEveryView("every state of the networks", async (page, here) => {
 })
 
 // The networks with a state of their own page; the others show in a sheet or a form.
-const PAGES = ["settingUp", "connected", "waiting", "silent", "refused", "undone", "firewallRefused", "anotherKey", "ruleDeleted", "anotherAddress", "smallerMtu", "exceptions", "down", "oneHost", "noDevices", "deviceStates"] as const
+const PAGES = ["settingUp", "connected", "noAddress", "waiting", "silent", "refused", "undone", "firewallRefused", "anotherKey", "ruleDeleted", "anotherAddress", "smallerMtu", "exceptions", "down", "oneHost", "noDevices", "deviceStates"] as const
 
 inEveryView("every state of a network", async (page, here) => {
   const shot = (state: string) => shoot(page, here, state)
