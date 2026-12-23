@@ -464,10 +464,9 @@ var (
 	resticHost       = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	// A plain file name, or a database dump's: <instance>/<database>.<ext>,
 	// whose extension keeps the file part from being . or ..
-	resticFileName   = lazyregexp.New(`^([A-Za-z0-9][A-Za-z0-9._-]{0,127}|[a-z0-9][a-z0-9-]{0,30}/[A-Za-z0-9_.-]{1,63}\.(pgdump|sql))$`)
-	resticKeepCount  = lazyregexp.New(`^[0-9]{1,6}$`)
-	resticKeepWithin = lazyregexp.New(`^([0-9]{1,6}[ymdh]){1,4}$`)
-	resticGroupBy    = lazyregexp.New(`^(host|paths|tags)(,(host|paths|tags)){0,2}$`)
+	resticFileName  = lazyregexp.New(`^([A-Za-z0-9][A-Za-z0-9._-]{0,127}|[a-z0-9][a-z0-9-]{0,30}/[A-Za-z0-9_.-]{1,63}\.(pgdump|sql))$`)
+	resticKeepCount = lazyregexp.New(`^[0-9]{1,6}$`)
+	resticGroupBy   = lazyregexp.New(`^(host|paths|tags)(,(host|paths|tags)){0,2}$`)
 	// resticSFTPCommand is the one -o restic is given: ssh with no user
 	// configuration, a key and known_hosts written into a runtime directory,
 	// and strict host key checking (spec 2.3).
@@ -578,8 +577,7 @@ var resticCommands = map[string]struct {
 		flags: map[string]resticFlag{
 			"--keep-last": resticKeep, "--keep-hourly": resticKeep, "--keep-daily": resticKeep,
 			"--keep-weekly": resticKeep, "--keep-monthly": resticKeep, "--keep-yearly": resticKeep,
-			"--keep-within": {value: resticKeepWithin.MatchString},
-			"--tag":         resticTags, "--host": resticHostFlag, "--prune": {}, "--retry-lock": resticRetryLock,
+			"--tag": resticTags, "--host": resticHostFlag, "--prune": {}, "--retry-lock": resticRetryLock,
 			"--group-by": {value: resticGroupBy.MatchString},
 		},
 		check: func(ops []string, _ map[string][]string) error { return resticAll(ops, resticSnapshotID.MatchString) },
