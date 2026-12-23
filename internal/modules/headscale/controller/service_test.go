@@ -350,6 +350,95 @@ func TestServerList(t *testing.T) {
 	}
 }
 
+// Whatever one host answers, and whatever stands in its row, the others are read, checked, listed and given other keys as
+// before. So is the one host, once it answers well again.
+func TestOneHostHoldsUpNobody(t *testing.T) {
+	const late = "10000-01-01T00:59:59.000000000Z"
+	end := time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("", -3600)) // the year 10000 in UTC
+	begin := time.Date(0, 1, 1, 0, 0, 0, 0, time.FixedZone("", 3600))
+	for _, tt := range []struct {
+		name string
+		says any
+		row  string // a statement about what is stored of the host
+		why  string
+	}{
+		{"a time after the last year", server(func(st *wire.Status) { st.KeyExpires = &end }), "", "web-2 names a time that no calendar has"},
+		{"a time before the first year", server(func(st *wire.Status) { st.KeyExpires = &begin }), "", "web-2 names a time that no calendar has"},
+		{"a flood", server(func(st *wire.Status) { st.Version = strings.Repeat("9", 1<<20) }), "", "web-2 answers more about its server than there is to say"},
+		{"no answer", errors.New("no"), "", "the agent of web-2 did not answer"},
+		{"a row with such a time", errors.New("no"), `UPDATE headscale_servers SET key_expires_at = '` + late + `', renew_tried_at = 'x', public_checked_at = '` + late + `',
+			checked_at = '` + late + `' WHERE host_id = 'h-web-2'`, "the agent of web-2 did not answer"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.renew = func() (core.ChangeView, error) { return core.ChangeView{State: core.StateCompleted}, nil }
+			two := func(st *wire.Status) { st.Domain, st.Proxy = "two.example.com", wire.ProxyOwn }
+			e.says("web-1", status, server(func(st *wire.Status) { st.Proxy = wire.ProxyOwn }))
+			e.says("web-2", status, server(two))
+			e.deployed("web-1", "headscale.server.deploy", "completed", origin)
+			e.deployed("web-2", "headscale.server.deploy", "completed", "https://two.example.com")
+			e.pass()
+
+			e.says("web-1", status, server(func(st *wire.Status) { st.Proxy, st.Key = wire.ProxyOwn, wire.KeyExpiring }))
+			e.says("web-2", status, tt.says)
+			if tt.row != "" {
+				e.sql(tt.row)
+			}
+			for range 11 {
+				e.clock.Advance(time.Minute)
+				e.pass()
+			}
+			good := e.list()["web-1"]
+			if good.Error != "" || !good.CheckedAt.Equal(e.clock.Now()) || !slices.Equal(e.tries, []string{"h-web-1"}) {
+				t.Errorf("web-1 is %+v, and asked for another key was %q", good, e.tries)
+			}
+			if n := len(slices.DeleteFunc(slices.Clone(e.probed), func(s string) bool { return s != origin })); n != 2 {
+				t.Errorf("in eleven minutes the name of web-1 was checked %d times, want twice", n)
+			}
+			if bad := e.list()["web-2"]; bad.Error != tt.why || bad.Domain != "two.example.com" {
+				t.Errorf("web-2 is %+v, want its last facts and why it could not be read: %s", bad, tt.why)
+			}
+			read[wire.Server](e, "server.check", wire.HostInput{HostID: "h-web-1"})
+			used, err := controller.NamesInUse(t.Context(), e.db)
+			if err != nil || len(used) != 2 {
+				t.Errorf("the names in use are %+v, %v", used, err)
+			}
+			if servers, err := known.Servers(t.Context(), e.db); err != nil || len(servers) != 2 {
+				t.Errorf("other modules know %+v, %v", servers, err)
+			}
+			for _, host := range []string{"h-web-1", "h-web-2"} {
+				if says, err := controller.HostGoes(t.Context(), e.db.Read(), host, true); err != nil || len(says) != 1 {
+					t.Errorf("the plan that deletes %s says %q, %v", host, says, err)
+				}
+			}
+
+			e.says("web-2", status, server(two))
+			e.clock.Advance(time.Minute)
+			e.pass()
+			if got := e.list()["web-2"]; got.Error != "" || !got.CheckedAt.Equal(e.clock.Now()) || got.KeyExpires == nil {
+				t.Errorf("once it answers well again web-2 is %+v", got)
+			}
+		})
+	}
+}
+
+// A stored DERP server that cannot be read keeps no Headscale server from being read.
+func TestDriftUnread(t *testing.T) {
+	e := newEnv(t)
+	e.says("web-1", status, server(func(st *wire.Status) {
+		st.Relays = []wire.Relay{{HostID: "h-web-3", RegionID: 900, Code: "home", Name: "Home", HostName: "203.0.113.9"}}
+	}))
+	e.pass()
+	e.sql(`INSERT INTO derp_servers (host_id, mode, host_name, derper_version, cert_not_after, unit_active, checked_at)
+		VALUES ('h-web-2', 'ip', '203.0.113.20', 'v1', '', 1, 'x')`)
+	e.clock.Advance(time.Minute)
+	e.pass()
+	got := e.list()["web-1"]
+	if got.Error != "" || !got.CheckedAt.Equal(e.clock.Now()) || !slices.Equal(got.RelayDrift, []wire.Drift{{Name: "Home", State: wire.DriftGone}}) {
+		t.Errorf("web-1 is %+v, want it read now and what was known of its relays", got)
+	}
+}
+
 // A pass that is cut off stores nothing, also not that the hosts did not answer.
 func TestPassCutOff(t *testing.T) {
 	e := newEnv(t)

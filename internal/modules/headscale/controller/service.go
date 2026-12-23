@@ -99,25 +99,48 @@ func (c ctl) pass(ctx context.Context, env core.Env) error {
 		return err
 	}
 	var worn []host
+	errs := make([]error, len(hosts))
 	for i, h := range hosts {
-		if err := keep(ctx, env, h.id, readings[i]); err != nil {
-			return err
-		}
-		if readings[i].err == nil && renewalDue(known[h.id], readings[i].status, env.Clock.Now()) {
+		// What of one host cannot be stored holds up no other.
+		if errs[i] = keep(ctx, env, h.id, readings[i]); errs[i] == nil && readings[i].err == nil && renewalDue(known[h.id], readings[i].status, env.Clock.Now()) {
 			worn = append(worn, h)
 		}
 	}
-	errs := make([]error, len(worn))
-	each(len(worn), hostsAtOnce, func(i int) { errs[i] = c.renew(ctx, env, worn[i]) })
-	return errors.Join(errs...)
+	renewed := make([]error, len(worn))
+	each(len(worn), hostsAtOnce, func(i int) { renewed[i] = c.renew(ctx, env, worn[i]) })
+	return errors.Join(append(errs, renewed...)...)
 }
 
 func look(ctx context.Context, env core.Env, h host) reading {
 	r := reading{began: env.Clock.Now()}
 	if r.status, r.err = statusOf(ctx, env, h); r.err == nil {
-		r.drift, r.err = driftOf(ctx, env, r.status.Relays)
+		r.err = storable(h, &r.status)
+	}
+	if r.err != nil {
+		return r
+	}
+	if r.drift, r.driftErr = driftOf(ctx, env, r.status.Relays); r.driftErr != nil && ctx.Err() == nil {
+		env.Log.Warn("headscale: the relays of a server were not compared with the DERP servers", "host", h.id, "error", r.driftErr)
 	}
 	return r
+}
+
+// maxStatus is far more than the status of a server with a hundred relays takes.
+const maxStatus = 256 << 10
+
+// storable refuses an answer that nobody could read back, or that would only fill the table. A time is stored in UTC,
+// where it can lie in another year than in its own zone.
+func storable(h host, st *wire.Status) error {
+	if st.KeyExpires != nil {
+		at := st.KeyExpires.UTC()
+		st.KeyExpires = &at
+	}
+	if raw, err := json.Marshal(st); err != nil {
+		return errcode.Wrap(errcode.ModuleUnavailable, err, h.name+" names a time that no calendar has")
+	} else if len(raw) > maxStatus {
+		return refuse(errcode.ModuleUnavailable, "%s answers more about its server than there is to say", h.name)
+	}
+	return nil
 }
 
 // renewalDue reports whether the API key of a server that runs has to be replaced and nobody tried that lately.

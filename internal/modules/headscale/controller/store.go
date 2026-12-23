@@ -42,21 +42,17 @@ func timeText(t *time.Time) string {
 	return t.UTC().Format(timeFormat)
 }
 
-// moment is a stored time as it is read.
+// moment is a stored time as it is read. One that cannot be read is none, so that a bad row of one host never keeps the
+// others from being read, and the next good reading replaces it.
 type moment struct{ to **time.Time }
 
 func (m moment) Scan(v any) error {
-	s, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("a time stored as %T", v)
+	*m.to = nil
+	s, _ := v.(string)
+	if t, err := time.Parse(timeFormat, s); err == nil {
+		*m.to = &t
 	}
-	if s == "" {
-		*m.to = nil
-		return nil
-	}
-	t, err := time.Parse(timeFormat, s)
-	*m.to = &t
-	return err
+	return nil
 }
 
 // document is a value that is stored as JSON.
@@ -122,11 +118,12 @@ func loadRecord(ctx context.Context, q querier, hostID string) (r record, had bo
 
 // reading is what a look at a host found.
 type reading struct {
-	began  time.Time
-	status wire.Status
-	drift  []wire.Drift // of the relays in the server's list
-	err    error        // why the host was not read
-	public *wire.Public // what the server's name leads to; nil when it was not checked
+	began    time.Time
+	status   wire.Status
+	drift    []wire.Drift // of the relays in the server's list
+	driftErr error        // why they were not compared
+	err      error        // why the host was not read
+	public   *wire.Public // what the server's name leads to; nil when it was not checked
 }
 
 // keep stores a reading of a host. One that began later is not replaced, so that a slow look never puts older facts
@@ -154,7 +151,10 @@ func keep(ctx context.Context, env core.Env, hostID string, r reading) error {
 		if !had || old.Domain != r.status.Domain {
 			next = record{hostID: hostID, public: wire.Public{State: wire.PublicUnknown}}
 		}
-		next.Facts, next.relayDrift, next.checkedAt, next.err = r.status.Facts, r.drift, r.began, ""
+		next.Facts, next.checkedAt, next.err = r.status.Facts, r.began, ""
+		if r.driftErr == nil {
+			next.relayDrift = r.drift
+		}
 		if next.Key == wire.KeyOK {
 			next.renewErr = ""
 		}

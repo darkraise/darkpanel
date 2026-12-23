@@ -8,6 +8,9 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
 )
 
+// HostGoes is what the plans of a host say that is revoked or deleted.
+var HostGoes = hostGoes
+
 // With is a controller that asks the names with Probe and changes hosts through Dispatch.
 type With struct {
 	Probe    func(ctx context.Context, origin string) control.Result
