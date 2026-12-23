@@ -227,18 +227,22 @@ describe("the dialog that deploys a server", () => {
     expect((await screen.findByLabelText<HTMLInputElement>("Server name")).value).toBe("hs.example.com")
   })
 
-  test.each(["reverted", "failed"])("a host that does not join is as it was before, and the change ends %s", async (state) => {
+  test.each([
+    ["web-2", "reverted", "web-2 is as it was before."],
+    ["web-2", "failed", "web-2 is as it was before."],
+    ["web-4", "reverted", "web-4 is still signed out."],
+  ])("%s does not join, the change ends %s, and the dialog says how it is then", async (host, state, said) => {
     show(`/headscale/${ID}`, {
       [LIST]: ok(serverLists.one), [statusOf("web-1")]: ok(servers.fine.status), [HOSTS]: ok(hostLists.default), [POLICY]: ok(policies.first),
       [onController("headscale.host.join", "plan")]: { body: joinPlan }, ...failing("headscale.host.join", state, { code: "tailscale.login_failed", message: loginRefused }),
     })
     await press("Add host")
     await screen.findByRole("checkbox", { name: "tag:server" })
-    await pick("Host", "web-2")
+    await pick("Host", host)
     await press("Review change")
     await press("Apply")
-    expect((await screen.findByText("web-2 is as it was before.")).closest("[role=alert]")!.textContent).toContain("hs.example.com refused the connection")
-    await expectNoAxeViolations(await dialog("Add web-2 to hs.example.com"))
+    expect((await screen.findByText(said)).closest("[role=alert]")!.textContent).toContain("hs.example.com refused the connection")
+    await expectNoAxeViolations(await dialog(`Add ${host} to hs.example.com`))
   })
 })
 
@@ -282,6 +286,10 @@ describe("the dialog that adds a host", () => {
     expect(notes()).toEqual([
       "Tailscale SSH is on: the policy of this network decides who gets a shell.", "This host runs the controller.", "Signing in here by Tailscale identity stops.", "So does Join the tailnet for new hosts.",
       "Upstream does not support a server that is a member of its own network.", "Routes, relays and names may misbehave on this host.",
+    ])
+    await pick("Host", "web-4")
+    expect(notes()).toEqual([
+      "Its Tailscale is older than 1.104.", "It loses its addresses when it restarts while the server is down.", "Its sign-in in another network has ended.", "Once it joins here, extending its key there no longer brings it back.",
     ])
     await pick("Host", "web-2")
     expect(notes()).toEqual([])

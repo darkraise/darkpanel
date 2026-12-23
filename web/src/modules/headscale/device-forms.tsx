@@ -139,7 +139,7 @@ function dayProblem(day: string): string | undefined {
 }
 
 function expiryNow(device: Device): string {
-  if (signedOut(device)) return "It is signed out. With a later expiry it comes back by itself."
+  if (signedOut(device)) return "It is signed out. With a later expiry it comes back by itself, or once Tailscale restarts on it."
   return device.expires === null ? "It never has to sign in again now." : `It has to sign in again on ${formatDay(device.expires, true)} now.`
 }
 

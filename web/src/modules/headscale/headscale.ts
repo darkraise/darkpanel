@@ -265,6 +265,7 @@ const NOTES: Partial<Record<HostOption["notes"][number], string[]>> = {
   controller: ["This host runs the controller.", "Signing in here by Tailscale identity stops.", "So does Join the tailnet for new hosts."],
   serverHost: ["Upstream does not support a server that is a member of its own network.", "Routes, relays and names may misbehave on this host."],
   client: ["Its Tailscale is older than 1.104.", "It loses its addresses when it restarts while the server is down."],
+  expired: ["Its sign-in in another network has ended.", "Once it joins here, extending its key there no longer brings it back."],
 }
 
 // beforeJoining is what to know before a host joins.

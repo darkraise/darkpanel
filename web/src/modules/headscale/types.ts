@@ -73,7 +73,7 @@ export interface Servers {
   servers: Server[]
 }
 
-export type HostNote = "ssh" | "controller" | "serverHost" | "client" | "agentOverTailnet"
+export type HostNote = "ssh" | "controller" | "serverHost" | "client" | "expired" | "agentOverTailnet"
 
 // HostOption is where a host of the fleet stands towards a server.
 export interface HostOption {

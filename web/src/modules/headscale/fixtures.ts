@@ -210,7 +210,7 @@ export const hostLists = {
       option("edge-1", "missing"),
       option("web-1", "ready", { notes: ["ssh", "controller", "serverHost"] }),
       option("web-2", "ready"),
-      option("web-4", "ready", { notes: ["client"] }),
+      option("web-4", "ready", { server: "https://controlplane.tailscale.com", notes: ["client", "expired"] }),
     ].sort((a, b) => a.name.localeCompare(b.name)),
     unread: "",
   },

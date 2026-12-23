@@ -59,7 +59,9 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
     onPlanned: (made, input) =>
       onReview(
         {
-          hostId: server.hostId, action: JOIN, title: `Add ${host!.name} to ${server.domain}`, input, plan: made, done: `${host!.name} is in the network`, unchanged: `${host!.name} is as it was before.`,
+          hostId: server.hostId, action: JOIN, title: `Add ${host!.name} to ${server.domain}`, input, plan: made, done: `${host!.name} is in the network`,
+          // A sign-in that ended is not as easily renewed after another was tried.
+          unchanged: `${host!.name} is ${host!.notes.includes("expired") ? "still signed out" : "as it was before"}.`,
           doing: host!.state === "missing" ? "Installing Tailscale, then signing the host in." : "Signing the host in.",
         },
         server,
