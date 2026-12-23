@@ -39,6 +39,8 @@ Check the files with `bash scripts/check-adrs.sh --complete`.
 - [ADR 0023: Data services follow-up](0023-data-services-follow-up.md); adds to
   ADR 0021 how a host signs in to container registries and whose rights a
   restored PostgreSQL dump has
+- [ADR 0024: Networking](0024-networking.md); adds locks on DNS names, the names
+  in use and the address an agent dials
 
 ## Format
 
