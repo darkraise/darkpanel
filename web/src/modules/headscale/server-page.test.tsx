@@ -1,8 +1,8 @@
 import { screen, waitFor } from "@testing-library/react"
 import { expect, test } from "vitest"
-import { ok, onController, onHost, press, showHeadscale, WEB_1 } from "@/test/headscale-stubs"
-import { makePlan } from "@/test/utils"
-import { behindOwn, hostIdOf, servers } from "./fixtures"
+import { field, ok, onController, onHost, press, showHeadscale, type, WEB_1, WITHOUT } from "@/test/headscale-stubs"
+import { makeChange, makePlan } from "@/test/utils"
+import { behindOwn, deployPlan, empties, hostIdOf, servers } from "./fixtures"
 
 const REMOVE = "headscale.server.remove"
 
@@ -25,4 +25,30 @@ test("a host that says it is another one changes neither where the page sends it
   await press("Remove", "menuitem")
   await press("Review change")
   await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/plan")).map((c) => c.path)).toEqual([`/api/v1/hosts/${WEB_1}/actions/${REMOVE}/v1/plan`]))
+})
+
+test("a server that was just deployed is not called missing by what was read before", async () => {
+  let deployed = false
+  const change = makeChange("headscale.server.deploy", { url: "https://hs.example.com" }, { class: "composite" })
+  showHeadscale("/headscale", {
+    ...WITHOUT,
+    // A host takes a moment to answer.
+    [onHost("headscale.server.status")]: () => (deployed ? new Promise(() => {}) : ok(empties.none)),
+    [onController("headscale.server.deploy", "plan")]: { body: deployPlan },
+    [onController("headscale.server.deploy", "apply")]: () => {
+      deployed = true
+      return { status: 202, body: { ...change, state: "applying", output: null } }
+    },
+    "GET /api/v1/changes/c1": { body: change },
+    "GET /api/v1/changes/c1/steps": { body: { steps: [] } },
+  })
+  await screen.findByText("No Headscale server")
+  await press("Deploy server")
+  await waitFor(() => expect(field("Host").textContent).toBe("web-1"))
+  await type("Server name", "hs.example.com")
+  await press("Review change")
+  await press("Apply")
+  await screen.findByRole("link", { name: "All servers" })
+  expect(await screen.findByRole("status", { name: "Loading the server" })).toBeTruthy()
+  expect(screen.queryByText("web-1 runs no Headscale server.")).toBeNull()
 })

@@ -318,8 +318,9 @@ function HostServer({ hostId, page }: { hostId: string; page: Page }) {
   const asked = host?.online === true && moduleOf(host)?.enabled === true && docker
   const status = useStatus(hostId, asked)
   const server = seenOf(host, row, asked ? status.data : undefined)
-  // What is still to come, or did not, before it is known that there is no server.
-  const open = [hosts, list, ...(asked ? [status] : [])].find((read) => read.isPending || read.isError)
+  // What is still to come, or did not, before it is known that there is no server. What was
+  // read before the page opened may be from before the server was deployed.
+  const open = [hosts, list, ...(asked ? [status] : [])].find((read) => read.isPending || read.isError || !read.isFetchedAfterMount)
   return (
     <div className="flex flex-col gap-4">
       <AllServers />
@@ -329,7 +330,7 @@ function HostServer({ hostId, page }: { hostId: string; page: Page }) {
           <RunningServer server={server} docker={docker} page={page} />
         </>
       ) : open !== undefined ? (
-        <ReadState what="the server" read={open} />
+        <ReadState what="the server" read={{ ...open, isPending: true }} />
       ) : (
         <NoServer host={host?.name ?? hostId} />
       )}
