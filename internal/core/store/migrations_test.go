@@ -1251,16 +1251,12 @@ func TestAuditConsolePhasesMigration(t *testing.T) {
 	const indexes = "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'core_audit' AND sql IS NOT NULL ORDER BY name"
 	rowsBefore, indexesBefore := surfacesRows(t, db, audit), surfacesRows(t, db, indexes)
 
-	set, err := CoreMigrations(SideController)
+	res, err := Migrate(ctx, db, migrateOpts(t, "m11", time.Now()), coreSetUpTo(t, SideController, 21), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Migrate(ctx, db, migrateOpts(t, "m11", time.Now()), set, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Applied) == 0 || res.Applied[0].Number != 21 || res.Applied[0].Name != "audit_console_phases" {
-		t.Fatalf("applied %+v, want 0021_audit_console_phases first", res.Applied)
+	if len(res.Applied) != 1 || res.Applied[0].Number != 21 || res.Applied[0].Name != "audit_console_phases" {
+		t.Fatalf("applied %+v, want 0021_audit_console_phases alone", res.Applied)
 	}
 	if after := surfacesRows(t, db, audit); !slices.Equal(after, rowsBefore) {
 		t.Errorf("audit rows after the migration = %v, want %v", after, rowsBefore)
@@ -1275,5 +1271,20 @@ func TestAuditConsolePhasesMigration(t *testing.T) {
 	}
 	if err := exec("R1", nil, "", at, "user:alice", "H1", "console.terminal.open", "bogus", nil, nil, "ok", nil, nil); err == nil {
 		t.Error("an unknown phase was accepted after the migration")
+	}
+}
+
+// Nothing deletes entries of the audit log, so who asks for those of one change
+// must not read all of it.
+func TestAuditLogIsReadByChange(t *testing.T) {
+	db := migratedController(t)
+	var node, parent, notUsed int
+	var plan string
+	if err := db.Read().QueryRow("EXPLAIN QUERY PLAN SELECT host_id, action FROM core_audit WHERE change_id = ?", "c1").
+		Scan(&node, &parent, &notUsed, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan, "USING INDEX core_audit_change_id") {
+		t.Errorf("query plan %q, want it to use core_audit_change_id", plan)
 	}
 }
