@@ -292,7 +292,7 @@ function NamedNetwork({ name }: { name: string }) {
     setOpen(next)
   }
   function review(next: Review) {
-    setOfDevice(next.action.startsWith("wireguard.device."))
+    if (open === null) setOfDevice(next.action.startsWith("wireguard.device."))
     reviews.open(next)
   }
 
@@ -349,7 +349,8 @@ function NamedNetwork({ name }: { name: string }) {
             <AddDevice
               network={details.network}
               members={details.members}
-              onAddress={(hostId) => show({ kind: "address", hostId })}
+              // Whoever changes an address there wants to add the device then.
+              onAddress={(hostId) => setOpen({ kind: "address", hostId })}
               onRemove={(device) => {
                 close()
                 review(removeDeviceOf({ name }, device))

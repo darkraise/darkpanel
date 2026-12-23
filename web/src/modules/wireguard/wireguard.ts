@@ -112,8 +112,8 @@ const CONNECTION: Record<PairState | DeviceState, Pill> = {
 
 export const connectionPill = ({ state, handshakeAt }: Connection) => lastSeen(CONNECTION[state], handshakeAt)
 
-// connectionReason is why a connection does not stand. Of a device it says the state in
-// words where there is no reason to give.
+// connectionReason is why a connection does not stand, or nothing. In these states the
+// why of a device only repeats the state.
 export const connectionReason = ({ state, why }: Connection) => (["connected", "seen", "never"].includes(state) ? "" : why)
 
 const TROUBLE: Status[] = ["error", "warn", "info", "ok", "off"]
@@ -313,7 +313,7 @@ const STEPS: StepOf[] = [
           {
             status: "warn",
             line: `The others reach ${host} at ${endpoint}.`,
-            change: { label: "Use it", review: { action: "wireguard.host.update", title: `Address of ${host}`, input: { network: name, hostId, endpoint }, done: `The others reach ${host} at ${endpoint}` } },
+            change: { label: "Use it", review: { action: "wireguard.host.update", title: `Change the address of ${host}`, input: { network: name, hostId, endpoint }, done: `The others reach ${host} at ${endpoint}` } },
           },
         ],
   ({ name }, { host, suggestMtu: mtu }) =>
@@ -323,7 +323,7 @@ const STEPS: StepOf[] = [
           {
             status: "warn",
             line: `${host} needs an MTU of ${mtu} or less.`,
-            change: { label: "Change it", review: { action: "wireguard.network.update", title: `MTU of ${name}`, input: { network: name, mtu }, done: `The MTU of ${name} is ${mtu}` } },
+            change: { label: "Change it", review: { action: "wireguard.network.update", title: `Change the MTU of ${name}`, input: { network: name, mtu }, done: `The MTU of ${name} is ${mtu}` } },
           },
         ],
   (_, { host, hostId, state }) => {

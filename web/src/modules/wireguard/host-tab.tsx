@@ -13,9 +13,9 @@ import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { useReviews } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { MemberView } from "./member-view"
-import { ActionsHead, RemovalsTable, type OnReview } from "./parts"
+import { ActionsHead, News, RemovalsTable, type OnReview } from "./parts"
 import type { HostDetails, UnknownNetwork, Unmanaged } from "./types"
-import { askHost, askHostKey, clearUnknownOf, memberPill, networkPath } from "./wireguard"
+import { askHost, askHostKey, clearUnknownOf, memberPill, networkPath, removalPill } from "./wireguard"
 
 const UNKNOWN = "Not part of a network here"
 const OTHER = "Other interfaces"
@@ -79,6 +79,7 @@ function Held({ hostId, held, onReview }: { hostId: string; held: HostDetails; o
   const { networks, removals, others, unmanaged, offline } = held
   return (
     <>
+      <News lines={[...networks.map((n) => `${n.name}: ${memberPill(n).label}`), ...removals.map((r) => `${r.name}: ${removalPill(r).label}`)]} />
       {offline && (
         <Alert variant="warning" role="status">
           <AlertDescription>Offline: what else it holds cannot be read.</AlertDescription>

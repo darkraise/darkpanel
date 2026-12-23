@@ -130,7 +130,7 @@ export function AddressDialog({ network: { name }, member, hidden, onCancel, onR
   const plan = useFormPlan({
     action,
     fields: ["endpoint"],
-    onPlanned: (made, input) => onReview({ action, title: `Address of ${host}`, input, done: `The address of ${host} is changed`, plan: made }),
+    onPlanned: (made, input) => onReview({ action, title: `Change the address of ${host}`, input, done: `The address of ${host} is changed`, plan: made }),
   })
   useFirstField("wg-at", !ask.isPending)
   const problem = endpointProblem(reached)
@@ -181,7 +181,7 @@ export function SettingsDialog({ network, hidden, onCancel, onReview }: NetworkF
   const plan = useFormPlan({
     action,
     fields: ["hostsOpen", "devicesOpen", "mtu"],
-    onPlanned: (made, input) => onReview({ action, title: `Settings of ${name}`, input, done: `Settings of ${name} changed`, plan: made }),
+    onPlanned: (made, input) => onReview({ action, title: `Change the settings of ${name}`, input, done: `Settings of ${name} changed`, plan: made }),
   })
 
   function changing<T>(set: (value: T) => void) {

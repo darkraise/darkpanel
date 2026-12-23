@@ -56,7 +56,7 @@ function ConnectionsTable({ label, connections }: { label: string; connections: 
                     {c.device !== "" && <span className="text-xs text-muted-foreground">Device</span>}
                   </div>
                 </TableCell>
-                <TableCell data-label="State" className={`h-auto min-w-48 py-1 whitespace-normal ${STACKED_CELL}`}>
+                <TableCell data-label="State" className={`h-auto min-w-44 py-1 whitespace-normal ${STACKED_CELL}`}>
                   <ConnectionState connection={c} />
                 </TableCell>
                 <TableCell data-label="Reached at" className={`min-w-36 whitespace-normal ${STACKED_CELL}`}>

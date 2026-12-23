@@ -23,6 +23,7 @@ function whyNot({ state, endpoint, publicKey }: Member): string | undefined {
 }
 
 interface Planned {
+  name: string
   plan: Plan
   input: Record<string, unknown>
 }
@@ -44,7 +45,7 @@ function DeviceForm({ network, members, hidden, onAddress, onCancel, onPlanned }
   const [ownKey, setOwnKey] = useState(false)
   const [key, setKey] = useState("")
   const [submitted, setSubmitted] = useState(false)
-  const plan = useFormPlan({ action: ADD, fields: ownKey ? ["name", "hosts", "publicKey"] : ["name", "hosts"], onPlanned: (made, input) => onPlanned({ plan: made, input }) })
+  const plan = useFormPlan({ action: ADD, fields: ownKey ? ["name", "hosts", "publicKey"] : ["name", "hosts"], onPlanned: (made, input) => onPlanned({ name, plan: made, input }) })
 
   // A host can lose its address while the dialog is open.
   const hosts = free.filter((m) => chosen.includes(m.hostId)).map((m) => m.hostId)
@@ -145,7 +146,6 @@ export function AddDevice({ network: { name: network }, members, onAddress, onRe
   const [planned, setPlanned] = useState<Planned | null>(null)
   const [made, setMade] = useState<NewDevice | null>(null)
   if (made !== null) return <DeviceConfig network={network} device={made} onRemove={() => onRemove(made.name)} onClose={onClose} />
-  const device = String(planned?.input.name)
   return (
     <>
       <DeviceForm network={network} members={members} hidden={planned !== null} onAddress={onAddress} onCancel={onClose} onPlanned={setPlanned} />
@@ -153,14 +153,14 @@ export function AddDevice({ network: { name: network }, members, onAddress, onRe
         <ChangeDialog
           open
           onOpenChange={(open) => (open ? undefined : setPlanned(null))}
-          title={`Add ${device} to ${network}`}
+          title={`Add ${planned.name} to ${network}`}
           target={{ name: ADD, version: 1 }}
           input={planned.input}
           plan={planned.plan}
           onApplied={(change) => {
             if (changeInProgress(change) || changeError(change) !== null) return
             void client.invalidateQueries({ queryKey: wireguardKey() })
-            setMade({ name: device, ownKey: planned.input.publicKey !== undefined, config: configOf(change) })
+            setMade({ name: planned.name, ownKey: planned.input.publicKey !== undefined, config: configOf(change) })
           }}
         />
       )}
