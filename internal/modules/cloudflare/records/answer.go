@@ -25,7 +25,8 @@ type Answer struct {
 	Servers []string
 	// Proxied is true when a record on the way is, or one beside it on the same
 	// name: Cloudflare then treats all of them so. ThroughProxy says whether
-	// visitors pass the proxy now, which nobody does in a paused zone.
+	// visitors pass the proxy now, which nobody does in a zone that is paused or
+	// not active.
 	Proxied, ThroughProxy bool
 	// IDs are the records the answer comes from, those included that leave it to
 	// other name servers and say where these are.
@@ -46,15 +47,15 @@ func (a Answer) same(b Answer) bool {
 // Resolver answers the names of a zone from its records, as Cloudflare's
 // standard name servers do.
 type Resolver struct {
-	zone   string
-	paused bool
-	names  map[string][]*Record
-	asked  map[string]bool // gets the names whose records were looked at, unless it is nil
+	zone  string
+	bare  bool // nobody passes the proxy now
+	names map[string][]*Record
+	asked map[string]bool // gets the names whose records were looked at, unless it is nil
 }
 
 // NewResolver makes the resolver of z.
 func NewResolver(z Zone) *Resolver {
-	r := &Resolver{zone: z.Name, paused: z.Paused, names: map[string][]*Record{}}
+	r := &Resolver{zone: z.Name, bare: z.Paused || z.Status != "active", names: map[string][]*Record{}}
 	for i := range z.Records {
 		rec := &z.Records[i]
 		r.names[rec.Name] = append(r.names[rec.Name], rec)
@@ -102,7 +103,7 @@ func (r *Resolver) Answer(name string) Answer {
 		a.IDs = nil
 	}
 	slices.Sort(a.Addresses)
-	a.ThroughProxy = a.Proxied && !r.paused
+	a.ThroughProxy = a.Proxied && !r.bare
 	return a
 }
 

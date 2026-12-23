@@ -264,9 +264,16 @@ func TestDNSRecordListAnswers(t *testing.T) {
 	if got := answers(); got != active {
 		t.Errorf("answers:\n%s\nwant:\n%s", got, active)
 	}
+	bare := strings.NewReplacer("true true", "true false", "203.0.113.11 false true", "203.0.113.11 false false").Replace(active)
 	r.srv.EditZone(r.zone, func(z *fake.Zone) { z.Paused = true })
-	if got, want := answers(), strings.ReplaceAll(active, "true true", "true false"); got != strings.ReplaceAll(want, "203.0.113.11 false true", "203.0.113.11 false false") {
+	if got := answers(); got != bare {
 		t.Errorf("answers of a paused domain:\n%s", got)
+	}
+	for _, status := range []string{"pending", "initializing", "moved"} {
+		r.srv.EditZone(r.zone, func(z *fake.Zone) { z.Paused, z.Status = false, status })
+		if got := answers(); got != bare {
+			t.Errorf("answers of a domain that is %s:\n%s", status, got)
+		}
 	}
 }
 

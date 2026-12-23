@@ -508,7 +508,7 @@ Returned in the `output` field of the change that apply returns.
 | `record.proxied` | boolean | yes | Whether the record asks for Cloudflare's proxy. |
 | `record.tag` | string | yes | The tag of a CAA record. |
 | `record.target` | string | yes | The host of an SRV record. |
-| `record.throughProxy` | boolean | yes | Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name. |
+| `record.throughProxy` | boolean | yes | Whether visitors of the name pass the proxy now: a domain that is paused or not active proxies nothing, and one proxied record is enough for all addresses of its name. |
 | `record.ttl` | integer | yes | How many seconds resolvers may keep it; 1 is automatic. |
 | `record.type` | string | yes | Its kind, such as A. |
 | `record.value` | string | yes | The value of a CAA record. |
@@ -620,7 +620,7 @@ Returned in the `output` field of the response.
 | `records[].proxied` | boolean | yes | Whether the record asks for Cloudflare's proxy. |
 | `records[].tag` | string | yes | The tag of a CAA record. |
 | `records[].target` | string | yes | The host of an SRV record. |
-| `records[].throughProxy` | boolean | yes | Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name. |
+| `records[].throughProxy` | boolean | yes | Whether visitors of the name pass the proxy now: a domain that is paused or not active proxies nothing, and one proxied record is enough for all addresses of its name. |
 | `records[].ttl` | integer | yes | How many seconds resolvers may keep it; 1 is automatic. |
 | `records[].type` | string | yes | Its kind, such as A. |
 | `records[].value` | string | yes | The value of a CAA record. |
@@ -707,7 +707,7 @@ Returned in the `output` field of the change that apply returns.
 | `record.proxied` | boolean | yes | Whether the record asks for Cloudflare's proxy. |
 | `record.tag` | string | yes | The tag of a CAA record. |
 | `record.target` | string | yes | The host of an SRV record. |
-| `record.throughProxy` | boolean | yes | Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name. |
+| `record.throughProxy` | boolean | yes | Whether visitors of the name pass the proxy now: a domain that is paused or not active proxies nothing, and one proxied record is enough for all addresses of its name. |
 | `record.ttl` | integer | yes | How many seconds resolvers may keep it; 1 is automatic. |
 | `record.type` | string | yes | Its kind, such as A. |
 | `record.value` | string | yes | The value of a CAA record. |

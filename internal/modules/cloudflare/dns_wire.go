@@ -83,7 +83,7 @@ type RecordView struct {
 	Value        string      `json:"value" jsonschema_description:"The value of a CAA record."`
 	TTL          int         `json:"ttl" jsonschema_description:"How many seconds resolvers may keep it; 1 is automatic."`
 	Proxied      bool        `json:"proxied" jsonschema_description:"Whether the record asks for Cloudflare's proxy."`
-	ThroughProxy bool        `json:"throughProxy" jsonschema_description:"Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name."`
+	ThroughProxy bool        `json:"throughProxy" jsonschema_description:"Whether visitors of the name pass the proxy now: a domain that is paused or not active proxies nothing, and one proxied record is enough for all addresses of its name."`
 	Proxiable    bool        `json:"proxiable" jsonschema_description:"Whether Cloudflare can proxy the value the record has."`
 	Comment      string      `json:"comment" jsonschema_description:"The comment, without the mark that Darkpanel puts on its own records."`
 	ChangeID     string      `json:"changeId" jsonschema_description:"The change that made the record here; empty when none did."`

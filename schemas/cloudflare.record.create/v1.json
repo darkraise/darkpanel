@@ -325,7 +325,7 @@
           },
           "throughProxy": {
             "type": "boolean",
-            "description": "Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name."
+            "description": "Whether visitors of the name pass the proxy now: a domain that is paused or not active proxies nothing, and one proxied record is enough for all addresses of its name."
           },
           "proxiable": {
             "type": "boolean",

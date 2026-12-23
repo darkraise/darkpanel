@@ -174,9 +174,13 @@ func TestAnswer(t *testing.T) {
 		if got := NewResolver(z).Answer(full(tc.name)); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: %s answers %+v\nwant %+v", name, tc.name, got, tc.want)
 		}
-		z.Paused, tc.want.ThroughProxy = true, false
-		if got := NewResolver(z).Answer(full(tc.name)); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%s: in a paused zone %s answers %+v\nwant %+v", name, tc.name, got, tc.want)
+		tc.want.ThroughProxy = false
+		paused, pending := z, z
+		paused.Paused, pending.Status = true, "pending"
+		for state, z := range map[string]Zone{"paused": paused, "pending": pending} {
+			if got := NewResolver(z).Answer(full(tc.name)); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%s: in a %s zone %s answers %+v\nwant %+v", name, state, tc.name, got, tc.want)
+			}
 		}
 	}
 }
