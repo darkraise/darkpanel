@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { describe, expect, test } from "vitest"
 import type { Scope } from "@/api/types"
-import { servers } from "@/modules/headscale/fixtures"
+import { serverLists, servers } from "@/modules/headscale/fixtures"
 import type { Server } from "@/modules/headscale/types"
 import { SignInSettingsPage } from "@/pages/sign-in-settings"
 import { makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
@@ -13,7 +13,7 @@ import TailscaleRoutes from "./routes"
 import type { TailscaleStatus } from "./types"
 
 // Whoever runs the control server of a host decides on its network. These are the places that
-// name it.
+// name it, and that offer another one.
 
 const STATUS = "GET /api/v1/hosts/h1/resources/tailscale/status"
 const LIST = "POST /api/v1/actions/headscale.server.list/v1/read"
@@ -109,5 +109,20 @@ describe("the Tailscale tab", () => {
     expect(fact.parentElement!.lastElementChild!.textContent).toBe(name)
     // Which host runs a server is for admins to know.
     if (hostScope !== "admin") expect(asked()).toBe(false)
+  })
+
+  const lab: Server = { ...server, hostId: "h-lab", host: "lab-1", domain: "lab.example.com", url: "https://lab.example.com" }
+  test.each<[string, TailscaleStatus, Scope, Server[], string[]]>([
+    ["the one server by its name", statusLoggedOut, "admin", [server], ["Join hs.example.com"]],
+    ["several as one button", statusLoggedOut, "admin", [server, lab], ["Join a Headscale network"]],
+    ["none that only its host tells of", statusLoggedOut, "admin", [claimed], []],
+    ["none for data that was kept", statusLoggedOut, "admin", serverLists.onlyKept.servers, []],
+    ["none to who is no admin", statusLoggedOut, "operate", [server], []],
+    ["none to a host that is in a network", statusRunning, "admin", [server], []],
+  ])("offers a host to join %s", async (_, status, hostScope, list, offered) => {
+    const asked = show(status, list, hostScope)
+    await screen.findByRole("status", { name: /^Node state: / })
+    if (hostScope === "admin") await waitFor(() => expect(asked()).toBe(true))
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: /^Join (hs|lab|a Headscale)/ }).map((b) => b.textContent)).toEqual(offered))
   })
 })
