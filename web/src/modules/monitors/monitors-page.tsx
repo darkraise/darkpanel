@@ -132,7 +132,7 @@ const STACK = "flex flex-col items-start gap-1 @max-3xl:items-end @max-3xl:text-
 // A share of the frame for each column, so that nine fit beside each other.
 const MONITOR = `max-w-[15cqi] ${WRAPPED}`
 const WORDS = `max-w-[14cqi] ${WRAPPED}`
-const HOST = `max-w-[10cqi] ${WRAPPED}`
+const HOST = `max-w-[11cqi] ${WRAPPED}`
 
 function menuItems({ state, mayCheck }: Monitor, admin: boolean): Item[] {
   const paused = state === "paused"

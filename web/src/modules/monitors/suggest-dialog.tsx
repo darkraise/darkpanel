@@ -179,7 +179,7 @@ function Row({ id, suggestion: s, ticked, full, testing, tested, error, onTick }
         <div className={`max-w-[16cqi] ${WRAPPED}`}>{s.sources.join(", ")}</div>
       </TableCell>
       <TableCell data-label="Belongs to" className={STACKED_CELL}>
-        <div className={`max-w-[12cqi] ${WRAPPED}`}>{s.hostName || "—"}</div>
+        <div className={`max-w-[14cqi] ${WRAPPED}`}>{s.hostName || "—"}</div>
       </TableCell>
       <TableCell data-label="Result" className={STACKED_CELL}>
         <Result tested={tested} testing={testing} />
