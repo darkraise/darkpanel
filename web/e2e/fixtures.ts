@@ -10,6 +10,7 @@ import type { DockerState, InstalledPackage, Updates } from "../src/modules/syst
 import * as baseline from "../src/modules/baseline-fixtures"
 import * as m11 from "../src/modules/m11-fixtures"
 import * as m12 from "../src/modules/m12-fixtures"
+import { dnsMock, type DnsState } from "./dns-fixtures"
 
 export const HOST_ID = "01JE00000000000000000000H1"
 const OFFLINE_HOST_ID = "01JE00000000000000000000H2"
@@ -395,6 +396,7 @@ const summary: Summary = {
   load: { one: 0.42, five: 0.37, fifteen: 0.31 },
   rootFs: { totalBytes: 100 * 2 ** 30, availableBytes: 59 * 2 ** 30 },
   darkpanelVersion: "1.0.0",
+  publicAddresses: ["203.0.113.7", "2001:db8::7"],
 }
 
 const defaultUpdates: Updates = {
@@ -667,9 +669,15 @@ function sse(events: { event: string; data: unknown }[]): Reply {
   return { sse: events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("") }
 }
 
-function bodyOf(route: Route): { input?: Record<string, unknown>; code?: unknown } {
+interface Body {
+  input?: Record<string, unknown>
+  planId?: string
+  code?: unknown
+}
+
+function bodyOf(route: Route): Body {
   const text = route.request().postData()
-  return text === null ? {} : (JSON.parse(text) as { input?: Record<string, unknown>; code?: unknown })
+  return text === null ? {} : (JSON.parse(text) as Body)
 }
 
 const ACTION = /^\/api\/v1\/(?:hosts\/([^/]+)\/)?actions\/([^/]+)\/v\d+\/(read|plan|apply)$/
@@ -1043,10 +1051,11 @@ export interface Fixtures {
 // caller admin on it ("operate" makes the caller an operator there); console
 // and jobs turn those modules on; "read" makes the caller a viewer there; m12
 // does the same for the M12 modules, all on, whose reads are M12_READS, and
-// baseline for the security check, whose fixtures are of baselineNow;
-// editHost reshapes each host the list answers; the step-up endpoint accepts
-// the code 123456.
-export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?: boolean; systemState?: SystemState; m11?: boolean | "operate" | "read"; m12?: boolean | "operate" | "read"; baseline?: boolean | "operate" | "read"; console?: boolean; jobs?: boolean; editHost?: (h: Host) => Host }): Promise<Fixtures> {
+// baseline for the security check, whose fixtures are of baselineNow; dns
+// answers the reads and changes of the DNS pages, of example.com in the state
+// it names; editHost reshapes each host the list answers; the step-up endpoint
+// accepts the code 123456.
+export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?: boolean; systemState?: SystemState; m11?: boolean | "operate" | "read"; m12?: boolean | "operate" | "read"; baseline?: boolean | "operate" | "read"; console?: boolean; jobs?: boolean; dns?: boolean | DnsState; editHost?: (h: Host) => Host }): Promise<Fixtures> {
   const fixtures: Fixtures = { unhandled: [] }
   const changes = new Map<string, Change>()
   const planned = new Map<string, Record<string, unknown>>()
@@ -1054,13 +1063,14 @@ export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?:
   const worstCase = opts.worstCase ?? false
   const sys = systemContext(opts.systemState, worstCase)
   const steps = new Map<string, Step[]>()
+  const dns = opts.dns ? dnsMock(opts.dns === true ? "default" : opts.dns) : null
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
       const request = route.request()
       const method = request.method()
       const path = new URL(request.url()).pathname
-      const reply = answer(method, path, route, opts.signedIn, { changes, planned, applied, worstCase, sys, steps, m11: opts.m11 === true ? "admin" : (opts.m11 ?? false) })
+      const reply: Reply | "hang" | null = dns?.(path, bodyOf(route)) ?? answer(method, path, route, opts.signedIn, { changes, planned, applied, worstCase, sys, steps, m11: opts.m11 === true ? "admin" : (opts.m11 ?? false) })
       if (reply === "hang") return
       if (reply === null) {
         fixtures.unhandled.push(`${method} ${path}`)
