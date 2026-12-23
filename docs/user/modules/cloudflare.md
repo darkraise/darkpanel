@@ -293,8 +293,9 @@ a domain, change DNSSEC, or follow an address that changes.
   record and the domain's own NS records. Take one before you change much: an
   undo brings back one record, not a whole domain.
 - **Refresh** reads again. The page says when it last did. It reads by itself
-  when it opens and when a change in Darkpanel has ended, but it does not notice
-  what is changed at Cloudflare meanwhile.
+  when it opens and when a change of the Cloudflare module or of the panel
+  exposure has ended, but it does not notice what else is changed meanwhile, at
+  Cloudflare or in Darkpanel.
 
 The records of a domain can be changed only while Cloudflare alone answers for
 it. They are shown only until Cloudflare's name servers are set at your

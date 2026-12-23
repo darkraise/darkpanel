@@ -8,8 +8,8 @@ export interface ReadAtProps {
   onRefresh: () => void
 }
 
-// ReadAt says how old what a page shows is, since nothing is read again by itself, and
-// reads it again.
+// ReadAt says how old what a page shows is, since only the end of a change here reads it
+// again by itself, and reads it again.
 export function ReadAt({ at, busy, onRefresh }: ReadAtProps) {
   return (
     <>
