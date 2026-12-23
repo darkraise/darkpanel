@@ -193,6 +193,7 @@ func routesFrom(family Family, request netlinkDump) ([]Route, error) {
 type Interface struct {
 	Index    int
 	Name     string
+	MTU      int
 	Up       bool // administratively up (IFF_UP)
 	Running  bool // operationally up (IFF_RUNNING)
 	Loopback bool
@@ -217,6 +218,7 @@ func Interfaces() ([]Interface, error) {
 		i := Interface{
 			Index:    ifc.Index,
 			Name:     ifc.Name,
+			MTU:      ifc.MTU,
 			Up:       ifc.Flags&net.FlagUp != 0,
 			Running:  ifc.Flags&net.FlagRunning != 0,
 			Loopback: ifc.Flags&net.FlagLoopback != 0,

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -271,10 +272,14 @@ func TestRoutesAndInterfacesLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mtu, err := os.ReadFile("/sys/class/net/lo/mtu")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, i := range ifs {
 		if i.Name == "lo" {
-			if !i.Loopback || !i.Up || !slices.Contains(i.Addrs, netip.MustParsePrefix("127.0.0.1/8")) {
-				t.Fatalf("lo = %+v", i)
+			if !i.Loopback || !i.Up || strconv.Itoa(i.MTU) != strings.TrimSpace(string(mtu)) || !slices.Contains(i.Addrs, netip.MustParsePrefix("127.0.0.1/8")) {
+				t.Fatalf("lo = %+v, want it up with the MTU %s", i, mtu)
 			}
 			return
 		}
