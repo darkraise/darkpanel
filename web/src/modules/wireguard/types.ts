@@ -123,3 +123,40 @@ export interface Endpoint {
   value: string
   kind: "own" | "private" | "seen"
 }
+
+// DeviceAdded is the answer of the change that adds a device, the only place with its
+// configuration.
+export interface DeviceAdded {
+  name: string
+  address: string
+  hosts: { host: string; publicKey: string; endpoint: string }[]
+  config: string
+}
+
+export interface HostDetails {
+  networks: HostNetwork[]
+  removals: Removal[]
+  others: UnknownNetwork[]
+  unmanaged: Unmanaged[]
+  offline: boolean
+}
+
+// HostNetwork is a network of a host with the host's part in it; network is the id.
+export interface HostNetwork extends Member {
+  network: string
+  name: string
+  range: string
+}
+
+export interface UnknownNetwork {
+  network: string
+  name: string
+  range: string
+  foreign: boolean
+}
+
+export interface Unmanaged {
+  interface: string
+  port: number
+  peers: number
+}

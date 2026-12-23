@@ -85,7 +85,16 @@ export const moduleRegistry: ModuleEntry[] = [
     global: { path: "tailnet", label: "Tailnet", routes: lazy(() => import("./tailnet/global")) },
   },
   { id: "derp", label: "DERP", icon: RadioTower, global: { path: "derp", label: "DERP", routes: lazy(() => import("./derp/global")) } },
-  { id: "wireguard", label: "WireGuard", icon: Cable, global: { path: "wireguard", label: "WireGuard", routes: lazy(() => import("./wireguard/global")) } },
+  // The connections of a host name other hosts and their addresses: admins only.
+  {
+    id: "wireguard",
+    label: "WireGuard",
+    icon: Cable,
+    routes: lazy(() => import("./wireguard/routes")),
+    global: { path: "wireguard", label: "WireGuard", routes: lazy(() => import("./wireguard/global")) },
+    scope: "admin",
+    off: { allows: "Turning it on lets admins connect this host to others through encrypted tunnels." },
+  },
   {
     id: "npm",
     label: "Nginx Proxy Manager",

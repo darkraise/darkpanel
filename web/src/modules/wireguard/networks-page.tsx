@@ -9,15 +9,16 @@ import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState } from "@/components/section"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { usePageTitle } from "@/lib/page-title"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { useReviews } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { CreateDialog } from "./create-dialog"
-import { AsOf, News } from "./parts"
+import { AsOf, News, RemovalsTable } from "./parts"
 import type { Network } from "./types"
-import { listRefresh, networkPath, networkPill, pairsText, readNetworks, wireguardKey } from "./wireguard"
+import { listRefresh, networkPath, networkPill, pairsText, readNetworks, removalPill, wireguardKey } from "./wireguard"
 
 function NetworksTable({ networks }: { networks: Network[] }) {
   return (
@@ -77,14 +78,14 @@ export function NetworksPage() {
   })
   const [creating, setCreating] = useState(false)
   const reviews = useReviews({ queryKey: wireguardKey(), onLeave: () => setCreating(false) })
-  useFocusFallback(creating)
+  useFocusFallback(creating || reviews.review !== null)
 
   const create = (
     <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setCreating(true)}>
       Create network
     </Button>
   )
-  const networks = list.data?.networks ?? []
+  const { networks, removals } = list.data ?? { networks: [], removals: [] }
   const empty = list.data !== undefined && networks.length === 0
   return (
     <>
@@ -97,11 +98,17 @@ export function NetworksPage() {
             <EmptyState icon={<Cable aria-hidden />} title="No networks yet" description="Connect your hosts to each other through encrypted tunnels." action={create} />
           </>
         )}
-        {networks.length > 0 && (
+        {networks.length > 0 && <NetworksTable networks={networks} />}
+        {removals.length > 0 && (
+          <section aria-label="Still to be removed" className="flex flex-col gap-3">
+            <SectionHeader title="Still to be removed" />
+            <RemovalsTable removals={removals} onReview={reviews.open} />
+          </section>
+        )}
+        {list.data !== undefined && (
           <>
-            <NetworksTable networks={networks} />
-            <AsOf at={list.data?.asOf ?? null} />
-            <News lines={networks.map((n) => `${n.name}: ${networkPill(n).label}`)} />
+            <AsOf at={list.data.asOf} />
+            <News lines={[...networks.map((n) => `${n.name}: ${networkPill(n).label}`), ...removals.map((r) => `${r.name} on ${r.host}: ${removalPill(r).label}`)]} />
           </>
         )}
       </div>

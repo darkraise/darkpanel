@@ -1,15 +1,12 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Cable, MoreHorizontal } from "lucide-react"
+import { ArrowLeft, Cable } from "lucide-react"
 import { Link, useNavigate, useParams } from "react-router"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError } from "@/api/client"
-import { LeavingButton } from "@/components/busy-button"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, ShowMore, Truncated } from "@/components/section"
 import { Fact } from "@/components/visual/fact"
@@ -17,79 +14,26 @@ import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { usePageTitle } from "@/lib/page-title"
-import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
+import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { useReviews, type Review } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useFailure } from "@/lib/use-failure"
-import { AsOf, News } from "./parts"
+import { AddDevice, WhatToChange } from "./device-forms"
+import { AddHostDialog, AddressDialog, SettingsDialog } from "./host-forms"
+import { HostSheet } from "./host-sheet"
+import { ActionsHead, AsOf, DialogMenu, News, Steps, type OnReview } from "./parts"
 import type { Device, Member, Network, NetworkDetails } from "./types"
-import { connectionsText, deleteNetworkOf, deviceNotes, devicePill, memberPill, networkPill, networkRefresh, portText, reachOf, readNetwork, removeDeviceOf, removeHostOf, stepsOf, syncOf, wireguardKey, type Reach, type Step } from "./wireguard"
+import {
+  connectionsText, deleteNetworkOf, deviceNotes, devicePill, memberPill, networkPill, networkRefresh, newValuesOf, portText, reachOf, readNetwork, removeDeviceOf, removeHostOf, stepsOf, syncOf, wireguardKey, type Reach,
+} from "./wireguard"
 
-const FIRST_STEPS = 5
 const DEVICES_AT_ONCE = 50
 const EXCEPTIONS_AT_ONCE = 10
 
-type OnReview = (review: Review) => void
+// Open is the dialog or sheet of the page that is open, and what it is about.
+type Open = { kind: "sheet" | "address"; hostId: string } | { kind: "what"; device: string } | { kind: "add-host" | "add-device" | "settings" }
 
-// ReviewMenu is a menu whose items each open the plan of a change.
-function ReviewMenu({ of, items, fallback = false, onReview }: { of: string; items: [string, Review][]; fallback?: boolean; onReview: OnReview }) {
-  const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onReview)
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button ref={trigger} variant="ghost" size="icon" aria-label={`Actions for ${of}`} {...(fallback && { [FALLBACK_FOCUS]: "" })}>
-          <MoreHorizontal aria-hidden />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
-        {items.map(([label, review]) => (
-          <DropdownMenuItem key={label} onSelect={() => pick(review)}>
-            {label}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-function StepNote({ step: { host, status, line, said, change, link }, onReview }: { step: Step; onReview: OnReview }) {
-  return (
-    <Alert variant={status === "error" ? "destructive" : "warning"} role="note">
-      <AlertDescription className="flex flex-col items-start gap-2">
-        <p className="font-medium wrap-anywhere">{line}</p>
-        {said !== undefined && said !== "" && <p className="wrap-anywhere">{said}</p>}
-        <div className="flex flex-wrap gap-2">
-          {change !== undefined && (
-            <LeavingButton busy={false} size="sm" variant="outline" aria-label={`${change.label}: ${host}`} onClick={() => onReview(change.review)}>
-              {change.label}
-            </LeavingButton>
-          )}
-          {link !== undefined && (
-            <Button asChild size="sm" variant="outline">
-              <Link to={link.to} aria-label={`${link.label}: ${host}`}>
-                {link.label}
-              </Link>
-            </Button>
-          )}
-        </div>
-      </AlertDescription>
-    </Alert>
-  )
-}
-
-function Steps({ steps, onReview }: { steps: Step[]; onReview: OnReview }) {
-  const [all, setAll] = useState(false)
-  if (steps.length === 0) return null
-  const shown = all ? steps : steps.slice(0, FIRST_STEPS)
-  return (
-    <section aria-label="What needs a step" className="flex flex-col gap-2">
-      {shown.map((step) => (
-        <StepNote key={step.id} step={step} onReview={onReview} />
-      ))}
-      {steps.length > FIRST_STEPS && <ShowMore shown={shown.length} of={steps.length} thing="notes" more={!all} onMore={() => setAll(true)} />}
-    </section>
-  )
-}
+type OnOpen = (open: Open) => void
 
 function ReachFact({ who, reach: { text, exceptions } }: { who: "Hosts" | "Devices"; reach: Reach }) {
   const count = exceptions.length
@@ -124,13 +68,7 @@ function Facts({ of }: { of: NetworkDetails }) {
   )
 }
 
-const ActionsHead = () => (
-  <TableHead>
-    <span className="sr-only">Actions</span>
-  </TableHead>
-)
-
-function HostsTable({ network, members, onReview }: { network: Network; members: Member[]; onReview: OnReview }) {
+function HostsTable({ network, members, onOpen, onReview }: { network: Network; members: Member[]; onOpen: OnOpen; onReview: OnReview }) {
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label="Hosts" ref={focusableScroller("Hosts table")} className={STACKED_TABLE}>
@@ -149,7 +87,9 @@ function HostsTable({ network, members, onReview }: { network: Network; members:
           {members.map((m) => (
             <TableRow key={m.hostId} className={STACKED_ROW}>
               <TableCell data-label="Host" className={`font-medium ${STACKED_CELL}`}>
-                <Truncated text={m.host} width="24ch" />
+                <Button variant="link" className="h-auto justify-start p-0" onClick={() => onOpen({ kind: "sheet", hostId: m.hostId })}>
+                  <Truncated text={m.host} width="24ch" />
+                </Button>
               </TableCell>
               <TableCell data-label="Tunnel address" className={STACKED_CELL}>
                 <span className="font-mono text-xs">{m.address}</span>
@@ -168,13 +108,13 @@ function HostsTable({ network, members, onReview }: { network: Network; members:
               </TableCell>
               <TableCell className={STACKED_CELL}>
                 <div className="flex w-full justify-end">
-                  <ReviewMenu
+                  <DialogMenu
                     of={m.host}
                     items={[
-                      ["Try again", syncOf(network, m)],
-                      ["Remove", removeHostOf(network, m)],
+                      ["Change address", () => onOpen({ kind: "address", hostId: m.hostId })],
+                      ["Try again", () => onReview(syncOf(network, m))],
+                      ["Remove", () => onReview(removeHostOf(network, m))],
                     ]}
-                    onReview={onReview}
                   />
                 </div>
               </TableCell>
@@ -204,7 +144,7 @@ function DeviceStatus({ network, device }: { network: Network; device: Device })
   )
 }
 
-function DevicesTable({ network, devices, onReview }: { network: Network; devices: Device[]; onReview: OnReview }) {
+function DevicesTable({ of: { network, members, devices }, onOpen, onReview }: { of: NetworkDetails; onOpen: OnOpen; onReview: OnReview }) {
   const [limit, setLimit] = useState(DEVICES_AT_ONCE)
   const shown = devices.slice(0, limit)
   return (
@@ -238,7 +178,13 @@ function DevicesTable({ network, devices, onReview }: { network: Network; device
                 <TableCell className={d.state === "removed" ? "@max-3xl:hidden" : STACKED_CELL}>
                   {d.state !== "removed" && (
                     <div className="flex w-full justify-end">
-                      <ReviewMenu of={d.name} items={[["Remove", removeDeviceOf(network, d)]]} onReview={onReview} />
+                      <DialogMenu
+                        of={d.name}
+                        items={[
+                          ...(newValuesOf(d, members).length > 0 ? [["What to change", () => onOpen({ kind: "what", device: d.name })] satisfies [string, () => void]] : []),
+                          ["Remove", () => onReview(removeDeviceOf(network, d.name))],
+                        ]}
+                      />
                     </div>
                   )}
                 </TableCell>
@@ -271,7 +217,14 @@ function Unknown({ name }: { name: string }) {
   )
 }
 
-function NetworkBody({ of, onReview }: { of: NetworkDetails; onReview: OnReview }) {
+interface NetworkBodyProps {
+  of: NetworkDetails
+  addDevice: ReactNode
+  onOpen: OnOpen
+  onReview: OnReview
+}
+
+function NetworkBody({ of, addDevice, onOpen, onReview }: NetworkBodyProps) {
   const { network, members, devices, asOf } = of
   const pill = networkPill(network, members)
   return (
@@ -283,11 +236,11 @@ function NetworkBody({ of, onReview }: { of: NetworkDetails; onReview: OnReview 
       </div>
       {/* A device that sleeps comes and goes without anything having happened. */}
       <News lines={[`${network.name}: ${pill.label}. ${network.stateDetail}`, ...members.map((m) => `${m.host}: ${memberPill(m).label}`), ...devices.filter((d) => d.state !== "seen").map((d) => `${d.name}: ${devicePill(d).label}`)]} />
-      <Steps steps={stepsOf(of)} onReview={onReview} />
+      <Steps steps={stepsOf(network, members)} onReview={onReview} />
       <Facts of={of} />
       <section aria-label="Hosts" className="flex flex-col gap-3">
         <SectionHeader title="Hosts" />
-        {members.length === 0 ? <EmptyState title="No hosts" description="Every host of this network is gone." /> : <HostsTable network={network} members={members} onReview={onReview} />}
+        {members.length === 0 ? <EmptyState title="No hosts" description="Every host of this network is gone." /> : <HostsTable network={network} members={members} onOpen={onOpen} onReview={onReview} />}
         <div className="text-sm text-muted-foreground">
           <p>To be told when a host drops out, add a ping monitor for its tunnel address.</p>
           <p>
@@ -301,9 +254,9 @@ function NetworkBody({ of, onReview }: { of: NetworkDetails; onReview: OnReview 
       <section aria-label="Devices" className="flex flex-col gap-3">
         <SectionHeader title="Devices" />
         {devices.length === 0 ? (
-          <EmptyState title="No devices" description={members.length === 1 ? "Add another host or a device." : "Add a phone or laptop."} />
+          <EmptyState title="No devices" description={members.length === 1 ? "Add another host or a device." : "Add a phone or laptop."} action={addDevice} />
         ) : (
-          <DevicesTable network={network} devices={devices} onReview={onReview} />
+          <DevicesTable of={of} onOpen={onOpen} onReview={onReview} />
         )}
       </section>
     </>
@@ -319,8 +272,29 @@ function NamedNetwork({ name }: { name: string }) {
   const failure = useFailure(read)
   // Somebody may delete the network while its page is open.
   const gone = failure instanceof ApiError && failure.code === "not_found"
-  const reviews = useReviews({ queryKey: wireguardKey(), onLeave: () => undefined })
-  useFocusFallback(reviews.review !== null)
+  const [open, setOpen] = useState<Open | null>(null)
+  // Whether the dialog that was opened last is about a device: the button of that table
+  // takes the focus when the row that had it is gone.
+  const [ofDevice, setOfDevice] = useState(false)
+  const close = () => setOpen(null)
+  // The sheet stays below the changes that are made from it.
+  const reviews = useReviews({ queryKey: wireguardKey(), onLeave: () => setOpen((o) => (o?.kind === "sheet" ? o : null)) })
+  const hidden = reviews.review !== null
+  const details = gone ? undefined : read.data
+  const member = open !== null && "hostId" in open ? details?.members.find((m) => m.hostId === open.hostId) : undefined
+  const sheet = open?.kind === "sheet" ? member : undefined
+  const covered = hidden || (open !== null && open.kind !== "sheet")
+  useFocusFallback(covered)
+  useFocusFallback(sheet !== undefined)
+
+  function show(next: Open) {
+    setOfDevice(next.kind === "add-device" || next.kind === "what")
+    setOpen(next)
+  }
+  function review(next: Review) {
+    setOfDevice(next.action.startsWith("wireguard.device."))
+    reviews.open(next)
+  }
 
   const removal = deleteNetworkOf({ name })
   const removed: Review = {
@@ -331,7 +305,28 @@ function NamedNetwork({ name }: { name: string }) {
       void navigate("/wireguard")
     },
   }
-  const details = gone ? undefined : read.data
+  const fallback = (here: boolean) => here && sheet === undefined && { [FALLBACK_FOCUS]: "" }
+  const addDevice = (
+    <Button variant="outline" {...fallback(ofDevice)} onClick={() => show({ kind: "add-device" })}>
+      Add device
+    </Button>
+  )
+  const actions = details && (
+    <>
+      <Button variant="outline" {...fallback(!ofDevice)} onClick={() => show({ kind: "add-host" })}>
+        Add host
+      </Button>
+      {details.devices.length > 0 && addDevice}
+      <DialogMenu
+        of={name}
+        items={[
+          ["Settings", () => show({ kind: "settings" })],
+          ["Delete network", () => review(removed)],
+        ]}
+      />
+    </>
+  )
+  const form = { hidden, onCancel: close, onReview: review }
   return (
     <div className="flex flex-col gap-4">
       <AllNetworks />
@@ -339,11 +334,32 @@ function NamedNetwork({ name }: { name: string }) {
         <Unknown name={name} />
       ) : (
         <>
-          <SectionHeader level={1} icon={Cable} title={name} actions={details && <ReviewMenu of={name} items={[["Delete network", removed]]} fallback onReview={reviews.open} />} />
+          <SectionHeader level={1} icon={Cable} title={name} actions={actions} />
           <ReadState what="the network" read={read} />
         </>
       )}
-      {details !== undefined && <NetworkBody of={details} onReview={reviews.open} />}
+      {details !== undefined && (
+        <>
+          <NetworkBody of={details} addDevice={addDevice} onOpen={show} onReview={review} />
+          {sheet !== undefined && <HostSheet key={sheet.hostId} network={details.network} member={sheet} covered={covered} onClose={close} onReview={review} />}
+          {open?.kind === "add-host" && <AddHostDialog {...form} network={details.network} members={details.members} />}
+          {open?.kind === "address" && member !== undefined && <AddressDialog key={member.hostId} {...form} network={details.network} member={member} />}
+          {open?.kind === "settings" && <SettingsDialog {...form} network={details.network} />}
+          {open?.kind === "add-device" && (
+            <AddDevice
+              network={details.network}
+              members={details.members}
+              onAddress={(hostId) => show({ kind: "address", hostId })}
+              onRemove={(device) => {
+                close()
+                review(removeDeviceOf({ name }, device))
+              }}
+              onClose={close}
+            />
+          )}
+          {open?.kind === "what" && <WhatToChange device={open.device} values={newValuesOf(details.devices.find((d) => d.name === open.device) ?? { hosts: [] }, details.members)} onClose={close} />}
+        </>
+      )}
       <ReviewDialog reviews={reviews} />
     </div>
   )

@@ -1,22 +1,16 @@
 import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { BusyButton } from "@/components/busy-button"
 import { CheckField, FormDialog, TextField } from "@/components/form-dialog"
-import { ReadState } from "@/components/section"
-import { InfoTip } from "@/components/visual/info-tip"
 import { whole } from "@/lib/form"
 import { useFormPlan } from "@/lib/form-plan"
 import type { Review } from "@/lib/reviews"
 import { EndpointField } from "./endpoint-field"
+import { AskedHosts, Needs } from "./parts"
 import type { HostOption } from "./types"
-import { askHosts, askKey, endpointOf, endpointProblem, nameProblem, OPTION, rangeProblem, reachedAt, type Reached } from "./wireguard"
+import { DEVICES_OPEN, endpointOf, endpointProblem, HOSTS_OPEN, leftOut, nameProblem, NO_HOST, rangeProblem, reachedAt, SWITCH_NOTE, useAskedHosts, type Reached } from "./wireguard"
 
 const CREATE = "wireguard.network.create"
 const PORT_MIN = 1024
 const PORT_MAX = 65535
-
-const NO_HOST = "Choose at least one host."
-const SWITCH_NOTE = "Off: only open ports, and published container ports where Docker runs."
 
 interface HostFieldProps {
   host: HostOption
@@ -30,13 +24,13 @@ interface HostFieldProps {
 }
 
 function HostField({ host, reached, port, error, typedError, onChange }: HostFieldProps) {
-  const { hostId, name, state, reason } = host
+  const { hostId, name, state } = host
   const id = `wg-new-host-${hostId}`
   return (
     <CheckField
       id={id}
       label={name}
-      note={state === "ready" ? undefined : OPTION[state]}
+      note={leftOut(host)}
       error={error}
       checked={reached !== undefined}
       disabled={state !== "ready"}
@@ -47,7 +41,7 @@ function HostField({ host, reached, port, error, typedError, onChange }: HostFie
           <EndpointField id={`${id}-at`} label="Reached at" host={host} value={reached} port={port} error={typedError} onChange={onChange} />
         </div>
       )}
-      {(state === "container" || state === "unsupported") && reason !== "" && <InfoTip label={`What ${name} needs`}>{reason}</InfoTip>}
+      <Needs host={host} />
     </CheckField>
   )
 }
@@ -59,10 +53,9 @@ export interface CreateDialogProps {
   onReview: (review: Review) => void
 }
 
-// CreateDialog asks for a new network and its hosts. It asks the hosts once, and again
-// only when it is told to, so that nothing changes under whoever fills it in.
+// CreateDialog asks for a new network and its hosts.
 export function CreateDialog({ hidden, onCancel, onReview }: CreateDialogProps) {
-  const ask = useQuery({ queryKey: askKey(), queryFn: askHosts, staleTime: Infinity, gcTime: 0 })
+  const ask = useAskedHosts()
   const [name, setName] = useState("")
   const [chosen, setChosen] = useState<Record<string, Reached | undefined>>({})
   const [hostsOpen, setHostsOpen] = useState(true)
@@ -145,32 +138,7 @@ export function CreateDialog({ hidden, onCancel, onReview }: CreateDialogProps) 
         onChange={changing(setName)}
       />
       <div role="group" aria-labelledby="wg-new-hosts" className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <span id="wg-new-hosts" className="text-sm font-medium">
-            Hosts
-          </span>
-          <BusyButton
-            type="button"
-            size="sm"
-            variant="outline"
-            busy={ask.isFetching}
-            onClick={() => {
-              plan.forget()
-              void ask.refetch()
-            }}
-          >
-            Check now
-          </BusyButton>
-        </div>
-        <ReadState
-          what="the hosts"
-          read={ask}
-          loading={
-            <p role="status" className="text-sm text-muted-foreground">
-              Asking the hosts, up to 10 s
-            </p>
-          }
-        />
+        <AskedHosts id="wg-new-hosts" ask={ask} onAgain={plan.forget} />
         {ask.data !== undefined && ready.length === 0 && <p className="text-sm">No host can be added</p>}
         {hosts.map((h) => {
           const reached = reachedOf(h)
@@ -187,8 +155,8 @@ export function CreateDialog({ hidden, onCancel, onReview }: CreateDialogProps) 
           )
         })}
       </div>
-      <CheckField id="wg-new-hosts-open" label="Hosts may reach every port of each other" note={SWITCH_NOTE} checked={hostsOpen} onChange={changing(setHostsOpen)} />
-      <CheckField id="wg-new-devices-open" label="Devices may reach every port of their hosts" note={SWITCH_NOTE} checked={devicesOpen} onChange={changing(setDevicesOpen)} />
+      <CheckField id="wg-new-hosts-open" label={HOSTS_OPEN} note={SWITCH_NOTE} checked={hostsOpen} onChange={changing(setHostsOpen)} />
+      <CheckField id="wg-new-devices-open" label={DEVICES_OPEN} note={SWITCH_NOTE} checked={devicesOpen} onChange={changing(setDevicesOpen)} />
       <CheckField id="wg-new-own" label="Choose the address range or the port" note="Off: Darkpanel picks free ones." checked={own} onChange={changing(setOwn)}>
         {own && (
           <>

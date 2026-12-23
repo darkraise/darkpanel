@@ -13,7 +13,7 @@ function hostWith(scope: Scope | ""): Host {
   return {
     id: "h1", name: "web-1", scope, isLocal: false, state: "enrolled", online: true, lastSeenAt: "2026-11-11T08:00:00Z", agentVersion: "1.0.0",
     protocolVersion: 1, os: "debian-12", arch: "amd64", supported: true, ingestion: null,
-    modules: ["hostinfo", "firewall", "panel"].map((id) => ({ id, version: 1, enabled: true, available: true, reason: null, checkedAt: null })),
+    modules: ["hostinfo", "firewall", "wireguard", "panel"].map((id) => ({ id, version: 1, enabled: true, available: true, reason: null, checkedAt: null })),
   }
 }
 
@@ -117,7 +117,7 @@ describe("host pages render no buttons above the row's scope", () => {
     expect(screen.queryByRole("button", { name: "Change policy" })).toBeNull()
     expect(screen.queryByText("Enrollment and removal")).toBeNull()
     expect(screen.queryAllByRole("link", { name: "Firewall" }).length).toBeGreaterThan(0)
-    expect(link("Panel exposure")).toBe(false)
+    for (const name of ["Panel exposure", "WireGuard"]) expect(link(name), name).toBe(false)
   })
 
   test("an admin's overview keeps every control", async () => {
@@ -125,10 +125,11 @@ describe("host pages render no buttons above the row's scope", () => {
     expect(await screen.findByRole("button", { name: "Update agent" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Revoke host" })).toBeTruthy()
     expect(link("Panel exposure")).toBe(true)
+    expect(screen.getAllByRole("link", { name: "WireGuard" }).map((l) => l.getAttribute("href"))).toContain("/hosts/h1/wireguard")
   })
 
-  test("a deep link to an admin module page says only admins can see it", async () => {
-    renderApp(memberSession(), "/hosts/h1/panel", hostWith("operate"))
+  test.each(["panel", "wireguard"])("a deep link to the admin module page %s says only admins can see it", async (module) => {
+    renderApp(memberSession(), `/hosts/h1/${module}`, hostWith("operate"))
     expect(await screen.findByText("Only admins can see this page.")).toBeTruthy()
   })
 

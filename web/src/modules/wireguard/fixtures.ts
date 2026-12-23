@@ -1,5 +1,5 @@
 import type { Plan } from "@/api/types"
-import type { Connection, Device, DeviceMember, DeviceState, HostList, HostOption, Member, Network, NetworkDetails, NetworkList, PairState, Removal } from "./types"
+import type { Connection, Device, DeviceAdded, DeviceMember, DeviceState, HostDetails, HostList, HostNetwork, HostOption, Member, Network, NetworkDetails, NetworkList, PairState, Removal } from "./types"
 
 // What the reads of the WireGuard networks answer in every state that a page shows, for
 // the tests and for the browser's mock API. Counts, states and connections follow from
@@ -85,6 +85,12 @@ function deviceOf(n: number, name: string, ...hosts: DeviceMember[]): Device {
   return { name, address: `10.83.7.${n}`, publicKey: keyOf(name), state: first.state, detail: reasons.join("; ") || first.why, seenAt: seen[seen.length - 1] ?? null, createdAt: at(hours(30)), hosts }
 }
 
+// newDevice is a device that was just added to these hosts, as the page lists it.
+export const newDevice = (name: string, hosts: string[]) => deviceOf(140, name, ...hosts.map((host) => attached(host, "never", "Never connected", `Nothing from it has arrived at ${host}.`)))
+
+// removedDevice is a device that its hosts still let in, because they were not told yet.
+export const removedDevice = (device: Device): Device => ({ ...device, state: "removed", hosts: device.hosts.map((h) => ({ ...h, state: "removed", why: `Removed; ${h.host} still lets it in`, hint: "" })) })
+
 const phone = deviceOf(130, "phone", attached("web-1", "connected", "Connected"), attached("web-2", "connected", "Connected"))
 const laptop = deviceOf(131, "laptop", attached("web-1", "seen", "Last seen 3 h ago", "", hours(3)))
 const tablet = deviceOf(132, "tablet", attached("web-3", "never", "Never connected", "Nothing from it has arrived at web-3."))
@@ -96,12 +102,18 @@ interface Parts {
   devices?: Device[]
   // The pairs that stand otherwise than their hosts say, by both names in the order of the members.
   pairs?: Record<string, Said>
+  // What stands in place of a connection that would.
+  instead?: (a: Member, b: Member) => Said
   over?: Partial<Network>
 }
 
-function networkOf({ members, devices = [], pairs = {}, over = {} }: Parts): NetworkDetails {
+function networkOf({ members, devices = [], pairs = {}, instead, over = {} }: Parts): NetworkDetails {
   // Both ends of a pair say the same of it.
-  const between = (i: number, j: number) => pairOf(members[Math.min(i, j)]!, members[Math.max(i, j)]!, pairs)
+  function between(i: number, j: number): Said {
+    const [a, b] = [members[Math.min(i, j)]!, members[Math.max(i, j)]!]
+    const said = pairOf(a, b, pairs)
+    return said.state === "connected" && instead !== undefined ? instead(a, b) : said
+  }
   const all = members.flatMap((a, i) => members.slice(i + 1).map((b, k) => ({ a, b, said: between(i, i + 1 + k) })))
   const counted = all.filter((p) => p.said.state !== "impossible")
   const names = ({ a, b }: { a: Member; b: Member }) => `${a.host} and ${b.host}`
@@ -143,12 +155,17 @@ const home2 = (over?: Over) => memberOf(5, "home-2", "", over)
 const OVERLAP = "10.83.7.0/24 overlaps 10.83.0.0/16, which this host already uses"
 const GUARD = "the change would cut ssh from 192.0.2.44 to 203.0.113.25:22 on eth0"
 
+const down = (why: string, hint = ""): Said => ({ state: "down", why, hint })
+const closed = down("The firewall of web-2 does not let 51820/udp in", "Put the rule back, or allow the port yourself.")
+const silent = (from: string, at: string, hint: string) => down(`Nothing from ${from} arrives at ${at}`, hint)
+const inFront = (from: string, at: string) => silent(from, at, `A firewall in front of ${at}, such as its provider's, may block 51820/udp, its address may be wrong, or the clock of ${from} went back.`)
+
 const worstHost = (n: number) => `web-${pad(n, 2)}-`.padEnd(63, "x")
 const worstText = (`${OVERLAP}, `.repeat(5) + "x".repeat(300)).slice(0, 300)
 
 // networks is the network office, by what its page shows of it.
 export const networks = {
-  connected: networkOf({ members: [web1({ docker: "present" }), web2(), web3(), home1(), home2()], devices: [phone, laptop, tablet] }),
+  connected: networkOf({ members: [web1({ docker: "present" }), web2(), web3(), home1({ controllerPath: true }), home2()], devices: [phone, laptop, tablet] }),
   settingUp: networkOf({
     members: [web1(), web2(), web3({ state: "working", detail: "Setting up", publicKey: "", firewall: "", docker: "", hostsRule: "none", portRule: "none", portState: "unknown", readAt: null })],
     pairs: { "web-1 web-2": { state: "connecting", why: "", hint: "" } },
@@ -161,7 +178,7 @@ export const networks = {
   firewallRefused: networkOf({
     members: [web1({ hostsRule: "none" }), web2({ state: "firewall", detail: GUARD, retryAt: at(-hours(2)), portRule: "refused", portState: "closed", hostsRule: "none" }), web3({ state: "firewall", detail: GUARD, retryAt: at(-hours(2)), hostsRule: "refused" })],
     over: { hostsOpen: false },
-    pairs: { "web-1 web-2": { state: "down", why: "The firewall of web-2 does not let 51820/udp in", hint: "Put the rule back, or allow the port yourself." } },
+    pairs: { "web-1 web-2": closed },
   }),
   anotherKey: networkOf({
     members: [web1(), web2({ state: "key", detail: "web-2 uses another key than Darkpanel knows. It is taken over in 19 h." }), web3({ state: "key", detail: "web-3 uses a key it must not use: 51821/udp is in use by dnsmasq", retryAt: at(-hours(2)) })],
@@ -170,7 +187,7 @@ export const networks = {
     members: [web1(), web2({ portRule: "deleted", portState: "closed" }), web3({ hostsRule: "deleted", devicesRule: "deleted" })],
     devices: [tablet],
     over: { devicesOpen: true },
-    pairs: { "web-1 web-2": { state: "down", why: "The firewall of web-2 does not let 51820/udp in", hint: "Put the rule back, or allow the port yourself." } },
+    pairs: { "web-1 web-2": closed },
   }),
   anotherAddress: networkOf({ members: [web1(), web2({ suggestEndpoint: "198.51.100.9:51820" }), web3()] }),
   smallerMtu: networkOf({ members: [web1(), web2(), web3({ suggestMtu: 1370 })] }),
@@ -187,6 +204,40 @@ export const networks = {
     devices: [phone],
     over: { hostsOpen: false },
   }),
+  // home-1 connects to nobody, each time for another reason.
+  down: networkOf({
+    members: [
+      home1(),
+      home2(),
+      memberOf(6, "home-3", "198.51.100.4:51820", { endpointKind: "seen" }),
+      web2({ portRule: "deleted", portState: "closed" }),
+      memberOf(7, "web-3", "10.0.0.5:51820", { endpointKind: "private" }),
+      memberOf(8, "web-4", "203.0.113.40:51820", { hostsRule: "none", portRule: "none", firewall: "unmanaged", portState: "unmanaged" }),
+      memberOf(9, "web-5", "203.0.113.41:51820"),
+      memberOf(10, "web-6", "203.0.113.42:51820"),
+      memberOf(11, "web-7", "[2001:db8::31]:51820"),
+    ],
+    pairs: {
+      "home-1 home-3": silent("home-1", "home-3", "198.51.100.4 belongs to its router or provider, which must pass 51820/udp on."),
+      "home-1 web-2": closed,
+      "home-1 web-3": down("10.0.0.5 is a private address of web-3", "home-1 is not in that network. Choose an address of web-3 that home-1 can reach."),
+      "home-1 web-4": silent("home-1", "web-4", "Darkpanel cannot see whether web-4 lets 51820/udp in."),
+      "home-1 web-5": inFront("home-1", "web-5"),
+      "home-1 web-6": down("web-6 hears home-1, but its answers do not arrive", "A firewall in front of home-1 may hold them back."),
+      "home-1 web-7": down("home-1 has no IPv6, and web-7 is reached at an IPv6 address"),
+    },
+  }),
+  // Hosts that a device can have, and each reason why it cannot.
+  mixed: networkOf({
+    members: [
+      home1(),
+      home2({ state: "revoked", detail: "Revoked", endpoint: "203.0.113.90:51820", endpointKind: "own" }),
+      web1(),
+      memberOf(2, "web-2", "10.0.0.5:51820", { endpointKind: "private" }),
+      web3({ state: "working", detail: "Setting up", publicKey: "", firewall: "", docker: "", hostsRule: "none", portRule: "none", portState: "unknown", readAt: null }),
+    ],
+  }),
+  noAddress: networkOf({ members: [home1(), home2()] }),
   oneHost: networkOf({ members: [web1()] }),
   noDevices: networkOf({ members: [web1(), web2()] }),
   deviceStates: networkOf({
@@ -201,6 +252,8 @@ export const networks = {
       deviceOf(136, "tablet", attached("web-1", "never", "Never connected", "Nothing from it has arrived at web-1.")),
     ],
   }),
+  // 64 hosts that are set up, and none of them is connected to another.
+  allDown: networkOf({ members: Array.from({ length: 64 }, (_, i) => memberOf(i + 1, worstHost(i + 1), `[2001:db8:ffff:ffff:ffff:ffff:ffff:${(0xff00 + i).toString(16)}]:51820`)), instead: (a, b) => inFront(a.host, b.host) }),
   // 64 hosts that all refused, 100 devices with 8 hosts each, and the longest names and texts.
   worst: networkOf({
     members: Array.from({ length: 64 }, (_, i) =>
@@ -224,7 +277,7 @@ const REMOVAL: Record<Removal["state"], string> = {
 }
 
 const removalOf = (n: number, name: string, host: string, state: Removal["state"]): Removal => ({
-  network: `01KDNET${pad(n, 19)}`, name, hostId: hostIdOf(host), host, state, detail: REMOVAL[state], retryAt: state === "refused" ? at(-hours(1)) : null,
+  network: `01KDNET${pad(n, 19)}`, name, hostId: hostIdOf(host), host, state, detail: REMOVAL[state].replace("db-1", host), retryAt: state === "refused" ? at(-hours(1)) : null,
 })
 
 const listed = ({ network }: NetworkDetails, name: string, over: Partial<Network> = {}): Network => ({ ...network, name, ...over })
@@ -250,6 +303,34 @@ export const networkLists = {
     asOf: at(20),
   },
 } satisfies Record<string, NetworkList>
+
+// ---- What one host holds
+
+const heldAs = (n: number, name: string, { network, members }: NetworkDetails, host: string): HostNetwork => ({ ...members.find((m) => m.host === host)!, network: `01KDNET${pad(n, 19)}`, name, range: network.range })
+const unknown = (n: number, name: string, foreign = false) => ({ network: `01KDNET${pad(n, 19)}`, name, range: `10.${64 + n}.8.0/24`, foreign })
+
+export const hostDetails = {
+  default: {
+    networks: [heldAs(1, "lab", networks.ruleDeleted, "web-2"), heldAs(2, "office", networks.connected, "web-2")],
+    removals: [removalOf(3, "test", "web-2", "working")],
+    others: [unknown(4, "old-site"), unknown(5, "staging", true)],
+    unmanaged: [{ interface: "wg0", port: 51821, peers: 3 }],
+    offline: false,
+  },
+  // Its firewall refused a rule, and the page does not know whether to add or to drop it.
+  refused: { networks: [heldAs(1, "office", networks.firewallRefused, "web-3")], removals: [], others: [], unmanaged: [], offline: false },
+  unknown: { networks: [], removals: [], others: [unknown(1, "office")], unmanaged: [], offline: false },
+  interfaces: { networks: [], removals: [], others: [], unmanaged: [{ interface: "wg0", port: 51820, peers: 1 }, { interface: "wg-home", port: 51900, peers: 12 }], offline: false },
+  empty: { networks: [], removals: [], others: [], unmanaged: [], offline: false },
+  offline: { networks: [heldAs(1, "office", networks.waiting, "web-2")], removals: [removalOf(2, "test", "web-2", "offline")], others: [], unmanaged: [], offline: true },
+  worst: {
+    networks: Array.from({ length: 8 }, (_, i) => heldAs(i + 1, `datacenter${pad(i + 1, 2)}`, networks.allDown, worstHost(1))),
+    removals: [{ ...removalOf(9, "datacenter09", worstHost(1), "refused"), detail: worstText }],
+    others: [unknown(10, "datacenter-x", true)],
+    unmanaged: Array.from({ length: 20 }, (_, i) => ({ interface: `wg-elsewhere${pad(i, 2)}`, port: 52000 + i, peers: 100 + i })),
+    offline: false,
+  },
+} satisfies Record<string, HostDetails>
 
 // ---- The hosts a network can be made of
 
@@ -278,6 +359,21 @@ export const hostLists = {
       option("web-2", "ready", "", { value: "203.0.113.25", kind: "own" }, { value: "10.0.0.5", kind: "private" }, { value: "2001:db8::25", kind: "own" }),
     ].sort(byName),
   },
+  // The same when one of them is to join the network office of web-1, web-2, web-3, home-1 and home-2.
+  joining: {
+    hosts: [
+      ...cannot,
+      option("home-1", "member", "It is in this network"),
+      option("home-2", "member", "It is in this network", { value: "192.168.1.11", kind: "private" }),
+      option("home-3", "ready", "", { value: "198.51.100.77", kind: "seen" }),
+      option("home-4", "ready"),
+      option("lab-1", "refused", OVERLAP),
+      option("web-1", "member", "It is in this network", { value: "203.0.113.7", kind: "own" }, { value: "10.0.0.4", kind: "private" }),
+      option("web-2", "member", "It is in this network", { value: "203.0.113.25", kind: "own" }, { value: "10.0.0.5", kind: "private" }),
+      option("web-3", "member", "It is in this network", { value: "203.0.113.31", kind: "own" }),
+      option("web-4", "ready", "", { value: "203.0.113.40", kind: "own" }, { value: "10.0.0.8", kind: "private" }),
+    ].sort(byName),
+  },
   none: { hosts: cannot },
   empty: { hosts: [] },
   worst: {
@@ -303,6 +399,23 @@ export const createPlan: Plan = {
     { op: " ", text: "web-2 listens on 51821/udp: 51820/udp is in use there by the WireGuard interface wg0" },
   ],
 }
+
+// ---- What the change that adds a device answers
+
+function added(name: string, members: Member[], privateKey = keyOf(`the private half of ${name}`)): DeviceAdded {
+  const address = "10.83.7.140"
+  const peers = members.map((m) => `\n[Peer]\nPublicKey = ${m.publicKey}\nAllowedIPs = ${m.address}/32\nEndpoint = ${m.endpoint}\n`)
+  return {
+    name, address, hosts: members.map(({ host, publicKey, endpoint }) => ({ host, publicKey, endpoint })),
+    config: `[Interface]\nPrivateKey = ${privateKey}\nAddress = ${address}/32\n${peers.join("")}`,
+  }
+}
+
+export const devicesAdded = {
+  oneHost: added("phone", [web1()]),
+  eightHosts: added("phone", networks.worst.members.slice(0, 8)),
+  ownKey: added("laptop", [web1()], "the private key of this device"),
+} satisfies Record<string, DeviceAdded>
 
 // refusals are what keeps two hosts out of a new network, by their ids.
 export const refusals: Record<string, string> = {

@@ -9,7 +9,7 @@ import { wireguardMock, type WireguardState } from "../../e2e/wireguard-fixtures
 import { problems, schemaFile, schemaOf, type Schema } from "./schema-check"
 
 // The exports that are no whole answer.
-const PARTS = ["wireguardNow", "hostIdOf", "refusals"]
+const PARTS = ["wireguardNow", "hostIdOf", "newDevice", "removedDevice", "refusals"]
 
 const api = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs/api/openapi.json"), "utf8")) as { components: { schemas: { Change: Schema; Plan: Schema } } }
 
@@ -17,6 +17,8 @@ const outputs: [name: string, action: string, output: unknown][] = [
   ...Object.entries(fx.networkLists).map(([name, output]): [string, string, unknown] => [`networkLists.${name}`, "wireguard.network.list", output]),
   ...Object.entries(fx.networks).map(([name, output]): [string, string, unknown] => [`networks.${name}`, "wireguard.network.get", output]),
   ...Object.entries(fx.hostLists).map(([name, output]): [string, string, unknown] => [`hostLists.${name}`, "wireguard.host.list", output]),
+  ...Object.entries(fx.hostDetails).map(([name, output]): [string, string, unknown] => [`hostDetails.${name}`, "wireguard.host.get", output]),
+  ...Object.entries(fx.devicesAdded).map(([name, output]): [string, string, unknown] => [`devicesAdded.${name}`, "wireguard.device.add", output]),
 ]
 
 // The schemas come with the actions; until then only the types hold the fixtures.
@@ -24,7 +26,7 @@ const known = (action: string) => existsSync(schemaFile(action))
 
 describe("the WireGuard pages' fixtures", () => {
   test("every export is checked", () => {
-    expect([...PARTS, "networkLists", "networks", "hostLists", "createPlan"].sort()).toEqual(Object.keys(fx).sort())
+    expect([...PARTS, "networkLists", "networks", "hostLists", "hostDetails", "devicesAdded", "createPlan"].sort()).toEqual(Object.keys(fx).sort())
   })
 
   test.each(outputs)("%s is what %s answers", (_, action, output) => {
@@ -56,6 +58,8 @@ describe("the WireGuard pages' fixtures", () => {
     const { networks, removals } = fx.networkLists.worst
     expect([networks.length, Math.max(...networks.map((n) => n.name.length)), removals.length]).toEqual([20, 12, 30])
     expect(fx.hostLists.worst.hosts).toHaveLength(64)
+    const held = fx.hostDetails.worst
+    expect([held.networks.length, held.networks[0]!.peers.filter((p) => p.state === "down" && p.hint !== "").length, held.unmanaged.length]).toEqual([8, 63, 20])
   })
 })
 
@@ -67,9 +71,34 @@ describe("the WireGuard mock API", () => {
     ["wireguard.network.list", {}],
     ["wireguard.network.get", { network: "office" }],
     ["wireguard.host.list", {}],
+    ["wireguard.host.list", { network: "office" }],
+    ["wireguard.host.get", { hostId: "h1" }],
   ])("%s answers as its schema says", (action, input) => {
     const { output } = answers({}, action, "read", { input })!.json as { output: unknown }
     if (known(action)) expect(problems(schemaOf(action, "output"), output)).toEqual([])
+  })
+
+  // change plans and applies one change, and checks both answers.
+  function change(mock: ReturnType<typeof wireguardMock>, action: string, input: object): unknown {
+    const plan = mock(pathOf(action, "plan"), { input: { ...input } })!.json as { planId: string }
+    expect(problems(api.components.schemas.Plan, plan)).toEqual([])
+    const made = mock(pathOf(action, "apply"), { planId: plan.planId })!.json as { output: unknown }
+    // The schema of a change knows nothing of the output of an action.
+    expect(problems(api.components.schemas.Change, { ...made, output: null })).toEqual([])
+    return made.output
+  }
+
+  test("a device that is added is listed, and one that is removed is let in until its hosts were told; a host that is removed is gone", () => {
+    const mock = wireguardMock({})
+    const page = () => (mock(pathOf("wireguard.network.get", "read"), { input: { network: "office" } })!.json as { output: NetworkDetails }).output
+    const output = change(mock, "wireguard.device.add", { network: "office", name: "watch", hosts: [fx.hostIdOf("web-1")] })
+    expect(output).toMatchObject({ name: "watch", config: fx.devicesAdded.oneHost.config })
+    if (known("wireguard.device.add")) expect(problems(schemaOf("wireguard.device.add", "output"), output)).toEqual([])
+    change(mock, "wireguard.device.remove", { network: "office", name: "phone" })
+    change(mock, "wireguard.host.remove", { network: "office", hostId: fx.hostIdOf("web-2") })
+    expect(page().devices.map((d) => `${d.name} ${d.state}`)).toEqual(["phone removed", "laptop seen", "tablet never", "watch never"])
+    expect(page().members.map((m) => m.host)).toEqual(["web-1", "web-3", "home-1", "home-2"])
+    if (known("wireguard.network.get")) expect(problems(schemaOf("wireguard.network.get", "output"), page())).toEqual([])
   })
 
   test("a new network is refused at each host that cannot join, and a deleted one is gone", () => {
