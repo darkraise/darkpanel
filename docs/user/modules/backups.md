@@ -661,24 +661,20 @@ link, the restore and its pre-restore snapshot go to where that leads.
   snapshot.
 - **Database:** the dump of a database is loaded back into that database
   of its instance, which must be running, after a pre-restore dump of the
-  database as it is. Tables and other objects of the dump replace those of
-  the same name; objects that the dump does not hold stay as they are. A
-  database the instance no longer has is created and loaded, with no
-  pre-restore dump. With a new name, the restore creates a database of that
+  database as it is. The tables of the dump replace those of the same name,
+  which lose what was added to them since, such as indexes and triggers.
+  Tables, functions and other objects that the dump does not hold stay as
+  they are. A database the instance no longer has is created and loaded, with
+  no pre-restore dump. With a new name, the restore creates a database of that
   name and loads the dump into it, leaving the original untouched and
   taking no pre-restore dump; the name must be one no database of the
-  instance has. A PostgreSQL database the restore creates is closed to
-  every user until you grant it; in MySQL, users whose grants name the
-  database or match its name have access to it at once, so check its
-  grants afterwards. A PostgreSQL dump gives its tables and other objects
-  back to the roles that owned them and repeats their grants, so the
-  instance must have those roles: otherwise the restore fails and its error
-  names the roles to create. On a host you rebuilt, create them first with
-  `databases.user.create`, then restore into a name no database has.
-  The statements of a dump run in the instance with its
-  superuser's rights. The restore holds the instance's lock, so no update
-  or other change of the instance runs meanwhile. It fails when restic
-  cannot read the whole dump or the load reports an error.
+  instance has. In MySQL, users whose grants name the new database or match
+  its name have access to it at once, so check its grants afterwards. The
+  restore holds the instance's lock, so no update or other change of the
+  instance runs meanwhile. It fails when restic cannot read the whole dump or
+  the load reports an error. [Restoring a PostgreSQL
+  database](#restoring-a-postgresql-database) says whose rights a PostgreSQL
+  dump is loaded with, and what it needs.
 - **Users and grants (globals):** the users, roles and grants a run stored
   beside an instance's databases are loaded back, after a pre-restore dump
   of those the instance has now. PostgreSQL creates the roles it lacks and
@@ -694,20 +690,182 @@ this host recorded it as complete. An unconfirmed dump never is, since a
 MySQL dump that was cut short can load without an error. Restore it as a
 copy, or with **Restore into a new database** give a name that no database of
 the instance has, which may be the dump's own name, and check the data before
-you use it.
+you use it. A PostgreSQL dump that was cut short fails that restore, which
+keeps what there was of it; one of MySQL may not.
 Unconfirmed users and grants are restored only as a copy: its `globals.sql`
 lists the roles a PostgreSQL dump needs, which you create before you restore
 the database.
 
-Restore a database only from a dump whose contents you trust. Its
-statements run as the instance's superuser, so on a PostgreSQL instance that
-several users share, code the owner of one database left in it could run
-with the superuser's rights when you restore that database.
+A restore of files, of a volume or of a MySQL database that fails part-way
+says so and names the pre-restore snapshot: what it had reached is restored,
+the rest is as it was. Like a restore of a copy, every restore in place takes
+the host's backup lock and runs in its own unit for at most 24 hours.
 
-A restore that fails part-way says so and names the pre-restore snapshot:
-the files it had reached are restored, the rest are as they were. Like a
-restore of a copy it takes the host's backup lock and runs in its own unit
-for at most 24 hours.
+### Restoring a PostgreSQL database
+
+A dump is loaded with the rights of the users whose data it is, and with no
+more. For each restore Darkpanel makes a temporary user,
+`darkpanel-restore-<change id>`, and removes it after the load. It is a member
+of the users who own something in the dump and, in place, of those who own
+something in the database now. The plan names them. The temporary user has no
+password and cannot sign in over the network. So code that an ordinary user
+left in a database, such as a function in a check constraint, gains nothing by
+a restore. While the dump loads, it can use the rights of all users in the
+plan: give users who do not trust each other instances of their own.
+
+- **In place** the dump is loaded in one transaction: when a statement fails,
+  the database is as it was before, and the error names the statement.
+  Extensions and schemas that the database has are kept. A partitioned table
+  that the dump holds loses the partitions it got since, with their rows; the
+  plan names them. Something that depends on a table of the dump and was made
+  since, such as a view, stops the load: drop it first, or restore into a new
+  database.
+- **Into a new database** the dump is loaded statement by statement. What can
+  be loaded stays, and the change fails with a list of what could not. The
+  database belongs to the owner of the one that was dumped or, when that was
+  the superuser, to the user who owns most of the dump. The other owners in the
+  plan can open it and create in it. Nobody else can until you add a user for
+  it on the **Databases** tab.
+
+**What the instance needs.** The dump names the users who own its tables or
+have rights on them. When the instance lacks one, the restore is refused with
+`backups.load_refused`, which names them: create them on the **Databases** tab,
+or restore the instance's users and grants first. On a host you rebuilt, create
+them with `databases.user.create`, then restore into a name no database has. An
+extension that the instance's image does not offer refuses a restore in place;
+a new database then lacks only what needs it. Sometimes the database has to be
+changed before a dump can be loaded over it, as when a table has lost a column
+that the dump's statements name. The refusal then says what to change.
+
+**Applications** that use the database wait until the load ends, and one of
+them can hold it up: stop them first, also when the database is gone, since its
+owners can open it as soon as it is made anew. When one session holds the load
+up for 2 minutes, the load is given up and the error names the session. In
+place nothing is changed then.
+
+**Room.** The new tables stand beside the old ones until the load ends. A
+restore needs as much room on the instance's disk as the database has now, or
+as the dump has when that is more, and 1.5 GiB on top. With less it fails with
+`backups.no_space`, having changed nothing. A dump is compressed and can need
+several times its size. For a database that is gone or smaller than its dump,
+the plan therefore warns when there is less than five times that. When less
+than 512 MiB are left, the load is ended: in place the database is as it was
+before, a new one holds a part of the dump. When the disk fills all the same,
+the instance answers nobody until there is room.
+
+**Materialized views** are filled after the load, each with the rights of its
+owner. Until its turn comes, a query on one fails with "has not been
+populated". One whose query fails, for instance because its owner lacks a right
+on a table it reads, stays empty, and the result names it. A session that holds
+this up for 2 minutes ends it as well. Fill a view that stayed empty with
+`REFRESH MATERIALIZED VIEW` once the reason is gone.
+
+The plan reads the start of the dump, which takes a while on a slow
+destination. When it does not arrive within 2 minutes, the restore is refused:
+[load the dump by hand](#loading-a-dump-by-hand). When the users or the
+database have changed since the plan, the restore fails with
+`plan.state_changed`, having changed nothing: plan it again.
+
+When a restore is cut off, as by a power cut, Darkpanel ends its load and asks
+PostgreSQL what became of it. The change then says whether the database is as it
+was before or holds the whole dump. A new database holds a part of the dump:
+drop it before you use its name again.
+
+### Superuser rights
+
+Some dumps hold what only the instance's superuser may load: a table that
+belongs to `postgres`, an extension such as `pg_stat_statements`, an event
+trigger. Such a dump is refused with `backups.superuser_needed` before anything
+is changed, and the dialog lists what needs these rights. A few things, such as
+a function in C, show only during the load, which then fails with the same
+code. In both cases the dialog offers **Restore with superuser rights**, after a
+failed load each time you restore that snapshot.
+
+Every statement of the dump then runs as the superuser. Whoever made the dump,
+or could change the database before it was dumped, can take over the instance
+with all its databases that way, and run programs in its container. Tick the
+box only when you trust all of them, and do not go by the list:
+
+- It names what needs the rights, not code that somebody planted.
+- An owner of the database can cause the refusal on purpose, to lead you to
+  this choice.
+- After the load Darkpanel looks whether a user gained rights over the whole
+  instance meanwhile. If so, the change fails and names that user: unless you
+  wanted that, treat the instance as taken over, make a new one and restore
+  into it. When it finds none, that is no proof that nobody took it over.
+
+While you still have the database there is a better way: drop the objects in
+the list or give them to one of the database's users with `ALTER ... OWNER TO`,
+back the database up again and restore that snapshot.
+
+The users and grants of an instance and the dumps of MySQL are always loaded as
+the superuser. Nobody else can create users, and what the owner of a MySQL
+database leaves in it, such as a trigger, runs with that owner's rights and not
+with those of whoever restores it.
+
+### Restoring large databases
+
+In place PostgreSQL holds a lock for every table, index and other object it
+replaces until the load ends. It is sure of `max_locks_per_transaction` times
+the sum of `max_connections` and `max_prepared_transactions` locks. When a dump
+may need more, the plan says so and names the value to set; when they run out,
+the load fails and nothing is changed. Set the value on the host, with the name
+of the instance in place of `shop-db`:
+
+```sh
+sudo docker exec darkpanel-db-shop-db psql -U postgres \
+  -c 'ALTER SYSTEM SET max_locks_per_transaction = 512'
+```
+
+Then press **Restart** in the instance's menu on the **Databases** tab: the
+setting takes effect when the instance starts. A restore into a new database
+needs none of this.
+
+### Loading a dump by hand
+
+Darkpanel does not load a dump of a newer PostgreSQL release than the
+instance's, one whose list is too long or cannot be read, and one whose start
+takes too long to arrive. Load it yourself:
+
+1. Restore a copy of the snapshot. The list of restored copies shows the path of
+   the dump.
+2. On the **Databases** tab, add a database for it, and the users who own its
+   tables. For a dump of a newer release use an instance of that release.
+3. Load the dump on the host, with your names and that path:
+
+```sh
+sudo sh -c 'docker exec -i darkpanel-db-shop-db pg_restore -U postgres -d shop_copy \
+  < /var/lib/darkpanel-data/restores/<restore id>/shop-db/shop.pgdump'
+```
+
+`-U postgres` runs every statement of the dump as the instance's superuser, so
+all that [Superuser rights](#superuser-rights) warns of holds here too. The
+safest place for such a dump is an instance that holds nothing else.
+`pg_restore` goes on after an error and says at the end how many there were.
+
+The database belongs to the superuser. Give it to the user who works in it:
+
+```sh
+sudo docker exec darkpanel-db-shop-db psql -U postgres \
+  -c 'ALTER DATABASE shop_copy OWNER TO shop'
+```
+
+### Removing a temporary user by hand
+
+When the temporary user of a restore could not be removed, the change says so,
+the **Databases** tab marks it "Temporary, made by a restore", and the next
+restore into the instance tries again. To remove it yourself, take it out of
+each database in which it holds something. `DROP ROLE` names those as long as
+there are any. `shop` stands for the database and `app` for its owner:
+
+```sh
+sudo docker exec darkpanel-db-shop-db psql -U postgres -d shop \
+  -c 'REASSIGN OWNED BY "darkpanel-restore-<change id>" TO app' \
+  -c 'DROP OWNED BY "darkpanel-restore-<change id>"' \
+  -c 'DROP OWNED BY "darkpanel-restore-<change id>-owners"'
+sudo docker exec darkpanel-db-shop-db psql -U postgres \
+  -c 'DROP ROLE "darkpanel-restore-<change id>", "darkpanel-restore-<change id>-owners"'
+```
 
 ## Use it from the CLI
 
@@ -740,10 +898,10 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.plan.list` | Read | `read` on the host | Lists the plans: schedule in words, next run, last run's state and whether one runs now. |
 | `backups.schedule.check` | Read | `admin` on the host | Checks a plan's schedule and shows its next three runs, before any random delay. |
 | `backups.run.list` | Read | `read` on the host | Lists the runs, oldest first, by plan, state and after a cursor, with each plan's last success and whether the module is on. |
-| `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source, size, and whether a database dump is unconfirmed. |
+| `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source, size, and whether a database dump is unconfirmed. An admin of the host also reads what PostgreSQL refused for want of superuser rights when the snapshot was restored last. |
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
 | `backups.restore.copy` | Compensable | `admin` on the host | Restores a snapshot, or chosen paths of it, into a new directory under `/var/lib/darkpanel-data/restores`. The undo deletes the copy. |
-| `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a snapshot of files, a volume, a database or an instance's users and grants over what it was taken of, after a pre-restore snapshot, or loads a database's dump into a new database. The confirmation phrase is the plan's name. |
+| `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a snapshot of files, a volume, a database or an instance's users and grants over what it was taken of, after a pre-restore snapshot, or loads a database's dump into a new database. `superuser` loads a PostgreSQL dump with the superuser's rights. The confirmation phrase is the plan's name. |
 | `backups.restore.delete` | Irreversible | `admin` on the host | Deletes a restored copy, or what a restore that was cut off left. The confirmation phrase is the restore's id. |
 | `backups.restore.list` | Read | `read` on the host | Lists the restored copies on the host: id, snapshot, chosen paths, path, size and time. |
 
@@ -771,14 +929,16 @@ the undo of an earlier one.
 | `backups.wrong_password` | restic refused the password, or the controller keeps none for the repository that is there. Paste the recovery kit's password of this repository. |
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
-| `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
+| `backups.no_space` | The disk lacks room for a restored copy, for what a restore in place adds, or for the load of a database, which is also ended when less than 512 MiB are left. The message says what is left of the database. Free space or restore fewer paths. |
+| `backups.superuser_needed` | The dump holds something that the database's own users may not load. Nothing was changed in place; a new database holds the rest. See [Superuser rights](#superuser-rights). |
+| `backups.load_refused` | The dump cannot be loaded as asked, and nothing was changed: the instance lacks users or an extension that it names, the database has to be changed first, or the dump cannot be read. The message says what to do. |
 | `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot, or release the setup. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller, and when it would bring back those of the backup the controller was restored from. See [Destinations](#destinations). |
 | `backups.restic_failed` | restic failed for another reason, which the message ends with: the destination refuses the key, does not answer or is damaged. Check it from the host with **Test** on the destination. |
 | `backups.kit_refused` | What the host answered is no recovery kit, for the reason the message gives, so it is not shown. Use the kit you kept, and find out what is wrong with the host. |
 | `backups.withheld` | The host is sent no credentials of the destination since its repository there was given up, and a test would give it the current ones. Test from another host, or set the repository up again. |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
-| `databases.engine_refused` | PostgreSQL or MySQL refused the dump, or a statement of the restore. An admin of the host reads the engine's own words in the run's cause or the change's error. |
+| `databases.engine_refused` | PostgreSQL or MySQL refused the dump, or a statement of the restore. An admin of the host reads the engine's own words in the run's cause or the change's error, and there what became of the database. |
 | `tools.checksum_mismatch`, `tools.download_failed` | The pinned restic did not download or did not match its sums; nothing was installed. Check the host's outbound HTTPS and try again. |
 
 When a host is gone, do not delete its record in Darkpanel: the

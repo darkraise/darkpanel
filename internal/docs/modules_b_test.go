@@ -79,9 +79,15 @@ var dnPages = []dnPage{
 	}},
 	{"backups", "docs/user/modules/backups.md", []string{
 		"restic", "/var/lib/darkpanel-data/restores", "recovery kit", "backups.repo_exists", "backups.busy", "darkpanel agent backup run",
+		// Refusals and plans of a PostgreSQL database's restore point to these sections by their names.
+		"### Restoring large databases", "### Loading a dump by hand", "### Removing a temporary user by hand",
+		"backups.superuser_needed", "backups.load_refused", "A dump is loaded with the rights of the users whose data it is",
+		"Every statement of the dump then runs as the superuser", "only when you trust all of them", "An owner of the database can cause the refusal",
+		"no proof that nobody took it over", "ALTER SYSTEM SET max_locks_per_transaction", "pg_restore -U postgres",
 	}},
 	{"databases", "docs/user/modules/databases.md", []string{
 		"darkpanel-data", "127.0.0.1", "databases.volume_exists", "pg_dump", "mysqldump", "image.update_available", "info",
+		"max_locks_per_transaction", "Temporary, made by a restore",
 	}},
 	{"stacks", "docs/user/modules/stacks.md", []string{
 		"stacks.restricted", "DARKPANEL_STACK_DATA", "Trusted with root", "system:auto-deploy", "Host key trusted on first use",

@@ -52,10 +52,13 @@ On a host whose Docker does not answer, the tab says "Install Docker to use
 databases" and offers nothing else.
 
 Darkpanel does not upgrade an instance from one major version to another. To
-move to a new major, create an instance of the new major, dump each database
-from the old one (`pg_dump` for PostgreSQL, `mysqldump` for MySQL; a backup
-plan that includes the instance does this too) and restore the dumps into the
-new instance with [Backups](backups.md).
+move to a new major, dump each database of the old instance (`pg_dump` for
+PostgreSQL, `mysqldump` for MySQL; a backup plan that includes the instance
+does this too), create an instance of the new major and load the dumps into it.
+Create the users of the old instance in the new one first: a PostgreSQL dump
+gives its tables to the users who owned them. When the new instance has the name
+of the old one, **Restore** on the snapshots of the dumps loads them; for
+another name, [load them by hand](backups.md#loading-a-dump-by-hand).
 
 The image check (see [Docker](docker.md#image-updates)) reports a new image
 of an instance's tag with the notification `image.update_available`, whose
@@ -98,6 +101,11 @@ A container on the `darkpanel-data` network reaches the instance at
 is set up with `scram-sha-256` passwords, and a user connects only to the
 databases it owns or was granted. The MySQL `root` user signs in only inside
 the container.
+
+A new instance of PostgreSQL 16 or later starts with
+`max_locks_per_transaction` at 256, so that a database with many tables can be
+[restored in place](backups.md#restoring-large-databases). One of PostgreSQL 15,
+and one that an older Darkpanel made, has the engine's own value.
 
 ### Passwords
 
@@ -228,7 +236,13 @@ only the removed instance's `.env` file and record held.
   their sizes and its users with what each may do in each database: `owner`
   or `read-only`. It also gives the host name and port other containers
   connect to. A PostgreSQL database that was not made through Darkpanel and
-  still lets everyone connect lists every user as `read-only`.
+  still lets everyone connect lists every user as `read-only`. Two kinds of
+  PostgreSQL users are marked, and Darkpanel neither drops them nor resets their
+  passwords: "Superuser" (`role: superuser`), one somebody made beside
+  `postgres`, which itself is not listed, and "Temporary, made by a restore"
+  (`role: temporary`), one that a restore could not remove. The next restore
+  into the instance removes it, or you do so
+  [by hand](backups.md#removing-a-temporary-user-by-hand).
 
 Neither read returns a password.
 
