@@ -11,6 +11,8 @@ recorded in [ADR 0020: Host administration access](0020-host-administration-acce
 The data services' additions (pinned tool downloads, kept owned trees, the
 `darkpanel-data` network and the untrusted stack policy) are recorded in
 [ADR 0021: Data services](0021-data-services.md).
+The check of what a program reads is recorded in
+[ADR 0025: Docker's nftables backend](0025-docker-nftables.md).
 
 ## Context
 

@@ -521,8 +521,8 @@ where it is:
 
 Darkpanel writes it when you ask for it, and never by itself:
 
-- With the box **Keep Docker on iptables**, beside **Enable integration** and
-  where you [install Docker](docker.md#install). It is checked at first.
+- With the box **Keep Docker on iptables**, beside **Enable integration** and in
+  the dialog that [installs Docker](docker.md#install). It is checked at first.
 - With the button **Keep iptables** on the Docker card, where the integration is
   on already.
 - With `pinBackend` on the command line, in one of these two commands. The

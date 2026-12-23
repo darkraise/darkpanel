@@ -57,11 +57,11 @@ removes the host's sign-ins to container registries, passwords included.
 Without the integration the install completes at once, and Uninstall removes
 Docker again.
 
-Below the integration's box stands **Keep Docker on iptables**, checked at
-first. It has the install write one line into `/etc/docker/daemon.json`, so that
-no later update of Docker moves the host to [Docker's other firewall
-backend](firewall.md#dockers-firewall-backend). On the command line that is
-`pinBackend`, which needs `firewallIntegration`:
+When the install turns the integration on, its dialog also has the box **Keep
+Docker on iptables**, checked at first. It writes one line into
+`/etc/docker/daemon.json`, so that no later update of Docker moves the host to
+[Docker's other firewall backend](firewall.md#dockers-firewall-backend). On the
+command line that is `pinBackend`, which needs `firewallIntegration`:
 
 ```sh
 darkpanel system docker install --host-id <host-id> --firewall-integration --pin-backend
