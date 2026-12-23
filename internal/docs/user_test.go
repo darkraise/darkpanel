@@ -114,6 +114,7 @@ func TestTheRolesPageSaysWhatAnOperatorMayDo(t *testing.T) {
 	}
 	for module, prefix := range map[string]string{
 		"backups": "backups.", "databases": "databases.", "stacks": "stacks.", "docker": "docker.compose.",
+		"monitors": "monitors.", "baseline": "baseline.",
 	} {
 		m := regexp.MustCompile(`(?m)^  - ([^.;]*)\]\(modules/` + module + `\.md\)`).FindStringSubmatch(dcRead(t, page))
 		if m == nil {
@@ -131,6 +132,37 @@ func TestTheRolesPageSaysWhatAnOperatorMayDo(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestTheRolesPageSaysWhatMembersDoNotRead: it names each module of which a
+// change keeps its record from members, and says what else needs an admin.
+func TestTheRolesPageSaysWhatMembersDoNotRead(t *testing.T) {
+	const page = "docs/user/users-and-roles.md"
+	r, err := registry.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := map[string]string{
+		"backups": "where backups go", "monitors": "what a monitor checks", "cloudflare": "a DNS record",
+		"headscale": "the users and devices of a Headscale server", "wireguard": "the hosts and devices of a WireGuard network",
+		"docker": "the registry sign-ins of a host",
+	}
+	says := map[string]bool{}
+	for _, a := range r.Actions() {
+		if module, _, _ := strings.Cut(a.Spec.Name, "."); a.Spec.AdminRecord && !says[module] {
+			says[module] = true
+			if hidden[module] == "" {
+				t.Errorf("%s keeps its record from members, and %s has no words for it", a.Spec.Name, page)
+				continue
+			}
+			dcSays(t, page, hidden[module])
+		}
+	}
+	if len(says) != len(hidden) {
+		t.Errorf("records are kept in %v, want each of %v", says, hidden)
+	}
+	dcSays(t, page, "for [registry sign-ins](modules/docker.md#registry-sign-ins), [monitors](modules/monitors.md), [DNS records](modules/cloudflare.md#dns-records), "+
+		"[Headscale servers](modules/headscale.md) and [WireGuard networks](modules/wireguard.md), and to accept a finding of the security check")
 }
 
 func TestDuIndexLinksEveryPage(t *testing.T) {

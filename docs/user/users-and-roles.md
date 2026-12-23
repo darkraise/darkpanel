@@ -10,23 +10,30 @@ are listed in [Administer Darkpanel](administration.md#users).
 A member's grants each give one of two roles on a target:
 
 - `viewer` lets the member read the hosts: their pages, changes, audit
-  entries, rollouts, alerts and metrics. What a change to a backup repository
-  or destination recorded is shown to admins only, because it names where the
-  backups go.
+  entries, rollouts, alerts and metrics. What some changes recorded is shown to
+  admins only: where backups go, what a monitor checks, a DNS record, the users
+  and devices of a Headscale server, the hosts and devices of a WireGuard
+  network, and the registry sign-ins of a host.
 - `operator` adds the everyday changes on the hosts, such as firewall rules,
   packages, services and containers. It can also:
   - run a [backup plan](modules/backups.md);
   - start, stop, restart and update a [database instance](modules/databases.md);
   - fetch, deploy and update a [stack](modules/stacks.md);
   - check for image updates;
+  - check a [monitor](modules/monitors.md) before its time;
+  - check the [security of a host](modules/baseline.md) before its time;
   - update a [Compose project](modules/docker.md).
 
 Every other change to backups, databases, stacks and Compose projects needs an
 admin: to create, change or delete them, to restore a backup, and to turn on
 automatic updates. The same holds for a host's own [users](modules/users.md)
-and [jobs](modules/jobs.md), and for stored secrets. The
-[API reference](../api/README.md) names the scope of every action: `read` is
-what a viewer has, and `operate` what an operator has.
+and [jobs](modules/jobs.md), for stored secrets, for
+[registry sign-ins](modules/docker.md#registry-sign-ins),
+[monitors](modules/monitors.md), [DNS records](modules/cloudflare.md#dns-records),
+[Headscale servers](modules/headscale.md) and
+[WireGuard networks](modules/wireguard.md), and to accept a finding of the
+security check. The [API reference](../api/README.md) names the scope of every
+action: `read` is what a viewer has, and `operate` what an operator has.
 
 The target is a host group, or `*` for every host, including hosts enrolled
 later. When several grants cover a host, the highest role applies. On the
