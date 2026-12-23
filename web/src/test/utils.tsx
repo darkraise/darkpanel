@@ -1,5 +1,6 @@
 import type { ReactElement } from "react"
 import { render, type RenderResult } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { QueryClient } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router"
 import { vi } from "vitest"
@@ -158,4 +159,10 @@ export function makeChange(action: string, output: unknown, over: Partial<Change
     override: null,
     ...over,
   }
+}
+
+/** Presses the page beside the topmost dialog. */
+export async function pressBesideDialog(): Promise<void> {
+  const backdrops = [...document.querySelectorAll<HTMLElement>(".dr-overlay-backdrop")]
+  await userEvent.setup({ pointerEventsCheck: 0 }).click(backdrops[backdrops.length - 1]!)
 }

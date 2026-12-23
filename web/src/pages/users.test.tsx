@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test } from "vitest"
 import type { DirectoryUser, HostGroup, TailnetDevice } from "@/api/types"
 import { expectNoAxeViolations } from "@/test/a11y"
-import { makeChange, makePlan, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
+import { makeChange, makePlan, pressBesideDialog, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { UsersPage } from "./users"
 
 const route = (action: string, op: string) => `POST /api/v1/actions/${action}/v1/${op}`
@@ -63,6 +63,7 @@ test("UX-1 invite flow: the form plans core.user.invite, the link shows once, fo
   })
 
   const link = await screen.findByRole("dialog", { name: "Enrollment link for noor" })
+  await pressBesideDialog()
   expect(within(link).getByLabelText("Enrollment link").textContent).toBe(`${window.location.origin}/enroll#tok-123`)
   expect(within(link).getByRole("button", { name: "Copy" })).toBeTruthy()
   expect(within(link).getByText(/^Expires /)).toBeTruthy()

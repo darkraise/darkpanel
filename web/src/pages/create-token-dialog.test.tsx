@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import type { Change, NewToken, Plan } from "@/api/types"
 import { installClipboardFallback } from "@/lib/clipboard-fallback"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { pressBesideDialog, renderWithProviders, stubFetch } from "@/test/utils"
 import { CreateTokenDialog } from "./create-token-dialog"
 
 const PLAN = "POST /api/v1/actions/core.token.create/v1/plan"
@@ -49,6 +49,7 @@ test("creates a token and shows it once with a copy button", async () => {
   expect((await within(dialog).findByText("Copy the token now. It will not be shown again.")).textContent).toBe(
     "Copy the token now. It will not be shown again.",
   )
+  await pressBesideDialog()
   expect(within(dialog).getByDisplayValue("dpt_example_secret")).toBeTruthy()
   expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { name: "ci", scope: "operate", expiresInDays: 30 } })
   expect(calls.find((c) => c.path.endsWith("/apply"))?.body).toEqual({ planId: "p1" })

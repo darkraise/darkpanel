@@ -75,7 +75,8 @@ export function AccessFields({ prefix, value, onChange }: { prefix: string; valu
 // apply answer, so closing the dialog forgets it.
 export function LinkDialog({ username, invitation, onClose }: { username: string; invitation: Invitation | null; onClose: () => void }) {
   return (
-    <Dialog open={invitation !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
+    // A press beside the dialog would take the link away for good.
+    <Dialog open={invitation !== null} closeOnOutsidePointerDown={false} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{`Enrollment link for ${username}`}</DialogTitle>

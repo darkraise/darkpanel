@@ -85,7 +85,8 @@ export function CreateTokenDialog() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // A press beside the dialog would take the new token away for good.
+    <Dialog open={open} closeOnOutsidePointerDown={created === null} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button>Create token</Button>
       </DialogTrigger>

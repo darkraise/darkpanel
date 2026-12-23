@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import { installClipboardFallback } from "@/lib/clipboard-fallback"
-import { renderWithProviders, stubFetch, type FetchCall, type StubResponse } from "@/test/utils"
+import { type FetchCall, pressBesideDialog, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { tnKey } from "./fixtures"
 import { KeysPage } from "./keys-page"
 import type { TailnetAccountStatus, TailnetAccountView } from "./types"
@@ -90,6 +90,7 @@ test("creating a key plans the chosen options, applies, and shows the key once w
   await user.click(apply)
 
   const done = await screen.findByRole("dialog", { name: "Auth key created" })
+  await pressBesideDialog()
   expect(within(done).getByDisplayValue(KY_SECRET)).toBeTruthy()
   expect(within(done).getByText("Copy the key now. It will not be shown again.")).toBeTruthy()
   await waitFor(() => expect(calls.filter((c) => c.path.endsWith("tailnet.authkey.list/v1/read")).length).toBeGreaterThan(1))

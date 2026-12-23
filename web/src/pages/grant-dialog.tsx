@@ -23,7 +23,8 @@ export function GrantDialog({
 }) {
   const bundle = typeof grant?.bundle === "string" && grant.bundle !== "" ? grant.bundle : null
   return (
-    <Dialog open={grant !== null || missing} onOpenChange={(next) => (next ? undefined : onClose())}>
+    // A press beside the dialog would take the grant away for good.
+    <Dialog open={grant !== null || missing} closeOnOutsidePointerDown={grant === null} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

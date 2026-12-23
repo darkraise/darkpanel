@@ -6,7 +6,7 @@ import { expect, test } from "vitest"
 import type { Change, Host, Plan } from "@/api/types"
 import { formatTime } from "@/lib/format"
 import type { ModuleEntry } from "@/modules/types"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { pressBesideDialog, renderWithProviders, stubFetch } from "@/test/utils"
 import { CreateHostDialog } from "./create-host-dialog"
 import { HostsPage } from "./hosts"
 
@@ -168,6 +168,7 @@ async function chdApply(output: unknown) {
 
 test("a grant with a bootstrap bundle shows the bundle in place of the token", async () => {
   const done = await chdApply({ ...chdGrant, bundle: "dpb2.example-bootstrap" })
+  await pressBesideDialog()
   expect(within(done).getByDisplayValue("dpb2.example-bootstrap")).toBeTruthy()
   expect(within(done).queryByDisplayValue("dpe_example_enrollment")).toBeNull()
   expect(within(done).getByText("Bootstrap bundle for web-2")).toBeTruthy()
