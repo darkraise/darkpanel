@@ -156,17 +156,38 @@ func TestSealedInputIsKeptUntilTheChangeIsFinished(t *testing.T) {
 	}
 }
 
+// What Close cuts off says so, whatever then becomes of the change.
 func TestCloseCancelsARunningApply(t *testing.T) {
-	f := newJFixture(t, jfxOptions{})
-	answer := f.applyInBackground(f.plan(alice, refJModify, `{"name":"a","value":"1","local":true,"hangApply":true}`).PlanID)
-	f.store.waitEntered(t, "a")
-	f.eng.Close()
-	v := <-answer
-	if v.State != core.StateFailed || v.Error == nil || v.Error.Code != string(errcode.Internal) {
-		t.Errorf("change = %+v (error %+v), want failed with internal", v, v.Error)
-	}
-	if f.store.cancelled != 1 || f.count("SELECT count(*) FROM core_locks") != 0 {
-		t.Errorf("cancelled = %d, locks = %d; want the handler cancelled and the lock released",
-			f.store.cancelled, f.count("SELECT count(*) FROM core_locks"))
+	for _, c := range []struct {
+		name  string
+		ref   core.ActionRef
+		input string
+		state string
+		cause string // the error's cause; "" when the stop is its code
+		locks int
+	}{
+		{"nothing left behind", refJModify, `{"name":"a","value":"1","local":true,"hangApply":true}`, core.StateFailed, "", 0},
+		{"a call that may still commit", refJModify, `{"name":"a","value":"1","hangApply":true}`, core.StateNeedsRepair, string(errcode.Unavailable), 1},
+		{"a revertible change", refJSet, `{"name":"a","value":"1","local":true,"hangApply":true}`, core.StateReverted, "", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newJFixture(t, jfxOptions{})
+			answer := f.applyInBackground(f.plan(alice, c.ref, c.input).PlanID)
+			f.store.waitEntered(t, "a")
+			f.eng.Close()
+			v := <-answer
+			code := string(errcode.Unavailable)
+			if c.cause != "" {
+				code = string(errcode.NeedsRepair)
+			}
+			if v.State != c.state || v.Error == nil || v.Error.Code != code || v.Error.Cause != c.cause ||
+				!strings.Contains(v.Error.Message, c.ref.String()+" was cut off when the agent stopped") {
+				t.Errorf("change = %+v (error %+v), want %s with %s, which names the stop", v, v.Error, c.state, code)
+			}
+			if f.store.cancelled != 1 || f.count("SELECT count(*) FROM core_locks") != c.locks {
+				t.Errorf("cancelled = %d, locks = %d; want the handler cancelled and %d locks held",
+					f.store.cancelled, f.count("SELECT count(*) FROM core_locks"), c.locks)
+			}
+		})
 	}
 }

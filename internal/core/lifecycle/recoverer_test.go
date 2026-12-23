@@ -464,3 +464,45 @@ func TestRecovererIgnoringItsContextKeepsTheChangeOwned(t *testing.T) {
 		t.Fatal("Apply did not return after the handler did")
 	}
 }
+
+// A shutdown that cuts the handler off decides nothing: the next start runs it
+// again, and the change keeps why it failed.
+func TestRecovererCutOffRunsAtTheNextStart(t *testing.T) {
+	f, h := newRcvFixture(t)
+	hold := make(chan struct{})
+	h.script(core.RecoveryOutcome{}, context.Canceled)
+	h.hold, h.ctxEnded = hold, make(chan struct{})
+	pl := f.plan(alice, refRcvFix, `{"name":"a","value":"1","failBefore":true}`)
+	applied := make(chan struct{})
+	go func() {
+		defer close(applied)
+		_, _ = f.eng.Apply(context.Background(), alice, pl.PlanID, core.ApplyOptions{})
+	}()
+	for calls := 0; calls == 0; calls, _, _ = h.recovered() {
+		time.Sleep(time.Millisecond)
+	}
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		f.eng.Close()
+	}()
+	<-f.eng.runCtx.Done()
+	close(hold)
+	<-closed
+	<-applied
+	id := f.changeOf(pl.PlanID)
+	v, err := f.eng.Change(context.Background(), id)
+	if _, locks, _ := f.rcvFlags(id); err != nil || v.State != core.StateRecovering || v.Owner != core.OwnerModule || locks != 1 {
+		t.Errorf("after the shutdown: %+v, %v, locks %d; want recovering, owned by module, locked", v, err, locks)
+	}
+
+	h.script(core.RecoveryOutcome{State: core.RecoveryFailed, Reason: "the upgrade did not finish"}, nil)
+	h.hold = nil
+	f.restart()
+	f.recoverAll()
+	v, err = f.eng.Change(context.Background(), id)
+	calls, _, _ := h.recovered()
+	if err != nil || v.State != core.StateFailed || v.Error == nil || v.Error.Code != string(errcode.Unavailable) || calls != 2 {
+		t.Errorf("after the next start: %+v (error %+v), %v, Recover calls %d; want failed with the apply's code after a second", v, v.Error, err, calls)
+	}
+}
