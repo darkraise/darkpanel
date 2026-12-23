@@ -41,12 +41,13 @@ func run(ctx context.Context, api Execer, inst Instance, s script, secrets ...st
 // its catalogs quotes with format's %I and runs through \gexec.
 const (
 	// pgCreateDatabase creates :db unless it is there, for the superuser when
-	// :owner is empty, and closes it to every role but its owner and :others,
-	// a JSON list of those who may create in it too.
+	// :owner is empty, and closes it to every role but its owner, :others, a
+	// JSON list of those who may create in it too, and :guests.
 	pgCreateDatabase = `SELECT format('CREATE DATABASE %I', :'db') || CASE WHEN :'owner' = '' THEN '' ELSE format(' OWNER %I', :'owner') END
   WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;
 SELECT format('GRANT CONNECT, CREATE, TEMPORARY ON DATABASE %I TO %I', :'db', u) FROM json_array_elements_text(:'others'::json) u \gexec
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db', u) FROM json_array_elements_text(:'guests'::json) u \gexec
 `
 	pgDropDatabase = `DROP DATABASE :"db" WITH (FORCE);
 `
@@ -175,11 +176,11 @@ func jsonList(names []string) string {
 }
 
 // createDatabaseScript creates db unless it exists. On PostgreSQL it belongs
-// to owner, or to the superuser when that is "", and coOwners may create in
-// it too; MySQL knows no owner of a database.
-func createDatabaseScript(engine, db, owner string, coOwners []string) script {
+// to owner, or to the superuser when that is "", coOwners may create in it too,
+// and guests may open it; MySQL knows no owner of a database.
+func createDatabaseScript(engine, db, owner string, coOwners []string, guests ...string) script {
 	if engine == EnginePostgres {
-		return script{text: pgCreateDatabase, vars: map[string]string{"db": db, "owner": owner, "others": jsonList(coOwners)}}
+		return script{text: pgCreateDatabase, vars: map[string]string{"db": db, "owner": owner, "others": jsonList(coOwners), "guests": jsonList(guests)}}
 	}
 	return script{text: "CREATE DATABASE IF NOT EXISTS " + mysqlIdent(db) + ";\n"}
 }

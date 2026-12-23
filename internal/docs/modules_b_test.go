@@ -102,7 +102,8 @@ var dnPages = []dnPage{
 	{"backups", "docs/user/modules/backups.md", []string{
 		"restic", "/var/lib/darkpanel-data/restores", "recovery kit", "backups.repo_exists", "backups.busy", "darkpanel agent backup run",
 		// Refusals and plans of a PostgreSQL database's restore point to these sections by their names.
-		"### Restoring large databases", "### Loading a dump by hand", "### Removing a temporary user by hand",
+		"### Restoring large databases", "### Loading a dump by hand", "### Removing a temporary user by hand", "### Letting users into a restored database",
+		"GRANT CONNECT ON DATABASE shop_copy TO reader",
 		"backups.superuser_needed", "backups.load_refused", "A dump is loaded with the rights of the users whose data it is",
 		"Every statement of the dump then runs as the superuser", "only when you trust all of them", "An owner of the database can cause the refusal",
 		"no proof that nobody took it over", "ALTER SYSTEM SET max_locks_per_transaction", "pg_restore -U postgres",

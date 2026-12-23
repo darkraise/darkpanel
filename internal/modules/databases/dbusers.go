@@ -179,19 +179,20 @@ func (m module) answer(ctx context.Context, inst Instance, s script) (facts, err
 	return f, nil
 }
 
-func createDatabase(ctx context.Context, api Execer, inst Instance, db, owner string, coOwners []string) error {
-	_, err := run(ctx, api, inst, createDatabaseScript(inst.Engine, db, owner, coOwners))
+func createDatabase(ctx context.Context, api Execer, inst Instance, db, owner string, coOwners []string, guests ...string) error {
+	_, err := run(ctx, api, inst, createDatabaseScript(inst.Engine, db, owner, coOwners, guests...))
 	return err
 }
 
 // CreateDatabase creates database name in inst unless it is there. On
 // PostgreSQL it belongs to owner, or to the superuser when that is "", is
-// open to coOwners, who may create in it too, and closed to everybody else.
-func CreateDatabase(ctx context.Context, api Execer, inst Instance, name, owner string, coOwners []string) error {
+// open to coOwners, who may create in it too, and to guests, and closed to
+// everybody else.
+func CreateDatabase(ctx context.Context, api Execer, inst Instance, name, owner string, coOwners []string, guests ...string) error {
 	if err := checkIdent(inst.Engine, "/database", name, reservedDatabases[inst.Engine]); err != nil {
 		return err
 	}
-	return createDatabase(ctx, api, inst, name, owner, coOwners)
+	return createDatabase(ctx, api, inst, name, owner, coOwners, guests...)
 }
 
 // databaseCreate has no undo: removing a database is databases.database.drop

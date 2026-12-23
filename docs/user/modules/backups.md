@@ -866,9 +866,12 @@ plan: give users who do not trust each other instances of their own.
 - **Into a new database** the dump is loaded statement by statement. What can
   be loaded stays, and the change fails with a list of what could not. The
   database belongs to the owner of the one that was dumped or, when that was
-  the superuser, to the user who owns most of the dump. The other owners in the
-  plan can open it and create in it. Nobody else can until you add a user for
-  it on the **Databases** tab.
+  the superuser, to the user who owns most of the dump. The others who own
+  something in the dump, or could create in its database, can open the new one
+  and create in it. When it is the lost database that comes back under its
+  name, everybody else who could open it can do so again. A copy under another
+  name is closed to them, and [you let them
+  in](#letting-users-into-a-restored-database).
 
 **Owners.** In a database that is there, a table stays with the user who owns
 it now, also when the dump names another. A table that belongs to `postgres`
@@ -939,6 +942,25 @@ When a restore is cut off, as by a power cut, Darkpanel ends its load and asks
 PostgreSQL what became of it. The change then says whether the database is as it
 was before or holds the whole dump. A new database holds a part of the dump:
 drop it before you use its name again.
+
+### Letting users into a restored database
+
+The plan names the users who could open the database that was dumped, but may
+not open the one it is loaded into: a copy under another name, or a database
+that you made again on a rebuilt host. The restore gives them the rights that
+they have in the dump, on its tables for instance, and leaves it to you to let
+them in. **Add user** on the **Databases** tab is for new names only. For a user
+who is there already, run this on the host, with your names in place of
+`shop-db`, `shop_copy` and `reader`:
+
+```sh
+sudo docker exec darkpanel-db-shop-db psql -U postgres \
+  -c 'GRANT CONNECT ON DATABASE shop_copy TO reader'
+```
+
+A user who is to create schemas there as well needs `CONNECT, CREATE` in place
+of `CONNECT`. Put a name that is not all lower case letters, digits and
+underscores in double quotes.
 
 ### Superuser rights
 

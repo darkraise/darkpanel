@@ -338,7 +338,7 @@ func (l *pgRestore) prepare(ctx context.Context) *pgFailure {
 	left := "; database " + t.db + " is as it was before"
 	if !l.load.inPlace {
 		if err := l.patiently(ctx, func(ctx context.Context) error {
-			return databases.CreateDatabase(ctx, l.api, t.inst, t.db, c.Owner, l.load.others())
+			return databases.CreateDatabase(ctx, l.api, t.inst, t.db, c.Owner, l.load.others(), l.load.guests(t)...)
 		}); err != nil {
 			return failed(fmt.Sprintf("database %s could not be created in instance %s", t.db, t.inst.Name), err, "; nothing was restored")
 		}

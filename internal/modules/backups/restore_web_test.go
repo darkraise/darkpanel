@@ -96,7 +96,7 @@ func TestWebTexts(t *testing.T) {
 			f.Open, f.Bytes, f.Left = 12, 81_340<<20, []string{oldLoader}
 			f.Owners, f.Partitions = append(owners, "postgres"), map[string][]string{}
 			for i, name := range owners {
-				f.Users = append(f.Users, databases.LoadName{Name: name, Plain: true})
+				f.Users = append(f.Users, databases.LoadUser{Name: name, Plain: true})
 				f.Partitions["public "+long("orders", i)] = []string{"public " + long("orders_2026", i)}
 			}
 		})(r)

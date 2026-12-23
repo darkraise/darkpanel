@@ -37,7 +37,7 @@ func FuzzDumpList(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, list []byte, user string, inPlace, superuser bool) {
 		facts := shopFacts()
-		facts.Users = append(facts.Users, LoadName{user, true})
+		facts.Users = append(facts.Users, LoadUser{Name: user, Plain: true})
 		facts.Owners = append(facts.Owners, user)
 		facts.Partitions = map[string][]string{"public a": {"public b", "public a"}, "public b": {"public a", user}}
 		facts.Attached = map[string]string{"public b b_pkey": "public t t_pkey", "public t t_pkey": "public b b_pkey", user: "public a"}

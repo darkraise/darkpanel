@@ -496,6 +496,32 @@ func rightsOutlastALoad(t *testing.T, s liveServer) {
 		s.denied(t, "reader", "copy", "SELECT FROM stock")
 	})
 
+	// A database that was lost comes back open to everybody who could open it: to
+	// an owner who made no table, as one who works with those of another, and to
+	// one who may only read. A copy is open to its owners alone.
+	t.Run("a database that was lost", func(t *testing.T) {
+		s.script(t, createDatabaseScript(EnginePostgres, "lost", "", nil))
+		s.user(t, "keeper", "lost", AccessOwner)
+		s.user(t, "worker", "lost", AccessOwner)
+		s.user(t, "guest", "lost", AccessReadOnly)
+		s.must(t, "keeper", "lost", "CREATE TABLE jobs (id serial PRIMARY KEY); CREATE TABLE hidden (id int); REVOKE ALL ON hidden FROM guest; CREATE SCHEMA more")
+		s.must(t, "worker", "lost", "INSERT INTO jobs DEFAULT VALUES")
+		dump := s.dump(t, "lost")
+		s.super(t, "", "DROP DATABASE lost;\n")
+		for _, db := range []string{"lost", "lost_copy"} {
+			livePG(s).mustRestore(t, dump, db, "lost", false)
+			s.must(t, "worker", db, "INSERT INTO jobs DEFAULT VALUES; CREATE TABLE of_worker (id int); CREATE SCHEMA his")
+			s.must(t, "keeper", db, "INSERT INTO of_worker VALUES (1)")
+			s.denied(t, "app", db, "SELECT 1")
+			if db == "lost_copy" {
+				s.denied(t, "guest", db, "SELECT 1")
+				// What the user page says.
+				s.super(t, "", "GRANT CONNECT ON DATABASE lost_copy TO guest;\n")
+			}
+			s.check(t, "guest", db, []string{"SELECT FROM jobs", "SELECT FROM of_worker"}, []string{"SELECT FROM hidden", "INSERT INTO of_worker VALUES (1)", "CREATE TABLE mine (id int)", "CREATE SCHEMA mine"})
+		}
+	})
+
 	t.Run("a database without the schema public", func(t *testing.T) {
 		s.script(t, createDatabaseScript(EnginePostgres, "bare", "app", nil))
 		s.super(t, "bare", "DROP SCHEMA public;\n")

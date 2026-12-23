@@ -176,7 +176,7 @@ func (l pgLoad) refusal(t inplaceTarget) error {
 // themselves, so they are no part of it.
 func (l pgLoad) state() (string, error) {
 	c := l.choice
-	b, err := json.Marshal([]any{l.inPlace, l.superuser, l.facts.Owner, c.Owner, c.Users, c.IDs, c.ViewIDs, c.Stays, c.Gone, c.Back, c.Left, c.MakePublic})
+	b, err := json.Marshal([]any{l.inPlace, l.superuser, l.facts.Owner, c.Owner, c.Users, c.Guests, c.IDs, c.ViewIDs, c.Stays, c.Gone, c.Back, c.Left, c.MakePublic})
 	return string(b), err
 }
 
@@ -305,14 +305,17 @@ func (l pgLoad) lines(t inplaceTarget, in RestoreInplaceInput, snap resticSnapsh
 	}
 
 	if !l.inPlace {
-		owner, access := c.Owner, "; nobody else can open it"
+		owner, access, rest := c.Owner, "", "; nobody else can open it"
 		if owner == "" {
 			owner = "the superuser"
 		}
 		if others := l.others(); len(others) > 0 {
-			access = ", and " + together(others) + " may open it and create in it; nobody else can"
+			access, rest = ", and "+together(others)+" may open it and create in it", "; nobody else can"
 		}
-		line(" ", "it belongs to %s%s: add a user for it on the Databases tab", owner, access)
+		if guests := l.guests(t); len(guests) > 0 {
+			access, rest = access+", and "+together(guests)+" may open it as before", "; nobody else can"
+		}
+		line(" ", "it belongs to %s%s%s: add a new user for it on the Databases tab", owner, access, rest)
 		if t.db == t.source {
 			line(" ", "applications that use database %s can open it before its data is there; stop them first: the load is given up when one of them "+
 				"holds it up for %d minutes", t.db, int(heldUpLimit.Minutes()))
@@ -335,6 +338,14 @@ func (l pgLoad) lines(t inplaceTarget, in RestoreInplaceInput, snap resticSnapsh
 				thousands((c.Locks+99)/100*100), thousands(sure), locksFor(c.Locks, f))
 		}
 	}
+	if len(c.Guests) > 0 && len(l.guests(t)) == 0 {
+		may := "may not open database " + t.db
+		if l.inPlace {
+			may += " now"
+		}
+		line(" ", `%s could open the database that was dumped and %s: to let %s in, run GRANT CONNECT, as the user page shows under "Letting users into a restored database"`,
+			together(c.Guests), may, plural(len(c.Guests), "that user", "them"))
+	}
 	dump := snap.Summary.TotalBytesProcessed
 	switch need, guess := l.room(dump); {
 	case free < need:
@@ -353,6 +364,16 @@ func (l pgLoad) lines(t inplaceTarget, in RestoreInplaceInput, snap resticSnapsh
 // others are the users beside the owner of a database that the restore makes.
 func (l pgLoad) others() []string {
 	return slices.DeleteFunc(slices.Clone(l.choice.Users), func(u string) bool { return u == l.choice.Owner })
+}
+
+// guests are the users beside those that a database which the restore makes is
+// open to. The one that was dumped comes back with them, a copy under another
+// name does not.
+func (l pgLoad) guests(t inplaceTarget) []string {
+	if l.inPlace || t.db != t.source {
+		return nil
+	}
+	return l.choice.Guests
 }
 
 // superusersOwn are those who own something in the database now and are no

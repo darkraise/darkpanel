@@ -225,7 +225,7 @@ var dumpListLine = lazyregexp.New(`^([0-9]+); ([0-9]+) ([0-9]+) (.+)$`)
 
 // parseDumpList reads the list that DumpListCmd printed. users are those of
 // the instance, by which an owner is told from the end of a name.
-func parseDumpList(list []byte, users []LoadName) ([]dumpEntry, error) {
+func parseDumpList(list []byte, users []LoadUser) ([]dumpEntry, error) {
 	if len(list) > MaxDumpText {
 		return nil, errDumpListLong
 	}
@@ -301,8 +301,14 @@ type LoadChoice struct {
 	// superuser.
 	Owner string
 	// Users are the ones whose data the dump touches, the database's owner
-	// first and then by name.
+	// first and then by name. Of a new database they are also the ones who could
+	// create in the one that was dumped: such a user may own nothing there, and
+	// gives the others rights on what he makes later.
 	Users []string
+	// Guests are the other users of whom the dump tells that they could open its
+	// database. They may not open the one it is loaded into: the one that is
+	// there does not let them in, or the restore makes it.
+	Guests []string
 	// Loaders are the loaders of earlier restores that the dump names, because
 	// one was still there when it was taken, or that own something in the
 	// database now. A restore makes them again for as long as its load takes.
@@ -387,7 +393,7 @@ func ChooseLoad(list, rights []byte, f LoadFacts, inPlace, superuser bool) (Load
 	}
 
 	var c LoadChoice
-	named := scanNames(rights)
+	named, opened := scanNames(rights), scanOpeners(rights)
 	c.Known = slices.Concat(named.users, named.grantors)
 	for _, e := range all {
 		if e.owner != "" {
@@ -421,7 +427,15 @@ func ChooseLoad(list, rights []byte, f LoadFacts, inPlace, superuser bool) (Load
 	for _, u := range f.Users {
 		ordinary[u.Name] = u.Plain
 	}
-	owner := c.chooseUsers(entries, f, ordinary, dumpOwner, inPlace)
+	owner := c.chooseUsers(entries, f, ordinary, opened.by, dumpOwner, inPlace)
+	for _, u := range f.Users {
+		_, could := opened.by[u.Name]
+		if (could || opened.all || u.Name == dumpOwner) && !u.Opens && !serverRole(u.Name) && slices.Contains(c.Known, u.Name) &&
+			(inPlace || !slices.Contains(c.Users, u.Name)) {
+			c.Guests = append(c.Guests, u.Name)
+		}
+	}
+	slices.Sort(c.Guests)
 	ours := func(user string) bool {
 		if user == "pg_database_owner" {
 			user = owner
@@ -540,9 +554,15 @@ func serverRole(name string) bool { return strings.HasPrefix(name, "pg_") }
 // chooseUsers sets the ordinary users whose data entries touch and the owner
 // of a database that the restore makes, and answers who the database's owner
 // is then. An entry of default rights makes nobody a user: it is about
-// objects that somebody may make some day.
-func (c *LoadChoice) chooseUsers(entries []dumpEntry, f LoadFacts, ordinary map[string]bool, dumpOwner string, inPlace bool) string {
+// objects that somebody may make some day, and anybody can have some. creates
+// is true for those who could create in the database that was dumped.
+func (c *LoadChoice) chooseUsers(entries []dumpEntry, f LoadFacts, ordinary, creates map[string]bool, dumpOwner string, inPlace bool) string {
 	owns := map[string]int{}
+	for u, may := range creates {
+		if may && ordinary[u] && !inPlace {
+			owns[u] = 0
+		}
+	}
 	for _, e := range entries {
 		if ordinary[e.owner] && e.kind.name != "DEFAULT ACL" {
 			owns[e.owner]++
@@ -905,6 +925,42 @@ func scanNames(text []byte) dumpNames {
 		}
 	}
 	return n
+}
+
+// dumpOpeners are who could open the database that was dumped: the users with
+// a right of their own, true for those who could create in it too, and all when
+// nobody has taken from everybody what PostgreSQL gives.
+type dumpOpeners struct {
+	by  map[string]bool
+	all bool
+}
+
+// scanOpeners reads them from the rights of a dump.
+func scanOpeners(text []byte) dumpOpeners {
+	o := dumpOpeners{by: map[string]bool{}, all: true}
+	for statement := range sqlStatements(string(text)) {
+		end := len(statement)
+		if end > 3 && begins(statement[end-3:], "WITH", "GRANT", "OPTION") {
+			end -= 3
+		}
+		on := slices.IndexFunc(statement[:end], func(w sqlWord) bool { return w.is("ON") })
+		gives := begins(statement, "GRANT")
+		if !gives && !begins(statement, "REVOKE") || on < 0 || on+2 >= end || !statement[on+1].is("DATABASE") {
+			continue
+		}
+		of := func(right string) bool {
+			return slices.ContainsFunc(statement[1:on], func(w sqlWord) bool { return w.is(right) || w.is("ALL") })
+		}
+		switch who := statement[end-1]; {
+		case who.is("PUBLIC"):
+			if of("CONNECT") {
+				o.all = gives
+			}
+		case gives && (of("CONNECT") || of("CREATE")):
+			o.by[who.text] = o.by[who.text] || of("CREATE")
+		}
+	}
+	return o
 }
 
 // emptyView reads the view that pg_dump makes in place of one grouped by a

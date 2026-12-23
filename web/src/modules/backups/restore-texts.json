@@ -65,7 +65,7 @@
       },
       {
         "op": " ",
-        "text": "it belongs to app, and web may open it and create in it; nobody else can: add a user for it on the Databases tab"
+        "text": "it belongs to app, and web may open it and create in it; nobody else can: add a new user for it on the Databases tab"
       }
     ],
     "superuser": [
@@ -142,6 +142,10 @@
       {
         "op": " ",
         "text": "the load takes about 9,500 locks and the instance is sure of 6,400; when they run out, nothing is changed. To be sure, raise max_locks_per_transaction to 128 first, as the user page shows under \"Restoring large databases\""
+      },
+      {
+        "op": " ",
+        "text": "tenant_00_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_01_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_02_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_03_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_04_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_05_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_06_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_07_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_08_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_09_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm and 30 more could open the database that was dumped and may not open database shop now: to let them in, run GRANT CONNECT, as the user page shows under \"Letting users into a restored database\""
       },
       {
         "op": " ",

@@ -56,10 +56,10 @@ func listOf(lines ...string) []byte {
 	return []byte(b.String())
 }
 
-func ordinaryUsers(names ...string) []LoadName {
-	out := []LoadName{{Name: "postgres"}, {Name: "pg_monitor"}, {Name: "pg_database_owner"}}
+func ordinaryUsers(names ...string) []LoadUser {
+	out := []LoadUser{{Name: "postgres", Opens: true}, {Name: "pg_monitor"}, {Name: "pg_database_owner"}}
 	for _, n := range names {
-		out = append(out, LoadName{Name: n, Plain: true})
+		out = append(out, LoadUser{Name: n, Plain: true})
 	}
 	return out
 }
@@ -628,7 +628,7 @@ func TestChoosePartitionsThatGo(t *testing.T) {
 // which the plan says. One that belongs to an ordinary user stays his.
 func TestChooseTablesThatGoBack(t *testing.T) {
 	f := shopFacts()
-	f.Users = append(f.Users, LoadName{Name: "dba"})
+	f.Users = append(f.Users, LoadUser{Name: "dba"})
 	f.Relations = map[string]LoadRelation{
 		"public a": {Kind: "r", Owner: "app"}, "public b": {Kind: "r", Owner: "web"}, "public of\npostgres": {Kind: "p", Owner: "postgres"}, "public v": {Kind: "v", Owner: "dba"},
 		"s m": {Kind: "m", Owner: testLoader}, "public other": {Kind: "r", Owner: "postgres"}, "public k": {Kind: "v", Owner: "postgres"},
@@ -682,6 +682,44 @@ GRANT SELECT ON TABLE public.a TO reader; GRANT SELECT(i) ON TABLE public.a TO c
 		}
 		if !slices.Equal(c.Again, again) || !slices.Equal(c.Remade, remade) {
 			t.Errorf("newer %t: made again are %v and %q, want %v and %q", newer, c.Again, c.Remade, again, remade)
+		}
+	}
+}
+
+// Whoever could create in the database that was dumped is a user of a new one,
+// as an owner who works with the tables of another. The other ones who could
+// open it are guests: with a right of their own, or everybody whom the dump
+// names when it was open to all.
+func TestChooseWhoMayOpen(t *testing.T) {
+	const closed = "REVOKE CONNECT,TEMPORARY ON DATABASE shop FROM PUBLIC;\n"
+	lines := []string{"DATABASE - shop app", "ACL - DATABASE shop app", "TABLE public a app", "ACL public TABLE a app", "DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES worker"}
+	for _, tt := range []struct {
+		name, rights  string
+		inPlace       bool
+		users, guests []string
+	}{
+		{"closed to others", closed + `GRANT ALL ON DATABASE shop TO worker; GRANT CONNECT ON DATABASE shop TO reader; GRANT CONNECT ON DATABASE shop TO "The ON Viewer" WITH GRANT OPTION;
+GRANT CREATE,CONNECT ON DATABASE shop TO dba; GRANT SELECT ON TABLE public.a TO clerk; GRANT CONNECT ON DATABASE shop TO gone;`, false, []string{"app", "worker"}, []string{"The ON Viewer", "dba", "reader"}},
+		{"open to everybody", `GRANT SELECT ON TABLE public.a TO clerk; GRANT SELECT ON TABLE public.a TO pg_monitor; GRANT SELECT ON TABLE public.a TO PUBLIC; GRANT CREATE ON DATABASE shop TO worker;`,
+			false, []string{"app", "worker"}, []string{"clerk"}},
+		{"open, but for temporary tables", "REVOKE TEMPORARY ON DATABASE shop FROM PUBLIC; GRANT SELECT ON TABLE public.a TO clerk;", false, []string{"app"}, []string{"clerk", "worker"}},
+		{"open again", closed + `GRANT CONNECT ON DATABASE shop TO PUBLIC; GRANT CONNECT ON DATABASE shop TO "PUBLIC"; GRANT SELECT ON TABLE public.a TO clerk;`, false, []string{"app"}, []string{"clerk", "worker"}},
+		{"in place", closed + "GRANT ALL ON DATABASE shop TO worker; GRANT CONNECT ON DATABASE shop TO reader; GRANT CONNECT ON DATABASE shop TO boss;", true, []string{"app"}, []string{"worker"}},
+	} {
+		f := shopFacts()
+		f.Users = append(ordinaryUsers("app", "web", "reader", "worker", "clerk", "The ON Viewer"), LoadUser{Name: "dba"}, LoadUser{Name: "boss", Opens: true})
+		if !tt.inPlace {
+			f.Owner, f.Owners = "", nil
+		}
+		for i, u := range f.Users {
+			f.Users[i].Opens = u.Opens || tt.inPlace && (u.Name == "app" || u.Name == "reader")
+		}
+		c, err := ChooseLoad(listOf(lines...), []byte(tt.rights), f, tt.inPlace, false)
+		if err != nil || !slices.Equal(c.Users, tt.users) || !slices.Equal(c.Guests, tt.guests) {
+			t.Errorf("%s: the users are %q and the guests %q (%v), want %q and %q", tt.name, c.Users, c.Guests, err, tt.users, tt.guests)
+		}
+		if gives := slices.Contains(c.IDs, 5); gives != slices.Contains(tt.users, "worker") {
+			t.Errorf("%s: the rights that worker gives on later tables are loaded: %t", tt.name, gives)
 		}
 	}
 }
@@ -850,7 +888,7 @@ func TestChooseUserNamedLikeALoader(t *testing.T) {
 	for _, name := range []string{testLoader, testLoader + "-owners"} {
 		for _, plain := range []bool{true, false} {
 			f := shopFacts()
-			f.Users, f.Owners = append(f.Users, LoadName{name, plain}), append(f.Owners, name)
+			f.Users, f.Owners = append(f.Users, LoadUser{Name: name, Plain: plain}), append(f.Owners, name)
 			c := choose(t, f, true, false, "TABLE public a app", "TABLE public b "+name)
 			c.ReadNames([]byte("GRANT SELECT ON TABLE public.a TO \""+name+"\";\n"), f, false)
 			users, need := []string{"app", name}, []string(nil)
@@ -915,7 +953,7 @@ func TestReadersCostLittle(t *testing.T) {
 	var lines []string
 	for i := range 20 {
 		name := fmt.Sprintf("public p%d", i)
-		f.Users = append(f.Users, LoadName{name, true})
+		f.Users = append(f.Users, LoadUser{Name: name, Plain: true})
 		f.Relations[name] = LoadRelation{Kind: "r"}
 		lines = append(lines, fmt.Sprintf("SCHEMA - s%d app", i))
 	}

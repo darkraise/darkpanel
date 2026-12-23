@@ -364,7 +364,11 @@ func (pg livePG) restore(t *testing.T, dump []byte, r liveRestore) (LoadChoice, 
 			}
 		}
 	}
-	pg.prepare(t, c, r.db, loader, r.superuser, inPlace)
+	made := c
+	if r.db != r.source {
+		made.Guests = nil
+	}
+	pg.prepare(t, made, r.db, loader, r.superuser, inPlace)
 	if !inPlace {
 		rights = record(func() (string, error) { return NewTableRights(t.Context(), pg.api, pg.inst, r.db) })
 	}
@@ -396,7 +400,7 @@ func (pg livePG) prepare(t *testing.T, c LoadChoice, db, loader string, superuse
 	ctx := t.Context()
 	if !inPlace {
 		others := slices.DeleteFunc(slices.Clone(c.Users), func(u string) bool { return u == c.Owner })
-		if err := createDatabase(ctx, pg.api, pg.inst, db, c.Owner, others); err != nil {
+		if err := createDatabase(ctx, pg.api, pg.inst, db, c.Owner, others, c.Guests...); err != nil {
 			t.Fatal(err)
 		}
 	}

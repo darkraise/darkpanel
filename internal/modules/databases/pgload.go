@@ -196,8 +196,10 @@ const (
         WHERE current_database() = :'db' AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
           AND NOT EXISTS (SELECT FROM pg_depend e WHERE e.classid = c.class AND e.objid = c.oid AND e.deptype = 'e')
       UNION SELECT lomowner FROM pg_largeobject_metadata WHERE current_database() = :'db') x(o)), '[]'::json),
-  'users', (SELECT json_agg(json_build_object('name', name, 'plain', plain)) FROM (
-      SELECT r.rolname, r.rolvaliduntil, ` + pgOrdinary + ` FROM pg_roles r) u(name, until, plain)
+  'users', (SELECT json_agg(json_build_object('name', name, 'plain', plain, 'opens', opens)) FROM (
+      SELECT r.rolname, r.rolvaliduntil, ` + pgOrdinary + `,
+        r.rolsuper OR EXISTS (SELECT FROM pg_database WHERE datname = :'db' AND has_database_privilege(r.oid, oid, 'CONNECT'))
+      FROM pg_roles r) u(name, until, plain, opens)
     WHERE NOT plain OR until IS DISTINCT FROM to_timestamp(0) OR name !~ '^` + loaderName + `(` + helperSuffix + `)?$'),
   'noInherit', COALESCE((SELECT json_agg(rolname) FROM pg_roles
     WHERE NOT rolinherit AND current_setting('server_version_num')::int < 160000), '[]'::json),
@@ -365,10 +367,10 @@ type LoadFacts struct {
 	Open int
 	// Full tells that the database's own limit lets no more users connect.
 	Full bool
-	// Users are the instance's roles but its loaders, plain when an ordinary
-	// user, and Offered the extensions its image has, plain when an ordinary
-	// user may create them.
-	Users, Offered []LoadName
+	// Users are the instance's roles but its loaders, and Offered the
+	// extensions its image has, plain when an ordinary user may create them.
+	Users   []LoadUser
+	Offered []LoadName
 	// Owners are the users who own something in the database now, Extensions
 	// those it has, Left the loaders of earlier restores, and NoInherit the
 	// roles that a load cannot let create where it lets the others.
@@ -399,10 +401,17 @@ type LoadRelation struct {
 	Columns, Fixed []string
 }
 
-// LoadName is a role or an extension.
+// LoadName is an extension.
 type LoadName struct {
 	Name  string
 	Plain bool
+}
+
+// LoadUser is a role, Plain when it is an ordinary user. It Opens the database
+// when it may connect to it now, as every superuser may.
+type LoadUser struct {
+	Name         string
+	Plain, Opens bool
 }
 
 // LoadSchema is a schema of a database.

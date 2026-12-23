@@ -163,12 +163,12 @@ func (a *askedPG) databases() []string {
 
 func TestReadLoadFacts(t *testing.T) {
 	const doc = `{"owner":"app","bytes":7340032,"open":2,"full":true,"sessions":100,"locksEach":64,"owners":["app","postgres"],` +
-		`"users":[{"name":"app","plain":true},{"name":"postgres","plain":false}],"noInherit":["app"],"schemas":[{"name":"public","owner":"pg_database_owner"}],` +
+		`"users":[{"name":"app","plain":true,"opens":false},{"name":"postgres","plain":false,"opens":true}],"noInherit":["app"],"schemas":[{"name":"public","owner":"pg_database_owner"}],` +
 		`"partitions":{"public ev":["public ev_1"]},"attached":{"public ev_1_i":"public ev_i"},"relations":{"public v":{"oid":4294967295,"kind":"v","owner":"app","columns":["id integer"],"fixed":null},` +
 		`"public t":{"oid":16386,"kind":"r","owner":"postgres","columns":["id","n"],"fixed":["id"]}},` +
 		`"left":["` + testLoader + `"],"extensions":null,"offered":[{"name":"hstore","plain":true}]}`
 	want := LoadFacts{Owner: "app", Bytes: 7340032, Open: 2, Full: true, Sessions: 100, LocksEach: 64, Owners: []string{"app", "postgres"},
-		Users: []LoadName{{"app", true}, {"postgres", false}}, NoInherit: []string{"app"}, Schemas: []LoadSchema{{"public", "pg_database_owner"}},
+		Users: []LoadUser{{"app", true, false}, {"postgres", false, true}}, NoInherit: []string{"app"}, Schemas: []LoadSchema{{"public", "pg_database_owner"}},
 		Partitions: map[string][]string{"public ev": {"public ev_1"}}, Attached: map[string]string{"public ev_1_i": "public ev_i"}, Left: []string{testLoader}, Offered: []LoadName{{"hstore", true}},
 		Relations: map[string]LoadRelation{"public v": {OID: 4294967295, Kind: "v", Owner: "app", Columns: []string{"id integer"}},
 			"public t": {OID: 16386, Kind: "r", Owner: "postgres", Columns: []string{"id", "n"}, Fixed: []string{"id"}}}}

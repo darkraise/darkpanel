@@ -22,7 +22,7 @@ import (
 
 // pgFake is the PostgreSQL of a dumpFake as a restore uses it. It keeps what
 // was done to it, in order, one text for each script or program: "facts
-// <db>", "list", "names", "create <db> of <owner> for <others>", "public
+// <db>", "list", "names", "create <db> of <owner> for <others>", with ", open to <guests>", "public
 // <db>", "user <loader> of <users>", "load <db> as <user> [in place]", "views
 // <db>", "end <xid>", "remove <loader>", "empty <db>", "drop <db>" and, of what
 // comes before the load, "dump <db>" and "rights <db>", with " after <rights>"
@@ -105,7 +105,8 @@ func newPGFake(f *dumpFake) *pgFake {
 		f: f, list: pgListOfShop, reads: 4, listExit: 1, breaks: map[string]error{}, ends: "aborted", rights: noRightsAtAll, objects: map[string]int{}, fails: map[string]*failing{}, budget: map[string]time.Duration{},
 		facts: databases.LoadFacts{
 			Owner: "app", Bytes: 50 << 20, Sessions: 100, LocksEach: 64,
-			Users:      []databases.LoadName{{Name: "postgres"}, {Name: "pg_monitor"}, {Name: "app", Plain: true}, {Name: "web", Plain: true}, {Name: "reader", Plain: true}},
+			Users: []databases.LoadUser{{Name: "postgres", Opens: true}, {Name: "pg_monitor"}, {Name: "app", Plain: true, Opens: true},
+				{Name: "web", Plain: true, Opens: true}, {Name: "reader", Plain: true, Opens: true}},
 			Offered:    []databases.LoadName{{Name: "plpgsql", Plain: true}, {Name: "pgcrypto", Plain: true}},
 			Owners:     []string{"app", "web"},
 			Extensions: []string{"plpgsql"},
@@ -310,6 +311,10 @@ func (p *pgFake) exec(ctx context.Context, ec dockerapi.ExecCreate, stdin io.Rea
 		}
 		if !slices.Contains(p.databases(), db) {
 			facts.Owner, facts.Owners, facts.Relations, facts.Partitions, facts.Open = "", nil, nil, nil, 0
+			facts.Users = slices.Clone(facts.Users)
+			for i, u := range facts.Users {
+				facts.Users[i].Opens = u.Name == "postgres"
+			}
 		}
 		if !slices.Contains(p.databases(), variable(ec.Cmd, "of")) {
 			facts.Bytes = 0
@@ -321,6 +326,9 @@ func (p *pgFake) exec(ctx context.Context, ec dockerapi.ExecCreate, stdin io.Rea
 		return run("facts "+db, string(answer))
 	case strings.Contains(in, "CREATE DATABASE %I"):
 		what := "create " + db + " of " + variable(ec.Cmd, "owner") + " for " + variable(ec.Cmd, "others")
+		if guests := variable(ec.Cmd, "guests"); guests != "[]" {
+			what += ", open to " + guests
+		}
 		stderr, failed := p.do(ctx, what)
 		if failed {
 			return complain(3, stderr, nil)

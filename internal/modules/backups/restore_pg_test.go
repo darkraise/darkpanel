@@ -123,19 +123,28 @@ func TestPlanLoadsAsOwners(t *testing.T) {
 			"  database shop is not touched",
 			"  users app and web load the dump, statement by statement: what fails is named, and the rest stays",
 			"  while it loads, code in the dump can use the rights of each of them: app, web",
-			"  it belongs to app, and web may open it and create in it; nobody else can: add a user for it on the Databases tab",
+			"  it belongs to app, and web may open it and create in it; nobody else can: add a new user for it on the Databases tab",
 		}},
 		{"into a new database, of one user", intoCopy, []func(*dbRig){alone}, []string{
 			"+ database shop_copy is created in instance pg1 and loaded from the dump of shop in " + from,
 			"  database shop is not touched",
 			"  user app loads the dump, statement by statement: what fails is named, and the rest stays",
-			"  it belongs to app; nobody else can open it: add a user for it on the Databases tab",
+			"  it belongs to app; nobody else can open it: add a new user for it on the Databases tab",
 		}},
 		{"a database the instance no longer has", overShop, []func(*dbRig){func(r *dbRig) { r.inst.names["darkpanel-db-pg1"] = []string{"other"} }}, []string{
 			"+ database shop, which instance pg1 does not have, is created and loaded from " + from,
 			"  users app and web load the dump, statement by statement: what fails is named, and the rest stays",
 			"  while it loads, code in the dump can use the rights of each of them: app, web",
-			"  it belongs to app, and web may open it and create in it; nobody else can: add a user for it on the Databases tab", early,
+			"  it belongs to app, and web may open it and create in it; nobody else can: add a new user for it on the Databases tab", early,
+		}},
+		{"the same, with users who own nothing in it", overShop, []func(*dbRig){holding("1259 TABLE public orders app", "0 ACL - DATABASE shop app"), onPG(func(p *pgFake) {
+			p.names = "REVOKE ALL ON DATABASE shop FROM PUBLIC;\nGRANT ALL ON DATABASE shop TO web;\nGRANT CONNECT ON DATABASE shop TO reader;\n"
+			p.f.names["darkpanel-db-pg1"] = []string{"other"}
+		})}, []string{
+			"+ database shop, which instance pg1 does not have, is created and loaded from " + from,
+			"  users app and web load the dump, statement by statement: what fails is named, and the rest stays",
+			"  while it loads, code in the dump can use the rights of each of them: app, web",
+			"  it belongs to app, and web may open it and create in it, and reader may open it as before; nobody else can: add a new user for it on the Databases tab", early,
 		}},
 		{"the same of an unconfirmed dump, which needs a new name", RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "database", NewName: "shop"},
 			[]func(*dbRig){func(r *dbRig) {
@@ -145,7 +154,7 @@ func TestPlanLoadsAsOwners(t *testing.T) {
 				"+ database shop is created in instance pg1 and loaded from the dump of shop in " + from,
 				"  users app and web load the dump, statement by statement: what fails is named, and the rest stays",
 				"  while it loads, code in the dump can use the rights of each of them: app, web",
-				"  it belongs to app, and web may open it and create in it; nobody else can: add a user for it on the Databases tab", early,
+				"  it belongs to app, and web may open it and create in it; nobody else can: add a new user for it on the Databases tab", early,
 				"  this host has no record that the dump finished; if it was cut short, the new database holds only a part, and the change says so",
 			}},
 	} {
@@ -165,6 +174,15 @@ func TestPlanLoadsAsOwners(t *testing.T) {
 // Every line stands in its case and in no other: the plan of a case has the
 // lines of the plain one and, beside or in place of some, its own.
 func TestPlanLines(t *testing.T) {
+	// The dump tells that worker could create in its database and reader open it.
+	openedBefore := func(r *dbRig) {
+		holding("1259 TABLE public orders app", "1259 TABLE public carts web", "0 ACL - DATABASE shop app")(r)
+		r.inst.pg.set(func(p *pgFake) {
+			p.names = "REVOKE CONNECT,TEMPORARY ON DATABASE shop FROM PUBLIC;\nGRANT ALL ON DATABASE shop TO worker;\nGRANT CONNECT ON DATABASE shop TO reader;\n"
+			p.facts.Users = append(slices.Clone(p.facts.Users[:4]), databases.LoadUser{Name: "reader", Plain: true}, databases.LoadUser{Name: "worker", Plain: true})
+		})
+	}
+	const letIn = `: to let %s in, run GRANT CONNECT, as the user page shows under "Letting users into a restored database"`
 	size := func(bytes int64) func(r *dbRig) {
 		return func(r *dbRig) { r.fake.snap["summary"] = map[string]any{"total_bytes_processed": bytes} }
 	}
@@ -209,8 +227,20 @@ func TestPlanLines(t *testing.T) {
 		{"an instance that is newer than the dump", overShop, []func(*dbRig){func(r *dbRig) {
 			r.exec(`UPDATE databases_instances SET created_at = ? WHERE name = 'pg1'`, agentT0.Add(-time.Minute).Format(timeFormat))
 		}}, []string{"  tables that were made again since the dump are closed again to the users to whom it closes them: public.carts, public.orders"}, nil},
+		{"users whom the database does not let in", overShop, []func(*dbRig){openedBefore},
+			[]string{"  reader and worker could open the database that was dumped and may not open database shop now" + fmt.Sprintf(letIn, "them")}, nil},
+		{"users who could open it before, in a copy", intoCopy, []func(*dbRig){openedBefore}, []string{
+			"  users app, web and worker load the dump, statement by statement: what fails is named, and the rest stays",
+			"  while it loads, code in the dump can use the rights of each of them: app, web, worker",
+			"  it belongs to app, and web and worker may open it and create in it; nobody else can: add a new user for it on the Databases tab",
+			"  reader could open the database that was dumped and may not open database shop_copy" + fmt.Sprintf(letIn, "that user"),
+		}, []string{
+			"  users app and web load the dump, statement by statement: what fails is named, and the rest stays",
+			"  while it loads, code in the dump can use the rights of each of them: app, web",
+			"  it belongs to app, and web may open it and create in it; nobody else can: add a new user for it on the Databases tab",
+		}},
 		{"tables that the superuser owns now", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) {
-			f.Users = append(f.Users, databases.LoadName{Name: "dba"})
+			f.Users = append(f.Users, databases.LoadUser{Name: "dba"})
 			f.Relations = map[string]databases.LoadRelation{"public orders": {Kind: "r", Owner: "postgres"}, "public carts": {Kind: "r", Owner: "dba"}}
 		})}, []string{"~ tables that belong to dba and postgres now go to their owner in the dump: public.carts (web), public.orders (app)"}, nil},
 		{"tables that another ordinary user owns now", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) {
@@ -246,11 +276,11 @@ func TestPlanLines(t *testing.T) {
 		{"the superuser's rights for a new database", asSuperuser(intoCopy), []func(*dbRig){holding("1259 TABLE public orders postgres")}, []string{
 			"  the superuser loads the dump, statement by statement: what fails is named, and the rest stays",
 			"~ every statement of the dump runs as the superuser of instance pg1: whoever made the dump, or owned something in the database, can take over the instance with its 2 databases and run programs in its container",
-			"  it belongs to the superuser; nobody else can open it: add a user for it on the Databases tab",
+			"  it belongs to the superuser; nobody else can open it: add a new user for it on the Databases tab",
 		}, []string{
 			"  users app and web load the dump, statement by statement: what fails is named, and the rest stays",
 			"  while it loads, code in the dump can use the rights of each of them: app, web",
-			"  it belongs to app, and web may open it and create in it; nobody else can: add a user for it on the Databases tab",
+			"  it belongs to app, and web may open it and create in it; nobody else can: add a new user for it on the Databases tab",
 		}},
 		{"the superuser's rights without need", asSuperuser(overShop), nil, []string{
 			"  the superuser loads the dump, in one transaction: when a statement fails, database shop is not changed",
@@ -355,7 +385,7 @@ func TestPlanLoadRefused(t *testing.T) {
 		{"rights and policies that are too long", []func(*dbRig){holding(table, "0 ACL public TABLE orders app"), names(strings.Repeat("-- comment\n", databases.MaxDumpText/10))},
 			"the list of this dump is longer than Darkpanel reads" + byHand, "=", true},
 		{"an owner that two users fit", []func(*dbRig){holding("1259 TABLE public a old web"), onPG(func(p *pgFake) {
-			p.facts.Users = append(p.facts.Users, databases.LoadName{Name: "old web", Plain: true})
+			p.facts.Users = append(p.facts.Users, databases.LoadUser{Name: "old web", Plain: true})
 		})}, "the list of this dump names an owner that two users fit" + byHand, "=", true},
 		{"nothing but rights", []func(*dbRig){holding("0 ACL - SCHEMA public pg_database_owner", "826 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES app")},
 			"the dump holds no tables or other objects, so there is nothing to restore", "=", true},
@@ -562,6 +592,10 @@ func TestRestoreSteps(t *testing.T) {
 		{"in place, with one that the dump names", overShop, []func(*dbRig){holding("1259 TABLE public orders app", "1259 TABLE public its_own "+oldLoader)}, []string{
 			"exists shop", "facts shop", "list", "dump shop", "rights shop", `user ` + oldLoader + ` of ["app","web"]`, `user LOADER of ["app","web","` + oldLoader + `"]`, "load shop as LOADER in place",
 			"give back none in shop", "remove LOADER", "remove " + oldLoader}},
+		{"a database that is gone", overShop, []func(*dbRig){holding("1259 TABLE public orders app", "0 ACL - DATABASE shop app"), onPG(func(p *pgFake) {
+			p.names = "REVOKE ALL ON DATABASE shop FROM PUBLIC;\nGRANT ALL ON DATABASE shop TO web;\nGRANT CONNECT ON DATABASE shop TO reader;\n"
+			p.f.names["darkpanel-db-pg1"] = []string{"other"}
+		})}, []string{"exists shop", "facts shop", "list", "names", `create shop of app for ["web"], open to ["reader"]`, "rights shop", `user LOADER of ["app","web"]`, "load shop as LOADER", "remove LOADER"}},
 		{"into a new database", intoCopy, []func(*dbRig){holding(withViews...)}, []string{
 			"exists shop_copy", "facts shop_copy", "list", `create shop_copy of app for ["web"]`, "rights shop_copy", `user LOADER of ["app","web"]`, "load shop_copy as LOADER", "views shop_copy", "remove LOADER"}},
 	} {
@@ -590,9 +624,9 @@ func TestRestoreSteps(t *testing.T) {
 			}
 			// The engine plans again before the change begins.
 			got := r.inst.pg.done(true)
-			if again := slices.Index(got, "list"); again >= 0 {
-				got = got[again+1:]
-			}
+			asks := func(what string) bool { return strings.HasPrefix(what, "exists ") }
+			got = got[1+slices.IndexFunc(got, asks):]
+			got = got[slices.IndexFunc(got, asks):]
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("the restore did\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
 			}
@@ -681,7 +715,7 @@ func TestRestoreStateChanged(t *testing.T) {
 		{"an extension that the dump would have made", overShop, facts(func(f *databases.LoadFacts) { f.Extensions = append(f.Extensions, "pgcrypto") }), errcode.PlanStateChanged},
 		{"a user who owns something", overShop, facts(func(f *databases.LoadFacts) { f.Owners = append(f.Owners, "reader") }), errcode.PlanStateChanged},
 		{"a table's owner is not ordinary now", overShop, facts(func(f *databases.LoadFacts) {
-			f.Users = append(slices.Clone(f.Users[:3]), databases.LoadName{Name: "web"})
+			f.Users = append(slices.Clone(f.Users[:3]), databases.LoadUser{Name: "web"})
 		}), errcode.PlanStateChanged},
 		{"a partition", overShop, facts(func(f *databases.LoadFacts) {
 			f.Partitions = map[string][]string{"public orders": {"public orders_new"}}
@@ -737,6 +771,7 @@ func TestLoadState(t *testing.T) {
 		"who owns the database":         func(l *pgLoad) { l.facts.Owner = "web" },
 		"who owns a new one":            func(l *pgLoad) { l.choice.Owner = "web" },
 		"the users":                     func(l *pgLoad) { l.choice.Users = []string{"app", "web"} },
+		"who may open a new one":        func(l *pgLoad) { l.choice.Guests = []string{"reader"} },
 		"the order of the entries":      func(l *pgLoad) { l.choice.IDs = []int{2, 1} },
 		"the views":                     func(l *pgLoad) { l.choice.ViewIDs = nil },
 		"what stays":                    func(l *pgLoad) { l.choice.Stays = nil },
@@ -1818,8 +1853,8 @@ func raising(users ...string) func(r *dbRig) {
 			r.inst.pg.set(func(p *pgFake) {
 				p.facts.Users = slices.Clone(p.facts.Users)
 				for _, name := range users {
-					p.facts.Users = slices.DeleteFunc(p.facts.Users, func(u databases.LoadName) bool { return u.Name == name })
-					p.facts.Users = append(p.facts.Users, databases.LoadName{Name: name})
+					p.facts.Users = slices.DeleteFunc(p.facts.Users, func(u databases.LoadUser) bool { return u.Name == name })
+					p.facts.Users = append(p.facts.Users, databases.LoadUser{Name: name})
 				}
 			})
 		}
