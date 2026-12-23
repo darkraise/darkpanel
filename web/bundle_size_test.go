@@ -15,6 +15,9 @@ import (
 // recorded baseline, gzipped.
 const startGrowthLimit = 30 * 1024
 
+// dnsLimit is how large the chunk of the DNS pages may be, gzipped.
+const dnsLimit = 18 * 1024
+
 var (
 	// mainScript finds the entry chunk index.html loads.
 	mainScript = regexp.MustCompile(`<script[^>]+src="/(assets/index-[^"]+\.js)"`)
@@ -103,6 +106,29 @@ func TestMainBundleSize(t *testing.T) {
 	t.Logf("%d scripts at start: %d bytes gzipped", len(seen), total)
 	if limit := baseline.StartGzipBytes + startGrowthLimit; total > limit {
 		t.Errorf("the %d scripts loaded at start are %d bytes gzipped, over the limit %d (baseline %d + %d)", len(seen), total, limit, baseline.StartGzipBytes, startGrowthLimit)
+	}
+}
+
+// TestDNSBundleSize keeps the DNS pages in one chunk of their own, within its limit.
+func TestDNSBundleSize(t *testing.T) {
+	chunks, err := fs.Glob(Dist, "dist/assets/dns-pages-*.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.Stat(Dist, "dist/index.html"); err != nil && os.Getenv("DARKPANEL_REQUIRE_UI") != "1" {
+		t.Skip("no built web UI; set DARKPANEL_REQUIRE_UI=1 to require one")
+	}
+	if len(chunks) != 1 {
+		t.Fatalf("the DNS pages are in the chunks %q, not in one", chunks)
+	}
+	chunk, err := fs.ReadFile(Dist, chunks[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := gzipSize(t, chunk)
+	t.Logf("%s: %d bytes gzipped", chunks[0], size)
+	if size > dnsLimit {
+		t.Errorf("%s is %d bytes gzipped, over the limit %d", chunks[0], size, dnsLimit)
 	}
 }
 
