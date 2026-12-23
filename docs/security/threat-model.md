@@ -125,6 +125,8 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A stale or revoked agent staying connected.
 - A host offline for a long time losing its identity.
 - A downgrade to an unsupported protocol version.
+- A host that hides, claims or buries what belongs to other hosts or to the controller, with made-up ids, times or numbers of changes, or by answering nothing.
+- A host put back to an older image of its disk, whose journal then repeats numbers that the controller has read, so that what it does next is never recorded.
 
 #### Mitigations
 
@@ -134,6 +136,10 @@ This page is the written threat model of Darkpanel. It states what the product p
 - Certificates last one year and are renewed over the live session. Revocation by serial is checked at every handshake and closes the live session (`internal/transport`, `internal/controller/fleet`, `internal/controller/coreactions`, `internal/agent/daemon`).
 - The agent listener binds loopback and the Tailscale interface by default, never all interfaces (`internal/controller/listen/agent.go`). The agent dials out to the controller (`internal/agent/daemon/daemon.go`).
 - A frozen hello and update path lets an agent outside the version window still be updated (`internal/controller/dispatch`, `internal/controller/coreactions`, `internal/agent/api`).
+- The controller goes by no id and no time that a host wrote when something else is at stake. The audit log is in the order in which the controller stored its entries, and each keeps the time its host gave it (`internal/controller/audit/audit.go`). A change belongs to the host the controller sent it to, or whose journal had it. When neither is on record, no host is told which change is looked for, and a change that two hosts name is refused as `change.ambiguous` (`internal/controller/dispatch/changes.go`).
+- A list of the changes of all hosts gives what only the host itself vouches for at most half of a page, and the page names a host that has more. It leaves out and names a host that answers wrongly or not in time, and nobody's journal waits for another's (`internal/controller/dispatch/changes.go`, `internal/controller/audit/ingest.go`).
+- The controller compares what a host's journal holds with what it has of it. When the journal went back, it keeps every entry it has, stores what follows as a new journal of that host, and writes the entry `core.journal.put-back` into the audit log (`internal/controller/audit/ingest.go`).
+- A connected host that does not answer holds up its update rollout, and the rollouts after it, for ten minutes, and then fails with the reason (`internal/controller/rollout/driver.go`).
 - A restored controller issues enrollment tokens only in quarantine and only for existing hosts (`internal/controller/backup`).
 
 #### Residual risk
@@ -141,6 +147,10 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A stolen agent key acts as that host until it is revoked.
 - A compromised controller can send any declared action to every enrolled agent. The declared schemas and the allowlist on the agent limit its power but do not remove it.
 - A host offline for longer than a certificate's life must enroll again.
+- What a host writes about itself is only as good as the host. The audit log has the changes on a host, and who made them, from that host's journal alone, and root there can leave out, change or make up entries before the controller reads them.
+- Hosts that act together can still fill the pages of the list of all changes, half a page each. The list names them, and `--host` lists any other host alone.
+- A host that learned by other means the id of a change that the controller has no record of can call it its own. The change is then refused until an admin revokes one of the two hosts. While the other one is offline the controller cannot tell, and believes the one that answers.
+- A host whose update was sent and that never answers again keeps its rollout draining until an admin cancels it with force: the update may still run.
 - The global enrollment budget is shared by every source, so a peer that reaches the agent listener can use it up and delay enrollment. The accepted risk is listed in Known residual risks.
 
 ### Command execution
@@ -456,7 +466,6 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - A controller restored from a backup sends no host a destination's credentials until an admin updates the destination, whose plan names the hosts, or sets one up again (`internal/modules/backups/controller/held.go`).
 - The controller makes the restore command of a recovery kit and what stands beside it. Of a kit a host reveals it passes on the password, the restic version and the repository's name, after a check that they can be nothing else. A kit that is not the one the controller has on record says that only the host vouches for it, and only one of a repository whose setup stands names the destination's settings of now (`internal/modules/backups/controller/target.go`).
 - A host that never ends its part of a setup holds up no other host once an admin releases the change, also after the host was revoked. The part of a host that was deleted counts as ended (`internal/core/lifecycle/composite_ops.go`, `internal/controller/dispatch/children.go`).
-- A host that does not answer, or answers wrongly, keeps nobody from the changes of the others: a list of all changes leaves its own out and names it, a lookup goes on without it, and no other host's change waits for its journal (`internal/controller/dispatch/changes.go`, `internal/controller/audit/ingest.go`).
 - What the steps of a setup are given, the repository's password and the destination's secret, is deleted from the controller's database within ten minutes of its end (`internal/core/lifecycle/recover.go`).
 - Secrets travel only in secret input fields, which every journal, audit row and log records redacted, and only in a process's environment, never on an argument vector (`internal/core/schema/redact.go`).
 - What a database engine says when it refuses a statement can quote the data in it. The databases module's reads, a change's error and a backup run's record show those words to admins of the host only; everyone else reads that the engine refused (`internal/modules/databases/reads.go`, `internal/controller/api/scope.go`, `internal/modules/backups/run.go`). A dump that does not load names the engine's first error up to what it quotes (`internal/modules/backups/restore_db.go`).
