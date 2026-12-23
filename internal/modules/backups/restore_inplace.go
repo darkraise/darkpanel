@@ -789,11 +789,9 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			"other Compose projects use volume %s than when the plan was made (then %s, now %s); plan again",
 			t.volume, projectNames(stored), projectNames(use.keys))))
 	}
-	st := stopState{Unit: unit, Containers: ids(use.stop)}
-	if len(use.stop) > 0 {
-		if err := writeStopState(tree, file, st); err != nil {
-			return RestoredInplace{}, core.Definite(err)
-		}
+	st := stopState{Unit: unit, Volume: t.volume, Containers: ids(use.stop)}
+	if err := writeStopState(tree, file, st); err != nil {
+		return RestoredInplace{}, core.Definite(err)
 	}
 	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: []string{t.mount}}
 	err = func() error {
@@ -836,25 +834,23 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			return quiet.look(ctx, "volume "+t.volume+" may not be as the snapshot holds it")
 		})
 	}()
-	if len(use.stop) > 0 {
-		gone, backErr := putBackNow(ctx, d, tree, file, st)
-		if backErr == nil && len(gone) > 0 {
-			backErr = errors.New(use.missing(gone))
+	gone, backErr := putBackNow(ctx, d, tree, file, st)
+	if backErr == nil && len(gone) > 0 {
+		backErr = errors.New(use.missing(gone))
+	}
+	if backErr != nil {
+		msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
+		if out.PreRestoreSnapshot != "" {
+			msg += "; snapshot " + out.PreRestoreSnapshot + " holds the volume as it was before the restore"
 		}
-		if backErr != nil {
-			msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
-			if out.PreRestoreSnapshot != "" {
-				msg += "; snapshot " + out.PreRestoreSnapshot + " holds the volume as it was before the restore"
+		if err != nil {
+			detail := errcode.From(err).Detail
+			if detail == "" {
+				detail = err.Error()
 			}
-			if err != nil {
-				detail := errcode.From(err).Detail
-				if detail == "" {
-					detail = err.Error()
-				}
-				msg = detail + "; " + msg
-			}
-			return RestoredInplace{}, errcode.New(errcode.Unavailable, msg)
+			msg = detail + "; " + msg
 		}
+		return RestoredInplace{}, errcode.New(errcode.Unavailable, msg)
 	}
 	return out, err
 }

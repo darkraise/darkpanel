@@ -210,10 +210,16 @@ program wrote it.
 
 ## Guards
 
-Two refusals protect objects from a careless change:
+Three refusals protect objects from a careless change:
 
 - `docker.in_use`: removing a network or a volume that a container uses fails
   at the plan and names the containers.
+- `backups.busy`: a container that a backup run or a restore in place keeps
+  stopped cannot be started, stopped, restarted or removed until the run or the
+  restore has ended, nor can any other container of the volume it works on, and
+  that volume cannot be removed. The message names the backup plan or the
+  restore. The undo of such a change is refused the same way and can be tried
+  again later.
 - `docker.owned`: a change to an object that carries the label
   `darkpanel.module` is refused. Another Darkpanel module, such as the
   firewall, the reverse proxy or the tunnel connector, created it and manages
@@ -436,5 +442,6 @@ integration is not available. The firewall page describes the integration.
 |---|---|---|
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
+| `backups.busy` | A backup run or a restore in place keeps the container stopped, or works on its volume or the volume you are removing. | Wait until it has ended; it starts the containers again itself. The message names the [backup plan or the restore](backups.md#runs). |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |
 | `docker.compose_unavailable` | Compose cannot run the project, or the module refuses it. The message gives the reason. | Fix the reason in "What a project must satisfy" and plan again. |

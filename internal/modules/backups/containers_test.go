@@ -333,6 +333,138 @@ func TestRestoreWhileSomebodyMeddles(t *testing.T) {
 	}
 }
 
+// While a run or a restore works on a volume, Darkpanel's own actions on its
+// containers, on what went down with them and on the volume are refused.
+func TestHeld(t *testing.T) {
+	says := func(container string, volumes ...string) string {
+		err := Held(t.Context(), container, volumes...)
+		if err != nil && errcode.From(err).Code != errcode.BackupsBusy {
+			t.Errorf("%v, want the code %s", err, errcode.BackupsBusy)
+		}
+		if err == nil {
+			return ""
+		}
+		return errcode.From(err).Detail
+	}
+	check := func(t *testing.T, by string) {
+		t.Helper()
+		want := ""
+		if by != "" {
+			want = by + " keeps the containers of volume pgdata stopped until it ends"
+		}
+		for what, got := range map[string]string{
+			"a container it stopped":     says("c1", "logs", "pgdata"),
+			"one that went down as well": says("net"),
+			"one that did not run":       says("c3", "pgdata"),
+			"the volume":                 says("", "pgdata"),
+		} {
+			if got != want {
+				t.Errorf("%s: %q, want %q", what, got, want)
+			}
+		}
+		if got := says("c5", "cache") + says("", "cache"); got != "" {
+			t.Errorf("a container and a volume it does not touch: %q", got)
+		}
+	}
+	setup := func(t *testing.T) *inplaceRig {
+		r := newInplaceRig(t)
+		r.deps.Lock = HostLock
+		r.volumeSnapshot(pgdataPath)
+		r.docker.has(append(r.docker.containers, sharing(dockerContainer("net", ""), "network:c1"))...)
+		r.apply("create", stopPlan("a"))
+		return r
+	}
+	restic := func(r *inplaceRig, during func()) {
+		r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error { during(); return summaryOK(cmd, stdout) }
+		r.fake.restore = func(core.Cmd) error { during(); return nil }
+	}
+
+	t.Run("a run", func(t *testing.T) {
+		r := setup(t)
+		restic(r, func() { check(t, "the run of backup plan a") })
+		if rec := r.mustRun("a"); rec.State != RunSucceeded {
+			t.Errorf("record %+v", rec)
+		}
+		check(t, "")
+	})
+	t.Run("a run that stops none", func(t *testing.T) {
+		r := setup(t)
+		r.docker.has(dockerContainer("c3", "shop", "pgdata"))
+		restic(r, func() {
+			if want := "the run of backup plan a keeps the containers of volume pgdata stopped until it ends"; says("c3", "pgdata") != want || says("", "pgdata") != want {
+				t.Errorf("container c3: %q, the volume: %q; want %q", says("c3", "pgdata"), says("", "pgdata"), want)
+			}
+		})
+		r.mustRun("a")
+		if files := r.stopFiles(); len(files) != 0 {
+			t.Errorf("stop-state files %q left behind", files)
+		}
+	})
+	t.Run("a restore", func(t *testing.T) {
+		r := setup(t)
+		restic(r, func() {
+			files := r.stopFiles()
+			if len(files) != 1 {
+				t.Fatalf("stop-state files %q", files)
+			}
+			check(t, "the restore of change "+strings.TrimSuffix(strings.TrimPrefix(files[0], "restore-"), ".restore-stopped"))
+		})
+		r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+		check(t, "")
+	})
+	t.Run("one that was killed", func(t *testing.T) {
+		r := setup(t)
+		r.putStopFile("a.stopped", `{"unit":"darkpanel-backup-a.service","volume":"pgdata","containers":["c1","net"]}`)
+		check(t, "")
+	})
+	// They stay listed for the agent, which must not keep a person from
+	// starting or removing them while other plans run.
+	t.Run("containers that did not start again", func(t *testing.T) {
+		r := setup(t)
+		r.docker.failStart["c1"] = true
+		r.mustRun("a")
+		if files := r.stopFiles(); len(files) != 1 {
+			t.Fatalf("stop-state files %q, want the run's", files)
+		}
+		release, err := HostLock(t.Context(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		check(t, "")
+	})
+}
+
+// A volume that Compose made belongs to its project, whose actions remove it:
+// a run and a restore hold that key as well, with or without a container.
+func TestVolumeOfAProject(t *testing.T) {
+	for name, containers := range map[string][]dockerapi.ContainerJSON{
+		"no container uses it":       {},
+		"another project's does":     {dockerContainer("c4", "blog", "pgdata")},
+		"one that does not run does": {dockerContainer("c3", "shop", "pgdata")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newInplaceRig(t)
+			r.volumeSnapshot(pgdataPath)
+			r.docker.volumes["pgdata"] = `{"Name":"pgdata","Driver":"local","Mountpoint":"` + pgdataPath + `","Labels":{"com.docker.compose.project":"data"}}`
+			r.docker.has(containers...)
+			r.apply("create", stopPlan("a"))
+			held := func(by string) {
+				t.Helper()
+				if rows := r.lockRows(); !slices.ContainsFunc(rows, func(row string) bool { return strings.HasPrefix(row, "compose:data "+by) }) {
+					t.Errorf("lock rows %q while restic works, want compose:data held", rows)
+				}
+			}
+			r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error { held("backup-run:a"); return summaryOK(cmd, stdout) }
+			r.fake.restore = func(core.Cmd) error { held(""); return nil }
+			if rec := r.mustRun("a"); rec.State != RunSucceeded || len(r.lockRows()) != 0 {
+				t.Errorf("record %+v, lock rows %q", rec, r.lockRows())
+			}
+			r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+		})
+	}
+}
+
 // plansOnDocker is a plan rig whose host has the containers of a stopDocker.
 type plansOnDocker struct {
 	*planRig

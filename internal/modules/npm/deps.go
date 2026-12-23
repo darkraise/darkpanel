@@ -19,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/loaded"
@@ -84,6 +85,9 @@ type deps struct {
 	sockets  func() ([]netstat.Socket, error)                                // the host's listening sockets
 	resolve  func(ctx context.Context, host string) ([]netip.Addr, error)    // the host's resolver
 	reload   func(ctx context.Context) error                                 // nginx -t and nginx -s reload in darkpanel-npm
+
+	// held refuses while a backup run or a restore keeps container stopped or works on one of volumes.
+	held func(ctx context.Context, container string, volumes ...string) error
 }
 
 // dockerAPI is the part of the Engine API client the module uses.
@@ -191,6 +195,7 @@ func productionNM() nm {
 		sockets:  netstat.Sockets,
 		resolve:  resolve,
 		reload:   newNginxReloader(docker).Reload,
+		held:     backups.Held,
 	}}
 }
 

@@ -110,8 +110,8 @@ func mounting(ctx context.Context, docker *dockerapi.Client, volume string) ([]c
 // volumeUse is who uses a volume that a run or a restore stops containers
 // for.
 type volumeUse struct {
-	// keys are the compose:<project> keys, sorted, of every project that a
-	// container that mounts the volume or one of stop belongs to.
+	// keys are the compose:<project> keys, sorted, of every project that the
+	// volume, a container that mounts it or one of stop belongs to.
 	keys []string
 	// stop are the running containers that go down meanwhile, in the order
 	// they start in again: those that mount the volume, and those that use the
@@ -123,6 +123,10 @@ type volumeUse struct {
 }
 
 func usersOf(ctx context.Context, docker *dockerapi.Client, volume string) (volumeUse, error) {
+	v, err := docker.InspectVolume(ctx, volume)
+	if err != nil {
+		return volumeUse{}, fmt.Errorf("inspect volume %s: %w", volume, err)
+	}
 	users, err := mounting(ctx, docker, volume)
 	if err != nil {
 		return volumeUse{}, err
@@ -135,7 +139,11 @@ func usersOf(ctx context.Context, docker *dockerapi.Client, volume string) (volu
 		}
 		u.stop, u.cannot = goingDown(running, volume)
 	}
-	u.keys = projectKeys(slices.Concat(users, u.stop))
+	projects := []string{v.Labels[composeProjectLabel]}
+	for _, c := range slices.Concat(users, u.stop) {
+		projects = append(projects, c.Config.Labels[composeProjectLabel])
+	}
+	u.keys = projectKeys(projects)
 	return u, nil
 }
 
@@ -243,12 +251,11 @@ func (w *watch) look(ctx context.Context, result string) error {
 	return nil
 }
 
-// projectKeys are the compose:<project> keys of the containers' projects,
-// sorted.
-func projectKeys(list []container) []string {
+// projectKeys are the compose:<project> keys of projects, sorted; "" is none.
+func projectKeys(projects []string) []string {
 	var keys []string
-	for _, c := range list {
-		if p := c.Config.Labels[composeProjectLabel]; p != "" {
+	for _, p := range projects {
+		if p != "" {
 			keys = append(keys, composeKeyPrefix+p)
 		}
 	}

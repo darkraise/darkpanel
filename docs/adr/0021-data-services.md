@@ -79,7 +79,11 @@ each addition.
   so it does the lock of a change that ends by itself: one that is applying,
   undoing or recovering. The lock of a revertible change, or of one in
   `needs_repair`, needs a person and still fails the host with
-  `update.unconfirmed_changes`.
+  `update.unconfirmed_changes`. Actions on a single container or volume hold no
+  project's key. While a run or a restore in place has the host's backup lock,
+  they are refused with `backups.busy` for the volume and the containers that
+  its stop-state file names. A container started outside Darkpanel shows in its
+  start time, and then the run ends partial and the restore fails.
 - **The `darkpanel-data` network.** Managed database containers join the
   owned bridge network `darkpanel-data` and publish their port on
   `127.0.0.1` only. It is the one owned network others may join: a Compose

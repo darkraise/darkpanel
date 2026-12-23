@@ -81,8 +81,8 @@ func instanceUpgradeImage(ref string) core.StateDoc {
 	return core.StateDoc{State: b}
 }
 
-// precheck returns the instance row and the container it names, refusing when no instance is recorded or its
-// container is missing.
+// precheck returns the instance row and the container it names, refusing when no instance is recorded, a backup works
+// on a volume of it or its container is missing.
 func (h instanceUpgradeHandler) precheck(ctx context.Context, env core.Env) (instanceRow, dockerapi.ContainerJSON, error) {
 	row, ok, err := loadInstance(ctx, env.DB.Read())
 	if err != nil {
@@ -90,6 +90,9 @@ func (h instanceUpgradeHandler) precheck(ctx context.Context, env core.Env) (ins
 	}
 	if !ok {
 		return instanceRow{}, dockerapi.ContainerJSON{}, core.Definite(errcode.New(errcode.NotFound, "no Nginx Proxy Manager instance is deployed on this host"))
+	}
+	if err := h.n.refuseHeld(ctx); err != nil {
+		return instanceRow{}, dockerapi.ContainerJSON{}, err
 	}
 	c, err := h.n.d.docker.InspectContainer(ctx, row.ContainerID)
 	switch {

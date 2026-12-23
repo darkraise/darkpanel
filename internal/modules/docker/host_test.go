@@ -198,6 +198,7 @@ func (h *dkHost) dk() dk {
 			return bytes.Clone(f.Data), nil
 		},
 		secrets: func(context.Context, core.Env, string) ([][]byte, error) { return h.secrets, nil },
+		held:    func(context.Context, string, ...string) error { return nil },
 	}}
 }
 

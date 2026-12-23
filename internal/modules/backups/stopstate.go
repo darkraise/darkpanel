@@ -48,14 +48,16 @@ const releaseTimeout = 30 * time.Second
 
 const composeProjectLabel = "com.docker.compose.project"
 
-// stopState is a stop-state file: the unit whose process wrote it and the
-// containers it stopped, which must be started again once that unit is
-// gone. Stopping is the one of them that Docker is taking down, "" for none,
-// and Started when Docker says that one was started: with another time there
-// it has been started since. No clock is read for it, since that of a host
-// that lost its power may be behind.
+// stopState is a stop-state file: the unit whose process wrote it, the volume
+// it reads or restores and the containers it stopped for that, which must be
+// started again once that unit is gone. Volume is "" once it is done with it
+// and only containers that would not start are left. Stopping is the one of
+// them that Docker is taking down, "" for none, and Started when Docker says
+// that one was started: with another time there it has been started since. No
+// clock is read for it, since that of a host that lost its power may be behind.
 type stopState struct {
 	Unit       string   `json:"unit"`
+	Volume     string   `json:"volume,omitempty"`
 	Containers []string `json:"containers"`
 	Stopping   string   `json:"stopping,omitempty"`
 	Started    string   `json:"started,omitempty"`
@@ -64,7 +66,7 @@ type stopState struct {
 // The stop-state files a run and a restore write.
 var (
 	runStopFile     = lazyregexp.New(`^([a-z0-9][a-z0-9-]{0,39})\.stopped$`)
-	restoreStopFile = lazyregexp.New(`^restore-[0-9A-Za-z-]{1,64}\.restore-stopped$`)
+	restoreStopFile = lazyregexp.New(`^restore-([0-9A-Za-z-]{1,64})\.restore-stopped$`)
 )
 
 // Seams for tests.
@@ -127,12 +129,10 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 		r.release(ctx, owner)
 		return failed(err)
 	}
-	st := stopState{Unit: serviceName(r.plan.Slug), Containers: ids(use.stop)}
-	if len(use.stop) > 0 {
-		if err := writeStopState(tree, file, st); err != nil {
-			r.release(ctx, owner)
-			return failed(err)
-		}
+	st := stopState{Unit: serviceName(r.plan.Slug), Volume: name, Containers: ids(use.stop)}
+	if err := writeStopState(tree, file, st); err != nil {
+		r.release(ctx, owner)
+		return failed(err)
 	}
 	var snap SnapshotRun
 	for _, c := range use.down() {
@@ -167,16 +167,14 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 			also(err)
 		}
 	}
-	if len(use.stop) > 0 {
-		gone, err := putBackNow(ctx, r.d, tree, file, st)
-		if err != nil {
-			// The file and the rows stay for finish, which tries again.
-			also(fmt.Errorf("the containers of volume %s did not start again: %w", name, err))
-			return snap
-		}
-		if len(gone) > 0 {
-			also(errcode.New(errcode.NotFound, "the containers of volume "+name+" did not start again: "+use.missing(gone)))
-		}
+	gone, err := putBackNow(ctx, r.d, tree, file, st)
+	if err != nil {
+		// The file and the rows stay for finish, which tries again.
+		also(fmt.Errorf("the containers of volume %s did not start again: %w", name, err))
+		return snap
+	}
+	if len(gone) > 0 {
+		also(errcode.New(errcode.NotFound, "the containers of volume "+name+" did not start again: "+use.missing(gone)))
 	}
 	r.release(ctx, owner)
 	return snap
@@ -408,13 +406,54 @@ func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 		errs = append(errs, errors.New("this host has no Docker to start containers "+strings.Join(left, ", ")+" with"))
 	}
 	if len(left) > 0 {
-		st.Containers = left
+		st.Volume, st.Containers = "", left
 		return gone, errors.Join(append(errs, writeStopState(tree, name, st))...)
 	}
 	if err := tree.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return gone, fmt.Errorf("remove stop-state file %s: %w", name, err)
 	}
 	return gone, nil
+}
+
+// Held refuses with backups.busy while a run or a restore keeps container
+// stopped, or works on one of volumes, and names it. Only the process that has
+// the host's backup lock does: the stop-state file of one that was killed is
+// left over, and its containers wait for nothing but their start.
+func Held(ctx context.Context, container string, volumes ...string) error {
+	release, err := HostLock(ctx, 0)
+	if err == nil {
+		release()
+		return nil
+	}
+	if errcode.From(err).Code != errcode.BackupsBusy {
+		return err
+	}
+	tree, err := openStateTree()
+	if err != nil {
+		return err
+	}
+	entries, err := tree.ReadDir(".")
+	if err != nil {
+		return fmt.Errorf("backups: read the stop-state files: %w", err)
+	}
+	for _, e := range entries {
+		var by string
+		if m := runStopFile.FindStringSubmatch(e.Name()); m != nil {
+			by = "the run of backup plan " + m[1]
+		} else if m := restoreStopFile.FindStringSubmatch(e.Name()); m != nil {
+			by = "the restore of change " + m[1]
+		} else {
+			continue
+		}
+		st, _, err := readStopState(tree, e.Name())
+		if err != nil {
+			return err
+		}
+		if st.Volume != "" && (slices.Contains(st.Containers, container) || slices.Contains(volumes, st.Volume)) {
+			return errcode.New(errcode.BackupsBusy, by+" keeps the containers of volume "+st.Volume+" stopped until it ends")
+		}
+	}
+	return nil
 }
 
 // Finish is the run unit's ExecStopPost: it starts the containers a run of

@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -37,6 +38,7 @@ type deps struct {
 	tryOpen     func(name string) error                                                       // tryOpen
 	readRegular func(name string, limit int64) ([]byte, error)                                // readRegular
 	secrets     func(ctx context.Context, env core.Env, containerID string) ([][]byte, error) // production: the source registered for the container's module
+	held        func(ctx context.Context, containerID string, volumes ...string) error        // backups.Held
 }
 
 // dockerAPI is the part of the Engine API client the module uses.
@@ -221,5 +223,6 @@ func productionDK() dk {
 		tryOpen:     tryOpen,
 		readRegular: readRegular,
 		secrets:     logSecretRegistry.secretsVia(client),
+		held:        backups.Held,
 	}}
 }

@@ -472,10 +472,13 @@ tagged `kind:volume` and `volume:<name>`. The run stops the running containers
 that mount the volume, and with them those that use the network, processes or
 IPC of one of them, as the clients of a VPN container do
 (`network_mode: service:vpn`), which its stop would cut off. It first takes the
-lock key of each Compose project with a container that mounts the volume or goes
-down, so no change runs on those projects meanwhile; a key a change holds is
-asked for again for 10 minutes, after which that volume fails with
-`backups.busy`. The run lists the containers in
+lock key of the volume's own Compose project and of each with a container that
+mounts the volume or goes down, so no change runs on those projects meanwhile; a
+key a change holds is asked for again for 10 minutes, after which that volume
+fails with `backups.busy`. Until the containers run again, Darkpanel refuses to
+start, stop, restart or remove one of them, or another container of the volume,
+and to remove the volume, with `backups.busy` as well. The run lists the
+containers in
 `/var/lib/darkpanel/backups/<plan>.stopped`, stops them (60 s each), takes the
 snapshot and starts them again, those that others need first. A volume with a
 container that does not stop is not read. If the run is killed, or a container
@@ -493,8 +496,8 @@ processes or IPC of a container that does not run, or is linked to it, and so
 would not start again. While such a container would have to go down, the volume
 is not read: it fails with `docker.in_use`, and the cause names the container.
 
-Nothing keeps a container down that somebody starts with Docker or Compose on
-the host, or that Docker itself starts after a restart of its daemon. A run
+A container can still be started on the host itself, with Docker or Compose, and
+Docker may start one after a restart of its daemon. A run
 therefore looks at the containers of the volume once they have stopped, and
 again after the snapshot. When one of them runs or has run meanwhile, a volume
 that restic has not read yet is left out; a snapshot is kept, and the run ends
@@ -763,8 +766,9 @@ link, the restore and its pre-restore snapshot go to where that leads.
   fails. When one does not stop, nothing is restored. One that goes down late
   or will not start is started by the agent later, as after a run, or by
   `darkpanel uninstall` before it removes the agent's files. The
-  restore holds the lock of each Compose project that uses the
-  volume; when another project has begun to use it since the plan, the
+  restore holds the lock of the volume's own Compose project and of each that
+  uses it, and Darkpanel leaves the containers and the volume alone meanwhile, as
+  during a run; when another project has begun to use it since the plan, the
   restore fails with `plan.state_changed`, having changed nothing. While a
   container that a run would not stop either (see [Runs](#runs)) would have to
   go down, the restore is refused with `docker.in_use`. The restore looks at the

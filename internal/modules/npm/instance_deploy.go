@@ -609,6 +609,11 @@ func (h deployHandler) Inverse(ctx context.Context, env core.Env, e core.Effect)
 	if creation {
 		return core.InverseResult{}, fmt.Errorf("npm: %s names no made object", e.Resource)
 	}
+	if noun == nounContainer || noun == nounVolume {
+		if err := h.n.refuseHeld(ctx); err != nil {
+			return core.InverseResult{}, err
+		}
+	}
 	docker := h.n.d.docker
 	var what string
 	switch {

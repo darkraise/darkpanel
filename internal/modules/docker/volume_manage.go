@@ -119,6 +119,10 @@ func (h volumeCreateHandler) Observe(ctx context.Context, env core.Env, e core.E
 	return h.k.observe(ctx, env, e)
 }
 
+func (h volumeCreateHandler) UndoCheck(ctx context.Context, _ core.Env, effects []core.Effect) error {
+	return h.k.checkHeldUndo(ctx, effects)
+}
+
 // Inverse removes the created volume, never forced. A volume already gone is
 // the state the undo wants; one a container mounted since is left alone and
 // refused.
@@ -133,6 +137,9 @@ func (h volumeCreateHandler) Inverse(ctx context.Context, _ core.Env, e core.Eff
 	}
 	if err != nil {
 		return core.InverseResult{}, core.Definite(engineError("volume", name, err))
+	}
+	if err := h.k.refuseHeldUndo(ctx, e); err != nil {
+		return core.InverseResult{}, err
 	}
 	users, err := h.k.manageVolumeUsers(ctx, name)
 	if err != nil {
@@ -175,6 +182,9 @@ func (h volumeRemoveHandler) target(ctx context.Context, in VolumeInput) (docker
 	}
 	if err := refuseOwned("volume", v.Name, v.Labels); err != nil {
 		return dockerapi.Volume{}, err
+	}
+	if err := h.k.d.held(ctx, "", v.Name); err != nil {
+		return dockerapi.Volume{}, core.Definite(err)
 	}
 	users, err := h.k.manageVolumeUsers(ctx, v.Name)
 	if err != nil {

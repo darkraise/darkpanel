@@ -66,9 +66,9 @@ func instanceRemoveName(c dockerapi.ContainerSummary) string {
 }
 
 // target reads what the removal deletes, the upgrade archives and the upgrade records included, and refuses a removal
-// Darkpanel must not make: no instance, an exposure that still reserves an object of it, an object of the module's
-// names it did not label, or another container that uses the network or a volume. It changes nothing, and every
-// failure is Definite.
+// Darkpanel must not make: no instance, an exposure that still reserves an object of it, a backup that works on a
+// volume of it, an object of the module's names it did not label, or another container that uses the network or a
+// volume. It changes nothing, and every failure is Definite.
 func (h instanceRemoveHandler) target(ctx context.Context, env core.Env) (instanceRemoveTarget, error) {
 	row, ok, err := loadInstance(ctx, env.DB.Read())
 	if err != nil {
@@ -78,6 +78,9 @@ func (h instanceRemoveHandler) target(ctx context.Context, env core.Env) (instan
 		return instanceRemoveTarget{}, core.Definite(errcode.New(errcode.NotFound, "no Nginx Proxy Manager instance is deployed on this host"))
 	}
 	if err := h.checkReserved(ctx, env); err != nil {
+		return instanceRemoveTarget{}, err
+	}
+	if err := h.n.refuseHeld(ctx); err != nil {
 		return instanceRemoveTarget{}, err
 	}
 	t := instanceRemoveTarget{row: row}
