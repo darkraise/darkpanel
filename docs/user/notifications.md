@@ -57,7 +57,9 @@ A message is stored in the same transaction as the fact it reports, so a
 restart loses none. Darkpanel retries a failed delivery after 1, 5, 15 and 60
 minutes, then every hour for 24 hours, and then marks it failed and tells the
 other channels. Each delivery waits at most 15 seconds and follows no
-redirect. The same alert or change is not sent twice within 10 minutes.
+redirect. The same alert or change is not sent twice within 10 minutes. An alert
+that was resolved and fires again is another one, and is sent also within that
+time.
 
 A host sends at most 200 messages a day about failed changes, and as many
 about changes reverted automatically, failed automatic deploys and failed
@@ -69,8 +71,9 @@ and the rest is sent later.
 When more than ten monitors go down or come back within a minute, one message
 counts them and names the first 20. [Alerts and
 messages](modules/monitors.md#alerts-and-messages) has the other limits of
-monitors. A message about a monitor names it and says what is wrong, but not
-which address it checks or which text it looks for.
+monitors, such as 10 messages an hour about one that goes down again and again. A
+message about a monitor names it and says what is wrong, but not which address it
+checks or which text it looks for.
 
 Messages carry the host name, the action, the change id, the state and the
 error code, never an action's input or output. That of a security check carries
