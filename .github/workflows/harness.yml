@@ -71,6 +71,9 @@ jobs:
       # The tslocal live test runs on the harness VMs too, as a static binary.
       - name: Build the tslocal live test
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o bin/harness/tslocal.test ./internal/platform/tslocal
+      # And the wireguard module's, which gives a host the record of a network.
+      - name: Build the wireguard live test
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o bin/harness/wireguard.test ./internal/modules/wireguard
       # The derper that TestM5DERP installs on a VM, built for amd64 only. The
       # cache key covers the derper version, the build code and go.mod's
       # toolchain, so a change to any of them rebuilds it.
@@ -1447,6 +1450,10 @@ jobs:
           if-no-files-found: ignore
 
   vm-m14:
+    # TestM14WireGuardProbe connects two VMs, whose kernel has not loaded
+    # the WireGuard module, with the agent's own code and its unit, and
+    # without wireguard-tools: over IPv4 and IPv6, under a new MTU and a new
+    # key, with a taken port and across a reboot.
     # TestM14DNS boots one lab, without a Cloudflare account: the public
     # addresses each agent reports, the address it dials, and what the reads of
     # domains answer. The limit is 25 minutes more than the -timeout of the M14
@@ -1492,6 +1499,17 @@ jobs:
           path: ~/.cache/darkpanel-harness
           key: harness-images-${{ matrix.os }}-${{ hashFiles('test/harness/images.json') }}
       - run: go vet -tags harness ./test/...
+      # Its own deadline is 20 minutes, and the extra 5 leave its VM cleanups
+      # time to finish.
+      - name: Probe WireGuard
+        run: >-
+          go test -tags harness -timeout 25m -v -run '^TestM14WireGuardProbe$' ./test/harness/
+          -args -os ${{ matrix.os }} -m14
+          -bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"
+          -wireguard-test "$GITHUB_WORKSPACE/bin/harness/wireguard.test"
+          -commit "$GITHUB_SHA"
+          -workdir "$RUNNER_TEMP/harness-m14"
+          -cache "$HOME/.cache/darkpanel-harness"
       # TestM14DNS has a deadline of 10 minutes; the other 40 are for the
       # WireGuard test.
       - name: Run the M14 harness
