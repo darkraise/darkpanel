@@ -57,7 +57,7 @@ const TEXTS = {
   "Files and services": [
     ["files.root-runs-writable", "Files that root runs", "Owner root, writable for root alone", "Whoever may change this file decides what root does next.", "272 paths, all owned by root"],
     ["files.secret-modes", "Password and key files", "Root alone, and the group shadow for the password files", "With the password hashes or the host's key an ordinary user can become root or pose as this host.", "/etc/shadow 0640 root shadow; /etc/sudoers 0440 root root; ssh_host_ed25519_key 0600 root root"],
-    ["files.setuid-unowned", "Programs that start as root", "Only programs that packages brought", "Everybody who starts this file acts as root. Intruders leave one behind as a way back.", "12 files, all of packages"],
+    ["files.setuid-unowned", "Programs that start as root", "Only programs that packages brought", "Everybody who starts this file acts as root. Intruders leave one behind as a way back.", "12 files, all of packages; searched /usr, /etc, /opt, /srv, /tmp, /var/tmp and /dev/shm, and three levels of /home and /root"],
     ["services.legacy", "Old unencrypted services", "None of them", "Telnet, rsh and their kind send passwords readable through the network.", "none of 20 packages"],
     ["apparmor.off", "AppArmor", "On, with profiles", "It limits what a hijacked service or container may do. Here it limits nothing.", "on; 38 profiles"],
     ["time.unsynced", "Clock", "Set by chrony or systemd-timesyncd", "A wrong clock breaks certificates, one-time codes and the order of log entries.", "the kernel's clock is set"],

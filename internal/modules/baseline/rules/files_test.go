@@ -120,7 +120,8 @@ var fileCases = []testCase{
 	{check: "files.secret-modes", name: "none was found", change: func(f *fixture) { f.Facts.Secrets = []facts.File{} }, outcome: unsure, reason: unexplained},
 	{check: "files.secret-modes", name: "late", change: func(f *fixture) { f.fail(facts.PartSecrets, facts.ReasonLate) }, outcome: unsure, reason: late},
 
-	{check: "files.setuid-unowned", name: "packages brought them", outcome: pass, read: "2 files, all of packages"},
+	{check: "files.setuid-unowned", name: "packages brought them", outcome: pass,
+		read: "2 files, all of packages; searched /usr, /etc, /opt, /srv, /tmp, /var/tmp and /dev/shm, and three levels of /home and /root"},
 	{check: "files.setuid-unowned", name: "one of nobody", change: setuid(facts.SetuidFile{Path: "/usr/local/bin/x"}), outcome: finding,
 		found: []result{{severity: high, cause: "unowned", object: "file:/usr/local/bin/x", title: "/usr/local/bin/x starts as root and belongs to no package", value: "no package"}}},
 	{check: "files.setuid-unowned", name: "programs that open the host", change: setuid(facts.SetuidFile{Path: "/usr/bin/python3.13", Package: "python3.13-minimal"}, facts.SetuidFile{Path: "/tmp/bash"},

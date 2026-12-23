@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +67,32 @@ func TestWalk(t *testing.T) {
 	w := walker{owner: os.Getuid() + 1, left: 1000}
 	if got := w.search(t.Context(), []folder{{path: dir}}); len(got.files) != 0 {
 		t.Errorf("found %q, want none of another owner", got.files)
+	}
+}
+
+// A check that passes has to say where it looked: it knows nothing of a program
+// elsewhere.
+func TestSearchedNamesTheFolders(t *testing.T) {
+	var whole, upper []string
+	for _, f := range searchFolders() {
+		switch f.levels {
+		case 0:
+			whole = append(whole, f.path)
+		case 3:
+			upper = append(upper, f.path)
+		default:
+			t.Errorf("%s is searched %d levels deep, which the words do not say", f.path, f.levels)
+		}
+	}
+	folders := regexp.MustCompile(`/[a-z/]+`)
+	first, last, _ := strings.Cut(Searched, "three levels of")
+	for words, want := range map[string][]string{first: whole, last: upper} {
+		got := folders.FindAllString(words, -1)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q names %q, and the search looks in %q", words, got, want)
+		}
 	}
 }
 

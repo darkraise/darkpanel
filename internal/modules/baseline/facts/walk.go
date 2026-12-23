@@ -44,6 +44,10 @@ func (f folder) holds(dir string) bool {
 	return dir != f.path && below(f.path, dir) && (f.levels == 0 || strings.Count(dir[len(f.path):], "/") < f.levels)
 }
 
+// Searched says where the search looks, for the report of a host on which it
+// found nothing wrong.
+const Searched = "/usr, /etc, /opt, /srv, /tmp, /var/tmp and /dev/shm, and three levels of /home and /root"
+
 // searchFolders are the folders whose files anybody can start; those that
 // only root can fill come first.
 func searchFolders() []folder {

@@ -265,7 +265,7 @@ func (h *host) setuid() verdict {
 	if g.all {
 		return unknown(g.why)
 	}
-	v := passed(count(len(h.Facts.Setuid.Files), "file") + ", all of packages")
+	v := passed(count(len(h.Facts.Setuid.Files), "file")+", all of packages", "searched "+facts.Searched)
 	for _, f := range h.Facts.Setuid.Files {
 		v.missing.look("file:" + f.Path)
 		never := matches(neverSetuid, path.Base(f.Path))

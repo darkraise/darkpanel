@@ -175,9 +175,11 @@ does, such as Firewall. Stop `docker.socket` as well when Docker has to stay off
   lets in, and fail2ban's jails.
 - The running containers with their images, mounts and rights.
 - Who owns and who can change the files that root runs and those that hold
-  passwords and keys, and which programs start as root whoever calls them. The
-  search for these ends after 30 seconds, and the check then names the folders
-  it did not finish.
+  passwords and keys.
+- Which programs start as root whoever calls them. The search goes through
+  `/usr`, `/etc`, `/opt`, `/srv`, `/tmp`, `/var/tmp` and `/dev/shm`, and three
+  levels deep into `/home` and `/root`. It ends after 30 seconds, and the check
+  then names the folders it did not finish.
 - Kernel settings, AppArmor, and whether something sets the clock.
 
 ### What never leaves the host
@@ -221,6 +223,8 @@ A check that passes says what it looked at. It cannot tell you about:
 - the settings of a second SSH server;
 - a firewall of your provider in front of the host;
 - addresses that a router forwards. A host that has only private addresses does
+- programs that start as root in other folders, such as `/var/www`, deeper in a
+  home, or on a disk that is mounted below one of the folders it searches;
   not know who gets as far as it, so its open ports count one step less and read
   "to everyone who can reach this host";
 - files on network drives, and files inside images and containers;
