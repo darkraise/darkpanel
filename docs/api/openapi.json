@@ -12433,7 +12433,7 @@
       "docker.images.check.v1.output.ImageReference": {
         "properties": {
           "checkedAt": {
-            "description": "When the registry was last asked, or a pinned or local image last checked.",
+            "description": "When the registry was last asked, or a pinned or local image last checked; empty before the first time.",
             "type": "string"
           },
           "containers": {
@@ -12461,7 +12461,8 @@
               "needs registry sign-in",
               "not found",
               "rate limited",
-              "unreachable"
+              "unreachable",
+              "Docker cannot read the image"
             ],
             "type": "string"
           },
@@ -12763,7 +12764,7 @@
       "docker.images.updates.v1.output.ImageReference": {
         "properties": {
           "checkedAt": {
-            "description": "When the registry was last asked, or a pinned or local image last checked.",
+            "description": "When the registry was last asked, or a pinned or local image last checked; empty before the first time.",
             "type": "string"
           },
           "containers": {
@@ -12791,7 +12792,8 @@
               "needs registry sign-in",
               "not found",
               "rate limited",
-              "unreachable"
+              "unreachable",
+              "Docker cannot read the image"
             ],
             "type": "string"
           },

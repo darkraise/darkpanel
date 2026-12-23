@@ -618,11 +618,11 @@ Returned in the `output` field of the response.
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
-| `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
+| `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked; empty before the first time. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
 | `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
-| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable. |
+| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable, Docker cannot read the image. |
 | `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag. |
 | `references[].registryDigest` | string | no | The digest the registry served for the reference. |
 | `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
@@ -671,11 +671,11 @@ Returned in the `output` field of the response.
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
-| `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked. |
+| `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked; empty before the first time. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
 | `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
-| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable. |
+| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable, Docker cannot read the image. |
 | `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag. |
 | `references[].registryDigest` | string | no | The digest the registry served for the reference. |
 | `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |

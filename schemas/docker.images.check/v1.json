@@ -129,7 +129,8 @@
               "needs registry sign-in",
               "not found",
               "rate limited",
-              "unreachable"
+              "unreachable",
+              "Docker cannot read the image"
             ],
             "description": "Why the status is unknown."
           },
@@ -143,7 +144,7 @@
           },
           "checkedAt": {
             "type": "string",
-            "description": "When the registry was last asked, or a pinned or local image last checked."
+            "description": "When the registry was last asked, or a pinned or local image last checked; empty before the first time."
           },
           "retryAfter": {
             "type": "string",

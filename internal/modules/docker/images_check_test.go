@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -689,13 +690,69 @@ func TestCheckSkipsAReferenceTheEngineRefuses(t *testing.T) {
 	}
 }
 
+// An image the Engine cannot show is unknown for that reason, whether the check
+// finds it or a later read does. The others are checked and shown as ever.
+func TestAnImageTheEngineCannotShow(t *testing.T) {
+	const unreadable = "unknown Docker cannot read the image"
+	for name, store := range map[string][][2]string{"containerd": icContainerd, "classic": {{"Backing Filesystem", "extfs"}}} {
+		t.Run(name, func(t *testing.T) {
+			h, k := icHost(t)
+			h.docker.store = store
+			for _, ref := range []string{"app:1", "odd:1", "zeta:1", "idle:1"} {
+				icImage(h, ref, icDigest(ref[0]), icDigest('f'))
+				if ref != "idle:1" {
+					icContainer(h, ref[:len(ref)-2], ref, icLabels(ref[:len(ref)-2]))
+				}
+			}
+			p := ccProject(t, h, "shop")
+			ccConfig(h, p, p.Profiles, `{"name":"shop","services":{"web":{"image":"idle:1"}}}`)
+			want := func(step string, u ImageUpdates, states map[string]string) {
+				t.Helper()
+				for _, ref := range []string{"app:1", "odd:1", "zeta:1", "idle:1"} {
+					r, state := icRef(t, u, ref), cmp.Or(states[ref], "update_available ")
+					if r.Status+" "+r.Reason != state {
+						t.Errorf("%s: %s is %s %q, want %q", step, ref, r.Status, r.Reason, state)
+					}
+					status, _, _ := strings.Cut(state, " ")
+					if c := icContainerOf(u, ref[:len(ref)-2]); ref != "idle:1" && (c.Status != status || c.Update != (states[ref] == "")) {
+						t.Errorf("%s: the container of %s is %+v, want %s", step, ref, c, status)
+					}
+				}
+			}
+			broken := &dockerapi.APIError{StatusCode: 500, Message: "content digest: not found"}
+			h.docker.imageErr["odd:1"], h.docker.imageErr["idle:1"] = broken, broken
+			u := icCheck(t, h, k, `{}`)
+			want("a check", u, map[string]string{"odd:1": unreadable, "idle:1": unreadable})
+			if u.CheckedAt == "" || icRegistryCalls(h) != 2 || icRef(t, u, "odd:1").CheckedAt != "" {
+				t.Errorf("the check ended at %q after %d registry requests, with odd:1 checked at %q; want it done with the other two asked for",
+					u.CheckedAt, icRegistryCalls(h), icRef(t, u, "odd:1").CheckedAt)
+			}
+			clear(h.docker.imageErr)
+			h.clock.Advance(time.Hour)
+			want("once they can be read", icCheck(t, h, k, `{}`), nil)
+
+			// Another container of odd:1 runs the registry's image.
+			h.docker.putImage(dockerapi.ImageSummary{ID: icDigest('f'), RepoDigests: []string{"odd@" + icDigest('f')}})
+			icContainer(h, "a-odd", "odd:1", icLabels("odd"))
+			icRun(t, h, "a-odd", icDigest('f'))
+			// A read inspects a container's image under the classic store alone.
+			h.docker.imageErr[icDigest('o')], h.docker.imageErr["idle:1"] = broken, broken
+			states := map[string]string{"idle:1": unreadable}
+			if name == "classic" {
+				states["odd:1"] = unreadable
+			}
+			want("a read", icUpdates(t, h, k), states)
+		})
+	}
+}
+
 func TestCheckKeepsItsAnswersWhenTheEngineFails(t *testing.T) {
 	h, k := icHost(t)
 	for _, ref := range []string{"app:1", "odd:1", "zeta:1"} {
 		icImage(h, ref, icDigest(ref[0]), icDigest(ref[0]))
 		icContainer(h, strings.Replace(ref, ":", "-", 1), ref, nil)
 	}
-	h.docker.imageErr["odd:1"] = &dockerapi.APIError{StatusCode: 500, Message: "broken"}
+	h.docker.imageErr["odd:1"] = dockerapi.ErrUnavailable
 	for range 3 {
 		if _, err := rdRead(t, k.imagesCheck(), h, `{}`); err == nil {
 			t.Fatal("a check of a failing Engine succeeded")

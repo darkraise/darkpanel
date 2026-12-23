@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -55,10 +56,10 @@ type ImageUpdates struct {
 type ImageReference struct {
 	Ref            string   `json:"ref" jsonschema_description:"The reference in Docker's familiar form, with its tag."`
 	Status         string   `json:"status" jsonschema:"enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown" jsonschema_description:"update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one."`
-	Reason         string   `json:"reason,omitempty" jsonschema:"enum=,enum=needs registry sign-in,enum=not found,enum=rate limited,enum=unreachable" jsonschema_description:"Why the status is unknown."`
+	Reason         string   `json:"reason,omitempty" jsonschema:"enum=,enum=needs registry sign-in,enum=not found,enum=rate limited,enum=unreachable,enum=Docker cannot read the image" jsonschema_description:"Why the status is unknown."`
 	LocalDigest    string   `json:"localDigest,omitempty" jsonschema_description:"The digest of the image that status describes: of the containers' images, an outdated one first."`
 	RegistryDigest string   `json:"registryDigest,omitempty" jsonschema_description:"The digest the registry served for the reference."`
-	CheckedAt      string   `json:"checkedAt" jsonschema_description:"When the registry was last asked, or a pinned or local image last checked."`
+	CheckedAt      string   `json:"checkedAt" jsonschema_description:"When the registry was last asked, or a pinned or local image last checked; empty before the first time."`
 	RetryAfter     string   `json:"retryAfter,omitempty" jsonschema_description:"When a rate-limited reference is asked again."`
 	Containers     []string `json:"containers" jsonschema_description:"The containers that use the reference."`
 	Projects       []string `json:"projects" jsonschema_description:"The Compose projects whose services use the reference."`
@@ -110,8 +111,9 @@ type imagesCheckHandler struct{ k dk }
 
 // Read checks each reference in use, writes the answers to
 // docker_image_checks and answers what docker.images.updates would. A
-// reference that ran out of time, or whose image the Engine failed to show,
-// keeps its last row, and one the Engine refuses gets none. A failed check
+// reference whose image the Engine cannot show is unknown for that reason, and
+// one the Engine refuses gets no row. When the Engine or the time is gone, the
+// check fails, and what it did not get to keeps its last row. A failed check
 // stores its answers too, so the next one asks no registry again.
 func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesCheckInput) (ImageUpdates, error) {
 	k := h.k
@@ -146,6 +148,10 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 		switch {
 		case refusedReference(err):
 			env.Log.Warn("docker: the Engine refuses an image reference", "reference", ref, "error", err)
+		case unreadable(err):
+			env.Log.Warn("docker: the Engine cannot show an image", "reference", ref, "error", err)
+			results = append(results, imagecheck.Result{Ref: ref, Status: imagecheck.Unknown, Reason: imagecheck.ReasonUnreadable,
+				Images: p.Images, CheckedAt: p.CheckedAt})
 		case err != nil:
 			if ok {
 				results = append(results, p.Result)
@@ -174,6 +180,13 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 func refusedReference(err error) bool {
 	var ae *dockerapi.APIError
 	return errors.Is(err, dockerapi.ErrInvalidReference) || errors.As(err, &ae) && ae.StatusCode == http.StatusBadRequest
+}
+
+// unreadable reports whether err is the Engine's answer that it cannot show one
+// image. Without an answer the Engine shows none.
+func unreadable(err error) bool {
+	var ae *dockerapi.APIError
+	return errors.As(err, &ae)
 }
 
 // refUsers is who uses a reference: the projects, and the IDs of the images
@@ -306,9 +319,11 @@ type refState struct {
 	projects       map[string]bool
 }
 
-// see adds a user's image to s, an outdated one before any other.
+// see adds a user's image to s, an outdated one before any other and an unknown
+// one before a current one.
 func (s *refState) see(status, digest string) {
-	if s.status == "" || status == imagecheck.UpdateAvailable && s.status != imagecheck.UpdateAvailable {
+	if s.status == "" || status == imagecheck.UpdateAvailable && s.status != imagecheck.UpdateAvailable ||
+		status == imagecheck.Unknown && s.status == imagecheck.Current {
 		s.status, s.digest = status, digest
 	}
 }
@@ -367,7 +382,10 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		cu := ContainerUpdate{Name: name, Ref: ref, Project: project, Updatable: service && projectUpdatable(project, c.Labels[projectLabelDir])}
 		if chk, ok := checks[ref]; ok {
 			status, digest, err := chk.Image(ctx, k.d.docker, c.ImageID, st)
-			if err != nil {
+			switch {
+			case unreadable(err):
+				status = imagecheck.Unknown
+			case err != nil:
 				return ImageUpdates{}, engineError("image", c.ImageID, err)
 			}
 			cu.Status, cu.Update = status, status == imagecheck.UpdateAvailable
@@ -400,6 +418,9 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 					outdated(p, c.RegistryDigest)
 				}
 			}
+		}
+		if s.status == imagecheck.Unknown {
+			c.Reason = cmp.Or(c.Reason, imagecheck.ReasonUnreadable)
 		}
 		out.RetryDue = out.RetryDue || !c.RetryAfter.IsZero() && !now.Before(c.RetryAfter)
 		out.References = append(out.References, ImageReference{
@@ -486,7 +507,10 @@ func (k dk) taggedImage(ctx context.Context, c storedCheck, st string) (status, 
 	if err == nil {
 		status, digest, err = c.Image(ctx, k.d.docker, img.ID, st)
 	}
-	if err != nil {
+	switch {
+	case unreadable(err):
+		return imagecheck.Unknown, "", nil
+	case err != nil:
 		return "", "", engineError("image", c.Ref, err)
 	}
 	return status, digest, nil
