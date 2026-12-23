@@ -184,6 +184,10 @@ type Env struct {
 	// Tools installs the agent's pinned tools on first use; set for module
 	// backups.
 	Tools ToolEnsurer
+	// PlansAgain is set for the plan that an apply makes again from the input
+	// of the one it applies. Its caller has just read that one, so it need not
+	// ask others anew.
+	PlansAgain bool
 }
 
 // ToolEnsurer returns the path of a pinned tool, downloading and checking it

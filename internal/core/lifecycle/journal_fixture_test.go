@@ -89,6 +89,7 @@ type jRepairOut struct {
 type jSaw struct {
 	Call, ChangeID string
 	CallCtx        core.CallContext
+	PlansAgain     bool
 	Journal        bool // Env.Effects was set
 }
 
@@ -118,7 +119,7 @@ func newJStore() *jstore {
 func (s *jstore) record(call string, env core.Env) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.saw = append(s.saw, jSaw{Call: call, ChangeID: env.ChangeID, CallCtx: env.Call, Journal: env.Effects != nil})
+	s.saw = append(s.saw, jSaw{Call: call, ChangeID: env.ChangeID, CallCtx: env.Call, PlansAgain: env.PlansAgain, Journal: env.Effects != nil})
 }
 
 // calls returns the recorded calls named call.

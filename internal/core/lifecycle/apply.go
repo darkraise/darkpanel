@@ -414,6 +414,7 @@ func (e *Engine) recheck(ctx context.Context, env core.Env, def core.ActionDef, 
 	if err != nil {
 		return err
 	}
+	env.PlansAgain = true
 	var out core.PlanOutcome
 	err = e.protect(def.Ref(), "Plan", func() error {
 		var err error

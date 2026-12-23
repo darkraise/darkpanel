@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -95,6 +96,20 @@ func TestATopLevelChangeHasNoCall(t *testing.T) {
 			if !reflect.DeepEqual(saw.CallCtx, core.CallContext{}) {
 				t.Errorf("%s saw %+v, want the zero call", call, saw.CallCtx)
 			}
+		}
+	}
+}
+
+func TestOnlyTheSecondPlanSaysSo(t *testing.T) {
+	f := newJFixture(t, jfxOptions{})
+	f.apply(alice, f.planCalled(refJModify, `{"name":"a","value":"1","local":true}`, nil).PlanID, core.ApplyOptions{})
+	for call, want := range map[string][]bool{"Plan": {false, true}, "Apply": {false}, "Verify": {false}} {
+		var got []bool
+		for _, saw := range f.store.calls(call) {
+			got = append(got, saw.PlansAgain)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is told %v, want %v", call, got, want)
 		}
 	}
 }
