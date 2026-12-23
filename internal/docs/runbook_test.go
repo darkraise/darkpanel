@@ -469,7 +469,8 @@ func TestHostRestoreOfTheControllersOwnHost(t *testing.T) {
 func TestHostRestoreTakesEverySnapshot(t *testing.T) {
 	text := hostRestore(t)
 	wantInOrder(t, text, "### Without Darkpanel", "restic -r <location> snapshots", "`kind:files`", "`kind:volume`", "`kind:db`",
-		"`pre-restore`", "restic -r <location> restore <snapshot-id>", "pg_restore", "mysql")
+		"`pre-restore`", "restic -r <location> restore <snapshot-id>", "`-U postgres` runs every statement of the dump as the superuser",
+		"holds nothing else", "pg_restore -U postgres", "mysql")
 	if strings.Contains(text, "restore latest") {
 		t.Error("the section restores the latest snapshot, which is normally one dump")
 	}

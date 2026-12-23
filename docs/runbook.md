@@ -594,7 +594,10 @@ restic -r <location> restore <snapshot-id> --target /restore
    `pg_restore` of the same or a newer major version. The roles come first,
    since they own the tables. An error that the role `postgres` exists is
    harmless, but `globals.sql` gives that role the password it had on the lost
-   host, so set your own afterwards.
+   host, so set your own afterwards. `-U postgres` runs every statement of the
+   dump as the superuser of the server, and with it any code that an owner of
+   the database left there: load it only into a server that holds nothing else
+   yet.
 
 ```sh
 psql -U postgres -f /restore/<instance>/globals.sql
