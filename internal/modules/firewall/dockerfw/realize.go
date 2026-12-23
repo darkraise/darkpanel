@@ -133,6 +133,9 @@ func rzCustomBridges(networks []Network) []string {
 // a space or '!' changes the rule, so only plain Linux names pass.
 var bridgeNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 
+// PlainInterface reports whether name has that shape.
+func PlainInterface(name string) bool { return bridgeNameRe.MatchString(name) }
+
 // BadBridges describes each bridge network whose bridge name the block
 // cannot carry, in the order of networks. Docker takes the name from the
 // network's com.docker.network.bridge.name option, which it does not check.

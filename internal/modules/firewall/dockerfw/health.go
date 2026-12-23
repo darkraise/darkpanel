@@ -25,6 +25,10 @@ const (
 type Issue struct {
 	Level  Level  `json:"level"`
 	Reason string `json:"reason"`
+	Detail string `json:"detail,omitempty" jsonschema_description:"What follows from it, or which part is concerned."`
+	// Command is what puts it right when Darkpanel does not.
+	Command    string `json:"command,omitempty" jsonschema_description:"What to run on the host."`
+	Repairable bool   `json:"repairable,omitempty" jsonschema_description:"firewall.docker.repair settles it."`
 }
 
 // HealthInput is everything Health reads. It is filled by the caller from the
@@ -47,6 +51,9 @@ type HealthInput struct {
 	Settings     Settings
 	// Interfaces is every interface name present on the host.
 	Interfaces []string
+	// UFWOff is true while the integration is on and UFW is not. Gate is true
+	// while Darkpanel's nftables table is loaded, which filters without UFW.
+	UFWOff, Gate bool
 }
 
 // Health reports every problem with the Docker integration, in a fixed order:
@@ -72,34 +79,77 @@ func Health(in HealthInput) []Issue {
 		perFamily(func(f fwstate.Family) []Issue { return hlForward(in, f) })
 	}
 	perFamily(func(f fwstate.Family) []Issue { return hlForeignUser(in, f, known[f]) })
-	if in.Want {
-		perFamily(func(f fwstate.Family) []Issue { return hlForeignForwards(in, f) })
+	out = append(out, hlIncoming(in)...)
+	for _, name := range ForeignBridges(in.Interfaces, in.Facts.Networks) {
+		out = append(out, Issue{Level: Degraded, Reason: "interface " + name + " is a br-* bridge that is not a Docker network's bridge"})
 	}
-	for _, reason := range ExemptionConflicts(in.Settings.ForwardExemptions, in.Facts.Networks) {
-		out = append(out, Issue{Broken, reason})
-	}
-	if in.DefaultInput != "DROP" && in.DefaultInput != "REJECT" {
-		out = append(out, Issue{Broken, "DEFAULT_INPUT_POLICY is " + in.DefaultInput + ", not DROP or REJECT"})
-	}
-	if in.Want {
-		perFamily(func(f fwstate.Family) []Issue { return hlLoadedPolicy(in, f) })
-	}
-	bridges := hlBridges(in.Facts.Networks)
-	for _, name := range in.Interfaces {
-		if strings.HasPrefix(name, "br-") && !slices.Contains(bridges, name) {
-			out = append(out, Issue{Degraded, "interface " + name + " is a br-* bridge that is not a Docker network's bridge"})
-		}
-	}
-	for _, n := range in.Facts.Networks {
-		if reason, bad := Unprotected(n, in.Settings); bad {
-			out = append(out, Issue{Degraded, "network " + n.Name + " is unprotected: " + reason})
-		}
-	}
+	out = append(out, hlUnprotected(in)...)
 	if !in.IPv6 {
 		for _, n := range in.Facts.Networks {
 			if n.IPv6 {
-				out = append(out, Issue{Degraded, "IPV6=no in /etc/default/ufw while Docker network " + n.Name + " has IPv6 enabled"})
+				out = append(out, Issue{Level: Degraded, Reason: "IPV6=no in /etc/default/ufw while Docker network " + n.Name + " has IPv6 enabled"})
 			}
+		}
+	}
+	return append(out, hlUFWOff(in)...)
+}
+
+// hlIncoming is what concerns the port forwards of others and what docker-proxy
+// serves, on both of Docker's backends.
+func hlIncoming(in HealthInput) []Issue {
+	var out []Issue
+	if in.Want {
+		for _, f := range hlFamilies(in) {
+			out = append(out, hlForeignForwards(in, f)...)
+		}
+	}
+	for _, reason := range ExemptionConflicts(in.Settings.ForwardExemptions, in.Facts.Networks) {
+		out = append(out, Issue{Level: Broken, Reason: reason})
+	}
+	closed := in.DefaultInput == "DROP" || in.DefaultInput == "REJECT"
+	if !closed {
+		out = append(out, Issue{Level: Broken, Reason: "DEFAULT_INPUT_POLICY is " + in.DefaultInput + ", not DROP or REJECT"})
+	}
+	if in.Want {
+		for _, f := range hlFamilies(in) {
+			for _, is := range hlLoadedPolicy(in, f) {
+				is.Repairable = closed // a repair loads what UFW's files say
+				out = append(out, is)
+			}
+		}
+	}
+	return out
+}
+
+func hlUnprotected(in HealthInput) []Issue {
+	var out []Issue
+	for _, n := range in.Facts.Networks {
+		if reason, bad := Unprotected(n, in.Settings); bad {
+			out = append(out, Issue{Level: Degraded, Reason: "network " + n.Name + " is unprotected: " + reason})
+		}
+	}
+	return out
+}
+
+func hlUFWOff(in HealthInput) []Issue {
+	if !in.UFWOff {
+		return nil
+	}
+	detail := "Published ports are open to everyone."
+	if in.Gate {
+		detail = "Darkpanel's table still filters published ports."
+	}
+	return []Issue{{Level: Degraded, Reason: "UFW is off.", Detail: detail}}
+}
+
+// ForeignBridges are the interfaces named br-* that are no Docker network's
+// bridge.
+func ForeignBridges(interfaces []string, nets []Network) []string {
+	var out []string
+	bridges := hlBridges(nets)
+	for _, name := range interfaces {
+		if strings.HasPrefix(name, "br-") && !slices.Contains(bridges, name) {
+			out = append(out, name)
 		}
 	}
 	return out
@@ -197,9 +247,9 @@ func hlBlockPresent(in HealthInput, f fwstate.Family) []Issue {
 	_, ok, err := BlockOf(in.Files[f])
 	switch {
 	case err != nil:
-		return []Issue{{Broken, hlFileName(f) + ": " + err.Error()}}
+		return []Issue{{Level: Broken, Reason: hlFileName(f) + ": " + err.Error()}}
 	case !ok:
-		return []Issue{{Broken, hlFileName(f) + " holds no Darkpanel Docker block"}}
+		return []Issue{{Level: Broken, Reason: hlFileName(f) + " holds no Darkpanel Docker block", Repairable: true}}
 	}
 	return nil
 }
@@ -235,7 +285,7 @@ func hlLoadedChains(in HealthInput, f fwstate.Family, known []netfilter.Rule) []
 	for _, name := range names {
 		detail := hlChainDiff(hlChainOf(want, name), hlChainOf(got, name), known, f)
 		if detail != "" {
-			out = append(out, Issue{Broken, "loaded " + name + " (" + hlFamilyName(f) + ") does not match the Docker block: " + detail})
+			out = append(out, Issue{Level: Broken, Reason: "loaded " + name + " (" + hlFamilyName(f) + ") does not match the Docker block: " + detail, Repairable: true})
 		}
 	}
 	return out
@@ -293,7 +343,7 @@ func hlForward(in HealthInput, f fwstate.Family) []Issue {
 	if loaded == nil {
 		return nil
 	}
-	missing := []Issue{{Broken, "FORWARD (" + hlFamilyName(f) + ") does not jump to DOCKER-USER"}}
+	missing := []Issue{{Level: Broken, Reason: "FORWARD (" + hlFamilyName(f) + ") does not jump to DOCKER-USER"}}
 	forward := hlChainOf(loaded.Table("filter"), "FORWARD")
 	if forward == nil {
 		return missing
@@ -305,7 +355,7 @@ func hlForward(in HealthInput, f fwstate.Family) []Issue {
 	bridges := hlBridges(in.Facts.Networks)
 	for _, r := range forward.Rules[:jump] {
 		if hlDockerRule(r, bridges) {
-			return []Issue{{Broken, "FORWARD (" + hlFamilyName(f) + ") reaches Docker's rule " + r.Text + " before DOCKER-USER"}}
+			return []Issue{{Level: Broken, Reason: "FORWARD (" + hlFamilyName(f) + ") reaches Docker's rule " + r.Text + " before DOCKER-USER"}}
 		}
 	}
 	return nil
@@ -329,7 +379,7 @@ func hlForeignUser(in HealthInput, f fwstate.Family, known []netfilter.Rule) []I
 	chain := hlChainOf(hlFilter(in.Loaded[f]), ChainDockerUser)
 	var out []Issue
 	for _, r := range Foreign(chain, known, f) {
-		out = append(out, Issue{Broken, ChainDockerUser + " (" + hlFamilyName(f) + ") holds a foreign rule: " + r.Text})
+		out = append(out, Issue{Level: Broken, Reason: ChainDockerUser + " (" + hlFamilyName(f) + ") holds a foreign rule: " + r.Text})
 	}
 	return out
 }
@@ -346,7 +396,7 @@ func hlForeignForwards(in HealthInput, f fwstate.Family) []Issue {
 	var out []Issue
 	for _, r := range ForeignDNAT(nat) {
 		if !Covered(r, in.Settings.ForwardExemptions) {
-			out = append(out, Issue{Degraded, "foreign DNAT forward has no exemption (" + hlFamilyName(f) + "): " + r.Text})
+			out = append(out, Issue{Level: Degraded, Reason: "foreign DNAT forward has no exemption (" + hlFamilyName(f) + "): " + r.Text})
 		}
 	}
 	return out
@@ -359,5 +409,5 @@ func hlLoadedPolicy(in HealthInput, f fwstate.Family) []Issue {
 	if input == nil || input.Policy == "DROP" {
 		return nil
 	}
-	return []Issue{{Broken, "loaded INPUT policy (" + hlFamilyName(f) + ") is " + input.Policy + ", not DROP"}}
+	return []Issue{{Level: Broken, Reason: "loaded INPUT policy (" + hlFamilyName(f) + ") is " + input.Policy + ", not DROP"}}
 }

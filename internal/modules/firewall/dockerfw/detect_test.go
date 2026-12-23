@@ -42,10 +42,15 @@ func TestDtUnsupported(t *testing.T) {
 		{"Docker 9", func(d *Detection) { d.Version = "9.9.9" }, []string{"Docker 9.9.9 is older than 28.0"}},
 		{"no version", func(d *Detection) { d.Version = "" }, []string{`Docker version "" is not recognised`}},
 		{"a version that is not numbers", func(d *Detection) { d.Version = "dev" }, []string{`Docker version "dev" is not recognised`}},
-		{"nftables backend", func(d *Detection) { d.Driver = "nftables" },
-			[]string{`Docker's firewall backend is "nftables"; only "iptables" is supported`}},
+		{"nftables backend of an older Docker", func(d *Detection) { d.Driver = "nftables" },
+			[]string{`Docker 29.9.1 uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in /etc/docker/daemon.json and restart Docker`}},
+		{"nftables backend", func(d *Detection) {
+			d.Driver, d.Version, d.DockerVariant, d.RawProtection = "nftables", "29.10.0", "", false
+		}, nil},
+		{"nftables backend with firewalld", func(d *Detection) { d.Driver, d.Version = "nftables+firewalld", "29.10.2" },
+			[]string{`Docker's firewall backend is "nftables+firewalld"; only "iptables" and "nftables" are supported`}},
 		{"no driver", func(d *Detection) { d.Driver = "" },
-			[]string{`Docker's firewall backend is ""; only "iptables" is supported`}},
+			[]string{`Docker's firewall backend is ""; only "iptables" and "nftables" are supported`}},
 		{"Docker's chains are nowhere", func(d *Detection) { d.DockerVariant = "" },
 			[]string{"Docker's chains DOCKER-USER and DOCKER-FORWARD are in neither iptables variant"}},
 		{"Docker's chains are in both variants", func(d *Detection) { d.DockerVariant = "both" },
@@ -57,14 +62,29 @@ func TestDtUnsupported(t *testing.T) {
 		{"raw protection is not loaded", func(d *Detection) { d.RawProtection = false },
 			[]string{"Docker's raw-table protection of published ports is not loaded"}},
 		{"every reason, in order", func(d *Detection) {
-			d.Version, d.Driver, d.DockerVariant, d.UFWVariant, d.RawProtection = "27.5.1", "nftables", "both", "legacy", false
+			d.Version, d.Driver, d.DockerVariant, d.UFWVariant, d.RawProtection = "27.5.1", "iptables+firewalld", "both", "legacy", false
 		}, []string{
+			`Docker's firewall backend is "iptables+firewalld"; only "iptables" and "nftables" are supported`,
 			"Docker 27.5.1 is older than 28.0",
-			`Docker's firewall backend is "nftables"; only "iptables" is supported`,
 			"Docker's chains are in both iptables variants",
 			"Docker's raw-table protection of published ports is not loaded",
 		}},
 	}
+	tests = append(tests, struct {
+		name string
+		edit func(d *Detection)
+		want []string
+	}{"every reason on nftables, in order", func(d *Detection) {
+		*d = Detection{Version: "29.4.1", Driver: "nftables", SetIn: "/etc/systemd/system/docker.service.d/override.conf", Swarm: true,
+			RulesOff: "/etc/docker/daemon.json", NoNFT: true, MarkInUse: "filter/FORWARD: -A FORWARD -m mark --mark 0x1 -j DROP"}
+	}, []string{
+		`Docker 29.4.1 uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in /etc/systemd/system/docker.service.d/override.conf and restart Docker`,
+		"Docker Swarm is on, which Darkpanel does not support with Docker's nftables backend",
+		`Docker's firewall rules are switched off ("iptables": false in /etc/docker/daemon.json)`,
+		"UFW's iptables variant is not known",
+		"install the nftables package so Darkpanel can read every rule",
+		"the packet mark 0x1000000 is used by a rule that is not Darkpanel's: filter/FORWARD: -A FORWARD -m mark --mark 0x1 -j DROP",
+	}})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := supported
@@ -351,6 +371,55 @@ func TestDtCaptures(t *testing.T) {
 					t.Error("RawProtected(empty raw table, the base capture's containers) = true")
 				}
 			})
+		}
+	}
+}
+
+// TestMarkInUse: every kind of rule that uses the gate's bit behind the gate is
+// found and named; what others do with bits of their own, and what marks packets
+// before the gate, is not.
+func TestMarkInUse(t *testing.T) {
+	const own = "-A ufw-after-forward -m mark --mark 0x1000000/0x1000000 -j ACCEPT"
+	for name, tt := range map[string]struct{ table, rules, docker, want string }{
+		"UFW's line for the mark": {"filter", own, "", ""},
+		"the same line elsewhere": {"filter", "-A FORWARD -m mark --mark 0x1000000/0x1000000 -j ACCEPT", "", "filter/FORWARD: -A FORWARD -m mark --mark 0x1000000/0x1000000 -j ACCEPT"},
+		"a mark is set":           {"filter", "-A other -j MARK --set-xmark 0x1000000/0x1000000", "", "filter/other: -A other -j MARK --set-xmark 0x1000000/0x1000000"},
+		"the whole mark is set":   {"mangle", "-A POSTROUTING -j MARK --set-xmark 0x1/0xffffffff", "", "mangle/POSTROUTING: -A POSTROUTING -j MARK --set-xmark 0x1/0xffffffff"},
+		"the whole mark is asked": {"security", "-A FORWARD -m mark --mark 0x1 -j DROP", "", "security/FORWARD: -A FORWARD -m mark --mark 0x1 -j DROP"},
+		"a match on it is negated": {"nat", "-A POSTROUTING -m mark ! --mark 0x1000000/0x1000000 -j MASQUERADE", "",
+			"nat/POSTROUTING: -A POSTROUTING -m mark ! --mark 0x1000000/0x1000000 -j MASQUERADE"},
+		"it is saved": {"mangle", "-A POSTROUTING -j CONNMARK --save-mark --nfmask 0xffffffff --ctmask 0xffffffff", "",
+			"mangle/POSTROUTING: -A POSTROUTING -j CONNMARK --save-mark --nfmask 0xffffffff --ctmask 0xffffffff"},
+		"Docker is told to let a mark through": {"filter", "", "meta mark 0x2 accept", "docker-bridges/filter-FORWARD: meta mark 0x2 accept"},
+		"Docker, with a mask of its own":       {"filter", "", "meta mark & 0x2 == 0x2 accept", ""},
+
+		"Tailscale": {"mangle", "-A POSTROUTING -m mark --mark 0x40000/0xff0000 -j ACCEPT\n-A POSTROUTING -j CONNMARK --save-mark --nfmask 0xff0000 --ctmask 0xff0000\n" +
+			"-A POSTROUTING -j MARK --set-xmark 0x40000/0xff0000", "", ""},
+		"Kubernetes":                    {"nat", "-A POSTROUTING -m mark ! --mark 0x4000/0x4000 -j RETURN\n-A POSTROUTING -j MARK --set-xmark 0x4000/0x0", "", ""},
+		"before the gate":               {"mangle", "-A PREROUTING -j MARK --set-xmark 0x1000000/0x1000000", "", ""},
+		"a chain nothing leads to":      {"filter", "-A lonely -j MARK --set-xmark 0x1000000/0x1000000", "", ""},
+		"the mark of the connection":    {"filter", "-A FORWARD -m connmark --mark 0x1000000/0x1000000 -j ACCEPT", "", ""},
+		"what arrives for the host":     {"filter", "-A INPUT -m mark --mark 0x1000000/0x1000000 -j ACCEPT", "", ""},
+		"a line for UFW's after chains": {"filter", "-A ufw-after-forward -m mark --mark 0x2000000/0x2000000 -j ACCEPT\n" + own, "", ""},
+	} {
+		chains := map[string]string{
+			"filter": ":INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:other - [0:0]\n:lonely - [0:0]\n:ufw-after-forward - [0:0]\n-A FORWARD -j other\n-A FORWARD -j ufw-after-forward\n",
+			"mangle": ":PREROUTING ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n", "nat": ":POSTROUTING ACCEPT [0:0]\n", "security": ":FORWARD ACCEPT [0:0]\n",
+		}[tt.table]
+		rules := tt.rules
+		if rules != "" {
+			rules += "\n"
+		}
+		rs, err := netfilter.Parse(strings.NewReader("*" + tt.table + "\n" + chains + rules + "COMMIT\n"))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		docker, _, err := netfilter.ParseNFT(strings.NewReader("table ip docker-bridges {\n\tchain filter-FORWARD {\n\t\ttype filter hook forward priority filter; policy accept;\n\t\t"+tt.docker+"\n\t}\n}\n"), false)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := MarkInUse(fwstate.Loaded{V4: rs, NFT: &fwstate.DockerNFT{Docker4: docker}}); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
 }

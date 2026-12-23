@@ -93,6 +93,7 @@ func foreign(ctx context.Context, x core.Runner, procNet string, nftLoaded bool,
 type nativeState struct {
 	neighbours []fwstate.Neighbour
 	refuses    []fwstate.Refusal
+	foreign    []string
 	docker     *fwstate.DockerNFT
 }
 
@@ -167,13 +168,20 @@ func nativeTables(ctx context.Context, x core.Runner, covered map[nftTable]bool)
 				continue
 			}
 		}
+		named := func() {
+			if name := t.Family + " " + t.Name; !slices.Contains(st.foreign, name) {
+				st.foreign = append(st.foreign, name)
+			}
+		}
 		chains, dormant, err := parseNFTTable(out)
 		if err != nil {
+			named()
 			reasons = append(reasons, fmt.Sprintf("nft table %s %s: %v", t.Family, t.Name, err))
 			continue
 		}
 		for _, c := range chains {
 			if c.Base && (c.Rules > 0 || c.Policy != "accept") {
+				named()
 				policy := c.Policy
 				if policy == "" {
 					policy = "(none printed)"

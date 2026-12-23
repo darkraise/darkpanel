@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
+	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 )
 
 const (
@@ -124,6 +125,48 @@ func MarkBlock(f fwstate.Family) []byte {
 		chain = "ufw6-after-forward"
 	}
 	return fmt.Appendf(nil, "*filter\n-A %s -m mark --mark %#x/%#x -j ACCEPT\nCOMMIT\n", chain, GateMark, GateMark)
+}
+
+// HasMarkLine reports whether the rules of a family hold that line of UFW's.
+func HasMarkLine(rs *netfilter.Ruleset, f fwstate.Family) bool {
+	if rs == nil || rs.Table("filter") == nil {
+		return false
+	}
+	name, key := markLine(f)
+	c := rs.Table("filter").Chain(name)
+	return c != nil && slices.ContainsFunc(c.Rules, func(r netfilter.Rule) bool { return netfilter.Key(r, f == fwstate.V6) == key })
+}
+
+// markLine is the chain of that line and its key.
+func markLine(f fwstate.Family) (chain, key string) {
+	rs, err := BlockRules(MarkBlock(f))
+	if err != nil {
+		panic(fmt.Sprintf("dockerfw: the line for the mark does not parse: %v", err))
+	}
+	c := rs.Table("filter").Chains[0]
+	return c.Name, netfilter.Key(c.Rules[0], f == fwstate.V6)
+}
+
+// GateDiff names the first chain in which got, the gate of one family as it is
+// loaded, is not want, or returns "" when both are the same. A gate that could
+// not be read differs in its base chain.
+func GateDiff(want, got *netfilter.Table) string {
+	if got.Incompatible != "" {
+		return "gate"
+	}
+	for _, c := range want.Chains {
+		if g := got.Chain(c.Name); g == nil || c.Policy != g.Policy || !slices.EqualFunc(c.Rules, g.Rules, func(a, b netfilter.Rule) bool {
+			return !b.Opaque() && netfilter.Key(a, false) == netfilter.Key(b, false)
+		}) {
+			return c.Name
+		}
+	}
+	for _, c := range got.Chains {
+		if want.Chain(c.Name) == nil {
+			return c.Name
+		}
+	}
+	return ""
 }
 
 // gateNames are the plain interface names among names, sorted.

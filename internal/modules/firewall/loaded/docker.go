@@ -2,9 +2,11 @@ package loaded
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"strings"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 )
@@ -101,6 +103,25 @@ func SetDocker(d *fwstate.DockerNFT, f fwstate.Family, listed []byte, err error)
 			in.Rules = append(in.Rules, netfilter.Rule{Text: c.Name, Unsupported: []string{"nft base chain " + c.Name}})
 		}
 	}
+}
+
+// DockerTables reads Docker's two tables alone, as Reader.Read does beside all
+// others. One that nft does not list is in them as unread. It is for a host whose
+// Docker keeps its rules there: on another one the question could make the
+// kernel load a module.
+func DockerTables(ctx context.Context, x core.Runner) (*fwstate.DockerNFT, error) {
+	d := &fwstate.DockerNFT{}
+	for _, t := range []struct {
+		family fwstate.Family
+		table  nftTable
+	}{{fwstate.V4, dockerTable4}, {fwstate.V6, dockerTable6}} {
+		out, err := run(ctx, x, "/usr/sbin/nft", "list", "table", t.table.Family, t.table.Name)
+		if err != nil && ctx.Err() != nil {
+			return nil, err
+		}
+		SetDocker(d, t.family, out, err)
+	}
+	return d, nil
 }
 
 // SetGate puts Darkpanel's own table into d, from what nft lists of it or from

@@ -159,7 +159,7 @@ func (r Reader) read(ctx context.Context, env core.Env, procNet string) (fwstate
 		return fwstate.Loaded{}, err
 	}
 	st.Unsupported = append(st.Unsupported, reasons...)
-	st.Neighbours, st.Refuses, st.NFT = native.neighbours, native.refuses, native.docker
+	st.Neighbours, st.Refuses, st.Foreign, st.NFT = native.neighbours, native.refuses, native.foreign, native.docker
 	interfaces := r.Interfaces
 	if interfaces == nil {
 		interfaces = netstat.Interfaces
