@@ -30,6 +30,10 @@
           "pinBackend": {
             "type": "boolean",
             "description": "Repairs nothing, but keeps Docker on its iptables backend with one line in /etc/docker/daemon.json; Docker is not restarted. Not with discardForeign."
+          },
+          "gateOnly": {
+            "type": "boolean",
+            "description": "Repairs nothing but Darkpanel's nftables table for Docker with its file and unit, also on a host where UFW cannot be changed and before Docker starts with nftables. Not with discardForeign or pinBackend."
           }
         },
         "additionalProperties": false,

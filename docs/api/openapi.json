@@ -19738,6 +19738,10 @@
             "description": "Discards the foreign rules DOCKER-USER holds; the plan lists each. Needs manual: true.",
             "type": "boolean"
           },
+          "gateOnly": {
+            "description": "Repairs nothing but Darkpanel's nftables table for Docker with its file and unit, also on a host where UFW cannot be changed and before Docker starts with nftables. Not with discardForeign or pinBackend.",
+            "type": "boolean"
+          },
           "guard": {
             "$ref": "#/components/schemas/firewall.docker.repair.v1.input.GuardContext"
           },

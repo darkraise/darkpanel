@@ -431,6 +431,7 @@ Sent in the `input` field of the request body.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `discardForeign` | boolean | no | Discards the foreign rules DOCKER-USER holds; the plan lists each. Needs manual: true. |
+| `gateOnly` | boolean | no | Repairs nothing but Darkpanel's nftables table for Docker with its file and unit, also on a host where UFW cannot be changed and before Docker starts with nftables. Not with discardForeign or pinBackend. |
 | `guard` | object | no |  |
 | `guard.agentListen` | array of string (ip-address-port) | no |  |
 | `guard.agentPeers` | array of string (ip-address) | no |  |
