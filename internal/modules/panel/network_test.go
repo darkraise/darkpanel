@@ -333,8 +333,8 @@ func TestNwCreatePlanRefusals(t *testing.T) {
 		})
 	}
 	for _, tc := range []struct{ name, want string }{
-		{"host routes cannot be read", "panel: read the host's IPv4 routes: fake: netlink refused"},
-		{"host addresses cannot be read", "panel: read the host's interface addresses: fake: netlink refused"},
+		{"host routes cannot be read", "panel: choose a subnet: subnets: read the host's IPv4 routes: fake: netlink refused"},
+		{"host addresses cannot be read", "panel: choose a subnet: subnets: read the host's interface addresses: fake: netlink refused"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := fdNewDocker()

@@ -3,7 +3,6 @@ package panel
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
-	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/subnets"
 )
 
 const (
@@ -30,9 +29,6 @@ const (
 	networkCommitWait = 2 * time.Minute
 	// networkBlockBits is the prefix length of the panel network's subnet.
 	networkBlockBits = 29
-	// networkRouteMinBits is the shortest host route the subnet choice avoids. A shorter route stands in for a default
-	// route (OpenVPN's def1 splits 0.0.0.0/0 into two /1s) and names no network of hosts a /29 could shadow.
-	networkRouteMinBits = 8
 )
 
 // networkResource is the effect resource of the panel network that identity names.
@@ -178,68 +174,21 @@ type networkChoice struct {
 	gateway, proxy netip.Addr
 }
 
-// networkHostTaken returns the IPv4 prefixes the host already uses: the destination of every route of /8 or longer in
-// any table and of any type (a Tailscale subnet route lives in table 52, a blackhole route holds its range too),
-// followed by the address of every interface, up or down.
-func networkHostTaken(d agentDeps) ([]netip.Prefix, error) {
-	routes, err := d.routes(netstat.IPv4)
-	if err != nil {
-		return nil, core.Definite(fmt.Errorf("panel: read the host's IPv4 routes: %w", err))
-	}
-	ifaces, err := d.interfaces()
-	if err != nil {
-		return nil, core.Definite(fmt.Errorf("panel: read the host's interface addresses: %w", err))
-	}
-	var taken []netip.Prefix
-	for _, r := range routes {
-		if r.Dst.IsValid() && r.Dst.Addr().Is4() && r.Dst.Bits() >= networkRouteMinBits {
-			taken = append(taken, r.Dst)
-		}
-	}
-	for _, ifc := range ifaces {
-		for _, a := range ifc.Addrs {
-			if a.IsValid() && a.Addr().Is4() {
-				taken = append(taken, a)
-			}
-		}
-	}
-	return taken, nil
-}
-
-// networkChoose refuses an existing panel network and picks the highest /29 of PanelRange that overlaps no IPv4 subnet
-// of any network on the host, no IPv4 route of the host of /8 or longer and no IPv4 address of its interfaces.
+// networkChoose refuses an existing panel network and picks the highest /29 of PanelRange that the host has free.
 func networkChoose(ctx context.Context, d agentDeps, docker panelDocker) (networkChoice, error) {
 	list, err := docker.ListNetworks(ctx, nil)
 	if err != nil {
 		return networkChoice{}, networkReadFailed("list networks", err)
 	}
-	var taken []netip.Prefix
-	for _, n := range list {
-		if n.Name == NetworkName {
-			return networkChoice{}, core.Definite(errcode.New(errcode.PanelAlreadyExposed,
-				fmt.Sprintf("the network %s already exists on this host", NetworkName)))
-		}
-		for _, c := range n.IPAM.Config {
-			if c.Subnet.IsValid() && c.Subnet.Addr().Is4() {
-				taken = append(taken, c.Subnet)
-			}
-		}
+	if slices.ContainsFunc(list, func(n dockerapi.Network) bool { return n.Name == NetworkName }) {
+		return networkChoice{}, core.Definite(errcode.New(errcode.PanelAlreadyExposed,
+			fmt.Sprintf("the network %s already exists on this host", NetworkName)))
 	}
-	host, err := networkHostTaken(d)
+	taken, err := subnets.Taken(ctx, docker, d.routes, d.interfaces)
 	if err != nil {
-		return networkChoice{}, err
+		return networkChoice{}, networkReadFailed("choose a subnet", err)
 	}
-	taken = append(taken, host...)
-	base := PanelRange.Masked().Addr().As4()
-	first := binary.BigEndian.Uint32(base[:])
-	size := uint32(1) << (32 - networkBlockBits)
-	for i := (uint32(1) << (networkBlockBits - PanelRange.Bits())); i > 0; i-- {
-		var a [4]byte
-		binary.BigEndian.PutUint32(a[:], first+(i-1)*size)
-		block := netip.PrefixFrom(netip.AddrFrom4(a), networkBlockBits)
-		if slices.ContainsFunc(taken, block.Overlaps) {
-			continue
-		}
+	if block, ok := subnets.Free([]netip.Prefix{PanelRange}, networkBlockBits, taken); ok {
 		gateway := block.Addr().Next()
 		return networkChoice{subnet: block, gateway: gateway, proxy: gateway.Next()}, nil
 	}
