@@ -55,10 +55,8 @@ func (h *Host) Ask(ctx context.Context, ref string, use func(dockerapi.RegistryA
 		case errors.Is(err, dockerapi.ErrUnavailable):
 			return err
 		case answer == dockerapi.AnswerRefused, answer == dockerapi.AnswerLockedOut && auth != (dockerapi.RegistryAuth{}):
-		case answer == dockerapi.AnswerNotFound:
-			return errcode.Wrap(errcode.NotFound, imagecheck.Reason(imagecheck.ReasonNotFound), Name(registry)+" has no image "+ref)
 		default:
-			return h.unanswered(registry, auth, err)
+			return h.failed(ref, auth, err)
 		}
 		now, getErr := h.Get(ctx, registry)
 		if getErr != nil {
@@ -99,6 +97,27 @@ func tagSent(l *Login) string {
 
 func (l Login) auth() dockerapi.RegistryAuth {
 	return dockerapi.RegistryAuth{Username: l.Username, Password: l.Password, ServerAddress: Key(l.Registry)}
+}
+
+// failed is what a person reads when Docker did not get ref for err, which is no
+// refusal.
+func (h *Host) failed(ref string, auth dockerapi.RegistryAuth, err error) *errcode.Error {
+	registry := Of(ref)
+	code, detail := errcode.DockerPullFailed, ""
+	switch answer, _ := dockerapi.ClassifyRegistry(err); answer {
+	case dockerapi.AnswerNotFound:
+		code, detail = errcode.NotFound, Name(registry)+" has no image "+ref
+	case dockerapi.AnswerNoPlatform:
+		detail = Name(registry) + " has " + ref + ", but not for this host's platform"
+	case dockerapi.AnswerNoSpace:
+		detail = "the disk of this host is full, so Docker could not store " + ref
+	case dockerapi.AnswerOther:
+		h.logAnswer(registry, auth, err)
+		detail = "Docker could not pull " + ref + "; the agent's log has its answer"
+	default:
+		return h.unanswered(registry, auth, err)
+	}
+	return errcode.Wrap(code, imagecheck.Reason(imagecheck.ReasonOf(err)), detail)
 }
 
 // unanswered is Unanswered with the reason of an image check.

@@ -34,8 +34,7 @@ func Name(registry string) string {
 // Unanswered is what a person reads when err, the Engine's about registry,
 // leaves open whether the registry takes auth and has an image. A refusal and
 // a missing image are answers and not for it. It neither quotes nor wraps err,
-// in which a registry may repeat the password; the log gets an answer that has
-// no text of its own here, without auth.
+// in which a registry may repeat the password.
 func (h *Host) Unanswered(registry string, auth dockerapi.RegistryAuth, err error) *errcode.Error {
 	name := Name(registry)
 	code, detail := errcode.DockerRegistryUnreachable, ""
@@ -67,10 +66,15 @@ func (h *Host) Unanswered(registry string, auth dockerapi.RegistryAuth, err erro
 			detail = fmt.Sprintf("%s answered, but not as a container registry (HTTP %d)", name, status)
 		}
 	default:
-		h.env.Log.Warn("docker: the Engine could not ask a registry", "registry", registry, "answer", loggable(err, auth))
+		h.logAnswer(registry, auth, err)
 		detail = "Docker could not ask " + name + "; the agent's log has its answer"
 	}
 	return errcode.New(code, detail)
+}
+
+// logAnswer keeps an answer that has no text of its own, without auth.
+func (h *Host) logAnswer(registry string, auth dockerapi.RegistryAuth, err error) {
+	h.env.Log.Warn("docker: a request to a registry failed on the host", "registry", registry, "answer", loggable(err, auth))
 }
 
 // loggable is what err says, on one line, without addresses and without auth

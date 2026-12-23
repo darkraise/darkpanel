@@ -244,9 +244,22 @@ var registryAnswers = []struct {
 	{[]int{404}, `failed to resolve reference "docker.io/acme/unauthorized:1": docker.io/acme/unauthorized:1: not found`, AnswerNotFound, 0},
 	{[]int{404}, `failed to resolve reference "ghcr.io/denied/forbidden:1": ghcr.io/denied/forbidden:1: not found`, AnswerNotFound, 0},
 
+	// The host has no room for the image, or another platform than it.
+	{[]int{500}, `write /var/lib/docker/tmp/x: no space left on device`, AnswerNoSpace, 0},
+	{[]int{500}, `failed to register layer: write /usr/lib/x86_64-linux-gnu/libLLVM.so: no space left on device`, AnswerNoSpace, 0},
+	{[]int{500}, `error pulling image configuration: download failed after attempts=6: write /var/lib/docker/tmp/GetImageBlob1: no space left on device`, AnswerNoSpace, 0},
+	{[]int{500}, `failed to copy: failed to send write: write /var/lib/containerd/io.containerd.content.v1.content/ingest/1/data: no space left on device: unknown`, AnswerNoSpace, 0},
+	{[]int{500}, `failed to prepare extraction snapshot "extract-1 sha256:2": disk quota exceeded`, AnswerNoSpace, 0},
+	{[]int{404, 500}, `no matching manifest for linux/arm64/v8 in the manifest list entries`, AnswerNoPlatform, 0},
+	{[]int{404, 500}, `no matching manifest for linux/arm64/v8 in the manifest list entries: no match for platform in manifest: not found`, AnswerNoPlatform, 0},
+	{[]int{404}, `image with reference R/acme/app:1 was found but does not provide the specified platform (linux/arm64)`, AnswerNoPlatform, 0},
+	{[]int{500}, `image operating system "windows" cannot be used on this platform: operating system is not supported`, AnswerNoPlatform, 0},
+
 	// The Engine's own failures.
 	{[]int{500}, `mkdir /var/lib/docker/tmp/x: permission denied`, AnswerOther, 0},
-	{[]int{500}, `write /var/lib/docker/tmp/x: no space left on device`, AnswerOther, 0},
+	{[]int{500}, `mkdir /var/lib/docker/overlay2/x: read-only file system`, AnswerOther, 0},
+	{[]int{500}, `failed to register layer: error creating overlay mount to /var/lib/docker/overlay2/x/merged: too many levels of symbolic links`, AnswerOther, 0},
+	{[]int{500}, `unexpected commit digest sha256:1, expected sha256:2: failed precondition`, AnswerOther, 0},
 	{[]int{500}, `open /var/lib/docker/image/overlay2/repositories.json: too many open files`, AnswerOther, 0},
 	{[]int{500}, `unexpected key in "acme: denied by root"`, AnswerOther, 0},
 	{[]int{403}, `authorization denied by plugin acme: not on this host`, AnswerOther, 0},

@@ -289,7 +289,9 @@ func TestRegistryRequest(t *testing.T) {
 		"unreadable, private":                {Unreadable, long, answers{none: refusal}, nil, []string{none}, 0, Unreadable, errcode.DockerRegistryRefused, imagecheck.ReasonSignIn, who + "the sign-in stored on this host cannot be read; an admin can sign in again" + tab},
 		"no such image":                      {Accepted, long, answers{auth: says(404, "manifest unknown")}, nil, []string{auth}, 0, Accepted, errcode.NotFound, imagecheck.ReasonNotFound, "ghcr.io has no image ghcr.io/acme/app:1"},
 		"a rate limit":                       {Accepted, long, answers{auth: says(429, "toomanyrequests")}, nil, []string{auth}, 0, Accepted, errcode.DockerRegistryUnreachable, imagecheck.ReasonRateLimited, "ghcr.io takes no more requests for now; try again later"},
-		"the disk is full":                   {Accepted, long, answers{auth: says(500, "write /var/lib/docker/tmp/x: no space left on device")}, nil, []string{auth}, 0, Accepted, errcode.DockerRegistryUnreachable, imagecheck.ReasonUnreachable, "Docker could not ask ghcr.io; the agent's log has its answer"},
+		"the disk is full":                   {Accepted, long, answers{auth: says(500, "write /var/lib/docker/tmp/x: no space left on device")}, nil, []string{auth}, 0, Accepted, errcode.DockerPullFailed, imagecheck.ReasonUnreachable, "the disk of this host is full, so Docker could not store ghcr.io/acme/app:1"},
+		"another platform":                   {Accepted, long, answers{auth: says(404, "no matching manifest for linux/arm64/v8 in the manifest list entries: no match for platform in manifest: not found")}, nil, []string{auth}, 0, Accepted, errcode.DockerPullFailed, imagecheck.ReasonNotFound, "ghcr.io has ghcr.io/acme/app:1, but not for this host's platform"},
+		"a failure of the host":              {Accepted, long, answers{auth: says(500, "mkdir /var/lib/docker/overlay2/x: read-only file system")}, nil, []string{auth}, 0, Accepted, errcode.DockerPullFailed, imagecheck.ReasonUnreachable, "Docker could not pull ghcr.io/acme/app:1; the agent's log has its answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)

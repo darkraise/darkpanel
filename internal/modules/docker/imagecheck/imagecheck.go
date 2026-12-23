@@ -52,7 +52,7 @@ func ReasonOf(err error) string {
 	switch answer, _ := dockerapi.ClassifyRegistry(err); answer {
 	case dockerapi.AnswerRefused:
 		return ReasonSignIn
-	case dockerapi.AnswerNotFound:
+	case dockerapi.AnswerNotFound, dockerapi.AnswerNoPlatform:
 		return ReasonNotFound
 	case dockerapi.AnswerRateLimited, dockerapi.AnswerLockedOut:
 		return ReasonRateLimited

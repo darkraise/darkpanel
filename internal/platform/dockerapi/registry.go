@@ -58,6 +58,8 @@ const (
 	AnswerNoConnection RegistryAnswer = "no connection"  // nothing answered, or not in time
 	AnswerNotRegistry  RegistryAnswer = "not a registry" // HTTP 4xx to a sign-in
 	AnswerNotFound     RegistryAnswer = "not found"      // no such image
+	AnswerNoPlatform   RegistryAnswer = "no platform"    // it has the image, but not for the platform of the host
+	AnswerNoSpace      RegistryAnswer = "no space"       // the disk of the host has no room for the image
 	AnswerOther        RegistryAnswer = "other"          // the Engine's own failure
 )
 
@@ -113,8 +115,7 @@ func classifyRegistry(status int, message string) (answer RegistryAnswer, httpSt
 	lower := strings.ToLower(message)
 	// An image, a path or a user may be called anything, and the operating
 	// system has words of its own for what the Engine may not do.
-	text := registryNames.ReplaceAllString(lower, " ")
-	text = strings.NewReplacer("permission denied", " ", "too many open files", " ").Replace(text)
+	text := strings.ReplaceAll(registryNames.ReplaceAllString(lower, " "), "permission denied", " ")
 	holds := func(words ...string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
 	}
@@ -123,9 +124,13 @@ func classifyRegistry(status int, message string) (answer RegistryAnswer, httpSt
 	switch {
 	case strings.HasPrefix(lower, "authorization denied by plugin "):
 		return AnswerOther, 0
+	case holds("no space left on device", "disk quota exceeded"):
+		return AnswerNoSpace, 0
+	case holds("no matching manifest for", "no match for platform", "not provide the specified platform", "cannot be used on this platform"):
+		return AnswerNoPlatform, 0
 	case holds("too many failed login attempts"):
 		return AnswerLockedOut, 0
-	case status == http.StatusTooManyRequests, holds("toomanyrequests", "too many", "rate limit"):
+	case status == http.StatusTooManyRequests, holds("toomanyrequests", "too many requests", "rate limit"):
 		return AnswerRateLimited, 0
 	// A server that looks at the password in front of the registry says its 401
 	// with a page as well, which arrives without an address before it. Any other

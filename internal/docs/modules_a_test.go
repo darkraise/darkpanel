@@ -147,7 +147,7 @@ func TestDmFirewall(t *testing.T) {
 func TestDmDocker(t *testing.T) {
 	page := dmPages["docker"]
 	dcMentions(t, page, dmCodes(errcode.DockerEngineUnavailable, errcode.DockerInUse, errcode.DockerOwned, errcode.DockerComposeUnavailable,
-		errcode.DockerRegistryRefused, errcode.DockerRegistryUnreachable, errcode.DockerRegistryInvalid)...)
+		errcode.DockerRegistryRefused, errcode.DockerRegistryUnreachable, errcode.DockerRegistryInvalid, errcode.DockerPullFailed)...)
 	dcMentions(t, page, dockerapi.MinAPIVersion, "[redacted]", "darkpanel.module", "has a `provider` key", "--no-build",
 		"a remote `include`", "has a `profile`", "com.docker.compose.project",
 		"docker.images.check", "image.update_available", "docker.compose_config_changed")

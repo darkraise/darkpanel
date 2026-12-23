@@ -176,6 +176,7 @@ func TestSection11Codes(t *testing.T) {
 		{DockerRegistryRefused, "docker.registry_refused", 422, "Refused by the registry"},
 		{DockerRegistryUnreachable, "docker.registry_unreachable", 409, "Registry not reachable"},
 		{DockerRegistryInvalid, "docker.registry_invalid", 422, "Not a container registry"},
+		{DockerPullFailed, "docker.pull_failed", 409, "Image not pulled"},
 		{TailscaleUnavailable, "tailscale.unavailable", 503, "Tailscale unavailable"},
 		{TailscaleRepoConflict, "tailscale.repo_conflict", 409, "Conflicting Tailscale repository"},
 		{TailscalePackagePresent, "tailscale.package_present", 409, "Tailscale already installed"},

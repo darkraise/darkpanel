@@ -311,6 +311,9 @@ const (
 	DockerRegistryUnreachable Code = "docker.registry_unreachable"
 	// DockerRegistryInvalid: what answered is no container registry.
 	DockerRegistryInvalid Code = "docker.registry_invalid"
+	// DockerPullFailed: the registry has the image, or has nothing to do with it,
+	// and Docker on the host could not take it.
+	DockerPullFailed Code = "docker.pull_failed"
 )
 
 type info struct {
@@ -522,6 +525,7 @@ var registry = map[Code]info{
 	DockerRegistryRefused:            {http.StatusUnprocessableEntity, "Refused by the registry"},
 	DockerRegistryUnreachable:        {http.StatusConflict, "Registry not reachable"},
 	DockerRegistryInvalid:            {http.StatusUnprocessableEntity, "Not a container registry"},
+	DockerPullFailed:                 {http.StatusConflict, "Image not pulled"},
 }
 
 // Known reports whether c is in the registry.
