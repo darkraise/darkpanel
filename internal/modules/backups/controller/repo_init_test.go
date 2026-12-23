@@ -1321,6 +1321,8 @@ func TestDestinationGoneDuringAnAdoption(t *testing.T) {
 
 // Another SFTP user moves no repository.
 func TestUserChangedDuringASetup(t *testing.T) {
+	// The agent writes the files for ssh there.
+	t.Setenv("RUNTIME_DIRECTORY", t.TempDir())
 	r := newRepoRig(t)
 	box := sftpInput(t, "box")
 	d, _ := r.env.run("create", box)
