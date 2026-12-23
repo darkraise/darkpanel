@@ -201,3 +201,49 @@ func TestSuggestionsLeftOut(t *testing.T) {
 		}
 	})
 }
+
+// TestManySuggestions has a host claim very many names, all alike in their first 64 characters: it can neither hold up
+// the controller nor push the names of others out of the list.
+func TestManySuggestions(t *testing.T) {
+	e := newEnv(t)
+	var claimed []npm.ProxyHostView
+	for i := range 50 {
+		var domains []string
+		for j := range 100 {
+			domains = append(domains, fmt.Sprintf("%s.x%d.example.com", strings.Repeat("a", 63), 100*i+j))
+		}
+		claimed = append(claimed, npm.ProxyHostView{Domains: domains})
+	}
+	k := known{
+		tunnels: cloudflare.HostnameList{Hostnames: []cloudflare.HostnameView{{Hostname: "z.example.com", Service: "http://web:80", Phase: "active"}}},
+		npm: map[string]func(context.Context) (any, error){
+			"web-1": proxies(claimed...), "web-2": proxies(npm.ProxyHostView{Domains: []string{"x.example.com", "y.example.com"}}),
+		},
+	}
+	got := e.suggestions(k)
+	names := map[string]bool{}
+	for _, s := range got.Suggestions {
+		names[s.Name] = true
+	}
+	if len(got.Suggestions) != 300 || len(names) != 300 || !names["x.example.com"] || !names["y.example.com"] || !names["z.example.com"] {
+		t.Errorf("suggested are %d names, %d of them different, with those of others: %t %t %t", len(got.Suggestions), len(names), names["x.example.com"],
+			names["y.example.com"], names["z.example.com"])
+	}
+	if want := []string{"Nginx Proxy Manager on web-1"}; !slices.Equal(got.Unlisted, want) {
+		t.Errorf("more names are known by %q, want %q", got.Unlisted, want)
+	}
+
+	// The others follow once these are monitored.
+	for i, s := range got.Suggestions {
+		e.sql(`INSERT INTO monitors_monitors (id, name, kind, target, server_name, expect_status, expect_text, no_redirects, accept_untrusted, interval_s, timeout_s,
+			down_after, up_after, cert_days, severity, created_at, updated_at) VALUES (?, ?, 'http', ?, '', '', '', 0, 0, 60, 10, 3, 2, 0, 'critical', 0, 0)`, fmt.Sprint("m", i), s.Name, s.Target)
+	}
+	next := e.suggestions(k)
+	if len(next.Suggestions) != 300 || next.Monitored != 300 || slices.ContainsFunc(next.Suggestions, func(s controller.Suggestion) bool { return names[s.Name] }) {
+		t.Errorf("after that %d names are suggested, and %d are monitored", len(next.Suggestions), next.Monitored)
+	}
+	k.npm["web-1"] = proxies(npm.ProxyHostView{Domains: []string{"only.example.com"}})
+	if got := e.suggestions(k); len(got.Suggestions) != 1 || len(got.Unlisted) != 0 {
+		t.Errorf("a host with one name left answers %s", short(got))
+	}
+}

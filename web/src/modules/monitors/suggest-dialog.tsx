@@ -53,11 +53,12 @@ function Asking() {
   )
 }
 
-function Notes({ known: { monitored, turnedOff, unreadable } }: { known: SuggestionList }) {
+function Notes({ known: { monitored, turnedOff, unreadable, unlisted } }: { known: SuggestionList }) {
   const notes = [
     monitored > 0 && `${monitored} ${monitored === 1 ? "name is" : "names are"} monitored already.`,
     turnedOff > 0 && `${turnedOff} proxy ${turnedOff === 1 ? "host is" : "hosts are"} turned off.`,
     unreadable.length > 0 && `${listed(unreadable)} did not answer, so ${unreadable.length === 1 ? "its" : "their"} names are missing.`,
+    unlisted.length > 0 && `${listed(unlisted)} ${unlisted.length === 1 ? "knows" : "know"} more names than fit here. They follow once some of these are monitored.`,
   ].filter((note) => note !== false)
   if (notes.length === 0) return null
   return (

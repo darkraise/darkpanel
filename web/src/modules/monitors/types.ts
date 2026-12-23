@@ -202,6 +202,8 @@ export interface SuggestionList {
   turnedOff: number
   // The hosts whose names are missing.
   unreadable: string[]
+  // Where there are more names than the list holds, in words as in sources.
+  unlisted: string[]
 }
 
 // MonitorAlert is an alert about a monitor, or about a host that checks: then

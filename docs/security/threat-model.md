@@ -580,6 +580,7 @@ The `monitors` module lets a host of the fleet, the place of a monitor, ask webs
 - The read that carries the checks of the schedule has no route, no command and no page, so no token reaches it (`internal/core/contract.go`, `internal/controller/api/actions.go`). A test and every change need an admin and leave an audit entry with the caller and the targets. That of a test names hosts and ports only (`internal/modules/monitors/monitors.go`).
 - No check goes to a link-local, multicast, reserved or metadata address. After a redirect from a public address none goes to a private one, to the place itself or into a network of the place that the redirect did not come from. The rule judges the address that is dialled, after the lookup, and an IPv4 address written as an IPv6 one as what it is (`internal/netguard/netguard.go`, `internal/modules/monitors/check/connect.go`).
 - The controller takes only results it asked for, with reasons it knows, numbers in range and an address that fits its network (`internal/modules/monitors/controller/answer.go`, `internal/modules/monitors/check/check.go`). A batch has 50 seconds. The alerts of a place send 60 messages an hour and after that one every 10 minutes, and a single alert sends 10 an hour (`internal/modules/monitors/controller/service.go`, `internal/modules/monitors/controller/limits.go`).
+- Of the proxy hosts that a host claims to have 800 names are looked at. One list of suggestions holds 300 names, in which the hosts take turns, and says which of them know more (`internal/modules/monitors/controller/suggest.go`).
 - An answer is bounded by the timeout of the check, 64 KiB of headers, 1 MiB of text that is read 4 KiB at a time and not kept, and 5 redirects. What a target sends is read on goroutines that recover, so a panic fails one check and does not end the agent. Kept of it are only the status, the times, the host a redirect led to and, of the certificate, its dates, its faults and its issuer in printable characters (`internal/modules/monitors/check/website.go`, `internal/modules/monitors/check/certificate.go`). A host has 64 checks open at most (`internal/modules/monitors/check/check.go`).
 - Every redirect gets a new connection, and no header of the request names the address before it (`internal/modules/monitors/check/website.go`).
 - The certificate is judged before the request is sent, so a server that cannot be verified never sees the path or a token. Only an admin lets a monitor accept a certificate that is not valid (`internal/modules/monitors/check/website.go`).
@@ -594,7 +595,7 @@ The `monitors` module lets a host of the fleet, the place of a monitor, ask webs
 - A place that reaches no second target in the same way cannot tell its own lost connection from a dead target. The message says so.
 - Every target sees the address of the place.
 - Where a monitor accepts a certificate that is not valid, anybody between the place and the target can answer for the target.
-- A compromised host can fill the list of suggested websites with names, as proxy hosts it claims to have. Nothing is checked until an admin adds it.
+- A compromised host can put names of its choice into the list of suggested websites, as proxy hosts it claims to have. Nothing is checked until an admin adds it.
 
 ### Security check
 

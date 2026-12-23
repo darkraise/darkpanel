@@ -29546,6 +29546,13 @@
             "description": "How many proxy hosts are left out because they are turned off.",
             "type": "integer"
           },
+          "unlisted": {
+            "description": "Where Darkpanel knows more names than the 300 of one answer, in words as sources has them. They follow once some of these are monitored.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "unreadable": {
             "description": "The names of the hosts that did not answer in time, so their names are missing.",
             "items": {
@@ -29558,7 +29565,8 @@
           "suggestions",
           "monitored",
           "turnedOff",
-          "unreadable"
+          "unreadable",
+          "unlisted"
         ],
         "type": "object"
       },

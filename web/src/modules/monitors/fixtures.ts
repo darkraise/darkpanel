@@ -342,19 +342,20 @@ const SUGGESTED = [
   suggestion("panel.example.com", { target: "https://panel.example.com/healthz", ...ofHost(CONTROL), sources: ["This panel"] }),
   suggestion("photos.example.com", { ...ofHost(WEB1), sources: ["Cloudflare tunnel", PROXY] }),
 ]
-const ALL_READ = { monitored: 0, turnedOff: 0, unreadable: [] }
+const ALL_READ = { monitored: 0, turnedOff: 0, unreadable: [], unlisted: [] }
 
 // suggestions is what monitors.suggestion.list answers in each state of its dialog.
 export const suggestions = {
   default: { suggestions: SUGGESTED, ...ALL_READ },
-  notes: { suggestions: SUGGESTED, monitored: 3, turnedOff: 2, unreadable: ["web-3"] },
-  none: { suggestions: [], monitored: 9, turnedOff: 0, unreadable: ["web-3", "web-4"] },
+  notes: { suggestions: SUGGESTED, monitored: 3, turnedOff: 2, unreadable: ["web-3"], unlisted: [PROXY] },
+  none: { suggestions: [], monitored: 9, turnedOff: 0, unreadable: ["web-3", "web-4"], unlisted: [] },
   worst: {
     suggestions: Array.from({ length: 300 }, (_, i) => {
       const name = `${long(`name-${String(i).padStart(3, "0")}`, 60)}.${long("label", 60)}.${long("label", 60)}.${long("label", 57)}.example.com`
       return suggestion(name.slice(0, 64), { target: `https://${name}/`, ...ofHost({ id: `h-worst-${i % 8}`, name: long(`place-${i % 8}`, 64) }), sources: [`Nginx Proxy Manager on ${long(`place-${i % 8}`, 64)}`, "Cloudflare tunnel"] })
     }),
     monitored: 200, turnedOff: 40, unreadable: Array.from({ length: 12 }, (_, i) => long(`silent-${i}`, 64)),
+    unlisted: Array.from({ length: 8 }, (_, i) => `Nginx Proxy Manager on ${long(`place-${i}`, 64)}`),
   },
 } satisfies Record<string, SuggestionList>
 

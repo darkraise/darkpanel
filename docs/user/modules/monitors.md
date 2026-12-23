@@ -267,7 +267,9 @@ answers 401 or 403 to a check, so both are accepted there.
 Names that begin with `*.` are left out. So are names that an `http` monitor
 watches already and proxy hosts that are turned off, which the answer counts. A
 host that does not answer within 10 seconds is listed as `unreadable`; the whole
-read takes 40 seconds at most.
+read takes 40 seconds at most. One answer holds up to 300 names, in which the
+hosts take turns. `unlisted` says where there are more, and these follow once some
+of the others are monitored.
 
 ### Settings
 

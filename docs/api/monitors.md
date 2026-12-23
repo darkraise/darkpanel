@@ -571,4 +571,5 @@ Returned in the `output` field of the response.
 | `suggestions[].sources` | array of string | yes | Where Darkpanel knows it from, in words, such as: Nginx Proxy Manager on web-1. |
 | `suggestions[].target` | string | yes | The URL to check. |
 | `turnedOff` | integer | yes | How many proxy hosts are left out because they are turned off. |
+| `unlisted` | array of string | yes | Where Darkpanel knows more names than the 300 of one answer, in words as sources has them. They follow once some of these are monitored. |
 | `unreadable` | array of string | yes | The names of the hosts that did not answer in time, so their names are missing. |

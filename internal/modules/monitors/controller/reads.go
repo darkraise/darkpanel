@@ -267,6 +267,7 @@ type SuggestionList struct {
 	Monitored   int          `json:"monitored" jsonschema_description:"How many names are left out because an http monitor watches them already."`
 	TurnedOff   int          `json:"turnedOff" jsonschema_description:"How many proxy hosts are left out because they are turned off."`
 	Unreadable  []string     `json:"unreadable" jsonschema_description:"The names of the hosts that did not answer in time, so their names are missing."`
+	Unlisted    []string     `json:"unlisted" jsonschema_description:"Where Darkpanel knows more names than the 300 of one answer, in words as sources has them. They follow once some of these are monitored."`
 }
 
 // Suggestion is a website that could be monitored, as monitors.suggestion.add takes it.

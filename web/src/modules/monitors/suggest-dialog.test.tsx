@@ -34,6 +34,7 @@ test("tests and adds the ticked names only", async () => {
   expect(ticked()).toEqual([])
   expect(within(screen.getByRole("list", { name: "Left out" })).getAllByRole("listitem").map((n) => n.textContent)).toEqual([
     "3 names are monitored already.", "2 proxy hosts are turned off.", "web-3 did not answer, so its names are missing.",
+    "Nginx Proxy Manager on web-1 knows more names than fit here. They follow once some of these are monitored.",
   ])
   await user.click(screen.getByRole("button", { name: "Add monitors" }))
   expect((await screen.findByRole("alert")).textContent).toBe("Tick the names you want first.")

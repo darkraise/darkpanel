@@ -23,6 +23,10 @@ const (
 
 	maxMonitorName = 64
 	behindAccess   = "200-299,401,403" // what a proxy answers whom its access list keeps out
+
+	// A host can claim any number of names. Of one so many are looked at, since that many can be monitored already.
+	maxSuggested = 300
+	maxClaimed   = maxMonitors + maxSuggested
 )
 
 // site is an address that a source knows.
@@ -32,6 +36,7 @@ type site struct {
 	url    string
 	accept bool   // any certificate, because its own is self-signed
 	status string // the accepted codes, "" for the default
+	rank   int    // of the source, the best first
 }
 
 // address is the URL of path at a host, which can be an IPv6 address. Sources can write a name in different cases.
@@ -106,7 +111,8 @@ func tunnelSites(ctx context.Context, env core.Env, _ map[string]string) (sites 
 // proxies is what a host knows of its Nginx Proxy Manager.
 type proxies struct {
 	sites []site
-	off   int // proxy hosts that are turned off
+	more  bool // names than are looked at
+	off   int  // proxy hosts that are turned off
 	err   error
 }
 
@@ -135,6 +141,9 @@ func askProxies(ctx context.Context, env core.Env, id, name string) (p proxies) 
 			s.status = behindAccess
 		}
 		for _, domain := range h.Domains {
+			if p.more = len(p.sites) == maxClaimed; p.more {
+				break
+			}
 			s.url = address(scheme, domain, "/")
 			p.sites = append(p.sites, s)
 		}
@@ -191,7 +200,7 @@ func (suggestionList) Read(ctx context.Context, env core.Env, _ NoInput) (Sugges
 	if err != nil {
 		return SuggestionList{}, err
 	}
-	out := SuggestionList{Suggestions: []Suggestion{}, Unreadable: []string{}}
+	out := SuggestionList{Suggestions: []Suggestion{}, Unreadable: []string{}, Unlisted: []string{}}
 	var sites []site
 	// The best source comes first: its address is the one that is suggested.
 	for _, source := range []func(context.Context, core.Env, map[string]string) ([]site, error){panelSites, derpSites, headscaleSites, tunnelSites} {
@@ -201,42 +210,61 @@ func (suggestionList) Read(ctx context.Context, env core.Env, _ NoInput) (Sugges
 		}
 		sites = append(sites, more...)
 	}
-	for i, p := range askAll(ctx, env, withProxy, hosts) {
+	unlisted := map[string]bool{} // sources with names for which there is no room
+	claims := askAll(ctx, env, withProxy, hosts)
+	for i, p := range claims {
 		if p.err != nil {
 			out.Unreadable = append(out.Unreadable, hosts[withProxy[i]])
 			if errcode.From(p.err).Code != errcode.HostOffline {
 				env.Log.Warn("monitors: a host did not say which proxy hosts it has", "host", withProxy[i], "error", p.err)
 			}
 		}
-		sites, out.TurnedOff = append(sites, p.sites...), out.TurnedOff+p.off
+		if p.more {
+			unlisted[p.sites[0].source] = true
+		}
+		out.TurnedOff += p.off
 	}
 	if err := ctx.Err(); err != nil {
 		return SuggestionList{}, err
 	}
-
-	byName := map[string][]site{}
-	for _, s := range sites {
-		// A wildcard is no name to check, and neither is one that no monitor could have.
-		if t, err := check.ParseTarget(check.KindHTTP, s.url); err == nil {
-			byName[t.Host] = append(byName[t.Host], s)
+	for n := range maxClaimed { // the hosts take turns, so that one with very many names leaves room for the others
+		for i, p := range claims {
+			if n < len(p.sites) {
+				p.sites[n].rank = i + 1
+				sites = append(sites, p.sites[n])
+			}
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(byName)) {
-		if watched[name] {
-			out.Monitored++
-			continue
+
+	byName, known := map[string][]site{}, map[string]bool{}
+	for _, s := range sites {
+		t, err := check.ParseTarget(check.KindHTTP, s.url)
+		switch {
+		case err != nil: // a wildcard, or another name that no monitor could have
+		case watched[t.Host]:
+			known[t.Host] = true
+		case byName[t.Host] != nil || len(byName) < maxSuggested:
+			byName[t.Host] = append(byName[t.Host], s)
+		default:
+			unlisted[s.source] = true
 		}
+	}
+	out.Monitored = len(known)
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		s := suggest(byName[name], hosts)
 		if s.Name = freeName(name, taken); namePattern.MatchString(s.Name) {
 			taken[s.Name] = true
 			out.Suggestions = append(out.Suggestions, s)
 		}
 	}
+	out.Unlisted = slices.AppendSeq(out.Unlisted, maps.Keys(unlisted))
+	slices.Sort(out.Unlisted)
 	return out, nil
 }
 
-// suggest makes one suggestion of what the sources know about a name, the best of them first.
+// suggest makes one suggestion of what the sources know about a name.
 func suggest(known []site, hosts map[string]string) Suggestion {
+	slices.SortStableFunc(known, func(a, b site) int { return cmp.Compare(a.rank, b.rank) })
 	s := Suggestion{Target: known[0].url, AcceptUntrusted: known[0].accept, Sources: []string{}}
 	owners := map[string]bool{}
 	for _, k := range known {
