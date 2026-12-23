@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { dnsNow, domains, refusedUndo } from "../src/modules/cloudflare/dns/fixtures"
-import { audit, inEveryView, picture, walkBoards } from "./board-walk"
+import { audit, inEveryView, load, picture, walkBoards } from "./board-walk"
 import { mockApi } from "./fixtures"
 import { settle } from "./page-checks"
 
@@ -39,7 +39,4 @@ inEveryView("m14-dns undo", async (page, suffix) => {
   expect(unhandled).toEqual([])
 })
 
-async function openChange(page: Page, id: string) {
-  await page.goto(`http://127.0.0.1:${process.env.E2E_PORT}/changes/${id}`)
-  await expect(page.getByRole("table", { name: "Effects" })).toBeVisible()
-}
+const openChange = (page: Page, id: string) => load(page, `/changes/${id}`, page.getByRole("table", { name: "Effects" }))

@@ -25,14 +25,22 @@ export interface BoardWalk {
   prepare?: (page: Page, states: Locator) => Promise<void>
 }
 
+// load opens an address until shown is there. When a network interface of the machine
+// comes or goes, as those of containers do, Chromium drops the requests under way, and a
+// page that lacks one of its modules stays blank.
+export async function load(page: Page, address: string, shown: Locator) {
+  await expect(async () => {
+    await page.goto(`http://127.0.0.1:${process.env.E2E_PORT}${address}`)
+    await expect(shown).toBeVisible({ timeout: 10_000 })
+  }).toPass({ timeout: 60_000 })
+}
+
 // openBoard shows a board and answers its states.
 export async function openBoard(page: Page, { name, now }: Pick<BoardWalk, "name" | "now">, board: string): Promise<Locator> {
   await page.clock.setFixedTime(now)
   await mockApi(page, { signedIn: false })
-  await page.goto(`http://127.0.0.1:${process.env.E2E_PORT}/__boards/${name}?board=${board}`)
   const states = page.getByTestId(`${name}-board-${board}`).locator("> section")
-  // Vite builds the boards when they are first asked for.
-  await expect(states.first()).toBeVisible({ timeout: 30_000 })
+  await load(page, `/__boards/${name}?board=${board}`, states.first())
   return states
 }
 
