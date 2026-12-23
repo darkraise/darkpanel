@@ -502,7 +502,7 @@ describe("snapshots", () => {
   test("one that lacks files says so", async () => {
     render("read", { [SNAPSHOTS]: ok({ snapshots: snapshotsIncomplete }) })
     expect(await screen.findAllByText("Incomplete")).toHaveLength(2)
-    expect(screen.getByText("An incomplete snapshot lacks files that restic could not read. An older one may have them.")).toBeTruthy()
+    expect(screen.getByText("Incomplete: restic could not read every file, or a container used the volume meanwhile.")).toBeTruthy()
   })
 
   test("Show more reads the next page with the cursor, and a failed page keeps the rows", async () => {

@@ -261,6 +261,9 @@ func TestRunWhileSomebodyMeddles(t *testing.T) {
 			if s := rec.Snapshots; rec.State != want || len(s) != 1 || s[0].State != want || s[0].ID == "" || !strings.Contains(s[0].Cause, m.says) || (s[0].Cause == "") != (m.says == "") {
 				t.Errorf("record %+v, want %s and the cause %q", rec, want, m.says)
 			}
+			if used := strings.Contains(m.says, "ran meanwhile"); len(rec.Snapshots) == 1 && rec.Snapshots[0].Incomplete != used {
+				t.Errorf("record %+v, want it incomplete: %t, so that it takes the place of no whole one", rec, used)
+			}
 			if !d.runs("c1") || !d.gone["c2"] && !d.runs("c2") {
 				t.Errorf("c1 runs: %t, c2 runs: %t; want them started again", d.runs("c1"), d.runs("c2"))
 			}
@@ -686,8 +689,10 @@ func TestPlanNamesTheContainersRunsStop(t *testing.T) {
 		if want := "a run now would stop these running containers while it reads volume pgdata, then start them again: c1, c2, net (uses the network of c1)"; !strings.Contains(text, want) {
 			t.Errorf("the plan to %s does not say %q:%s", verb, want, text)
 		}
-		if strings.Contains(text, "cache") || strings.Contains(text, "appdata") {
-			t.Errorf("the plan to %s names a volume whose containers no run stops:%s", verb, text)
+		for line := range strings.Lines(text) {
+			if strings.Contains(line, "would stop") && (strings.Contains(line, "cache") || strings.Contains(line, "appdata")) {
+				t.Errorf("the plan to %s names a volume whose containers no run stops: %s", verb, line)
+			}
 		}
 		return pv
 	}

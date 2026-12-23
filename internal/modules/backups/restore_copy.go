@@ -246,13 +246,17 @@ func runningPlans(ctx context.Context, env core.Env) ([]string, error) {
 	return out, nil
 }
 
-// incompleteLine says in the plan of a restore that snapshot id lacks files,
-// why, unless that is empty, and what becomes of those files.
-func incompleteLine(op, id, why, then string) core.DiffLine {
-	if why != "" {
-		why = " (" + why + ")"
+// incompleteLine says in the plan of a restore that snapshot id, of a kind, is
+// incomplete, the cause, unless that is empty, and what follows.
+func incompleteLine(op, id, kind, cause, then string) core.DiffLine {
+	why := "restic could not read every file when it was taken"
+	if kind == "volume" {
+		why += ", or a container used the volume meanwhile"
 	}
-	return core.DiffLine{Op: op, Text: "snapshot " + shortID(id) + " is incomplete: restic could not read every file when it was taken" + why + "; " + then}
+	if cause != "" {
+		why += " (" + cause + ")"
+	}
+	return core.DiffLine{Op: op, Text: "snapshot " + shortID(id) + " is incomplete: " + why + "; " + then}
 }
 
 // findSnapshot reads the Darkpanel snapshot id of the repository, which
@@ -379,7 +383,7 @@ func (h restoreCopy) Plan(ctx context.Context, env core.Env, in RestoreCopyInput
 	}
 	for id, s := range recs.runs {
 		if strings.HasPrefix(id, in.Snapshot) && s.Incomplete {
-			diff = append(diff, incompleteLine(" ", id, s.Cause, "the copy lacks those"))
+			diff = append(diff, incompleteLine(" ", id, s.Kind, s.Cause, "so is the copy"))
 		}
 	}
 	busy, err := runningPlans(ctx, env)

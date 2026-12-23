@@ -642,7 +642,8 @@ record, since a snapshot has the id of its host's record. The plan of a restore
 in place names that id.
 
 A snapshot that lacks files, because restic could not read them, is listed as
-"Incomplete". It restores what it has. The plan of the restore says so, with the
+"Incomplete", and so is one of a volume that a container used while restic read
+it, whose files may not fit together. It restores what it has. The plan of the restore says so, with the
 reason that the run recorded on this host, and what becomes of the missing
 files: a copy lacks them, a restore of files in place leaves those on the host
 as they are, and a restore of a volume deletes them there, so that only the

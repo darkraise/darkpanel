@@ -279,7 +279,7 @@ test("a snapshot that lacks files says so, and what a volume loses by it", async
   await user.keyboard("{Escape}")
   form = await restore(user, "c02e9f17")
   const warning = within(form).getByText("Incomplete snapshot").parentElement!
-  expect(warning.textContent).toContain("It lacks files that restic could not read. An older one may have them.")
+  expect(warning.textContent).toContain("It lacks files that restic could not read, or a container used the volume meanwhile. An older one may be whole.")
   await user.click(mode("Restore in place"))
   expect(within(form).getByText("Files the snapshot does not hold are deleted, also those restic could not read.")).toBeTruthy()
 })

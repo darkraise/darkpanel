@@ -1162,7 +1162,7 @@ function BackupsBoard() {
       <State id="m12-bk-incomplete" heading="UI-2 Backups: incomplete snapshots">
         <SectionTitle title="Snapshots" />
         <SnapshotsTable snapshots={fx.snapshotsIncomplete} />
-        <p className="text-sm text-muted-foreground">An incomplete snapshot lacks files that restic could not read. An older one may have them.</p>
+        <p className="text-sm text-muted-foreground">Incomplete: restic could not read every file, or a container used the volume meanwhile.</p>
       </State>
       <State id="m12-bk-unconfirmed" heading="UI-2 Backups: unconfirmed database snapshots">
         <SectionTitle title="Snapshots" />
@@ -1344,7 +1344,7 @@ function RestoreBoard() {
           <SnapshotSummary s={fx.snapshotsIncomplete[1]!} />
           <Alert variant="warning">
             <AlertTitle>Incomplete snapshot</AlertTitle>
-            <AlertDescription>It lacks files that restic could not read. An older one may have them.</AlertDescription>
+            <AlertDescription>It lacks files that restic could not read, or a container used the volume meanwhile. An older one may be whole.</AlertDescription>
           </Alert>
           <ModeChoice inplace />
           <Alert variant="warning">

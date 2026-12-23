@@ -388,7 +388,7 @@ function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]
         <p className="text-sm text-muted-foreground">Other host: another one uses this repository, or this host was enrolled anew since.</p>
       )}
       {snapshots.some((s) => s.incomplete === true) && (
-        <p className="text-sm text-muted-foreground">An incomplete snapshot lacks files that restic could not read. An older one may have them.</p>
+        <p className="text-sm text-muted-foreground">Incomplete: restic could not read every file, or a container used the volume meanwhile.</p>
       )}
       {snapshots.some((s) => s.unconfirmed === true) && (
         <p className="text-sm text-muted-foreground">This host has no record of these dumps, so nothing tells whether they finished.</p>

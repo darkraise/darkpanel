@@ -3814,7 +3814,7 @@
             "type": "string"
           },
           "incomplete": {
-            "description": "restic could not read all of the source, so the snapshot lacks files.",
+            "description": "restic could not read all of the source, so the snapshot lacks files, or a container used the volume meanwhile.",
             "type": "boolean"
           },
           "kind": {
@@ -3912,7 +3912,7 @@
             "type": "string"
           },
           "incomplete": {
-            "description": "restic could not read every file when the snapshot was taken, so it lacks some.",
+            "description": "restic could not read every file when the snapshot was taken, so it lacks some, or a container used the volume meanwhile.",
             "type": "boolean"
           },
           "kind": {

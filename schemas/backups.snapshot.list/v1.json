@@ -70,7 +70,7 @@
           },
           "incomplete": {
             "type": "boolean",
-            "description": "restic could not read every file when the snapshot was taken, so it lacks some."
+            "description": "restic could not read every file when the snapshot was taken, so it lacks some, or a container used the volume meanwhile."
           },
           "unconfirmed": {
             "type": "boolean",

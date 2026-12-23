@@ -236,7 +236,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
           {snapshot.incomplete === true && (
             <Alert variant="warning">
               <AlertTitle as="h3">Incomplete snapshot</AlertTitle>
-              <AlertDescription>It lacks files that restic could not read. An older one may have them.</AlertDescription>
+              <AlertDescription>It lacks files that restic could not read, or a container used the volume meanwhile. An older one may be whole.</AlertDescription>
             </Alert>
           )}
           {unconfirmed && (

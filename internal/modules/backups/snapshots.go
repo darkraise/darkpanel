@@ -55,7 +55,7 @@ type Snapshot struct {
 	// target before overwriting it.
 	PreRestoreOf string `json:"preRestoreOf,omitempty"`
 	OtherHost    bool   `json:"otherHost,omitempty" jsonschema_description:"Taken by another host that uses the repository, or by this one before it was enrolled anew."`
-	Incomplete   bool   `json:"incomplete,omitempty" jsonschema_description:"restic could not read every file when the snapshot was taken, so it lacks some."`
+	Incomplete   bool   `json:"incomplete,omitempty" jsonschema_description:"restic could not read every file when the snapshot was taken, so it lacks some, or a container used the volume meanwhile."`
 	Unconfirmed  bool   `json:"unconfirmed,omitempty" jsonschema_description:"A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."`
 }
 

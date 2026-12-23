@@ -1017,7 +1017,7 @@ Returned in the `output` field of the response.
 | `runs[].snapshots[].errorCode` | string | no |  |
 | `runs[].snapshots[].files` | integer | yes |  |
 | `runs[].snapshots[].id` | string | no |  |
-| `runs[].snapshots[].incomplete` | boolean | no | restic could not read all of the source, so the snapshot lacks files. |
+| `runs[].snapshots[].incomplete` | boolean | no | restic could not read all of the source, so the snapshot lacks files, or a container used the volume meanwhile. |
 | `runs[].snapshots[].kind` | string | yes | Values: files, volume, db. |
 | `runs[].snapshots[].source` | string | yes |  |
 | `runs[].snapshots[].state` | string | yes | Values: succeeded, partial, failed. |
@@ -1078,7 +1078,7 @@ Returned in the `output` field of the response.
 | `cursor` | string | no | Pass it to read the next page; absent on the last one. |
 | `snapshots` | array of object | yes |  |
 | `snapshots[].id` | string | yes |  |
-| `snapshots[].incomplete` | boolean | no | restic could not read every file when the snapshot was taken, so it lacks some. |
+| `snapshots[].incomplete` | boolean | no | restic could not read every file when the snapshot was taken, so it lacks some, or a container used the volume meanwhile. |
 | `snapshots[].kind` | string | yes | Values: files, volume, db. |
 | `snapshots[].otherHost` | boolean | no | Taken by another host that uses the repository, or by this one before it was enrolled anew. |
 | `snapshots[].plan` | string | no |  |

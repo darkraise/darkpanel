@@ -1532,13 +1532,13 @@ func TestPlansTellOfAnIncompleteSnapshot(t *testing.T) {
 	aCopy := RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)[:12]}
 	check := func(what, why string) {
 		t.Helper()
-		start := "snapshot " + snapID(0)[:8] + " is incomplete: restic could not read every file when it was taken" + why
+		start := "snapshot " + snapID(0)[:8] + " is incomplete: restic could not read every file when it was taken"
 		r.fake.snap = files
-		if got, want := tell("inplace", inFiles), "  "+start+"; those stay as they are on this host"; got != want {
+		if got, want := tell("inplace", inFiles), "  "+start+why+"; those stay as they are on this host"; got != want {
 			t.Errorf("%s, files in place: %q\nwant %q", what, got, want)
 		}
 		r.fake.snap = volume
-		if got, want := tell("inplace", inVolume), "- "+start+"; those are deleted from the volume, and only the pre-restore snapshot has them then"; got != want {
+		if got, want := tell("inplace", inVolume), "- "+start+", or a container used the volume meanwhile"+why+"; files that it lacks are deleted from the volume, and only the pre-restore snapshot has them then"; got != want {
 			t.Errorf("%s, a volume in place: %q\nwant %q", what, got, want)
 		}
 	}
@@ -1548,7 +1548,7 @@ func TestPlansTellOfAnIncompleteSnapshot(t *testing.T) {
 	check("the tag alone", "")
 	r.addRun("nightly", agentT0, SnapshotRun{ID: snapID(0), Kind: "files", Source: "/srv", State: RunPartial, Incomplete: true, Cause: "/srv/a: permission denied"})
 	check("with this host's record", " (/srv/a: permission denied)")
-	if got, want := tell("copy", aCopy), "  snapshot "+snapID(0)[:8]+" is incomplete: restic could not read every file when it was taken (/srv/a: permission denied); the copy lacks those"; got != want {
+	if got, want := tell("copy", aCopy), "  snapshot "+snapID(0)[:8]+" is incomplete: restic could not read every file when it was taken (/srv/a: permission denied); so is the copy"; got != want {
 		t.Errorf("a copy: %q\nwant %q", got, want)
 	}
 	r.exec(`UPDATE backups_runs SET snapshots_json = replace(snapshots_json, '"incomplete":true,', '')`)

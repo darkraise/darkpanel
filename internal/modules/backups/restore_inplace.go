@@ -385,7 +385,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		}
 		diff = append(diff, core.DiffLine{Op: " ", Text: "files and directories that the snapshot does not hold stay as they are"})
 		if snap.Incomplete {
-			diff = append(diff, incompleteLine(" ", snap.ID, snap.Unread, "those stay as they are on this host"))
+			diff = append(diff, incompleteLine(" ", snap.ID, in.Kind, snap.Unread, "those stay as they are on this host"))
 		}
 		lines, running := goingOn(ctx, docker, t.paths, nil)
 		diff, state = append(diff, lines...), strings.Join(running, "\n")
@@ -400,7 +400,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 			"volume %s (%s) becomes what %s holds, the owner and mode of its directory included; files that the snapshot does not hold are deleted",
 			t.volume, t.mount, from)})
 		if snap.Incomplete {
-			diff = append(diff, incompleteLine("-", snap.ID, snap.Unread, "those are deleted from the volume, and only the pre-restore snapshot has them then"))
+			diff = append(diff, incompleteLine("-", snap.ID, in.Kind, snap.Unread, "files that it lacks are deleted from the volume, and only the pre-restore snapshot has them then"))
 		}
 		if len(use.stop) > 0 {
 			diff = append(diff, core.DiffLine{Op: "~", Text: "the running containers that use the volume are stopped meanwhile and started again: " + named(use.stop)})

@@ -153,7 +153,7 @@ type SnapshotRun struct {
 	Files      int64  `json:"files"`
 	BytesAdded int64  `json:"bytesAdded"`
 	State      string `json:"state" jsonschema:"enum=succeeded,enum=partial,enum=failed"`
-	Incomplete bool   `json:"incomplete,omitempty" jsonschema_description:"restic could not read all of the source, so the snapshot lacks files."`
+	Incomplete bool   `json:"incomplete,omitempty" jsonschema_description:"restic could not read all of the source, so the snapshot lacks files, or a container used the volume meanwhile."`
 	ErrorCode  string `json:"errorCode,omitempty"`
 	Cause      string `json:"cause,omitempty"`
 }
@@ -450,8 +450,8 @@ func (r *runner) stored(series string) {
 	}
 }
 
-// tagIncomplete is on a snapshot that lacks files restic could not read. The
-// keep rules count such snapshots by themselves, so they never take the place
+// tagIncomplete is on a snapshot that lacks files restic could not read, and on
+// one of a volume that a container used meanwhile. The keep rules count such snapshots by themselves, so they never take the place
 // of a whole one, and every host that has the repository can tell them.
 const tagIncomplete = "incomplete"
 

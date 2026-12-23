@@ -584,8 +584,9 @@ restic -r <location> snapshots
      `instance:<instance>`, or the instance's users and grants when it has no
      `db:` tag.
    - `pre-restore`: what a restore was about to overwrite. Skip these.
-   - `incomplete`: restic could not read every file. Look for what is missing in
-     an older one of the same series without this tag.
+   - `incomplete`: restic could not read every file, or a container used the
+     volume meanwhile. Look for what is missing in an older one of the same
+     series without this tag.
 4. Restore the newest snapshot of each plan's files, of each volume, and of
    each instance's databases, users and grants, one after the other, by the id
    the list shows:

@@ -70,7 +70,7 @@ export interface Snapshot {
   preRestoreOf?: string
   // Another host at the repository took it, or this one before it was enrolled anew.
   otherHost?: boolean
-  // restic could not read every file when it was taken.
+  // restic could not read every file when it was taken, or a container used the volume meanwhile.
   incomplete?: boolean
   unconfirmed?: boolean
 }

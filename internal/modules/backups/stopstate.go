@@ -170,6 +170,8 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	if snap.ID != "" {
 		if err := quiet.look(ctx, "the files of volume "+name+" may not fit together"); err != nil {
 			also(err)
+			// Retention marks it, so that it takes the place of no whole one.
+			snap.Incomplete = true
 		}
 	}
 	gone, err := putBackNow(ctx, r.d, tree, file, st)
