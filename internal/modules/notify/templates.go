@@ -62,13 +62,14 @@ var templateSeverity = map[string]string{
 	core.NotifyImageUpdateAvailable:  core.SeverityInfo,
 	core.NotifyImageAutoUpdateFailed: core.SeverityCritical,
 	core.NotifyBaselineFindings:      core.SeverityWarning,
+	core.NotifyRegistrySignInRefused: core.SeverityWarning,
 }
 
 // subjectPatterns is what each data service kind's subject may be: a
-// backup plan slug, a stack name, an image reference, or the Compose
-// project, stack or database instance an automatic update targets. That of
-// a security check counts its critical and high findings. Every other kind
-// has no subject.
+// backup plan slug, a stack name, an image reference, the Compose
+// project, stack or database instance an automatic update targets, or a
+// container registry. That of a security check counts its critical and high
+// findings. Every other kind has no subject.
 var subjectPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
 	slug := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	// A tag may hold uppercase letters, a repository's name none.
@@ -80,6 +81,7 @@ var subjectPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
 		core.NotifyImageUpdateAvailable:  image,
 		core.NotifyImageAutoUpdateFailed: regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,254}$`),
 		core.NotifyBaselineFindings:      regexp.MustCompile(`^([1-9][0-9]{0,3} critical(, [1-9][0-9]{0,3} high)?|[1-9][0-9]{0,3} high)$`),
+		core.NotifyRegistrySignInRefused: regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,253}(:[0-9]{1,5})?$`),
 	}
 })
 
@@ -145,6 +147,10 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 		if e.Title, e.Body, err = findingsText(f.State, host, f.Subject); err != nil {
 			return e, err
 		}
+	case core.NotifyRegistrySignInRefused:
+		e.Title = "Registry sign-in refused on " + host
+		e.Body = fmt.Sprintf("%s refuses the sign-in stored on %s. Images that need it are not checked or updated while it is refused. "+
+			"Replace it if the token has expired.", f.Subject, host)
 	default:
 		return e, fmt.Errorf("notify: the %s kind has no template", e.Kind)
 	}

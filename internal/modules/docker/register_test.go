@@ -144,8 +144,10 @@ func TestRegManifestDeclaresTheRest(t *testing.T) {
 			t.Errorf("agent migrations: %v", err)
 		}
 	}
-	if _, err := fs.Stat(man.Migrations[core.SideController], "0001_image_notices.sql"); err != nil {
-		t.Errorf("controller migrations: %v", err)
+	for _, name := range []string{"0001_image_notices.sql", "0002_registry_notices.sql"} {
+		if _, err := fs.Stat(man.Migrations[core.SideController], name); err != nil {
+			t.Errorf("controller migrations: %v", err)
+		}
 	}
 }
 

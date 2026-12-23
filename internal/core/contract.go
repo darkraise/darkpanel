@@ -1187,6 +1187,10 @@ const (
 	// Facts carry one of the Findings states and a Subject that counts the
 	// findings, such as "1 critical, 2 high".
 	NotifyBaselineFindings = "baseline.new_findings"
+
+	// NotifyRegistrySignInRefused is about a sign-in stored on a host that its
+	// registry no longer takes. Its Subject is the registry.
+	NotifyRegistrySignInRefused = "registry.sign_in_refused"
 )
 
 // The states of a NotifyBaselineFindings event: what its findings were
@@ -1203,7 +1207,7 @@ func NotifyKinds() []string {
 	return []string{NotifyAlertFiring, NotifyAlertResolved, NotifyChangeFailed, NotifyChangeAutoReverted,
 		NotifyRolloutFailed, NotifyUpdateRolledBack, NotifyTest, NotifyDeliveryFailed,
 		NotifyBackupFailed, NotifyBackupOverdue, NotifyStackDeployFailed, NotifyImageUpdateAvailable,
-		NotifyImageAutoUpdateFailed, NotifyBaselineFindings}
+		NotifyImageAutoUpdateFailed, NotifyBaselineFindings, NotifyRegistrySignInRefused}
 }
 
 // The system actors of the M12 controller services' changes. A failed

@@ -2,8 +2,9 @@
 
 Darkpanel sends a message when an alert fires or resolves, a change fails or
 is reverted automatically, a rollout fails on a host, an update is rolled
-back, or a [backup](modules/backups.md#runs) fails or is overdue. You choose where those messages go by adding channels in Settings, then
-Notifications.
+back, a [backup](modules/backups.md#runs) fails or is overdue, or a container
+registry no longer takes the sign-in stored on a host. You choose where those
+messages go by adding channels in Settings, then Notifications.
 
 ## Channels
 

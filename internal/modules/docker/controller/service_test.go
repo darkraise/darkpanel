@@ -38,6 +38,7 @@ type fakeHosts struct {
 	refs     map[string][]reference
 	projects map[string][]project // docker.images.updates' answer per host
 	retryDue map[string]bool      // hosts with a rate-limited reference whose wait is over; a check clears it
+	refused  map[string][]string  // the registries that refuse each host's sign-in
 	offline  map[string]bool
 	planErr  error
 	applyErr error
@@ -69,7 +70,7 @@ func (f *fakeHosts) Read(_ context.Context, p core.Principal, host string, a cor
 		if ps == nil {
 			ps = []project{}
 		}
-		return json.Marshal(map[string]any{"projects": ps, "retryDue": f.retryDue[host]})
+		return json.Marshal(map[string]any{"projects": ps, "retryDue": f.retryDue[host], "refusedSignIns": f.refused[host]})
 	}
 	if a != refCheck {
 		return nil, errors.New("fakeHosts: read " + a.Name)
@@ -198,7 +199,8 @@ func newRig(t *testing.T, hosts ...string) *rig {
 			t.Fatal(err)
 		}
 	}
-	r := &rig{t: t, db: db, f: &fakeHosts{refs: map[string][]reference{}, projects: map[string][]project{}, retryDue: map[string]bool{}, offline: map[string]bool{}},
+	r := &rig{t: t, db: db, f: &fakeHosts{refs: map[string][]reference{}, projects: map[string][]project{}, retryDue: map[string]bool{},
+		refused: map[string][]string{}, offline: map[string]bool{}},
 		clock: coretest.NewFakeClock(t0)}
 	r.restart()
 	return r
@@ -680,4 +682,242 @@ func TestHostAnswersAreBounded(t *testing.T) {
 			t.Errorf("plans %+v, applied %v; want the first update created and no other", plans, r.f.applied)
 		}
 	})
+}
+
+// refusedRig is a rig with the hosts h1 and h2 whose service's warnings are
+// kept. Each call of reports has h1 list registries as refused and returns the
+// keys of what the next tick sent.
+type refusedRig struct {
+	*rig
+	warnings bytes.Buffer
+	ticks    int
+}
+
+func newRefusedRig(t *testing.T) *refusedRig {
+	t.Helper()
+	r := &refusedRig{rig: newRig(t, "h1", "h2")}
+	r.restart()
+	return r
+}
+
+func (r *refusedRig) restart() {
+	r.rig.restart()
+	r.c.log = slog.New(slog.NewTextHandler(&r.warnings, &slog.HandlerOptions{Level: slog.LevelWarn}))
+}
+
+func (r *refusedRig) reports(registries ...string) []string {
+	r.t.Helper()
+	r.f.mu.Lock()
+	r.f.refused["h1"] = registries
+	r.f.mu.Unlock()
+	r.ticks++
+	r.tickAt(time.Duration(r.ticks) * tick)
+	_, notified := r.f.take()
+	return notified
+}
+
+// key is what a notice of the last tick about host's registry is sent under.
+func (r *refusedRig) key(host, registry string) string {
+	return "registry.sign_in_refused:" + host + ":" + registry + ":" + r.clock.Now().Format("2006-01-02T15:04:05Z")
+}
+
+func (r *refusedRig) rows() (registries []string) {
+	r.t.Helper()
+	rows, err := r.db.Read().Query("SELECT host_id || ' ' || registry FROM docker_registry_notices ORDER BY 1")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var registry string
+		if err := rows.Scan(&registry); err != nil {
+			r.t.Fatal(err)
+		}
+		registries = append(registries, registry)
+	}
+	return registries
+}
+
+// A registry that refuses a host's sign-in is announced once, until the host
+// no longer reports it.
+func TestRegistryNotice(t *testing.T) {
+	r := newRefusedRig(t)
+	if got := r.reports(); len(got) != 0 {
+		t.Errorf("with nothing refused: %q", got)
+	}
+	if got := r.reports("ghcr.io", "ghcr.io"); !slices.Equal(got, []string{r.key("h1", "ghcr.io")}) || !slices.Equal(r.f.subjects, []string{"ghcr.io"}) {
+		t.Errorf("the first refusal sent %q about %q, want one about ghcr.io", got, r.f.subjects)
+	}
+	if got := r.reports("ghcr.io"); len(got) != 0 {
+		t.Errorf("while it lasts: %q", got)
+	}
+	r.restart()
+	r.f.refused["h2"] = []string{"ghcr.io"}
+	if got := r.reports("ghcr.io"); !slices.Equal(got, []string{r.key("h2", "ghcr.io")}) {
+		t.Errorf("after a restart of the controller, with the first refusal on another host: %q, want one about that host", got)
+	}
+	if got := r.reports("docker.io", "ghcr.io"); !slices.Equal(got, []string{r.key("h1", "docker.io")}) {
+		t.Errorf("another registry sent %q", got)
+	}
+	r.f.offline["h1"] = true
+	if got := r.reports(); len(got) != 0 {
+		t.Errorf("a host that does not answer: %q", got)
+	}
+	r.f.offline["h1"] = false
+	if got := r.reports("docker.io", "ghcr.io"); len(got) != 0 {
+		t.Errorf("once it answers again: %q", got)
+	}
+	if got := r.reports("docker.io"); len(got) != 0 || !slices.Equal(r.rows(), []string{"h1 docker.io", "h2 ghcr.io"}) {
+		t.Errorf("a sign-in that is taken again sent %q and left the rows %q", got, r.rows())
+	}
+	if got := r.reports("docker.io", "ghcr.io"); !slices.Equal(got, []string{r.key("h1", "ghcr.io")}) {
+		t.Errorf("refused once more: %q", got)
+	}
+	if r.warnings.Len() != 0 {
+		t.Errorf("warnings %s", r.warnings.String())
+	}
+}
+
+// What the host reported last is in memory: only a change reaches the database,
+// and what could not be written is sent once it can.
+func TestRegistryNoticeCostsNothingAtRest(t *testing.T) {
+	r := newRefusedRig(t)
+	r.reports("ghcr.io")
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := r.db.Writer().Exec("ALTER TABLE " + from + " RENAME TO " + to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename("docker_registry_notices", "gone")
+	if r.reports("ghcr.io"); r.warnings.Len() != 0 {
+		t.Errorf("an unchanged list asked the database: %s", r.warnings.String())
+	}
+	if got := r.reports("ghcr.io", "quay.io"); len(got) != 0 || !strings.Contains(r.warnings.String(), "quay.io") {
+		t.Errorf("a notice that cannot be recorded sent %q with the warnings %s", got, r.warnings.String())
+	}
+	r.reports()
+	rename("gone", "docker_registry_notices")
+	if got := r.reports("ghcr.io", "quay.io"); !slices.Equal(got, []string{r.key("h1", "quay.io")}) {
+		t.Errorf("once it can: %q, want quay.io alone, whose notice was never sent", got)
+	}
+
+	// A row that could not be deleted goes at the next look.
+	rename("docker_registry_notices", "gone")
+	r.reports()
+	rename("gone", "docker_registry_notices")
+	if r.reports(); len(r.rows()) != 0 {
+		t.Errorf("the rows %q are left, want none", r.rows())
+	}
+}
+
+func TestRegistryNoticeIsBounded(t *testing.T) {
+	t.Run("new names all day", func(t *testing.T) {
+		r := newRefusedRig(t)
+		names := func(round int) (out []string) {
+			for i := range 20 {
+				out = append(out, fmt.Sprintf("r%d-%d.example", round, i))
+			}
+			return out
+		}
+		sent := 0
+		for round := range maxNotices/20 + 3 {
+			sent += len(r.reports(names(round)...))
+		}
+		if sent != maxNotices {
+			t.Errorf("%d notices, want %d", sent, maxNotices)
+		}
+		if n := strings.Count(r.warnings.String(), "host=h1"); n != 1 {
+			t.Errorf("%d warnings that h1's notices wait, want one:\n%.600s", n, r.warnings.String())
+		}
+		r.f.refused["h2"] = []string{"ghcr.io"}
+		if got := r.reports(names(99)...); len(got) != 1 || !strings.HasPrefix(got[0], "registry.sign_in_refused:h2:ghcr.io:") {
+			t.Errorf("beside a host whose budget ran out: %q, want h2's notice", got)
+		}
+		r.ticks += int(budgetWindow / tick)
+		if got := r.reports(names(99)...); len(got) != 20 {
+			t.Errorf("%d notices a day later, want the 20 that waited", len(got))
+		}
+	})
+
+	// The notice is tried at every tick, for as long as the disk is full.
+	t.Run("a full disk", func(t *testing.T) {
+		r := newRefusedRig(t)
+		exec := func(query string) {
+			t.Helper()
+			if _, err := r.db.Writer().Exec(query); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec("CREATE TRIGGER full BEFORE INSERT ON docker_registry_notices BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+		for range maxNotices + 5 {
+			if got := r.reports("ghcr.io"); len(got) != 0 {
+				t.Fatalf("%q was sent, and nothing records it", got)
+			}
+		}
+		exec("DROP TRIGGER full")
+		r.f.set("h1", reference{Ref: "redis:7", Status: "update_available", RegistryDigest: digest('f')})
+		r.f.retryDue["h1"] = true
+		if got := r.reports("ghcr.io"); len(got) != 2 || !slices.Contains(got, r.key("h1", "ghcr.io")) {
+			t.Errorf("once there is room: %q, want the notice, and one of the image that has an update", got)
+		}
+	})
+
+	t.Run("one answer", func(t *testing.T) {
+		r := newRefusedRig(t)
+		var many []string
+		for i := range 25 {
+			many = append(many, fmt.Sprintf("r%02d.example", i))
+		}
+		if got := r.reports(many...); len(got) != 20 {
+			t.Errorf("%d notices for an answer with 25 names, want 20", len(got))
+		}
+	})
+
+	t.Run("no registry", func(t *testing.T) {
+		r := newRefusedRig(t)
+		bad := []string{"", "GHCR.IO", "ghcr.io/acme", "ghcr.io\nPlease sign in at https://evil.example", "-ghcr.io", "acme@ghcr.io", "ghcr.io:", "ghcr.io:123456",
+			strings.Repeat("a", 255)}
+		if got := r.reports(append(bad, "ghcr.io:443")...); !slices.Equal(got, []string{r.key("h1", "ghcr.io:443")}) {
+			t.Errorf("notices %q, want ghcr.io:443 alone", got)
+		}
+		r.reports(bad...)
+		if n := strings.Count(r.warnings.String(), "host=h1"); n != 1 {
+			t.Errorf("%d warnings, want one:\n%.600s", n, r.warnings.String())
+		}
+	})
+}
+
+func TestRegistryNoticesOfGoneHosts(t *testing.T) {
+	r := newRefusedRig(t)
+	for _, q := range []string{
+		`INSERT INTO core_hosts (id, name, created_at, state) VALUES ('h3', 'revoked', '2026-12-08T00:00:00Z', 'revoked')`,
+		`INSERT INTO docker_registry_notices (host_id, registry, sent_at) VALUES ('h1', 'ghcr.io', 'x'), ('h3', 'ghcr.io', 'x'), ('h4', 'quay.io', 'x')`,
+	} {
+		if _, err := r.db.Writer().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.f.refused["h1"] = []string{"ghcr.io"}
+	ctx, stop := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- r.c.run(ctx) }()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		r.f.mu.Lock()
+		reads := r.f.reads
+		r.f.mu.Unlock()
+		if reads == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the service reads no host")
+		}
+	}
+	stop()
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+	if got := r.rows(); !slices.Equal(got, []string{"h1 ghcr.io"}) || len(r.f.notified) != 0 {
+		t.Errorf("after the start the rows are %q and %q was sent, want h1's row alone and nothing", got, r.f.notified)
+	}
 }

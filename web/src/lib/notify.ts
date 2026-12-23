@@ -16,6 +16,7 @@ export const EVENT_GROUPS: { id: string; label: string; kinds: string[] }[] = [
   { id: "auto", label: "Failed automatic deploys and updates", kinds: ["stack.deploy_failed", "image.auto_update_failed"] },
   { id: "images", label: "Image updates available", kinds: ["image.update_available"] },
   { id: "security", label: "New security findings", kinds: ["baseline.new_findings"] },
+  { id: "registries", label: "Refused registry sign-ins", kinds: ["registry.sign_in_refused"] },
 ]
 
 const SEVERITY_TEXT: Record<Severity, string> = { info: "Info and above", warning: "Warning and above", critical: "Critical" }

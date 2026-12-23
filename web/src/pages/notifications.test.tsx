@@ -90,6 +90,7 @@ test("UX-4 add an email channel: inline checks, then plan and apply", async () =
   await user.type(within(form).getByLabelText("Recipients"), "a@example.com\nb@example.com")
   await user.click(within(form).getByRole("radio", { name: "Critical" }))
   await user.click(within(form).getByRole("checkbox", { name: "Alerts" }))
+  await user.click(within(form).getByRole("checkbox", { name: "Refused registry sign-ins" }))
   await user.click(await within(form).findByRole("checkbox", { name: "db" }))
   await user.click(within(form).getByRole("button", { name: "Review channel" }))
 
@@ -97,7 +98,7 @@ test("UX-4 add an email channel: inline checks, then plan and apply", async () =
   await user.click(await within(change).findByRole("button", { name: "Apply" }))
   expect(calls.find((c) => c.path.endsWith("notify.channel.create/v1/plan"))?.body).toEqual({
     input: {
-      kind: "email", name: "oncall", minSeverity: "critical", kinds: ["alert.firing", "alert.resolved"], groupIds: ["g2"],
+      kind: "email", name: "oncall", minSeverity: "critical", kinds: ["alert.firing", "alert.resolved", "registry.sign_in_refused"], groupIds: ["g2"],
       email: { host: "smtp.example.com", port: 465, security: "tls", from: "dp@example.com", recipients: ["a@example.com", "b@example.com"], password: "pw" },
     },
   })

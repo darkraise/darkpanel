@@ -896,6 +896,9 @@ func TestDataServiceTemplates(t *testing.T) {
 			"A newer image is available for ghcr.io/acme/app:1.2@sha256:ab12 on web."},
 		{core.NotifyImageAutoUpdateFailed, "darkpanel-db-pg1", core.SeverityCritical, "Automatic update failed on web",
 			"An automatic update failed for darkpanel-db-pg1 on web."},
+		{core.NotifyRegistrySignInRefused, "registry.example.com:5000", core.SeverityWarning, "Registry sign-in refused on web",
+			"registry.example.com:5000 refuses the sign-in stored on web. Images that need it are not checked or updated while it is refused. " +
+				"Replace it if the token has expired."},
 	}
 	for _, c := range cases {
 		t.Run(c.kind, func(t *testing.T) {
@@ -936,6 +939,21 @@ func TestDataServiceTemplates(t *testing.T) {
 	} {
 		if got, err := rendered(core.NotifyImageUpdateAvailable, subject); (err == nil) != ok || ok && !strings.Contains(got.Body, subject) {
 			t.Errorf("image reference %q: body %q, %v; want it rendered: %t", subject, got.Body, err, ok)
+		}
+	}
+	for subject, ok := range map[string]bool{
+		"docker.io":                     true,
+		"localhost":                     true,
+		strings.Repeat("a", 254):        true,
+		strings.Repeat("a", 255):        false,
+		"GHCR.io":                       false,
+		"ghcr.io/acme":                  false,
+		"acme@ghcr.io":                  false,
+		"ghcr.io:123456":                false,
+		"ghcr.io. Sign in at evil.test": false,
+	} {
+		if got, err := rendered(core.NotifyRegistrySignInRefused, subject); (err == nil) != ok || ok && !strings.HasPrefix(got.Body, subject+" refuses") {
+			t.Errorf("registry %q: body %q, %v; want it rendered: %t", subject, got.Body, err, ok)
 		}
 	}
 	for kind, phrase := range map[string]string{core.NotifyStackDeployFailed: "An automatic deploy failed",

@@ -13,6 +13,7 @@ import (
 	"hash/fnv"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,23 +45,26 @@ const (
 	holdFor    = time.Hour
 	timeFormat = "2006-01-02T15:04:05Z"
 
-	// maxProjects and maxReferences bound what of one host's answer is read,
-	// and maxNotices and maxUpdates what a host's answers can announce, start
-	// and store in each budgetWindow. A project gets one automatic update for
-	// each new set of digests, and a host has its images checked once a day.
+	// maxProjects, maxReferences and maxSignIns bound what of one host's answer
+	// is read, and maxNotices and maxUpdates what a host's answers can announce,
+	// start and store in each budgetWindow. A project gets one automatic update
+	// for each new set of digests, and a host has its images checked once a day.
 	// The window is shorter than that, so each daily check finds a new budget.
 	maxProjects   = 500
 	maxReferences = 1000
+	maxSignIns    = 20
 	maxNotices    = 200
 	maxUpdates    = 1000
 	budgetWindow  = 23 * time.Hour
 )
 
 // The forms of what a host's answers name: a Compose project or what its
-// owner calls it, and a registry digest.
+// owner calls it, a registry digest, and a registry as the notification's
+// template takes it.
 var (
-	projectName = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,254}$`)
-	digestForm  = lazyregexp.New(`^[a-z0-9]{1,16}:[A-Za-z0-9]{32,128}$`)
+	projectName  = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,254}$`)
+	digestForm   = lazyregexp.New(`^[a-z0-9]{1,16}:[A-Za-z0-9]{32,128}$`)
+	registryName = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,253}(:[0-9]{1,5})?$`)
 )
 
 var (
@@ -144,9 +148,10 @@ func Minute(host string) int {
 // each host whose minute of the day passed since its last check, and
 // announces each reference that moved to a new registry digest with an
 // update available; and it reads each host's project update states,
-// creates the automatic updates due and starts the check a rate-limited
-// reference waited for. The audit ingest announces an automatic update
-// that failed, from the change's own journal entry.
+// creates the automatic updates due, starts the check a rate-limited
+// reference waited for and announces each registry that refuses the host's
+// sign-in. The audit ingest announces an automatic update that failed, from
+// the change's own journal entry.
 type checker struct {
 	deps     ext.Deps
 	clock    core.Clock
@@ -160,6 +165,7 @@ type checker struct {
 	reading  map[string]bool // hosts whose update states are being read
 	flights  map[projectKey]flight
 	budgets  map[string]*hostBudget // by host
+	refusals map[string][]string    // by host, the registries whose refusal was announced: its rows of docker_registry_notices
 	wg       sync.WaitGroup
 }
 
@@ -174,11 +180,14 @@ func newChecker(deps ext.Deps) *checker {
 	}
 	return &checker{deps: deps, clock: clock, notifier: core.NotifierOrNop(deps.Notifier), log: log, start: clock.Now(),
 		last: map[string]time.Time{}, checking: map[string]bool{}, reading: map[string]bool{}, flights: map[projectKey]flight{},
-		budgets: map[string]*hostBudget{}}
+		budgets: map[string]*hostBudget{}, refusals: map[string][]string{}}
 }
 
 func (c *checker) run(ctx context.Context) error {
 	defer c.wg.Wait()
+	if err := c.forgetGone(ctx); err != nil && ctx.Err() == nil {
+		c.log.Warn("docker: forget the notices of hosts that are gone", "error", err)
+	}
 	for {
 		if err := c.tick(ctx); err != nil && ctx.Err() == nil {
 			c.log.Warn("docker: check the hosts' images", "error", err)
@@ -363,7 +372,7 @@ func (c *checker) allowNotice(host string) bool {
 	defer c.mu.Unlock()
 	b := c.budget(host)
 	if b.notices >= maxNotices {
-		c.warn(host, "docker: a host used up its image notices; a later check announces the rest", "limit", maxNotices)
+		c.warn(host, "docker: a host used up its notices; the rest is announced later", "limit", maxNotices)
 		return false
 	}
 	b.notices++
@@ -407,11 +416,108 @@ func subject(r reference) string {
 	return r.Ref + "@" + r.RegistryDigest[:min(len(r.RegistryDigest), len("sha256:")+12)]
 }
 
+// forgetGone deletes the notices about refused sign-ins of hosts that are gone.
+func (c *checker) forgetGone(ctx context.Context) error {
+	return c.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM docker_registry_notices WHERE host_id NOT IN (SELECT id FROM core_hosts WHERE state != 'revoked')`)
+		return err
+	})
+}
+
+// announced is the registries of host's rows in docker_registry_notices, which
+// are read once: only refused changes them. A host's reads never overlap.
+func (c *checker) announced(ctx context.Context, host string) ([]string, error) {
+	c.mu.Lock()
+	known, ok := c.refusals[host]
+	c.mu.Unlock()
+	if ok {
+		return known, nil
+	}
+	rows, err := c.deps.DB.Read().QueryContext(ctx, `SELECT registry FROM docker_registry_notices WHERE host_id = ?`, host)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var registry string
+		if err := rows.Scan(&registry); err != nil {
+			return nil, err
+		}
+		known = append(known, registry)
+	}
+	return known, rows.Err()
+}
+
+// refused sends registry.sign_in_refused for each of the registries that host
+// says refuse its sign-in, once until the host no longer says so. One that the
+// host has no notice left for is announced when it has.
+func (c *checker) refused(ctx context.Context, host string, registries []string) {
+	known, err := c.announced(ctx, host)
+	if err != nil {
+		c.log.Warn("docker: read the notices about refused sign-ins", "host", host, "error", err)
+		return
+	}
+	var now []string
+	for _, registry := range capped(c, host, "refused sign-ins", registries, maxSignIns) {
+		if !registryName.MatchString(registry) {
+			c.malformed(host, "refused sign-ins")
+			continue
+		}
+		if slices.Contains(now, registry) {
+			continue
+		}
+		if slices.Contains(known, registry) || c.allowNotice(host) && c.announceRefusal(ctx, host, registry) {
+			now = append(now, registry)
+		}
+	}
+	for _, registry := range known {
+		if slices.Contains(now, registry) {
+			continue
+		}
+		if err := c.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `DELETE FROM docker_registry_notices WHERE host_id = ? AND registry = ?`, host, registry)
+			return err
+		}); err != nil {
+			c.log.Warn("docker: forget the notice about a refused sign-in", "host", host, "registry", registry, "error", err)
+			now = append(now, registry)
+		}
+	}
+	c.mu.Lock()
+	c.refusals[host] = now
+	c.mu.Unlock()
+}
+
+// announceRefusal sends the notice that registry refuses host's sign-in and
+// records it in the same transaction. It reports whether it did. One that fails
+// goes back to host's budget, or the tries at every tick would use that up.
+func (c *checker) announceRefusal(ctx context.Context, host, registry string) bool {
+	at := c.clock.Now().UTC().Format(timeFormat)
+	err := c.deps.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO docker_registry_notices (host_id, registry, sent_at) VALUES (?, ?, ?)`, host, registry, at); err != nil {
+			return err
+		}
+		return c.notifier.Emit(ctx, tx, core.NotifyEvent{
+			Kind: core.NotifyRegistrySignInRefused, HostID: host,
+			DedupeKey: core.NotifyRegistrySignInRefused + ":" + host + ":" + registry + ":" + at,
+			Facts:     &core.NotifyFacts{Subject: registry},
+		})
+	})
+	if err != nil {
+		c.log.Warn("docker: send registry.sign_in_refused", "host", host, "registry", registry, "error", err)
+		c.mu.Lock()
+		if b := c.budget(host); b.notices > 0 {
+			b.notices--
+		}
+		c.mu.Unlock()
+	}
+	return err == nil
+}
+
 // updates reads host's project update states, creates the automatic updates
-// due, and starts a check when a rate-limited reference waited long enough:
-// the agent asks the registry only for the references that are due. An
-// update that is being created is not cut off when ctx ends, but no other
-// follows it.
+// due, announces the registries that refuse its sign-in, and starts a check
+// when a rate-limited reference waited long enough or a sign-in changed: the
+// agent asks the registry only for the references that are due. An update that
+// is being created is not cut off when ctx ends, but no other follows it.
 func (c *checker) updates(ctx context.Context, host string) {
 	work := context.WithoutCancel(ctx)
 	rctx, cancel := context.WithTimeout(work, readTimeout)
@@ -422,8 +528,9 @@ func (c *checker) updates(ctx context.Context, host string) {
 		return
 	}
 	var ans struct {
-		Projects []project `json:"projects"`
-		RetryDue bool      `json:"retryDue"`
+		Projects       []project `json:"projects"`
+		RetryDue       bool      `json:"retryDue"`
+		RefusedSignIns []string  `json:"refusedSignIns"`
 	}
 	if err := json.Unmarshal(raw, &ans); err != nil {
 		c.log.Warn("docker: a host's image updates cannot be read", "host", host, "error", err)
@@ -432,6 +539,7 @@ func (c *checker) updates(ctx context.Context, host string) {
 	if ans.RetryDue {
 		c.startCheck(ctx, host, func() {})
 	}
+	c.refused(work, host, ans.RefusedSignIns)
 	c.forget(host)
 	for _, p := range capped(c, host, "projects", ans.Projects, maxProjects) {
 		if ctx.Err() != nil {
