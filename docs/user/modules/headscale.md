@@ -143,8 +143,8 @@ back, and the form still has what you typed. With your own proxy the change ends
 once the server runs, and the server's page says what the proxy has to do.
 
 When the controller restarts in the middle, it takes back a deployment that is
-under way, unless only its last step was left. It does the same with a host that
-is just being added. Do it again afterwards.
+under way, unless the last step had begun already. It does the same with a host
+that is just being added. Do it again afterwards.
 
 ### Look at a server
 
