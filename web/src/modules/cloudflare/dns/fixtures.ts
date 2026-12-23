@@ -113,6 +113,14 @@ export const plans = Object.fromEntries(
   ]),
 ) as Record<PlanName, Plan>
 
+// crowdedPlan is fuller than the plan of any one change can be: a guard of each kind has
+// failed, and it has twelve notes. The first line without a sign names the record.
+export const crowdedPlan: Plan = {
+  ...plans.worst,
+  diff: [...plans.worst.diff, ...plans.worst.diff.filter(({ op }) => op === " ").slice(1)],
+  guards: [...plans.worst.guards, ...plans.certificates.guards],
+}
+
 // Refusal is what the API answers in place of a plan or an undo.
 export interface Refusal {
   code: string

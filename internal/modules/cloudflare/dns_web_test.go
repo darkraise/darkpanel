@@ -187,6 +187,7 @@ func TestWebAnswers(t *testing.T) {
 		}
 	}
 
+	certificates := r.webPlan("update", r.on("CAA", "example.com")+`,"value":"digicert.com"`)
 	r.add(fake.Record{Type: "CAA", Name: "example.com", Content: `128 issue "letsencrypt.org"`, Data: `{"flags":128,"tag":"issue","value":"letsencrypt.org"}`})
 	srv := func(priority, weight, port int, target string) string {
 		return fmt.Sprintf(`"name":"_sip._tcp.example.com","type":"SRV","priority":%d,"weight":%d,"port":%d,"target":%q`, priority, weight, port, target)
@@ -200,6 +201,7 @@ func TestWebAnswers(t *testing.T) {
 			{"same", r.webPlan("update", r.on("MX", "lists.example.com")+`,"content":"Mail.example.com."`)},
 			{"guard", r.webPlan("update", r.on("A", "blog.example.com")+`,"proxied":false`)},
 			{"overridden", r.webPlan("update", r.on("A", "blog.example.com")+`,"proxied":false,"overrides":["cloudflare.origin"]`)},
+			{"certificates", certificates},
 			{"delete", r.webPlan("delete", r.on("A", "blog.example.com"))},
 			{"worst", webWorstPlan(t)},
 		}},

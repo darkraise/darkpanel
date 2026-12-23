@@ -33,7 +33,7 @@ const LOST = /cloudflare\.record:\S+/.exec(fx.ended.lost.error.message)![0]
 const REFUSED_UNDO: Record<string, fx.Refusal> = { "blog.example.com": fx.refusedUndo.changed, "relay.example.com": fx.refusedUndo.later }
 
 const PROXY_HOSTS: ProxyHostList = {
-  items: [{ id: 1, domains: ["blog.example.com"], forwardScheme: "http", forwardHost: "127.0.0.1", forwardPort: 8080, certificateId: 0, accessListId: 0, sslForced: false, hsts: false, websockets: false, enabled: true, reserved: "", unclaimed: false }],
+  items: [{ id: 1, domains: ["blog.example.com", "example.com"], forwardScheme: "http", forwardHost: "127.0.0.1", forwardPort: 8080, certificateId: 0, accessListId: 0, sslForced: false, hsts: false, websockets: false, enabled: true, reserved: "", unclaimed: false }],
 }
 
 // written is the record that a create asks for, or that before becomes by an update.

@@ -4,7 +4,7 @@ import * as fx from "../src/modules/cloudflare/dns/fixtures"
 import { audit, inEveryView, load, picture } from "./board-walk"
 import type { DnsState } from "./dns-fixtures"
 import { choose, menuOf, ZONE } from "./dns-walk"
-import { HOST_ID, mockApi } from "./fixtures"
+import { HOST_ID, LONG_HOST_ID, mockApi } from "./fixtures"
 import { settle } from "./page-checks"
 
 // The DNS pages themselves, in the shell and in real dialogs and menus, in every state of
@@ -321,18 +321,22 @@ walk("review", async (page, shot) => {
     await button(page, "Review change").click()
     await apply.click()
   }
-  // db-1 has Nginx Proxy Manager as well, and does not answer.
+  // The host with the longest name and db-1 have Nginx Proxy Manager as well, and db-1
+  // does not answer.
   const npm = { id: "npm", version: 1, enabled: true, available: true, reason: null, checkedAt: null }
-  await mockApi(page, { signedIn: true, dns: true, editHost: (h) => (h.id === HOST_ID ? h : { ...h, online: true, modules: [npm] }) })
+  await mockApi(page, { signedIn: true, dns: true, worstCase: true, editHost: (h) => (h.id === LONG_HOST_ID || h.name === "db-1" ? { ...h, online: true, modules: [npm] } : h) })
   await page.route("**/actions/npm.proxyhost.list/v1/read", (route) =>
-    route.request().url().includes(HOST_ID) ? route.fallback() : route.fulfill({ status: 503, json: { type: "about:blank", title: "Unavailable", status: 503, detail: "", code: "host.offline" } }),
+    [HOST_ID, LONG_HOST_ID].some((id) => route.request().url().includes(id))
+      ? route.fallback()
+      : route.fulfill({ status: 503, json: { type: "about:blank", title: "Unavailable", status: 503, detail: "", code: "host.offline" } }),
   )
   // The event stream says nothing until it tells of the end of a change.
   let stream!: Route
   await page.route("**/api/v1/events", (route) => void (stream = route))
   await load(page, ZONE, table(page))
+  // Of a record that is not asked for again: whoever did would wait for this plan as well.
   await answer(page, `${DELETE}/plan`, "hang")
-  await choose(page, mail, "Delete")
+  await choose(page, "A record ssh.example.com", "Delete")
   await expect(dialog.getByLabel("Planning the change")).toBeVisible()
   await shot("review-planning")
   await escape(page)
@@ -351,11 +355,12 @@ walk("review", async (page, shot) => {
   await refused("review-refused-apply")
   await escape(page)
 
-  await answer(page, `${UPDATE}/plan`, { json: fx.plans.worst })
+  await answer(page, `${UPDATE}/plan`, { json: fx.crowdedPlan })
   await choose(page, "A record example.com", "Edit")
   await dialog.getByLabel("Comment").fill("Moved")
   await button(page, "Review change").click()
-  await expect(dialog.getByRole("checkbox", { name: "Override cloudflare.names" })).toBeVisible()
+  await expect(dialog.getByRole("checkbox", { name: /^Override / })).toHaveCount(4)
+  await expect(dialog.getByText(/serves this name\.$/)).toHaveCount(3)
   await shot("review-worst")
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog", { name: "Edit example.com" })).toBeVisible()

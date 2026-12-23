@@ -198,7 +198,7 @@ describe("the boards of the DNS pages", () => {
       "Review: done": await reviewed("Add A record status.example.com", fx.plans.create, { answers: ending(create, "completed"), press: ["Apply"] }),
       "Review: a lost answer": await reviewed("Add A record vpn.example.com", fx.plans.create, { answers: ending(create, fx.ended.lost.state, fx.ended.lost.error), press: ["Apply"] }),
       "Review: stored differently": await reviewed("Change ssh.example.com", fx.plans.change, { answers: ending(update, fx.ended.differs.state, fx.ended.differs.error), press: ["Apply"] }),
-      "Review: the worst case": await reviewed("Change example.com", fx.plans.worst, { note: served("example.com") }),
+      "Review: the worst case": await reviewed("Change example.com", fx.crowdedPlan, { note: served("example.com") }),
     })
   }, 60_000)
 })

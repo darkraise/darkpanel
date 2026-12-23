@@ -16,7 +16,7 @@ const plans = Object.entries(fx.plans) as [string, Plan][]
 // The exports that are no answer of a read or a plan: the time they are read at, the
 // refusals and the ends of changes, which the controller writes itself, and the hosts as
 // far as the form shows them.
-const PARTS = ["dnsNow", "refused", "refusedUndo", "ended", "hosts"]
+const PARTS = ["dnsNow", "refused", "refusedUndo", "ended", "hosts", "crowdedPlan"]
 
 const api = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs/api/openapi.json"), "utf8")) as { components: { schemas: { Change: Schema; Plan: Schema } } }
 
@@ -89,6 +89,7 @@ describe("the DNS pages' fixtures", () => {
     expect([text.split('" "').join("").length - 2, longest(text.split('" "')) <= 256]).toEqual([4000, true])
     expect(fx.domains.large.list).toMatchObject({ total: 12400, truncated: true })
     expect(fx.plans.worst.guards.map((g) => [g.id, g.ok])).toEqual([["cloudflare.mail", false], ["cloudflare.names", false], ["cloudflare.origin", false]])
+    expect([fx.crowdedPlan.guards.filter((g) => !g.ok).length, fx.crowdedPlan.diff.filter((line) => line.op === " ").length - 1]).toEqual([4, 12])
   })
 })
 

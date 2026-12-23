@@ -463,7 +463,7 @@ const BOARDS: Record<string, Views> = {
     done: ["Review: done", <Answered title={status} action={CREATE} state="completed" />],
     lost: ["Review: a lost answer", <Answered title={reviewTitle("create", "A", "vpn.example.com")} action={CREATE} {...fx.ended.lost} />],
     differs: ["Review: stored differently", <Answered title={reviewTitle("update", "A", "ssh.example.com")} action={UPDATE} {...fx.ended.differs} />],
-    worst: ["Review: the worst case", <Review title={reviewTitle("update", "A", "example.com")} plan={fx.plans.worst} note={<ServedBy name="example.com" serving={["vps-1", "web-1"]} unasked={["db-1"]} />} />],
+    worst: ["Review: the worst case", <Review title={reviewTitle("update", "A", "example.com")} plan={fx.crowdedPlan} note={<ServedBy name="example.com" serving={["vps-1", "web-1"]} unasked={["db-1"]} />} />],
     toasts: [
       "Review: words that pass by",
       <>
