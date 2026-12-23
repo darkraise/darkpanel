@@ -782,7 +782,9 @@ link, the restore and its pre-restore snapshot go to where that leads.
   first file, and once more after the last. When one runs, or has run since they
   were stopped, the change fails with `docker.in_use` and names it. In the first
   case nothing was replaced. In the second, keep that container down and restore
-  again, or restore the pre-restore snapshot that the error names.
+  again, or restore the pre-restore snapshot that the error names. The change
+  also fails, with the volume restored, when somebody removed a container that
+  it was to start again.
 
   A volume that is a host directory holding Darkpanel's or the system's state is
   refused. So is the data volume of a managed database instance when the
