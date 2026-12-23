@@ -466,12 +466,16 @@ the reason. This happens when a file goes away while restic reads its directory,
 as on a busy system, and when a disk fails.
 
 A volume with "Stop containers while reading" gets a snapshot of its own,
-tagged `kind:volume` and `volume:<name>`. The run first takes the lock key
-of each Compose project whose containers mount the volume, so no change runs
-on those projects meanwhile; a key a change holds is asked for again for 10
-minutes, after which that volume fails with `backups.busy`. The run lists the
-running containers in `/var/lib/darkpanel/backups/<plan>.stopped`, stops
-them (60 s each), takes the snapshot and starts them again. A volume with a
+tagged `kind:volume` and `volume:<name>`. The run stops the running containers
+that mount the volume, and with them those that use the network, processes or
+IPC of one of them, as the clients of a VPN container do
+(`network_mode: service:vpn`), which its stop would cut off. It first takes the
+lock key of each Compose project with a container that mounts the volume or goes
+down, so no change runs on those projects meanwhile; a key a change holds is
+asked for again for 10 minutes, after which that volume fails with
+`backups.busy`. The run lists the containers in
+`/var/lib/darkpanel/backups/<plan>.stopped`, stops them (60 s each), takes the
+snapshot and starts them again, those that others need first. A volume with a
 container that does not stop is not read. If the run is killed, or a container
 does not go down or will not start again, the unit's stop step
 (`darkpanel agent backup finish <plan>`) starts the listed containers, one
@@ -734,8 +738,9 @@ link, the restore and its pre-restore snapshot go to where that leads.
   hold are deleted. The volume's own directory gets the owner, mode and time
   it had as well, so that a container which does not run as root can write to
   a volume that was made anew; an access control list of that one directory
-  is not restored. The running containers that use the volume are stopped
-  for the restore and started again afterwards, also when the restore
+  is not restored. The running containers that use the volume, and those that
+  use the network, processes or IPC of one of them, are stopped for the restore
+  and started again afterwards, also when the restore
   fails. When one does not stop, nothing is restored. One that goes down late
   or will not start is started by the agent later, as after a run, or by
   `darkpanel uninstall` before it removes the agent's files. The

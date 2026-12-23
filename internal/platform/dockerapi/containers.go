@@ -92,12 +92,19 @@ type ContainerConfig struct {
 }
 
 // HostConfig is the host-dependent configuration of a container. Ports are
-// keyed "<port>/<proto>", for example "80/tcp".
+// keyed "<port>/<proto>", for example "80/tcp". A mode "container:<id>" is of
+// one that uses another container's network, processes or IPC, a link is
+// "/<name>:/<own name>/<alias>", and AutoRemove is of one that Docker removes
+// once it has stopped (docker run --rm).
 type HostConfig struct {
 	Binds          []string                 `json:",omitempty"`
 	NetworkMode    string                   `json:",omitempty"`
+	PidMode        string                   `json:",omitempty"`
+	IpcMode        string                   `json:",omitempty"`
+	Links          []string                 `json:",omitempty"`
 	PortBindings   map[string][]PortBinding `json:",omitempty"`
 	RestartPolicy  RestartPolicy            `json:",omitzero"`
+	AutoRemove     bool                     `json:",omitempty"`
 	Mounts         []Mount                  `json:",omitempty"`
 	ReadonlyRootfs bool                     `json:",omitempty"`
 	Privileged     bool                     `json:",omitempty"`

@@ -1272,14 +1272,9 @@ func TestInplaceVolume(t *testing.T) {
 	t.Run("a container that starts using the volume meanwhile", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
-		var lists atomic.Int32
-		r.docker.users = func() string {
-			// The plan, apply's plan and the task list c1; after the stop, c9 runs.
-			if lists.Add(1) <= 3 {
-				return `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
-			}
-			return `[{"Id":"c1","State":"exited","Labels":{"com.docker.compose.project":"shop"}},` +
-				`{"Id":"c9","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
+		r.docker.has(dockerContainer("c1", "shop", "pgdata"))
+		r.docker.onStop = func(string) {
+			r.docker.has(dockerContainer("c1", "shop", "pgdata"), dockerContainer("c9", "shop", "pgdata"))
 		}
 		cv, err := r.act("inplace", in)
 		if cv.State != core.StateFailed || !strings.Contains(fmt.Sprint(err), "c9") {
@@ -1655,9 +1650,7 @@ func TestInplaceGuards(t *testing.T) {
 	id := snapID(0)
 	in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "volume"}
 	ctx := context.Background()
-	shop := `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
-	blog := `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}},` +
-		`{"Id":"c4","State":"running","Labels":{"com.docker.compose.project":"blog"}}]`
+	shop, blog := dockerContainer("c1", "shop", "pgdata"), dockerContainer("c4", "blog", "pgdata")
 
 	// The controller refuses the plan and the apply of a StepUp action to a
 	// session outside its 15-minute window and to every API token, before
@@ -1696,7 +1689,7 @@ func TestInplaceGuards(t *testing.T) {
 	t.Run("the planned keys name the volume's projects", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
-		r.docker.users = func() string { return blog }
+		r.docker.has(shop, blog)
 		pv, err := r.planRestore("inplace", in)
 		if err != nil {
 			t.Fatal(err)
@@ -1721,13 +1714,12 @@ func TestInplaceGuards(t *testing.T) {
 	t.Run("a project that changed before the apply", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
-		answer := shop
-		r.docker.users = func() string { return answer }
+		r.docker.has(shop)
 		pv, err := r.planRestore("inplace", in)
 		if err != nil {
 			t.Fatal(err)
 		}
-		answer = blog
+		r.docker.has(shop, blog)
 		if _, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation}); errcode.From(err).Code != errcode.PlanStateChanged {
 			t.Errorf("apply after project blog began using the volume: %v, want %s", err, errcode.PlanStateChanged)
 		}
@@ -1739,13 +1731,9 @@ func TestInplaceGuards(t *testing.T) {
 	t.Run("a project that changed before the task", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
-		var lists atomic.Int32
-		r.docker.users = func() string {
-			if lists.Add(1) <= 2 { // the plan and apply's plan
-				return shop
-			}
-			return blog
-		}
+		r.docker.has(shop)
+		// The task alone asks restic what the snapshot holds.
+		r.fake.onList = func() { r.docker.has(shop, blog) }
 		cv, err := r.act("inplace", in)
 		if cv.State != core.StateFailed || errcode.From(err).Code != errcode.PlanStateChanged {
 			t.Errorf("change %s, %v; want failed with %s", cv.State, err, errcode.PlanStateChanged)

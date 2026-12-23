@@ -91,9 +91,9 @@ func (r *runner) volumes(ctx context.Context) {
 	}
 }
 
-// stoppedVolume holds compose:<project> for every project whose containers
-// mount volume name, lists the running ones in the plan's stop-state file
-// before stopping any, stops them, takes the snapshot, then starts them
+// stoppedVolume holds compose:<project> for every project that uses volume
+// name, lists the containers that have to go down in the plan's stop-state
+// file before stopping any, stops them, takes the snapshot, then starts them
 // again, clears the file and releases the rows (spec 2.4 step 4).
 func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	source := "volume " + name
@@ -122,33 +122,33 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 			return failed(fmt.Errorf("containers stopped earlier for plan %s did not start again, so volume %s was not read: %w", r.plan.Slug, name, err))
 		}
 	}
-	running, err := r.holdProjects(ctx, name, owner)
+	use, err := r.holdProjects(ctx, name, owner)
 	if err != nil {
 		r.release(ctx, owner)
 		return failed(err)
 	}
-	st := stopState{Unit: serviceName(r.plan.Slug), Containers: running}
-	if len(running) > 0 {
+	st := stopState{Unit: serviceName(r.plan.Slug), Containers: ids(use.stop)}
+	if len(use.stop) > 0 {
 		if err := writeStopState(tree, file, st); err != nil {
 			r.release(ctx, owner)
 			return failed(err)
 		}
 	}
 	var snap SnapshotRun
-	for _, id := range running {
+	for _, c := range use.down() {
 		err := ctx.Err()
 		if err == nil {
-			err = stopListed(ctx, r.d.Docker, tree, file, &st, id)
+			err = stopListed(ctx, r.d.Docker, tree, file, &st, c.ID)
 		}
 		if err != nil {
-			snap = failed(fmt.Errorf("stop container %s: %w", id, err))
+			snap = failed(fmt.Errorf("stop container %s: %w", c.name(), err))
 			break
 		}
 	}
 	if snap.State == "" {
 		snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []place{from})
 	}
-	if len(running) > 0 {
+	if len(use.stop) > 0 {
 		if err := putBackNow(ctx, r.d, tree, file, st); err != nil {
 			// The file and the rows stay for finish, which tries again.
 			code, cause := failure(fmt.Errorf("the containers of volume %s did not start again: %w", name, err), r.secrets())
@@ -177,41 +177,39 @@ func (r *runner) release(ctx context.Context, owner string) {
 }
 
 // holdProjects takes compose:<project> as a lock row of owner for every
-// project whose containers mount volume name, and returns the running
-// containers that mount it, listed once the rows are held. A key another
-// owner holds is asked for again every 5 s; after 10 minutes the volume
-// fails with backups.busy. No row is held while it waits.
-func (r *runner) holdProjects(ctx context.Context, name, owner string) ([]string, error) {
+// project that uses volume name, and returns its use, read once the rows are
+// held. A key another owner holds is asked for again every 5 s; after 10
+// minutes the volume fails with backups.busy. No row is held while it waits.
+func (r *runner) holdProjects(ctx context.Context, name, owner string) (volumeUse, error) {
 	deadline := r.d.Clock.Now().Add(lockRetryFor)
 	var held []string
 	for {
-		list, err := r.d.Docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"volume": {name}}})
+		use, err := usersOf(ctx, r.d.Docker, name)
 		if err != nil {
-			return nil, fmt.Errorf("list the containers that mount volume %s: %w", name, err)
+			return use, err
 		}
-		keys := projectKeys(list)
-		if isSubset(keys, held) {
-			return runningIDs(list), nil
+		if isSubset(use.keys, held) {
+			return use, nil
 		}
-		busy, err := holdKeys(ctx, r.d, keys, owner)
+		busy, err := holdKeys(ctx, r.d, use.keys, owner)
 		if err != nil {
-			return nil, err
+			return use, err
 		}
 		if busy == "" {
-			// List again: a container of another project may have
+			// Look again: a container of another project may have
 			// started mounting the volume meanwhile.
-			held = keys
+			held = use.keys
 			continue
 		}
 		if err := returnKeys(ctx, r.d, owner); err != nil {
-			return nil, err
+			return use, err
 		}
 		held = nil
 		if !r.d.Clock.Now().Before(deadline) {
-			return nil, errcode.New(errcode.BackupsBusy, fmt.Sprintf("%s was held by a change for 10 minutes, so volume %s was not read", busy, name))
+			return use, errcode.New(errcode.BackupsBusy, fmt.Sprintf("%s was held by a change for 10 minutes, so volume %s was not read", busy, name))
 		}
 		if err := sleep(ctx, r.d.Clock, lockRetryEvery); err != nil {
-			return nil, err
+			return use, err
 		}
 	}
 }
@@ -251,29 +249,6 @@ func isSubset(keys, of []string) bool {
 		}
 	}
 	return true
-}
-
-// projectKeys are the compose:<project> keys of the containers' projects,
-// sorted.
-func projectKeys(list []dockerapi.ContainerSummary) []string {
-	var keys []string
-	for _, c := range list {
-		if p := c.Labels[composeProjectLabel]; p != "" {
-			keys = append(keys, "compose:"+p)
-		}
-	}
-	slices.Sort(keys)
-	return slices.Compact(keys)
-}
-
-func runningIDs(list []dockerapi.ContainerSummary) []string {
-	var ids []string
-	for _, c := range list {
-		if c.State == "running" {
-			ids = append(ids, c.ID)
-		}
-	}
-	return ids
 }
 
 // sleep waits d on clock, or until ctx ends.

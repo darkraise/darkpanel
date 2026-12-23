@@ -236,16 +236,6 @@ func above(paths []string) []string {
 	return slices.Compact(dirs)
 }
 
-// volumeUsers are the compose:<project> keys of every project whose
-// containers mount volume name, and its running containers.
-func volumeUsers(ctx context.Context, docker *dockerapi.Client, name string) (keys, running []string, err error) {
-	list, err := docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"volume": {name}}})
-	if err != nil {
-		return nil, nil, fmt.Errorf("list the containers that mount volume %s: %w", name, err)
-	}
-	return projectKeys(list), runningIDs(list), nil
-}
-
 // existingTargets are the paths the pre-restore snapshot reads: each target
 // that exists on the host and, for one that does not, a file that stands
 // where the snapshot has a directory above it, which restic replaces. A
@@ -364,7 +354,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		whose = append(whose, core.DiffLine{Op: "~", Text: "snapshot " + shortID(snap.ID) +
 			" is of another host, or of this one before it was enrolled anew: its host id is " + snap.Host})
 	}
-	var keys, running []string
+	var keys []string
 	pre, state := true, ""
 	switch in.Kind {
 	case restoreKindDatabase, restoreKindGlobals:
@@ -388,18 +378,19 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 			diff = append(diff, incompleteLine(" ", snap.ID, snap.Unread, "those stay as they are on this host"))
 		}
 	case restoreKindVolume:
-		if keys, running, err = volumeUsers(ctx, docker, t.volume); err != nil {
+		use, err := usersOf(ctx, docker, t.volume)
+		if err != nil {
 			return core.PlanOutcome{}, err
 		}
+		keys, state = use.keys, strings.Join(ids(use.stop), "\n")
 		diff = append(diff, core.DiffLine{Op: "~", Text: fmt.Sprintf(
 			"volume %s (%s) becomes what %s holds, the owner and mode of its directory included; files that the snapshot does not hold are deleted",
 			t.volume, t.mount, from)})
 		if snap.Incomplete {
 			diff = append(diff, incompleteLine("-", snap.ID, snap.Unread, "those are deleted from the volume, and only the pre-restore snapshot has them then"))
 		}
-		if len(running) > 0 {
-			diff = append(diff, core.DiffLine{Op: "~", Text: "the running containers that use the volume are stopped meanwhile and started again: " +
-				strings.Join(running, ", ")})
+		if len(use.stop) > 0 {
+			diff = append(diff, core.DiffLine{Op: "~", Text: "the running containers that use the volume are stopped meanwhile and started again: " + named(use.stop)})
 		}
 	}
 	if !ofInstance(in.Kind) {
@@ -420,7 +411,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	return core.PlanOutcome{
 		Diff: append(whose, diff...), Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
 		StateHash: digest("restore in place", repo.Location, snap.ID, in.Kind, strings.Join(in.Paths, "\n"), t.mount,
-			strings.Join(keys, "\n"), strings.Join(running, "\n"), in.NewName, state),
+			strings.Join(keys, "\n"), in.NewName, state),
 	}, nil
 }
 
@@ -772,7 +763,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	}
 	// Listed last: the check before can take minutes, and a container that is
 	// stopped by hand meanwhile is not one to start again.
-	keys, running, err := volumeUsers(ctx, docker, t.volume)
+	use, err := usersOf(ctx, docker, t.volume)
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
@@ -783,33 +774,33 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		return RestoredInplace{}, core.Definite(err)
 	}
 	stored = slices.DeleteFunc(stored, func(k string) bool { return !strings.HasPrefix(k, composeKeyPrefix) })
-	if !slices.Equal(stored, keys) {
+	if !slices.Equal(stored, use.keys) {
 		return RestoredInplace{}, core.Definite(errcode.New(errcode.PlanStateChanged, fmt.Sprintf(
 			"other Compose projects use volume %s than when the plan was made (then %s, now %s); plan again",
-			t.volume, projectNames(stored), projectNames(keys))))
+			t.volume, projectNames(stored), projectNames(use.keys))))
 	}
-	st := stopState{Unit: unit, Containers: running}
-	if len(running) > 0 {
+	st := stopState{Unit: unit, Containers: ids(use.stop)}
+	if len(use.stop) > 0 {
 		if err := writeStopState(tree, file, st); err != nil {
 			return RestoredInplace{}, core.Definite(err)
 		}
 	}
 	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: []string{t.mount}}
 	err = func() error {
-		for _, id := range running {
-			if err := stopListed(ctx, docker, tree, file, &st, id); err != nil {
-				return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s did not stop, so nothing was restored: %v", id, err))
+		for _, c := range use.down() {
+			if err := stopListed(ctx, docker, tree, file, &st, c.ID); err != nil {
+				return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s did not stop, so nothing was restored: %v", c.name(), err))
 			}
 		}
 		// A container started since the list would write to the volume
 		// while restic replaces its files.
-		_, now, err := volumeUsers(ctx, docker, t.volume)
+		now, err := usersOf(ctx, docker, t.volume)
 		if err != nil {
 			return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not list the containers of volume %s again, so nothing was restored: %v", t.volume, err))
 		}
-		if len(now) > 0 {
+		if len(now.stop) > 0 {
 			return errcode.New(errcode.BackupsBusy, fmt.Sprintf(
-				"containers that use volume %s started while the restore stopped the others, so nothing was restored: %s", t.volume, strings.Join(now, ", ")))
+				"containers that use volume %s started while the restore stopped the others, so nothing was restored: %s", t.volume, named(now.stop)))
 		}
 		if !begun {
 			var err error
@@ -834,7 +825,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			return nil
 		})
 	}()
-	if len(running) > 0 {
+	if len(use.stop) > 0 {
 		if backErr := putBackNow(ctx, d, tree, file, st); backErr != nil {
 			msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
 			if out.PreRestoreSnapshot != "" {

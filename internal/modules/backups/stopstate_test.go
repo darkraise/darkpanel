@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -41,16 +40,23 @@ const (
 	pg1Volume = "darkpanel-db-pg1-data"
 )
 
-// stopDocker is a Docker daemon whose volume pgdata is mounted by running
-// containers c1 and c2 and stopped c3 of project shop. It logs every stop
-// and start, and the rig's restic backups, in one ordered list.
+// stopDocker is a Docker daemon with containers, whose stops and starts, and
+// the rig's restic backups, it logs in one ordered list. Its volume pgdata is
+// mounted by running containers c1 and c2 and stopped c3 of project shop, and
+// cache by c5 of project web.
 type stopDocker struct {
-	mu        sync.Mutex
-	events    []string
+	mu     sync.Mutex
+	events []string
+	// containers are the host's, in the order the daemon lists them; what of
+	// them runs is in stopped and idle.
+	containers []dockerapi.ContainerJSON
+	// volumes are the answers of a volume's inspection.
+	volumes   map[string]string
 	failStart map[string]bool
 	failStop  map[string]bool
-	// stopped are the containers a stop left exited until a start.
-	stopped map[string]bool
+	// stopped are the containers a stop left exited until a start, idle those
+	// that have never run, and paused those that a stop thaws.
+	stopped, idle, paused map[string]bool
 	// stopping are those a stop is still taking down, which a start leaves
 	// as they are, each with a channel that its end closes.
 	stopping map[string]chan struct{}
@@ -62,10 +68,27 @@ type stopDocker struct {
 	// answer, when set, may answer a stop before the container is down, as
 	// the daemon does when it gives up on one: true when it did.
 	answer func(w http.ResponseWriter, req *http.Request, id string) bool
-	// users, when set, answers the list of the containers that mount
-	// pgdata in place of c1, c2 and c3.
-	users func() string
-	sock  string
+	sock   string
+}
+
+// dockerContainer is container id of a Compose project, "" for none, that
+// mounts volumes.
+func dockerContainer(id, project string, volumes ...string) dockerapi.ContainerJSON {
+	c := dockerapi.ContainerJSON{ID: id, Name: "/" + id}
+	if project != "" {
+		c.Config.Labels = map[string]string{composeProjectLabel: project}
+	}
+	for _, v := range volumes {
+		c.Mounts = append(c.Mounts, dockerapi.MountPoint{Type: "volume", Name: v, Source: "/var/lib/docker/volumes/" + v + "/_data", RW: true})
+	}
+	return c
+}
+
+// has makes containers those of the host.
+func (d *stopDocker) has(containers ...dockerapi.ContainerJSON) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.containers = containers
 }
 
 func (d *stopDocker) add(e string) {
@@ -81,6 +104,15 @@ func (d *stopDocker) stop(id string) {
 	d.stopped[id] = true
 }
 
+// start is container id started by somebody else.
+func (d *stopDocker) start(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.stopped, id)
+	delete(d.idle, id)
+	d.starts[id]++
+}
+
 func (d *stopDocker) take() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -89,7 +121,8 @@ func (d *stopDocker) take() []string {
 	return out
 }
 
-// goDown ends the stop that is taking id down.
+// goDown ends the stop that is taking id down. Docker then removes one that
+// was started with --rm.
 func (d *stopDocker) goDown(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -97,6 +130,8 @@ func (d *stopDocker) goDown(id string) {
 		delete(d.stopping, id)
 		if !d.failStop[id] {
 			d.stopped[id] = true
+			delete(d.paused, id)
+			d.containers = slices.DeleteFunc(slices.Clone(d.containers), func(c dockerapi.ContainerJSON) bool { return c.ID == id && c.HostConfig.AutoRemove })
 		}
 		close(ended)
 	}
@@ -115,7 +150,7 @@ func (d *stopDocker) again() {
 func (d *stopDocker) runs(id string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return !d.stopped[id]
+	return !d.stopped[id] && !d.idle[id]
 }
 
 // down are the containers that a stop left exited, once no stop is under
@@ -130,6 +165,44 @@ func (d *stopDocker) down() []string {
 		}
 	}
 	return []string{"a stop never ended"}
+}
+
+// inspect is container id as the daemon describes it. One that the host's
+// list lacks is a running one without a project, but for the one named gone.
+func (d *stopDocker) inspect(id string) (dockerapi.ContainerJSON, bool) {
+	runs := d.runs(id)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	c := dockerContainer(id, "")
+	if i := slices.IndexFunc(d.containers, func(c dockerapi.ContainerJSON) bool { return c.ID == id }); i >= 0 {
+		c = d.containers[i]
+	}
+	c.State.Running, c.State.Paused = runs, runs && d.paused[id]
+	c.State.StartedAt = time.Unix(int64(d.starts[id]), 0).UTC().Format(time.RFC3339Nano)
+	if d.idle[id] {
+		c.State.StartedAt = "0001-01-01T00:00:00Z"
+	}
+	return c, id != "gone"
+}
+
+// list answers a list of the containers that o asks for.
+func (d *stopDocker) list(volumes []string, all bool) []dockerapi.ContainerSummary {
+	d.mu.Lock()
+	containers := slices.Clone(d.containers)
+	d.mu.Unlock()
+	out := []dockerapi.ContainerSummary{}
+	for _, c := range containers {
+		runs := d.runs(c.ID)
+		if !all && !runs || len(volumes) > 0 && !slices.ContainsFunc(c.Mounts, func(m dockerapi.MountPoint) bool { return slices.Contains(volumes, m.Name) }) {
+			continue
+		}
+		state := "exited"
+		if runs {
+			state = "running"
+		}
+		out = append(out, dockerapi.ContainerSummary{ID: c.ID, State: state, Labels: c.Config.Labels, Mounts: c.Mounts})
+	}
+	return out
 }
 
 // serveDocker serves mux on a Unix socket and returns its path.
@@ -157,9 +230,10 @@ func serveDocker(t *testing.T, mux *http.ServeMux) string {
 // restic backup there by its tags.
 func (r *runRig) useStopDocker() *stopDocker {
 	r.t.Helper()
-	d := &stopDocker{failStart: map[string]bool{}, failStop: map[string]bool{}, stopped: map[string]bool{}, stopping: map[string]chan struct{}{},
-		starts: map[string]int{}}
-	volumes := map[string]string{
+	d := &stopDocker{failStart: map[string]bool{}, failStop: map[string]bool{}, stopped: map[string]bool{}, idle: map[string]bool{"c3": true},
+		paused: map[string]bool{}, stopping: map[string]chan struct{}{}, starts: map[string]int{}}
+	d.has(dockerContainer("c1", "shop", "pgdata"), dockerContainer("c2", "shop", "pgdata"), dockerContainer("c3", "shop", "pgdata"), dockerContainer("c5", "web", "cache"))
+	d.volumes = map[string]string{
 		"pgdata":   `{"Name":"pgdata","Driver":"local","Mountpoint":"` + pgdataPath + `"}`,
 		"cache":    `{"Name":"cache","Driver":"local","Mountpoint":"/var/lib/docker/volumes/cache/_data"}`,
 		"appdata":  `{"Name":"appdata","Driver":"local","Mountpoint":"` + appdataPath + `"}`,
@@ -173,7 +247,7 @@ func (r *runRig) useStopDocker() *stopDocker {
 		_, _ = io.WriteString(w, `{"Version":"29.9.1","ApiVersion":"1.49","MinAPIVersion":"1.44"}`)
 	})
 	mux.HandleFunc("GET /v1.49/volumes/{name}", func(w http.ResponseWriter, req *http.Request) {
-		v, ok := volumes[req.PathValue("name")]
+		v, ok := d.volumes[req.PathValue("name")]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"message":"no such volume"}`)
@@ -183,42 +257,22 @@ func (r *runRig) useStopDocker() *stopDocker {
 	})
 	mux.HandleFunc("GET /v1.49/containers/json", func(w http.ResponseWriter, req *http.Request) {
 		var f map[string][]string
-		if err := json.Unmarshal([]byte(req.URL.Query().Get("filters")), &f); err != nil || req.URL.Query().Get("all") != "1" {
-			r.t.Errorf("container list %s, want every container filtered by volume", req.URL.RawQuery)
-		}
-		switch {
-		case slices.Equal(f["volume"], []string{"cache"}):
-			_, _ = io.WriteString(w, `[{"Id":"c5","State":"running","Labels":{"com.docker.compose.project":"web"}}]`)
-			return
-		case !slices.Equal(f["volume"], []string{"pgdata"}):
-			_, _ = io.WriteString(w, `[]`)
-			return
-		case d.users != nil:
-			_, _ = io.WriteString(w, d.users())
-			return
-		}
-		state := func(id string) string {
-			if !d.runs(id) {
-				return "exited"
+		q := req.URL.Query()
+		if q.Has("filters") {
+			if err := json.Unmarshal([]byte(q.Get("filters")), &f); err != nil || len(f["volume"]) != 1 {
+				r.t.Errorf("container list %s, want a filter by one volume or none", req.URL.RawQuery)
 			}
-			return "running"
 		}
-		_, _ = io.WriteString(w, `[{"Id":"c1","State":"`+state("c1")+`","Labels":{"com.docker.compose.project":"shop"}},`+
-			`{"Id":"c2","State":"`+state("c2")+`","Labels":{"com.docker.compose.project":"shop"}},`+
-			`{"Id":"c3","State":"exited","Labels":{"com.docker.compose.project":"shop"}}]`)
+		_ = json.NewEncoder(w).Encode(d.list(f["volume"], q.Get("all") == "1"))
 	})
 	mux.HandleFunc("GET /v1.49/containers/{id}/json", func(w http.ResponseWriter, req *http.Request) {
-		id := req.PathValue("id")
-		if id == "gone" {
+		c, ok := d.inspect(req.PathValue("id"))
+		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"message":"no such container"}`)
 			return
 		}
-		runs := d.runs(id)
-		d.mu.Lock()
-		at := time.Unix(int64(d.starts[id]), 0).UTC().Format(time.RFC3339Nano)
-		d.mu.Unlock()
-		_, _ = fmt.Fprintf(w, `{"Id":%q,"State":{"Running":%t,"StartedAt":%q}}`, id, runs, at)
+		_ = json.NewEncoder(w).Encode(c)
 	})
 	mux.HandleFunc("POST /v1.49/containers/{id}/stop", func(w http.ResponseWriter, req *http.Request) {
 		id := req.PathValue("id")
@@ -262,8 +316,10 @@ func (r *runRig) useStopDocker() *stopDocker {
 		if d.onStart != nil {
 			d.onStart(id)
 		}
+		c, ok := d.inspect(id)
+		needs := slices.IndexFunc(container{ContainerJSON: c}.needs(), func(n need) bool { return !d.runs(strings.TrimPrefix(n.of, "/")) })
 		switch {
-		case id == "gone":
+		case !ok:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"message":"no such container"}`)
 		case d.failStart[id]:
@@ -272,11 +328,11 @@ func (r *runRig) useStopDocker() *stopDocker {
 		case d.runs(id):
 			// Also one that a stop is still taking down.
 			w.WriteHeader(http.StatusNotModified)
+		case needs >= 0:
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"message":"cannot join network namespace of a non running container"}`)
 		default:
-			d.mu.Lock()
-			delete(d.stopped, id)
-			d.starts[id]++
-			d.mu.Unlock()
+			d.start(id)
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
@@ -1063,7 +1119,7 @@ func TestRunGoesOnThroughAnUpdate(t *testing.T) {
 	ctx := context.Background()
 	r := newRunRig(t)
 	d := r.useStopDocker()
-	d.users = func() string { return `[{"Id":"c7","State":"running","Labels":{}}]` }
+	d.has(dockerContainer("c7", "", "pgdata"))
 	oldDocker := newDocker
 	newDocker = func() *dockerapi.Client { return dockerapi.New(d.sock) }
 	t.Cleanup(func() { newDocker = oldDocker })
