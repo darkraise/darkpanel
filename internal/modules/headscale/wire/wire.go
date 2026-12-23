@@ -46,7 +46,7 @@ const (
 const (
 	PublicUnknown     = "unknown"     // not checked yet
 	PublicCloudflare  = "cloudflare"  // the probe failed at Cloudflare's proxy
-	PublicUnpublished = "unpublished" // Nginx Proxy Manager has no proxy host for it
+	PublicUnpublished = "unpublished" // Nginx Proxy Manager has no proxy host for it, or one that is turned off
 )
 
 // What happened to a relay that the server lists.
@@ -481,7 +481,7 @@ type Drift struct {
 
 // Public is what a server's name leads to.
 type Public struct {
-	State     string     `json:"state" jsonschema:"enum=unknown,enum=ok,enum=dns,enum=unreachable,enum=certificate,enum=upgrade,enum=proxy,enum=other,enum=cloudflare,enum=unpublished" jsonschema_description:"unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it."`
+	State     string     `json:"state" jsonschema:"enum=unknown,enum=ok,enum=dns,enum=unreachable,enum=certificate,enum=upgrade,enum=proxy,enum=other,enum=cloudflare,enum=unpublished" jsonschema_description:"unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it, or one that is turned off."`
 	Detail    string     `json:"detail" jsonschema_description:"More about it, such as: the certificate expired on 3 Dec 2026."`
 	CheckedAt *time.Time `json:"checkedAt" jsonschema:"nullable" jsonschema_description:"When the name was last checked."`
 }

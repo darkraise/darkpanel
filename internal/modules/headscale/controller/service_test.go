@@ -25,8 +25,8 @@ func TestServicePublicState(t *testing.T) {
 	works := control.Result{State: control.OK, ServerKey: key}
 	drops := control.Result{State: control.Upgrade, Detail: "the proxy there drops the upgrade that a device signs in with", ServerKey: key}
 	own := func(st *wire.Status) { st.Proxy = wire.ProxyOwn }
-	off := proxied()
-	off.Websockets = false
+	off, turnedOff := proxied(), proxied()
+	off.Websockets, turnedOff.Enabled = false, false
 	for _, tt := range []struct {
 		name    string
 		found   control.Result
@@ -44,6 +44,8 @@ func TestServicePublicState(t *testing.T) {
 			"cloudflare", "Cloudflare's proxy is in between"},
 		{"one without a proxy host", control.Result{State: control.Certificate, Detail: "the server there shows no certificate for this name"}, server(),
 			[]npm.ProxyHostView{{ID: 1, Domains: []string{"www.example.com"}}}, "unpublished", "Nginx Proxy Manager has no proxy host for it"},
+		{"one whose proxy host is turned off", control.Result{State: control.Certificate, Detail: "the server there shows no certificate for this name"}, server(),
+			[]npm.ProxyHostView{turnedOff}, "unpublished", "its proxy host is turned off in Nginx Proxy Manager"},
 		{"one behind a proxy of the admin's", control.Result{State: control.DNS, Detail: "the name does not resolve"}, server(own),
 			[]npm.ProxyHostView{}, "dns", "the name does not resolve"},
 		{"one whose Nginx Proxy Manager does not answer", control.Result{State: control.Unreachable, Detail: "the connection was refused"}, server(), nil,

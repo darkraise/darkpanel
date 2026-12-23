@@ -698,6 +698,7 @@ and `server check` the states of its name stand in `public.state`.
 | Another server answers, Another program answers (`other`) | The name leads to a Headscale server with another public key, or to something else. | Point the DNS record at the server's host. |
 | Behind Cloudflare (`cloudflare`) | Cloudflare's proxy is in between. | Set the DNS record to DNS only. |
 | Not published (`unpublished`) | Nginx Proxy Manager has no proxy host for the name, as after somebody deleted it there. | **Publish**. |
+| Proxy host turned off (`unpublished`) | Its proxy host is turned off in Nginx Proxy Manager. | Turn it on in the pages of Nginx Proxy Manager. |
 | Kept data | The host has the data of a server that was removed. | **Use it** or **Delete data**. |
 
 While a Cloudflare account is connected, the page also leads to the [DNS

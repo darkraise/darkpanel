@@ -216,9 +216,12 @@ func (c ctl) checkName(ctx context.Context, env core.Env, h host, st wire.Status
 	if p.State, p.Detail = nameState(r, st.ServerKey); p.State == string(control.OK) || st.Proxy != wire.ProxyNPM {
 		return p
 	}
-	// While Nginx Proxy Manager does not answer, what the name itself says stands.
-	if _, found, err := proxyHost(ctx, env, h, st.Domain); err == nil && !found {
+	switch proxy, found, err := proxyHost(ctx, env, h, st.Domain); {
+	case err != nil: // what the name itself says stands
+	case !found:
 		p.State, p.Detail = wire.PublicUnpublished, "Nginx Proxy Manager has no proxy host for it"
+	case !proxy.Enabled:
+		p.State, p.Detail = wire.PublicUnpublished, "its proxy host is turned off in Nginx Proxy Manager"
 	}
 	return p
 }

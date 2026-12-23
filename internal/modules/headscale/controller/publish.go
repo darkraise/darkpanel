@@ -213,6 +213,8 @@ func (publishComposer) Steps(ctx context.Context, env core.Env, in wire.HostInpu
 	switch {
 	case err != nil:
 		return nil, err
+	case taken != nil && !taken.Enabled:
+		return nil, refuse(errcode.HeadscaleNameTaken, "Nginx Proxy Manager on %s already has a proxy host for %s, which is turned off; turn it on there", h.name, st.Domain)
 	case taken != nil && !taken.Websockets:
 		return nil, refuse(errcode.HeadscaleNameTaken,
 			"Nginx Proxy Manager on %s already has a proxy host for %s, with WebSockets off; turn them on there, since no device can sign in without them", h.name, st.Domain)

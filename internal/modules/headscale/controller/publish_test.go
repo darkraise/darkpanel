@@ -82,7 +82,7 @@ func TestDeployRefuses(t *testing.T) {
 		}, errcode.NPMNotPublic, "the Nginx Proxy Manager instance on host web-1 is not confirmed public: confirm that ports 80 and 443 are reachable from outside, " +
 			"or open them through the firewall integration"},
 		{"a proxy host with the name", func(e *env) {
-			e.publishes("web-1", npm.ProxyHostView{ID: 7, Domains: []string{"example.com", "HS.example.com"}})
+			e.publishes("web-1", npm.ProxyHostView{ID: 7, Enabled: true, Domains: []string{"example.com", "HS.example.com"}})
 		},
 			errcode.HeadscaleNameTaken, "Nginx Proxy Manager on web-1 already has a proxy host for hs.example.com; remove it there first"},
 		{"a server on the host", func(e *env) { e.says("web-1", status, server(func(st *wire.Status) { st.Domain = "old.example.com" })) },
@@ -144,7 +144,7 @@ func TestPublish(t *testing.T) {
 	e.publishes("web-1", proxied())
 	_, err := e.steps("server.publish", in)
 	e.refused("a published server", err, errcode.HeadscaleNameTaken, "hs.example.com is published through Nginx Proxy Manager on web-1 already")
-	e.publishes("web-1", npm.ProxyHostView{ID: 7, Domains: []string{domain}, Websockets: true})
+	e.publishes("web-1", npm.ProxyHostView{ID: 7, Enabled: true, Domains: []string{domain}, Websockets: true})
 	_, err = e.steps("server.publish", in)
 	e.refused("a proxy host made by hand", err, errcode.HeadscaleNameTaken,
 		"Nginx Proxy Manager on web-1 already has a proxy host for hs.example.com; remove it there first")
@@ -154,6 +154,13 @@ func TestPublish(t *testing.T) {
 	_, err = e.steps("server.publish", in)
 	e.refused("one without WebSockets", err, errcode.HeadscaleNameTaken,
 		"Nginx Proxy Manager on web-1 already has a proxy host for hs.example.com, with WebSockets off; turn them on there, since no device can sign in without them")
+
+	off = proxied()
+	off.Enabled = false
+	e.publishes("web-1", off)
+	_, err = e.steps("server.publish", in)
+	e.refused("one that is turned off", err, errcode.HeadscaleNameTaken,
+		"Nginx Proxy Manager on web-1 already has a proxy host for hs.example.com, which is turned off; turn it on there")
 
 	// What stands in the steps as the agent said it is a name and an address, and no reference of the engine's.
 	e.publishes("web-1")

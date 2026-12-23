@@ -314,7 +314,7 @@ func (e *env) publishes(host string, proxies ...npm.ProxyHostView) {
 
 // proxied is the proxy host that publishes the server.
 func proxied() npm.ProxyHostView {
-	return npm.ProxyHostView{ID: 3, Domains: []string{domain}, Websockets: true, Reserved: controller.ActionPublish}
+	return npm.ProxyHostView{ID: 3, Enabled: true, Domains: []string{domain}, Websockets: true, Reserved: controller.ActionPublish}
 }
 
 // signedIn is a host's Tailscale in the network of a control server.
