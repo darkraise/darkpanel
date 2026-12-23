@@ -119,7 +119,7 @@ func (f fw) settleKeptBlock(ctx context.Context, env core.Env, s snapshot) error
 		if err != nil {
 			return fmt.Errorf("firewall: read the Docker block of %s: %w", cleanupFiles[i], err)
 		}
-		if !(holds && s.loadsBlock()) && len(cleanupOwned(rs)) > 0 {
+		if (!holds || !s.loadsBlock()) && len(cleanupOwned(rs)) > 0 {
 			inputs[fam] = dockerfw.CleanupInput(rs)
 		}
 	}

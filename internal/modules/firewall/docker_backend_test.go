@@ -284,7 +284,7 @@ func TestHealthNFT(t *testing.T) {
 		"a rule that protects a container is missing": {func(t *testing.T, h *nbHost) {
 			h.load(t, without(h.ip, "ip daddr 172.17.0.2 iifname"), h.ip6, h.gate(t))
 		}, []dockerfw.Issue{broken("Docker's nftables rules are incomplete.", "Missing: ip docker-bridges raw-PREROUTING.", false, restart)}},
-		"a network without its rules": {func(t *testing.T, h *nbHost) {
+		"a network without its rules": {func(_ *testing.T, h *nbHost) {
 			h.docker.networks = append(h.docker.networks, fdNetwork("late", "", "172.40.0.0/24"))
 		}, []dockerfw.Issue{broken("Docker's nftables rules are incomplete.", "Missing: ip docker-bridges filter-forward-in__br-"+fdHexID("network:late")[:12]+".", false, restart)}},
 		"Docker's tables were flushed": {func(t *testing.T, h *nbHost) { h.load(t, "", "", h.gate(t)) },

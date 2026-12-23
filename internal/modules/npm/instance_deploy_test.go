@@ -215,7 +215,7 @@ func (d dpNFTDocker) Info(ctx context.Context) (dockerapi.SystemInfo, error) {
 // the words for iptables once those for the ports on 127.0.0.1 are gone.
 func TestDpOnNFTables(t *testing.T) {
 	recorded := func(name string) []byte {
-		data, err := os.ReadFile("../firewall/dockerfw/testdata/nftables/debian-13/" + name)
+		data, err := os.ReadFile("../firewall/dockerfw/testdata/nftables/debian-13/" + name) //nolint:gosec // G304: a recording under testdata
 		if err != nil {
 			t.Fatal(err)
 		}

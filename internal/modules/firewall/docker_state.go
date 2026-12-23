@@ -38,7 +38,7 @@ func DockerUnits() []core.ExternalUnit {
 }
 
 // ErrDockerStopped is MayAskDocker's error for a Docker that somebody has stopped.
-var ErrDockerStopped = errors.New("Docker is stopped")
+var ErrDockerStopped = errors.New("Docker is stopped") //nolint:staticcheck // ST1005: a name, in a text that the pages show
 
 // MayAskDocker returns why Docker is to be left alone. While it is stopped and
 // systemd waits at its socket, a connection would start it, and one that comes

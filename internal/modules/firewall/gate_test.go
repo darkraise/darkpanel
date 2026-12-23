@@ -349,7 +349,7 @@ func (h *gnHost) plan(t *testing.T, name, input string) (core.PlanOutcome, error
 // read is the content of a file, "" without one.
 func (h *gnHost) read(t *testing.T, path string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(h.root, path))
+	data, err := os.ReadFile(filepath.Join(h.root, path)) //nolint:gosec // G304: a file of the test's own host
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}

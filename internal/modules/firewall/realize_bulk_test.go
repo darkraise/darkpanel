@@ -54,7 +54,7 @@ func TestManyRules(t *testing.T) {
 			for _, args := range waits {
 				h.byHand(t, args)
 			}
-			if in, loaded := strings.Contains(h.read(t, userRuleFiles[0]), "203.0.113.66"), strings.Contains(strings.Join(deeTexts(h.deeHost, fwstate.V4, "ufw-user-input"), " "), "203.0.113.66"); n > maxSingleRules && !(in && loaded) {
+			if in, loaded := strings.Contains(h.read(t, userRuleFiles[0]), "203.0.113.66"), strings.Contains(strings.Join(deeTexts(h.deeHost, fwstate.V4, "ufw-user-input"), " "), "203.0.113.66"); n > maxSingleRules && (!in || !loaded) {
 				t.Errorf("%d rules, %s: the rule added meanwhile is in the file: %t, in the kernel: %t", n, when, in, loaded)
 			}
 			h.byHand(t, "delete deny in proto tcp from 203.0.113.66 to any port 443")

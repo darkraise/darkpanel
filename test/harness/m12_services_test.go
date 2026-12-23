@@ -103,7 +103,7 @@ func (r *m12Run) stack(t *testing.T, repo string, in stacks.CreateInput) {
 // itself too; while that one runs, the answer is what the last one found.
 func (r *m12Run) fetch(t *testing.T, name string) (f stacks.FetchOutput) {
 	t.Helper()
-	r.eventually(t, 2*time.Minute, func(ctx context.Context) error {
+	r.eventually(t, 2*time.Minute, func(context.Context) error {
 		r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: name}, &f)
 		if f.Result == "" {
 			return fmt.Errorf("harness: another fetch of %s is running", name)

@@ -628,7 +628,7 @@ func xvFits(r model.Rule, c dockerfw.Container, p dockerfw.Published) bool {
 	}
 	to, _ := xvPrefix(r.To)
 	return slices.ContainsFunc(c.Endpoints, func(e dockerfw.Endpoint) bool {
-		if prefix, wild := strings.CutSuffix(r.OutIface, "+"); r.OutIface != "" && r.OutIface != e.Bridge && !(wild && strings.HasPrefix(e.Bridge, prefix)) {
+		if prefix, wild := strings.CutSuffix(r.OutIface, "+"); r.OutIface != "" && r.OutIface != e.Bridge && (!wild || !strings.HasPrefix(e.Bridge, prefix)) {
 			return false
 		}
 		a := e.Addr6

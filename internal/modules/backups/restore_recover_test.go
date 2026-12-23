@@ -168,7 +168,7 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 		{"rolled back, as the superuser, and PostgreSQL refuses", asPostgres, "aborted", []func(*dbRig){refused}, many, someRights, "; " + noRightsBack + giveAgain + "; "},
 		{"before the load", `user LOADER of ["app","web"]`, "unknown", nil, 0, "", "before its load began: database shop is as it was before; " + itsWayBack},
 		{"when they have them", "views shop", "committed", []func(*dbRig){views}, 1, "", "but its materialized views may be empty; " + itsWayBack},
-		{"when they did not get them", "views shop", "committed", []func(*dbRig){views, refused, func(r *dbRig) { heals = true }}, many, "",
+		{"when they did not get them", "views shop", "committed", []func(*dbRig){views, refused, func(*dbRig) { heals = true }}, many, "",
 			"but its materialized views may be empty; " + itsWayBack},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

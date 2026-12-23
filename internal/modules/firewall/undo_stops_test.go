@@ -111,7 +111,7 @@ func (u usUnits) Disable(ctx context.Context, names ...string) error {
 
 func (a *usAgent) engine(t *testing.T) *lifecycle.Engine {
 	t.Helper()
-	reg, err := core.NewRegistry(module{f: a.gnHost.fw()})
+	reg, err := core.NewRegistry(module{f: a.fw()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func (s usState) differs(t *testing.T, h *gnHost, edited, kept bool) []string {
 	now := h.state(t)
 	var out []string
 	for p, e := range s.files {
-		if !(edited && slices.Contains(userRuleFiles, p)) && !bytes.Equal(e.Data, now.files[p].Data) {
+		if (!edited || !slices.Contains(userRuleFiles, p)) && !bytes.Equal(e.Data, now.files[p].Data) {
 			out = append(out, p)
 		}
 	}

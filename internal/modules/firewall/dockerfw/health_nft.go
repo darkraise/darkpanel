@@ -32,9 +32,9 @@ type Forwards struct {
 func (f Forwards) lacks() bool { return !f.Now || !f.AtBoot && f.OffIn == "" }
 
 const (
-	// ForwardingFile is where Forwarding.Command writes, and ForwardingLines what
-	// of it turns forwarding on.
-	ForwardingFile  = "/etc/sysctl.d/60-docker-forwarding.conf"
+	// ForwardingFile is where Forwarding.Command writes.
+	ForwardingFile = "/etc/sysctl.d/60-docker-forwarding.conf"
+	// ForwardingLines are what turns forwarding on in it.
 	ForwardingLines = forwards4 + "\n" + forwardsDefault6 + "\n" + forwards6 + "\n"
 
 	forwards4        = "net.ipv4.ip_forward = 1"

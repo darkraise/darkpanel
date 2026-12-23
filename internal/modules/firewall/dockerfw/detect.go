@@ -236,7 +236,7 @@ func detMarkBits(values []string) uint32 {
 	if err != nil {
 		return ^uint32(0)
 	}
-	return uint32(v | m)
+	return uint32(v | m) //nolint:gosec // G115: both are parsed as 32 bits
 }
 
 // DockerChains reports whether the filter table declares both DOCKER-USER and
