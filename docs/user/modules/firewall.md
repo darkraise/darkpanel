@@ -896,6 +896,10 @@ closed as UFW's default says, and the uninstall prints which. If it closes them,
 containers have no connections until you run `sudo ufw default allow routed`,
 which opens published ports to everyone.
 
+Where Docker uses iptables, its published ports are open to everyone after the
+uninstall. That is so as well on a host that was [prepared for
+nftables](#change-to-nftables), until Docker is restarted.
+
 ### Remove it by hand
 
 When the uninstall cannot run, for example because the agent's data is gone,

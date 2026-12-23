@@ -1010,7 +1010,7 @@ func TestUninstallSwapoff(t *testing.T) {
 		"then sshd falls back to its other files and defaults (often password login on)",
 		"then fail2ban falls back to its package defaults",
 		"then kernel parameters fall back to their boot values at the next boot",
-		"then Docker's published ports are open or closed as UFW's default for routed traffic says; a default that Darkpanel changed goes back to allow",
+		"then Docker's published ports are open to everyone while Docker uses iptables; while it uses nftables UFW's default for routed traffic decides about them, and a default that Darkpanel changed goes back to allow",
 	} {
 		if !strings.Contains(plan.String(), line) {
 			t.Errorf("the plan does not say %q:\n%s", line, plan.String())

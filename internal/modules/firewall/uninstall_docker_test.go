@@ -19,6 +19,10 @@ import (
 )
 
 const (
+	unClosed    = "UFW does not let routed traffic pass: Docker's published ports are closed, and containers have no connections. The command sudo ufw default allow routed gives them"
+	unClosedYet = "the rules that UFW has left loaded do not let routed traffic pass: until the next start of the host Docker's published ports are closed"
+	unDocker    = "Docker alone decides about its published ports while it uses iptables, and they are open to everyone"
+
 	dunBlock = "# BEGIN DARKPANEL docker\n*filter\n:DOCKER-USER - [0:0]\n:darkpanel-docker-deny - [0:0]\n" +
 		"-A DOCKER-USER -j RETURN\n-A darkpanel-docker-deny -j DROP\nCOMMIT\n# END DARKPANEL docker\n"
 	dunOwned = "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n:ufw-user-input - [0:0]\n" +
@@ -180,19 +184,32 @@ func TestDunFinishesInterrupted(t *testing.T) {
 // TestUninstallGate: the uninstall takes the gate and UFW's line for its mark away,
 // puts back the default for routed traffic that enabling had changed, for each value
 // of rules and also without UFW's program, and says what published ports are then.
-// It finds nothing the second time.
+// It finds nothing the second time. On a host that is only prepared for nftables
+// Docker's own iptables rules decide, and it says that.
 func TestUninstallGate(t *testing.T) {
 	for _, rules := range []string{rulesRemove, rulesKeep, rulesBaseline} {
 		for _, tt := range []struct {
-			allow, noUFW bool
-			says, policy string
-		}{{true, false, rdOpen, "ACCEPT"}, {false, false, rdCutOff, "DROP"}, {true, true, rdCutOff, "ACCEPT"}} {
-			when := fmt.Sprintf("rules=%s, allow before %t, without ufw %t", rules, tt.allow, tt.noUFW)
-			h := gnNewHost(t)
-			if tt.allow {
+			prepared, allow, noUFW bool
+			says, policy           string
+			open                   bool // a published port without a rule, to a stranger
+		}{{false, true, false, rdOpen, "ACCEPT", true}, {false, false, false, unClosed, "DROP", false}, {false, true, true, unClosedYet, "ACCEPT", false},
+			{true, false, false, unDocker, "DROP", true}} {
+			when := fmt.Sprintf("rules=%s, only prepared %t, allow before %t, without ufw %t", rules, tt.prepared, tt.allow, tt.noUFW)
+			var h *gnHost
+			switch {
+			case tt.prepared:
+				h = gnOnIPTables(t)
+				h.write(pkFile, []byte(`{"firewall-backend": "nftables"}`))
+				h.passes(t, when, rgApply)
+				h.hasGate(t, when, true)
+			case tt.allow:
 				h = rdAllow(t)
+			default:
+				h = gnNewHost(t)
 			}
-			deeConfirm(t, h.engine(t), pkOn, `{}`)
+			if !tt.prepared {
+				deeConfirm(t, h.engine(t), pkOn, `{}`)
+			}
 			h.write("/usr/sbin/iptables", nil)
 			if !tt.noUFW {
 				h.write(ufwPath, nil)
@@ -220,6 +237,9 @@ func TestUninstallGate(t *testing.T) {
 					if strings.Contains(h.read(t, p), "DARKPANEL") {
 						t.Errorf("%s: %s still holds the block", when, p)
 					}
+				}
+				if got := h.reaches(t, "198.51.100.9", 9090); tt.prepared && got != tt.open {
+					t.Errorf("%s: a port without a rule is open: %t, want %t", when, got, tt.open)
 				}
 				if row, err := readDockerHost(t.Context(), h.db); err != nil || row != (dockerHost{}) || h.config().DefaultForward != tt.policy {
 					t.Errorf("%s: the default for routed traffic is %s and the note %+v (%v), want %s and none", when, h.config().DefaultForward, row, err, tt.policy)

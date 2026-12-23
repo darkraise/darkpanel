@@ -26,11 +26,20 @@ const deResourceRouted = nounSetting + ":routed-before"
 // routedAllow is that note's value; without the note nothing was changed.
 const routedAllow = "allow"
 
-// What a plan and the uninstall say about published ports once the integration is
-// off, where Docker uses nftables.
+// What a plan says about published ports once the integration is off, where Docker
+// uses nftables.
 const (
 	portsOpenAgain = "Docker's published ports are open again to every address UFW does not deny"
 	portsCutOff    = "UFW does not let routed traffic pass: published ports close, and containers lose their connections until the integration is on again"
+)
+
+// What the uninstall says about them instead, after which there is no integration to
+// turn on. portsClosedYet is for a host without ufw's program, whose last rules stay
+// loaded.
+const (
+	portsDockerOpens = "Docker alone decides about its published ports while it uses iptables, and they are open to everyone"
+	portsUFWCloses   = "UFW does not let routed traffic pass: Docker's published ports are closed, and containers have no connections. The command sudo ufw default allow routed gives them connections again, and opens every published port"
+	portsClosedYet   = "the rules that UFW has left loaded do not let routed traffic pass: until the next start of the host Docker's published ports are closed, and containers have no connections. Then these ports are open to everyone"
 )
 
 // routedOp stores the note.

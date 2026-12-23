@@ -113,8 +113,9 @@ does. The plan names each effect after the file:
   kernel parameters fall back to their boot values at the next boot; the live
   values stay until then.
 - Removing `/etc/ufw/darkpanel-docker.nft`:
-  Docker's published ports are then open or closed as UFW's default for routed
-  traffic says; a default that Darkpanel changed goes back to allow.
+  Docker's published ports are open to everyone while Docker uses iptables; while
+  it uses nftables UFW's default for routed traffic decides about them, and a
+  default that Darkpanel changed goes back to allow.
 
 The last of these matters where Docker [keeps its firewall rules in
 nftables](modules/firewall.md#dockers-firewall-backend). UFW comes with the

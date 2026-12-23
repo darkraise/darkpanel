@@ -52,6 +52,7 @@ func (m module) Uninstall(ctx context.Context, env core.Env, _ bool, opts map[st
 	}
 	// A gate that cannot be read is one to remove, which then says why it fails.
 	gate, gateErr := m.f.hasGate(ctx, env)
+	onNFT := m.f.dockerUsesNFT(ctx, env)
 	err = errors.Join(
 		m.f.finishCleanups(ctx, env),
 		m.f.uninstallRules(ctx, env, v, hasUFW),
@@ -59,7 +60,7 @@ func (m module) Uninstall(ctx context.Context, env core.Env, _ bool, opts map[st
 		m.f.uninstallRouted(ctx, env, hasUFW),
 	)
 	if gate || gateErr != nil {
-		err = errors.Join(err, m.f.uninstallGate(ctx, env))
+		err = errors.Join(err, m.f.uninstallGate(ctx, env, onNFT, hasUFW))
 	}
 	return errors.Join(err, m.f.uninstallPin(ctx, env))
 }
@@ -85,6 +86,18 @@ func (f fw) hasGate(ctx context.Context, env core.Env) (bool, error) {
 	}
 	cur, err := f.d.readLoaded(ctx, env)
 	return gateIsLoaded(cur.NFT), err
+}
+
+// dockerUsesNFT reports whether Docker's rules are in nftables, where UFW decides about
+// published ports once the gate has gone. When that cannot be told they are not, because
+// the report then says that the ports are open.
+func (f fw) dockerUsesNFT(ctx context.Context, env core.Env) bool {
+	cur, err := f.d.readLoaded(ctx, env)
+	if err != nil {
+		return false
+	}
+	st, err := f.dockerStored(ctx, env, cur)
+	return err == nil && st.onNFT()
 }
 
 // uninstallRouted puts UFW's default for routed traffic back when the Docker
@@ -136,8 +149,8 @@ func (f fw) editFiles(ctx context.Context, env core.Env, cfg fwstate.Config, arg
 
 // uninstallGate takes the gate away, but for its unit, which the uninstall removes
 // with every other one of Darkpanel's, and says what that leaves of the published
-// ports.
-func (f fw) uninstallGate(ctx context.Context, env core.Env) error {
+// ports of a Docker that uses nftables (onNFT) or iptables.
+func (f fw) uninstallGate(ctx context.Context, env core.Env, onNFT, hasUFW bool) error {
 	cur, err := f.d.readLoaded(ctx, env)
 	if err == nil {
 		err = f.settleGate(ctx, env, nil, cur)
@@ -145,9 +158,14 @@ func (f fw) uninstallGate(ctx context.Context, env core.Env) error {
 	if err != nil {
 		return fmt.Errorf("firewall: uninstall: remove %s: %w", gateName, err)
 	}
-	text := portsCutOff
-	if routedPasses(cur) {
+	text := portsUFWCloses
+	switch {
+	case !onNFT:
+		text = portsDockerOpens
+	case routedPasses(cur):
 		text = portsOpenAgain
+	case !hasUFW:
+		text = portsClosedYet
 	}
 	env.Log.Info("firewall: " + text)
 	return nil
