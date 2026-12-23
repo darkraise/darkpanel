@@ -320,7 +320,9 @@ func accepted(s mesh.NetworkStatus) *mesh.NetworkStatus {
 	if s.PathMTU > 0 && s.PathMTU < 1<<16 {
 		out.PathMTU = s.PathMTU
 	}
-	rule := func(is string) string { return oneOf(is, mesh.RuleHeld, mesh.RuleOther, mesh.RuleMissing) }
+	rule := func(is string) string {
+		return oneOf(is, mesh.RuleHeld, mesh.RuleOther, mesh.RulePart, mesh.RuleChanged, mesh.RuleMissing)
+	}
 	out.Rules = mesh.RuleStates{Port: rule(s.Rules.Port), Hosts: rule(s.Rules.Hosts), Devices: rule(s.Rules.Devices)}
 	return out
 }

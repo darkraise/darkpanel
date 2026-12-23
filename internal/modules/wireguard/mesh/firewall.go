@@ -53,7 +53,7 @@ func (h Host) PortState() string {
 		return mode
 	case h.PortOpen == PortNo:
 		return PortClosed
-	case h.PortOpen == PortYes && h.Held.Port != RuleHeld:
+	case h.PortOpen == PortYes && h.Held.Port != RuleHeld && h.Held.Port != RulePart:
 		return PortByOther
 	case h.PortOpen == PortYes:
 		return PortOpened
@@ -67,14 +67,14 @@ func (h Host) RuleState(kind string) string {
 	switch {
 	case h.FirewallMode() == FirewallUnmanaged:
 		return RuleNone
-	case h.RulesError != "" && (wanted && held == RuleMissing && !placed || !wanted && held == RuleHeld):
+	case h.RulesError != "" && (wanted && held == RuleMissing && !placed || wanted && h.Outdated(kind) || !wanted && h.Held.There(kind)):
 		return RuleRefused
-	case held == RuleHeld:
-		return RulePlaced
+	case wanted && placed && (held == RuleMissing || held == RulePart):
+		return RuleDeleted
 	case held == RuleOther:
 		return RuleOther
-	case wanted && held == RuleMissing && placed:
-		return RuleDeleted
+	case h.Held.There(kind):
+		return RulePlaced
 	}
 	return RuleNone
 }

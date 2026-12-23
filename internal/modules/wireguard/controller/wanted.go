@@ -89,18 +89,18 @@ func (n *network) ruleChange(m *member, kinds []string) *firewall.RulesApplyInpu
 	if m.noFirewall || !m.observed.Firewall.Installed {
 		return nil
 	}
-	in, held := firewall.RulesApplyInput{Label: mesh.RuleLabel(n.name), KeepManual: true}, n.held(m)
-	for _, kind := range (mesh.Host{Rules: kinds, Placed: m.rulesPlaced, Held: held, Firewall: m.observed.Firewall}).RulesToAdd() {
+	in, h := firewall.RulesApplyInput{Label: mesh.RuleLabel(n.name), KeepManual: true}, mesh.Host{Rules: kinds, Placed: m.rulesPlaced, Held: n.held(m), Firewall: m.observed.Firewall}
+	for _, kind := range h.RulesToAdd() {
 		in.Add = append(in.Add, mesh.Rule(kind, n.id, n.name, n.addresses, m.port))
 	}
 	due, strays := len(in.Add) > 0, slices.Clone(m.observed.Strays)
 	for _, kind := range mesh.Kinds {
-		id, is := mesh.RuleID(n.id, kind), held.Of(kind) == mesh.RuleHeld
-		// The firewall takes no other rule under an id that it has, so the rule
-		// for another port follows once the old one is gone.
-		moved := kind == mesh.KindPort && is && m.observed.Status != nil && m.observed.Status.Port != m.port
-		if !slices.Contains(kinds, kind) || moved {
-			in.Delete, due = append(in.Delete, id), due || is
+		id, there := mesh.RuleID(n.id, kind), h.Held.There(kind)
+		// The firewall takes no other rule under an id that it has, so the one
+		// that is wanted follows once the old one is gone.
+		moved := kind == mesh.KindPort && there && m.observed.Status != nil && m.observed.Status.Port != m.port
+		if !slices.Contains(kinds, kind) || moved || h.Outdated(kind) {
+			in.Delete, due = append(in.Delete, id), due || there
 		}
 		strays = slices.DeleteFunc(strays, func(s string) bool { return s == id })
 	}

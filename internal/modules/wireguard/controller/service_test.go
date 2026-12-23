@@ -479,6 +479,45 @@ func TestRulesPush(t *testing.T) {
 	}
 }
 
+// TestOutdatedRule: a rule that is there under its id and is not the wanted one is
+// replaced, but for one of which a person has deleted a half.
+func TestOutdatedRule(t *testing.T) {
+	e := newEnv(t)
+	e.up("web-1", "web-2")
+	web1, id := e.hosts["web-1"], mesh.RuleID(e.held("web-1").Network, mesh.KindPort)
+	// It moves to another port while the guard keeps the rule for the old one.
+	e.sql(`UPDATE wireguard_members SET port = 51821 WHERE host_id = 'web-1'`)
+	web1.guard = "the change would cut wireguard wg-office udp from 203.0.113.2 to 203.0.113.1:51820 on eth0"
+	e.pass()
+	if m := e.member("web-1"); m.PortRule != "refused" || m.PortState != "closed" || web1.rules[id].ToPort != "51820" || e.held("web-1").Port != 51821 {
+		t.Errorf("while the guard refuses web-1 opens %s, listens on %d and is %+v", web1.rules[id].ToPort, e.held("web-1").Port, m)
+	}
+	web1.guard = ""
+	e.clock.Advance(time.Hour)
+	e.changed("the old rule goes", e.pass(), "web-1 rules")
+	e.changed("and the new one comes", e.pass(), "web-1 rules")
+	e.changed("then", e.pass())
+	if m := e.member("web-1"); m.PortRule != "placed" || m.PortState != "open" || m.State != "current" || web1.rules[id].ToPort != "51821" {
+		t.Errorf("web-1 opens %s and is %+v", web1.rules[id].ToPort, m)
+	}
+
+	half := web1.rules[id]
+	half.Family = model.FamilyV4
+	web1.rules[id] = half
+	e.changed("a person has deleted one half of the rule", e.pass())
+	e.clock.Advance(25 * time.Hour)
+	e.changed("a day later", e.pass())
+	if m := e.member("web-1"); m.PortRule != "deleted" || m.State != "current" {
+		t.Errorf("web-1 is %+v", m)
+	}
+	e.run("host.sync", mesh.HostSyncInput{Network: "office", HostID: "web-1"})
+	e.changed("a person wants it back", e.pass(), "web-1 rules")
+	e.changed("and has it", e.pass(), "web-1 rules")
+	if m := e.member("web-1"); m.PortRule != "placed" || web1.rules[id].Family != model.FamilyBoth {
+		t.Errorf("web-1 has the rule %+v and is %+v", web1.rules[id], m)
+	}
+}
+
 func TestUnwantedRulesGo(t *testing.T) {
 	e := newEnv(t)
 	// Two rules that a network of the same name left, and one of another network.

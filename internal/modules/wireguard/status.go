@@ -106,6 +106,10 @@ func (h host) network(ctx context.Context, env core.Env, r record, held firewall
 			return mesh.RuleHeld
 		case firewall.RuleOther:
 			return mesh.RuleOther
+		case firewall.RulePart:
+			return mesh.RulePart
+		case firewall.RuleChanged:
+			return mesh.RuleChanged
 		}
 		return mesh.RuleMissing
 	}

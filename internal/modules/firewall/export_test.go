@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/netip"
@@ -45,27 +46,36 @@ func TestHeldRules(t *testing.T) {
 		r.ID, r.Comment = id, label
 		return r
 	}
-	moved := wgPort
-	moved.ToPort = "51821"
+	moved, half := wgPort, wgPort
+	moved.ToPort, half.Family = "51821", model.FamilyV6
 	stray := rename(wgDevices, "0WG00000000000000000000009", "WireGuard lab")
 	asked := []model.Rule{wgPort, wgHosts, wgDevices}
 	for _, tt := range []struct {
 		name, golden string
 		held         []model.Rule
+		then         func(h *e2eHost)
 		want         string // of port, hosts and devices
 		strays       []string
 	}{
-		{"as they were sent", "rules", []model.Rule{rename(wgPort, wgPort.ID, "WireGuard office"), rename(wgHosts, wgHosts.ID, "WireGuard office")}, "held held missing", nil},
-		{"a manual rule and one of the Firewall page", "rules", []model.Rule{wgManual, rename(wgHosts, "01J00000000000000000000077", "my own")}, "other other missing", nil},
-		{"another content under the id", "rules", []model.Rule{rename(moved, wgPort.ID, "WireGuard office")}, "missing missing missing", nil},
-		{"a rule that nobody asked about", "rules", []model.Rule{stray}, "missing missing missing", []string{stray.ID}},
-		{"IPV6=no, as they were sent", "ipv6no", []model.Rule{wgPort, wgHosts}, "held held missing", nil},
-		{"IPV6=no, a manual rule", "ipv6no", []model.Rule{wgManual}, "other missing missing", nil},
+		{"as they were sent", "rules", []model.Rule{rename(wgPort, wgPort.ID, "WireGuard office"), rename(wgHosts, wgHosts.ID, "WireGuard office")}, nil, "held held missing", nil},
+		{"a manual rule and one of the Firewall page", "rules", []model.Rule{wgManual, rename(wgHosts, "01J00000000000000000000077", "my own")}, nil, "other other missing", nil},
+		{"another content under the id", "rules", []model.Rule{rename(moved, wgPort.ID, "WireGuard office")}, nil, "changed missing missing", nil},
+		{"the same beside a manual rule", "rules", []model.Rule{rename(moved, wgPort.ID, "WireGuard office"), wgManual}, nil, "changed missing missing", nil},
+		{"a rule that nobody asked about", "rules", []model.Rule{stray}, nil, "missing missing missing", []string{stray.ID}},
+		{"somebody deleted the IPv6 half", "rules", []model.Rule{wgPort}, func(h *e2eHost) { h.ufw(model.DeleteArgs(half)) }, "part missing missing", nil},
+		{"IPV6=no, as they were sent", "ipv6no", []model.Rule{wgPort, wgHosts}, nil, "held held missing", nil},
+		{"IPV6=no, a manual rule", "ipv6no", []model.Rule{wgManual}, nil, "other missing missing", nil},
+		{"IPV6=no when they were sent, and yes now", "ipv6no", []model.Rule{wgPort, wgHosts}, func(h *e2eHost) {
+			h.write("/etc/default/ufw", bytes.Replace(h.config().Files["/etc/default/ufw"].Data, []byte("IPV6=no"), []byte("IPV6=yes"), 1))
+		}, "part held missing", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newE2EHost(t, tt.golden, tt.golden)
 			h.write(ufwPath, nil)
 			wgUFW(t, h, tt.held...)
+			if tt.then != nil {
+				tt.then(h)
+			}
 			got, err := h.fw().heldRules(asked, "0WG0")
 			if err != nil {
 				t.Fatal(err)

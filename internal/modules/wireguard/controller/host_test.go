@@ -73,7 +73,11 @@ func (e *env) holds(host string) mesh.HostStatus {
 			rid := mesh.RuleID(id, kind)
 			known[rid] = true
 			switch r, is := m.rules[rid]; {
-			case is && (kind != mesh.KindPort || r.ToPort == fmt.Sprint(h.Port)):
+			case is && kind == mesh.KindPort && r.ToPort != fmt.Sprint(h.Port):
+				return mesh.RuleChanged
+			case is && kind == mesh.KindPort && r.Family != model.FamilyBoth:
+				return mesh.RulePart
+			case is:
 				return mesh.RuleHeld
 			case slices.Contains(m.manual, rid):
 				return mesh.RuleOther
@@ -83,7 +87,7 @@ func (e *env) holds(host string) mesh.HostStatus {
 		s := mesh.NetworkStatus{Network: id, Name: h.Name, Foreign: h.foreign, Revision: h.Revision, PublicKey: h.key, Address: h.Address, Port: h.Port, MTU: h.MTU,
 			State: cmp.Or(h.state, mesh.InterfaceUp), BootUnit: !h.noUnit, PathMTU: 1500, PortOpen: mesh.PortYes,
 			Rules: mesh.RuleStates{Port: rule(mesh.KindPort), Hosts: rule(mesh.KindHosts), Devices: rule(mesh.KindDevices)}}
-		if s.Rules.Port == mesh.RuleMissing {
+		if s.Rules.Port == mesh.RuleMissing || s.Rules.Port == mesh.RuleChanged {
 			s.PortOpen = mesh.PortNo
 		}
 		for _, p := range h.Peers {
@@ -241,7 +245,7 @@ func (m *kept) changeRules(e *env, input json.RawMessage) firewall.ChangeOutput 
 	}
 	for _, r := range in.Add {
 		switch old, is := m.rules[r.ID]; {
-		case slices.Contains(in.Delete, r.ID), is && old.ToPort != r.ToPort, !in.KeepManual:
+		case slices.Contains(in.Delete, r.ID), is && (old.ToPort != r.ToPort || old.Family != r.Family), !in.KeepManual:
 			e.Errorf("a firewall refuses %+v", in)
 		case !slices.Contains(m.manual, r.ID):
 			r.Comment = in.Label

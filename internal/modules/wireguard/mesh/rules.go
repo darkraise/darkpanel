@@ -81,6 +81,21 @@ func (r RuleStates) Of(kind string) string {
 	return r.Devices
 }
 
+// There reports whether the host has a rule under the id of a kind, whatever it
+// says.
+func (r RuleStates) There(kind string) bool {
+	is := r.Of(kind)
+	return is == RuleHeld || is == RulePart || is == RuleChanged
+}
+
+// Outdated reports whether the rule that h has of a kind is to be replaced. When
+// one that was in place covers a single address family, a person has deleted the
+// other half of it, and that stays so.
+func (h Host) Outdated(kind string) bool {
+	is := h.Held.Of(kind)
+	return is == RuleChanged || is == RulePart && !slices.Contains(h.Placed, kind)
+}
+
 // RulesToAdd are the kinds that h should have and lacks. One that has been in
 // place was deleted by a person and stays so, and nothing is added where
 // another rule says the same or where UFW is not installed.

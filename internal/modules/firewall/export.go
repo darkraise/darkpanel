@@ -21,14 +21,16 @@ import (
 const (
 	RuleHeld    = "held"    // under its id, as it was sent
 	RuleOther   = "other"   // by a rule that is no stray: a manual one, or one made on the Firewall page, has the same content
-	RuleMissing = "missing" // not at all, or under its id with another content
+	RulePart    = "part"    // under its id for one of its two address families: somebody deleted the other half, or UFW had no IPv6 when it was sent
+	RuleChanged = "changed" // under its id with another content; firewall.rules.apply adds none beside it
+	RuleMissing = "missing"
 )
 
 // Held is what UFW's configuration has of the rules of another module.
 type Held struct {
 	Installed bool              // UFW and its files are there
 	Active    bool              // UFW is turned on
-	Rules     map[string]string // by id: RuleHeld, RuleOther or RuleMissing
+	Rules     map[string]string // by id: RuleHeld or another of these words
 	Strays    []model.Rule      // Darkpanel's rules whose id starts with the prefix and that were not asked about
 }
 
@@ -47,14 +49,9 @@ func (f fw) heldRules(rules []model.Rule, prefix string) (Held, error) {
 	out := Held{Installed: installed, Active: cfg.Enabled, Rules: make(map[string]string, len(rules))}
 	for _, r := range rules {
 		r = r.Normalize()
-		out.Rules[r.ID] = RuleMissing
-		if groups := findRules(cfg, r.ID); len(groups) == 1 {
-			held := groups[0].Rule
-			r.Comment = held.Comment
-			if sameRule(cfg, held, r) {
-				out.Rules[r.ID] = RuleHeld
-				continue
-			}
+		out.Rules[r.ID] = heldAs(cfg, r)
+		if is := out.Rules[r.ID]; is == RuleHeld || is == RuleChanged {
+			continue
 		}
 		if _, ok := holder(cfg, r, func(h model.Rule) bool { return h.ID != r.ID && !strings.HasPrefix(h.ID, prefix) }); ok {
 			out.Rules[r.ID] = RuleOther
@@ -67,6 +64,27 @@ func (f fw) heldRules(rules []model.Rule, prefix string) (Held, error) {
 		}
 	}
 	return out, nil
+}
+
+// heldAs is how cfg holds r under its id, whatever label it has there.
+func heldAs(cfg fwstate.Config, r model.Rule) string {
+	groups := findRules(cfg, r.ID)
+	if len(groups) == 0 {
+		return RuleMissing
+	}
+	held := groups[0].Rule
+	r.Comment = held.Comment
+	whole := held
+	whole.Family = r.Family
+	switch {
+	case len(groups) > 1:
+		return RuleChanged
+	case sameRule(cfg, held, r):
+		return RuleHeld
+	case r.Family == model.FamilyBoth && ruleText(whole) == ruleText(r):
+		return RulePart
+	}
+	return RuleChanged
 }
 
 // Admits reports whether the loaded rules let the first packet of proto, "tcp" or

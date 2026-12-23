@@ -79,3 +79,44 @@ func TestRules(t *testing.T) {
 		t.Errorf("a host without UFW gets %v", got)
 	}
 }
+
+// TestRuleState: what is said of a rule by how the host holds it, and whether the
+// service replaces it. A rule that a person took away, or half of it, stays so.
+func TestRuleState(t *testing.T) {
+	for _, tt := range []struct {
+		held           string
+		wanted, placed bool
+		refused        bool // the firewall did not do what it was told
+		want           string
+		outdated       bool
+	}{
+		{RuleHeld, true, true, false, RulePlaced, false},
+		{RuleHeld, false, true, true, RuleRefused, false},
+		{RuleOther, true, false, false, RuleOther, false},
+		{RuleMissing, true, true, false, RuleDeleted, false},
+		{RuleMissing, true, false, true, RuleRefused, false},
+		{RuleMissing, true, false, false, RuleNone, false},
+		{RulePart, true, true, false, RuleDeleted, false},
+		{RulePart, true, true, true, RuleDeleted, false},
+		{RulePart, true, false, false, RulePlaced, true},
+		{RulePart, true, false, true, RuleRefused, true},
+		{RuleChanged, true, true, false, RulePlaced, true},
+		{RuleChanged, true, true, true, RuleRefused, true},
+		{RuleChanged, false, true, true, RuleRefused, true},
+	} {
+		h := member("web-2", "203.0.113.2:51820")
+		h.Rules, h.Placed, h.Held.Port, h.RulesError = nil, nil, tt.held, ""
+		if tt.wanted {
+			h.Rules = []string{KindPort}
+		}
+		if tt.placed {
+			h.Placed = []string{KindPort}
+		}
+		if tt.refused {
+			h.RulesError = "the change would cut ssh"
+		}
+		if got := h.RuleState(KindPort); got != tt.want || h.Outdated(KindPort) != tt.outdated {
+			t.Errorf("%+v: it reads %s and is outdated: %t", tt, got, h.Outdated(KindPort))
+		}
+	}
+}

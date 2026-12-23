@@ -38,7 +38,9 @@ const (
 // How a host holds a firewall rule of a network.
 const (
 	RuleHeld    = "held"
-	RuleOther   = "other" // another rule of the host has the same content
+	RuleOther   = "other"   // another rule of the host has the same content
+	RulePart    = "part"    // it is there for IPv4 or for IPv6 alone
+	RuleChanged = "changed" // it is there with another content, such as the port of before
 	RuleMissing = "missing"
 )
 
@@ -441,9 +443,9 @@ type NetworkStatus struct {
 
 // RuleStates are the firewall rules of a network on a host.
 type RuleStates struct {
-	Port    string `json:"port" jsonschema:"enum=held,enum=other,enum=missing" jsonschema_description:"The rule for the UDP port. other: another rule of the host has the same content."`
-	Hosts   string `json:"hosts" jsonschema:"enum=held,enum=other,enum=missing" jsonschema_description:"The rule that lets hosts in to every port."`
-	Devices string `json:"devices" jsonschema:"enum=held,enum=other,enum=missing" jsonschema_description:"The rule that lets devices in to every port."`
+	Port    string `json:"port" jsonschema:"enum=held,enum=other,enum=part,enum=changed,enum=missing" jsonschema_description:"The rule for the UDP port. other: another rule of the host has the same content; part: it is there for IPv4 or for IPv6 alone; changed: it is there with another content, such as the port of before."`
+	Hosts   string `json:"hosts" jsonschema:"enum=held,enum=other,enum=part,enum=changed,enum=missing" jsonschema_description:"The rule that lets hosts in to every port."`
+	Devices string `json:"devices" jsonschema:"enum=held,enum=other,enum=part,enum=changed,enum=missing" jsonschema_description:"The rule that lets devices in to every port."`
 }
 
 // PeerStatus is a peer as the kernel has it.

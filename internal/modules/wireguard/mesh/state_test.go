@@ -74,6 +74,7 @@ func TestMemberState(t *testing.T) {
 		want   string
 	}{
 		{func() {}, "open"},
+		{func() { h.Held.Port = RulePart }, "open"},
 		{func() { h.Held.Port = RuleMissing }, "other"},
 		{func() { h.PortOpen = PortNo }, "closed"},
 		{func() { h.Firewall.Active = false }, "off"},
