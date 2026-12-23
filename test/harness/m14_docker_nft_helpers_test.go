@@ -23,12 +23,15 @@ import (
 
 const (
 	// The containers of dnftRun.serve on their network, which has IPv6. Their
-	// addresses are fixed, so that a restart changes no rule.
-	dnftNet                           = "dnft"
+	// addresses are fixed, so that a restart changes no rule. dnftFour is on a
+	// network without IPv6, so docker-proxy serves its port there.
+	dnftNet, dnftNet4                 = "dnft", "dnft4"
+	dnftFour                          = "dnft-four"
 	dnftOpen, dnftShut                = "dnft-open", "dnft-shut"
 	dnftOpen4, dnftShut4              = "10.14.0.2", "10.14.0.3"
 	dnftOpenPort               uint16 = 18401 // everybody but the denied source may use it
 	dnftShutPort               uint16 = 18402 // the scanner may not
+	dnftFourPort               uint16 = 18403 // nobody may
 	dnftDenied4, dnftDenied6          = "198.18.1.40", "2001:db8:d0::40"
 	dnftWatchUnit, dnftWatched        = "dnft-watch", "/var/tmp/dnft-watch.log"
 	// dnftTriesMin is how often a watch must have tried a connection to say
@@ -228,7 +231,7 @@ func dnftBinding(container string, port uint16) m3dDockBinding {
 	return m3dDockBinding{Selector: container, HostPort: port, Proto: "tcp"}
 }
 
-// serve runs two containers that come back with Docker, and stores the rules that
+// serve runs three containers that come back with Docker, and stores the rules that
 // let everybody but one source in to the first of them. The end of the step takes
 // both away again. The integration has to be off when it is called.
 func (r *dnftRun) serve(t *testing.T) {
@@ -239,8 +242,8 @@ func (r *dnftRun) serve(t *testing.T) {
 	}
 	v := r.f.agent
 	away := func() {
-		m3dDockRemove(r.ctx, v, dnftOpen, dnftShut)
-		_, _ = v.Run(r.ctx, "sudo docker network rm "+dnftNet)
+		m3dDockRemove(r.ctx, v, dnftOpen, dnftShut, dnftFour)
+		_, _ = v.Run(r.ctx, "sudo docker network rm "+dnftNet+" "+dnftNet4)
 	}
 	away() // a step before may have left them while Docker did not answer
 	t.Cleanup(func() { r.forget(t) })
@@ -254,6 +257,9 @@ func (r *dnftRun) serve(t *testing.T) {
 			"-p", fmt.Sprintf("%d:14000", c.port), ref)
 		m3dWaitRunning(r.ctx, t, v, c.name)
 	}
+	m3dDocker(r.ctx, t, v, "network", "create", "--subnet", "10.15.0.0/24", dnftNet4)
+	m3dDocker(r.ctx, t, v, "run", "-d", "--restart", "always", "--name", dnftFour, "--network", dnftNet4, "-p", fmt.Sprintf("%d:14000", dnftFourPort), ref)
+	m3dWaitRunning(r.ctx, t, v, dnftFour)
 	open := dnftBinding(dnftOpen, dnftOpenPort)
 	m3drApply(r.ctx, t, r.f, "firewall.containers.apply", map[string]any{"ops": []map[string]any{
 		{"op": "allow", "binding": open},
@@ -291,11 +297,11 @@ func (r *dnftRun) begin(t *testing.T, backend string) {
 }
 
 // scanned waits until a scan from the internet finds the port with a rule open
-// and the one without closed, over IPv4 and IPv6.
+// and those without closed, over IPv4 and IPv6.
 func (r *dnftRun) scanned(t *testing.T) {
 	t.Helper()
 	for _, family := range []string{"-4", "-6"} {
-		m3dTrafficWant(r.ctx, t, r.f, ScanOpts{Family: family}, map[uint16]string{dnftOpenPort: "open", dnftShutPort: "filtered"})
+		m3dTrafficWant(r.ctx, t, r.f, ScanOpts{Family: family}, map[uint16]string{dnftOpenPort: "open", dnftShutPort: "filtered", dnftFourPort: "filtered"})
 	}
 }
 
@@ -470,20 +476,24 @@ func (r *dnftRun) same(t *testing.T, when, except string) {
 	}
 }
 
-// dnftTarget is a connection that a watch tries.
+// dnftTarget is a connection that a watch tries. With byUFW docker-proxy takes it,
+// which is a program of the host: UFW's incoming rules alone keep it out, and not
+// while UFW is off or loads its rules anew.
 type dnftTarget struct {
 	what, from, to string
 	port           uint16
-	allowed        bool
+	allowed, byUFW bool
 }
 
 var dnftTargets = []dnftTarget{
-	{"the port with a rule, IPv4", scannerIPv4, agentIPv4, dnftOpenPort, true},
-	{"the port with a rule, IPv6", scannerIPv6, agentIPv6, dnftOpenPort, true},
-	{"the port with a rule from the denied source, IPv4", dnftDenied4, agentIPv4, dnftOpenPort, false},
-	{"the port with a rule from the denied source, IPv6", dnftDenied6, agentIPv6, dnftOpenPort, false},
-	{"the port without a rule, IPv4", scannerIPv4, agentIPv4, dnftShutPort, false},
-	{"the port without a rule, IPv6", scannerIPv6, agentIPv6, dnftShutPort, false},
+	{"the port with a rule, IPv4", scannerIPv4, agentIPv4, dnftOpenPort, true, false},
+	{"the port with a rule, IPv6", scannerIPv6, agentIPv6, dnftOpenPort, true, false},
+	{"the port with a rule from the denied source, IPv4", dnftDenied4, agentIPv4, dnftOpenPort, false, false},
+	{"the port with a rule from the denied source, IPv6", dnftDenied6, agentIPv6, dnftOpenPort, false, false},
+	{"the port without a rule, IPv4", scannerIPv4, agentIPv4, dnftShutPort, false, false},
+	{"the port without a rule, IPv6", scannerIPv6, agentIPv6, dnftShutPort, false, false},
+	{"the port on a network without IPv6, IPv4", scannerIPv4, agentIPv4, dnftFourPort, false, false},
+	{"the port on a network without IPv6, IPv6", scannerIPv6, agentIPv6, dnftFourPort, false, true},
 }
 
 // dnftWatchScript tries each target, <from>,<to>,<port>, three times at once and
@@ -516,6 +526,25 @@ for n, target in enumerate(sys.argv[2:]):
 type dnftEvent struct {
 	at   time.Time
 	what string
+	ufw  dnftUFW
+}
+
+type dnftUFW int
+
+const (
+	dnftUFWOn    dnftUFW = iota
+	dnftUFWLoads         // it may let everything in for a moment
+	dnftUFWIsOff         // it lets everything in
+)
+
+// dnftUFWAt is what UFW did at that time.
+func dnftUFWAt(events []dnftEvent, at time.Time) dnftUFW {
+	for _, e := range slices.Backward(events) {
+		if !e.at.After(at) {
+			return e.ufw
+		}
+	}
+	return dnftUFWOn
 }
 
 // dnftWatch is the scanner trying dnftTargets until it is stopped.
@@ -562,6 +591,11 @@ func (r *dnftRun) watch(t *testing.T) *dnftWatch {
 // event notes what is about to be done to the host.
 func (w *dnftWatch) event(t *testing.T, what string) time.Time {
 	t.Helper()
+	return w.ufw(t, what, dnftUFWOn)
+}
+
+func (w *dnftWatch) ufw(t *testing.T, what string, ufw dnftUFW) time.Time {
+	t.Helper()
 	out := strings.TrimSpace(m3Run(w.r.ctx, t, w.r.f.scanner, "date +%s%N"))
 	ns, err := strconv.ParseInt(out, 10, 64)
 	if err != nil {
@@ -599,7 +633,7 @@ func (w *dnftWatch) bootWithoutAgent(t *testing.T, off ...string) (start func(),
 		_, err := r.f.agent.Run(ctx, "systemctl -q is-active docker.service")
 		return err
 	})
-	for _, name := range []string{dnftOpen, dnftShut} {
+	for _, name := range []string{dnftOpen, dnftShut, dnftFour} {
 		m3dWaitRunning(r.ctx, t, r.f.agent, name)
 	}
 	up = w.event(t, "Docker and the containers run, the agent does not")
@@ -667,7 +701,9 @@ func dnftAt(events []dnftEvent, at time.Time) string {
 
 // dnftJudge reads the log of a watch. The report has a line for each target,
 // silence is the longest time in which one that is allowed was not answered, and
-// the error names every other one that was, or that was hardly tried.
+// the error names every other one that was, or that was hardly tried. What UFW alone
+// keeps out may be answered while it does not, and has to be while UFW is off: else
+// the tries before and after that say nothing.
 func dnftJudge(log string, events []dnftEvent) (report string, silence time.Duration, err error) {
 	tries, err := m3dxTrafficParse(log)
 	if err != nil {
@@ -678,8 +714,9 @@ func dnftJudge(log string, events []dnftEvent) (report string, silence time.Dura
 	var errs []error
 	for i, g := range dnftTargets {
 		count, answered := 0, 0
-		var first, last time.Time // of the answers
-		var longest time.Duration // without one, from quiet on
+		tried, let := map[dnftUFW]int{}, map[dnftUFW]int{} // of what UFW alone keeps out
+		var first, last time.Time                          // of the answers
+		var longest time.Duration                          // without one, from quiet on
 		var quiet, since time.Time
 		for _, a := range tries {
 			if int(a.Port) != i {
@@ -690,6 +727,15 @@ func dnftJudge(log string, events []dnftEvent) (report string, silence time.Dura
 			}
 			if d := a.At.Sub(since); d >= longest {
 				longest, quiet = d, since
+			}
+			ufw := dnftUFWOn
+			if g.byUFW {
+				ufw = dnftUFWAt(events, a.At)
+			}
+			tried[ufw]++
+			if a.OK && ufw != dnftUFWOn {
+				let[ufw]++
+				continue
 			}
 			if a.OK {
 				if answered++; answered == 1 {
@@ -706,6 +752,12 @@ func dnftJudge(log string, events []dnftEvent) (report string, silence time.Dura
 		case answered > 0:
 			lines[i] += fmt.Sprintf(", the first at %s, the last at %s", dnftAt(events, first), dnftAt(events, last))
 			errs = append(errs, errors.New("harness: open that should not be: "+lines[i]))
+		}
+		if g.byUFW && tried[dnftUFWOn] != count {
+			lines[i] += fmt.Sprintf(", beside %d of %d while UFW loaded its rules and %d of %d while it was off", let[dnftUFWLoads], tried[dnftUFWLoads], let[dnftUFWIsOff], tried[dnftUFWIsOff])
+		}
+		if tried[dnftUFWIsOff] > 0 && let[dnftUFWIsOff] == 0 {
+			errs = append(errs, errors.New("harness: not reached while UFW was off, so the test does not try what it should: "+lines[i]))
 		}
 		if count < dnftTriesMin {
 			errs = append(errs, fmt.Errorf("harness: %s was tried %d times, want %d at least", g.what, count, dnftTriesMin))

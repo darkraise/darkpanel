@@ -39,7 +39,7 @@ func dnftUnitLog(start time.Time, seconds int, spoil func(target int, after time
 
 func TestM14DockerNFTUnitJudge(t *testing.T) {
 	start := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
-	events := []dnftEvent{{start.Add(5 * time.Second), "Docker restarts"}, {start.Add(8 * time.Second), "Docker is back"}}
+	events := []dnftEvent{{at: start.Add(5 * time.Second), what: "Docker restarts"}, {at: start.Add(8 * time.Second), what: "Docker is back"}}
 	asIs := func(_ int, _ time.Duration, ok bool) bool { return ok }
 	for _, c := range []struct {
 		name    string

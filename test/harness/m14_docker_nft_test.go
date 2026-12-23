@@ -262,20 +262,24 @@ func (r *dnftRun) foreignTable(t *testing.T) {
 }
 
 // reloadUnderScan: UFW drops its rules for a moment at each reload and lets
-// everything pass while it is off. Darkpanel's table stays.
+// everything pass while it is off. Darkpanel's table stays, and closes what is
+// forwarded. What docker-proxy serves is UFW's alone, like every port of the host.
 func (r *dnftRun) reloadUnderScan(t *testing.T) {
 	r.begin(t, dnftNFT)
 	w := r.watch(t)
 	for i := range 10 {
-		w.event(t, fmt.Sprintf("ufw reload %d", i+1))
+		w.ufw(t, fmt.Sprintf("ufw reload %d", i+1), dnftUFWLoads)
 		r.root(t, "ufw reload")
+		w.event(t, fmt.Sprintf("ufw reload %d is over", i+1))
 	}
 	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo ufw --force enable") })
-	w.event(t, "ufw disable")
+	w.ufw(t, "ufw disable", dnftUFWLoads)
 	r.root(t, "ufw disable")
+	w.ufw(t, "UFW is off", dnftUFWIsOff)
 	r.pause(t, 5*time.Second)
-	w.event(t, "ufw enable")
+	w.ufw(t, "ufw enable", dnftUFWLoads)
 	r.root(t, "ufw --force enable")
+	w.event(t, "UFW is on")
 	r.pause(t, 5*time.Second)
 	r.scanned(t)
 	w.closed(t)
