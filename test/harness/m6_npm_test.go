@@ -1231,6 +1231,11 @@ func (r *m6nRun) unansweredStaticForward(t *testing.T) {
 	if err != nil || ch.State != core.StateCompleted {
 		t.Fatalf("npm.proxyhost.add forwarding to %s: %v %s %+v", name, err, ch.State, ch.Error)
 	}
+	// The monitors that Darkpanel suggests leave out a proxy host that is off, so every answer has to say so.
+	var made npm.ProxyHostView
+	if err := json.Unmarshal(ch.Output, &made); err != nil || !made.Enabled {
+		t.Errorf("npm.proxyhost.add answers %s (%v), want a proxy host that NPM calls enabled", ch.Output, err)
+	}
 	m3dDocker(r.ctx, t, v, "rm", "-f", helper)
 	m3dDocker(r.ctx, t, v, "network", "create", network)
 
