@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
-import { plansDefault, reposDefault, restoreCopyResult, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoresDefault, snapshotLs, snapshotsDefault, snapshotsRebuilt } from "@/modules/m12-fixtures"
+import { plansDefault, reposDefault, restoreCopyResult, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoresDefault, snapshotLs, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
 
@@ -262,6 +262,18 @@ describe("in place", () => {
   }, 20_000)
 })
 
+test("a snapshot that lacks files says so, and what a volume loses by it", async () => {
+  const { user } = setup({ [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsIncomplete }) })
+  let form = await restore(user, "5c0d7e21")
+  expect(within(form).queryByText("Incomplete snapshot")).toBeNull()
+  await user.keyboard("{Escape}")
+  form = await restore(user, "c02e9f17")
+  const warning = within(form).getByText("Incomplete snapshot").parentElement!
+  expect(warning.textContent).toContain("It lacks files that restic could not read. An older one may have them.")
+  await user.click(mode("Restore in place"))
+  expect(within(form).getByText("Files the snapshot does not hold are deleted, also those restic could not read.")).toBeTruthy()
+})
+
 describe("an unconfirmed dump", () => {
   const rebuilt = { [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsRebuilt }) }
 
@@ -305,6 +317,15 @@ describe("from the snapshot browser", () => {
     await screen.findByRole("button", { name: "Apply" })
     expect(planned[0]!.input).toEqual({ repo: "dst-01", snapshot: "a81d33e0f2c4", paths: ["/config"] })
   }, 20_000)
+
+  test("a snapshot that lacks files says so", async () => {
+    const { user } = setup({ [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsIncomplete }) })
+    await user.click(await screen.findByRole("link", { name: "Browse snapshot a81d33e0" }))
+    expect(await screen.findByRole("heading", { name: "Snapshot a81d33e0" })).toBeTruthy()
+    expect(screen.getByText("Incomplete")).toBeTruthy()
+    await user.click(await screen.findByRole("link", { name: "config/" }))
+    expect(screen.getByText("Incomplete")).toBeTruthy()
+  })
 
   test("a folder of a volume is restored only as a copy", async () => {
     const { user, planned } = setup()

@@ -107,7 +107,7 @@ function Overwritten({ snapshot, kind, paths, folder }: { snapshot: Snapshot; ki
     volume: [
       `Volume ${name} is replaced`,
       ...(folder === undefined ? [] : [`The whole volume, not only ${folder}: a folder is restored alone only as a copy.`]),
-      "Files the snapshot does not hold are deleted.",
+      snapshot.incomplete === true ? "Files the snapshot does not hold are deleted, also those restic could not read." : "Files the snapshot does not hold are deleted.",
       "Containers that use the volume stop meanwhile.",
       "Darkpanel first takes a pre-restore snapshot of the volume.",
     ],
@@ -228,6 +228,12 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
             <DialogDescription className="sr-only">Pick how the snapshot is restored.</DialogDescription>
           </DialogHeader>
           <SnapshotSummary snapshot={snapshot} />
+          {snapshot.incomplete === true && (
+            <Alert variant="warning">
+              <AlertTitle as="h3">Incomplete snapshot</AlertTitle>
+              <AlertDescription>It lacks files that restic could not read. An older one may have them.</AlertDescription>
+            </Alert>
+          )}
           {unconfirmed && (
             <Alert variant="warning">
               <AlertTitle as="h3">Not confirmed complete</AlertTitle>

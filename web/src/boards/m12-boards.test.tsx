@@ -28,6 +28,7 @@ const STATES = [
   "UI-2 Backups: running",
   "UI-2 Backups: failed run",
   "UI-2 Backups: snapshot browser",
+  "UI-2 Backups: incomplete snapshots",
   "UI-2 Backups: unconfirmed database snapshots",
   "UI-2 Backups: restored copies",
   "UI-2 Backups: loading and error",
@@ -38,6 +39,7 @@ const STATES = [
   "UI-4 Restore: copy",
   "UI-4 Restore: in place files",
   "UI-4 Restore: in place database",
+  "UI-4 Restore: incomplete volume",
   "UI-4 Restore: unconfirmed database",
   "UI-4 Restore: no space",
   "UI-4 Restore: running",
@@ -107,6 +109,8 @@ describe("M12 boards", () => {
 
     expect(within(worst).getByText("Showing 6 of 12 restored copies")).toBeTruthy()
 
+    const incomplete = screen.getByRole("region", { name: "UI-2 Backups: incomplete snapshots" })
+    expect(within(incomplete).getAllByText("Incomplete")).toHaveLength(2)
     const rebuilt = screen.getByRole("region", { name: "UI-2 Backups: unconfirmed database snapshots" })
     expect(within(rebuilt).getAllByText("Not confirmed complete")).toHaveLength(2)
     const unconfirmed = screen.getByRole("region", { name: "UI-4 Restore: unconfirmed database" })

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, test, vi } from "vitest"
 import type { Change, Scope } from "@/api/types"
-import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
@@ -105,6 +105,7 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
   ["viewer", {}, "read", () => screen.findByRole("table", { name: "Snapshots" })],
   ["running", { [read("plan.list")]: ok({ plans: plansRunning }) }, "operate", () => screen.findByText("Running")],
   ["unconfirmed", { [read("snapshot.list")]: ok({ snapshots: snapshotsRebuilt }) }, "admin", () => screen.findAllByText("Not confirmed complete")],
+  ["incomplete", { [read("snapshot.list")]: ok({ snapshots: snapshotsIncomplete }) }, "admin", () => screen.findAllByText("Incomplete")],
   [
     "worst case",
     { [read("repo.list")]: ok({ repos: reposWorst }), [read("plan.list")]: ok({ plans: plansWorst.slice(0, 20) }), [read("snapshot.list")]: ok({ snapshots: snapshotsWorst.slice(0, 20), cursor: "p2" }) },
@@ -155,6 +156,15 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
   ["restore a copy", {}, "admin", () => restore("a81d33e0")],
   ["restore in place", {}, "admin", () => restore("a81d33e0", "Restore in place")],
   ["restore a database in place", {}, "admin", () => restore("4f9c2a1b", "Restore in place")],
+  [
+    "restore an incomplete volume",
+    { [read("snapshot.list")]: ok({ snapshots: snapshotsIncomplete }) },
+    "admin",
+    async () => {
+      await restore("c02e9f17", "Restore in place")
+      await screen.findByText("Incomplete snapshot")
+    },
+  ],
   [
     "restore an unconfirmed database",
     { [read("snapshot.list")]: ok({ snapshots: snapshotsRebuilt }) },

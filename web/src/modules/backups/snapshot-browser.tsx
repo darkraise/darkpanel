@@ -6,6 +6,7 @@ import { Button } from "darkraise-ui/components/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
 import { MorePages, ReadState } from "@/components/section"
+import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes, formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -79,6 +80,11 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold" tabIndex={-1} {...{ [FALLBACK_FOCUS]: "" }}>{`Snapshot ${shortId(snapshot)}`}</h2>
         {note !== "" && <p className="text-sm wrap-anywhere text-muted-foreground">{note}</p>}
+        {row?.incomplete === true && (
+          <div>
+            <StatusPill status="warn" label="Incomplete" />
+          </div>
+        )}
       </div>
       <nav aria-label="Path" className="flex flex-wrap items-center gap-1 font-mono text-sm">
         {trail.map((c, i) => (

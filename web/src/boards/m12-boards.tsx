@@ -681,6 +681,7 @@ function SnapshotsTable({ snapshots, total }: { snapshots: fx.M12Snapshot[]; tot
                   <span className="font-mono text-xs">
                     <Truncated text={sourceName(s)} />
                   </span>
+                  {s.incomplete === true && <StatusPill status="warn" label="Incomplete" />}
                   {s.unconfirmed === true && <StatusPill status="warn" label="Not confirmed complete" />}
                 </div>
               </TableCell>
@@ -1144,6 +1145,11 @@ function BackupsBoard() {
           <Button variant="outline">Restore this folder</Button>
         </Actions>
       </State>
+      <State id="m12-bk-incomplete" heading="UI-2 Backups: incomplete snapshots">
+        <SectionTitle title="Snapshots" />
+        <SnapshotsTable snapshots={fx.snapshotsIncomplete} />
+        <p className="text-sm text-muted-foreground">An incomplete snapshot lacks files that restic could not read. An older one may have them.</p>
+      </State>
       <State id="m12-bk-unconfirmed" heading="UI-2 Backups: unconfirmed database snapshots">
         <SectionTitle title="Snapshots" />
         <SnapshotsTable snapshots={fx.snapshotsRebuilt} />
@@ -1315,6 +1321,30 @@ function RestoreBoard() {
             <Button variant="destructive" disabled>
               Restore in place
             </Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-rs-incomplete" heading="UI-4 Restore: incomplete volume">
+        <DialogFrame title="Restore a snapshot">
+          <SnapshotSummary s={fx.snapshotsIncomplete[1]!} />
+          <Alert variant="warning">
+            <AlertTitle>Incomplete snapshot</AlertTitle>
+            <AlertDescription>It lacks files that restic could not read. An older one may have them.</AlertDescription>
+          </Alert>
+          <ModeChoice inplace />
+          <Alert variant="warning">
+            <AlertTitle>Volume shop_uploads is replaced</AlertTitle>
+            <AlertDescription>
+              <span className="block">Files the snapshot does not hold are deleted, also those restic could not read.</span>
+              <span className="block">Containers that use the volume stop meanwhile.</span>
+              <span className="block">Darkpanel first takes a pre-restore snapshot of the volume.</span>
+              <span className="block">It cannot be undone: that snapshot is the way back.</span>
+            </AlertDescription>
+          </Alert>
+          <StepUpNote what="Restoring in place" />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button>Review change</Button>
           </Actions>
         </DialogFrame>
       </State>

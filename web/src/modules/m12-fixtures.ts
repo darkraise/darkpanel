@@ -380,6 +380,7 @@ export interface M12Snapshot {
   source: string
   size: number
   preRestoreOf?: string
+  incomplete?: boolean
   unconfirmed?: boolean
 }
 
@@ -388,6 +389,13 @@ export const snapshotsDefault: M12Snapshot[] = [
   { id: "c02e9f17b8a1", time: at(60 * 7), plan: "nightly-files", kind: "volume", source: "volume shop_uploads", size: 1_380_000_000 },
   { id: "4f9c2a1b7d55", time: at(60 * 6), plan: "databases", kind: "db", source: "shop-db/shop", size: 48_200_000 },
   { id: "9e7b1c04aa3f", time: at(60 * 30), kind: "files", source: "/srv/www", size: 3_990_000_000, preRestoreOf: "nightly-files" },
+]
+
+// snapshotsIncomplete follow runs that could not read every file.
+export const snapshotsIncomplete: M12Snapshot[] = [
+  { ...snapshotsDefault[0]!, incomplete: true },
+  { ...snapshotsDefault[1]!, incomplete: true },
+  { ...snapshotsDefault[0]!, id: "5c0d7e21b9f6", time: at(60 * 31) },
 ]
 
 // snapshotsRebuilt is what a rebuilt host lists after it attached its old

@@ -68,6 +68,8 @@ export interface Snapshot {
   source: string
   size: number
   preRestoreOf?: string
+  // restic could not read every file when it was taken.
+  incomplete?: boolean
   unconfirmed?: boolean
 }
 

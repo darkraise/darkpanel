@@ -309,6 +309,7 @@ function SnapshotsTable({ hostId, repo, snapshots, onRestore }: { hostId: string
                   <span className="max-w-full font-mono text-xs">
                     <Truncated text={sourceName(s)} width="28ch" />
                   </span>
+                  {s.incomplete === true && <StatusPill status="warn" label="Incomplete" />}
                   {s.unconfirmed === true && <StatusPill status="warn" label="Not confirmed complete" />}
                 </div>
               </TableCell>
@@ -379,6 +380,9 @@ function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]
         <p className="text-sm text-muted-foreground">No snapshots yet. The first run of a plan makes them.</p>
       ) : (
         <SnapshotsTable hostId={hostId} repo={repo} snapshots={snapshots} onRestore={onRestore && ((snapshot) => onRestore({ repo, snapshot }))} />
+      )}
+      {snapshots.some((s) => s.incomplete === true) && (
+        <p className="text-sm text-muted-foreground">An incomplete snapshot lacks files that restic could not read. An older one may have them.</p>
       )}
       {snapshots.some((s) => s.unconfirmed === true) && (
         <p className="text-sm text-muted-foreground">This host has no record of these dumps, so nothing tells whether they finished.</p>
