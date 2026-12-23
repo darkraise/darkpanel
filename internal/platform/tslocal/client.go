@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -150,6 +151,7 @@ type Status struct {
 // peer relay when PeerRelay is set (tailscaled 1.86 and later).
 type PeerStatus struct {
 	ID             string
+	PublicKey      string // the node key, which a repeated login changes
 	HostName       string
 	DNSName        string
 	OS             string
@@ -270,6 +272,33 @@ func (p Prefs) MarshalJSON() ([]byte, error) {
 	return json.Marshal(out)
 }
 
+// TailscaleControl is Tailscale's own control server, where a node goes whose preferences name none.
+const TailscaleControl = "https://controlplane.tailscale.com"
+
+// ControlServer is the control server p names, as scheme and host in lower case, without the port that goes with the
+// scheme. It is TailscaleControl for none and for login.tailscale.com, which tailscaled takes for the same server, and
+// p's own text when that is no URL with a host.
+func ControlServer(p *Prefs) string {
+	if p.ControlURL == "" {
+		return TailscaleControl
+	}
+	u, err := url.Parse(p.ControlURL)
+	if err != nil || u.Host == "" {
+		return p.ControlURL
+	}
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	if u.Scheme == "https" && host == "login.tailscale.com" {
+		return TailscaleControl
+	}
+	return u.Scheme + "://" + host
+}
+
 // Prefs reads the node's preferences.
 func (c *Client) Prefs(ctx context.Context) (*Prefs, error) {
 	var p Prefs
@@ -374,5 +403,16 @@ func (c *Client) LoginInteractive(ctx context.Context) error {
 // Logout logs the node out of its tailnet.
 func (c *Client) Logout(ctx context.Context) error {
 	_, err := c.send(ctx, http.MethodPost, "/localapi/v0/logout", nil, http.StatusNoContent)
+	return err
+}
+
+// DropProfile deletes the node's login and preferences on this host alone. Unlike Logout it needs no answer of the
+// control server, which goes on listing the node. A node that has stored no login is left as it is.
+func (c *Client) DropProfile(ctx context.Context) error {
+	var p struct{ ID string }
+	if err := c.getJSON(ctx, http.MethodGet, "/localapi/v0/profiles/current", &p); err != nil || p.ID == "" {
+		return err
+	}
+	_, err := c.send(ctx, http.MethodDelete, "/localapi/v0/profiles/"+url.PathEscape(p.ID), nil, http.StatusNoContent)
 	return err
 }

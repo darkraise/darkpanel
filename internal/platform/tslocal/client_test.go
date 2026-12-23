@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -52,7 +53,7 @@ func newFakeTailscaled(t *testing.T, mux *http.ServeMux) *Client {
 const tsStatusJSON = `{
   "Version": "1.102.0-t1234", "TUN": true, "BackendState": "Running", "AuthURL": "",
   "TailscaleIPs": ["100.101.102.103", "fd7a:115c:a1e0::1"],
-  "Self": {"ID": "nSelf", "HostName": "vps", "DNSName": "vps.tail1234.ts.net.", "OS": "linux",
+  "Self": {"ID": "nSelf", "PublicKey": "nodekey:5e1f", "HostName": "vps", "DNSName": "vps.tail1234.ts.net.", "OS": "linux",
     "TailscaleIPs": ["100.101.102.103"], "Tags": ["tag:server"], "Online": true, "Relay": "fra"},
   "Health": [], "MagicDNSSuffix": "tail1234.ts.net",
   "CurrentTailnet": {"Name": "example.com", "MagicDNSSuffix": "tail1234.ts.net", "MagicDNSEnabled": true},
@@ -78,7 +79,7 @@ func TestStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.BackendState != "Running" || s.Self.DNSName != "vps.tail1234.ts.net." || s.TailscaleIPs[1] != netip.MustParseAddr("fd7a:115c:a1e0::1") ||
+	if s.BackendState != "Running" || s.Self.PublicKey != "nodekey:5e1f" || s.Self.DNSName != "vps.tail1234.ts.net." || s.TailscaleIPs[1] != netip.MustParseAddr("fd7a:115c:a1e0::1") ||
 		s.CurrentTailnet.Name != "example.com" || s.ExitNodeStatus.ID != "nA" {
 		t.Fatalf("status = %+v", s)
 	}
@@ -310,6 +311,56 @@ func TestLoginInteractive(t *testing.T) {
 	var ae *APIError
 	if err := c.LoginInteractive(t.Context()); !errors.As(err, &ae) || ae.StatusCode != http.StatusForbidden || ae.Message != "login access denied" || calls.Load() != 2 {
 		t.Fatalf("refused login-interactive = %v (calls %d), want an APIError 403 with the message", err, calls.Load())
+	}
+}
+
+// TestDropProfile: the profile in use is deleted by its id, and a node that never stored one is left alone.
+func TestDropProfile(t *testing.T) {
+	current, deleted, status := `{"ID":"14d0","Name":"alice","ControlURL":"https://hs.example.com"}`, []string{}, http.StatusNoContent
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /localapi/v0/profiles/current", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, current) })
+	mux.HandleFunc("DELETE /localapi/v0/profiles/{id}", func(w http.ResponseWriter, r *http.Request) {
+		deleted = append(deleted, r.PathValue("id"))
+		w.WriteHeader(status)
+	})
+	c := newFakeTailscaled(t, mux)
+	if err := c.DropProfile(t.Context()); err != nil || !slices.Equal(deleted, []string{"14d0"}) {
+		t.Fatalf("drop = %v, deleted %q; want profile 14d0 deleted", err, deleted)
+	}
+	status = http.StatusInternalServerError
+	var refused *APIError
+	if err := c.DropProfile(t.Context()); !errors.As(err, &refused) {
+		t.Errorf("drop that tailscaled refuses = %v, want its answer", err)
+	}
+	current, deleted = `{"ID":"","Name":"","ControlURL":""}`, nil
+	if err := c.DropProfile(t.Context()); err != nil || deleted != nil {
+		t.Errorf("drop without a stored profile = %v, deleted %q; want nothing done", err, deleted)
+	}
+}
+
+func TestControlServer(t *testing.T) {
+	for named, want := range map[string]string{
+		"":                                    TailscaleControl,
+		"https://controlplane.tailscale.com":  TailscaleControl,
+		"https://controlplane.tailscale.com/": TailscaleControl,
+		"https://login.tailscale.com":         TailscaleControl,
+		"HTTPS://Login.Tailscale.com:443/":    TailscaleControl,
+		// Without TLS nothing shows that Tailscale answers there.
+		"http://login.tailscale.com":        "http://login.tailscale.com",
+		"http://controlplane.tailscale.com": "http://controlplane.tailscale.com",
+		"https://hs.example.com":            "https://hs.example.com",
+		"https://HS.Example.com/":           "https://hs.example.com",
+		"https://hs.example.com:443":        "https://hs.example.com",
+		"https://hs.example.com:8443/a?b":   "https://hs.example.com:8443",
+		"http://hs.example.com:80":          "http://hs.example.com",
+		"http://hs.example.com:443":         "http://hs.example.com:443",
+		"https://[fd00::1]:443":             "https://[fd00::1]",
+		"hs.example.com":                    "hs.example.com",
+		"https://%zz":                       "https://%zz",
+	} {
+		if got := ControlServer(&Prefs{ControlURL: named}); got != want {
+			t.Errorf("ControlServer of %q = %q, want %q", named, got, want)
+		}
 	}
 }
 
