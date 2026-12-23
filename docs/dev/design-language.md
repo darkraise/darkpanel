@@ -40,6 +40,7 @@ share) are helpers, not components. `status` is always `"ok" | "warn" | "error" 
 | `Gauge` | A radial view of a value against its limit | `value`, `max`, `label`, `unit?` |
 | `UsageBar` | A segmented bar showing used of total, with the figures | `used`, `total`, `label`, `unit?` |
 | `StatusDonut` | The share of each state, such as Docker containers or rollout outcomes | `segments: {status, label, value}[]`, `label` |
+| `DayStrip` | A bar for each day in UTC that tells days up, with downtime, not measured and paused apart by height and colour; its name counts them | `days: {day, up, down, unmeasured, paused}[]`, `label` |
 | `ResourceCard` | One resource: icon tile, title, status, figures, actions | `icon`, `title`, `status`, `figures?`, `actions?`, `children?` |
 | `Stepper` | The progress of a change: `ChangeDialog`, the change page, reboot and Docker install | `steps: {id, label}[]`, `current`, `failed?`, `done?` |
 | `InfoTip` | Explanation behind an info button; opens on hover, keyboard focus or tap | `label`, `icon?`, `children` |
