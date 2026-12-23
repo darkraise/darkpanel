@@ -16,10 +16,12 @@ import (
 )
 
 // wgHost sends by its table as the kernel does, a packet with a mark that marked
-// knows by the table of that mark, and reads its WireGuard interfaces.
+// knows or from an address that from knows by the table there, and reads its
+// WireGuard interfaces.
 type wgHost struct {
 	*gHost
 	marked     map[uint32][]netstat.Route
+	from       map[netip.Addr][]netstat.Route
 	tunnels    []wg.Device
 	unread     error // why the peers cannot be read
 	controller bool  // darkpanel-controller.service runs here
@@ -35,6 +37,8 @@ func (h *wgHost) WireGuards() ([]wg.Device, error) {
 func (h *wgHost) RouteGet(q netstat.RouteQuery) (netstat.Route, error) {
 	table := h.table
 	if t, ok := h.marked[q.Mark]; ok {
+		table = t
+	} else if t, ok := h.from[q.Src]; ok {
 		table = t
 	}
 	for _, i := range h.ifaces {
@@ -207,8 +211,10 @@ func TestWireGuardInterface(t *testing.T) {
 func TestWireGuardAsToday(t *testing.T) {
 	ssh := wgSSH("192.0.2.1:22", "203.0.113.7:50000")
 	eth0 := wgRoute("0.0.0.0/0", "eth0")
-	agent, exit := wgSite("203.0.113.0/24").wgMark(1, eth0), wgSite("0.0.0.0/0")
-	agent.controller, exit.controller = true, true
+	agent, exit, half := wgSite("203.0.113.0/24").wgMark(1, eth0), wgSite("0.0.0.0/0"), wgSite("128.0.0.0/1")
+	agent.controller, exit.controller, half.controller = true, true, true
+	half.rules = []netstat.Rule{{Family: netstat.IPv4, Priority: 100, Table: 200, Src: netip.MustParsePrefix("192.0.2.1/32")}}
+	half.from = map[netip.Addr][]netstat.Route{netip.MustParseAddr("192.0.2.1"): {eth0}}
 	byRoute := wgOffice(wgSSH("203.0.113.65:22", "198.51.100.9:50000"))
 	byRoute.table = append(byRoute.table, netstat.Route{Type: "local", Table: 255, Dst: netip.MustParsePrefix("203.0.113.64/28"), OutIface: "lo"})
 	for _, tt := range []struct {
@@ -225,6 +231,8 @@ func TestWireGuardAsToday(t *testing.T) {
 		{"an agent in a site's range, answers kept on eth0 by a mark", agent, wgAgents("", "203.0.113.7"), "7443",
 			"agent link from 203.0.113.7 to 192.0.2.1:7443 on eth0: drop"},
 		{"an agent, all addresses through the tunnel", exit, wgAgents("", "203.0.113.7"), "7443",
+			"agent link from 203.0.113.7 to 192.0.2.1:7443 on eth0: drop"},
+		{"an agent, half of all addresses through the tunnel, eth0's own answers kept there", half, wgAgents("", "203.0.113.7"), "7443",
 			"agent link from 203.0.113.7 to 192.0.2.1:7443 on eth0: drop"},
 		{"an address that only a local route holds", byRoute, nil, "22",
 			"203.0.113.65 is not an address of this host"},

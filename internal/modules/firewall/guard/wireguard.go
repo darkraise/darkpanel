@@ -90,7 +90,16 @@ func (r *router) carrier(p fwstate.Packet) (wg.Device, wg.Peer, bool) {
 			continue
 		}
 		own := r.own(d, p.Family)
-		if (slices.Contains(own, p.Dst) || p.Dst.IsUnspecified() && len(own) > 0) && r.repliesBy(d.Name, p) {
+		var from []netip.Addr
+		switch {
+		case slices.Contains(own, p.Dst):
+			from = []netip.Addr{p.Dst}
+		case p.Dst.IsUnspecified() && len(own) > 0:
+			from = r.wildcardDsts(own[0])
+		default:
+			continue
+		}
+		if r.repliesBy(d.Name, p, from...) {
 			return d, peer, true
 		}
 	}
@@ -98,10 +107,10 @@ func (r *router) carrier(p fwstate.Packet) (wg.Device, wg.Peer, bool) {
 }
 
 // repliesBy reports whether every reply to the incoming packet p leaves through
-// iface: without a mark and with each mark that a policy rule asks for. A rule
-// that selects by the user, the type of service or the port of the client, none
-// of which is known here, may send a reply anywhere.
-func (r *router) repliesBy(iface string, p fwstate.Packet) bool {
+// iface: from each of the addresses from, without a mark and with each mark that
+// a policy rule asks for. A rule that selects by the user, the type of service or
+// the port of the client, none of which is known here, may send a reply anywhere.
+func (r *router) repliesBy(iface string, p fwstate.Packet, from ...netip.Addr) bool {
 	policy := r.routeCuts(p.Family == fwstate.V6)
 	if policy.rulesWhy != "" {
 		return false
@@ -115,14 +124,12 @@ func (r *router) repliesBy(iface string, p fwstate.Packet) bool {
 			marks = append(marks, rule.FwMark)
 		}
 	}
-	q := netstat.RouteQuery{Dst: p.Src}
-	if !p.Dst.IsUnspecified() {
-		q.Src = p.Dst
-	}
-	q = r.selectors(q, p.Proto, p.DstPort, 0)
-	for _, q.Mark = range marks {
-		if rt, err := r.host.RouteGet(q); err != nil || rt.OutIface != iface {
-			return false
+	q := r.selectors(netstat.RouteQuery{Dst: p.Src}, p.Proto, p.DstPort, 0)
+	for _, q.Src = range from {
+		for _, q.Mark = range marks {
+			if rt, err := r.host.RouteGet(q); err != nil || rt.OutIface != iface {
+				return false
+			}
 		}
 	}
 	return true
@@ -141,7 +148,7 @@ func (r *router) dead(p fwstate.Packet) bool {
 	}
 	return slices.ContainsFunc(r.f.wireguards, func(d wg.Device) bool {
 		_, bits := peerOf(d, p.Src)
-		return bits < 0 && r.repliesBy(d.Name, p)
+		return bits < 0 && r.repliesBy(d.Name, p, p.Dst)
 	})
 }
 
