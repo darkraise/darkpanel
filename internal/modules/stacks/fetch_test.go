@@ -241,6 +241,34 @@ func TestFetchSendsTheStoredToken(t *testing.T) {
 	}
 }
 
+// ssh gets the stack's own key, for the first clone and for every later fetch.
+func TestFetchSignsInWithTheStacksKey(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	presented, _ := hostLine(t, "git.example.com")
+	git := &fakeGit{head: headSHA, presents: presented}
+	var keys []string
+	r.run.gitRun = func(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
+		if a := cmd.Args; a[0] == "clone" || len(a) > 2 && a[2] == "fetch" {
+			_, after, _ := strings.Cut(cmd.Env["GIT_SSH_COMMAND"], " -i ")
+			path, _, _ := strings.Cut(after, " ")
+			key, err := os.ReadFile(path) //nolint:gosec // G304: the path is the one git is given
+			if err != nil {
+				t.Errorf("the key of %v: %v", cmd.Args, err)
+			}
+			keys = append(keys, string(key))
+		}
+		return git.run(ctx, cmd)
+	}
+	r.done(refCreate, shopSSH)
+	r.fetch(ctx, "shop")
+	r.fetch(ctx, "shop")
+	want := string(r.privateKey("shop"))
+	if len(keys) != 2 || want == "" || keys[0] != want || keys[1] != want {
+		t.Errorf("ssh was given %d keys, and not the stack's own each time", len(keys))
+	}
+}
+
 func TestFetchHostKey(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)
