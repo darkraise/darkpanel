@@ -34,11 +34,19 @@ func (m module) dataDelete() core.ActionDef {
 
 type removeHandler struct{ m module }
 
-// prepare refuses only what would fail: a server in any state can be removed, also one that a cut-off change left.
+// prepare refuses what would fail or leave something behind that nobody could remove: a server in any state can be
+// removed, also one that a cut-off change left, but not one that is still published.
 func (h removeHandler) prepare(ctx context.Context, env core.Env) (*row, objects, error) {
 	r, err := h.m.deployed(ctx, env)
 	if err != nil {
 		return nil, objects{}, err
+	}
+	proxy, err := proxyOf(ctx, env.DB)
+	if err != nil {
+		return nil, objects{}, err
+	}
+	if proxy == wire.ProxyNPM {
+		return nil, objects{}, refuse(errcode.HeadscaleInUse, "%s is still published through Nginx Proxy Manager; stop publishing it first", r.Domain)
 	}
 	o, err := h.m.objects(ctx)
 	if err != nil {

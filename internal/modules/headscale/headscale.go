@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
 )
@@ -30,8 +31,13 @@ func (m module) Manifest() core.Manifest {
 		DefaultEnabled: true,
 		Actions:        slices.Concat(m.serverActions(), m.manageActions(), m.careActions(), controller.Actions()),
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
-		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations()},
+		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations(), core.SideController: controllerMigrations()},
 	}
+}
+
+// Controller contributes the service that watches the servers of the fleet.
+func (module) Controller(deps ext.Deps) ([]ext.Route, []ext.Service, error) {
+	return nil, controller.Services(deps), nil
 }
 
 // dockerCheck says what an admin has to do on a host whose Docker Engine cannot be used.

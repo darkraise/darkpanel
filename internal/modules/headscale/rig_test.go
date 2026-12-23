@@ -30,6 +30,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi/fake"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
+	"github.com/darkraise/darkpanel/internal/modules/npm"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
@@ -488,7 +489,8 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	if _, err := store.Migrate(ctx, r.db, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "b"), Keep: 5, Now: rigT0},
-		set, []store.MigrationSet{{Module: ID, FS: agentMigrations()}, {Module: backups.ID, FS: backups.Module().Manifest().Migrations[core.SideAgent]}}); err != nil {
+		set, []store.MigrationSet{{Module: ID, FS: agentMigrations()}, {Module: backups.ID, FS: backups.Module().Manifest().Migrations[core.SideAgent]},
+			{Module: npm.ID, FS: npm.Module().Manifest().Migrations[core.SideAgent]}}); err != nil {
 		t.Fatal(err)
 	}
 	r.open()

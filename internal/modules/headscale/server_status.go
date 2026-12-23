@@ -8,8 +8,10 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
+	"github.com/darkraise/darkpanel/internal/modules/npm"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -50,8 +52,15 @@ func (m module) keptStatus(ctx context.Context) (wire.Status, error) {
 	return out, nil
 }
 
-// proxyOf is how devices reach the server.
-func proxyOf(context.Context, *store.DB) (string, error) { return wire.ProxyOwn, nil }
+// proxyOf is how devices reach the server. What Darkpanel reserved in Nginx Proxy Manager says so, also while that is
+// stopped or after somebody deleted the proxy host there.
+func proxyOf(ctx context.Context, db *store.DB) (string, error) {
+	name, err := npm.ReservedFor(ctx, db, controller.ActionPublish)
+	if err != nil || name == "" {
+		return wire.ProxyOwn, err
+	}
+	return wire.ProxyNPM, nil
+}
 
 // status asks the server of r for what it can say within statusTime.
 func (m module) status(ctx context.Context, env core.Env, r *row) (wire.Status, error) {

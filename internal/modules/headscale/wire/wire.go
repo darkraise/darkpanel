@@ -2,7 +2,10 @@
 // controller and other modules share.
 package wire
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // The phases of a server.
 const (
@@ -121,6 +124,20 @@ type Status struct {
 	LastError   string     `json:"lastError" jsonschema_description:"Why the server does not run, such as the last line of its log; at most 300 characters."`
 	DataMissing bool       `json:"dataMissing" jsonschema_description:"Whether the server's data is gone too, so that it cannot be started again before a backup is restored."`
 	KeptData    *KeptData  `json:"keptData" jsonschema:"nullable" jsonschema_description:"What the volume of an earlier server holds; null without one."`
+}
+
+// Update is the release that an update would bring, "" when the server runs the pinned one.
+func (s Status) Update() string {
+	if !s.Deployed || s.Image == s.PinnedImage {
+		return ""
+	}
+	return ReleaseOf(s.PinnedImage)
+}
+
+// ReleaseOf is the release that an image reference of the module names, such as "0.29.9".
+func ReleaseOf(image string) string {
+	name, _, _ := strings.Cut(image, "@")
+	return name[strings.LastIndexByte(name, ':')+1:]
 }
 
 // KeptData is a volume without a server.

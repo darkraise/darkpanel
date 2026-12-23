@@ -1,0 +1,98 @@
+{
+  "name": "headscale.host.list",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostInput",
+    "$defs": {
+      "HostInput": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the server."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Hosts",
+    "$defs": {
+      "Host": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "description": "Id of the host."
+          },
+          "name": {
+            "type": "string",
+            "description": "The host's name."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "joined",
+              "ready",
+              "missing",
+              "elsewhere",
+              "starting",
+              "offline",
+              "old",
+              "off"
+            ],
+            "description": "joined: it is in this network; ready: it can join; missing: Tailscale is not installed; elsewhere: it is signed in to another server, or to an earlier one of this name; starting: Tailscale is still starting; old: its agent does not know the module; off: the Tailscale module is turned off there."
+          },
+          "server": {
+            "type": "string",
+            "description": "The control server it is signed in to; empty when it is signed out or was not asked."
+          },
+          "node": {
+            "type": "string",
+            "description": "Its device's id at this server; empty when it has not joined."
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; agentOverTailnet: its agent last reached the controller through this network."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "name",
+          "state",
+          "server",
+          "node",
+          "notes"
+        ]
+      },
+      "Hosts": {
+        "properties": {
+          "hosts": {
+            "items": {
+              "$ref": "#/$defs/Host"
+            },
+            "type": "array",
+            "description": "The enrolled hosts by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hosts"
+        ]
+      }
+    }
+  }
+}

@@ -15,11 +15,15 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 )
 
-//go:embed migrations/agent/*.sql
-var agentMigrationsFS embed.FS
+//go:embed migrations
+var migrationsFS embed.FS
 
-func agentMigrations() fs.FS {
-	sub, err := fs.Sub(agentMigrationsFS, "migrations/agent")
+func agentMigrations() fs.FS { return migrationsOf("agent") }
+
+func controllerMigrations() fs.FS { return migrationsOf("controller") }
+
+func migrationsOf(side string) fs.FS {
+	sub, err := fs.Sub(migrationsFS, "migrations/"+side)
 	if err != nil {
 		// fs.Sub fails only for an invalid path, and this one is a constant.
 		panic(err)

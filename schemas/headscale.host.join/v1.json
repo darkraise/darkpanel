@@ -1,0 +1,73 @@
+{
+  "name": "headscale.host.join",
+  "version": 1,
+  "class": "composite",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/JoinInput",
+    "$defs": {
+      "JoinInput": {
+        "properties": {
+          "serverHostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the server."
+          },
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host to sign in."
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "description": "The tags it gets, each tag:\u003cname\u003e and in the policy's tagOwners."
+          },
+          "install": {
+            "type": "boolean",
+            "description": "Install Tailscale first."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "serverHostId",
+          "hostId",
+          "tags"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Joined",
+    "$defs": {
+      "Joined": {
+        "properties": {
+          "dnsName": {
+            "type": "string",
+            "description": "The host's name in the network."
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Its addresses in the network, IPv4 first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "dnsName",
+          "addresses"
+        ]
+      }
+    }
+  }
+}
