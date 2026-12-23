@@ -11,11 +11,14 @@ import (
 	"net"
 	"net/netip"
 	"runtime/debug"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/netguard"
 )
 
 const (
@@ -67,6 +70,45 @@ type Result struct {
 }
 
 func (r *Result) end(reason string) { r.Reason, r.Outcome = reason, Outcome(reason) }
+
+// Valid reports whether r can be the result of a check of kind. The controller believes no other: a host that somebody
+// took over can answer anything, and what it says is stored, shown and told to people.
+func (r Result) Valid(kind string) bool {
+	const longest = int(batchTime / time.Millisecond)
+	outcome := Outcome(r.Reason)
+	return outcome != "" && outcome == r.Outcome && r.StartedMs >= 0 && r.StartedMs <= longest && r.Ms >= 0 && r.Ms <= longest &&
+		r.Status >= 0 && r.Status <= 999 && // a server can answer any three digits
+		(r.Address == "" && r.Network == "" || validAddress(r.Address, r.Network)) &&
+		(r.FinalHost == "" || len(r.FinalHost) <= maxName && isHost(r.FinalHost) && !strings.ContainsFunc(r.FinalHost, unprintable)) &&
+		validFaults(r.Faults) && (r.Certificate == nil || (kind == KindHTTP || kind == KindTLS) && r.Certificate.valid())
+}
+
+func (c Certificate) valid() bool {
+	a, err := netip.ParseAddr(c.Address)
+	return err == nil && validAddress(c.Address, netguard.Network(a)) && c.Issuer == printable(c.Issuer) && validFaults(c.Faults) &&
+		Sendable(c.NotBefore).Equal(c.NotBefore) && Sendable(c.NotAfter).Equal(c.NotAfter)
+}
+
+// validAddress reports whether address is written as a check writes one and can be in network. Any address can be one of
+// the host itself.
+func validAddress(address, network string) bool {
+	a, err := netip.ParseAddr(address)
+	if err != nil || a.Zone() != "" || a.String() != address {
+		return false
+	}
+	actual := netguard.Network(a)
+	return network == actual || network == "local" || network == "nearby" && actual == "public"
+}
+
+// validFaults reports whether each of the faults is one that judge names, and none stands there twice.
+func validFaults(faults []string) bool {
+	for i, f := range faults {
+		if !slices.Contains(allFaults[:], f) || slices.Contains(faults[:i], f) {
+			return false
+		}
+	}
+	return true
+}
 
 // Runner runs batches. Those of one host share a Runner, and with it the pace of their starts and the number of open
 // checks. It holds next to nothing before its first batch.
@@ -242,6 +284,8 @@ func (p *probe) run(batch context.Context) {
 			p.answered()
 		}
 		if p.at.IsValid() {
+			// No check goes to an address with a zone, and in a redirect the zone is what the server likes.
+			p.at = netip.AddrPortFrom(p.at.Addr().WithZone(""), p.at.Port())
 			p.res.Address = p.at.Addr().String()
 			p.res.Network = p.network(batch, err == nil)
 		}

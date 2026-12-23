@@ -43,8 +43,8 @@ func (p *probe) website(ctx context.Context) error {
 			from = p.at.Addr()
 		}
 		p.res.FinalHost = ""
-		if !strings.EqualFold(next.Host, p.target.Host) {
-			p.res.FinalHost = next.Host
+		if host, _, _ := strings.Cut(next.Host, "%"); !strings.EqualFold(host, p.target.Host) { // without the zone of an address
+			p.res.FinalHost = host
 		}
 		to = *next
 	}

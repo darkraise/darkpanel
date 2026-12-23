@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -137,6 +138,7 @@ func TestRefusedAddresses(t *testing.T) {
 		"::", "::2", "::a9fe:a9fe", "::ffff:0:a9fe:a9fe", "64:ff9b:1::1", "64:ff9b::a9fe:a9fe", "2001::1", "2002:a9fe:a9fe::1",
 		"fe80::1", "fe80::a9fe:a9fe", "fec0::1", "ff02::1",
 		"fd00:ec2::254", "fd00:ec2::23", "fd20:ce::254", "fd00:c1::a9fe:a9fe", "fd00:42::42", "fd00:a9fe:a9fe::1",
+		"fe80::1%eth0", "2606:4700::1%eth0", "fe80::1% <b>",
 	}
 	behind, count := connections(t)
 	front := serve(t, http.HandlerFunc(redirector))
@@ -153,18 +155,23 @@ func TestRefusedAddresses(t *testing.T) {
 			}
 		}
 		name := fmt.Sprintf("refused%d.test", i)
+		redirected := url.QueryEscape((&url.URL{Scheme: "http", Host: literal}).String())
 		for what, c := range map[string]Check{
 			"a website":              {Kind: KindHTTP, Target: "http://" + name + ":" + behind},
 			"a port":                 {Kind: KindTCP, Target: name + ":" + behind},
 			"a machine":              {Kind: KindPing, Target: name},
 			"a redirect to the name": {Kind: KindHTTP, Target: "http://front.test:" + front + "/?u=http://" + name + ":" + behind},
-			"a redirect":             {Kind: KindHTTP, Target: "http://front.test:" + front + "/?u=http://" + literal},
-			"a stranger's redirect":  {Kind: KindHTTP, Target: "http://outside.test:" + front + "/?u=http://" + literal},
+			"a redirect":             {Kind: KindHTTP, Target: "http://front.test:" + front + "/?u=" + redirected},
+			"a stranger's redirect":  {Kind: KindHTTP, Target: "http://outside.test:" + front + "/?u=" + redirected},
 		} {
 			r := b.one(c)
 			b.want(what+" to "+a, r, AddressRefused)
-			if want := netip.MustParseAddr(a).Unmap().String(); r.Address != want {
+			// A zone names an interface of this host, and in a redirect it is what the server likes.
+			if want := netip.MustParseAddr(a).Unmap().WithZone("").String(); r.Address != want {
 				t.Errorf("%s to %s: the address is %q", what, a, r.Address)
+			}
+			if strings.Contains(r.FinalHost, "%") {
+				t.Errorf("%s to %s: the final host is %q", what, a, r.FinalHost)
 			}
 		}
 		// The dialer refuses it too, if nothing did before.

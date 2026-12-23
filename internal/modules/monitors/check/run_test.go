@@ -79,8 +79,8 @@ func mustRun(t *testing.T, r *Runner, in RunInput) []Result {
 		t.Fatalf("%d results for %d checks", len(out.Results), len(in.Checks))
 	}
 	for i, res := range out.Results {
-		if res.ID != in.Checks[i].ID {
-			t.Fatalf("result %d is of %s, want %s", i, res.ID, in.Checks[i].ID)
+		if res.ID != in.Checks[i].ID || !res.Valid(in.Checks[i].Kind) {
+			t.Fatalf("result %d is %+v, want a valid one of %s", i, res, in.Checks[i].ID)
 		}
 	}
 	return out.Results

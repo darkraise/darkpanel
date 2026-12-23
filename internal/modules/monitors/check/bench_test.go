@@ -105,9 +105,9 @@ func (b *bench) run(checks ...Check) []Result {
 	if _, err := json.Marshal(out); err != nil {
 		b.t.Errorf("the answer cannot be sent: %v", err)
 	}
-	for i, r := range out.Results {
-		if r.ID != fmt.Sprint("c", i) || r.Outcome != Outcome(r.Reason) || r.Outcome == "" || r.Faults == nil {
-			b.t.Errorf("check %d has a result of no proper shape: %+v", i, r)
+	for i, c := range checks {
+		if r := out.Results[i]; r.ID != c.ID || !r.Valid(c.Kind) || r.Faults == nil {
+			b.t.Errorf("check %d has a result that the controller would not take: %+v with %+v", i, r, r.Certificate)
 		}
 	}
 	return out.Results

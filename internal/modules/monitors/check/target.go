@@ -68,7 +68,7 @@ func ParseTarget(kind, target string) (Target, error) {
 	if len(target) > maxTarget {
 		return Target{}, fmt.Errorf("at most %d characters", maxTarget)
 	}
-	if strings.ContainsFunc(target, func(r rune) bool { return r <= ' ' || r > '~' }) {
+	if strings.ContainsFunc(target, unprintable) {
 		return Target{}, errors.New("only printable ASCII characters, without spaces")
 	}
 	var t Target
@@ -95,6 +95,9 @@ func ParseTarget(kind, target string) (Target, error) {
 	}
 	return t, nil
 }
+
+// unprintable reports whether r is a space or no printable ASCII character.
+func unprintable(r rune) bool { return r <= ' ' || r > '~' }
 
 func parseURL(s string) (Target, error) {
 	scheme, _, ok := strings.Cut(s, "://")

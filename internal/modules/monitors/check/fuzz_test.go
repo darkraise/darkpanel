@@ -67,7 +67,7 @@ func FuzzCertificate(f *testing.F) {
 	f.Add(join(good.redated(f, p.sub, "20200101000000Z", "99991231235959-0100").shown()), "shop.example.com", int64(0))
 	roots := x509.NewCertPool()
 	roots.AddCert(p.root.cert)
-	faults := []string{Expired, NotYetValid, WrongName, SelfSigned, UnknownAuthority, IncompleteChain, ExpiredIntermediate, InvalidChain}
+	faults := allFaults[:]
 	f.Fuzz(func(t *testing.T, der []byte, name string, seconds int64) {
 		shown, err := x509.ParseCertificates(der)
 		if err != nil || len(shown) == 0 {

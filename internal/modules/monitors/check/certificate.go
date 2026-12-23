@@ -23,13 +23,13 @@ type Certificate struct {
 
 // certificateOf describes the certificate leaf, whose chain ends at ends.
 func certificateOf(leaf *x509.Certificate, ends time.Time, faults []string, address string) *Certificate {
-	return &Certificate{NotBefore: sendable(leaf.NotBefore), NotAfter: sendable(ends), Issuer: issuerText(leaf),
+	return &Certificate{NotBefore: Sendable(leaf.NotBefore), NotAfter: Sendable(ends), Issuer: issuerText(leaf),
 		Faults: append([]string{}, faults...), Address: address}
 }
 
-// sendable is t in UTC and within the years 0 to 9999, the only ones JSON takes. A certificate can name an offset of 24
+// Sendable is t in UTC and within the years 0 to 9999, the only ones JSON takes. A certificate can name an offset of 24
 // hours, or with its offset lie outside those years, and would then spoil the answer for every check of its batch.
-func sendable(t time.Time) time.Time {
+func Sendable(t time.Time) time.Time {
 	first, last := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 	switch t = t.UTC(); {
 	case t.Before(first):
