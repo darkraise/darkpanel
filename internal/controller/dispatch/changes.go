@@ -166,10 +166,7 @@ func (d *Dispatcher) askAll(ctx context.Context, hosts []string, ask func(ctx co
 			if err == nil {
 				err = ask(cut, i, c)
 			}
-			if err != nil && ctx.Err() == nil && errors.Is(cut.Err(), context.DeadlineExceeded) {
-				err = errcode.Wrap(errcode.DeadlineExceeded, err, "host "+hostID+" did not answer within "+hostAnswer.String())
-			}
-			errs[i] = err
+			errs[i] = noAnswer(ctx, cut, err, hostID, hostAnswer)
 		})
 	}
 	wg.Wait()

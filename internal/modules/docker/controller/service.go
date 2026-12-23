@@ -30,8 +30,6 @@ const (
 	// ServiceName is the service's name; its audit actor is system:docker.imagecheck.
 	ServiceName = moduleID + ".imagecheck"
 	tick        = 20 * time.Second
-	// checkBudget is a check's own budget, its ApplyTimeout on the agent.
-	checkBudget = 5 * time.Minute
 	readTimeout = 20 * time.Second
 	planBudget  = 5 * time.Minute
 	// flightFor is how long a project whose automatic change the service
@@ -290,9 +288,7 @@ func (c *checker) startCheck(ctx context.Context, host string, answered func()) 
 // check runs docker.images.check on host and announces its updates; ok is
 // false when the host did not answer.
 func (c *checker) check(ctx context.Context, host string) bool {
-	cctx, cancel := context.WithTimeout(ctx, checkBudget)
-	defer cancel()
-	raw, err := c.deps.Dispatch.Read(cctx, checkPrincipal, host, refCheck, json.RawMessage(`{}`))
+	raw, err := c.deps.Dispatch.Read(ctx, checkPrincipal, host, refCheck, json.RawMessage(`{}`))
 	if err != nil {
 		c.log.Debug("docker: an image check did not answer", "host", host, "error", err)
 		return false

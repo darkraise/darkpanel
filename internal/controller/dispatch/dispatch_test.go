@@ -395,9 +395,9 @@ func (c budgetClient) Read(ctx context.Context, p core.Principal, a core.ActionR
 }
 
 // TestRefreshingReadBudget: a refreshing read runs past the synchronous
-// limit under its ApplyTimeout, set by the dispatcher and again by the
-// agent, writes only its module's table and leaves no change, plan or lock
-// behind; a plain read gets no budget.
+// limit under its ApplyTimeout on the agent and a little more in the
+// dispatcher, writes only its module's table and leaves no change, plan or
+// lock behind; a plain read gets no budget.
 func TestRefreshingReadBudget(t *testing.T) {
 	m := rfModule{waiting: make(chan struct{}, 1), seen: make(chan rfBudget, 4)}
 	h := newHarnessWith(t, m)
@@ -436,8 +436,8 @@ func TestRefreshingReadBudget(t *testing.T) {
 		t.Fatalf("refreshing read = %s, %v; want one cached row", a.out, a.err)
 	}
 	near := func(b rfBudget) bool { return b.set && b.ahead > 5*time.Minute-time.Minute && b.ahead <= 5*time.Minute }
-	if b := <-dispatched; !near(b) {
-		t.Errorf("the dispatcher handed the agent a budget of %+v, want about 5 min", b)
+	if b := <-dispatched; !b.set || b.ahead <= 5*time.Minute || b.ahead > 5*time.Minute+refreshMargin {
+		t.Errorf("the dispatcher waits %+v for the agent, want a little more than the agent's 5 min", b)
 	}
 	if b := <-m.seen; !near(b) {
 		t.Errorf("the handler ran with a budget of %+v, want about 5 min", b)

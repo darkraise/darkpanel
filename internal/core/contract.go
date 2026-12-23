@@ -436,9 +436,10 @@ type ActionSpec struct {
 	Guards        []GuardSpec // the guards the action's plan may report; the input type then embeds Guarded
 	// Refreshes marks an agent read whose handler may write its module's
 	// own tables, a cache it refreshes (M12 spec 1.5). It declares MinScope
-	// operate or admin and an ApplyTimeout, which is its budget in the
-	// dispatcher, the agent and the API answer, and may pass the
-	// synchronous limit without LongRunning.
+	// operate or admin and an ApplyTimeout, which is its budget on the agent
+	// and may pass the synchronous limit without LongRunning. The dispatcher
+	// and the API wait longer, so that the handler can record that its time
+	// ran out: a caller must set itself no shorter one.
 	Refreshes bool
 	// AnswerTimeout is how long the action's Read or Plan may take, by limits
 	// of its own, when that is more than the API servers' 60 s write timeout.

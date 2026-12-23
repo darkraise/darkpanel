@@ -26,9 +26,10 @@ const (
 	ServiceName = moduleID + ".poll"
 	tick        = 20 * time.Second
 	readTimeout = 20 * time.Second
-	// fetchBudget is a fetch's own budget, its ApplyTimeout on the agent.
-	fetchBudget = 5 * time.Minute
-	timeFormat  = "2006-01-02T15:04:05Z"
+	// deployBudget bounds the plan of an automatic deploy and its apply, which
+	// plans once more, each for at most 2 minutes.
+	deployBudget = 5 * time.Minute
+	timeFormat   = "2006-01-02T15:04:05Z"
 
 	// maxStacks, and maxNotices and maxDeploys in each noticeWindow, bound
 	// what one host's answers can start, store and announce. maxFlying bounds
@@ -349,13 +350,11 @@ func (p *poller) refused(ctx context.Context, host, name string, a *auto) {
 // fetch fetches stack k. What it finds is read, and deployed when due, at
 // the next tick.
 func (p *poller) fetch(ctx context.Context, k key) {
-	fctx, cancel := context.WithTimeout(ctx, fetchBudget)
-	defer cancel()
 	in, _ := json.Marshal(map[string]string{"name": k.stack})
 	var ans struct {
 		FetchedAt string `json:"fetchedAt"`
 	}
-	raw, err := p.deps.Dispatch.Read(fctx, pollPrincipal, k.host, refFetch, in)
+	raw, err := p.deps.Dispatch.Read(ctx, pollPrincipal, k.host, refFetch, in)
 	if err == nil {
 		err = json.Unmarshal(raw, &ans)
 	}
@@ -376,7 +375,7 @@ func (p *poller) fetch(ctx context.Context, k key) {
 // other error the head stays due and is tried again at the next tick.
 func (p *poller) deploy(ctx context.Context, k key, head string) {
 	in, _ := json.Marshal(map[string]string{"name": k.stack, "commit": head})
-	pctx, cancel := context.WithTimeout(ctx, fetchBudget)
+	pctx, cancel := context.WithTimeout(ctx, deployBudget)
 	defer cancel()
 	pv, err := p.deps.Dispatch.Plan(pctx, autoPrincipal, k.host, refDeploy, in, core.PlanOptions{})
 	planned := err == nil
