@@ -9,7 +9,9 @@
 -- "headscale_server.api_key_ct.1"; old_key_prefix names the key before it while
 -- that is not deleted. failure is why the last deployment, update or change of
 -- the relays failed, until that was told. made_network and
--- made_volume say that the change change_id made these, not an earlier server.
+-- made_volume say that the change change_id made these, not an earlier server,
+-- and found_ran that the container of an earlier server ran when that change
+-- began to take it away.
 CREATE TABLE headscale_server (
     id                 INTEGER PRIMARY KEY CHECK (id = 1),
     domain             TEXT NOT NULL,
@@ -28,6 +30,7 @@ CREATE TABLE headscale_server (
     failure            TEXT NOT NULL,
     made_network       INTEGER NOT NULL CHECK (made_network IN (0, 1)),
     made_volume        INTEGER NOT NULL CHECK (made_volume IN (0, 1)),
+    found_ran          INTEGER NOT NULL CHECK (found_ran IN (0, 1)),
     change_id          TEXT NOT NULL,
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL

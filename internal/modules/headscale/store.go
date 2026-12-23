@@ -62,12 +62,13 @@ type row struct {
 	Phase, Failure       string
 	MadeNetwork          bool
 	MadeVolume           bool
+	FoundRan             bool   // whether the container ran that the deployment takes away
 	ChangeID             string // of the deployment
 	CreatedAt, UpdatedAt time.Time
 }
 
 const rowColumns = `domain, base_domain, subnet, address, image, container_id, relays, relays_from, api_key_ct, api_key_prefix,
-	api_key_expires_at, old_key_prefix, phase, failure, made_network, made_volume, change_id, created_at, updated_at`
+	api_key_expires_at, old_key_prefix, phase, failure, made_network, made_volume, found_ran, change_id, created_at, updated_at`
 
 // loadRow returns the server of this host, nil when it has none.
 func loadRow(ctx context.Context, db *store.DB) (*row, error) {
@@ -79,7 +80,7 @@ func loadRow(ctx context.Context, db *store.DB) (*row, error) {
 	)
 	err := db.Read().QueryRowContext(ctx, "SELECT "+rowColumns+" FROM headscale_server WHERE id = 1").Scan(&r.Domain, &r.BaseDomain, &subnet, &address,
 		&r.Image, &r.ContainerID, &relays, &relaysFrom, &r.APIKeyCT, &r.APIKeyPrefix, &keyExpires, &r.OldKeyPrefix, &r.Phase, &r.Failure,
-		&r.MadeNetwork, &r.MadeVolume, &r.ChangeID, &created, &updated)
+		&r.MadeNetwork, &r.MadeVolume, &r.FoundRan, &r.ChangeID, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -112,9 +113,9 @@ func saveRow(ctx context.Context, db *store.DB, now time.Time, r *row) error {
 	}
 	relaysFrom := sql.NullString{String: timeText(r.RelaysFrom), Valid: !r.RelaysFrom.IsZero()}
 	err = db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO headscale_server (id, "+rowColumns+") VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO headscale_server (id, "+rowColumns+") VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			r.Domain, r.BaseDomain, r.Subnet.String(), r.Address.String(), r.Image, r.ContainerID, string(relays), relaysFrom, r.APIKeyCT, r.APIKeyPrefix,
-			timeText(r.APIKeyExpires), r.OldKeyPrefix, r.Phase, r.Failure, r.MadeNetwork, r.MadeVolume, r.ChangeID, timeText(r.CreatedAt), timeText(r.UpdatedAt))
+			timeText(r.APIKeyExpires), r.OldKeyPrefix, r.Phase, r.Failure, r.MadeNetwork, r.MadeVolume, r.FoundRan, r.ChangeID, timeText(r.CreatedAt), timeText(r.UpdatedAt))
 		return err
 	})
 	if err != nil {

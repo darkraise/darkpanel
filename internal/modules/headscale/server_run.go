@@ -258,15 +258,18 @@ func (h runHandler) deploy(ctx context.Context, env core.Env, r *row, d deployme
 		return err
 	}
 	// The pull can take minutes. What somebody else gave these names meanwhile must not be taken away with the server.
-	if now, err := h.m.objects(ctx); err != nil {
+	now, err := h.m.objects(ctx)
+	if err != nil {
 		return err
-	} else if now.ids() != d.found.ids() {
+	}
+	if now.ids() != d.found.ids() {
 		return refuse(errcode.DockerInUse, "the container, the network or the volume named %s changed while the image was pulled; plan the deployment again", containerName)
 	}
 	if err := h.m.refuseHeld(ctx); err != nil {
 		return err
 	}
 	r.MadeNetwork, r.MadeVolume = d.found.network == nil, d.found.volume == nil
+	r.FoundRan = now.container != nil && now.container.State.Running
 	if err := saveRow(ctx, env.DB, env.Clock.Now(), r); err != nil {
 		return err
 	}
@@ -445,6 +448,7 @@ func (h runHandler) Recover(ctx context.Context, env core.Env) (core.RecoveryOut
 
 // takeBack removes what the deployment of r made. A network or a volume that was there before stays, and so does the
 // server of an earlier installation while the deployment has not replaced it: the record names its container until then.
+// When the deployment had begun to take that away, it is started again, once a stop that Docker still works on is over.
 func (m module) takeBack(ctx context.Context, env core.Env, r *row) error {
 	c, err := m.d.docker.InspectContainer(ctx, containerName)
 	switch {
@@ -454,6 +458,10 @@ func (m module) takeBack(ctx context.Context, env core.Env, r *row) error {
 		return dockerError("look for the container "+containerName, err)
 	case c.ID != r.ContainerID && c.Config.Labels[core.LabelModule] == ID:
 		err = m.dropContainer(ctx)
+	case c.ID == r.ContainerID && r.FoundRan:
+		if err = m.d.docker.RestartContainer(ctx, containerName, stopGrace); err != nil {
+			err = dockerError("start the container "+containerName, err)
+		}
 	}
 	if err == nil && r.MadeNetwork {
 		err = m.dropNetwork(ctx)

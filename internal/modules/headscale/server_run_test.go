@@ -2,6 +2,7 @@ package headscale
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -304,6 +305,72 @@ func TestTakeOver(t *testing.T) {
 	}
 	if err := hsapi.New(r.docker.srv.URL, stolen, (&net.Dialer{}).DialContext).Check(t.Context()); !errors.Is(err, hsapi.ErrKeyRefused) {
 		t.Errorf("a key from before: %v, want it refused", err)
+	}
+}
+
+// TestTakeOverCutOff: a deployment that fails, or whose agent is killed, while it takes the container of an earlier server
+// away has that server run again, and leaves one alone that did not run.
+func TestTakeOverCutOff(t *testing.T) {
+	in := wire.RunInput{Domain: rigDomain, UseExisting: true}
+	check := func(t *testing.T, r *rig, c core.ChangeView, earlier string, ran bool) {
+		t.Helper()
+		if c.State != core.StateFailed || r.count("SELECT count(*) FROM headscale_server") != 0 || r.count("SELECT count(*) FROM core_locks") != 0 {
+			t.Errorf("the deployment ended %s: %+v", c.State, c.Error)
+		}
+		if left := r.docker.containers[containerName]; left == nil || left.ID != earlier || left.State.Running != ran {
+			t.Errorf("the container of the earlier server is %+v, want it to run: %v", left, ran)
+		}
+		r.setStep(nil)
+		r.deploy(in)
+	}
+	for _, ran := range []bool{true, false} {
+		t.Run(fmt.Sprintf("failed, and it ran %v", ran), func(t *testing.T) {
+			r := newRig(t)
+			r.leave("0.29.9")
+			if !ran {
+				if _, err := r.docker.StopContainer(t.Context(), containerName, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			earlier := r.docker.containers[containerName].ID
+			r.setStep(func(step string) error {
+				if step == "remove container" {
+					return errors.New("device or resource busy")
+				}
+				return nil
+			})
+			c := r.apply("server.run", in)
+			if !strings.Contains(c.Error.Message, "Docker could not remove the container") {
+				t.Errorf("the deployment failed with %+v", c.Error)
+			}
+			check(t, r, c, earlier, ran)
+		})
+	}
+	for _, step := range []string{"stop container", "remove container"} {
+		t.Run("killed at "+step, func(t *testing.T) {
+			r := newRig(t)
+			r.leave("0.29.9")
+			earlier := r.docker.containers[containerName].ID
+			reached, release, first := make(chan struct{}), make(chan struct{}), true
+			t.Cleanup(func() { close(release) })
+			r.setStep(func(s string) error {
+				if s != step || !first {
+					return nil
+				}
+				first = false
+				close(reached)
+				<-release
+				return errors.New("the process is gone")
+			})
+			c := r.start("server.run", in)
+			select {
+			case <-reached:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the deployment never came there")
+			}
+			r.open()
+			check(t, r, r.ended(c.ID), earlier, true)
+		})
 	}
 }
 
