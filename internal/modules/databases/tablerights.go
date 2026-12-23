@@ -117,6 +117,8 @@ COMMIT;
 	// of the rights that somebody gives on new ones he has none there that the
 	// dump does not give, unless he owned it. What the record does not know of a
 	// role stays.
+	// The rights are given in the order in which the roles were made, as they
+	// stand on a table of a database whose users Darkpanel made.
 	// A database can have hundreds of thousands of rights, and a server little
 	// memory. Joins and groups go to the disk when they need more; IN, NOT IN
 	// and EXCEPT do not, so they stand here only for what is small.
@@ -146,16 +148,16 @@ want AS (SELECT t.* FROM (
 differ AS (SELECT key FROM (SELECT * FROM now UNION ALL SELECT * FROM want) x GROUP BY key, who, opt, col, what HAVING count(*) = 1
   UNION SELECT key FROM owners k JOIN objects o USING (key) WHERE k.owner <> o.owner)
 SELECT statement FROM (
-  SELECT 1, format('ALTER %s OWNER TO %I', o.ref, r.rolname) FROM owners k JOIN objects o USING (key) JOIN pg_roles r ON r.oid = k.owner
+  SELECT 1, 0::oid, format('ALTER %s OWNER TO %I', o.ref, r.rolname) FROM owners k JOIN objects o USING (key) JOIN pg_roles r ON r.oid = k.owner
     WHERE k.owner <> o.owner AND NOT EXISTS (SELECT FROM pg_depend p WHERE o.ref LIKE 'SEQUENCE %' AND p.classid = 'pg_class'::regclass AND p.objid = o.id
       AND p.refclassid = 'pg_class'::regclass AND p.refobjsubid <> 0) -- that of a column goes with its table
-  UNION ALL SELECT 2, format('%sREVOKE ALL ON %s FROM %s CASCADE', o.pre, o.ref, string_agg(DISTINCT quote_ident(COALESCE(r.rolname, 'public')), ', '))
+  UNION ALL SELECT 2, 0, format('%sREVOKE ALL ON %s FROM %s CASCADE', o.pre, o.ref, string_agg(DISTINCT quote_ident(COALESCE(r.rolname, 'public')), ', '))
     FROM differ JOIN objects o USING (key) JOIN owners k USING (key) JOIN now n USING (key) LEFT JOIN pg_roles r ON r.oid = n.who
     WHERE n.who <> k.owner GROUP BY o.key, o.pre, o.ref
-  UNION ALL SELECT 3, format('%sGRANT %s ON %s TO %I%s', o.pre, string_agg(w.what || COALESCE(' (' || quote_ident(w.col) || ')', ''), ', '), o.ref,
+  UNION ALL SELECT 3, r.oid, format('%sGRANT %s ON %s TO %I%s', o.pre, string_agg(w.what || COALESCE(' (' || quote_ident(w.col) || ')', ''), ', '), o.ref,
       COALESCE(r.rolname, 'public'), CASE WHEN w.opt THEN ' WITH GRANT OPTION' END)
-    FROM differ JOIN objects o USING (key) JOIN want w USING (key) LEFT JOIN pg_roles r ON r.oid = w.who GROUP BY o.key, o.pre, o.ref, r.rolname, w.opt
-) s(step, statement) ORDER BY step, statement \gexec
+    FROM differ JOIN objects o USING (key) JOIN want w USING (key) LEFT JOIN pg_roles r ON r.oid = w.who GROUP BY o.key, o.pre, o.ref, r.oid, r.rolname, w.opt
+) s(step, who, statement) ORDER BY step, who, statement \gexec
 COMMIT;
 `
 	// itsOwnRights is the row of a database that a restore made.
