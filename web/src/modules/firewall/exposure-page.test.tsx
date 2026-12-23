@@ -117,6 +117,18 @@ test("shows each source class's verdict with what decides it", async () => {
   expect(epItems(table, "Reachability of tcp 0.0.0.0 port 3000")).toEqual(["internet: unknown — mark set outside netfilter"])
 })
 
+test("a port that is not open to all says when an address without a rule gets in", async () => {
+  const [ssh] = epRows()
+  const port = (n: number, verdict: ExposureVerdict["verdict"], stranger: ExposureVerdict["stranger"]) => ({ ...ssh!, port: n, classes: [epVerdict("internet", verdict, { stranger, decidedBy: "ufw-user-input#1 limit" })] })
+  epRender({ [EXPOSURE]: { body: fwExposure({ rows: [port(1, "partial", "open"), port(2, "unknown", "refused"), port(3, "open", "open")] }) } })
+  const table = await epTable()
+  expect([1, 2, 3].map((n) => epItems(table, `Reachability of tcp 0.0.0.0 port ${n}`)[0])).toEqual([
+    "internet: partial — decided by ufw-user-input#1 limit; an address that no rule names is let in",
+    "internet: unknown — decided by ufw-user-input#1 limit",
+    "internet: open — decided by ufw-user-input#1 limit",
+  ])
+})
+
 test("the protocol and family filters narrow the rows", async () => {
   epRender()
   const user = userEvent.setup()

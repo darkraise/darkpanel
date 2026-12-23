@@ -66,6 +66,7 @@ function detail(v: ExposureVerdict): string {
     if (a.srcPorts !== undefined && a.srcPorts.length > 0) text += ` from source ports ${a.srcPorts.join(", ")}`
     parts.push(`${text} (${a.decidedBy})`)
   }
+  if (v.verdict !== "open" && v.stranger === "open") parts.push("an address that no rule names is let in")
   if (v.note !== undefined && v.note !== "") parts.push(v.note)
   return parts.join("; ")
 }

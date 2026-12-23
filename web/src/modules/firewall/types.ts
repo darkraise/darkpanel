@@ -232,6 +232,8 @@ export interface ExposureVerdict {
   decidedBy?: string
   allowed?: ExposureAllowed[]
   note?: string
+  // Internet only: what happens to an address that no rule names.
+  stranger?: "open" | "inside" | "refused" | "unreachable" | "unknown"
 }
 
 // The container behind a published port.
