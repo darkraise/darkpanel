@@ -442,6 +442,7 @@ An undo is refused, and the change stays as it was, when:
 
 What the change itself affected when you made it does not stand in the way. You
 can take back a domain's first MX record right after you added it, for example.
+Nor does a later edit that changed nothing: it writes nothing at Cloudflare.
 
 ### When Cloudflare's answer is lost
 

@@ -329,6 +329,24 @@ func CloseUndoWindow(ctx context.Context, tx *sql.Tx, key string) error {
 	return nil
 }
 
+// KeepUndoWindow leaves the undo window of the changes before changeID open, as
+// if it had not come. It is for a module whose change finds, while it applies,
+// that there is nothing to do.
+func KeepUndoWindow(ctx context.Context, db *store.DB, changeID string) error {
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		if err := giveBackEpochs(ctx, tx, changeID); err != nil {
+			return err
+		}
+		// Its own undo would give them back once more, after a later change took them.
+		_, err := tx.ExecContext(ctx, "UPDATE core_changes SET lock_epochs = NULL WHERE id = ?", changeID)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("lifecycle: keep the undo window before %s: %w", changeID, err)
+	}
+	return nil
+}
+
 // nothingLeft reports whether no effect is left that a change may still have
 // made: none is intended, made, undoing or unresolved.
 func nothingLeft(effects []core.Effect) bool {

@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/controller/cloud"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/records"
 )
 
@@ -304,7 +305,8 @@ func visibleError(err error) error {
 
 // apply checks the change that q asks for once more and makes it, both behind
 // the gate. It answers the domain as it was and the change with the record that
-// Cloudflare stored; one that changes nothing writes nothing.
+// Cloudflare stored; one that changes nothing writes nothing, and leaves the
+// changes before it as they can be undone.
 func (h recordHandler) apply(ctx context.Context, env core.Env, q recordRequest) (domain, records.Change, error) {
 	// The engine ends a change that reaches changeTime with an error of its own,
 	// which does not say that an answer is missing.
@@ -316,6 +318,9 @@ func (h recordHandler) apply(ctx context.Context, env core.Env, q recordRequest)
 	}
 	defer leave()
 	a, d, c, err := h.check(ctx, env, q)
+	if err == nil && unchanged(c) {
+		err = lifecycle.KeepUndoWindow(ctx, env.DB, env.ChangeID)
+	}
 	if err != nil || unchanged(c) {
 		return d, c, err
 	}

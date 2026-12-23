@@ -215,6 +215,31 @@ func TestGiveBackOnlyWhileTheEpochIsTheRecordedOne(t *testing.T) {
 	}
 }
 
+// A change that finds nothing to do leaves the one before it undoable, and does not
+// give back what a later change took.
+func TestKeepUndoWindow(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.lockedChange("c1", "a", "b")
+	f.lockedChange("nothing", "a")
+	if err := KeepUndoWindow(ctx, f.db, "nothing"); err != nil {
+		t.Fatal(err)
+	}
+	if f.lockEpoch("a") != 1 || f.lockWindow("c1") != "" || f.lockWindow("nothing") != "" {
+		t.Errorf("epoch = %d, windows = %q, %q; want 1 and both open", f.lockEpoch("a"), f.lockWindow("c1"), f.lockWindow("nothing"))
+	}
+	f.lockedChange("c2", "a")
+	if err := f.db.Write(ctx, func(tx *sql.Tx) error { return giveBackEpochs(ctx, tx, "nothing") }); err != nil {
+		t.Fatal(err)
+	}
+	if f.lockWindow("c1") != "a" || f.lockWindow("c2") != "" {
+		t.Errorf("windows = %q, %q; want the first closed by the later change and that one open", f.lockWindow("c1"), f.lockWindow("c2"))
+	}
+	if err := KeepUndoWindow(ctx, f.db, "nope"); errcode.From(err).Code != errcode.ChangeNotFound {
+		t.Errorf("of a change that is not there: %v, want %s", err, errcode.ChangeNotFound)
+	}
+}
+
 // Whoever deletes what the changes of a key made ends their undo, and no change
 // of the key that fails or is undone later opens it again.
 func TestCloseUndoWindow(t *testing.T) {

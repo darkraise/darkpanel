@@ -729,6 +729,31 @@ func TestDNSUndoWindow(t *testing.T) {
 	}
 }
 
+// TestDNSUndoBeforeNothing: an edit that changes nothing, however it is typed,
+// is no later change. What came before it can still be undone, and to undo the
+// edit itself takes nothing from the change that came after it.
+func TestDNSUndoBeforeNothing(t *testing.T) {
+	r := newDNSRig(t)
+	r.add(fake.Record{Type: "MX", Name: "lists.example.com", Content: "mail.example.com", Priority: 10})
+	stored := r.srv.Records(r.zone)
+	on := r.on("MX", "lists.example.com")
+	first := r.do("update", on+`,"priority":20`)
+	same := r.do("update", on+`,"content":"Mail.example.com."`)
+	r.undo(first.ID)
+	if now := r.srv.Records(r.zone); !slices.Equal(now, stored) {
+		t.Errorf("the undo leaves %+v of %+v", now, stored)
+	}
+
+	first = r.do("update", on+`,"priority":30`)
+	later := r.do("update", on+`,"ttl":300`)
+	r.undo(same.ID)
+	if got, want := r.undoRefused(first.ID), "cloud.conflict: the record is no longer as this change left it: it was changed again, here or at Cloudflare"; got != want {
+		t.Errorf("after a later change: %s\nwant %s", got, want)
+	}
+	r.undo(later.ID)
+	r.undo(first.ID)
+}
+
 // TestDNSIdleName: the address of a name that only offline hosts dial can be
 // corrected with a tick, and that can be taken back at once.
 func TestDNSIdleName(t *testing.T) {
