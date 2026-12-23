@@ -38,7 +38,7 @@ type AuditEntry struct {
 	At        time.Time  `json:"at" jsonschema_description:"When the event happened."`
 	Actor     string     `json:"actor" jsonschema_description:"Who acted, such as user:<id>, token:<id>, local:root@<host id>, anonymous or system:recovery."`
 	HostID    *string    `json:"hostId" jsonschema:"nullable" jsonschema_description:"The host of an agent action; null for controller-side events."`
-	Action    string     `json:"action" jsonschema_description:"The action, or core.auth.login and core.auth.logout."`
+	Action    string     `json:"action" jsonschema_description:"The action, or core.auth.login, core.auth.logout and core.auth.tailnet-changed."`
 	Version   int        `json:"version" jsonschema_description:"The action version."`
 	Phase     string     `json:"phase" jsonschema_description:"apply, confirm, revert, recover, interrupt, login or logout."`
 	ChangeID  *string    `json:"changeId" jsonschema:"nullable" jsonschema_description:"The change; null for logins and logouts."`

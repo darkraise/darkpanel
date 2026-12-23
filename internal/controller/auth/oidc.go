@@ -136,12 +136,14 @@ type signInTicket struct {
 	// node the ticket was issued to: the code step accepts the code only
 	// from that node and remembers it. Addrs holds the request's address
 	// first, then the whois addresses.
-	StableID    string    `json:"stableId,omitempty"`
-	NodeName    string    `json:"node,omitempty"`
-	Addrs       []string  `json:"addrs,omitempty"`
-	Login       string    `json:"login,omitempty"`
-	WhoisUserID string    `json:"whoisUser,omitempty"`
-	Expires     time.Time `json:"exp"`
+	StableID    string   `json:"stableId,omitempty"`
+	NodeName    string   `json:"node,omitempty"`
+	Addrs       []string `json:"addrs,omitempty"`
+	Login       string   `json:"login,omitempty"`
+	WhoisUserID string   `json:"whoisUser,omitempty"`
+	// Control is the control server that named the node and its user.
+	Control string    `json:"control,omitempty"`
+	Expires time.Time `json:"exp"`
 }
 
 func errMethodOff() error {
@@ -505,7 +507,7 @@ func (s *Service) FinishTOTPStep(ctx context.Context, r TOTPStepRequest) (LoginR
 			return errMethodOff()
 		}
 		if t.Method == MethodTailscale {
-			if err := s.checkTicketNode(ctx, tx, t, r.Remote); err != nil {
+			if err := s.checkTicketNode(ctx, tx, t, r.Remote, st.Control); err != nil {
 				return err
 			}
 		}

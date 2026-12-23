@@ -31,7 +31,7 @@ Returned in the `output` field of the response.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `entries` | array of object | yes | Matching entries, newest first. |
-| `entries[].action` | string | yes | The action, or core.auth.login and core.auth.logout. |
+| `entries[].action` | string | yes | The action, or core.auth.login, core.auth.logout and core.auth.tailnet-changed. |
 | `entries[].actor` | string | yes | Who acted, such as user:\<id\>, token:\<id\>, local:root@\<host id\>, anonymous or system:recovery. |
 | `entries[].at` | string (date-time) | yes | When the event happened. |
 | `entries[].changeId` | string or null | yes |  |

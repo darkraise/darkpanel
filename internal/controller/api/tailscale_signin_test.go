@@ -92,7 +92,7 @@ func (h *tsHarness) sessions() int {
 
 // tsAnswer is the whois answer of the user-owned peer, changed by mod.
 func tsAnswer(mod func(w *auth.TailnetWhois)) string {
-	w := auth.TailnetWhois{LoginName: "alice@example.com", UserID: 4242, NodeName: "laptop.tail1234.ts.net", StableID: "nLaptop",
+	w := auth.TailnetWhois{ControlServer: qaTailscale, LoginName: "alice@example.com", UserID: 4242, NodeName: "laptop.tail1234.ts.net", StableID: "nLaptop",
 		Tags: []string{}, Addresses: []string{tsPeer, "fd7a:115c:a1e0::5"}}
 	if mod != nil {
 		mod(&w)

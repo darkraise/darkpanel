@@ -174,7 +174,7 @@ func (e *tsEnv) ticket(sealed string) signInTicket {
 
 // miaWhois is the whois answer of mia's laptop.
 func miaWhois() TailnetWhois {
-	return TailnetWhois{LoginName: "mia@github", UserID: 42, NodeName: "laptop.tail1234.ts.net", StableID: "nL", Addresses: []string{"100.64.0.5"}}
+	return TailnetWhois{ControlServer: tailscaleControl, LoginName: "mia@github", UserID: 42, NodeName: "laptop.tail1234.ts.net", StableID: "nL", Addresses: []string{"100.64.0.5"}}
 }
 
 func tsReq(w TailnetWhois) TailscaleRequest {

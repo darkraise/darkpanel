@@ -118,6 +118,7 @@ type rowQuerier interface {
 type storedSettings struct {
 	SignInSettings
 	SecretCT []byte
+	Control  string // the control server last seen at a Tailscale sign-in; "" for none
 }
 
 func loadSettings(ctx context.Context, q rowQuerier) (storedSettings, error) {
@@ -125,8 +126,8 @@ func loadSettings(ctx context.Context, q rowQuerier) (storedSettings, error) {
 	var otp bool
 	var s storedSettings
 	err := q.QueryRowContext(ctx, `SELECT oidc_issuer, oidc_client_id, oidc_client_secret_ct, oidc_display_name,
-		oidc_redirect_base, oidc_require_totp, tailscale_enabled, tailscale_require_totp FROM auth_settings WHERE id = 1`).
-		Scan(&issuer, &clientID, &s.SecretCT, &name, &base, &otp, &s.Tailscale.Enabled, &s.Tailscale.RequireTOTP)
+		oidc_redirect_base, oidc_require_totp, tailscale_enabled, tailscale_require_totp, tailscale_control FROM auth_settings WHERE id = 1`).
+		Scan(&issuer, &clientID, &s.SecretCT, &name, &base, &otp, &s.Tailscale.Enabled, &s.Tailscale.RequireTOTP, &s.Control)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedSettings{}, nil
 	}

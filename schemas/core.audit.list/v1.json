@@ -70,7 +70,7 @@
           },
           "action": {
             "type": "string",
-            "description": "The action, or core.auth.login and core.auth.logout."
+            "description": "The action, or core.auth.login, core.auth.logout and core.auth.tailnet-changed."
           },
           "version": {
             "type": "integer",

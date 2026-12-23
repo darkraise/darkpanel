@@ -784,6 +784,7 @@ type qaTS struct {
 }
 
 const (
+	qaTailscale    = "https://controlplane.tailscale.com"
 	qaTSController = "100.64.0.1"
 	qaTSNode       = "100.64.0.9"
 )
@@ -791,7 +792,7 @@ const (
 func qaNewTS(t *testing.T) *qaTS {
 	t.Helper()
 	h := newHarness(t)
-	q := &qaTS{harness: h, whois: auth.TailnetWhois{LoginName: "alice@example.com", UserID: 4242, NodeName: "alice-laptop", StableID: "nAlice",
+	q := &qaTS{harness: h, whois: auth.TailnetWhois{ControlServer: qaTailscale, LoginName: "alice@example.com", UserID: 4242, NodeName: "alice-laptop", StableID: "nAlice",
 		Addresses: []string{qaTSNode}}}
 	h.cfg.Whois = func(context.Context, netip.Addr) (json.RawMessage, error) {
 		q.calls.Add(1)
@@ -989,7 +990,7 @@ func TestA66_first_tailscale_sign_in_refuses_an_invite(t *testing.T) {
 			if _, err := q.auth.Invite(context.Background(), auth.InviteRequest{Username: "tsinvite", Role: "member", TailnetLogin: "bob@example.com"}); err != nil {
 				t.Fatal(err)
 			}
-			q.whois = auth.TailnetWhois{LoginName: "bob@example.com", UserID: 77, NodeName: "bob-pc", StableID: "nBob", Addresses: []string{qaTSNode}}
+			q.whois = auth.TailnetWhois{ControlServer: qaTailscale, LoginName: "bob@example.com", UserID: 77, NodeName: "bob-pc", StableID: "nBob", Addresses: []string{qaTSNode}}
 			rec := q.serve(q.req("POST", qaTSController, qaTSNode, "{}", false))
 			if rec.Code != 401 || !strings.Contains(rec.Body.String(), `"auth.invalid_credentials"`) {
 				t.Errorf("an invited user's Tailscale sign-in = %d %s, want 401 auth.invalid_credentials", rec.Code, rec.Body)

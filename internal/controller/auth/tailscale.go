@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
@@ -20,9 +22,20 @@ const MethodTailscale = "tailscale"
 // taggedDevices is the login name of the pseudo-user that owns tagged nodes.
 const taggedDevices = "tagged-devices"
 
+// tailscaleControl is Tailscale's own control server, as tailscale.whois.get names it. Whoever runs another one, such as
+// Headscale, gives its users any login name, so only the answers of this one tell who a person is.
+const tailscaleControl = "https://controlplane.tailscale.com"
+
+// AuditTailnetAction is the audit entry of a control server that differs from the last one, with which the linked
+// tailnet users and the remembered devices are forgotten.
+const AuditTailnetAction = "core.auth.tailnet-changed"
+
 // TailnetWhois is the whois answer for a request's tailnet address: the
 // output of tailscale.whois.get.
 type TailnetWhois struct {
+	// ControlServer is empty when the agent does not name it or it changed during the lookup.
+	ControlServer string `json:"controlServer"`
+
 	LoginName string   `json:"loginName"`
 	UserID    int64    `json:"userId"`
 	NodeName  string   `json:"nodeName"`
@@ -57,11 +70,12 @@ type TailscaleMatch struct {
 // Refusal causes: the audit row's refused field says which check refused a
 // Tailscale sign-in; the caller sees only the error's code (spec section 3).
 const (
-	refusedHost   = "host"
-	refusedNode   = "node"
-	refusedDevice = "device"
-	refusedLink   = "link"
-	refusedUser   = "user"
+	refusedHost    = "host"
+	refusedNode    = "node"
+	refusedDevice  = "device"
+	refusedLink    = "link"
+	refusedUser    = "user"
+	refusedControl = "control"
 )
 
 // refusal is a sign-in refusal and the check that made it.
@@ -84,9 +98,65 @@ func refusedCause(err error) string {
 	return ""
 }
 
+// noteControlServer records the control server a whois answer is from, which
+// checkTailnetNode then judges. The ids of tailnet users and devices belong to
+// one server, so with another than the last all of them are forgotten: an id
+// given out by one server must not match what another one's user was linked
+// under. It commits on its own, since the sign-in that brings the news is
+// refused. An answer that names no server changes nothing.
+func (s *Service) noteControlServer(ctx context.Context, server string) error {
+	st, err := loadSettings(ctx, s.db.Read())
+	if err != nil || server == "" || server == st.Control {
+		return err
+	}
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		st, err := loadSettings(ctx, tx)
+		if err != nil || server == st.Control {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE auth_settings SET tailscale_control = ? WHERE id = 1`, server); err != nil {
+			return fmt.Errorf("auth: record the control server: %w", err)
+		}
+		if st.Control == "" {
+			return nil
+		}
+		now := s.now()
+		users, err := tx.ExecContext(ctx, `UPDATE core_users SET tailnet_user_id = NULL, updated_at = ? WHERE tailnet_user_id IS NOT NULL`, formatTime(now))
+		if err != nil {
+			return fmt.Errorf("auth: forget the linked tailnet users: %w", err)
+		}
+		devices, err := tx.ExecContext(ctx, `DELETE FROM core_user_tailnet_devices`)
+		if err != nil {
+			return fmt.Errorf("auth: forget the remembered devices: %w", err)
+		}
+		entry := struct {
+			From    string `json:"from"`
+			To      string `json:"to"`
+			Users   int64  `json:"users"`
+			Devices int64  `json:"devices"`
+		}{From: st.Control, To: server}
+		if entry.Users, err = users.RowsAffected(); err != nil {
+			return fmt.Errorf("auth: forget the linked tailnet users: %w", err)
+		}
+		if entry.Devices, err = devices.RowsAffected(); err != nil {
+			return fmt.Errorf("auth: forget the remembered devices: %w", err)
+		}
+		input, err := json.Marshal(entry)
+		if err != nil {
+			return fmt.Errorf("auth: audit the control server: %w", err)
+		}
+		return s.audit.Append(ctx, tx, core.JournalEntry{At: now, Actor: "system:auth.tailscale", Action: AuditTailnetAction, Version: 1,
+			Phase: "apply", Input: input, Result: "ok"})
+	})
+}
+
 // checkTailnetNode refuses every whois answer but a node owned by a user
-// of this tailnet, and any node that is a Darkpanel host or the controller.
+// of a tailnet at Tailscale's own control server, and any node that is a
+// Darkpanel host or the controller.
 func (s *Service) checkTailnetNode(ctx context.Context, q querier, remote netip.Addr, w TailnetWhois) error {
+	if w.ControlServer != tailscaleControl {
+		return refuse(refusedControl, errSignInRefused())
+	}
 	// A whois answer with no node has no stable id.
 	if w.StableID == "" || len(w.Tags) > 0 || w.Sharer != 0 || w.UserID == 0 || w.LoginName == "" || strings.EqualFold(w.LoginName, taggedDevices) {
 		return refuse(refusedNode, errSignInRefused())
@@ -151,11 +221,15 @@ func tailnetUser(ctx context.Context, q querier, w TailnetWhois) (rec userRecord
 	return rec, !pinned.Valid, rec.lastStep > 0, nil
 }
 
-// checkTicketNode refuses a Tailscale ticket's code step unless it comes
-// from one of the ticket's node addresses (node), the user is still linked
-// to the ticket's login and tailnet user (link), and none of the node's
-// addresses has become a Darkpanel host's (host).
-func (s *Service) checkTicketNode(ctx context.Context, tx *sql.Tx, t signInTicket, remote netip.Addr) error {
+// checkTicketNode refuses a Tailscale ticket's code step unless the last
+// control server seen, control, is still the one the ticket's node was looked
+// up at (control), it comes from one of that node's addresses (node), the user
+// is still linked to the ticket's login and tailnet user (link), and none of
+// the node's addresses has become a Darkpanel host's (host).
+func (s *Service) checkTicketNode(ctx context.Context, tx *sql.Tx, t signInTicket, remote netip.Addr, control string) error {
+	if t.Control != control {
+		return refuse(refusedControl, errSignInRefused())
+	}
 	var addrs []netip.Addr
 	for _, a := range t.Addrs {
 		addr, err := netip.ParseAddr(a)
@@ -215,6 +289,9 @@ func (s *Service) TailscaleMatchFor(ctx context.Context, r TailscaleRequest) (Ta
 	if _, err := tailscaleOn(ctx, q); err != nil {
 		return TailscaleMatch{}, err
 	}
+	if err := s.noteControlServer(ctx, r.Whois.ControlServer); err != nil {
+		return TailscaleMatch{}, err
+	}
 	if err := s.checkTailnetNode(ctx, q, r.Remote, r.Whois); err != nil {
 		return TailscaleMatch{}, err
 	}
@@ -246,6 +323,9 @@ func (s *Service) SignInTailscale(ctx context.Context, r TailscaleRequest) (Sign
 	var res SignInResult
 	var rec userRecord
 	extra := map[string]string{"login": r.Whois.LoginName, "node": r.Whois.NodeName}
+	if err := s.noteControlServer(ctx, r.Whois.ControlServer); err != nil {
+		return SignInResult{}, err
+	}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		set, err := tailscaleOn(ctx, tx)
 		if err != nil {
@@ -285,7 +365,7 @@ func (s *Service) SignInTailscale(ctx context.Context, r TailscaleRequest) (Sign
 		}
 		t := signInTicket{ID: randomID(), UserID: rec.ID, Method: MethodTailscale, Expires: s.now().Add(SignInTicketTTL),
 			StableID: r.Whois.StableID, NodeName: r.Whois.NodeName, Login: r.Whois.LoginName,
-			WhoisUserID: strconv.FormatInt(r.Whois.UserID, 10)}
+			WhoisUserID: strconv.FormatInt(r.Whois.UserID, 10), Control: r.Whois.ControlServer}
 		for _, a := range addrs {
 			t.Addrs = append(t.Addrs, a.String())
 		}

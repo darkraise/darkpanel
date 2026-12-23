@@ -76,7 +76,7 @@ func qaaNewEnv(t *testing.T) *qaaEnv {
 	}
 	h.cfg.Dispatcher, h.cfg.Registry = disp, reg
 
-	q := &qaTS{harness: h, whois: auth.TailnetWhois{LoginName: "alice@example.com", UserID: 4242, NodeName: "alice-laptop",
+	q := &qaTS{harness: h, whois: auth.TailnetWhois{ControlServer: qaTailscale, LoginName: "alice@example.com", UserID: 4242, NodeName: "alice-laptop",
 		StableID: "nAlice", Addresses: []string{qaTSNode}}}
 	h.cfg.Whois = func(context.Context, netip.Addr) (json.RawMessage, error) {
 		q.calls.Add(1)
@@ -107,7 +107,7 @@ func (e *qaaEnv) adminCred(r *http.Request) *http.Request { return withToken(r, 
 func (e *qaaEnv) socket(r *http.Request) *httptest.ResponseRecorder { return e.socketRequest(r, 0) }
 
 func (e *qaaEnv) asNode(login string, uid int64, name, stable string, addrs ...string) {
-	e.whois = auth.TailnetWhois{LoginName: login, UserID: uid, NodeName: name, StableID: stable, Addresses: addrs}
+	e.whois = auth.TailnetWhois{ControlServer: qaTailscale, LoginName: login, UserID: uid, NodeName: name, StableID: stable, Addresses: addrs}
 }
 
 func (e *qaaEnv) post(remote string) *httptest.ResponseRecorder {
