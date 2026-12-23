@@ -593,19 +593,16 @@ func (r *m14hRun) interrupted(t *testing.T, install bool) {
 	t.Helper()
 	const start = "sudo docker start " + m14hName
 	t.Cleanup(func() { _, _ = r.own.vm.Run(r.ctx, start) })
-	api, _ := r.server(t)
 	for try := 1; ; try++ {
 		before := r.keys(t)
-		known, err := api.Keys(r.ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		id := r.start(t, "headscale.host.join", r.joinInput(r.other, install))
 		watching, enough := context.WithCancel(r.ctx)
 		killed := make(chan error, 1)
 		go func() {
 			for {
-				now, err := api.Keys(watching)
-				if err == nil && len(now) > len(known) {
+				// Once the key is there the step still reads it back, so it is the step that is waited for.
+				made, err := r.stepDone(watching, id, "key")
+				if made {
 					_, err = r.own.vm.Run(r.ctx, "sudo docker kill "+m14hName)
 				} else if err == nil {
 					time.Sleep(20 * time.Millisecond)
@@ -615,8 +612,7 @@ func (r *m14hRun) interrupted(t *testing.T, install bool) {
 				return
 			}
 		}()
-		id := r.start(t, "headscale.host.join", r.joinInput(r.other, install))
-		err = eventually(r.ctx, 5*time.Minute, func(ctx context.Context) error {
+		err := eventually(r.ctx, 5*time.Minute, func(ctx context.Context) error {
 			ch, err := r.f.api.m3Change(ctx, id)
 			if err == nil && ch.Error == nil && !m4xTerminal(ch.State) {
 				err = fmt.Errorf("harness: the join is %s and has no error yet%s", ch.State, r.steps(id))

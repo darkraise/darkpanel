@@ -213,6 +213,15 @@ func (r *m14hRun) steps(id string) string {
 	return b.String()
 }
 
+// stepDone reports whether a step of a composite has completed.
+func (r *m14hRun) stepDone(ctx context.Context, id, step string) (bool, error) {
+	var l struct{ Steps []core.StepView }
+	if err := r.f.api.do(ctx, http.MethodGet, "/api/v1/changes/"+url.PathEscape(id)+"/steps", nil, &l); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(l.Steps, func(s core.StepView) bool { return s.ID == step && s.State == "applied" }), nil
+}
+
 func (r *m14hRun) undo(t *testing.T, ch Change) {
 	t.Helper()
 	if err := m4Undo(r.ctx, r.f.api, ch.ID); err != nil {
