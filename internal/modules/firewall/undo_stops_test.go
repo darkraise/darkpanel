@@ -470,12 +470,15 @@ func (h *gnHost) clone(t *testing.T) (c *gnHost, away func()) {
 
 const (
 	usMake  = "making it"
+	usDown  = "making it when the host goes down"
 	usWhole = "undoing it as a whole"
 	usSteps = "undoing it step by step"
 )
 
 // TestAgentStops: an agent that ends at any write of a change, or of its undo, leaves
-// a change that the next agent undoes, with the host as it was before.
+// a change that the next agent undoes, with the host as it was before. Where Docker uses
+// nftables that is so as well when the whole host goes down and starts anew: nothing
+// passes then that would not have after such a start before the change.
 func TestAgentStops(t *testing.T) {
 	for _, c := range usCases() {
 		t.Run(c.name, func(t *testing.T) {
@@ -489,8 +492,15 @@ func TestAgentStops(t *testing.T) {
 			// says, or not at all, and has the next one end it.
 			run := func(mode string, at int, after bool, before int) []string {
 				h, away := host.clone(t)
-				defer func() { away() }()
+				defer away()
 				was, a := h.state(t), usStart(h, -1, after)
+				var passed map[string]bool
+				if mode == usDown {
+					up, gone := host.clone(t)
+					up.reboot(t)
+					was, passed = up.state(t), up.lets(t)
+					gone()
+				}
 				if at >= 0 {
 					a.at = before + at
 				}
@@ -498,7 +508,7 @@ func TestAgentStops(t *testing.T) {
 				defer eng.Close()
 				err := a.change(eng, c.action, input)
 				made := len(a.names)
-				if mode != usMake {
+				if mode == usWhole || mode == usSteps {
 					if err != nil {
 						t.Fatalf("%v\n%s", err, a.log.String())
 					}
@@ -518,13 +528,25 @@ func TestAgentStops(t *testing.T) {
 					t.Fatalf("%s, at write %d: the agent has ended: %t", mode, at, a.ended)
 				}
 				var state, msg string
+				if mode == usDown {
+					h.reboot(t)
+				}
 				if a.ended {
 					state, msg = h.restart(t)
 				} else {
 					state, msg = h.ended(t)
 				}
+				if mode == usDown {
+					// The undo also loads the rules of iptables that went with the start.
+					was.loaded.V4, was.loaded.V6 = h.loaded.V4, h.loaded.V6
+					for name, passes := range h.lets(t) {
+						if passes && !passed[name] || !passes && name == usSSH {
+							t.Errorf("%s, at write %d, %s: %s passes: %t, before: %t", mode, at, a.names[len(a.names)-1], name, passes, passed[name])
+						}
+					}
+				}
 				// Writing the file that is there already is no change yet.
-				kept := c.keeps && (mode != usMake || at > 0 || was.gate == "")
+				kept := c.keeps && (mode != usMake && mode != usDown || at > 0 || was.gate == "")
 				if d := was.differs(t, h, mode == usSteps, kept); state != core.StateReverted || len(d) > 0 {
 					t.Errorf("%s, at write %d, %s: the change ends %s and the host differs in %q: %s\n%s", mode, at, a.names[len(a.names)-1], state, d, msg, a.log.String())
 				}
@@ -552,6 +574,9 @@ func TestAgentStops(t *testing.T) {
 				// The sysctl values are alike: the first of them stands for all.
 				if !sysctl(a.names, i) || !sysctl(a.names, i-1) {
 					run(usMake, i, true, 0)
+					if dockerOnNFT(host.loaded) {
+						run(usDown, i, true, 0)
+					}
 				}
 			}
 			for mode, names := range undone {
