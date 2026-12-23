@@ -86,6 +86,9 @@ test("the open guide follows the host every 5 seconds, through a Docker that res
   await vi.advanceTimersByTimeAsync(5000)
   expect(reads()).toBe(before + 1)
 
+  host.docker = dockerStates.nextNotAtBoot
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(told(), "a table that the next start would not load").toEqual([true, false, false, false, false])
   host.docker = dockerStates.prepared
   await vi.advanceTimersByTimeAsync(5000)
   expect(told()).toEqual([true, false, true, false, false])

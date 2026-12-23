@@ -75,7 +75,7 @@ const DROP_IN = "/etc/systemd/system/docker.service.d/override.conf"
 const onIptables = (backend: Partial<DockerBackend>, over: Partial<DockerStatus> = {}) => fwDocker({ version: "29.10.2", ...over, backend: fwBackend(backend) })
 
 function onNftables(backend: Partial<DockerBackend>, over: Partial<DockerStatus> = {}): DockerStatus {
-  const moved: Partial<DockerBackend> = { strategy: "nftables", next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "loaded", published: "darkpanel", whenOff: "closed" }
+  const moved: Partial<DockerBackend> = { strategy: "nftables", next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "loaded", tableAtBoot: true, published: "darkpanel", whenOff: "closed" }
   return onIptables({ ...moved, ...backend }, { driver: "nftables", dockerVariant: undefined, ...over })
 }
 
@@ -95,7 +95,7 @@ const LEARNED_ROUTE = "The kernel then drops the route it learned from the route
 const long = (text: string, n: number) => text.padEnd(n, "x")
 
 const worst = onNftables(
-  { table: "different", published: "closed" },
+  { table: "different", tableAtBoot: undefined, published: "closed" },
   {
     health: "broken",
     rawProtection: false,
@@ -147,10 +147,17 @@ export const dockerStates = {
       ],
     },
   ),
-  prepared: onIptables({ next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "loaded" }),
+  nextNotAtBoot: onIptables(
+    { next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "loaded" },
+    {
+      health: "degraded",
+      issues: [{ level: "degraded", reason: "Darkpanel's table is not loaded at boot: its unit is missing or off.", detail: "Do not restart the host yet.", repairable: true }],
+    },
+  ),
+  prepared: onIptables({ next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "loaded", tableAtBoot: true }),
   nftables: onNftables({}),
   nftablesClosed: onNftables(
-    { table: "missing", published: "closed" },
+    { table: "missing", tableAtBoot: undefined, published: "closed" },
     {
       health: "broken",
       issues: [
@@ -160,12 +167,12 @@ export const dockerStates = {
       networks: unguarded("Darkpanel's table for Docker is not loaded"),
     },
   ),
-  nftablesOff: onNftables({ table: undefined, published: "closed" }, isOff),
+  nftablesOff: onNftables({ table: undefined, tableAtBoot: undefined, published: "closed" }, isOff),
   nftablesSome: onNftables(
-    { table: undefined, published: "some", whenOff: "some" },
+    { table: undefined, tableAtBoot: undefined, published: "some", whenOff: "some" },
     { ...isOff, manualAllowances: ["allow route in on eth0 out on docker0 (manual)"] },
   ),
-  nftablesOpen: onNftables({ table: undefined, published: "open", whenOff: "open" }, isOff),
+  nftablesOpen: onNftables({ table: undefined, tableAtBoot: undefined, published: "open", whenOff: "open" }, isOff),
   nextIptables: onNftables({ next: "iptables" }),
   unsupported: onNftables(
     { published: "closed" },

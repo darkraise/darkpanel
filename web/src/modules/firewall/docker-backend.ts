@@ -23,7 +23,7 @@ export interface BackendLine {
 // backendLine is the first line that fits, null where there is nothing to say.
 export function backendLine({ available, enabled, backend }: DockerStatus, ufwOn: boolean): BackendLine | null {
   if (backend === undefined) return { text: "Update the agent to see which firewall backend Docker uses.", button: "update" }
-  const { strategy, next, setIn, pin, table, published, forwarding } = backend
+  const { strategy, next, setIn, pin, published, forwarding } = backend
   if (!available) {
     if ((strategy !== "nftables" && next !== "nftables") || forwarding.ipv4.now) return null
     return {
@@ -43,7 +43,7 @@ export function backendLine({ available, enabled, backend }: DockerStatus, ufwOn
   }
   if (next === "nftables") {
     if (!enabled || !ufwOn) return { text: "Docker starts with nftables next. Turn on UFW and the integration before that." }
-    if (table !== "loaded") return { text: "Docker starts with nftables next. Do not restart the host yet.", button: "prepare" }
+    if (!isPrepared(backend)) return { text: "Docker starts with nftables next. Do not restart the host yet.", button: "prepare" }
     return { pill: "Prepared for nftables", text: "Docker starts with nftables next, and Darkpanel's table is loaded." }
   }
   if (pin === "darkpanel" || pin === "other") return { text: `Docker uses iptables, and \`${setIn ?? DAEMON_FILE}\` keeps it there.` }
@@ -64,9 +64,16 @@ export function backendLine({ available, enabled, backend }: DockerStatus, ufwOn
   return { text: "Docker uses iptables." }
 }
 
+// isPrepared tells whether a host may be restarted into nftables: Darkpanel's table is
+// loaded, and the next start loads it, too.
+export const isPrepared = ({ table, tableAtBoot }: DockerBackend) => table === "loaded" && tableAtBoot === true
+
 // awaitsTable tells whether Darkpanel is about to load its table: Docker starts with
 // nftables next, or runs on it. With the integration off it never does.
-export const awaitsTable = (docker: DockerStatus | undefined) => docker?.enabled === true && docker.backend?.next === "nftables" && docker.backend.table !== "loaded"
+export function awaitsTable(docker: DockerStatus | undefined) {
+  const backend = docker?.backend
+  return docker?.enabled === true && backend?.next === "nftables" && (backend.strategy === "nftables" ? backend.table !== "loaded" : !isPrepared(backend))
+}
 
 const lacks = (family: Forwarding | undefined) => family !== undefined && !(family.now && family.atBoot)
 

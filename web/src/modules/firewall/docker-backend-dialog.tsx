@@ -7,7 +7,7 @@ import { LeavingButton } from "@/components/busy-button"
 import { CommandBlock } from "@/components/command-block"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Can } from "@/session/can"
-import { forwardingCommand, RESTART_DOCKER, setBackend, TOO_OLD, type Command } from "./docker-backend"
+import { forwardingCommand, isPrepared, RESTART_DOCKER, setBackend, TOO_OLD, type Command } from "./docker-backend"
 import type { BackendName, DockerBackend, DockerStatus } from "./types"
 
 export interface DockerBackendDialogProps {
@@ -57,7 +57,7 @@ const restart: Command = { label: "Restart Docker", text: RESTART_DOCKER }
 
 function ToNftables({ backend, onPrepare }: { backend: DockerBackend; onPrepare: () => void }) {
   const forwarding = forwardingCommand(backend.forwarding)
-  const prepared = backend.table === "loaded"
+  const prepared = backend.strategy === "nftables" ? backend.table === "loaded" : isPrepared(backend)
   return (
     <>
       <Step text="Turn forwarding on, now and at boot. Docker does not start without it." fine={forwarding === null} command={forwarding} />

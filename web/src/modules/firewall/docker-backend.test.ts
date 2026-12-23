@@ -22,7 +22,7 @@ const ROWS: [text: string | null, button: string | undefined, fits: (host: Host)
   ["Docker uses nftables. UFW closes published ports but for those that its own rules open.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "some"],
   ["Docker uses nftables. Published ports are open to everyone.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "open"],
   ["Docker starts with nftables next. Turn on UFW and the integration before that.", undefined, ({ b, docker, ufw }) => b.next === "nftables" && (!docker.enabled || !ufw)],
-  ["Docker starts with nftables next. Do not restart the host yet.", "prepare", ({ b }) => b.next === "nftables" && b.table !== "loaded"],
+  ["Docker starts with nftables next. Do not restart the host yet.", "prepare", ({ b }) => b.next === "nftables" && !(b.table === "loaded" && b.tableAtBoot)],
   ["Docker starts with nftables next, and Darkpanel's table is loaded.", undefined, ({ b }) => b.next === "nftables"],
   ["Docker uses iptables, and `/etc/docker/daemon.json` keeps it there.", undefined, ({ b }) => b.pin === "darkpanel" || b.pin === "other"],
   ["Docker uses iptables. Darkpanel cannot keep it there.", undefined, ({ b }) => b.pin === "blocked"],
@@ -31,13 +31,15 @@ const ROWS: [text: string | null, button: string | undefined, fits: (host: Host)
 ]
 
 const both = [true, false]
+// The table that is loaded, and whether the boot loads it.
+const TABLES = [[undefined, undefined], ["loaded", true], ["loaded", undefined], ["missing", undefined], ["different", true]] as const
 const HOSTS = (["iptables", "nftables"] as const).flatMap((strategy) =>
   (["iptables", "nftables"] as const).flatMap((next) =>
     (["darkpanel", "other", "unset", "blocked", "none"] as const).flatMap((pin) =>
-      ([undefined, "loaded", "missing", "different"] as const).flatMap((table) =>
+      TABLES.flatMap(([table, tableAtBoot]) =>
         (strategy === "iptables" ? [undefined] : (["darkpanel", "closed", "some", "open"] as const)).flatMap((published) =>
           both.flatMap((enabled) => both.flatMap((ufw) => both.flatMap((available) => both.map((now): Host => {
-            const b = fwBackend({ strategy, next, pin, table, published, setIn: "/etc/docker/daemon.json", forwarding: { ipv4: { now, atBoot: true } } })
+            const b = fwBackend({ strategy, next, pin, table, tableAtBoot, published, setIn: "/etc/docker/daemon.json", forwarding: { ipv4: { now, atBoot: true } } })
             return { b, ufw, docker: fwDocker({ available, enabled, backend: b }) }
           })))),
         ),

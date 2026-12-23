@@ -212,6 +212,7 @@ export interface DockerBackend {
   pinBlocked?: string
   against?: string[] // on iptables: why the host cannot go to nftables
   table?: "loaded" | "missing" | "different" // Darkpanel's own; absent when none is needed
+  tableAtBoot?: boolean // the next start of the host loads it
   // On nftables: who decides on published ports. "some" is closed but for what a rule of UFW opens.
   published?: "darkpanel" | "closed" | "some" | "open"
   whenOff: "open" | "some" | "closed" // what they are once the integration is off

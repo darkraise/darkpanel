@@ -208,6 +208,7 @@ test("Enable keeps Docker on iptables unless the box is cleared", async () => {
 test.each<[state: DockerState, button: string, title: string, input: Record<string, unknown>]>([
   ["unpinned", "Keep iptables", "Keep Docker on iptables", { pinBackend: true }],
   ["nextNftables", "Prepare now", "Load Darkpanel's table for Docker", { gateOnly: true }],
+  ["nextNotAtBoot", "Prepare now", "Load Darkpanel's table for Docker", { gateOnly: true }],
 ])("%s: %s plans a repair of its own", async (state, button, title, input) => {
   const { calls } = dpRender(dockerStates[state])
   await userEvent.setup().click(await screen.findByRole("button", { name: button }))
