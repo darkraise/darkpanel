@@ -1121,7 +1121,10 @@ export const imagesRefused = stacksOf([
   ref("registry.gitlab.com/acme/payments:4.1", "unknown", ["shop-payments-1"], ["shop"], "registry sign-in refused"),
 ])
 
-// imagesAskedAgain is the same host right after its sign-in to ghcr.io, before the
+// imagesLookAlike has an image whose registry only looks like GitHub's.
+export const imagesLookAlike = stacksOf([ref("ghcr.io.packages-cdn.example/acme/shop-web:3.2", "unknown", ["shop-web-1"], ["shop"], "needs registry sign-in")])
+
+// imagesAskedAgain is the host of imagesRefused right after its sign-in to ghcr.io, before the
 // check that this makes due.
 export const imagesAskedAgain: M12ImageUpdates = {
   ...imagesRefused,

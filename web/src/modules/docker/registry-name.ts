@@ -54,6 +54,11 @@ export function normalizeRegistry(typed: string): NamedRegistry {
 
 const WELL_KNOWN = [HUB, "ghcr.io", "quay.io", "registry.gitlab.com", "gcr.io", "public.ecr.aws", "mcr.microsoft.com", "registry.k8s.io", "lscr.io", "codeberg.org"]
 
+const hostOf = (registry: string) => registry.replace(/:.*/, "")
+
+// wellKnown tells whether registry is one of them, or belongs to its owner as eu.gcr.io does.
+export const wellKnown = (registry: string) => WELL_KNOWN.some((known) => `.${hostOf(registry)}`.endsWith(`.${known}`))
+
 // oneLetterOff tells whether one letter more, less or other, or two neighbours swapped,
 // make b of a.
 function oneLetterOff(a: string, b: string): boolean {
@@ -68,8 +73,14 @@ function oneLetterOff(a: string, b: string): boolean {
   )
 }
 
-// meantRegistry is the well-known registry that is one letter away from registry, whose
-// owner would get the password that was meant for the other.
+const withoutEnding = (name: string) => name.replace(/\.[a-z]+$/, "")
+const parts = (name: string) => `-${name.replaceAll(".", "-")}-`
+
+// meantRegistry is the well-known registry that registry looks like, whose owner would get
+// the password that was meant for the other: it is one letter away, ends otherwise, or holds
+// the name as in ghcr.io.example and ghcr-io.example.
 export function meantRegistry(registry: string): string | undefined {
-  return WELL_KNOWN.includes(registry) ? undefined : WELL_KNOWN.find((known) => oneLetterOff(registry, known))
+  if (wellKnown(registry)) return undefined
+  const host = hostOf(registry)
+  return WELL_KNOWN.find((known) => oneLetterOff(host, known) || withoutEnding(registry) === withoutEnding(known) || parts(host).includes(parts(known)))
 }

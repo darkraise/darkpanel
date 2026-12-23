@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
-import { askSeconds, meantRegistry, normalizeRegistry, ofAmazon } from "./registry-name"
+import { askSeconds, meantRegistry, normalizeRegistry, ofAmazon, wellKnown } from "./registry-name"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..")
 const agent = (file: string) => readFileSync(path.join(root, "internal/modules/docker", file), "utf8")
@@ -32,10 +32,31 @@ test.each([
   ["dockerr.io", "docker.io"],
   ["quai.io", "quay.io"],
   ["ghcr.i", "ghcr.io"],
+  ["ghcr.com", "ghcr.io"],
+  ["registry-gitlab.com", "registry.gitlab.com"],
+  ["ghcr-io.example", "ghcr.io"],
+  ["ghcr.io-login.example", "ghcr.io"],
+  ["ghcr.io.packages-cdn.example", "ghcr.io"],
+  ["login.docker.io.example:5000", "docker.io"],
   ["ghcr.io", undefined],
   ["gcr.io", undefined],
+  ["eu.gcr.io", undefined],
+  ["ghcr.io:8443", undefined],
   ["registry.example.com", undefined],
-  ["ghcr.io.evil.example", undefined],
+  ["registry.gitlab.example.com", undefined],
+  ["quay.example.com", undefined],
+  ["docker.lan:5000", undefined],
 ])("%s was perhaps meant to be %s", (typed, meant) => {
   expect(meantRegistry(typed)).toBe(meant)
+})
+
+test.each([
+  ["docker.io", true],
+  ["eu.gcr.io", true],
+  ["quay.io:443", true],
+  ["myquay.io", false],
+  ["quay.io.example", false],
+  ["registry.example.com", false],
+])("%s is well known: %s", (registry, known) => {
+  expect(wellKnown(registry)).toBe(known)
 })

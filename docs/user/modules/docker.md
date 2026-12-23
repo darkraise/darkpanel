@@ -546,7 +546,8 @@ no more than that, and you can revoke this token without touching other hosts.
   registry.
 - **User** and **Password or token**. The password goes to the registry you
   named. The form says which one that is, and asks whether you mean another when
-  the name is one letter away from a well-known registry.
+  the name looks like that of a well-known registry, as `ghrc.io`, `ghcr.com` and
+  `ghcr.io.example` look like `ghcr.io`.
 
 Darkpanel asks for your own authenticator code first, not the registry's. Then
 Docker on the host asks the registry, which can take up to 30 seconds, and once
@@ -555,9 +556,14 @@ says so and nothing is stored. After a sign-in, the images of that registry are
 checked again within about half a minute.
 
 The same form opens from an image that its registry keeps back, under
-**Containers** and **Projects**. When a change fails with
-`docker.registry_refused`, an admin finds the link **Registry sign-ins** below
-the error.
+**Containers** and **Projects**. It says who chose the image, because whoever
+writes the repository of a stack can name a registry of their own there to get a
+password. So it leaves the field **Registry** empty when the host is not signed in
+to that registry and it is no well-known one. Type its name only if you know whose
+it is.
+
+When a change fails with `docker.registry_refused`, an admin finds the link
+**Registry sign-ins** below the error.
 
 An API token cannot give the authenticator code, so on the command line only root
 on the host can sign in. The command asks for the password, or reads it as one

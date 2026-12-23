@@ -97,31 +97,47 @@ const WORDS: Record<ImageStatus, [Status, string]> = {
   "": ["off", "Not checked"],
 }
 
+const NEEDS_SIGN_IN = "needs registry sign-in"
 const LACKS_ACCESS = "registry sign-in lacks access"
 
 // offerOf is what helps when a registry keeps an image back. It answers the same for an
-// image that it does not have, so nothing of it is certain.
-function offerOf({ ref, registry, reason }: ImageReference): Offer | undefined {
+// image that it does not have, so nothing of it is certain. chosenBy is who wrote the
+// image's name and with it chose where a password goes, or what a token has to read.
+function offerOf({ ref, registry, reason }: ImageReference, chosenBy?: string): Offer | undefined {
+  const name = registryName(registry)
   const image = ref.startsWith(`${registry}/`) ? ref.slice(registry.length + 1) : ref
+  const chosen = chosenBy === undefined ? "" : ` ${chosenBy} chose this image and its registry.`
   switch (reason) {
-    case "needs registry sign-in":
-      return { registry, words: "Sign in", replace: false, why: `${registryName(registry)} gives ${image} only to a signed-in account, or has no such image.` }
+    case NEEDS_SIGN_IN:
+      return { registry, words: `Sign in to ${name}`, replace: false, why: `${name} gives ${image} only to a signed-in account, or has no such image.${chosen}` }
     case "registry sign-in refused":
-      return { registry, words: "Sign in again", replace: true, why: `${registryName(registry)} no longer accepts the stored sign-in.` }
+      return { registry, words: `Sign in again to ${name}`, replace: true, why: `${name} no longer accepts the stored sign-in.` }
     case LACKS_ACCESS:
-      return { registry, words: "Replace the sign-in", replace: true, why: `The stored sign-in may not read ${image}, or there is no such image.` }
+      return { registry, words: `Replace the sign-in to ${name}`, replace: true, why: `The stored sign-in may not read ${image}, or there is no such image.${chosen}` }
   }
 }
 
 // stateOf names the registry of an image that it keeps back when named asks for it.
-function stateOf(image: ImageStatus, of?: ImageReference, named = false): ImageState {
+function stateOf(image: ImageStatus, of?: ImageReference, chosenBy?: string, named = false): ImageState {
   const [status, label] = WORDS[image]
-  const { reason = "", retryAfter, due = false } = of ?? {}
+  const { registry = "", reason = "", retryAfter, due = false } = of ?? {}
   const again = retryAfter === undefined ? undefined : due ? "Checking again" : `Asked again at ${formatClock(retryAfter)}`
   if (of === undefined || image !== "unknown" || reason === "") return { image, status, label, again }
-  const offer = offerOf(of)
-  const what = named && offer !== undefined ? registryName(offer.registry) : label
+  const offer = offerOf(of, chosenBy)
+  const what = named && offer !== undefined ? registryName(registry) : label
   return { image, status, label: `${what}: ${reason}`, again, offer, or: reason === LACKS_ACCESS ? "or there is no such image" : undefined }
+}
+
+// writerOf is who names the images of a project, unless Darkpanel does as for a database.
+function writerOf(updates: ImageUpdates, project: string): string | undefined {
+  switch (projectUpdate(updates, project)?.owner) {
+    case "databases":
+      return undefined
+    case "stacks":
+      return `Whoever writes the repository of stack ${project}`
+    default:
+      return `Whoever writes the Compose files of project ${project}`
+  }
 }
 
 // containerState is how the image of the container called name stands. One
@@ -129,7 +145,8 @@ function stateOf(image: ImageStatus, of?: ImageReference, named = false): ImageS
 export function containerState(updates: ImageUpdates, name: string): ImageState {
   const c = updates.containers.find((u) => u.name === name)
   if (c === undefined) return stateOf("")
-  return stateOf(c.ref === "" ? "pinned" : c.status, updates.references.find((r) => r.ref === c.ref))
+  const chosenBy = c.project === undefined ? `Whoever made container ${name}` : writerOf(updates, c.project)
+  return stateOf(c.ref === "" ? "pinned" : c.status, updates.references.find((r) => r.ref === c.ref), chosenBy)
 }
 
 // projectStates are what there is to say of a project's images: an update,
@@ -139,7 +156,7 @@ export function containerState(updates: ImageUpdates, name: string): ImageState 
 export function projectStates(updates: ImageUpdates, name: string): ImageState[] {
   const refs = updates.references.filter((r) => r.projects.includes(name))
   if (refs.length === 0) return [stateOf("")]
-  const states = refs.filter((r) => r.status === "unknown").map((r) => stateOf("unknown", r, true))
+  const states = refs.filter((r) => r.status === "unknown").map((r) => stateOf("unknown", r, writerOf(updates, name), true))
   if (projectUpdate(updates, name)?.updateAvailable === true) states.unshift(stateOf("update_available"))
   return states.filter((s, i) => states.findIndex((o) => o.label === s.label) === i)
 }

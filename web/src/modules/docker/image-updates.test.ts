@@ -40,15 +40,26 @@ describe("the state of a container's image", () => {
 describe("an image that its registry keeps back", () => {
   const states = (updates: ImageUpdates) => Object.fromEntries(updates.containers.map((c) => [c.name, containerState(updates, c.name)]))
 
-  test("asks for the sign-in that may help, and says why", () => {
+  test("asks for the sign-in that may help, and says why and who chose the image", () => {
     const offers = Object.entries(states(imagesRefused)).flatMap(([name, { offer, or }]) => (offer === undefined ? [] : [[name, offer.registry, offer.words, offer.replace, offer.why, or]]))
     const orNone = "or there is no such image"
+    const chosen = (stack: string) => `Whoever writes the repository of stack ${stack} chose this image and its registry.`
     expect(offers).toEqual([
-      ["billing-web-1", "docker.io", "Replace the sign-in", true, "The stored sign-in may not read acme/billing:2.1, or there is no such image.", orNone],
-      ["shop-payments-1", "registry.gitlab.com", "Sign in again", true, "registry.gitlab.com no longer accepts the stored sign-in.", undefined],
-      ["shop-web-1", "ghcr.io", "Sign in", false, "ghcr.io gives acme/shop-web:3.2 only to a signed-in account, or has no such image.", undefined],
-      ["shop-worker-1", "ghcr.io", "Sign in", false, "ghcr.io gives acme/shop-worker:3.2 only to a signed-in account, or has no such image.", undefined],
+      ["billing-web-1", "docker.io", "Replace the sign-in to Docker Hub", true, `The stored sign-in may not read acme/billing:2.1, or there is no such image. ${chosen("billing")}`, orNone],
+      ["shop-payments-1", "registry.gitlab.com", "Sign in again to registry.gitlab.com", true, "registry.gitlab.com no longer accepts the stored sign-in.", undefined],
+      ["shop-web-1", "ghcr.io", "Sign in to ghcr.io", false, `ghcr.io gives acme/shop-web:3.2 only to a signed-in account, or has no such image. ${chosen("shop")}`, undefined],
+      ["shop-worker-1", "ghcr.io", "Sign in to ghcr.io", false, `ghcr.io gives acme/shop-worker:3.2 only to a signed-in account, or has no such image. ${chosen("shop")}`, undefined],
     ])
+  })
+
+  test("who chose an image is told by whose it is, and nobody did that of a database", () => {
+    const why = (updates: ImageUpdates, name: string) => containerState(updates, name).offer?.why.replace(/.*, or (has|there is) no such image\.\s*/, "")
+    expect(why(every, "api-1")).toBe("Whoever writes the Compose files of project api chose this image and its registry.")
+    expect(why(every, "reports-1")).toBe("Whoever made container reports-1 chose this image and its registry.")
+    const database = "darkpanel-db-shop-db"
+    const kept = { ...every, references: every.references.map((r) => (r.projects.includes(database) ? { ...r, status: "unknown" as const, reason: "needs registry sign-in" } : r)), containers: every.containers.map((c) => (c.name === database ? { ...c, status: "unknown" as const } : c)) }
+    expect(why(kept, database)).toBe("")
+    expect(projectStates(kept, "api")[0]!.offer?.why).toContain("the Compose files of project api")
   })
 
   test.each([-120, 0, 8 * 3600])("every image of a registry is asked about again after a sign-in there, whatever the browser's clock says (%i s)", (off) => {

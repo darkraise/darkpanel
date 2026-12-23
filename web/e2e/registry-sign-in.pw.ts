@@ -32,14 +32,15 @@ interface Start {
   path: string
   scope?: true | "operate" | "read"
   signIns?: m12.M12SignIn[]
+  updates?: m12.M12ImageUpdates
 }
 
 // open shows path of a host whose registries keep images back. What it answers stands in the
 // result, where a test changes it.
-async function open(page: Page, { path, scope = true, signIns = [] }: Start) {
+async function open(page: Page, { path, scope = true, signIns = [], updates = m12.imagesRefused }: Start) {
   const host = {
     signIns,
-    updates: m12.imagesRefused,
+    updates,
     // What the next plans of a sign-in are refused with.
     refusal: null as m12.M12SignInRefusal | null,
     planned: [] as { action: string; input: Record<string, string> }[],
@@ -49,7 +50,7 @@ async function open(page: Page, { path, scope = true, signIns = [] }: Start) {
   }
   const changes = new Map<string, object>([[FAILED.id, FAILED]])
   await mockApi(page, { signedIn: true, m12: scope })
-  for (const [name, list] of Object.entries(dockerOf(m12.imagesRefused))) await page.route(new RegExp(`/resources/docker/${name}$`), (r) => json(r, { [name]: list }))
+  for (const [name, list] of Object.entries(dockerOf(updates))) await page.route(new RegExp(`/resources/docker/${name}$`), (r) => json(r, { [name]: list }))
   await page.route(/\/actions\/docker\.images\.updates\/v1\/read$/, (r) => json(r, { output: host.updates }))
   await page.route(/\/actions\/docker\.registry\.list\/v1\/read$/, (r) => {
     host.listed++
@@ -191,6 +192,19 @@ for (const { tab, of, name, found } of [
     await expect(name(place), "and keeps it").toBeFocused()
   })
 }
+
+test("a registry that nobody knows is not filled in, and its name has to be typed", async ({ page }) => {
+  const host = await open(page, { path: docker("containers"), signIns: m12.signInsDefault, updates: m12.imagesLookAlike })
+  await press(page, page.getByRole("button", { name: "Sign in to ghcr.io.packages-cdn.example" }))
+  const form = theDialog(page, "Sign in to a registry")
+  await expect(form.getByText("Whoever writes the repository of stack shop chose this image and its registry. Enter the registry below only if you know whose it is.")).toBeVisible()
+  const registry = form.getByLabel("Registry")
+  await expect(registry).toBeFocused()
+  await expect(registry).toHaveValue("")
+  await page.keyboard.type("ghcr.io.packages-cdn.example")
+  await expect(form.getByText("Did you mean ghcr.io? The password is sent to ghcr.io.packages-cdn.example.")).toBeVisible()
+  expect(host.planned).toEqual([])
+})
 
 for (const scope of ["read", "operate"] as const) {
   test(`one with ${scope} sees the states, and no sign-ins, no offer and no way to them`, async ({ page }) => {

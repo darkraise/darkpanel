@@ -67,6 +67,7 @@ describe("M12 fixtures", () => {
     imagesCurrent: ["docker.images.updates", fx.imagesCurrent],
     imagesEvery: ["docker.images.updates", fx.imagesEvery],
     imagesRefused: ["docker.images.updates", fx.imagesRefused],
+    imagesLookAlike: ["docker.images.updates", fx.imagesLookAlike],
     imagesAskedAgain: ["docker.images.updates", fx.imagesAskedAgain],
     imagesRefusedWorst: ["docker.images.updates", fx.imagesRefusedWorst],
     signInsDefault: ["docker.registry.list", { registries: fx.signInsDefault }],

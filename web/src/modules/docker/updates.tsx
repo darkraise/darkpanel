@@ -14,7 +14,6 @@ import { FALLBACK_FOCUS, useHandOver } from "@/lib/return-focus"
 import { windowText } from "@/lib/update-window"
 import { Can } from "@/session/can"
 import { attemptWords, FILTERS, OWNERS, projectStates, updatable, type Filter, type ImageState, type ImageUpdates, type NewImage, type Offer, type ProjectUpdate, type UpdateAttempt } from "./image-updates"
-import { registryName } from "./registry-name"
 import type { ImageUpdatesView } from "./use-image-updates"
 
 interface UpdatesFrameProps {
@@ -90,7 +89,7 @@ function OfferButton({ offer, of, onSignIn }: { offer: Offer } & OfferProps) {
   const button = useRef<HTMLButtonElement>(null)
   useHandOver(button, of)
   return (
-    <Button ref={button} size="sm" variant="outline" aria-label={`${offer.words} to ${registryName(offer.registry)}`} onClick={() => onSignIn(offer)}>
+    <Button ref={button} size="sm" variant="outline" className="h-auto py-0.5 text-start whitespace-normal wrap-anywhere" onClick={() => onSignIn(offer)}>
       {offer.words}
     </Button>
   )

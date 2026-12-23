@@ -26,7 +26,7 @@ import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, S
 import type { Read } from "@/lib/use-failure"
 import { containerState, type ImageUpdates } from "@/modules/docker/image-updates"
 import { RegistriesTab } from "@/modules/docker/registries-tab"
-import { headOf } from "@/modules/docker/registries"
+import { headOf, targetOf } from "@/modules/docker/registries"
 import { SignInFields, type SignInDraft, type SignInFieldsProps } from "@/modules/docker/registry-form"
 import { AutomaticUpdates, ImageStateView, ProjectUpdates, UpdatesFrame } from "@/modules/docker/updates"
 import * as fx from "@/modules/m12-fixtures"
@@ -112,6 +112,12 @@ function Form({ registry = "", user = "", password = "", replace = false, refuse
       </form>
     </DialogFrame>
   )
+}
+
+// offered is what the form starts from when it opens from the image of a container.
+function offered(container: string, updates = fx.imagesRefused) {
+  const offer = containerState(updates, container).offer!
+  return targetOf(offer, fx.signInsDefault.find((s) => s.registry === offer.registry))
 }
 
 // refusedAs is what the form shows of a refused plan.
@@ -372,10 +378,19 @@ const BOARDS: Record<string, Views> = {
     empty: ["Form: empty", <Form />],
     missing: ["Form: empty fields refused", <Form errors={{ registry: "Name the registry", user: "Enter the user", password: "Enter the password or token" }} />],
     hub: ["Form: Docker Hub", <Form registry="docker.io" user="acmebot" />],
-    near: ["Form: a name one letter off", <Form registry="ghrc.io" />],
-    offer: ["Form: opened from Sign in", <Form registry="ghcr.io" why="ghcr.io gives acme/shop-web:3.2 only to a signed-in account, or has no such image." />],
-    "offer-refused": ["Form: opened from Sign in again", <Form replace registry="registry.gitlab.com" user="gitlab+deploy-token-17" why="registry.gitlab.com no longer accepts the stored sign-in." />],
-    "offer-access": ["Form: opened from Replace the sign-in", <Form replace registry="docker.io" user="acmebot" why="The stored sign-in may not read acme/billing:2.1, or there is no such image." />],
+    near: [
+      "Form: a name that looks like another",
+      <>
+        <Tag>one letter off</Tag>
+        <Form registry="ghrc.io" />
+        <Tag>with the other inside</Tag>
+        <Form registry="ghcr.io.packages-cdn.example" />
+      </>,
+    ],
+    offer: ["Form: opened from Sign in", <Form {...offered("shop-web-1")} />],
+    "offer-unknown": ["Form: opened from Sign in, a registry that nobody knows", <Form {...offered("shop-web-1", fx.imagesLookAlike)} />],
+    "offer-refused": ["Form: opened from Sign in again", <Form {...offered("shop-payments-1")} />],
+    "offer-access": ["Form: opened from Replace the sign-in", <Form {...offered("billing-web-1")} />],
     lasting: [
       "Form: a password that does not last",
       <>

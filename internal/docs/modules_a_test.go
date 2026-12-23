@@ -153,6 +153,7 @@ func TestDmDocker(t *testing.T) {
 		"docker.images.check", "image.update_available", "docker.compose_config_changed")
 	dcSays(t, page,
 		"Whoever writes a stack or Compose file for the host can run every image that its sign-ins can read",
+		"Type its name only if you know whose it is",
 		"The first sign-in replaces the whole file, and its plan names each entry and setting that goes",
 		"Uninstalling Docker with Darkpanel removes the sign-ins. When somebody removed Docker by hand, they stay",
 		"While the docker module is off, stacks and databases go on using the sign-ins",

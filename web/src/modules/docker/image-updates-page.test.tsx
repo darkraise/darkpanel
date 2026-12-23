@@ -4,7 +4,7 @@ import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope } from "@/api/types"
-import { imagesAskedAgain, imagesCurrent, imagesEvery, imagesNeverChecked, imagesRefused, m12Now, registryPlans, signInsDefault } from "@/modules/m12-fixtures"
+import { imagesAskedAgain, imagesCurrent, imagesEvery, imagesLookAlike, imagesNeverChecked, imagesRefused, m12Now, registryPlans, signInsDefault } from "@/modules/m12-fixtures"
 import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { dkContainer, dkProject } from "./fixtures"
 import type { ImageUpdates, ProjectUpdate } from "./image-updates"
@@ -160,7 +160,7 @@ describe("the Containers tab", () => {
 
 describe("an image that its registry keeps back", () => {
   const LOGIN = `${HOST}/actions/docker.registry.login/v1`
-  const offers = async () => within(await table()).queryAllByRole("button", { name: /^(Sign in|Sign in again|Replace the sign-in) to / }).map((b) => b.getAttribute("aria-label"))
+  const offers = async () => within(await table()).queryAllByRole("button", { name: /^(Sign in|Sign in again|Replace the sign-in) to / }).map((b) => b.textContent)
 
   test("offers an admin the sign-in, which makes way for the next check and leaves the focus in the row", async () => {
     let updates: ImageUpdates = imagesRefused
@@ -195,6 +195,21 @@ describe("an image that its registry keeps back", () => {
     expect(await within(row).findByText("Checking again")).toBeTruthy()
     expect(await offers()).toEqual(["Replace the sign-in to Docker Hub", "Sign in again to registry.gitlab.com"])
     await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("link", { name: "shop-web-1" })))
+  })
+
+  test("a registry that nobody knows is named by the offer and left for the admin to type, who is asked for the one it looks like", async () => {
+    const { user, sent } = setup(imagesLookAlike)
+    await user.click(await screen.findByText("Sign in to ghcr.io.packages-cdn.example"))
+    const form = within(await screen.findByRole("dialog", { name: "Sign in to a registry" }))
+    expect(form.getByText(/^ghcr\.io\.packages-cdn\.example gives .* Whoever writes the repository of stack shop chose this image and its registry\./)).toBeTruthy()
+    const registry = form.getByLabelText<HTMLInputElement>("Registry")
+    expect([registry.value, document.activeElement]).toEqual(["", registry])
+    await user.type(form.getByLabelText("User"), "acme-bot")
+    await user.type(form.getByLabelText("Password or token"), "ghp_secret{Enter}")
+    expect(form.getByText("Name the registry")).toBeTruthy()
+    expect(sent("/plan")).toEqual([])
+    await user.type(registry, "ghcr.io.packages-cdn.example")
+    expect(form.getByText("Did you mean ghcr.io? The password is sent to ghcr.io.packages-cdn.example.")).toBeTruthy()
   })
 
   test("the offer of another password names the stored user", async () => {

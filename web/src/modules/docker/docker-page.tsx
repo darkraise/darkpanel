@@ -20,7 +20,7 @@ import { ImagesTab } from "./images-tab"
 import { NetworksTab } from "./networks-tab"
 import { ProjectsTab } from "./projects-tab"
 import { RegistriesTab } from "./registries-tab"
-import { SIGN_IN, signedIn, signOutOf, type SignInTarget } from "./registries"
+import { SIGN_IN, signedIn, signOutOf, targetOf, type SignInTarget } from "./registries"
 import { RegistryForm } from "./registry-form"
 import { DOCKER_MODULE, containerSegments, dockerKey, type DockerContainer } from "./types"
 import { NewImages } from "./updates"
@@ -73,10 +73,7 @@ export function DockerPage({ hostId }: { hostId: string }) {
   // A failed change of another tab can lead to the sign-ins, and its dialog goes with that tab.
   useFocusFallback(tab !== "registries")
 
-  function signInFor({ registry, replace, why }: Offer) {
-    const stored = signIns.data?.registries.find((s) => s.registry === registry)
-    setSignIn({ registry, user: (replace && stored?.user) || "", replace, why })
-  }
+  const signInFor = (offer: Offer) => setSignIn(targetOf(offer, signIns.data?.registries.find((s) => s.registry === offer.registry)))
 
   function update(project: ProjectUpdate) {
     const images = updates.data === undefined ? [] : newImages(updates.data, project.project, containers.data?.containers ?? [])
