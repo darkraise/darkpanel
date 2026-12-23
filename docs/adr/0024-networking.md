@@ -16,11 +16,23 @@ panel, and its undo with it. So far no module could see under which names the
 others are reached, and the controller did not know which address an agent
 dials.
 
+Darkpanel also connects hosts of the fleet with each other, and with phones and
+laptops, through WireGuard. Such a network lies on many machines at once, and
+each has to know the key and the address of every other. Hosts are offline for
+weeks, are rebuilt, put back to older images, copied or broken into, and nobody
+is there to confirm a change when one comes back at night. The way of an agent
+to the controller, or of an admin to the panel, can lead through the network
+that is changed. And the lockout guard took every WireGuard interface, whoever
+made it, for one on which any address may come in. On many hosts it therefore
+refused every change of the firewall while such an interface was up.
+
 [ADR 0004](0004-change-lifecycle.md) closes the undo of a change once a later
 one took one of its lock keys. [ADR 0018](0018-roles-host-groups-sign-in.md)
 has every controller-side read declare the class of its host data.
 
 ## Decision
+
+For the DNS records:
 
 - **A lock for each name, not for each domain.** A change of a record holds the
   key `cloudflare.dns:<full name>`, and a renaming that of both names.
@@ -58,6 +70,66 @@ has every controller-side read declare the class of its host data.
   its own, where the guard can be overridden. The stored harms do not hold an
   undo up. The undo of a first MX record or of a changed SPF text fails a guard
   by its nature, and it is needed most there.
+
+For the WireGuard networks:
+
+- **The controller holds what is wanted, and a service brings the hosts to it.**
+  An action writes rows and is done. The service `wireguard.sync` then gives
+  each host its whole part of a network as one planned change: at once when the
+  host is there, otherwise when it is back. No host waits for another. A network
+  that is deleted frees its name at once, and what a host still has to take down
+  is a row of its own.
+- **The answer of the host is the truth.** Every minute each host says which
+  settings it holds, how its interface is and which key it uses, and only that
+  decides whether it is behind. The controller keeps no "delivered" that it
+  relies on, so a host that was rebuilt, put back or copied is found without
+  anybody saying so.
+- **The agent's changes have no undo.** The changes of the controller are
+  undone, or answered by their opposite, and the hosts follow. What an undo on
+  one host put back would be overwritten in the next pass.
+- **The agent writes to netlink itself.** `internal/platform/wg` makes, changes
+  and reads the interfaces with `golang.org/x/sys` alone. The host needs no
+  package, no program is started and no library was added. Whether a kernel can
+  do it is read from files, because asking the kernel would make it load the
+  module, which a container shares with others.
+- **One file on the host.** The record holds the settings, the sealed private
+  key and the id of the host it was made for. It is written before the interface
+  is made. A unit makes the interface from it at boot, before Docker and the
+  agent, without a network and without a database. A copied machine finds that
+  the record is not its own and leaves it alone.
+- **Keys.** A host makes its key in the change that sets its interface up, and
+  answers the public half. The controller makes the pair of a device, answers
+  the private half once and stores it nowhere. A key that was replaced is never
+  taken again, and a host that was revoked gets a new one when it is enrolled
+  again. A key that a host uses unasked is taken over after a day or when an
+  admin says so. The audit log names every key that was taken over unasked and
+  every one that a host was told to replace.
+- **Who has to go goes first.** A pass first takes peers away, then sets up the
+  hosts whose keys the others wait for, then does the rest. Taking peers away
+  never waits, and a host that refuses its settings as a whole gets that part
+  alone. After any other refusal a host is asked again after an hour, doubling
+  to a day.
+- **Firewall rules without a person to confirm them.** A network has up to three
+  rules on a host, with ids made from the network and the kind. The service
+  applies them with `firewall.rules.apply` and confirms at once, as the
+  firewall's own background task does: they only allow something, or take back
+  what the network allowed. The lockout guard runs, and the service never
+  overrides it. A rule that a person deleted is not put back unasked.
+- **The guard knows WireGuard.** The lockout guard and the exposure view read
+  the peers of every WireGuard interface, whoever made it. An address that no
+  peer may use is not looked for on it. A session that comes through the tunnel
+  is checked there alone, and the UDP port below it is protected as well.
+- **Ways that stay open.** A change that would cut an agent off from the
+  controller is refused without an override, by the controller and once more by
+  the host, which looks at its live connection. One that ends the admin's own
+  way to the panel fails the guard `wireguard.lockout`, which can be overridden.
+- **Admins only, and no code.** Every read and change needs `admin`: a peer
+  names another host and its address, which a member with a grant on one host
+  must not see. No change asks for an authenticator code, because no secret is
+  typed, and adding a device to a tailnet asks for none either.
+
+For every feature:
+
 - **Controller reads.** ADR 0018 is accepted and not edited, so the classes of
   the reads that this record adds stand here.
 
@@ -67,8 +139,14 @@ has every controller-side read declare the class of its host data.
 | `cloudflare.zone.get` | fleet | One of these domains, with the changes of its records. |
 | `cloudflare.record.list` | fleet | The records name servers of the whole fleet, and their comments are not public. |
 | `cloudflare.zone.export` | fleet | The same records as a file. |
+| `wireguard.network.list` | fleet | The networks, with the states of hosts in all of them. |
+| `wireguard.network.get` | fleet | Every host of a network with its addresses, and who reaches whom. |
+| `wireguard.host.list` | fleet | Asks every enrolled host for its addresses. |
+| `wireguard.host.get` | fleet | The networks of one host, whose peers are other hosts. |
 
 ## Alternatives considered
+
+For the DNS records:
 
 - One lock for each domain: rejected for the reasons above. The gate keeps what
   that lock was for.
@@ -86,6 +164,27 @@ has every controller-side read declare the class of its host data.
   undo of a first MX record, and none would let an undo take the address from a
   mail server that was added since.
 
+For the WireGuard networks:
+
+- One composite change over all hosts of a network: rejected. It would wait for
+  every host that is offline, and it may hold one step that reverts by itself,
+  which has to be the last.
+- A version for each host that the controller counts as delivered: rejected. It
+  would still say so after the host was rebuilt or put back.
+- `wg` and `wg-quick`, or the library `wgctrl`: rejected. The programs need a
+  package on every host, and a file of `wg-quick` can hold commands that run as
+  root. The library would be a new dependency for a handful of messages.
+- Preshared keys: rejected. The controller would then hold secrets of every
+  network. They help only against somebody who records today and has a quantum
+  computer later.
+- One host for each device: rejected. A phone keeps one VPN on at a time, so a
+  device for three servers would be three devices, switched by hand.
+- Passing packets on, between hosts or to the networks behind them: rejected. It
+  needs forwarding and address translation, which no action of the firewall
+  switches on, and Tailscale does it.
+- Asking a person to confirm the firewall rules of each host: rejected. A host
+  that comes back at night would be left with a closed port.
+
 ## Consequences
 
 - An older change of a domain can still be undone after later changes of other
@@ -98,3 +197,11 @@ has every controller-side read declare the class of its host data.
   has connected again.
 - A compromised host can claim a name that is not its own and so refuse changes
   of its record until the host is revoked.
+- Whoever has the controller decides who is in a WireGuard network.
+- A host that is offline, or has the module off, goes on letting in a host or
+  device that was removed. The pages name it until it has answered without the
+  key.
+- A controller restored from a backup lets in again who was removed since, and
+  does not know the networks that were made since. The user guide says what to
+  look at.
+- The name and the range of a WireGuard network never change.

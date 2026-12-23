@@ -41,6 +41,7 @@ Check the files with `bash scripts/check-adrs.sh --complete`.
   restored PostgreSQL dump has
 - [ADR 0024: Networking](0024-networking.md); adds locks on DNS names, the names
   in use and the address an agent dials
+  as well as WireGuard networks that a service keeps on the hosts
 
 ## Format
 
