@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,7 +62,7 @@ func checkRelays(in wire.RelaysInput) error {
 		switch {
 		case r.RegionID < ownRegions || r.RegionID > lastRegion:
 			field, message = "regionId", fmt.Sprintf("the region of a relay of your own has an id from %d to %d", ownRegions, lastRegion)
-		case again("id ", fmt.Sprint(r.RegionID)):
+		case again("id ", strconv.Itoa(r.RegionID)):
 			field, message = "regionId", fmt.Sprintf("two relays have the region id %d", r.RegionID)
 		case !relayCode.MatchString(r.Code):
 			field, message = "code", "a region's code has letters, digits and hyphens, at most 32"

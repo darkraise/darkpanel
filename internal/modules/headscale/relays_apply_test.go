@@ -119,7 +119,7 @@ func TestRelaysTakenBack(t *testing.T) {
 	in := wire.RelaysInput{Relays: []wire.Relay{office}}
 	broken := func(r *rig) func(string) error {
 		return func(step string) error {
-			own, err := os.ReadFile(filepath.Join(r.docker.volumes[volumeName].Mountpoint, ownRelaysFile))
+			own, err := os.ReadFile(filepath.Join(r.docker.volumes[volumeName].Mountpoint, ownRelaysFile)) //nolint:gosec // G304: a file of the test's own volume
 			if step == "GET /health" && err == nil && strings.Contains(string(own), office.HostName) {
 				return errors.New("not healthy")
 			}

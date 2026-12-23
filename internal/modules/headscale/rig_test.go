@@ -653,7 +653,7 @@ func (r *rig) open() {
 	r.units.mu.Lock()
 	r.units.run = func(change, op string, attempt int) {
 		if err := process.RunTask(context.Background(), change, op, attempt); err != nil {
-			r.log.Write([]byte("the task process: " + err.Error()))
+			_, _ = r.log.Write([]byte("the task process: " + err.Error()))
 		}
 	}
 	r.units.mu.Unlock()
