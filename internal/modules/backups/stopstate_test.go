@@ -54,6 +54,8 @@ type stopDocker struct {
 	volumes   map[string]string
 	failStart map[string]bool
 	failStop  map[string]bool
+	// netless is a container whose network was removed, "" for none.
+	netless string
 	// stopped are the containers a stop left exited until a start, idle those
 	// that have never run, and paused those that a stop thaws.
 	// Those in gone were removed.
@@ -367,6 +369,9 @@ func (r *runRig) useStopDocker() *stopDocker {
 		case d.failStart[id]:
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"cannot start"}`)
+		case id == d.netless:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"failed to set up container networking: network abcc7fc5 not found"}`)
 		case d.runs(id):
 			// Also one that a stop is still taking down.
 			w.WriteHeader(http.StatusNotModified)

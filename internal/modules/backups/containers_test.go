@@ -289,6 +289,26 @@ func TestRunWhileSomebodyMeddles(t *testing.T) {
 	})
 }
 
+// Docker's answer to a start says "not found" of a network that was removed,
+// too. The container is still there, and is started once it can be.
+func TestContainerWhoseNetworkIsGone(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	d.netless = "c1"
+	r.apply("create", stopPlan("a"))
+	rec := r.mustRun("a")
+	if s := rec.Snapshots; len(s) != 1 || s[0].State != RunPartial || !strings.Contains(s[0].Cause, "start container c1") || strings.Contains(s[0].Cause, "no longer exists") {
+		t.Errorf("record %+v, want partial for container c1, which did not start", rec)
+	}
+	if st, ok := r.stopFile("a.stopped"); !ok || !slices.Equal(st.Containers, []string{"c1"}) {
+		t.Errorf("the stop-state file is %+v (%t), want c1 kept in it", st, ok)
+	}
+	d.netless = ""
+	if err := Finish(t.Context(), r.deps, "a"); err != nil || !d.runs("c1") || len(r.stopFiles()) != 0 || len(r.lockRows()) != 0 {
+		t.Errorf("once the network is back: %v; c1 runs: %t, files %q, lock rows %q", err, d.runs("c1"), r.stopFiles(), r.lockRows())
+	}
+}
+
 // Docker does not answer for a container it has lost hold of. That neither
 // holds a run nor keeps down what it stopped.
 func TestContainerDockerIsStuckOn(t *testing.T) {

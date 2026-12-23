@@ -399,10 +399,15 @@ func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 			left = append(left, id)
 			continue
 		}
-		switch err := start(id); {
-		case dockerapi.IsNotFound(err):
-			gone = append(gone, id)
-		case err != nil:
+		err := start(id)
+		if dockerapi.IsNotFound(err) {
+			// Docker says so of a network that the container is to join, too.
+			if _, err := d.Docker.InspectContainer(ctx, id); dockerapi.IsNotFound(err) {
+				gone = append(gone, id)
+				continue
+			}
+		}
+		if err != nil {
 			left = append(left, id)
 			errs = append(errs, err)
 		}
