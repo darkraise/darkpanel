@@ -29,6 +29,13 @@ var dnPages = []dnPage{
 		"/usr/local/lib/darkpanel/derper", "/etc/systemd/system/darkpanel-derper.service", "/var/lib/darkpanel/derp", "darkpanel-derp",
 		"-verify-clients", "letsencrypt", "sha256-raw:", "30 days", "omitDefaultRegions", "tailscaled", "an id from 900 to 999",
 	}},
+	{"wireguard", "docs/user/modules/wireguard.md", []string{
+		"wireguard.unsupported", "wireguard.range_in_use", "wireguard.port_in_use", "wireguard.name_in_use", "wireguard.agent_path",
+		"wireguard.not_ready", "wireguard.limit_reached", "wireguard.lockout", "/var/lib/darkpanel/agent/wireguard/office.json",
+		"/etc/systemd/system/darkpanel-wg-office.service", "`wg-office`", "`WireGuard office`", "the lowest from 51820", "modprobe wireguard", "/etc/modules-load.d",
+		"20, and 8 on one host", "| Hosts in a network | 64 |", "| Devices in a network | 100 |", "every 20 seconds", "It is shown once",
+		"systemctl disable --now darkpanel-wg-office", "The old key is never accepted again", "--agent-advertise", "--keep-data", "restored from a", "Not part of a network here",
+	}},
 	{"npm", "docs/user/modules/npm.md", []string{
 		"npm.not_public", "npm.unsupported_target", "npm.reserved", "npm.setup_failed", "npm.unhealthy",
 		"darkpanel-npm", "darkpanel-npm-data", "darkpanel-npm-letsencrypt", "127.0.0.1:81",
