@@ -32,9 +32,11 @@ you like, a last day. It then no longer counts as open. It is open again when it
 changes, when it becomes more severe, after its last day, or when an admin
 withdraws the acceptance.
 
-A check that finds something new that is critical or high sends one message.
-Tick **New security findings** in a [notification channel](../notifications.md)
-that does not receive every event.
+A check that finds something new that is critical or high, or an accepted
+finding of that severity open again, sends one message. An open port or a
+container that is back within a week is not new. Tick **New security findings**
+in a [notification channel](../notifications.md) that does not receive every
+event.
 
 ## Use it from the CLI
 
