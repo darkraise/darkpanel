@@ -126,6 +126,7 @@ test("UI-3 UI-5 the Tailscale card shows two switches and the tailnet-address no
 test.each([
   ["in another network", { controlServer: "https://hs.example.com" }, ["This host is in the network of hs.example.com.", "Its admin can name users freely, so sign-in by identity is refused."]],
   ["on its way to Tailscale's", { connected: false }, ["This host is not connected to Tailscale's server now.", "Sign-in by identity is refused until it is."]],
+  ["that left another network", { controlServer: "https://hs.example.com", self: null, connected: false }, ["This host is not connected to Tailscale's server now.", "Sign-in by identity is refused until it is."]],
   ["of an older agent", { connected: undefined }, []],
   ["in Tailscale's network", {}, []],
 ])("the Tailscale card of a controller %s says whether anybody can sign in", async (_, over, said) => {

@@ -227,22 +227,18 @@ describe("the dialog that deploys a server", () => {
     expect((await screen.findByLabelText<HTMLInputElement>("Server name")).value).toBe("hs.example.com")
   })
 
-  test.each([
-    ["web-2", "reverted", "web-2 is as it was before."],
-    ["web-2", "failed", "web-2 is as it was before."],
-    ["web-4", "reverted", "web-4 is still signed out."],
-  ])("%s does not join, the change ends %s, and the dialog says how it is then", async (host, state, said) => {
+  test.each(["reverted", "failed"])("a host that does not join is as it was before, and the change ends %s", async (state) => {
     show(`/headscale/${ID}`, {
       [LIST]: ok(serverLists.one), [statusOf("web-1")]: ok(servers.fine.status), [HOSTS]: ok(hostLists.default), [POLICY]: ok(policies.first),
       [onController("headscale.host.join", "plan")]: { body: joinPlan }, ...failing("headscale.host.join", state, { code: "tailscale.login_failed", message: loginRefused }),
     })
     await press("Add host")
     await screen.findByRole("checkbox", { name: "tag:server" })
-    await pick("Host", host)
+    await pick("Host", "web-2")
     await press("Review change")
     await press("Apply")
-    expect((await screen.findByText(said)).closest("[role=alert]")!.textContent).toContain("hs.example.com refused the connection")
-    await expectNoAxeViolations(await dialog(`Add ${host} to hs.example.com`))
+    expect((await screen.findByText("web-2 is as it was before.")).closest("[role=alert]")!.textContent).toContain("hs.example.com refused the connection")
+    await expectNoAxeViolations(await dialog("Add web-2 to hs.example.com"))
   })
 })
 
@@ -301,6 +297,20 @@ describe("the dialog that adds a host", () => {
     expect(calls.find((c) => c.path.endsWith("/plan"))!.body).toEqual({ input: { serverHostId: ID, hostId: hostIdOf("edge-1"), tags: ["tag:server"], install: true } })
     await waitFor(() => expect(focusedName()).toBe("tag:server"))
     await expectNoAxeViolations(screen.getByRole("dialog"))
+  })
+
+  test("one whose sign-in elsewhere had ended and that does not join is still signed out", async () => {
+    const failed = makeChange("headscale.host.join", null, { class: "composite", state: "failed", error: { code: "tailscale.login_failed", message: `step failed: ${loginRefused}` } })
+    await open(ok(hostLists.default), {
+      [onController("headscale.host.join", "plan")]: { body: joinPlan }, [onController("headscale.host.join", "apply")]: { status: 202, body: failed },
+      "GET /api/v1/changes/c1": { body: failed }, "GET /api/v1/changes/c1/steps": { body: { steps: [] } },
+    })
+    await screen.findByRole("checkbox", { name: "tag:server" })
+    await pick("Host", "web-4")
+    await press("Review change")
+    await press("Apply")
+    await screen.findByText("web-4 is still signed out.")
+    expect(screen.queryByText("web-4 is as it was before.")).toBeNull()
   })
 
   test("the end stays in the dialog, and another host can be added", async () => {
