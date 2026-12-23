@@ -244,6 +244,20 @@ const (
 	BaselineFindingChanged Code = "baseline.finding_changed"
 )
 
+// Codes of the wireguard module. An agent's text says "this host"; the
+// controller's names the host.
+const (
+	WireGuardUnsupported Code = "wireguard.unsupported"
+	WireGuardRangeInUse  Code = "wireguard.range_in_use"
+	WireGuardPortInUse   Code = "wireguard.port_in_use"
+	WireGuardNameInUse   Code = "wireguard.name_in_use"
+	// WireGuardAgentPath refuses a change that would end the way by which an
+	// agent reaches the controller.
+	WireGuardAgentPath    Code = "wireguard.agent_path"
+	WireGuardNotReady     Code = "wireguard.not_ready"
+	WireGuardLimitReached Code = "wireguard.limit_reached"
+)
+
 // DockerImageGone refuses an update's rollback or undo whose recorded image
 // is no longer on the host.
 const DockerImageGone Code = "docker.image_gone"
@@ -443,6 +457,13 @@ var registry = map[Code]info{
 	MonitorsLimit:                    {http.StatusConflict, "Monitor limit reached"},
 	MonitorsNotRunning:               {http.StatusConflict, "Checks are not running"},
 	MonitorsUndoRefused:              {http.StatusConflict, "Undo refused"},
+	WireGuardUnsupported:             {http.StatusConflict, "WireGuard not supported"},
+	WireGuardRangeInUse:              {http.StatusConflict, "Address range in use"},
+	WireGuardPortInUse:               {http.StatusConflict, "Port in use"},
+	WireGuardNameInUse:               {http.StatusConflict, "Name in use"},
+	WireGuardAgentPath:               {http.StatusConflict, "The controller is reached through this network"},
+	WireGuardNotReady:                {http.StatusConflict, "Host not set up yet"},
+	WireGuardLimitReached:            {http.StatusConflict, "Limit reached"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
 	DockerRegistryRefused:            {http.StatusUnprocessableEntity, "Refused by the registry"},

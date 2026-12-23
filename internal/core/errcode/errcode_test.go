@@ -217,6 +217,13 @@ func TestSection11Codes(t *testing.T) {
 		{MonitorsLimit, "monitors.limit", 409, "Monitor limit reached"},
 		{MonitorsNotRunning, "monitors.not_running", 409, "Checks are not running"},
 		{MonitorsUndoRefused, "monitors.undo_refused", 409, "Undo refused"},
+		{WireGuardUnsupported, "wireguard.unsupported", 409, "WireGuard not supported"},
+		{WireGuardRangeInUse, "wireguard.range_in_use", 409, "Address range in use"},
+		{WireGuardPortInUse, "wireguard.port_in_use", 409, "Port in use"},
+		{WireGuardNameInUse, "wireguard.name_in_use", 409, "Name in use"},
+		{WireGuardAgentPath, "wireguard.agent_path", 409, "The controller is reached through this network"},
+		{WireGuardNotReady, "wireguard.not_ready", 409, "Host not set up yet"},
+		{WireGuardLimitReached, "wireguard.limit_reached", 409, "Limit reached"},
 		{BackupsSuperuserNeeded, "backups.superuser_needed", 422, "Superuser rights needed"},
 		{BackupsLoadRefused, "backups.load_refused", 409, "Dump cannot be loaded"},
 	}
