@@ -163,7 +163,19 @@ export function RecordsView({ list: { zone, records, total }, view, onView, onPi
   const id = useId()
   const field = useRef<HTMLInputElement>(null)
   if (records.length === 0) {
-    return <EmptyState icon={<NotebookText aria-hidden />} title="No records yet" action={zone.editable ? <Button onClick={onAdd}>Add record</Button> : undefined} />
+    return (
+      <EmptyState
+        icon={<NotebookText aria-hidden />}
+        title="No records yet"
+        action={
+          zone.editable && (
+            <Button onClick={onAdd} {...{ [FALLBACK_FOCUS]: "" }}>
+              Add record
+            </Button>
+          )
+        }
+      />
+    )
   }
   const found = findRecords(records, zone, view)
   const kinds = [...new Set(records.map((r) => r.type))].sort()

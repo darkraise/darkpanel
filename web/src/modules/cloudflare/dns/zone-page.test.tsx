@@ -4,9 +4,10 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { connectEvents } from "@/api/events"
 import { App } from "@/app"
 import { formatTime } from "@/lib/format"
+import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { actionPath, inputsOf, refusedWith, stubDns } from "@/test/dns-stubs"
 import { EvtSource } from "@/test/evt-source"
-import { memberSession, renderWithProviders, type StubHandler } from "@/test/utils"
+import { makeChange, memberSession, renderWithProviders, type StubHandler } from "@/test/utils"
 import * as fx from "./fixtures"
 import type { DnsState } from "../../../../e2e/dns-fixtures"
 import { ZonePage } from "./zone-page"
@@ -166,6 +167,24 @@ test("a deletion says which of two records with one name it is", async () => {
   const { user } = await show()
   await remove(user, "A record cdn.example.com (203.0.113.22)")
   expect(screen.getByRole("dialog", { name: "Delete A record cdn.example.com (203.0.113.22)" })).toBeTruthy()
+})
+
+test("the last record of a domain leaves the focus to the button that adds one", async () => {
+  let gone = false
+  const { list } = fx.domains.default
+  const { user } = await show("default", {
+    [actionPath("cloudflare.record.list", "read")]: () => ({ body: { output: { ...list, records: gone ? [] : list.records.filter((r) => r.name === "mail.example.com"), total: gone ? 0 : 1 } } }),
+    [actionPath("cloudflare.record.delete", "apply")]: () => {
+      gone = true
+      return { body: makeChange("cloudflare.record.delete", null, { id: "c-1" }) }
+    },
+  })
+  await remove(user, "A record mail.example.com")
+  await press(user, "Apply")
+  await screen.findByText("No records yet")
+  await user.click(screen.getAllByRole("button", { name: "Close" })[0]!)
+  await waitFor(() => expect(document.activeElement?.hasAttribute(FALLBACK_FOCUS)).toBe(true))
+  expect(document.activeElement!.textContent).toBe("Add record")
 })
 
 test("the changes made here lead to their page, and the copy is a file with the domain's text", async () => {
