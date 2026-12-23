@@ -28,6 +28,9 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/modules/npm/fake"
 	"github.com/darkraise/darkpanel/internal/modules/npm/npmapi"
 	"github.com/darkraise/darkpanel/internal/modules/npm/proxy"
@@ -288,6 +291,7 @@ func (p *thPull) Close() error { return nil }
 
 // thDocker is an in-memory Docker Engine.
 type thDocker struct {
+	registryauthtest.Registries
 	mu         sync.Mutex
 	clock      core.Clock
 	containers map[string]dockerapi.ContainerJSON // by id
@@ -299,8 +303,9 @@ type thDocker struct {
 	called     []string
 	created    int
 	version    string
-	pinned     map[string]netip.Addr // by network name
-	events     chan dockerapi.Event  // what Events streams; nil streams nothing
+	pinned     map[string]netip.Addr              // by network name
+	events     chan dockerapi.Event               // what Events streams; nil streams nothing
+	onPull     func(dockerapi.RegistryAuth) error // whether the registry gives an image to a pull with a sign-in; nil gives it to anybody
 }
 
 func newTHDocker(clock core.Clock) *thDocker {
@@ -863,11 +868,16 @@ func (d *thDocker) InspectImage(_ context.Context, ref string) (dockerapi.ImageI
 	return img, nil
 }
 
-func (d *thDocker) PullImage(_ context.Context, ref string, _ dockerapi.RegistryAuth) (pullStream, error) {
+func (d *thDocker) PullImage(_ context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.enter("PullImage"); err != nil {
 		return nil, err
+	}
+	if d.onPull != nil {
+		if err := d.onPull(auth); err != nil {
+			return nil, err
+		}
 	}
 	d.images[ref] = true
 	return &thPull{msgs: []dockerapi.PullMessage{{Status: "Pulling from " + ref}, {Status: "Status: Downloaded newer image for " + ref}}}, nil
@@ -1050,6 +1060,7 @@ type thHost struct {
 	managed map[string][]byte
 	agents  map[string]*coretest.FakeAgent
 	nginx   *thNginx
+	signIns *registryauthtest.Dir
 	changes int
 }
 
@@ -1083,16 +1094,18 @@ func (g *thNginx) reload(context.Context) error {
 }
 
 // newTHHost returns a host with a Docker 29.9.1 engine that holds nothing, an NPM that has no administrator, an agent
-// database with the core and npm migrations, a controller database with the core migrations, and a clock at thStart.
+// database with the core, npm and docker migrations, a controller database with the core migrations, and a clock at
+// thStart.
 func newTHHost(t *testing.T) *thHost {
 	t.Helper()
 	dir := t.TempDir()
 	clock := coretest.NewFakeClock(thStart)
 	return &thHost{
-		t:       t,
-		docker:  newTHDocker(clock),
-		npm:     fake.New(t),
-		db:      thOpenDB(t, dir, store.SideAgent, store.MigrationSet{Module: ID, FS: agentMigrations()}),
+		t:      t,
+		docker: newTHDocker(clock),
+		npm:    fake.New(t),
+		db: thOpenDB(t, dir, store.SideAgent, store.MigrationSet{Module: ID, FS: agentMigrations()},
+			store.MigrationSet{Module: docker.ID, FS: docker.Module().Manifest().Migrations[core.SideAgent]}),
 		ctlDB:   thOpenDB(t, dir, store.SideController),
 		journal: &thJournal{},
 		clock:   clock,
@@ -1100,6 +1113,7 @@ func newTHHost(t *testing.T) *thHost {
 		managed: map[string][]byte{},
 		agents:  map[string]*coretest.FakeAgent{},
 		nginx:   &thNginx{},
+		signIns: &registryauthtest.Dir{},
 	}
 }
 
@@ -1140,7 +1154,8 @@ func (h *thHost) nm() nm {
 		info:     h.docker.Info,
 		raw:      func(context.Context, core.Env) (bool, error) { return true, nil },
 		random:   func(n int) ([]byte, error) { return thRandomBytes(n), nil },
-		readFile: h.readFile,
+		lstat:    h.signIns.Lstat(enginetest.Lstat),
+		readFile: h.signIns.ReadFile(h.readFile),
 		readDir:  h.readDir,
 		panel:    func(context.Context, core.Env) (proxy.Reserved, error) { return proxy.Reserved{}, nil },
 		sockets:  func() ([]netstat.Socket, error) { return nil, nil },
@@ -1191,7 +1206,7 @@ func (h *thHost) env(changeID string) core.Env {
 		Principal: thPrincipal,
 		DB:        h.db,
 		Exec:      h,
-		Files:     h,
+		Files:     h.signIns.Files(h),
 		Sealer:    coretest.Sealer{},
 		Clock:     h.clock,
 		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),

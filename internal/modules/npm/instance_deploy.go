@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/mail"
 	"net/netip"
@@ -259,7 +258,7 @@ func (h deployHandler) Apply(ctx context.Context, env core.Env, in DeployInput) 
 		return Deployed{}, err
 	}
 	email := strings.ToLower(in.AcmeEmail)
-	if err := h.ensureImage(ctx); err != nil {
+	if err := h.ensureImage(ctx, env); err != nil {
 		return Deployed{}, err
 	}
 	// Another client may have created an object of the module's names while the image downloaded; adopting it would
@@ -322,32 +321,15 @@ func (h deployHandler) Apply(ctx context.Context, env core.Env, in DeployInput) 
 }
 
 // ensureImage pulls Image when the Engine does not have it. A failed pull changed nothing the module journals.
-func (h deployHandler) ensureImage(ctx context.Context) error {
-	docker := h.n.d.docker
-	_, err := docker.InspectImage(ctx, Image)
+func (h deployHandler) ensureImage(ctx context.Context, env core.Env) error {
+	_, err := h.n.d.docker.InspectImage(ctx, Image)
 	switch {
 	case err == nil:
 		return nil
 	case !dockerapi.IsNotFound(err):
 		return fmt.Errorf("npm: inspect image %s: %w", Image, engineCoded(err))
 	}
-	s, err := docker.PullImage(ctx, Image, dockerapi.RegistryAuth{})
-	if err != nil {
-		return core.Definite(fmt.Errorf("npm: pull %s: %w", Image, engineCoded(err)))
-	}
-	defer func() { _ = s.Close() }()
-	for {
-		m, err := s.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err == nil {
-			err = m.Err()
-		}
-		if err != nil {
-			return core.Definite(fmt.Errorf("npm: pull %s: %w", Image, engineCoded(err)))
-		}
-	}
+	return core.Definite(h.n.pullImage(ctx, env, Image))
 }
 
 // createEngineObjects creates the network, the two volumes and the container, and starts the container, each its

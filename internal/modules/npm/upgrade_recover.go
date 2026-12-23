@@ -34,7 +34,7 @@ func (h instanceUpgradeHandler) Inverse(ctx context.Context, env core.Env, e cor
 		}
 		// The image is made available before the check, so a caller who removes the unused original image cannot
 		// stretch the time between the check and the restore by a pull.
-		if err := h.pull(ctx, u.Config.Create.Image); err != nil {
+		if err := h.pull(ctx, env, u.Config.Create.Image); err != nil {
 			return core.InverseResult{}, core.Definite(err)
 		}
 		if err := h.undoForwardCheck(ctx, env, u); err != nil {

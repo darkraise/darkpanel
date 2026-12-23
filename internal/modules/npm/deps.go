@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -78,6 +79,7 @@ type deps struct {
 	info     func(ctx context.Context) (dockerapi.SystemInfo, error)         // the Engine's system information
 	raw      func(ctx context.Context, env core.Env) (bool, error)           // the raw-table protection Docker loads is in place
 	random   func(n int) ([]byte, error)                                     // n random bytes
+	lstat    func(name string) (fs.FileInfo, error)                          // os.Lstat
 	readFile func(name string) ([]byte, error)                               // os.ReadFile
 	readDir  func(name string) ([]os.DirEntry, error)                        // os.ReadDir
 	panel    func(ctx context.Context, env core.Env) (proxy.Reserved, error) // the upstreams a proxy host may not forward to
@@ -105,6 +107,7 @@ type dockerAPI interface {
 	CreateVolume(ctx context.Context, v dockerapi.VolumeCreate) (dockerapi.Volume, error)
 	RemoveVolume(ctx context.Context, name string, force bool) error
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
+	CheckAuth(ctx context.Context, auth dockerapi.RegistryAuth) error
 	PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error)
 	CopyFromContainer(ctx context.Context, id, path string) (io.ReadCloser, error)
 	CopyToContainer(ctx context.Context, id, path string, archive io.Reader) error
@@ -185,6 +188,7 @@ func productionNM() nm {
 		info:     docker.Info,
 		raw:      rawVia(loaded.Reader{}.ReadVariant, docker),
 		random:   randomBytes,
+		lstat:    os.Lstat,
 		readFile: os.ReadFile,
 		readDir:  os.ReadDir,
 		panel:    reservedVia(docker),

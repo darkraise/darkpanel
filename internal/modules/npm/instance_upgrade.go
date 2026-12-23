@@ -19,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -250,7 +251,7 @@ func (h instanceUpgradeHandler) Apply(ctx context.Context, env core.Env, _ Upgra
 	if _, err := h.forwardCheck(ctx, env, c); err != nil {
 		return Upgraded{}, err
 	}
-	if err := h.pull(ctx, Image); err != nil {
+	if err := h.pull(ctx, env, Image); err != nil {
 		return Upgraded{}, core.Definite(err)
 	}
 	targets, err := h.forwardCheck(ctx, env, c)
@@ -595,22 +596,34 @@ func (h instanceUpgradeHandler) dropNetwork(ctx context.Context, id, network str
 }
 
 // pull makes the image ref available: it pulls it unless the Engine already has it.
-func (h instanceUpgradeHandler) pull(ctx context.Context, ref string) error {
+func (h instanceUpgradeHandler) pull(ctx context.Context, env core.Env, ref string) error {
 	docker := h.n.d.docker
 	if _, err := docker.InspectImage(ctx, ref); err == nil {
 		return nil
 	}
-	s, err := docker.PullImage(ctx, ref, dockerapi.RegistryAuth{})
-	if err != nil {
+	if err := h.n.pullImage(ctx, env, ref); err != nil {
+		return err
+	}
+	if _, err := docker.InspectImage(ctx, ref); err != nil {
 		return fmt.Errorf("npm: pull %s: %w", ref, engineCoded(err))
 	}
-	err = drainPull(s)
-	if closeErr := s.Close(); err == nil && closeErr != nil {
-		err = closeErr
-	}
-	if err == nil {
-		_, err = docker.InspectImage(ctx, ref)
-	}
+	return nil
+}
+
+// pullImage pulls ref with the host's sign-in to its registry, if it has one.
+func (n nm) pullImage(ctx context.Context, env core.Env, ref string) error {
+	docker := n.d.docker
+	err := registryauth.New(env, docker, n.d.lstat, n.d.readFile).Ask(ctx, ref, func(auth dockerapi.RegistryAuth) error {
+		s, err := docker.PullImage(ctx, ref, auth)
+		if err != nil {
+			return err
+		}
+		err = drainPull(s)
+		if closeErr := s.Close(); err == nil && closeErr != nil {
+			err = closeErr
+		}
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("npm: pull %s: %w", ref, engineCoded(err))
 	}
@@ -909,7 +922,7 @@ func (h instanceUpgradeHandler) restore(ctx context.Context, env core.Env, u upg
 		return heldCheck{}, err
 	}
 	// Once the original container is gone its image is unused and may have been pruned since.
-	if err := h.pull(ctx, u.Config.Create.Image); err != nil {
+	if err := h.pull(ctx, env, u.Config.Create.Image); err != nil {
 		return heldCheck{}, err
 	}
 	docker := h.n.d.docker
