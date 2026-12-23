@@ -356,7 +356,7 @@ func (h secretsSet) Plan(ctx context.Context, env core.Env, in SecretsInput) (co
 	}
 	if len(sets)+len(in.RemoveEnv) > 0 {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "writes " + h.m.d.treeDir + "/" + in.Name + "/" + envFileName +
-			"; the stack's containers see the values at the next deploy"})
+			"; the stack's containers see the values at the next deploy or update"})
 	}
 	diff = append(diff, core.DiffLine{Op: " ", Text: "an undo puts the previous values back"})
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%q\x00%q\x00%t\x00%t", now.doc().State, sets, in.RemoveEnv, in.HTTPSUser != "", in.ClearHTTPS))

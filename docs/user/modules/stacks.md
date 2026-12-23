@@ -152,7 +152,8 @@ saved one, and a name you remove goes when you save.
   value as it is written, with no interpolation: `$`, `#`, `"` and spaces
   are kept. A value that holds a single quote, a newline or a NUL byte, or
   ends in a backslash, cannot be written that way and is refused with
-  `stacks.env_unencodable`. Containers see new values at the next deploy.
+  `stacks.env_unencodable`. Containers see new values at the next deploy or
+  update, an automatic one included.
 - **HTTPS user and token:** given together, for a stack whose sign-in is
   "HTTPS user and token".
 
@@ -295,7 +296,10 @@ says so. Deploys of new commits go on.
 
 The plan names the deployed commit and each service, and for an untrusted
 stack previews the policy on the checkout, with the stored env values as the
-update has them. The update records the image each
+update has them. It also names, as a deploy's plan does, each service whose
+containers were made before an env value it uses, or a setting of the stack,
+changed: the update makes them anew, whether the image changed or not. The
+update records the image each
 service runs, writes the `.env` file from the stored values, checks the
 policy on the checkout of an untrusted stack, pulls and runs
 `docker compose up -d --no-build --remove-orphans`, then waits as a deploy

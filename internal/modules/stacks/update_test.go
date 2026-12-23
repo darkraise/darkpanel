@@ -220,8 +220,6 @@ func TestStackUpdate(t *testing.T) {
 	})
 }
 
-// TestUpdateVectorsPassTheExecRule checks the git command an update adds to
-// a deploy's against the production exec rules.
 // TestUpdatePlanNamesImages: the plan names the image each service runs,
 // and says that another one comes without naming it, since a reference can
 // hold a value of the stack's environment.
@@ -250,6 +248,43 @@ func TestUpdatePlanNamesImages(t *testing.T) {
 	}
 }
 
+// An update writes the stored env values and runs up like a deploy, so its plan
+// names the services whose containers were made with others.
+func TestUpdatePlanNamesServicesWithAnotherEnv(t *testing.T) {
+	const old, now, anew = "0ld-S3CRET", "n3w-S3CRET", ": configuration changed (env values or settings of the stack)"
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": "services:\n  web:\n    image: nginx:1\n    environment:\n      TOKEN: ${TOKEN}\n  db:\n    image: redis:7\n"})
+	env := func(token string) {
+		r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"TOKEN": token}})
+	}
+	plan := func(when string, web bool) core.PlanOutcome {
+		t.Helper()
+		pv, err := r.planUpdate("shop")
+		if err != nil || says(pv.Diff, "service web"+anew) != web || says(pv.Diff, "service db"+anew) || !says(pv.Diff, "service web: nginx:1 is pulled") {
+			t.Errorf("%s the plan says %+v (%v), want web's image and, %t, web's new configuration", when, pv.Diff, err, web)
+		}
+		r.leaks([]string{old, now}, pv)
+		return pv
+	}
+	env(old)
+	r.mustDeploy("shop", c1)
+	before := plan("after a deploy", false)
+	env(now)
+	if pv := plan("after an env value changed", true); pv.StateHash == before.StateHash {
+		t.Error("a plan made before an env value changed can still be applied, though it does not name web")
+	}
+	if _, _, err := r.update("shop"); err != nil {
+		t.Fatal(err)
+	}
+	plan("after the update", false)
+	r.w.failListAt = r.w.listsSinceUp + 2
+	if pv, err := r.planUpdate("shop"); err != nil || !says(pv.Diff, "service db: configuration changed (perhaps env values or settings of the stack)") {
+		t.Errorf("without an answer of Docker the plan says %+v (%v), want that it cannot tell", pv.Diff, err)
+	}
+}
+
+// TestUpdateVectorsPassTheExecRule checks the git command an update adds to
+// a deploy's against the production exec rules.
 func TestUpdateVectorsPassTheExecRule(t *testing.T) {
 	args := []string{"-C", TreeDir + "/shop/" + repoDir, "rev-parse", "HEAD"}
 	for _, rule := range platform.ProductionRules() {

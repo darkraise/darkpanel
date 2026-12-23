@@ -74,7 +74,8 @@ func deployedHead(ctx context.Context, env core.Env, st stackCtx) (string, error
 }
 
 // Plan previews the policy on the checkout of an untrusted stack and names
-// the services whose images are pulled. An automatic update's refusal is
+// the services whose images are pulled, and those the up makes anew because an
+// env value or a setting of the stack changed. An automatic update's refusal is
 // recorded as its attempt, except a busy one and one that was cut short,
 // which the service tries again.
 func (h stackUpdate) Plan(ctx context.Context, env core.Env, in UpdateInput) (core.PlanOutcome, error) {
@@ -129,10 +130,18 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	if err != nil {
 		env.Log.Debug("stacks: the images a stack runs are unknown", "stack", r.Name, "error", err)
 	}
+	stale := make(map[string]map[string]json.RawMessage, len(svcs))
+	for name := range svcs {
+		stale[name] = map[string]json.RawMessage{}
+	}
+	h.m.markStale(ctx, st, cfg, stale)
 	diff := []core.DiffLine{{Op: " ", Text: "stack " + r.Name + " stays at commit " + short(commit)}}
 	var lines []core.DiffLine
 	for _, name := range slices.Sorted(maps.Keys(svcs)) {
 		lines = append(lines, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": " + imageLine(runs.Services[name].Ref, svcs[name]["image"])})
+		if len(stale[name]) > 0 {
+			lines = append(lines, changedLine(name, slices.Collect(maps.Keys(stale[name]))))
+		}
 	}
 	diff = append(diff, firstLines(lines, "lines about services")...)
 	if st.trusted {
@@ -141,7 +150,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, the images they ran "+
 		"are put back; an undo does the same", h.m.healthWait(r))})
 	fields, _ := json.Marshal(r.fields)
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%t\x00%s", r.Name, commit, r.Trusted, fields))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%t\x00%s\x00%s", r.Name, commit, r.Trusted, fields, r.SecretsTag))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
 }
 

@@ -310,7 +310,7 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
           </Button>
         </div>
       </section>
-      {onNext === undefined && <p className="text-xs text-muted-foreground">The containers see new values at the next deploy.</p>}
+      {onNext === undefined && <p className="text-xs text-muted-foreground">The containers see new values at the next deploy or update.</p>}
       <p className="text-xs text-muted-foreground">Saving secrets asks for your authenticator code first.</p>
     </FormDialog>
   )

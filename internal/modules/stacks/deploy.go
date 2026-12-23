@@ -486,7 +486,7 @@ func (h deploy) running(ctx context.Context, st stackCtx, from string) (map[stri
 	}
 	old, err := services(cfg)
 	if err == nil {
-		h.markStale(ctx, st, cfg, old)
+		h.m.markStale(ctx, st, cfg, old)
 	}
 	return old, err == nil
 }
@@ -500,10 +500,10 @@ var hashesMore = regexp.MustCompile(`"(network_mode|pid|ipc)": *"service:|"(volu
 // container Compose made from another configuration, by the hash it wrote on
 // it: neither commit shows that an env value changed since. The .env file on the
 // host does not tell, since set-secrets writes it at once.
-func (h deploy) markStale(ctx context.Context, st stackCtx, cfg []byte, old map[string]map[string]json.RawMessage) {
+func (m module) markStale(ctx context.Context, st stackCtx, cfg []byte, old map[string]map[string]json.RawMessage) {
 	key := "env values or settings of the stack"
 	hashes, err := configHashes(ctx, st, cfg)
-	list, lerr := h.m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: projectFilter(st.name)})
+	list, lerr := m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: projectFilter(st.name)})
 	if err != nil || lerr != nil {
 		for _, s := range old {
 			s["perhaps "+key] = nil
@@ -748,6 +748,10 @@ func services(cfg []byte) (map[string]map[string]json.RawMessage, error) {
 	return doc.Services, nil
 }
 
+func changedLine(service string, keys []string) core.DiffLine {
+	return core.DiffLine{Op: "+", Text: "service " + cut(service) + ": configuration changed (" + firstNames(keys) + ")"}
+}
+
 // serviceDiff names the services added, removed and changed between old
 // and next, and the keys that changed: never a value.
 func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLine {
@@ -775,7 +779,7 @@ func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLin
 		}
 		if len(changed) > 0 {
 			slices.Sort(changed)
-			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": configuration changed (" + firstNames(changed) + ")"})
+			diff = append(diff, changedLine(name, changed))
 		}
 		if bytes.Equal(was["image"], now["image"]) && len(changed) == 0 {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "service " + cut(name) + " is unchanged"})
