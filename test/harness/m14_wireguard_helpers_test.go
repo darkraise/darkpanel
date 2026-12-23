@@ -287,7 +287,7 @@ func (r *m14wRun) active(t *testing.T, v *vm.VM, unit string, limit time.Duratio
 func (r *m14wRun) goes(t *testing.T, h m14wHost, limit time.Duration, change func()) {
 	t.Helper()
 	before := "\n" + r.root(t, h.vm, m14wTraces)
-	for _, kind := range []string{"interface", "unit", "record", "rule"} {
+	for _, kind := range []string{"interface", "unit", "record", "rule", "drop"} {
 		if !strings.Contains(before, "\n"+kind+" ") {
 			t.Errorf("%s: no %s of the network is found while it is there:%s", h.name, kind, before)
 		}
@@ -395,12 +395,13 @@ ip route show dev wg0
 sha256sum /etc/wireguard/wg0.conf`
 
 // m14wTraces prints a line for each interface, unit, record and firewall rule
-// that a host has of networks.
+// that a host has of networks, those included by which it passes nothing on.
 const m14wTraces = `for i in /sys/class/net/wg-*; do [ ! -e "$i" ] || echo "interface ${i##*/}"; done
 find /etc/systemd/system -name 'darkpanel-wg-*' -printf 'unit %p\n'
 systemctl list-units --all --plain --no-legend 'darkpanel-wg-*' | sed 's/^/unit loaded: /'
 find ` + m14wDir + ` -mindepth 1 -printf 'record %p\n' 2>/dev/null || true
-ufw status | grep 'WireGuard ' | sed 's/^/rule /' || true`
+ufw status | grep 'WireGuard ' | sed 's/^/rule /' || true
+iptables-save -t raw | sed -n 's/^-A PREROUTING -i wg-/drop &/p'`
 
 // m14wServe takes connections to m14wClosed until it is stopped.
 var m14wServe = "/usr/bin/python3 -c " + m3Quote(fmt.Sprintf("import socket\ns = socket.create_server((\"\", %d))\nwhile True: s.accept()[0].close()\n", m14wClosed))

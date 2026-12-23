@@ -571,7 +571,7 @@ func xvOrigin(table string, chain *netfilter.Chain, i int, rules []model.Rule) s
 		return " [Darkpanel Docker block]"
 	case name == "DOCKER", strings.HasPrefix(name, "DOCKER-"):
 		return " [Docker]"
-	case table == "raw" && name == "PREROUTING" && chain.Rules[i].Target.Name == "DROP":
+	case table == "raw" && name == "PREROUTING" && chain.Rules[i].Target.Name == "DROP" && chain.Rules[i].Dest.Prefix.IsValid():
 		return " [Docker raw-table protection]"
 	case strings.HasPrefix(name, "ts-"):
 		return " [tailscaled]"

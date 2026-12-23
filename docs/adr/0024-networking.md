@@ -131,10 +131,14 @@ For the WireGuard networks:
   network has one MTU, 80 less than the smallest of the interfaces through which
   its hosts reach each other.
 - **Devices have their hosts as peers.** A device is attached to up to eight
-  hosts and reaches each directly, so no host passes anything on for it. Hosts
-  send each other a packet every 25 seconds, which keeps the firewalls between
-  them open and makes three minutes of silence a fault. A device sends none,
-  because that would only cost its battery.
+  hosts and reaches each directly, so no host passes anything on for it. One
+  rule in the raw table, which the unit of the network sets and takes away,
+  holds a host to that. In a trial UFW let the pings of a device through a host
+  that forwards, and the rules of Docker before version 28 let it reach
+  published ports at a container's own address. Hosts send each other a packet
+  every 25 seconds, which keeps the firewalls between them open and makes three
+  minutes of silence a fault. A device sends none, because that would only cost
+  its battery.
 - **What is open at first.** In a new network the hosts reach every port of each
   other, and devices do not: hosts are joined to work together, and a phone gets
   lost.

@@ -21,7 +21,9 @@ What a network does not do:
 
 - **Pass packets on.** Two hosts are connected when one of them can reach the
   other directly. No host relays between two others, gives internet access, or
-  leads to the networks behind it. [Tailscale](tailscale.md) does all three.
+  leads to the networks behind it, those of its containers included. A host
+  drops what a device or another host sends it for somebody else, even when it
+  forwards packets for others. [Tailscale](tailscale.md) does all three.
 - **Give names.** Hosts and devices reach a host at its address in the network.
 - **Change its name or range.** Make a second network beside the first and move
   the hosts one by one.
@@ -291,6 +293,7 @@ A host in the network `office` has:
 | `/var/lib/darkpanel/agent/wireguard/office.seen.json` | Where the others were when the interface was last taken down, so that they are found again at once. It is there only until the interface is back. |
 | `/etc/systemd/system/darkpanel-wg-office.service` | Brings the interface up at boot, before Docker and the agent, and takes it down at a stop. When it cannot, because something has the port for instance, it tries again every 20 seconds. |
 | Up to three firewall rules named `WireGuard office` | See below. |
+| A rule for `wg-office` in the `raw` table of iptables | Drops what comes out of the tunnel for anybody but this host. The unit sets it and takes it away. On a host without iptables there is none. When something has emptied the table, `sudo systemctl restart darkpanel-wg-office` brings it back. |
 
 A host that is in no network has none of these. The module is on for every host,
 and it changes nothing there until the host is in a network.
@@ -305,8 +308,10 @@ These rules take effect without waiting for a confirmation, because nobody is
 there to give one when a host comes back at night. The [lockout
 guard](firewall.md#the-lockout-guard) checks them as usual, and Darkpanel never
 overrides it here. A rule that you delete on the Firewall page stays deleted:
-the page of the network says so and offers to put it back. A rule of yours that
-allows the same is left alone, and stays when the network goes.
+the page of the network says so and offers to put it back. It says the same of a
+rule that is there for IPv4 or IPv6 alone, as after you turned IPv6 on in UFW.
+One that you change is replaced by the right one. A rule of yours that allows
+the same is left alone, and stays when the network goes.
 
 An interface that somebody changes or deletes by hand is put right within a
 minute. When that keeps happening it is put right once an hour, and then less

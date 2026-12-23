@@ -10,6 +10,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/wireguard/mesh"
 	"github.com/darkraise/darkpanel/internal/paths"
 )
 
@@ -31,8 +32,18 @@ func unitName(name string) string { return unitPrefix + name + ".service" }
 // leaving the mount out. There is no limit to the tries: it would also refuse a
 // start by hand, and a port that is taken for a minute at boot would keep the
 // network down.
+//
+// While the interface is there, the host passes nothing on that comes out of the
+// tunnel. UFW by itself lets pings through, and Docker before version 28 lets
+// everybody reach a published port at the container's own address, one that is
+// published on 127.0.0.1 too. The raw table is the place, because after it a
+// published port of the host cannot be told from the container's own, and neither
+// UFW nor Docker empties it. A host without iptables goes without the rule.
 func unitText(name string) string {
 	command := paths.Production().Binary() + " agent wireguard "
+	rule := func(verb string) string {
+		return "-/usr/sbin/iptables -w 5 -t raw " + verb + " PREROUTING -i " + mesh.Interface(name) + " -m addrtype ! --dst-type LOCAL -j DROP"
+	}
 	return strings.Join([]string{
 		"# Written by Darkpanel; change the network in Darkpanel.",
 		"[Unit]",
@@ -46,8 +57,10 @@ func unitText(name string) string {
 		"[Service]",
 		"Type=oneshot",
 		"RemainAfterExit=yes",
+		"ExecStartPre=" + rule("-I"),
 		"ExecStart=" + command + "up " + name,
 		"ExecStop=" + command + "down " + name,
+		"ExecStopPost=" + rule("-D"),
 		"TimeoutStartSec=30s",
 		"Restart=on-failure",
 		"RestartSec=20s",

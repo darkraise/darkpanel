@@ -190,13 +190,9 @@ func (r *m14wRun) device(t *testing.T) {
 	r.tunnel(t, wide)
 	r.answers(t, time.Minute, first.Address, second.Address)
 	r.blocked(t, "a container of the agent's host", container, 14000)
-	if m3dDockReach(r.ctx, r.f.scanner, m14wOutsideAddr, m14wClosed) == nil {
-		t.Errorf("a connection of the device goes through the agent's host to %s", m14wOutsideAddr)
-	}
 	// UFW's own before.rules pass echo requests on, whoever sends them, once a
-	// host forwards at all, as one with Docker does.
-	_, err = r.f.scanner.Run(r.ctx, "ping -q -c 2 -W 2 "+m14wOutsideAddr)
-	t.Logf("a ping of the device through the agent's host to %s is answered: %t", m14wOutsideAddr, err == nil)
+	// host forwards at all, as one with Docker does. The unit's rule does not.
+	r.blocked(t, "a machine behind the agent's host", m14wOutsideAddr, m14wClosed)
 	// Without its own connection to the first host the device has only the way
 	// through the second.
 	r.root(t, r.f.scanner, "wg set "+m14wName+" peer "+first.PublicKey+" remove")

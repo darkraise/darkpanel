@@ -308,6 +308,7 @@ func TestXvDescribe(t *testing.T) {
 	rs := fhParse(t, `*raw
 :PREROUTING ACCEPT [0:0]
 -A PREROUTING -d 172.17.0.2/32 ! -i docker0 -j DROP
+-A PREROUTING -i wg-office -m addrtype ! --dst-type LOCAL -j DROP
 COMMIT
 *filter
 :INPUT DROP [0:0]
@@ -346,6 +347,7 @@ COMMIT
 		{"filter/dp-b-0123456789ab#1", "filter/dp-b-0123456789ab#1: -A dp-b-0123456789ab -j DROP [Darkpanel Docker block]"},
 		{"filter/ts-input#1", "filter/ts-input#1: -A ts-input -i tailscale0 -j ACCEPT [tailscaled]"},
 		{"raw/PREROUTING#1", "raw/PREROUTING#1: -A PREROUTING -d 172.17.0.2/32 ! -i docker0 -j DROP [Docker raw-table protection]"},
+		{"raw/PREROUTING#2", "raw/PREROUTING#2: -A PREROUTING -i wg-office -m addrtype ! --dst-type LOCAL -j DROP"},
 		{"filter/INPUT#9", "filter/INPUT#9"},
 		{"filter/nope#1", "filter/nope#1"},
 		{"mangle/INPUT#1", "mangle/INPUT#1"},
