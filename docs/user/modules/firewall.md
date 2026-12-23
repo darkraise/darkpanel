@@ -392,6 +392,50 @@ line of a framework file, a Docker or tailscaled chain, a line of the block, or
 IPv6, and only the ports the internet can reach. A host with an unsupported
 configuration has no rows, and the page says why.
 
+A verdict covers the whole class, so one banned address already makes an open
+port `partial`, and a rate limit makes it `unknown`. In the output of
+`darkpanel firewall exposure get`, the class `internet` therefore also has a
+`stranger`: what happens to the first connection of an address that no rule
+names. It comes in by an interface that a default route leaves through, so a
+rule that trusts a VPN or an inner network does not count.
+
+- `open`: it is let in at a public address of the host.
+- `inside`: it is let in at a private address that a default route leaves
+  from. The router or the provider in front of the host decides who gets that
+  far.
+- `refused`: it is not let in.
+- `unreachable`: the port is bound to a loopback, shared (`100.64.0.0/10`),
+  unique-local or link-local address, or to a private one that no default route
+  leaves from. A port bound to every address is `unreachable` when the host has
+  no address of that family, or only private ones that no default route leaves
+  from.
+- `unknown`: a rule cannot be evaluated, and `note` names it.
+
+`origin` says where the rule that decides about a stranger comes from:
+
+| Origin | Meaning |
+|---|---|
+| `policy` | A default policy, also where UFW writes it into chains of its own. |
+| `ufw` | A UFW rule. |
+| `ufw-framework` | A line of UFW's framework files. |
+| `darkpanel` | The Docker integration: a container rule, or its denial of everything else. |
+| `docker` | Docker's own chains. |
+| `tailscale` | A chain of tailscaled. |
+| `other` | A rule made by hand or by another program. |
+
+The rest of the output is about the host as a whole:
+
+- `defaults`: for IPv4 and IPv6, what happens to a stranger at a port that no
+  rule names (`in`), and to a packet that the host would forward (`forward`).
+- `ufw`: `on`, `off`, or `not loaded` when UFW is turned on but its chains are
+  not in the kernel, for example because something flushed them.
+- `unsupported`: why the rules cannot be judged. Because a packet has to pass
+  every chain, `defaults` then still says `refused` where one drops by default
+  and lets in only the sources, ports, protocols and inner interfaces that its
+  rules name. Everything else is `unknown`.
+- `dockerUnavailable`: why Docker did not answer. Its published ports are then
+  missing from the rows.
+
 ## Break-glass
 
 These commands run as root on the host itself, through the agent's socket, so
