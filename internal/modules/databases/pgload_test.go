@@ -48,7 +48,7 @@ func TestPgLoadCommands(t *testing.T) {
 		for name, c := range map[string]struct{ got, want dockerapi.ExecCreate }{
 			"the list": {DumpListCmd(inst), dockerapi.ExecCreate{User: "postgres", AttachStdin: true, Env: []string{pinned}, Cmd: []string{"pg_restore", "-l", "-C"}}},
 			"the names": {DumpNamesCmd(inst), dockerapi.ExecCreate{User: "postgres", AttachStdin: true, Env: []string{pinned},
-				Cmd: []string{"sh", "-c", wrapper, "sh", "pg_restore", "-L", "/dev/fd/3", "-f", "-"}}},
+				Cmd: []string{"sh", "-c", wrapper, "sh", "pg_restore", "-L", "/dev/fd/3", "-C", "-f", "-"}}},
 			"in place":                     {LoadDumpCmd(inst, "shop", testLoader, false, true), load(theirs, "--clean", "--if-exists", "--single-transaction", "-U", testLoader, "-d", "shop")},
 			"into a new database":          {LoadDumpCmd(inst, "shop", testLoader, false, false), load(theirs, "-U", testLoader, "-d", "shop")},
 			"in place as the superuser":    {LoadDumpCmd(inst, "-rf", testLoader, true, true), load(pinned, "--clean", "--if-exists", "--single-transaction", "-U", "postgres", "-d", "-rf")},
@@ -164,12 +164,14 @@ func (a *askedPG) databases() []string {
 func TestReadLoadFacts(t *testing.T) {
 	const doc = `{"owner":"app","bytes":7340032,"open":2,"full":true,"sessions":100,"locksEach":64,"owners":["app","postgres"],` +
 		`"users":[{"name":"app","plain":true},{"name":"postgres","plain":false}],"noInherit":["app"],"schemas":[{"name":"public","owner":"pg_database_owner"}],` +
-		`"partitions":{"public ev":["public ev_1"]},"attached":{"public ev_1_i":"public ev_i"},"relations":{"public v":{"kind":"v","columns":["id integer"],"fixed":null},"public t":{"kind":"r","columns":["id","n"],"fixed":["id"]}},` +
+		`"partitions":{"public ev":["public ev_1"]},"attached":{"public ev_1_i":"public ev_i"},"relations":{"public v":{"oid":4294967295,"kind":"v","owner":"app","columns":["id integer"],"fixed":null},` +
+		`"public t":{"oid":16386,"kind":"r","owner":"postgres","columns":["id","n"],"fixed":["id"]}},` +
 		`"left":["` + testLoader + `"],"extensions":null,"offered":[{"name":"hstore","plain":true}]}`
 	want := LoadFacts{Owner: "app", Bytes: 7340032, Open: 2, Full: true, Sessions: 100, LocksEach: 64, Owners: []string{"app", "postgres"},
 		Users: []LoadName{{"app", true}, {"postgres", false}}, NoInherit: []string{"app"}, Schemas: []LoadSchema{{"public", "pg_database_owner"}},
 		Partitions: map[string][]string{"public ev": {"public ev_1"}}, Attached: map[string]string{"public ev_1_i": "public ev_i"}, Left: []string{testLoader}, Offered: []LoadName{{"hstore", true}},
-		Relations: map[string]LoadRelation{"public v": {Kind: "v", Columns: []string{"id integer"}}, "public t": {Kind: "r", Columns: []string{"id", "n"}, Fixed: []string{"id"}}}}
+		Relations: map[string]LoadRelation{"public v": {OID: 4294967295, Kind: "v", Owner: "app", Columns: []string{"id integer"}},
+			"public t": {OID: 16386, Kind: "r", Owner: "postgres", Columns: []string{"id", "n"}, Fixed: []string{"id"}}}}
 	for exists, in := range map[string]string{"1": "shop_copy", "0": "template1"} {
 		pg := &askedPG{answers: map[string]string{"SELECT count(*) FROM pg_database": exists, "json_build_object": doc}}
 		got, err := ReadLoadFacts(t.Context(), pg, dumpPG, "shop_copy", "shop")

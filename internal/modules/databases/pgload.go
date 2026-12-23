@@ -118,8 +118,10 @@ func DumpListCmd(inst Instance) dockerapi.ExecCreate {
 }
 
 // DumpNamesCmd is the command that prints the statements of the entries that
-// WithIDs puts before a dump, for LoadChoice.ReadNames.
-func DumpNamesCmd(inst Instance) dockerapi.ExecCreate { return pgRestoreCmd(inst, "-f", "-") }
+// WithIDs puts before a dump, for ChooseLoad and LoadChoice.ReadNames. Without
+// -C it leaves out who may open the database that was dumped; with it, it
+// prints how that one is made, too.
+func DumpNamesCmd(inst Instance) dockerapi.ExecCreate { return pgRestoreCmd(inst, "-C", "-f", "-") }
 
 // LoadDumpCmd is the command that loads the entries WithIDs puts before a
 // dump into database db of inst, as loader or with the superuser's rights.
@@ -215,12 +217,12 @@ const (
       SELECT p.name, w.name FROM pg_inherits h JOIN i p ON p.oid = h.inhrelid JOIN i w ON w.oid = h.inhparent
       UNION ALL SELECT p.name, w.name FROM k p JOIN k w ON w.oid = p.parent) x(part, whole)), '{}'::json),
   'relations', COALESCE((SELECT json_object_agg(format('%s %s', n.nspname, c.relname),
-      json_build_object('kind', c.relkind, 'owner', pg_get_userbyid(c.relowner), 'columns', a.names, 'fixed', a.fixed))
+      json_build_object('oid', c.oid::bigint, 'kind', c.relkind, 'owner', pg_get_userbyid(c.relowner), 'columns', a.names, 'fixed', a.fixed))
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL (
       SELECT json_agg(attname || CASE c.relkind WHEN 'v' THEN ' ' || format_type(atttypid, atttypmod) ELSE '' END ORDER BY attnum),
           json_agg(attname) FILTER (WHERE attidentity <> '' OR attgenerated <> '')
-        FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0 AND NOT attisdropped) a(names, fixed)
-    WHERE c.relkind IN ('r', 'p', 'f', 'v', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'), '{}'::json),
+        FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0 AND NOT attisdropped AND c.relkind <> 'S') a(names, fixed)
+    WHERE c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'), '{}'::json),
   'left', COALESCE((SELECT json_agg(rolname) FROM pg_roles WHERE ` + pgIsLoader + `), '[]'::json),
   'extensions', (SELECT json_agg(extname) FROM pg_extension),
   'offered', (SELECT json_agg(json_build_object('name', e.name, 'plain', v.trusted OR NOT v.superuser))
@@ -372,20 +374,25 @@ type LoadFacts struct {
 	// roles that a load cannot let create where it lets the others.
 	Owners, Extensions, Left, NoInherit []string
 	Schemas                             []LoadSchema
-	// Partitions are those of each table, and Relations the tables and views,
-	// as "schema name".
+	// Partitions are those of each table, and Relations the tables, views and
+	// sequences, as "schema name".
 	Partitions map[string][]string
 	Relations  map[string]LoadRelation
 	// Attached are the indexes and keys of partitions, each with the one of the
 	// table above that it is attached to: an index as "schema name", one that
 	// belongs to a key, and a foreign key, as "schema table key".
 	Attached map[string]string
+	// Newer tells that the instance was made after the dump was taken, which
+	// its caller knows.
+	Newer bool
 }
 
-// LoadRelation is a table or a view.
+// LoadRelation is a table, a view or a sequence.
 type LoadRelation struct {
-	// Kind is its letter in pg_class: r, p and f are tables, v is a view and m
-	// a materialized one.
+	// OID is the number that it got when it was made.
+	OID int64
+	// Kind is its letter in pg_class: r, p and f are tables, v is a view, m a
+	// materialized one and S a sequence.
 	Kind, Owner string
 	// Columns are in order and, of a view, with their types. Those that are
 	// Fixed too are identity or generated columns, which take no default.

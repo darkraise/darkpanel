@@ -146,10 +146,12 @@ type inplaceTarget struct {
 	// volume is the volume's name, recorded its mount point when the
 	// snapshot was taken and mount its mount point now.
 	volume, recorded, mount string
-	// inst is the instance a database or globals restore writes into,
-	// source the database the dump was taken of, db the one it is loaded
-	// into and file the dump's path in the snapshot.
+	// inst is the instance a database or globals restore writes into, newer
+	// tells that it was made after the snapshot, source is the database the
+	// dump was taken of, db the one it is loaded into and file the dump's path
+	// in the snapshot.
 	inst             databases.Instance
+	newer            bool
 	source, db, file string
 }
 

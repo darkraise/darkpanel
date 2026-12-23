@@ -140,6 +140,7 @@ func (k dumpKind) part() bool {
 // only the first word is in schema.
 type dumpEntry struct {
 	id           int
+	oid          int64 // of the object when the dump was taken
 	kind         *dumpKind
 	schema, name string // schema is - for none
 	owner        string // "" for none
@@ -218,9 +219,9 @@ func longestKey[V any](m map[string]V) int {
 	return longest
 }
 
-// dumpListLine is an entry's line: its id, two numbers of the server it came
-// from, and the kind, schema, name and owner.
-var dumpListLine = lazyregexp.New(`^([0-9]+); ([0-9]+) [0-9]+ (.+)$`)
+// dumpListLine is an entry's line: its id, the numbers of its catalog and of
+// its object in the server it came from, and the kind, schema, name and owner.
+var dumpListLine = lazyregexp.New(`^([0-9]+); ([0-9]+) ([0-9]+) (.+)$`)
 
 // parseDumpList reads the list that DumpListCmd printed. users are those of
 // the instance, by which an owner is told from the end of a name.
@@ -249,8 +250,9 @@ func parseDumpList(list []byte, users []LoadName) ([]dumpEntry, error) {
 			return nil, errDumpListUnread
 		}
 		seen[id] = true
-		e := dumpEntry{id: id, kind: kindOf(m[2], m[3])}
-		rest, ok := strings.CutPrefix(m[3], e.kind.name+" ")
+		e := dumpEntry{id: id, kind: kindOf(m[2], m[4])}
+		e.oid, _ = strconv.ParseInt(m[3], 10, 64)
+		rest, ok := strings.CutPrefix(m[4], e.kind.name+" ")
 		schema, tail, found := strings.Cut(rest, " ")
 		last := strings.LastIndexByte(tail, ' ')
 		if !ok || !found || last < 0 {
@@ -325,6 +327,12 @@ type LoadChoice struct {
 	// that one because their owners now, BackFrom, are no ordinary users: code in
 	// the dump would run with their rights.
 	Back, BackFrom []string
+	// Known are the users whom the dump names. Remade are the tables and views
+	// that were made again since it was taken, and Again the numbers of these
+	// and of such sequences: a right that every new table gives is nobody's
+	// decision there.
+	Known, Remade []string
+	Again         []int64
 	// Left counts the rights and comments left out, because their object is
 	// none of the users'.
 	Left int
@@ -340,12 +348,29 @@ type LoadChoice struct {
 	Locks int64
 }
 
+// RightsIDs are the entries of list, which DumpListCmd printed, that say who may
+// use what. ChooseLoad reads their text.
+func RightsIDs(list []byte) ([]int, error) {
+	entries, err := parseDumpList(list, nil)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int
+	for _, e := range entries {
+		if e.kind.name == "ACL" || e.kind.name == "DEFAULT ACL" {
+			ids = append(ids, e.id)
+		}
+	}
+	return ids, nil
+}
+
 // ChooseLoad chooses from list, which DumpListCmd printed, what is loaded
 // into the database that f describes: over what it holds when inPlace, else
-// into one that the restore makes. With superuser that is all but what the
-// database has; without it, what the users who own the entries can load. An
-// error says what is wrong with the list.
-func ChooseLoad(list []byte, f LoadFacts, inPlace, superuser bool) (LoadChoice, error) {
+// into one that the restore makes. rights is what DumpNamesCmd printed of the
+// entries RightsIDs. With superuser all is loaded but what the database has;
+// without it, what the users who own the entries can load. An error says what
+// is wrong with the list.
+func ChooseLoad(list, rights []byte, f LoadFacts, inPlace, superuser bool) (LoadChoice, error) {
 	all, err := parseDumpList(list, f.Users)
 	if err != nil {
 		return LoadChoice{}, err
@@ -361,8 +386,17 @@ func ChooseLoad(list []byte, f LoadFacts, inPlace, superuser bool) (LoadChoice, 
 		trusted[flat(e.Name)] = e.Plain
 	}
 
-	// Lists are long, so what is left out leaves the one slice that there is.
 	var c LoadChoice
+	named := scanNames(rights)
+	c.Known = slices.Concat(named.users, named.grantors)
+	for _, e := range all {
+		if e.owner != "" {
+			c.Known = append(c.Known, e.owner)
+		}
+	}
+	c.Known = sortedOnce(c.Known)
+
+	// Lists are long, so what is left out leaves the one slice that there is.
 	entries := all[:0]
 	dumpOwner := ""
 	for _, e := range all {
@@ -467,14 +501,7 @@ func ChooseLoad(list []byte, f LoadFacts, inPlace, superuser bool) (LoadChoice, 
 			now[flat(name)] = r
 		}
 		c.needFirst(chosen, now)
-		for _, e := range chosen {
-			if r, exists := now[e.path()]; exists && r.entryKind() == e.kind.name && !ordinary[r.Owner] && r.Owner != e.owner {
-				c.Back = append(c.Back, dotted(e.path())+" ("+e.owner+")")
-				c.BackFrom = append(c.BackFrom, r.Owner)
-			}
-		}
-		slices.Sort(c.Back)
-		c.BackFrom = sortedOnce(c.BackFrom)
+		c.whatBecameOf(chosen, now, f.Newer, ordinary)
 		if f.Full && !superuser {
 			c.First = append(c.First, "raise the connection limit of the database, which lets in nobody else")
 		}
@@ -644,6 +671,33 @@ func (c *LoadChoice) needFirst(entries []dumpEntry, now map[string]LoadRelation)
 	c.First = sortedOnce(c.First)
 }
 
+// whatBecameOf finds the relations among entries that the database has as
+// others by now: of a user who is not ordinary, or made again since the dump.
+// Without a new number a table is the one that was dumped, unless the whole
+// instance is newer: that hands out the same numbers again.
+func (c *LoadChoice) whatBecameOf(entries []dumpEntry, now map[string]LoadRelation, newer bool, ordinary map[string]bool) {
+	for _, e := range entries {
+		r, exists := now[e.path()]
+		if !exists || r.entryKind() != e.kind.name {
+			continue
+		}
+		table := r.Kind != "S"
+		if table && !ordinary[r.Owner] && r.Owner != e.owner {
+			c.Back = append(c.Back, dotted(e.path())+" ("+e.owner+")")
+			c.BackFrom = append(c.BackFrom, r.Owner)
+		}
+		if newer || r.OID != e.oid {
+			c.Again = append(c.Again, r.OID)
+			if table && e.schema == publicSchema {
+				c.Remade = append(c.Remade, dotted(e.path()))
+			}
+		}
+	}
+	slices.Sort(c.Back)
+	slices.Sort(c.Remade)
+	c.BackFrom = sortedOnce(c.BackFrom)
+}
+
 // entryKind is the kind of entry that a dump has for r.
 func (r LoadRelation) entryKind() string {
 	switch r.Kind {
@@ -653,6 +707,8 @@ func (r LoadRelation) entryKind() string {
 		return "VIEW"
 	case "m":
 		return "MATERIALIZED VIEW"
+	case "S":
+		return "SEQUENCE"
 	}
 	return "TABLE"
 }
@@ -669,7 +725,7 @@ func lackingColumn(path string, now map[string]LoadRelation, longest int) (what 
 		}
 		name := strings.ToLower(r.entryKind()) + " " + dotted(table)
 		switch {
-		case !ok:
+		case !ok, r.Kind == "S":
 		case slices.ContainsFunc(r.Fixed, is):
 			what = "make column " + column + " of " + name + " a plain one again, which is an identity or a generated column now"
 		case slices.ContainsFunc(r.Columns, is):

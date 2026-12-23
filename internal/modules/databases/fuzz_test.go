@@ -42,7 +42,7 @@ func FuzzDumpList(f *testing.F) {
 		facts.Partitions = map[string][]string{"public a": {"public b", "public a"}, "public b": {"public a", user}}
 		facts.Attached = map[string]string{"public b b_pkey": "public t t_pkey", "public t t_pkey": "public b b_pkey", user: "public a"}
 		facts.Relations = map[string]LoadRelation{"public a": {Kind: "v", Columns: []string{"id integer"}}, "public b": {Kind: "r", Columns: []string{user}}, user: {Kind: "p"}}
-		c, err := ChooseLoad(list, facts, inPlace, superuser)
+		c, err := ChooseLoad(list, nil, facts, inPlace, superuser)
 		if err != nil {
 			return
 		}

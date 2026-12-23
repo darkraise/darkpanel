@@ -2,6 +2,7 @@ package databases
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -388,6 +389,66 @@ func rightsOutlastALoad(t *testing.T, s liveServer) {
 			s.super(t, db, "DROP TABLE public.bills;\n")
 		})
 	}
+
+	// A table that its owner closed to a user stays closed when the load makes it
+	// anew, whatever became of it since. The dump names viewer only in the rights
+	// that later tables give, and clerk on a column too. A database without an
+	// owner of its own belongs to the superuser, who then gives rights on what he
+	// makes, as when he loads the dump.
+	t.Run("tables that were closed", func(t *testing.T) {
+		const again = "DROP TABLE salaries; CREATE TABLE salaries (who text, amount int)"
+		const read, write = "SELECT amount FROM salaries", "INSERT INTO salaries VALUES ('bob', 1)"
+		for i, tt := range []struct {
+			name, owner, since string
+			may, mayNot        string
+			superuser          bool
+		}{
+			{"dropped", "app", "DROP TABLE salaries", "", read, false},
+			{"dropped in a database of the superuser", "", "DROP TABLE salaries", "", read, false},
+			{"made again", "app", again, "", read, false},
+			{"made again in a database of the superuser", "", again, "", read, false},
+			{"made again, and opened by hand for more", "app", again + "; GRANT INSERT ON salaries TO %[1]sviewer, %[1]sclerk", write, read, false},
+			{"opened by hand", "app", "GRANT SELECT ON salaries TO %[1]sviewer, %[1]sclerk", read, write, false},
+			{"dropped, and later ones are open to all", "app", "DROP TABLE salaries; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO PUBLIC", "", read, false},
+			{"dropped, and later ones are open in every schema", "app", "DROP TABLE salaries; ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO %[1]sviewer, %[1]sclerk", "", read, false},
+			{"dropped, for a load as the superuser", "", "DROP TABLE salaries", "", read, true},
+			{"made again, for a load as the superuser", "", again, "", read, true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				db := fmt.Sprintf("pay%d", i)
+				boss, viewer, clerk, late := cmp.Or(tt.owner, db+"boss"), db+"viewer", db+"clerk", db+"late"
+				s.script(t, createDatabaseScript(EnginePostgres, db, tt.owner, nil))
+				if tt.owner == "" {
+					s.user(t, boss, db, AccessOwner)
+				}
+				s.user(t, viewer, db, AccessReadOnly)
+				s.user(t, clerk, db, AccessReadOnly)
+				s.must(t, boss, db, "CREATE TABLE salaries (who text, amount int); INSERT INTO salaries VALUES ('ann', 4711);"+
+					"REVOKE ALL ON salaries FROM "+viewer+", "+clerk+"; GRANT SELECT (who) ON salaries TO "+clerk)
+				dump := s.dump(t, db)
+				s.must(t, boss, db, strings.ReplaceAll(tt.since, "%[1]s", db))
+				s.user(t, late, db, AccessReadOnly)
+				livePG(s).mustRestore(t, dump, db, db, tt.superuser)
+				// The dump says nothing of late, who was made since.
+				if got := s.must(t, late, db, read); got != "4711" {
+					t.Errorf("a user made since reads %q", got)
+				}
+				for _, user := range []string{viewer, clerk} {
+					if tt.may != "" {
+						s.must(t, user, db, tt.may)
+					}
+					s.denied(t, user, db, tt.mayNot)
+				}
+				// Later tables are as open as they were.
+				s.must(t, boss, db, "CREATE TABLE later (id int)")
+				s.must(t, viewer, db, "SELECT FROM later")
+				if tt.owner == "" {
+					s.super(t, db, "CREATE TABLE public.of_postgres (id int);\n")
+					s.must(t, viewer, db, "SELECT FROM of_postgres")
+				}
+			})
+		}
+	})
 
 	// A user that was dropped with his tables has them back once he is there
 	// again, as the refusal of the dump asks, though he may only read by now.

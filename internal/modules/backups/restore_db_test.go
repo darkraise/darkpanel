@@ -35,6 +35,8 @@ func newDBRig(t *testing.T) *dbRig {
 	for _, c := range []string{"darkpanel-db-pg1", "darkpanel-db-my1"} {
 		r.inst.names[c] = []string{"other", "shop"}
 	}
+	// Before any dump of theirs.
+	r.exec(`UPDATE databases_instances SET created_at = ?`, agentT0.Add(-24*time.Hour).Format(timeFormat))
 	oldExecer := instanceExecer
 	instanceExecer = func(*dockerapi.Client) databases.Execer { return r.inst }
 	t.Cleanup(func() { instanceExecer = oldExecer })

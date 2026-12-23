@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,7 +26,8 @@ import (
 // <db>", "end <xid>", "remove <loader>", "empty <db>", "drop <db>" and, of what
 // comes before the load, "dump <db>" and "rights <db>", with " after <rights>"
 // when the restore starts from what an earlier one owes. "give back <rights> in
-// <db>" is what follows the load.
+// <db>" is what follows the load, and "set aside in <db>" what comes before one
+// as the superuser.
 type pgFake struct {
 	f *dumpFake
 
@@ -289,8 +291,16 @@ func (p *pgFake) exec(ctx context.Context, ec dockerapi.ExecCreate, stdin io.Rea
 		return run("exists "+db, map[bool]string{true: "1", false: "0"}[slices.Contains(p.databases(), db)])
 	case strings.Contains(in, "'locksEach'"):
 		p.mu.Lock()
-		facts := p.facts
+		facts, list := p.facts, p.list
 		p.mu.Unlock()
+		// One without a number is the table that was dumped.
+		facts.Relations = maps.Clone(facts.Relations)
+		for name, r := range facts.Relations {
+			if m := regexp.MustCompile(`(?m)^[0-9]+; 1259 ([0-9]+) [A-Z ]+ ` + regexp.QuoteMeta(name) + " ").FindStringSubmatch(list); r.OID == 0 && m != nil {
+				r.OID, _ = strconv.ParseInt(m[1], 10, 64)
+				facts.Relations[name] = r
+			}
+		}
 		if !slices.Contains(p.databases(), db) {
 			facts.Owner, facts.Owners, facts.Relations, facts.Partitions, facts.Open = "", nil, nil, nil, 0
 		}
@@ -319,6 +329,8 @@ func (p *pgFake) exec(ctx context.Context, ec dockerapi.ExecCreate, stdin io.Rea
 			what += " after " + of + ":" + setTo(in, "rows")
 		}
 		return run(what, rights)
+	case strings.Contains(in, "'ALTER DEFAULT PRIVILEGES %sREVOKE"):
+		return run("set aside in "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "REVOKE ALL ON %s FROM %s CASCADE"):
 		return run("give back "+setTo(in, "rows")+" in "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "CREATE SCHEMA public"):

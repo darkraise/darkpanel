@@ -879,11 +879,16 @@ Functions and other objects belong to their owner in the dump.
 
 **Rights.** In a database that is there, the rights on the schema `public`, its
 tables and their columns are afterwards what they are now: users made since the
-dump keep theirs, and nobody gets one back that was taken from them since. On a table that the database lacks now, a user gets
-no more than on a new one, and one whom the dump knows no more than it gives
-him. Rights on other schemas are those of the dump. When a restore could not
-give the rights back, the next one of that database goes by the rights from
-before it.
+dump keep theirs, and nobody gets one back that was taken from them since. On a
+table that the database lacks now, a user made since the dump gets what he
+would get on a new one, and a user whom the dump names what it gives him, but no
+more than on a new one. So a table that its owner had closed to a user stays
+closed. That also holds for a table that was dropped and made again since, as
+by an application that sets up its schema anew: what every new table gives does
+not count there, only what was given on that table beyond it. The plan names
+these tables. Rights on other schemas are those of the dump. When a restore
+could not give the rights back, the next one of that database goes by the
+rights from before it.
 
 **What the instance needs.** The dump names the users who own its tables or
 have rights on them. When the instance lacks one, the restore is refused with

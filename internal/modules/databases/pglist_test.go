@@ -76,7 +76,7 @@ func shopFacts() LoadFacts {
 
 func choose(t *testing.T, f LoadFacts, inPlace, superuser bool, lines ...string) LoadChoice {
 	t.Helper()
-	c, err := ChooseLoad(listOf(lines...), f, inPlace, superuser)
+	c, err := ChooseLoad(listOf(lines...), nil, f, inPlace, superuser)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestParseDumpListRefuses(t *testing.T) {
 			if entries, err := parseDumpList([]byte(tt.list), users); !errors.Is(err, tt.want) {
 				t.Errorf("%d entries and %v, want %v", len(entries), err, tt.want)
 			}
-			if _, err := ChooseLoad([]byte(tt.list), LoadFacts{Users: users}, true, true); !errors.Is(err, tt.want) {
+			if _, err := ChooseLoad([]byte(tt.list), nil, LoadFacts{Users: users}, true, true); !errors.Is(err, tt.want) {
 				t.Errorf("the choice answers %v, want %v", err, tt.want)
 			}
 		})
@@ -285,7 +285,7 @@ func TestChooseInPlace(t *testing.T) {
 		}
 		t.Run(m.Version, func(t *testing.T) {
 			list := recordedList(t, m.Version)
-			c, err := ChooseLoad(list, zooFacts(), true, false)
+			c, err := ChooseLoad(list, nil, zooFacts(), true, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -548,7 +548,7 @@ func TestChooseKeyOrder(t *testing.T) {
 		}
 		t.Run(m.Version, func(t *testing.T) {
 			list := recordedList(t, m.Version)
-			c, err := ChooseLoad(list, zooFacts(), true, false)
+			c, err := ChooseLoad(list, nil, zooFacts(), true, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -577,7 +577,7 @@ func TestChooseKeyOrder(t *testing.T) {
 			}
 
 			// Nothing is dropped in a new database, so nothing has to move.
-			if c, err = ChooseLoad(list, zooFacts(), false, false); err != nil {
+			if c, err = ChooseLoad(list, nil, zooFacts(), false, false); err != nil {
 				t.Fatal(err)
 			}
 			if of := slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return !slices.Contains(c.IDs, id) }); !slices.Equal(c.IDs, of) {
@@ -646,6 +646,43 @@ func TestChooseTablesThatGoBack(t *testing.T) {
 	}
 	if c := choose(t, f, false, false, lines...); len(c.Back) != 0 {
 		t.Errorf("into a new database the tables %q go back", c.Back)
+	}
+}
+
+// Whoever the dump names was a user when it was taken, also when a right of his
+// is left out, or that of the database, which no restore repeats. A table with
+// another number than in the dump was made again since, and so was every one of
+// an instance that is newer.
+func TestChooseWhatTheDumpKnows(t *testing.T) {
+	list := []byte("9; 1262 16384 DATABASE - shop app\n8; 0 0 ACL - DATABASE shop app\n7; 826 16400 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES postgres\n" +
+		"1; 1259 17 TABLE public a app\n2; 1259 18 TABLE public b web\n3; 1259 19 SEQUENCE public c app\n4; 1259 20 VIEW s d app\n5; 0 17 TABLE DATA public a app\n6; 0 0 ACL public TABLE a app\n")
+	ids, err := RightsIDs(list)
+	if err != nil || !slices.Equal(ids, []int{8, 7, 6}) {
+		t.Errorf("the rights are the entries %v (%v), want 8, 7 and 6", ids, err)
+	}
+	if _, err := RightsIDs([]byte("no list\n")); !errors.Is(err, errDumpListUnread) {
+		t.Errorf("the rights of what is no list answer %v", err)
+	}
+	const rights = `GRANT CONNECT ON DATABASE shop TO guest;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO "The Viewer";
+GRANT SELECT ON TABLE public.a TO reader; GRANT SELECT(i) ON TABLE public.a TO clerk;
+`
+	f := shopFacts()
+	f.Relations = map[string]LoadRelation{"public a": {Kind: "r", Owner: "app", OID: 17}, "public b": {Kind: "r", Owner: "web", OID: 99},
+		"public c": {Kind: "S", Owner: "app", OID: 98}, "s d": {Kind: "v", Owner: "app", OID: 97}, "public e": {Kind: "r", Owner: "app", OID: 96}}
+	for _, newer := range []bool{false, true} {
+		f.Newer = newer
+		again, remade := []int64{99, 98, 97}, []string{"public.b"}
+		if newer {
+			again, remade = []int64{17, 99, 98, 97}, []string{"public.a", "public.b"}
+		}
+		c, err := ChooseLoad(list, []byte(rights), f, true, false)
+		if err != nil || !slices.Equal(c.Known, []string{"The Viewer", "app", "clerk", "guest", "postgres", "reader", "web"}) {
+			t.Errorf("the dump knows %q (%v)", c.Known, err)
+		}
+		if !slices.Equal(c.Again, again) || !slices.Equal(c.Remade, remade) {
+			t.Errorf("newer %t: made again are %v and %q, want %v and %q", newer, c.Again, c.Remade, again, remade)
+		}
 	}
 }
 
@@ -885,7 +922,7 @@ func TestReadersCostLittle(t *testing.T) {
 	spaces := strings.Repeat(" ", MaxDumpText/4-1000)
 	list := listOf(append(lines, "CONSTRAINT public a"+spaces+"app", "DEFAULT public a"+spaces+"app", "VIEW public"+spaces+"app", "RULE public"+spaces+"_RETURN app")...)
 	cost("a list with four lines of 2 MiB", 128<<20, func() {
-		if _, err := ChooseLoad(list, f, true, false); err != nil {
+		if _, err := ChooseLoad(list, nil, f, true, false); err != nil {
 			t.Error(err)
 		}
 	})
@@ -898,7 +935,7 @@ func TestReadersCostLittle(t *testing.T) {
 	}
 	list = listOf(lines...)
 	cost("a list of 100,000 indexes in a circle", 256<<20, func() {
-		if _, err := ChooseLoad(list, f, true, false); err != nil {
+		if _, err := ChooseLoad(list, nil, f, true, false); err != nil {
 			t.Error(err)
 		}
 	})

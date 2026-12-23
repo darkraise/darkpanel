@@ -99,18 +99,25 @@ func readPGLoad(ctx context.Context, api databases.Execer, rc resticCtx, secrets
 		return l, core.Definite(err)
 	}
 	l.head = head
-	if l.choice, err = databases.ChooseLoad(list, l.facts, l.inPlace, l.superuser); err != nil {
+	ids, err := databases.RightsIDs(list)
+	if err != nil {
 		return l, loadRefused(err.Error() + byHand)
 	}
-	var names []byte
-	if len(l.choice.NameIDs) > 0 {
-		if names, err = dumpNames(ctx, api, secrets, t, l.choice.NameIDs, head); err != nil {
-			return l, core.Definite(err)
-		}
-		l.choice.ReadNames(names, l.facts, l.superuser)
+	rights, err := dumpNames(ctx, api, secrets, t, ids, head)
+	if err != nil {
+		return l, core.Definite(err)
 	}
+	l.facts.Newer = t.newer
+	if l.choice, err = databases.ChooseLoad(list, rights, l.facts, l.inPlace, l.superuser); err != nil {
+		return l, loadRefused(err.Error() + byHand)
+	}
+	names, err := dumpNames(ctx, api, secrets, t, l.choice.NameIDs, head)
+	if err != nil {
+		return l, core.Definite(err)
+	}
+	l.choice.ReadNames(names, l.facts, l.superuser)
 	if l.superuser {
-		theirs, err := databases.ChooseLoad(list, l.facts, l.inPlace, false)
+		theirs, err := databases.ChooseLoad(list, rights, l.facts, l.inPlace, false)
 		theirs.ReadNames(names, l.facts, false)
 		l.unneeded = err == nil && len(theirs.Users) > 0 && len(theirs.NeedSuperuser)+len(theirs.First) == 0
 	}
@@ -271,6 +278,9 @@ func (l pgLoad) lines(t inplaceTarget, in RestoreInplaceInput, snap resticSnapsh
 		line(" ", "tables that the dump holds get its indexes, triggers, policies and other parts, and lose those made since; "+
 			"tables, functions and other objects that it does not hold stay as they are%s", except)
 		line(" ", "the users database %s has now keep their rights on the tables of its schema public, and get none back that they do not have now", t.db)
+		if len(c.Remade) > 0 {
+			line(" ", "tables that were made again since the dump are closed again to the users to whom it closes them: %s", someOf(c.Remade, maxNames))
+		}
 	}
 	if len(c.Back) > 0 {
 		line("~", "tables that belong to %s now go to their owner in the dump: %s", together(c.BackFrom), someOf(c.Back, maxNames))
@@ -451,6 +461,9 @@ func dumpHead(ctx context.Context, api databases.Execer, rc resticCtx, secrets [
 // dumpNames answers the statements of the entries ids, which stand in the
 // start of the dump. They can hold a password.
 func dumpNames(ctx context.Context, api databases.Execer, secrets []string, t inplaceTarget, ids []int, head []byte) ([]byte, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	out, said := &firstBytes{max: databases.MaxDumpText + 1}, &loadErrors{keep: 1}
 	code, tail, err := api.ExecAttach(ctx, t.inst.Container, databases.DumpNamesCmd(t.inst), databases.WithIDs(ids, bytes.NewReader(head)), out)
 	_, _ = said.Write(tail)

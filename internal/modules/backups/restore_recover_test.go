@@ -147,6 +147,7 @@ func TestRecoverDatabase(t *testing.T) {
 // rights back then from the record, but not twice.
 func TestRecoverGivesRightsBack(t *testing.T) {
 	const load, given = "load shop as LOADER in place", "give back 5b7b7d5d in shop"
+	const asPostgres = "load shop as postgres in place"
 	views := holding("1259 TABLE public orders app", "1259 TABLE public carts web", "1259 MATERIALIZED VIEW public mv app", "0 MATERIALIZED VIEW DATA public mv app")
 	refused := onPG(func(p *pgFake) { p.fails[given] = &failing{-1, "ERROR:  boom"} })
 	for _, tt := range []struct {
@@ -160,6 +161,8 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 		{"committed, and PostgreSQL refuses", load, "committed", []func(*dbRig){refused}, 1, someRights, "; its users did not get their rights on its tables back; " + itsWayBack},
 		{"unknown", load, "unknown", nil, 1, "", "holds the whole dump; " + itsWayBack},
 		{"rolled back", load, "aborted", nil, 0, "", "its load was rolled back: database shop is as it was before; " + itsWayBack},
+		{"rolled back, as the superuser", asPostgres, "aborted", nil, 1, "", "its load was rolled back: database shop is as it was before; statements of the dump ran as the superuser"},
+		{"rolled back, as the superuser, and PostgreSQL refuses", asPostgres, "aborted", []func(*dbRig){refused}, 1, someRights, "; its users did not get their rights on its tables back; "},
 		{"before the load", `user LOADER of ["app","web"]`, "unknown", nil, 0, "", "before its load began: database shop is as it was before; " + itsWayBack},
 		{"when they have them", "views shop", "committed", []func(*dbRig){views}, 1, "", "but its materialized views may be empty; " + itsWayBack},
 		{"when they did not get them", "views shop", "committed", []func(*dbRig){views, onPG(func(p *pgFake) { p.fails[given] = &failing{1, "ERROR:  boom"} })}, 2, "",
@@ -171,7 +174,9 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 				p.watch = func() (string, []databases.Blocker) { return "77", nil }
 				p.load = func(_ context.Context, c *pgCall) (int, string, error) { return 0, "", c.readErr }
 			}))...)
-			cv := r.cutOff(overShop, func(die func()) {
+			in := overShop
+			in.Superuser = tt.at == asPostgres
+			cv := r.cutOff(in, func(die func()) {
 				r.inst.pg.set(func(p *pgFake) {
 					p.onDo = func(what string) {
 						if unnamed(what) == tt.at {

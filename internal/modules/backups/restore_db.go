@@ -74,6 +74,11 @@ func (h restoreInplace) database(ctx context.Context, env core.Env, t inplaceTar
 		return t, invalid("/superuser", onlyPostgres)
 	}
 	t.inst = inst
+	_, created, err := databases.VolumeInstance(ctx, env.DB, inst.Volume())
+	if err != nil {
+		return t, err
+	}
+	t.newer = snap.Time.Before(created)
 	file := globalsFile(inst)
 	if in.Kind == restoreKindDatabase {
 		if !databases.DumpableName(db) {

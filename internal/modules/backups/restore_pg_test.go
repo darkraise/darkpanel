@@ -203,6 +203,12 @@ func TestPlanLines(t *testing.T) {
 		{"rights are left out", overShop, []func(*dbRig){
 			holding("1259 TABLE public orders app", "1259 TABLE public carts web", "0 COMMENT - EXTENSION pgcrypto postgres", "826 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES postgres"),
 		}, []string{"  2 rights and comments are left out: they belong to the superuser, or to users who own nothing here"}, nil},
+		{"a table that was made again", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) {
+			f.Relations = map[string]databases.LoadRelation{"public orders": {Kind: "r", Owner: "app", OID: 99}, "public carts": {Kind: "r", Owner: "web"}}
+		})}, []string{"  tables that were made again since the dump are closed again to the users to whom it closes them: public.orders"}, nil},
+		{"an instance that is newer than the dump", overShop, []func(*dbRig){func(r *dbRig) {
+			r.exec(`UPDATE databases_instances SET created_at = ? WHERE name = 'pg1'`, agentT0.Add(-time.Minute).Format(timeFormat))
+		}}, []string{"  tables that were made again since the dump are closed again to the users to whom it closes them: public.carts, public.orders"}, nil},
 		{"tables that the superuser owns now", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) {
 			f.Users = append(f.Users, databases.LoadName{Name: "dba"})
 			f.Relations = map[string]databases.LoadRelation{"public orders": {Kind: "r", Owner: "postgres"}, "public carts": {Kind: "r", Owner: "dba"}}
@@ -480,8 +486,8 @@ func TestPlanReadsTheStart(t *testing.T) {
 	if n := written.Load(); n < 1<<20 || n >= maxDumpHead || stopped.Load() != 1 {
 		t.Errorf("%d bytes of the dump were read and restic was stopped %d times, want less than %d and once", n, stopped.Load(), maxDumpHead)
 	}
-	if got := r.inst.pg.done(true); !slices.Equal(got, []string{"exists shop", "facts shop", "list", "names"}) {
-		t.Errorf("the plan asked %q", got)
+	if got := r.inst.pg.done(true); !slices.Equal(got, []string{"exists shop", "facts shop", "list", "names", "names"}) {
+		t.Errorf("the plan asked %q, want the rights read before the choice and what it takes after", got)
 	}
 	for _, reads := range []string{"list", "names"} {
 		if has := r.inst.pg.budget[reads]; has <= 0 || has > dumpHeadTimeout {
@@ -655,7 +661,7 @@ func TestRestoreAsSuperuser(t *testing.T) {
 	// A user of an earlier restore that the dump names is made all the same.
 	r := newPGRig(t, holding("1259 TABLE public orders app", "1259 TABLE public its_own "+oldLoader))
 	r.restored(asSuperuser(overShop))
-	if got, want := r.inst.pg.done(false), []string{"dump shop", "user " + oldLoader + ` of ["app","web"]`, "load shop as postgres in place", "give back 5b5d in shop", "remove " + oldLoader}; !slices.Equal(got, want) {
+	if got, want := r.inst.pg.done(false), []string{"dump shop", "user " + oldLoader + ` of ["app","web"]`, "set aside in shop", "load shop as postgres in place", "give back 5b5d in shop", "remove " + oldLoader}; !slices.Equal(got, want) {
 		t.Errorf("the restore did %q, want %q", got, want)
 	}
 }
@@ -817,7 +823,7 @@ func TestLoadFailsInPlace(t *testing.T) {
 		{overShop, "no such thing (CREATE INDEX i ON public.a USING btree (b)); database shop is as it was before" + elsewhere + "; " + itsWayBack,
 			[]string{"dump shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "end 77", "remove LOADER"}},
 		{asSuperuser(overShop), "no such thing (CREATE INDEX i ON public.a USING btree (b)); database shop is as it was before" + elsewhere +
-			outsideIt + "; " + itsWayBack, []string{"dump shop", "load shop as postgres in place", "end 77"}},
+			outsideIt + "; " + itsWayBack, []string{"dump shop", "set aside in shop", "load shop as postgres in place", "end 77", "give back 5b5d in shop"}},
 	} {
 		r := newPGRig(t, onPG(stderr(syntax)), onPG(func(p *pgFake) { p.watch = func() (string, []databases.Blocker) { return "77", nil } }))
 		cv, msg := r.text(tt.in, errcode.DatabasesEngineRefused)
@@ -1132,7 +1138,7 @@ func TestLoadLeavesRoom(t *testing.T) {
 	}{
 		{overShop, stopped + ", so database shop is as it was before: make room there, and restore again" + back, []string{"load shop as LOADER in place", "end 4242", "remove LOADER"}},
 		{asSuperuser(overShop), stopped + ", so database shop is as it was before: make room there, and restore again" + outsideIt + back,
-			[]string{`dump shop`, "load shop as postgres in place", "end 4242"}},
+			[]string{"load shop as postgres in place", "end 4242", "give back 5b5d in shop"}},
 		{intoCopy, stopped + "; database shop_copy holds what was loaded until then: make room there, drop the database and restore again",
 			[]string{"end 4242", "remove LOADER", "empty shop_copy"}},
 	} {
@@ -1587,6 +1593,38 @@ func TestUsersKeepTheirRights(t *testing.T) {
 		})
 	}
 
+	// A load as the superuser sets aside what he gives on later tables, which a
+	// load that is rolled back does not bring back.
+	t.Run("also those that a load as the superuser sets aside", func(t *testing.T) {
+		const given, aside = "give back 5b7b7d5d in shop", "set aside in shop"
+		for _, tt := range []struct {
+			name   string
+			change func(p *pgFake)
+			loads  bool
+			owed   string
+			says   string
+		}{
+			{"rolled back", stderr("pg_restore: error: boom\n"), true, "", "boom; database shop is as it was before" + outsideIt + back},
+			{"rolled back, and not given back", func(p *pgFake) { stderr("pg_restore: error: boom\n")(p); refuses(p) }, true, someRights,
+				"boom; database shop is as it was before, without the rights that its users had on later tables" + outsideIt + back},
+			{"not set aside", func(p *pgFake) { p.fails[aside] = &failing{-1, "ERROR:  boom"} }, false, "",
+				"the rights that the superuser gives on later tables could not be set aside: " + why + "; database shop is as it was before" + back},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				r := newPGRig(t, has, onPG(tt.change))
+				if _, msg := r.text(asSuperuser(overShop), errcode.DatabasesEngineRefused); msg != tt.says {
+					t.Errorf("the error says\n%s\nwant\n%s", msg, tt.says)
+				}
+				did := r.inst.pg.done(false)
+				if !slices.Contains(did, aside) || slices.Contains(did, "load shop as postgres in place") != tt.loads || did[len(did)-1] != given {
+					t.Errorf("the restore did %q, want the rights given back last", did)
+				}
+				if owed := r.tableRights(); owed != tt.owed {
+					t.Errorf("the record holds the rights %q, want %q", owed, tt.owed)
+				}
+			})
+		}
+	})
 	t.Run("unless they cannot be read", func(t *testing.T) {
 		r := newPGRig(t, onPG(func(p *pgFake) { p.fails["rights shop"] = &failing{-1, "ERROR:  boom"} }))
 		cv, msg := r.text(overShop, errcode.DatabasesEngineRefused)

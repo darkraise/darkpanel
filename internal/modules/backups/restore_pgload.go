@@ -86,7 +86,7 @@ func (r inplaceRun) postgres(ctx context.Context, docker *dockerapi.Client, api 
 	rights := ""
 	if load.inPlace {
 		if err := asked(ctx, func(ctx context.Context) (err error) {
-			rights, err = databases.TableRights(ctx, api, t.inst, t.db, left)
+			rights, err = databases.TableRights(ctx, api, t.inst, t.db, left, load.choice)
 			return err
 		}); err != nil {
 			code, cause := failure(err, r.secrets)
@@ -467,6 +467,13 @@ func (l *pgRestore) loadDump(ctx context.Context) *pgFailure {
 		slog.Error("backups: record a restore", "restore", l.env.ChangeID, "error", err)
 		return &pgFailure{code: errcode.Unavailable, why: text, text: text}
 	}
+	if l.load.superuser && l.load.inPlace {
+		if err := asked(ctx, func(ctx context.Context) error { return databases.SetRightsAside(ctx, l.api, l.inst, l.t.db) }); err != nil {
+			code, cause := failure(err, l.secrets)
+			why := "the rights that the superuser gives on later tables could not be set aside: " + cause
+			return &pgFailure{code: shown(errcode.Code(code)), why: why, text: why + "; " + l.asItWas(ctx)}
+		}
+	}
 	rctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	pr, pw := io.Pipe()
@@ -501,6 +508,19 @@ func (l *pgRestore) giveBack(ctx context.Context) {
 func (l *pgRestore) settled(ctx context.Context) {
 	l.owed = ""
 	forgetRights(ctx, l.env, l.inst.Name+"/"+l.t.db)
+}
+
+// asItWas says what is left of the database when a load over it was rolled
+// back. A load as the superuser has set rights aside before, which its users get
+// back here. What an earlier restore owes stays on the record of that one.
+func (l *pgRestore) asItWas(ctx context.Context) string {
+	left := "database " + l.t.db + " is as it was before"
+	if !l.load.superuser {
+		l.owed = ""
+	} else if l.giveBack(ctx); l.noRights != nil {
+		left += ", without the rights that its users had on later tables"
+	}
+	return left
 }
 
 // diskIsFull reports whether the instance's disk has no room for PostgreSQL to
@@ -701,12 +721,11 @@ func (l *pgRestore) endInPlace(ctx context.Context, end pgEnd, dumpErr error) *p
 		return l.afterWhole(ctx, end, dumpErr)
 	}
 	db := "database " + l.t.db
-	left := db + " is as it was before"
-	// Whoever is held up has not committed, and nor has one that failed. What an
-	// earlier restore owes stays on the record of that one.
+	var left string
+	// Whoever is held up has not committed, and nor has one that failed.
 	known := end.exited || end.state == "aborted" || end.held != nil && end.state != ""
 	if known {
-		l.owed = ""
+		left = l.asItWas(ctx)
 	} else {
 		left = "it is not known whether the load ended: " + db + " is either as it was before or holds the whole dump"
 		if l.giveBack(ctx); l.noRights != nil {

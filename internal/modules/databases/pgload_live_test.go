@@ -299,16 +299,25 @@ func (pg livePG) choose(t *testing.T, dump []byte, db, source string, superuser 
 	if code != 0 {
 		t.Fatalf("the list exited %d: %s", code, errs)
 	}
-	if c, err = ChooseLoad([]byte(list), f, inPlace, superuser); err != nil {
-		t.Fatalf("%v:\n%s", err, list)
-	}
-	if len(c.NameIDs) > 0 {
-		code, names, errs := pg.exec(t, DumpNamesCmd(pg.inst), WithIDs(c.NameIDs, bytes.NewReader(dump)))
+	text := func(ids []int) []byte {
+		t.Helper()
+		if len(ids) == 0 {
+			return nil
+		}
+		code, text, errs := pg.exec(t, DumpNamesCmd(pg.inst), WithIDs(ids, bytes.NewReader(dump)))
 		if code != 0 {
 			t.Fatalf("the names exited %d: %s", code, errs)
 		}
-		c.ReadNames([]byte(names), f, superuser)
+		return []byte(text)
 	}
+	ids, err := RightsIDs([]byte(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err = ChooseLoad([]byte(list), text(ids), f, inPlace, superuser); err != nil {
+		t.Fatalf("%v:\n%s", err, list)
+	}
+	c.ReadNames(text(c.NameIDs), f, superuser)
 	return c, f, inPlace
 }
 
@@ -348,7 +357,12 @@ func (pg livePG) restore(t *testing.T, dump []byte, r liveRestore) (LoadChoice, 
 	}
 	rights, loader := "", liveLoader()
 	if inPlace {
-		rights = record(func() (string, error) { return TableRights(t.Context(), pg.api, pg.inst, r.db, r.earlier) })
+		rights = record(func() (string, error) { return TableRights(t.Context(), pg.api, pg.inst, r.db, r.earlier, c) })
+		if r.superuser {
+			if err := SetRightsAside(t.Context(), pg.api, pg.inst, r.db); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	pg.prepare(t, c, r.db, loader, r.superuser, inPlace)
 	if !inPlace {
