@@ -21,6 +21,10 @@
           "pinBackend": {
             "type": "boolean",
             "description": "Keep Docker on its iptables backend with one line in /etc/docker/daemon.json; needs firewallIntegration."
+          },
+          "manual": {
+            "type": "boolean",
+            "description": "Confirms that other traffic the host forwards stops, where the firewall refuses its integration without that; needs firewallIntegration."
           }
         },
         "additionalProperties": false,

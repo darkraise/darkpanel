@@ -19362,10 +19362,11 @@
             "type": "string"
           },
           "published": {
-            "description": "Who decides on published ports while Docker uses nftables.",
+            "description": "Who decides on published ports while Docker uses nftables: darkpanel, or UFW, which has them all closed, closed but for some that rules of its own open, or all open.",
             "enum": [
               "darkpanel",
               "closed",
+              "some",
               "open"
             ],
             "type": "string"
@@ -19391,10 +19392,15 @@
             ],
             "type": "string"
           },
+          "tableAtBoot": {
+            "description": "The next start of the host loads the table that it should have, before Docker starts.",
+            "type": "boolean"
+          },
           "whenOff": {
-            "description": "What published ports are once the integration is off.",
+            "description": "What published ports are once the integration is off, in the words of published.",
             "enum": [
               "open",
+              "some",
               "closed"
             ],
             "type": "string"
@@ -19546,14 +19552,22 @@
             },
             "type": "array"
           },
+          "manualAllowances": {
+            "description": "Manual route rules that open a container's port to those whom they name, because Docker uses nftables and Darkpanel's table is not loaded.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "manualDenials": {
-            "description": "Manual route rules that close a container's port, whatever Darkpanel allows; only while Docker uses nftables.",
+            "description": "Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows; only while Docker uses nftables.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "manualRoutes": {
+            "description": "Manual route rules to a container that do nothing for its published ports until a container rule binds one.",
             "items": {
               "type": "string"
             },
@@ -35774,6 +35788,10 @@
           "hostId": {
             "minLength": 1,
             "type": "string"
+          },
+          "manual": {
+            "description": "Confirms that other traffic the host forwards stops, where the firewall refuses its integration without that; needs firewallIntegration.",
+            "type": "boolean"
           },
           "pinBackend": {
             "description": "Keep Docker on its iptables backend with one line in /etc/docker/daemon.json; needs firewallIntegration.",

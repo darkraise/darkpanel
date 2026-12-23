@@ -103,22 +103,28 @@
             ],
             "description": "Darkpanel's nftables table, where there is or should be one."
           },
+          "tableAtBoot": {
+            "type": "boolean",
+            "description": "The next start of the host loads the table that it should have, before Docker starts."
+          },
           "published": {
             "type": "string",
             "enum": [
               "darkpanel",
               "closed",
+              "some",
               "open"
             ],
-            "description": "Who decides on published ports while Docker uses nftables."
+            "description": "Who decides on published ports while Docker uses nftables: darkpanel, or UFW, which has them all closed, closed but for some that rules of its own open, or all open."
           },
           "whenOff": {
             "type": "string",
             "enum": [
               "open",
+              "some",
               "closed"
             ],
-            "description": "What published ports are once the integration is off."
+            "description": "What published ports are once the integration is off, in the words of published."
           },
           "forwarding": {
             "$ref": "#/$defs/Forwarding"
@@ -278,14 +284,22 @@
             "items": {
               "type": "string"
             },
-            "type": "array"
+            "type": "array",
+            "description": "Manual route rules to a container that do nothing for its published ports until a container rule binds one."
+          },
+          "manualAllowances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Manual route rules that open a container's port to those whom they name, because Docker uses nftables and Darkpanel's table is not loaded."
           },
           "manualDenials": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "description": "Manual route rules that close a container's port, whatever Darkpanel allows; only while Docker uses nftables."
+            "description": "Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows; only while Docker uses nftables."
           },
           "networks": {
             "items": {
