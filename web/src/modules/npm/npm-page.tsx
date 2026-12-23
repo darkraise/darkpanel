@@ -1,8 +1,10 @@
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { Globe } from "lucide-react"
 import { SectionHeader } from "@/components/visual/section-header"
+import { TAB_STRIP, useTabStrip } from "@/lib/tab-strip"
 import { AccessListsTab } from "./access-lists-tab"
 import { CertificatesTab } from "./certificates-tab"
 import { InstancePanel } from "./instance-panel"
@@ -15,6 +17,8 @@ import { npmKey } from "./types"
 // the Instance panel, which shares the page's query.
 export function NpmPage({ hostId }: { hostId: string }) {
   const status = useQuery({ queryKey: npmKey(hostId, "instance.status"), queryFn: () => readInstanceStatus(hostId) })
+  const [tab, setTab] = useState("instance")
+  const strip = useTabStrip(tab)
   const exposure = status.data?.adminExposure
   return (
     <div className="flex flex-col gap-6">
@@ -25,8 +29,8 @@ export function NpmPage({ hostId }: { hostId: string }) {
           <AlertDescription>{`Published at https://${exposure.hostname}. Remove the exposure when you no longer need it.`}</AlertDescription>
         </Alert>
       )}
-      <Tabs defaultValue="instance">
-        <TabsList aria-label="Nginx Proxy Manager">
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList ref={strip} aria-label="Nginx Proxy Manager" className={TAB_STRIP}>
           <TabsTrigger value="instance">Instance</TabsTrigger>
           <TabsTrigger value="proxyhosts">Proxy hosts</TabsTrigger>
           <TabsTrigger value="accesslists">Access lists</TabsTrigger>
