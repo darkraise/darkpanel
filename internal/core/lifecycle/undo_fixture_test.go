@@ -56,6 +56,7 @@ type ufxStore struct {
 	// calls.
 	undoCheck  func(effects []core.Effect) error
 	undoChecks int
+	refuse     error    // what Apply answers before it changes anything
 	resolved   []string // "<change id>/<seq>=<resolution> <state>" for every Resolved call
 }
 
@@ -186,6 +187,9 @@ func (h ufxHandler) Plan(_ context.Context, _ core.Env, in ufxIn) (core.PlanOutc
 
 func (h ufxHandler) Apply(ctx context.Context, env core.Env, in ufxIn) (ufxOut, error) {
 	var out ufxOut
+	if h.s.refuse != nil {
+		return out, h.s.refuse
+	}
 	for _, op := range in.Ops {
 		seq, err := env.Effects.Intend(ctx, h.s.effect(op), nil)
 		if err != nil {

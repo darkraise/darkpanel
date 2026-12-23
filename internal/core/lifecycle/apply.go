@@ -658,7 +658,7 @@ type transition struct {
 	owner         *string           // the new recovery_owner; nil keeps it
 	release       bool              // release the change's locks
 	keepLocks     bool              // the change keeps its locks (needs_repair); contradicts release
-	giveBack      bool              // give the change's lock epochs back (giveBackEpochs)
+	giveBack      bool              // give the change's lock epochs back (endEpochs)
 	override      json.RawMessage   // stored in override_json when set
 	retry         *bool             // the new recovery_retry; nil keeps it
 	repairOutcome string            // stored when set
@@ -750,7 +750,7 @@ func (e *Engine) transitionTx(ctx context.Context, tx *sql.Tx, changeID string, 
 		}
 	}
 	if tr.giveBack {
-		if err := giveBackEpochs(ctx, tx, changeID); err != nil {
+		if err := endEpochs(ctx, tx, changeID); err != nil {
 			return v, err
 		}
 	}

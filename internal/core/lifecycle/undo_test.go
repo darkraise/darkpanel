@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -101,6 +102,31 @@ func TestUndoStopsAtAConflict(t *testing.T) {
 	}
 	if got := u.phases(); got[len(got)-1] != "undo/error/core.needs_repair" {
 		t.Errorf("journal = %v, want it to end with undo/error/core.needs_repair", got)
+	}
+}
+
+// A change that failed before it did anything has given its epoch back. Its undo
+// finds nothing, and gives back none that a later change took since.
+func TestUndoOfAFailedChangeKeepsTheNextUndoable(t *testing.T) {
+	u := newUfx(t)
+	ctx := context.Background()
+	u.store.refuse = errors.New("ufx: refused")
+	failed := u.apply(alice, u.plan(alice, refUfx, `{"ops":[{"id":"a","value":"1"}]}`).PlanID, core.ApplyOptions{})
+	if failed.State != core.StateFailed {
+		t.Fatalf("change = %s, want failed", failed.State)
+	}
+	u.store.refuse = nil
+	later := u.change(ufxOp{ID: "a", Value: "1"})
+	for _, c := range []core.ChangeView{failed, later} {
+		if _, err := u.eng.Undo(ctx, alice, c.ID, nil); err != nil {
+			t.Fatalf("undo of the change that ended %s: %v", c.State, err)
+		}
+		if v := u.settled(c.ID); v.State != core.StateReverted {
+			t.Fatalf("the undone change is %s, want reverted", v.State)
+		}
+	}
+	if _, ok := u.store.get("a"); ok {
+		t.Error("object a is still there")
 	}
 }
 

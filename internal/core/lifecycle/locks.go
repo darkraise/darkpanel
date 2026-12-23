@@ -281,6 +281,19 @@ func giveBackEpochs(ctx context.Context, tx *sql.Tx, changeID string) error {
 	return nil
 }
 
+// endEpochs gives back the epochs of changeID, which left nothing behind, and
+// forgets them: an undo of it that comes later, and finds nothing to do, would
+// give back those that a change since took under the same number.
+func endEpochs(ctx context.Context, tx *sql.Tx, changeID string) error {
+	if err := giveBackEpochs(ctx, tx, changeID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE core_changes SET lock_epochs = NULL WHERE id = ?", changeID); err != nil {
+		return fmt.Errorf("lifecycle: forget the lock epochs of %s: %w", changeID, err)
+	}
+	return nil
+}
+
 // takenSince counts, for each key changeID's intent recorded, how far its epoch
 // moved since: by the later changes that took it, less those that gave theirs
 // back.
@@ -333,14 +346,7 @@ func CloseUndoWindow(ctx context.Context, tx *sql.Tx, key string) error {
 // if it had not come. It is for a module whose change finds, while it applies,
 // that there is nothing to do.
 func KeepUndoWindow(ctx context.Context, db *store.DB, changeID string) error {
-	err := db.Write(ctx, func(tx *sql.Tx) error {
-		if err := giveBackEpochs(ctx, tx, changeID); err != nil {
-			return err
-		}
-		// Its own undo would give them back once more, after a later change took them.
-		_, err := tx.ExecContext(ctx, "UPDATE core_changes SET lock_epochs = NULL WHERE id = ?", changeID)
-		return err
-	})
+	err := db.Write(ctx, func(tx *sql.Tx) error { return endEpochs(ctx, tx, changeID) })
 	if err != nil {
 		return fmt.Errorf("lifecycle: keep the undo window before %s: %w", changeID, err)
 	}
