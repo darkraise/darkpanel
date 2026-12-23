@@ -11,6 +11,11 @@ import (
 // go both ways.
 const fresh = 3 * time.Minute
 
+// unsharp is how much too early a session can seem to begin: its time is counted
+// back in whole seconds from when the host was asked, which may answer some
+// seconds later.
+const unsharp = 5 * time.Second
+
 // Takeover is how long the others keep to the key they know while a host uses
 // another one that nobody asked for.
 const Takeover = 24 * time.Hour
@@ -88,10 +93,11 @@ func (h Host) mtuTo(a netip.Addr) int {
 }
 
 // Connected reports whether h had a working session with the peer that has
-// key when it last answered, begun after since.
+// key when it last answered, begun after since. A session often begins in the
+// very second in which the hosts got their keys.
 func (h Host) Connected(key string, since, now time.Time) bool {
 	began := h.Peers[key].Handshake
-	return now.Sub(h.ReadAt) <= fresh && h.ReadAt.Sub(began) < fresh && began.After(since)
+	return now.Sub(h.ReadAt) <= fresh && h.ReadAt.Sub(began) < fresh && began.After(since.Add(-unsharp))
 }
 
 // hears reports whether packets of o have lately come in at h.

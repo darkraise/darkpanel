@@ -287,3 +287,27 @@ func TestNetworkState(t *testing.T) {
 		}
 	}
 }
+
+// A session that begins as soon as the hosts have their keys is told from one
+// with their former keys, although the times are whole seconds and the host is
+// asked some moments before it answers.
+func TestConnectedFromTheStart(t *testing.T) {
+	for name, tt := range map[string]struct {
+		began time.Duration // before noon
+		want  string
+	}{
+		"in the second in which the keys were stored":  {30 * time.Second, PairConnected},
+		"answered three seconds after it was asked":    {34 * time.Second, PairConnected},
+		"with the former keys, half a minute before":   {time.Minute, PairDown},
+		"with the former keys, at the last keep-alive": {55 * time.Second, PairDown},
+	} {
+		a, b := member("web-1", "203.0.113.1:51820"), member("web-2", "203.0.113.2:51820")
+		a.KeySince, b.KeySince = ago(30*time.Second), ago(30*time.Second)
+		a.PushedAt, b.PushedAt = ago(30*time.Second), ago(30*time.Second)
+		a.ReadAt, b.ReadAt = ago(20*time.Second), ago(20*time.Second)
+		a.Peers["web-2"], b.Peers["web-1"] = Peer{Handshake: ago(tt.began), Heard: ago(20 * time.Second)}, Peer{Handshake: ago(tt.began), Heard: ago(20 * time.Second)}
+		if got := PairState(a, b, noon); got.State != tt.want {
+			t.Errorf("%s: %+v, want %s", name, got, tt.want)
+		}
+	}
+}
