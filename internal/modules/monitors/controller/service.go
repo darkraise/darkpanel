@@ -26,19 +26,22 @@ const (
 
 var (
 	refRun = core.ActionRef{Name: moduleID + ".check.run", Version: 1}
+	refTry = core.ActionRef{Name: moduleID + ".check.try", Version: 1}
 
 	checker = core.Principal{Actor: "system:" + ServiceName, Scope: core.ScopeRead, Source: "service"}
 )
 
-// The handlers of the actions belong to another module value than the contribution, so they reach the service through
-// these.
+// The handlers of the actions belong to another module value than the contribution, so they reach what it was given, and
+// the service, through these.
 var (
-	current atomic.Pointer[service] // the one that runs
-	running atomic.Bool             // whether it takes checks: it waits for a clock it can trust first
+	dispatcher atomic.Pointer[ext.Dispatcher]
+	current    atomic.Pointer[service] // the one that runs
+	running    atomic.Bool             // whether it takes checks: it waits for a clock it can trust first
 )
 
 // Services returns the service that takes the checks.
 func Services(deps ext.Deps) []ext.Service {
+	dispatcher.Store(&deps.Dispatch)
 	return []ext.Service{{Name: ServiceName, Run: func(ctx context.Context) error { return newService(deps, kernelSynced).run(ctx) }}}
 }
 

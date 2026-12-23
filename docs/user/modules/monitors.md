@@ -107,7 +107,8 @@ and `checks.json`:
 
 `monitor check` answers when the checks have ended, after 45 seconds at most.
 A check that began in the last 5 seconds counts as one, and a paused monitor is
-refused.
+refused. `monitor test` leaves an entry in the audit log with the hosts and ports
+that were tested, and nothing else.
 
 A member sees the monitors of the hosts they may read and no others: a monitor
 of another host or of no host answers `not_found`, as an unknown one does. The

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -369,4 +370,132 @@ func TestCheckNowScope(t *testing.T) {
 		a := <-f.ask(reading, nobodys)
 		f.wantErr(a.err, errcode.Forbidden, "checking nobodys needs the operate scope on every host")
 	})
+}
+
+// TestTest is about monitors.monitor.test, which works without the service.
+func TestTest(t *testing.T) {
+	version(t, "1.4.0")
+	e := newEnv(t)
+	var asked check.RunInput
+	var host string
+	var failure error
+	answer := func(check.Check) check.Result { return passed() }
+	reveal := func(p core.Principal, h string, in check.RunInput) (check.RunOutput, error) {
+		asked, host = in, h
+		if p.Actor != admin.Actor {
+			t.Errorf("%s tests", p.Actor)
+		}
+		var out check.RunOutput
+		for _, c := range in.Checks {
+			if r := answer(c); r.Outcome != "" {
+				r.ID = c.ID
+				out.Results = append(out.Results, r)
+			}
+		}
+		return out, failure
+	}
+	e.reveals(reveal)
+	web := func(id string) check.Check {
+		return check.Check{ID: id, Kind: "http", Target: "https://" + id + ".example.com/t0ken", TimeoutSeconds: 10}
+	}
+	ends := t0.Add(80 * 24 * time.Hour)
+	answer = func(c check.Check) check.Result {
+		r := passed()
+		switch c.ID {
+		case "a":
+			r.Certificate = &check.Certificate{NotAfter: ends, Issuer: "Test CA", Address: "192.0.2.1"}
+		case "b":
+			r = ended(check.WrongStatus)
+			r.Status = 404
+		case "c":
+			r = ended(check.BadCertificate)
+			r.Faults = []string{check.SelfSigned}
+		case "d":
+			r = ended(check.Timeout)
+		case "e":
+			r = ended(check.CannotPing)
+		case "f":
+			r = check.Result{} // it is missing
+		}
+		return r
+	}
+	in := controller.TestInput{PlaceID: "web-1"}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		in.Checks = append(in.Checks, web(id))
+	}
+	in.Checks[3].TimeoutSeconds = 7
+	got := get[controller.TestOutput](e, admin, "monitor.test", in)
+	want := `{"problem":"","results":[` +
+		`{"id":"a","passed":true,"detail":"","ms":120,"status":200,"certificateEnds":"2027-03-12T14:00:00Z"},` +
+		`{"id":"b","passed":false,"detail":"the server answered 404","ms":40,"status":404,"certificateEnds":null},` +
+		`{"id":"c","passed":false,"detail":"the certificate is self-signed","ms":40,"status":0,"certificateEnds":null},` +
+		`{"id":"d","passed":false,"detail":"no answer within 7 s","ms":40,"status":0,"certificateEnds":null},` +
+		`{"id":"e","passed":false,"detail":"web-1 may not send pings","ms":40,"status":0,"certificateEnds":null},` +
+		`{"id":"f","passed":false,"detail":"web-1 did not answer","ms":0,"status":0,"certificateEnds":null}]}`
+	if short(got) != want {
+		t.Errorf("a test answers\n%s\nwant\n%s", short(got), want)
+	}
+	if host != "web-1" || !asked.Now || !asked.At.Equal(t0) || len(asked.Checks) != 6 || asked.Checks[0] != in.Checks[0] {
+		t.Errorf("%s was asked for %+v", host, asked)
+	}
+	if n := e.number(`SELECT (SELECT count(*) FROM monitors_results) + (SELECT count(*) FROM monitors_monitors) + (SELECT count(*) FROM monitors_places)`); n != 0 {
+		t.Errorf("a test stored %d rows", n)
+	}
+	// Without a host it is the controller's own.
+	get[controller.TestOutput](e, admin, "monitor.test", controller.TestInput{Checks: in.Checks[:1]})
+	if host != "ctl" {
+		t.Errorf("%s was asked, want the controller's own", host)
+	}
+
+	for _, tt := range []struct {
+		failure error
+		want    string
+	}{
+		{offline, "web-1 is offline"}, {unavailable, "web-1 did not answer"}, {fmt.Errorf("EOF"), "web-1 did not answer"},
+	} {
+		failure = tt.failure
+		if got := get[controller.TestOutput](e, admin, "monitor.test", in); got.Problem != tt.want || got.Results == nil || len(got.Results) != 0 {
+			t.Errorf("for %v a test answers %s, want %s", tt.failure, short(got), tt.want)
+		}
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	failure = errors.New("the caller left")
+	e.reveals(func(core.Principal, string, check.RunInput) (check.RunOutput, error) {
+		leave()
+		return check.RunOutput{}, failure
+	})
+	raw, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := e.engine.Read(ctx, admin, ref("monitor.test"), raw); !errors.Is(err, context.Canceled) {
+		t.Errorf("a test whose caller left answers %s, %v", out, err)
+	}
+	e.reveals(reveal)
+	failure = nil
+	answer = func(check.Check) check.Result { return check.Result{} }
+	if got := get[controller.TestOutput](e, admin, "monitor.test", in); got.Problem != "web-1 did not answer" {
+		t.Errorf("without any result a test answers %s", short(got))
+	}
+
+	refused := func(in controller.TestInput, want ...string) {
+		t.Helper()
+		host = ""
+		_, err := e.read(admin, "monitor.test", in)
+		e.wantFields(err, want...)
+		if host != "" {
+			t.Error("a test that is refused was sent")
+		}
+	}
+	refused(controller.TestInput{Checks: []check.Check{}}, "/checks: 1 to 100 checks")
+	refused(controller.TestInput{Checks: slices.Repeat([]check.Check{web("a")}, 101)}, "/checks: 1 to 100 checks")
+	bad := web("a")
+	bad.Target, bad.TimeoutSeconds = "http://169.254.169.254/", 31
+	refused(controller.TestInput{PlaceID: "nope", Checks: []check.Check{web("a"), bad, web("")}},
+		"/placeId: there is no such host", "/checks/1/id: each check has an id of its own", "/checks/2/id: each check has an id of its own",
+		"/checks/1/target: no monitor may check 169.254.169.254: link-local, multicast and cloud metadata addresses are refused",
+		"/checks/1/timeoutSeconds: 1 to 30, and shorter than the interval",
+		"/checks/2/target: the host must be a name of letters, digits, hyphens and underscores, or an IP address")
+	e.sql(`UPDATE core_module_state SET enabled = 0 WHERE host_id = 'web-2'`)
+	refused(controller.TestInput{PlaceID: "web-2", Checks: []check.Check{web("a")}}, "/placeId: the monitors module is off on web-2")
 }

@@ -3,6 +3,7 @@ package controller
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -179,4 +180,69 @@ func whyNot(reason, place string) string {
 		return "it was paused meanwhile"
 	}
 	return check.Sentence(reason, check.Words{Place: place})
+}
+
+type monitorTest struct{}
+
+func (monitorTest) Read(ctx context.Context, env core.Env, in TestInput) (TestOutput, error) {
+	if len(in.Checks) == 0 || len(in.Checks) > maxBatch {
+		return TestOutput{}, refusal([]errcode.FieldError{{Path: "/checks", Message: fmt.Sprintf("1 to %d checks", maxBatch)}})
+	}
+	var errs []errcode.FieldError
+	kinds := map[string]string{} // by the id of the check
+	for i, c := range in.Checks {
+		path := fmt.Sprintf("/checks/%d", i)
+		if _, twice := kinds[c.ID]; twice || c.ID == "" {
+			errs = append(errs, errcode.FieldError{Path: path + "/id", Message: "each check has an id of its own"})
+		}
+		kinds[c.ID] = c.Kind
+		for _, e := range c.Errors() {
+			errs = append(errs, errcode.FieldError{Path: path + e.Path, Message: e.Message})
+		}
+	}
+	p, err := findPlace(ctx, env.DB.Read(), in.PlaceID)
+	if err != nil {
+		return TestOutput{}, err
+	}
+	if why := p.refusal(); why != "" {
+		errs = append(errs, errcode.FieldError{Path: "/placeId", Message: why})
+	}
+	if len(errs) > 0 {
+		return TestOutput{}, refusal(errs)
+	}
+	raw, _ := json.Marshal(check.RunInput{Checks: in.Checks, At: env.Clock.Now(), Now: true}) // checks always marshal
+	run, cancel := context.WithTimeout(ctx, batchTime)
+	defer cancel()
+	var results map[string]check.Result
+	answer, err := (*dispatcher.Load()).ReadInternal(run, env.Principal, p.id, refTry, raw)
+	if err == nil {
+		results, err = accepted(answer, kinds)
+	}
+	switch {
+	case ctx.Err() != nil:
+		return TestOutput{}, ctx.Err()
+	case err != nil:
+		problem := p.problem(err)
+		if problem == check.PlaceFailed {
+			env.Log.Warn("monitors: a test got no answer", "host", p.id, "error", err)
+		}
+		return TestOutput{Problem: check.Sentence(problem, check.Words{Place: p.name}), Results: []Tested{}}, nil
+	}
+	out := TestOutput{Results: make([]Tested, len(in.Checks))}
+	for i, c := range in.Checks {
+		r, ok := results[c.ID]
+		if !ok {
+			r.Reason = check.PlaceFailed
+		}
+		words := check.Words{Place: p.name, TimeoutSeconds: c.TimeoutSeconds, Status: r.Status}
+		if len(r.Faults) > 0 {
+			words.Fault = r.Faults[0]
+		}
+		t := Tested{ID: c.ID, Passed: r.Outcome == check.OK, Detail: check.Sentence(r.Reason, words), Ms: r.Ms, Status: r.Status}
+		if r.Certificate != nil {
+			t.CertificateEnds = &r.Certificate.NotAfter
+		}
+		out.Results[i] = t
+	}
+	return out, nil
 }

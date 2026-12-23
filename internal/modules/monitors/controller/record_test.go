@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/monitors"
+	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/controller"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
@@ -55,6 +57,37 @@ func (e *env) real(host string) (d *dispatch.Dispatcher, log *audit.Store, inges
 		if err := in.IngestHost(e.Context(), host); err != nil {
 			e.Error(err)
 		}
+	}
+}
+
+// TestTestLeavesATrace shows that a test by a person can be found in the audit log, without what may be a token.
+func TestTestLeavesATrace(t *testing.T) {
+	e := newEnv(t)
+	d, log, ingest := e.real("web-1")
+	controller.Services(ext.Deps{Dispatch: d})
+	p := admin
+	p.Source = "192.0.2.7"
+	out := get[controller.TestOutput](e, p, "monitor.test", controller.TestInput{PlaceID: "web-1", Checks: []check.Check{
+		{ID: "a", Kind: check.KindHTTP, Target: "http://127.0.0.1:1/t0ken?key=t0ken", ExpectText: "w0rd", TimeoutSeconds: 5},
+		{ID: "b", Kind: check.KindTCP, Target: "127.0.0.1:1", TimeoutSeconds: 5}}})
+	if out.Problem != "" || len(out.Results) != 2 || out.Results[0].Detail != "the connection was refused" {
+		t.Fatalf("the test answers %s", short(out))
+	}
+	ingest()
+	entries, _, err := log.List(t.Context(), core.AuditQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const input = `{"identity":"test of 127.0.0.1:1, 127.0.0.1:1"}`
+	if len(entries) != 1 || entries[0].Actor != admin.Actor || entries[0].HostID != "web-1" || entries[0].Action != "monitors.check.try" ||
+		entries[0].Source != p.Source || entries[0].Result != "ok" || string(entries[0].Input) != input {
+		t.Errorf("a test left %s, want one entry with %s", short(entries), input)
+	}
+	if own, _, _ := e.audit.List(t.Context(), core.AuditQuery{}); len(own) != 0 {
+		t.Errorf("a test left %s beside that", short(own))
+	}
+	if raw := short(entries) + short(out); strings.Contains(raw, "t0ken") || strings.Contains(raw, "w0rd") {
+		t.Errorf("a test repeats what may be a token: %s", raw)
 	}
 }
 

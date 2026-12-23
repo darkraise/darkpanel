@@ -14,10 +14,12 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/monitors"
+	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/controller"
 	"github.com/darkraise/darkpanel/internal/modules/notify"
 )
@@ -261,6 +263,21 @@ func (e *env) wantFields(err error, want ...string) {
 	if err == nil || errcode.From(err).Code != errcode.InvalidInput || !slices.Equal(got, want) {
 		e.Errorf("refused %v with\n%s\nwant\n%s", err, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+}
+
+// reveals lets answer play the hosts that a person tests from.
+func (e *env) reveals(answer func(p core.Principal, host string, in check.RunInput) (check.RunOutput, error)) {
+	controller.Services(ext.Deps{Dispatch: &coretest.FakeDispatcher{ReadInternalFunc: func(_ context.Context, p core.Principal, host string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
+		var in check.RunInput
+		if err := json.Unmarshal(input, &in); err != nil || a != ref("check.try") {
+			e.Errorf("%s was asked for %s with %s", host, a, input)
+		}
+		out, err := answer(p, host, in)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
+	}}})
 }
 
 // read runs a read as p.

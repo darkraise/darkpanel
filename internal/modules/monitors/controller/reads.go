@@ -48,7 +48,7 @@ func reads() []core.ActionDef {
 			Name: moduleID + ".monitor.test", Version: 1, Side: core.SideController, HostData: core.HostDataFleet,
 			MinScope: core.ScopeAdmin,
 			Summary:  "Take checks from a host once, without a monitor. Nothing is stored but an audit entry with the caller and the targets, without paths and queries.",
-		}, notRunning[TestInput, TestOutput]{}),
+		}, monitorTest{}),
 		core.DefineRead[NoInput, AlertList](core.ActionSpec{
 			Name: moduleID + ".alert.list", Version: 1, Side: core.SideController, HostData: core.HostDataFiltered,
 			Summary: "List the firing alerts of the monitors and of the hosts that check them, and those resolved in the last 24 hours.",
@@ -57,7 +57,7 @@ func reads() []core.ActionDef {
 			Name: moduleID + ".suggestion.list", Version: 1, Side: core.SideController, HostData: core.HostDataFleet,
 			MinScope: core.ScopeAdmin,
 			Summary:  "List the websites Darkpanel knows and no monitor watches: proxy hosts, tunnel hostnames, DERP servers and the panel itself.",
-		}, notRunning[NoInput, SuggestionList]{}),
+		}, suggestionList{}),
 	}
 }
 
@@ -281,11 +281,10 @@ type Suggestion struct {
 	Sources         []string `json:"sources" jsonschema_description:"Where Darkpanel knows it from, in words, such as: Nginx Proxy Manager on web-1."`
 }
 
-// notRunning answers a read that needs the service of the checks.
-type notRunning[In, Out any] struct{}
+type suggestionList struct{}
 
-func (notRunning[In, Out]) Read(context.Context, core.Env, In) (out Out, err error) {
-	return out, errNotRunning()
+func (suggestionList) Read(context.Context, core.Env, NoInput) (SuggestionList, error) {
+	return SuggestionList{}, errNotRunning()
 }
 
 // known is a stored monitor with what is known of it.

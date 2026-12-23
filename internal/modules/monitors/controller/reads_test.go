@@ -641,11 +641,7 @@ func TestNotRunning(t *testing.T) {
 	if e.list(admin).Running {
 		t.Error("without the service the list says that checks run")
 	}
-	for name, in := range map[string]any{
-		"monitor.check":   controller.CheckInput{IDs: []string{id}},
-		"monitor.test":    controller.TestInput{Checks: []check.Check{{ID: "a", Kind: "ping", Target: "192.0.2.1", TimeoutSeconds: 1}}},
-		"suggestion.list": controller.NoInput{},
-	} {
+	for name, in := range map[string]any{"monitor.check": controller.CheckInput{IDs: []string{id}}, "suggestion.list": controller.NoInput{}} {
 		_, err := e.read(admin, name, in)
 		e.wantErr(err, errcode.MonitorsNotRunning, "the controller runs no checks now, for instance while a restored backup waits for its release")
 	}

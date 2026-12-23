@@ -16,6 +16,7 @@ func SetRunning(t *testing.T, on bool) {
 
 // RunService runs the service until ctx ends, with a kernel that says what synced does about the clock.
 func RunService(ctx context.Context, deps ext.Deps, synced func() bool) error {
+	Services(deps)
 	return newService(deps, synced).run(ctx)
 }
 
