@@ -93,13 +93,15 @@ func (r *m12Run) privateRegistry(t *testing.T) string {
 	r.root(t, "docker run -d --name "+m12PrivateServer+" --volumes-from m12-registry -p "+m12Private+":5000 -v "+m12PrivateAccounts+":/auth:ro"+
 		" -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=m12 -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2")
 	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo docker rm -f "+m12PrivateServer) })
-	r.eventually(t, time.Minute, func(ctx context.Context) error {
+	if err := eventually(r.ctx, time.Minute, func(ctx context.Context) error {
 		got, err := r.f.agent.Run(ctx, "curl -sS -o /dev/null -w '%{http_code}' http://"+m12Private+"/v2/")
 		if err == nil && got != "401" {
 			err = fmt.Errorf("harness: %s answers %s without a sign-in, want 401", m12Private, got)
 		}
 		return err
-	})
+	}); err != nil {
+		t.Fatalf("%v\n%s", err, r.root(t, "docker logs --tail 40 "+m12PrivateServer+" 2>&1"))
+	}
 	return password
 }
 
@@ -189,7 +191,7 @@ func (r *m12Run) registryUpdate(t *testing.T, password string) {
 		t.Errorf("the update changed %q and the project runs version %q, want app and 2", out.Changed, got)
 	}
 
-	// An agent from before the sign-ins leaves the file like this.
+	// An older agent writes {} here, and root may have opened the file to others.
 	r.root(t, "echo '{}' > "+m12SignInFile+" && chmod 0644 "+m12SignInFile)
 	r.apply(t, "docker.compose.pull", docker.ComposeInput{Project: m12PrivateProject}, nil)
 	r.holdsSignIn(t, password)
