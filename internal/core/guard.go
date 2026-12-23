@@ -5,7 +5,7 @@ import "net/netip"
 // GuardSpec declares one guard an action's plan may report.
 type GuardSpec struct {
 	ID          string // "firewall.lockout"; a plan reporting an undeclared id fails with internal
-	Overridable bool   // only the lockout guards of the firewall and Tailscale modules
+	Overridable bool   // an input may list it in its overrides, and it then passes
 }
 
 // Guarded is embedded in the input type of every action with Guards. The

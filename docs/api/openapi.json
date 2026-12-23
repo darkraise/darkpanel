@@ -6767,6 +6767,626 @@
         ],
         "type": "object"
       },
+      "cloudflare.record.create.v1.input": {
+        "$ref": "#/components/schemas/cloudflare.record.create.v1.input.RecordCreateInput"
+      },
+      "cloudflare.record.create.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/cloudflare.record.create.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/cloudflare.record.create.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "cloudflare.record.create.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.create.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.create.v1.input.RecordCreateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "description": "A comment of at most 100 characters, seen here and in the Cloudflare account; an empty one is removed.",
+            "type": "string"
+          },
+          "content": {
+            "description": "The value of an A, AAAA, CNAME, MX, TXT or NS record: an address, a host name or a text. A text that begins with a quote is read as quoted strings.",
+            "type": "string"
+          },
+          "flags": {
+            "description": "The flags of a CAA record, 0 to 255. A new one has 0 unless told otherwise.",
+            "type": "integer"
+          },
+          "guard": {
+            "$ref": "#/components/schemas/cloudflare.record.create.v1.input.GuardContext"
+          },
+          "name": {
+            "description": "The record's full name, such as www.example.com.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The port of an SRV record, 0 to 65535.",
+            "type": "integer"
+          },
+          "priority": {
+            "description": "The priority of an MX or SRV record, 0 to 65535.",
+            "type": "integer"
+          },
+          "proxied": {
+            "description": "Whether visitors of an A, AAAA or CNAME record go through Cloudflare's proxy. A new record is not proxied unless told otherwise.",
+            "type": "boolean"
+          },
+          "tag": {
+            "description": "What a CAA record is about: certificates, wildcard certificates, or where refused requests are reported.",
+            "enum": [
+              "issue",
+              "issuewild",
+              "iodef"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "description": "The host of an SRV record; a single dot says that there is no such service.",
+            "type": "string"
+          },
+          "ttl": {
+            "description": "How many seconds resolvers may keep the record, 60 to 86400; 1 is automatic, which a new record has and a proxied one always has.",
+            "type": "integer"
+          },
+          "type": {
+            "description": "The record's kind.",
+            "enum": [
+              "A",
+              "AAAA",
+              "CNAME",
+              "MX",
+              "TXT",
+              "SRV",
+              "CAA",
+              "NS"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The value of a CAA record, such as letsencrypt.org; for iodef a mailto:, http: or https: address.",
+            "type": "string"
+          },
+          "weight": {
+            "description": "The weight of an SRV record, 0 to 65535.",
+            "type": "integer"
+          },
+          "zone": {
+            "description": "The domain: its name or its id at Cloudflare.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.create.v1.output": {
+        "$ref": "#/components/schemas/cloudflare.record.create.v1.output.RecordResult"
+      },
+      "cloudflare.record.create.v1.output.RecordLock": {
+        "properties": {
+          "page": {
+            "description": "The path of the page that manages the record; empty when none does.",
+            "type": "string"
+          },
+          "pageTitle": {
+            "description": "That page's title.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "The reason, and what helps.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "all: nothing of it; value: not its value, name or proxy, nor may it be deleted, while its TTL and comment can be changed.",
+            "enum": [
+              "all",
+              "value"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "reason",
+          "page",
+          "pageTitle"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.create.v1.output.RecordResult": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/cloudflare.record.create.v1.output.RecordView",
+            "description": "The record as Cloudflare stored it."
+          },
+          "zone": {
+            "$ref": "#/components/schemas/cloudflare.record.create.v1.output.ZoneView",
+            "description": "The domain."
+          }
+        },
+        "required": [
+          "zone",
+          "record"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.create.v1.output.RecordView": {
+        "properties": {
+          "changeId": {
+            "description": "The change that made the record here; empty when none did.",
+            "type": "string"
+          },
+          "comment": {
+            "description": "The comment, without the mark that Darkpanel puts on its own records.",
+            "type": "string"
+          },
+          "content": {
+            "description": "Its value as text. That of a TXT record is quoted strings.",
+            "type": "string"
+          },
+          "createdOn": {
+            "description": "When it was made.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "flags": {
+            "oneOf": [
+              {
+                "description": "The flags of a CAA record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hiddenBy": {
+            "description": "The delegated name whose name servers answer instead of this record; empty when none does.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The record's id at Cloudflare.",
+            "type": "string"
+          },
+          "lock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/cloudflare.record.create.v1.output.RecordLock",
+                "description": "Why the record cannot be changed here; null when it can."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modifiedOn": {
+            "description": "When it was changed last.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its full name.",
+            "type": "string"
+          },
+          "port": {
+            "oneOf": [
+              {
+                "description": "The port of an SRV record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "description": "The priority of an MX, SRV or URI record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proxiable": {
+            "description": "Whether Cloudflare can proxy the value the record has.",
+            "type": "boolean"
+          },
+          "proxied": {
+            "description": "Whether the record asks for Cloudflare's proxy.",
+            "type": "boolean"
+          },
+          "tag": {
+            "description": "The tag of a CAA record.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The host of an SRV record.",
+            "type": "string"
+          },
+          "throughProxy": {
+            "description": "Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name.",
+            "type": "boolean"
+          },
+          "ttl": {
+            "description": "How many seconds resolvers may keep it; 1 is automatic.",
+            "type": "integer"
+          },
+          "type": {
+            "description": "Its kind, such as A.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value of a CAA record.",
+            "type": "string"
+          },
+          "weight": {
+            "oneOf": [
+              {
+                "description": "The weight of an SRV record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "name",
+          "content",
+          "priority",
+          "weight",
+          "port",
+          "target",
+          "flags",
+          "tag",
+          "value",
+          "ttl",
+          "proxied",
+          "throughProxy",
+          "proxiable",
+          "comment",
+          "changeId",
+          "hiddenBy",
+          "createdOn",
+          "modifiedOn",
+          "lock"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.create.v1.output.ZoneView": {
+        "properties": {
+          "editable": {
+            "description": "Whether records of the domain can be changed here.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The domain's id at Cloudflare.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The domain's name; an international one in Punycode, as in the names of its records.",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Cloudflare answers for the domain, but proxies none of its records.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.delete.v1.input": {
+        "$ref": "#/components/schemas/cloudflare.record.delete.v1.input.RecordDeleteInput"
+      },
+      "cloudflare.record.delete.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/cloudflare.record.delete.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/cloudflare.record.delete.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "cloudflare.record.delete.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.delete.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.delete.v1.input.RecordDeleteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "guard": {
+            "$ref": "#/components/schemas/cloudflare.record.delete.v1.input.GuardContext"
+          },
+          "name": {
+            "description": "The full name the record has now.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "record": {
+            "description": "The record's id, as cloudflare.record.list gives it.",
+            "pattern": "^[0-9a-z]{32}$",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The domain: its name or its id at Cloudflare.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "record",
+          "name"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.delete.v1.output": {
+        "$ref": "#/components/schemas/cloudflare.record.delete.v1.output.RecordDeleted"
+      },
+      "cloudflare.record.delete.v1.output.RecordDeleted": {
+        "properties": {
+          "id": {
+            "description": "The id the record had.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its full name.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Its kind.",
+            "type": "string"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/cloudflare.record.delete.v1.output.ZoneView",
+            "description": "The domain."
+          }
+        },
+        "required": [
+          "zone",
+          "id",
+          "type",
+          "name"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.delete.v1.output.ZoneView": {
+        "properties": {
+          "editable": {
+            "description": "Whether records of the domain can be changed here.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The domain's id at Cloudflare.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The domain's name; an international one in Punycode, as in the names of its records.",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Cloudflare answers for the domain, but proxies none of its records.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ],
+        "type": "object"
+      },
       "cloudflare.record.list.v1.input": {
         "$ref": "#/components/schemas/cloudflare.record.list.v1.input.RecordListInput"
       },
@@ -7012,6 +7632,425 @@
         "type": "object"
       },
       "cloudflare.record.list.v1.output.ZoneView": {
+        "properties": {
+          "editable": {
+            "description": "Whether records of the domain can be changed here.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The domain's id at Cloudflare.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The domain's name; an international one in Punycode, as in the names of its records.",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Cloudflare answers for the domain, but proxies none of its records.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.update.v1.input": {
+        "$ref": "#/components/schemas/cloudflare.record.update.v1.input.RecordUpdateInput"
+      },
+      "cloudflare.record.update.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/cloudflare.record.update.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/cloudflare.record.update.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "cloudflare.record.update.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.update.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.update.v1.input.RecordUpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "description": "A comment of at most 100 characters, seen here and in the Cloudflare account; an empty one is removed.",
+            "type": "string"
+          },
+          "content": {
+            "description": "The value of an A, AAAA, CNAME, MX, TXT or NS record: an address, a host name or a text. A text that begins with a quote is read as quoted strings.",
+            "type": "string"
+          },
+          "flags": {
+            "description": "The flags of a CAA record, 0 to 255. A new one has 0 unless told otherwise.",
+            "type": "integer"
+          },
+          "guard": {
+            "$ref": "#/components/schemas/cloudflare.record.update.v1.input.GuardContext"
+          },
+          "name": {
+            "description": "The full name the record has now.",
+            "type": "string"
+          },
+          "newName": {
+            "description": "The full name it gets.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The port of an SRV record, 0 to 65535.",
+            "type": "integer"
+          },
+          "priority": {
+            "description": "The priority of an MX or SRV record, 0 to 65535.",
+            "type": "integer"
+          },
+          "proxied": {
+            "description": "Whether visitors of an A, AAAA or CNAME record go through Cloudflare's proxy. A new record is not proxied unless told otherwise.",
+            "type": "boolean"
+          },
+          "record": {
+            "description": "The record's id, as cloudflare.record.list gives it.",
+            "pattern": "^[0-9a-z]{32}$",
+            "type": "string"
+          },
+          "tag": {
+            "description": "What a CAA record is about: certificates, wildcard certificates, or where refused requests are reported.",
+            "enum": [
+              "issue",
+              "issuewild",
+              "iodef"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "description": "The host of an SRV record; a single dot says that there is no such service.",
+            "type": "string"
+          },
+          "ttl": {
+            "description": "How many seconds resolvers may keep the record, 60 to 86400; 1 is automatic, which a new record has and a proxied one always has.",
+            "type": "integer"
+          },
+          "value": {
+            "description": "The value of a CAA record, such as letsencrypt.org; for iodef a mailto:, http: or https: address.",
+            "type": "string"
+          },
+          "weight": {
+            "description": "The weight of an SRV record, 0 to 65535.",
+            "type": "integer"
+          },
+          "zone": {
+            "description": "The domain: its name or its id at Cloudflare.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "record",
+          "name"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.update.v1.output": {
+        "$ref": "#/components/schemas/cloudflare.record.update.v1.output.RecordResult"
+      },
+      "cloudflare.record.update.v1.output.RecordLock": {
+        "properties": {
+          "page": {
+            "description": "The path of the page that manages the record; empty when none does.",
+            "type": "string"
+          },
+          "pageTitle": {
+            "description": "That page's title.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "The reason, and what helps.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "all: nothing of it; value: not its value, name or proxy, nor may it be deleted, while its TTL and comment can be changed.",
+            "enum": [
+              "all",
+              "value"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "reason",
+          "page",
+          "pageTitle"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.update.v1.output.RecordResult": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/cloudflare.record.update.v1.output.RecordView",
+            "description": "The record as Cloudflare stored it."
+          },
+          "zone": {
+            "$ref": "#/components/schemas/cloudflare.record.update.v1.output.ZoneView",
+            "description": "The domain."
+          }
+        },
+        "required": [
+          "zone",
+          "record"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.update.v1.output.RecordView": {
+        "properties": {
+          "changeId": {
+            "description": "The change that made the record here; empty when none did.",
+            "type": "string"
+          },
+          "comment": {
+            "description": "The comment, without the mark that Darkpanel puts on its own records.",
+            "type": "string"
+          },
+          "content": {
+            "description": "Its value as text. That of a TXT record is quoted strings.",
+            "type": "string"
+          },
+          "createdOn": {
+            "description": "When it was made.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "flags": {
+            "oneOf": [
+              {
+                "description": "The flags of a CAA record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hiddenBy": {
+            "description": "The delegated name whose name servers answer instead of this record; empty when none does.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The record's id at Cloudflare.",
+            "type": "string"
+          },
+          "lock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/cloudflare.record.update.v1.output.RecordLock",
+                "description": "Why the record cannot be changed here; null when it can."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modifiedOn": {
+            "description": "When it was changed last.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its full name.",
+            "type": "string"
+          },
+          "port": {
+            "oneOf": [
+              {
+                "description": "The port of an SRV record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "description": "The priority of an MX, SRV or URI record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proxiable": {
+            "description": "Whether Cloudflare can proxy the value the record has.",
+            "type": "boolean"
+          },
+          "proxied": {
+            "description": "Whether the record asks for Cloudflare's proxy.",
+            "type": "boolean"
+          },
+          "tag": {
+            "description": "The tag of a CAA record.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The host of an SRV record.",
+            "type": "string"
+          },
+          "throughProxy": {
+            "description": "Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name.",
+            "type": "boolean"
+          },
+          "ttl": {
+            "description": "How many seconds resolvers may keep it; 1 is automatic.",
+            "type": "integer"
+          },
+          "type": {
+            "description": "Its kind, such as A.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value of a CAA record.",
+            "type": "string"
+          },
+          "weight": {
+            "oneOf": [
+              {
+                "description": "The weight of an SRV record.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "name",
+          "content",
+          "priority",
+          "weight",
+          "port",
+          "target",
+          "flags",
+          "tag",
+          "value",
+          "ttl",
+          "proxied",
+          "throughProxy",
+          "proxiable",
+          "comment",
+          "changeId",
+          "hiddenBy",
+          "createdOn",
+          "modifiedOn",
+          "lock"
+        ],
+        "type": "object"
+      },
+      "cloudflare.record.update.v1.output.ZoneView": {
         "properties": {
           "editable": {
             "description": "Whether records of the domain can be changed here.",
@@ -36989,6 +38028,180 @@
         "summary": "Remove a public hostname's DNS record and ingress rule."
       }
     },
+    "/api/v1/actions/cloudflare.record.create/v1/apply": {
+      "post": {
+        "operationId": "cloudflare.record.create.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a DNS record to a domain of the connected Cloudflare account."
+      }
+    },
+    "/api/v1/actions/cloudflare.record.create/v1/plan": {
+      "post": {
+        "operationId": "cloudflare.record.create.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/cloudflare.record.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a DNS record to a domain of the connected Cloudflare account."
+      }
+    },
+    "/api/v1/actions/cloudflare.record.delete/v1/apply": {
+      "post": {
+        "operationId": "cloudflare.record.delete.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a DNS record of a domain of the connected Cloudflare account."
+      }
+    },
+    "/api/v1/actions/cloudflare.record.delete/v1/plan": {
+      "post": {
+        "operationId": "cloudflare.record.delete.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/cloudflare.record.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a DNS record of a domain of the connected Cloudflare account."
+      }
+    },
     "/api/v1/actions/cloudflare.record.list/v1/read": {
       "post": {
         "operationId": "cloudflare.record.list.v1.read",
@@ -37043,6 +38256,93 @@
           }
         ],
         "summary": "List the DNS records of a domain."
+      }
+    },
+    "/api/v1/actions/cloudflare.record.update/v1/apply": {
+      "post": {
+        "operationId": "cloudflare.record.update.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a DNS record of a domain of the connected Cloudflare account."
+      }
+    },
+    "/api/v1/actions/cloudflare.record.update/v1/plan": {
+      "post": {
+        "operationId": "cloudflare.record.update.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/cloudflare.record.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a DNS record of a domain of the connected Cloudflare account."
       }
     },
     "/api/v1/actions/cloudflare.tunnel.adopt/v1/apply": {

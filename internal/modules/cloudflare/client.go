@@ -21,11 +21,12 @@ import (
 )
 
 // cf carries the module's provider and agent dependencies; tests replace them.
-// The value an engine's actions come from is one of productionCF, whose reads
-// they share.
+// It is passed by value, and its copies share the gate and the count of the
+// reads: all actions of one registry have one of each.
 type cf struct {
 	d     deps
 	a     agentDeps
+	gate  gate
 	reads *readLimit
 }
 
@@ -38,7 +39,10 @@ type deps struct {
 }
 
 func productionCF() cf {
-	return cf{d: deps{baseURL: "https://api.cloudflare.com/client/v4"}, a: productionAgentDeps(), reads: &readLimit{}}
+	return cf{
+		d: deps{baseURL: "https://api.cloudflare.com/client/v4"}, a: productionAgentDeps(),
+		gate: make(gate, 1), reads: &readLimit{},
+	}
 }
 
 // apiVersion is the release of Cloudflare's API the requests to zones were

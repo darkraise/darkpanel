@@ -438,6 +438,144 @@ Returned in the `output` field of the change that apply returns.
 | `preexisting` | boolean | yes |  |
 | `tunnel` | string | yes |  |
 
+## cloudflare.record.create v1
+
+Add a DNS record to a domain of the connected Cloudflare account.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/actions/cloudflare.record.create/v1/plan` |
+| apply | `POST /api/v1/actions/cloudflare.record.create/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `comment` | string | no | A comment of at most 100 characters, seen here and in the Cloudflare account; an empty one is removed. |
+| `content` | string | no | The value of an A, AAAA, CNAME, MX, TXT or NS record: an address, a host name or a text. A text that begins with a quote is read as quoted strings. |
+| `flags` | integer | no | The flags of a CAA record, 0 to 255. A new one has 0 unless told otherwise. |
+| `guard` | object | no |  |
+| `guard.agentListen` | array of string (ip-address-port) | no |  |
+| `guard.agentPeers` | array of string (ip-address) | no |  |
+| `guard.client` | object | no |  |
+| `guard.client.addr` | string (ip-address) | yes |  |
+| `guard.client.port` | integer | yes |  |
+| `guard.complete` | boolean | no |  |
+| `guard.panelListen` | array of string (ip-address-port) | no |  |
+| `guard.via` | object | no |  |
+| `guard.via.exposureId` | string | yes |  |
+| `guard.via.kind` | string | yes |  |
+| `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
+| `guard.via.proxyAddr` | string (ip-address) | yes |  |
+| `guard.via.public` | array of string (ip-address-port) | yes |  |
+| `name` | string | yes | The record's full name, such as www.example.com. |
+| `overrides` | array of string | no |  |
+| `port` | integer | no | The port of an SRV record, 0 to 65535. |
+| `priority` | integer | no | The priority of an MX or SRV record, 0 to 65535. |
+| `proxied` | boolean | no | Whether visitors of an A, AAAA or CNAME record go through Cloudflare's proxy. A new record is not proxied unless told otherwise. |
+| `tag` | string | no | What a CAA record is about: certificates, wildcard certificates, or where refused requests are reported. Values: issue, issuewild, iodef. |
+| `target` | string | no | The host of an SRV record; a single dot says that there is no such service. |
+| `ttl` | integer | no | How many seconds resolvers may keep the record, 60 to 86400; 1 is automatic, which a new record has and a proxied one always has. |
+| `type` | string | yes | The record's kind. Values: A, AAAA, CNAME, MX, TXT, SRV, CAA, NS. |
+| `value` | string | no | The value of a CAA record, such as letsencrypt.org; for iodef a mailto:, http: or https: address. |
+| `weight` | integer | no | The weight of an SRV record, 0 to 65535. |
+| `zone` | string | yes | The domain: its name or its id at Cloudflare. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `record` | object | yes | The record as Cloudflare stored it. |
+| `record.changeId` | string | yes | The change that made the record here; empty when none did. |
+| `record.comment` | string | yes | The comment, without the mark that Darkpanel puts on its own records. |
+| `record.content` | string | yes | Its value as text. That of a TXT record is quoted strings. |
+| `record.createdOn` | string (date-time) | yes | When it was made. |
+| `record.flags` | integer or null | yes |  |
+| `record.hiddenBy` | string | yes | The delegated name whose name servers answer instead of this record; empty when none does. |
+| `record.id` | string | yes | The record's id at Cloudflare. |
+| `record.lock` | object or null | yes |  |
+| `record.modifiedOn` | string (date-time) | yes | When it was changed last. |
+| `record.name` | string | yes | Its full name. |
+| `record.port` | integer or null | yes |  |
+| `record.priority` | integer or null | yes |  |
+| `record.proxiable` | boolean | yes | Whether Cloudflare can proxy the value the record has. |
+| `record.proxied` | boolean | yes | Whether the record asks for Cloudflare's proxy. |
+| `record.tag` | string | yes | The tag of a CAA record. |
+| `record.target` | string | yes | The host of an SRV record. |
+| `record.throughProxy` | boolean | yes | Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name. |
+| `record.ttl` | integer | yes | How many seconds resolvers may keep it; 1 is automatic. |
+| `record.type` | string | yes | Its kind, such as A. |
+| `record.value` | string | yes | The value of a CAA record. |
+| `record.weight` | integer or null | yes |  |
+| `zone` | object | yes | The domain. |
+| `zone.editable` | boolean | yes | Whether records of the domain can be changed here. |
+| `zone.id` | string | yes | The domain's id at Cloudflare. |
+| `zone.name` | string | yes | The domain's name; an international one in Punycode, as in the names of its records. |
+| `zone.paused` | boolean | yes | Cloudflare answers for the domain, but proxies none of its records. |
+| `zone.reason` | string | yes | Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can. |
+| `zone.status` | string | yes | Cloudflare's word for the domain's state: initializing, pending, active or moved. |
+| `zone.type` | string | yes | Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others. |
+
+## cloudflare.record.delete v1
+
+Delete a DNS record of a domain of the connected Cloudflare account.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/actions/cloudflare.record.delete/v1/plan` |
+| apply | `POST /api/v1/actions/cloudflare.record.delete/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `guard` | object | no |  |
+| `guard.agentListen` | array of string (ip-address-port) | no |  |
+| `guard.agentPeers` | array of string (ip-address) | no |  |
+| `guard.client` | object | no |  |
+| `guard.client.addr` | string (ip-address) | yes |  |
+| `guard.client.port` | integer | yes |  |
+| `guard.complete` | boolean | no |  |
+| `guard.panelListen` | array of string (ip-address-port) | no |  |
+| `guard.via` | object | no |  |
+| `guard.via.exposureId` | string | yes |  |
+| `guard.via.kind` | string | yes |  |
+| `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
+| `guard.via.proxyAddr` | string (ip-address) | yes |  |
+| `guard.via.public` | array of string (ip-address-port) | yes |  |
+| `name` | string | yes | The full name the record has now. |
+| `overrides` | array of string | no |  |
+| `record` | string | yes | The record's id, as cloudflare.record.list gives it. |
+| `zone` | string | yes | The domain: its name or its id at Cloudflare. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The id the record had. |
+| `name` | string | yes | Its full name. |
+| `type` | string | yes | Its kind. |
+| `zone` | object | yes | The domain. |
+| `zone.editable` | boolean | yes | Whether records of the domain can be changed here. |
+| `zone.id` | string | yes | The domain's id at Cloudflare. |
+| `zone.name` | string | yes | The domain's name; an international one in Punycode, as in the names of its records. |
+| `zone.paused` | boolean | yes | Cloudflare answers for the domain, but proxies none of its records. |
+| `zone.reason` | string | yes | Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can. |
+| `zone.status` | string | yes | Cloudflare's word for the domain's state: initializing, pending, active or moved. |
+| `zone.type` | string | yes | Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others. |
+
 ## cloudflare.record.list v1
 
 List the DNS records of a domain.
@@ -489,6 +627,91 @@ Returned in the `output` field of the response.
 | `records[].weight` | integer or null | yes |  |
 | `total` | integer | yes | How many records the domain holds. |
 | `truncated` | boolean | yes | The domain holds more records than were read. |
+| `zone` | object | yes | The domain. |
+| `zone.editable` | boolean | yes | Whether records of the domain can be changed here. |
+| `zone.id` | string | yes | The domain's id at Cloudflare. |
+| `zone.name` | string | yes | The domain's name; an international one in Punycode, as in the names of its records. |
+| `zone.paused` | boolean | yes | Cloudflare answers for the domain, but proxies none of its records. |
+| `zone.reason` | string | yes | Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can. |
+| `zone.status` | string | yes | Cloudflare's word for the domain's state: initializing, pending, active or moved. |
+| `zone.type` | string | yes | Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others. |
+
+## cloudflare.record.update v1
+
+Change a DNS record of a domain of the connected Cloudflare account.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/actions/cloudflare.record.update/v1/plan` |
+| apply | `POST /api/v1/actions/cloudflare.record.update/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `comment` | string | no | A comment of at most 100 characters, seen here and in the Cloudflare account; an empty one is removed. |
+| `content` | string | no | The value of an A, AAAA, CNAME, MX, TXT or NS record: an address, a host name or a text. A text that begins with a quote is read as quoted strings. |
+| `flags` | integer | no | The flags of a CAA record, 0 to 255. A new one has 0 unless told otherwise. |
+| `guard` | object | no |  |
+| `guard.agentListen` | array of string (ip-address-port) | no |  |
+| `guard.agentPeers` | array of string (ip-address) | no |  |
+| `guard.client` | object | no |  |
+| `guard.client.addr` | string (ip-address) | yes |  |
+| `guard.client.port` | integer | yes |  |
+| `guard.complete` | boolean | no |  |
+| `guard.panelListen` | array of string (ip-address-port) | no |  |
+| `guard.via` | object | no |  |
+| `guard.via.exposureId` | string | yes |  |
+| `guard.via.kind` | string | yes |  |
+| `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
+| `guard.via.proxyAddr` | string (ip-address) | yes |  |
+| `guard.via.public` | array of string (ip-address-port) | yes |  |
+| `name` | string | yes | The full name the record has now. |
+| `newName` | string | no | The full name it gets. |
+| `overrides` | array of string | no |  |
+| `port` | integer | no | The port of an SRV record, 0 to 65535. |
+| `priority` | integer | no | The priority of an MX or SRV record, 0 to 65535. |
+| `proxied` | boolean | no | Whether visitors of an A, AAAA or CNAME record go through Cloudflare's proxy. A new record is not proxied unless told otherwise. |
+| `record` | string | yes | The record's id, as cloudflare.record.list gives it. |
+| `tag` | string | no | What a CAA record is about: certificates, wildcard certificates, or where refused requests are reported. Values: issue, issuewild, iodef. |
+| `target` | string | no | The host of an SRV record; a single dot says that there is no such service. |
+| `ttl` | integer | no | How many seconds resolvers may keep the record, 60 to 86400; 1 is automatic, which a new record has and a proxied one always has. |
+| `value` | string | no | The value of a CAA record, such as letsencrypt.org; for iodef a mailto:, http: or https: address. |
+| `weight` | integer | no | The weight of an SRV record, 0 to 65535. |
+| `zone` | string | yes | The domain: its name or its id at Cloudflare. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `record` | object | yes | The record as Cloudflare stored it. |
+| `record.changeId` | string | yes | The change that made the record here; empty when none did. |
+| `record.comment` | string | yes | The comment, without the mark that Darkpanel puts on its own records. |
+| `record.content` | string | yes | Its value as text. That of a TXT record is quoted strings. |
+| `record.createdOn` | string (date-time) | yes | When it was made. |
+| `record.flags` | integer or null | yes |  |
+| `record.hiddenBy` | string | yes | The delegated name whose name servers answer instead of this record; empty when none does. |
+| `record.id` | string | yes | The record's id at Cloudflare. |
+| `record.lock` | object or null | yes |  |
+| `record.modifiedOn` | string (date-time) | yes | When it was changed last. |
+| `record.name` | string | yes | Its full name. |
+| `record.port` | integer or null | yes |  |
+| `record.priority` | integer or null | yes |  |
+| `record.proxiable` | boolean | yes | Whether Cloudflare can proxy the value the record has. |
+| `record.proxied` | boolean | yes | Whether the record asks for Cloudflare's proxy. |
+| `record.tag` | string | yes | The tag of a CAA record. |
+| `record.target` | string | yes | The host of an SRV record. |
+| `record.throughProxy` | boolean | yes | Whether visitors of the name pass the proxy now: a paused domain proxies nothing, and one proxied record is enough for all addresses of its name. |
+| `record.ttl` | integer | yes | How many seconds resolvers may keep it; 1 is automatic. |
+| `record.type` | string | yes | Its kind, such as A. |
+| `record.value` | string | yes | The value of a CAA record. |
+| `record.weight` | integer or null | yes |  |
 | `zone` | object | yes | The domain. |
 | `zone.editable` | boolean | yes | Whether records of the domain can be changed here. |
 | `zone.id` | string | yes | The domain's id at Cloudflare. |

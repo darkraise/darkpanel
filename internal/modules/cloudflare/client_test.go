@@ -29,7 +29,10 @@ func apNoSleep(context.Context, time.Duration) error { return nil }
 // cfWith is the module's dependencies pointed at the fake server, with
 // retries that do not wait and names resolved by cfLookup.
 func cfWith(srv *fake.Server) cf {
-	return cf{d: deps{baseURL: srv.URL(), http: srv.Client(), sleep: apNoSleep, lookup: cfLookup}, reads: &readLimit{}}
+	return cf{
+		d:    deps{baseURL: srv.URL(), http: srv.Client(), sleep: apNoSleep, lookup: cfLookup},
+		gate: make(gate, 1), reads: &readLimit{},
+	}
 }
 
 // cfInPanel is the domain whose names cfLookup resolves into the panel

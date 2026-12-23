@@ -279,6 +279,18 @@ func TestGuards(t *testing.T) {
 	}
 }
 
+// TestHits: a refusal does not hide what the change would hit besides.
+func TestHits(t *testing.T) {
+	z := zone(t, "* A 203.0.113.10")
+	z.InUse.Names = []core.UsedName{panelName}
+	c := change(t, z, "- * A 203.0.113.10")
+	refusal(t, "the wildcard goes", z, c, errcode.CloudflareRecordLocked, "", panelLoss+copyAdvice+"; "+panelPage)
+	want := []string{"cloudflare.names/visitors/www.example.com", "cloudflare.names/wildcard/*.example.com", "cloudflare.names/used/panel.example.com/panel"}
+	if got := Hits(z, c); !slices.Equal(got, want) {
+		t.Errorf("it hits %q, want %q", got, want)
+	}
+}
+
 // TestReverse: right after a change its own reverse hits only what the change itself left. A record that came to rest
 // on it later adds a key.
 func TestReverse(t *testing.T) {

@@ -1,6 +1,10 @@
 package cloudflare
 
-import "time"
+import (
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+)
 
 // ZoneView is one domain of the connected account.
 type ZoneView struct {
@@ -102,4 +106,62 @@ type ZoneExport struct {
 	Zone   ZoneView  `json:"zone" jsonschema_description:"The domain."`
 	Text   string    `json:"text" jsonschema_description:"Its records as a BIND zone file, without the SOA record and the domain's own NS records."`
 	ReadAt time.Time `json:"readAt" jsonschema_description:"When Cloudflare answered."`
+}
+
+// RecordFields are the fields of a record that a person sets. A new record
+// needs those of its kind, and one that exists keeps what is left out.
+type RecordFields struct {
+	Content  *string `json:"content,omitempty" jsonschema_description:"The value of an A, AAAA, CNAME, MX, TXT or NS record: an address, a host name or a text. A text that begins with a quote is read as quoted strings."`
+	Priority *int    `json:"priority,omitempty" jsonschema_description:"The priority of an MX or SRV record, 0 to 65535."`
+	Weight   *int    `json:"weight,omitempty" jsonschema_description:"The weight of an SRV record, 0 to 65535."`
+	Port     *int    `json:"port,omitempty" jsonschema_description:"The port of an SRV record, 0 to 65535."`
+	Target   *string `json:"target,omitempty" jsonschema_description:"The host of an SRV record; a single dot says that there is no such service."`
+	Flags    *int    `json:"flags,omitempty" jsonschema_description:"The flags of a CAA record, 0 to 255. A new one has 0 unless told otherwise."`
+	Tag      *string `json:"tag,omitempty" jsonschema:"enum=issue,enum=issuewild,enum=iodef" jsonschema_description:"What a CAA record is about: certificates, wildcard certificates, or where refused requests are reported."`
+	Value    *string `json:"value,omitempty" jsonschema_description:"The value of a CAA record, such as letsencrypt.org; for iodef a mailto:, http: or https: address."`
+	TTL      *int    `json:"ttl,omitempty" jsonschema_description:"How many seconds resolvers may keep the record, 60 to 86400; 1 is automatic, which a new record has and a proxied one always has."`
+	Proxied  *bool   `json:"proxied,omitempty" jsonschema_description:"Whether visitors of an A, AAAA or CNAME record go through Cloudflare's proxy. A new record is not proxied unless told otherwise."`
+	Comment  *string `json:"comment,omitempty" jsonschema_description:"A comment of at most 100 characters, seen here and in the Cloudflare account; an empty one is removed."`
+}
+
+// RecordCreateInput is the input of cloudflare.record.create.
+type RecordCreateInput struct {
+	core.Guarded
+	Zone string `json:"zone" jsonschema:"minLength=1" jsonschema_description:"The domain: its name or its id at Cloudflare."`
+	Name string `json:"name" jsonschema_description:"The record's full name, such as www.example.com."`
+	Type string `json:"type" jsonschema:"enum=A,enum=AAAA,enum=CNAME,enum=MX,enum=TXT,enum=SRV,enum=CAA,enum=NS" jsonschema_description:"The record's kind."`
+	RecordFields
+}
+
+// RecordUpdateInput is the input of cloudflare.record.update.
+type RecordUpdateInput struct {
+	core.Guarded
+	Zone    string  `json:"zone" jsonschema:"minLength=1" jsonschema_description:"The domain: its name or its id at Cloudflare."`
+	Record  string  `json:"record" jsonschema:"pattern=^[0-9a-z]{32}$" jsonschema_description:"The record's id, as cloudflare.record.list gives it."`
+	Name    string  `json:"name" jsonschema_description:"The full name the record has now."`
+	NewName *string `json:"newName,omitempty" jsonschema_description:"The full name it gets."`
+	RecordFields
+}
+
+// RecordDeleteInput is the input of cloudflare.record.delete.
+type RecordDeleteInput struct {
+	core.Guarded
+	Zone   string `json:"zone" jsonschema:"minLength=1" jsonschema_description:"The domain: its name or its id at Cloudflare."`
+	Record string `json:"record" jsonschema:"pattern=^[0-9a-z]{32}$" jsonschema_description:"The record's id, as cloudflare.record.list gives it."`
+	Name   string `json:"name" jsonschema_description:"The full name the record has now."`
+}
+
+// RecordResult is the output of cloudflare.record.create and
+// cloudflare.record.update.
+type RecordResult struct {
+	Zone   ZoneView   `json:"zone" jsonschema_description:"The domain."`
+	Record RecordView `json:"record" jsonschema_description:"The record as Cloudflare stored it."`
+}
+
+// RecordDeleted is the output of cloudflare.record.delete.
+type RecordDeleted struct {
+	Zone ZoneView `json:"zone" jsonschema_description:"The domain."`
+	ID   string   `json:"id" jsonschema_description:"The id the record had."`
+	Type string   `json:"type" jsonschema_description:"Its kind."`
+	Name string   `json:"name" jsonschema_description:"Its full name."`
 }

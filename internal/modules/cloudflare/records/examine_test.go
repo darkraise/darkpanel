@@ -109,6 +109,13 @@ func permitted(t *testing.T, name string, z Zone, c Change) Report {
 	if _, err := Examine(z.With(c), z.Reverse(c)); (err != nil) != slices.Contains(final, name) {
 		t.Errorf("%s: its undo right after it: %v", name, err)
 	}
+	keys := []string{}
+	for _, f := range got.Findings {
+		keys = append(keys, f.Keys...)
+	}
+	if hits := Hits(z, c); !slices.Equal(hits, keys) {
+		t.Errorf("%s: hits %q, want those of its findings %q", name, hits, keys)
+	}
 	return got
 }
 

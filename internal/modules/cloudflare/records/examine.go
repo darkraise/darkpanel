@@ -198,22 +198,24 @@ type Report struct {
 // Examine compares what the names of z answer before and after c. It refuses a
 // change that must not be made here, and otherwise reports what it hits.
 func Examine(z Zone, c Change) (Report, error) {
-	e := &examination{zone: z, change: c, from: c.Before, to: c.After, before: NewResolver(z), after: NewResolver(z.With(c))}
-	for _, r := range z.Records {
-		if e.from == nil || r.ID != e.from.ID {
-			e.others = append(e.others, r)
-		}
-	}
+	e := newExamination(z, c)
 	if err := e.refusal(); err != nil {
 		return Report{}, err
 	}
-	e.mail()
-	e.names()
-	e.usedNames()
-	e.certificates()
-	e.origin()
+	e.guards()
 	e.notes()
 	return e.report, nil
+}
+
+// Hits are the keys of what c would hit in z, also when it is refused.
+func Hits(z Zone, c Change) []string {
+	e := newExamination(z, c)
+	e.guards()
+	keys := []string{}
+	for _, f := range e.report.Findings {
+		keys = append(keys, f.Keys...)
+	}
+	return keys
 }
 
 // examination is one change on its way through the checks.
@@ -224,6 +226,25 @@ type examination struct {
 	others        []Record
 	before, after *Resolver
 	report        Report
+}
+
+func newExamination(z Zone, c Change) *examination {
+	e := &examination{zone: z, change: c, from: c.Before, to: c.After, before: NewResolver(z), after: NewResolver(z.With(c))}
+	for _, r := range z.Records {
+		if e.from == nil || r.ID != e.from.ID {
+			e.others = append(e.others, r)
+		}
+	}
+	return e
+}
+
+// guards finds what fails a guard, in the order of the guards.
+func (e *examination) guards() {
+	e.mail()
+	e.names()
+	e.usedNames()
+	e.certificates()
+	e.origin()
 }
 
 // changed reports whether more changes than the TTL and the comment.

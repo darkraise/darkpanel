@@ -21,6 +21,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/fake"
+	"github.com/darkraise/darkpanel/internal/modules/cloudflare/records"
 )
 
 // dnsRig is a controller with every action of the module. Its Cloudflare
@@ -75,29 +76,60 @@ func newDNSRig(t *testing.T) *dnsRig {
 	r.c = cfWith(r.srv)
 	acConnect(t, r.h, r.srv)
 	r.zone = r.srv.AddZone("example.com")
+	r.boot()
+	return r
+}
+
+// boot starts the controller's engine. A second time it is that of the process
+// that follows the first one.
+func (r *dnsRig) boot() {
+	r.Helper()
 	reg, err := core.NewRegistry(acModule{r.c.actions()})
 	if err != nil {
-		t.Fatal(err)
+		r.Fatal(err)
 	}
 	r.eng, err = lifecycle.New(lifecycle.Config{
 		Side: core.SideController, Registry: reg, Validator: schema.NewValidator(), Journal: &coretest.MemJournal{}, Redact: schema.Redact,
 		Base: core.Env{DB: r.h.db, Sealer: coretest.Sealer{}, Clock: r.h.clock, Log: slog.New(slog.DiscardHandler), Names: r.names},
 	})
 	if err != nil {
-		t.Fatal(err)
+		r.Fatal(err)
 	}
-	t.Cleanup(r.eng.Close)
-	return r
+	r.Cleanup(r.eng.Close)
 }
 
-// add stores records in example.com, or in the domain of the first one's name
-// when that is another one, and answers their ids.
+// add stores records in example.com and answers their ids.
 func (r *dnsRig) add(list ...fake.Record) []string {
 	var ids []string
 	for _, rec := range list {
 		ids = append(ids, r.srv.AddRecord(r.zone, rec))
 	}
 	return ids
+}
+
+// elsewhere is another client of the account, which nobody here knows of.
+func (r *dnsRig) elsewhere() *api {
+	r.Helper()
+	a, err := r.c.newAPI(fake.AccountID, []byte(fake.Token), r.h.clock)
+	if err != nil {
+		r.Fatal(err)
+	}
+	return a
+}
+
+// edit changes a record of example.com as another client does.
+func (r *dnsRig) edit(id string, change func(*records.Record)) {
+	r.Helper()
+	a, z := r.elsewhere(), Zone{ID: r.zone}
+	was, err := a.Record(context.Background(), z, id)
+	if err != nil {
+		r.Fatal(err)
+	}
+	to := was
+	change(&to)
+	if _, err := a.PatchRecord(context.Background(), z, was, to); err != nil {
+		r.Fatal(err)
+	}
 }
 
 // path is a request path below the domain example.com.
@@ -194,4 +226,201 @@ func dnsWait(t *testing.T, what string, done <-chan struct{}) {
 	case <-time.After(10 * time.Second):
 		t.Fatalf("%s did not happen", what)
 	}
+}
+
+// plan plans one of the module's changes. The input is the members of a JSON
+// object; zone is example.com unless they name another.
+func (r *dnsRig) plan(action, members string) (core.PlanView, error) {
+	if !strings.Contains(members, `"zone":`) {
+		members = `"zone":"example.com",` + members
+	}
+	return r.eng.Plan(context.Background(), acAdmin, core.ActionRef{Name: "cloudflare.record." + action, Version: 1},
+		json.RawMessage("{"+members+"}"), core.PlanOptions{})
+}
+
+func (r *dnsRig) mustPlan(action, members string) core.PlanView {
+	r.Helper()
+	pv, err := r.plan(action, members)
+	if err != nil {
+		r.Fatalf("plan %s %s: %v", action, members, err)
+	}
+	return pv
+}
+
+func (r *dnsRig) apply(pv core.PlanView) (core.ChangeView, error) {
+	return r.eng.Apply(context.Background(), acAdmin, pv.PlanID, core.ApplyOptions{})
+}
+
+// do makes a change, which has to complete.
+func (r *dnsRig) do(action, members string) core.ChangeView {
+	r.Helper()
+	cv, err := r.apply(r.mustPlan(action, members))
+	if err != nil || cv.State != core.StateCompleted {
+		r.Fatalf("%s %s: %s, %+v, %v", action, members, cv.State, cv.Error, err)
+	}
+	return cv
+}
+
+// applying is an apply that runs beside the test.
+type applying struct {
+	done chan struct{}
+	view core.ChangeView
+	err  error
+}
+
+func (r *dnsRig) start(pv core.PlanView) *applying {
+	a := &applying{done: make(chan struct{})}
+	go func() {
+		defer close(a.done)
+		a.view, a.err = r.apply(pv)
+	}()
+	return a
+}
+
+// startToCheck starts an apply whose check behind the gate waits for its
+// records until release is called. The plan before it, which the engine makes
+// again, reads them as usual.
+func (r *dnsRig) startToCheck(pv core.PlanView) (a *applying, release func()) {
+	r.Helper()
+	_, goOn := r.srv.Cloud().Hold(http.MethodGet, r.path("/dns_records"))
+	goOn()
+	check, release := r.srv.Cloud().Hold(http.MethodGet, r.path("/dns_records"))
+	a = r.start(pv)
+	dnsWait(r.T, "the check behind the gate", check)
+	return a, release
+}
+
+// applyChanged applies pv while something changes between the engine's second
+// plan and the check behind the gate, so that nothing may be written. It tells
+// how the apply ends.
+func (r *dnsRig) applyChanged(pv core.PlanView, meanwhile func()) string {
+	r.Helper()
+	a, release := r.startToCheck(pv)
+	meanwhile()
+	before := len(r.writes())
+	release()
+	got := a.end(r.T)
+	if more := r.writes()[before:]; len(more) != 0 {
+		r.Errorf("wrote %v", more)
+	}
+	return got
+}
+
+// end waits for the apply and tells the state and the error of the change, or
+// the error of an apply that made none.
+func (a *applying) end(t *testing.T) string {
+	t.Helper()
+	dnsWait(t, "the end of the apply", a.done)
+	return dnsOutcome(a.view, a.err)
+}
+
+func dnsOutcome(cv core.ChangeView, err error) string {
+	switch {
+	case err != nil:
+		return errcode.From(err).Error()
+	case cv.Error != nil:
+		return cv.State + ": " + cv.Error.Code + ": " + cv.Error.Message
+	}
+	return cv.State
+}
+
+// waiting waits until n timers run or a has ended. A change at the gate has two:
+// how long its caller waits, and how long it waits itself.
+func (r *dnsRig) waiting(n int, a *applying) {
+	r.Helper()
+	for end := time.Now().Add(10 * time.Second); r.h.clock.Pending() < n; time.Sleep(time.Millisecond) {
+		select {
+		case <-a.done:
+			return
+		default:
+		}
+		if time.Now().After(end) {
+			r.Fatalf("%d timers run, want %d", r.h.clock.Pending(), n)
+		}
+	}
+}
+
+// settled waits until the change is no longer in one of the states from.
+func (r *dnsRig) settled(changeID string, from ...string) core.ChangeView {
+	r.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		v, err := r.eng.Change(context.Background(), changeID)
+		if err != nil || time.Now().After(end) {
+			r.Fatalf("the change %s: %s, %v", changeID, dnsOutcome(v, nil), err)
+		}
+		if !slices.Contains(from, v.State) {
+			return v
+		}
+	}
+}
+
+// changes counts the stored changes.
+func (r *dnsRig) changes() int {
+	r.Helper()
+	list, err := r.eng.Changes(context.Background(), core.ChangeFilter{})
+	if err != nil {
+		r.Fatal(err)
+	}
+	return len(list)
+}
+
+// writes are the requests that change something, with their bodies.
+func (r *dnsRig) writes() []string {
+	var out []string
+	for _, req := range r.srv.Cloud().Requests() {
+		if req.Method != http.MethodGet {
+			out = append(out, strings.TrimSpace(req.Method+" "+strings.ReplaceAll(req.Path, r.zone, "{zone}")+" "+string(req.Body)))
+		}
+	}
+	return out
+}
+
+func (r *dnsRig) effect(changeID string) core.EffectView {
+	r.Helper()
+	list, err := r.eng.Effects(context.Background(), changeID)
+	if err != nil || len(list) != 1 {
+		r.Fatalf("the change %s has the effects %+v, %v; want one", changeID, list, err)
+	}
+	return list[0]
+}
+
+// lockKeys are the lock keys that a change took.
+func (r *dnsRig) lockKeys(changeID string) []string {
+	r.Helper()
+	keys, err := lifecycle.ChangeLockKeys(context.Background(), r.h.db, changeID)
+	if err != nil {
+		r.Fatal(err)
+	}
+	return keys
+}
+
+// locks are the lock keys that a change holds.
+func (r *dnsRig) locks(changeID string) []string {
+	r.Helper()
+	rows, err := r.h.db.Read().Query(`SELECT key FROM core_locks WHERE owner = ? ORDER BY key`, changeID)
+	if err != nil {
+		r.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			r.Fatal(err)
+		}
+		out = append(out, key)
+	}
+	if err := rows.Err(); err != nil {
+		r.Fatal(err)
+	}
+	return out
+}
+
+func dnsDecode[Out any](t *testing.T, raw json.RawMessage) Out {
+	t.Helper()
+	var out Out
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("%s: %v", raw, err)
+	}
+	return out
 }

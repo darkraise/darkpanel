@@ -44,8 +44,9 @@ func (m module) Manifest() core.Manifest {
 // and hostname actions, the agent-side connector actions (run, stop, list)
 // and attachment claims (attach, detach), each mutating one under the
 // cloudflare lock, and the controller composites that deploy a connector and
-// expose a container through a tunnel or remove that exposure. The reads of
-// the domains and their records stand between them.
+// expose a container through a tunnel or remove that exposure. Between them
+// stand the reads of the domains and the changes of their records, which lock
+// the names they touch instead.
 func (c cf) actions() []core.ActionDef {
 	return []core.ActionDef{
 		c.accountConnect(),
@@ -63,6 +64,9 @@ func (c cf) actions() []core.ActionDef {
 		c.zoneGet(),
 		c.zoneExport(),
 		c.recordList(),
+		c.recordCreate(),
+		c.recordUpdate(),
+		c.recordDelete(),
 		c.connectorRun(),
 		c.connectorStop(),
 		c.connectorList(),

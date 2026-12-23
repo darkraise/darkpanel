@@ -49,8 +49,9 @@ func TestRegActions(t *testing.T) {
 		converges     bool
 		internal      bool
 		undo, recover bool
-		apply         time.Duration // the ApplyTimeout of a long-running action; 0 for none
+		apply         time.Duration // the ApplyTimeout, of a long-running action but for the records; 0 for none
 		unwind        core.Unwind
+		record        bool // a change of a DNS record, which locks the names it touches
 	}{
 		{name: "cloudflare.account.connect", class: core.ClassCompensable, undo: true},
 		{name: "cloudflare.account.disconnect", class: core.ClassIrreversible},
@@ -67,6 +68,9 @@ func TestRegActions(t *testing.T) {
 		{name: "cloudflare.zone.get", class: core.ClassRead},
 		{name: "cloudflare.zone.export", class: core.ClassRead},
 		{name: "cloudflare.record.list", class: core.ClassRead},
+		{name: "cloudflare.record.create", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, record: true},
+		{name: "cloudflare.record.update", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, record: true},
+		{name: "cloudflare.record.delete", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, record: true},
 		{name: "cloudflare.connector.run", class: core.ClassCompensable, agent: true, undo: true, apply: 10 * time.Minute},
 		{name: "cloudflare.connector.stop", class: core.ClassCompensable, agent: true, compensatedBy: "cloudflare.connector.run", converges: true},
 		{name: "cloudflare.connector.list", class: core.ClassRead, agent: true},
@@ -100,11 +104,17 @@ func TestRegActions(t *testing.T) {
 		case core.ClassComposite:
 			wantLocks = []string{"composite:cloudflare"}
 		}
-		if !slices.Equal(s.LockKeys, wantLocks) {
-			t.Errorf("%s: lock keys %v, want %v", tt.name, s.LockKeys, wantLocks)
+		var wantPrefixes []string
+		var answer time.Duration
+		if tt.record {
+			wantLocks, wantPrefixes, answer = nil, []string{"cloudflare.dns:"}, 8*time.Second
 		}
-		if s.LongRunning != (tt.apply > 0) || s.ApplyTimeout != tt.apply {
-			t.Errorf("%s: long-running %t apply timeout %s, want %t %s", tt.name, s.LongRunning, s.ApplyTimeout, tt.apply > 0, tt.apply)
+		if !slices.Equal(s.LockKeys, wantLocks) || !slices.Equal(s.LockKeyPrefixes, wantPrefixes) || (s.LockKeysFor != nil) != tt.record {
+			t.Errorf("%s: lock keys %v and those of %v, want %v and %v", tt.name, s.LockKeys, s.LockKeyPrefixes, wantLocks, wantPrefixes)
+		}
+		if long := tt.apply > 0 && !tt.record; s.LongRunning != long || s.ApplyTimeout != tt.apply || s.AnswerTimeout != answer {
+			t.Errorf("%s: long-running %t apply timeout %s answer timeout %s, want %t %s %s",
+				tt.name, s.LongRunning, s.ApplyTimeout, s.AnswerTimeout, long, tt.apply, answer)
 		}
 		if s.CompensatedBy != tt.compensatedBy || s.Converges != tt.converges || s.Internal != tt.internal {
 			t.Errorf("%s: compensatedBy %q converges %t internal %t, want %q %t %t",
@@ -205,6 +215,16 @@ func TestRegInputs(t *testing.T) {
 		{"cloudflare.zone.export", `{"zone":""}`, "/zone"},
 		{"cloudflare.record.list", `{"zone":"example.com","name":"www.example.com","type":"A"}`, ""},
 		{"cloudflare.record.list", `{"name":"www.example.com"}`, "/zone"},
+		{"cloudflare.record.create", `{"zone":"example.com","name":"www.example.com","type":"A","content":"203.0.113.10","ttl":300,"proxied":true,"comment":"x"}`, ""},
+		{"cloudflare.record.create", `{"zone":"example.com","name":"www.example.com","type":"PTR","content":"x"}`, "/type"},
+		{"cloudflare.record.create", `{"zone":"example.com","type":"A","content":"203.0.113.10"}`, "/name"},
+		{"cloudflare.record.create", `{"zone":"example.com","name":"example.com","type":"CAA","tag":"x","value":"y"}`, "/tag"},
+		{"cloudflare.record.create", `{"zone":"example.com","name":"example.com","type":"MX","content":"x","priority":"10"}`, "/priority"},
+		{"cloudflare.record.update", `{"zone":"example.com","record":"` + regRecordID + `","name":"www.example.com","newName":"web.example.com","overrides":["cloudflare.names"]}`, ""},
+		{"cloudflare.record.update", `{"zone":"example.com","record":"` + regRecordID + `","name":"www.example.com","type":"AAAA"}`, "/type"},
+		{"cloudflare.record.update", `{"zone":"example.com","record":"../x","name":"www.example.com"}`, "/record"},
+		{"cloudflare.record.delete", `{"zone":"example.com","record":"` + regRecordID + `","name":"www.example.com"}`, ""},
+		{"cloudflare.record.delete", `{"zone":"example.com","record":"` + regRecordID + `"}`, "/name"},
 		{"cloudflare.connector.run", `{"tunnel":"` + regTunnelID + `","token":"x"}`, ""},
 		{"cloudflare.connector.run", `{"tunnel":"` + regTunnelID + `"}`, "/token"},
 		{"cloudflare.connector.run", `{"token":"x"}`, "/tunnel"},
@@ -248,6 +268,9 @@ func TestRegInputs(t *testing.T) {
 		}
 	}
 }
+
+// regRecordID has the form of a record's id.
+const regRecordID = "372e67954025e0ba6aaa6d586b9e0b59"
 
 // regSecretProperty reports whether the schema doc of a type marks property
 // as a secret. A schema is a reference to the one definition it holds.

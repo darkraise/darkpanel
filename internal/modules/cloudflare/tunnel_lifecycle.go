@@ -44,7 +44,7 @@ func tunnelRefused(err error) bool {
 
 // tunnelStateHash is the hex SHA-256 of the JSON array of parts.
 func tunnelStateHash(parts ...any) string {
-	// The parts are strings and booleans, which always marshal.
+	// The parts are strings, lists of them and booleans, which always marshal.
 	b, _ := json.Marshal(parts)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

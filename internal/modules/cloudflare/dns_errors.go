@@ -151,3 +151,10 @@ func dnsError(err error, req asked) error {
 	}
 	return e
 }
+
+// recordGone reports whether err, the answer to a request about one record,
+// says that the record is not there. That its domain is not known says nothing
+// about the record.
+func recordGone(err error) bool {
+	return hostnameAbsent(err) && !strings.HasSuffix(cloud.ErrorCode(err), badZone)
+}
