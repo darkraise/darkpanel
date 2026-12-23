@@ -36,7 +36,7 @@ function ServerName({ server }: { server: Server }) {
   if (!server.deployed) return <Truncated text={`Data of ${keptName(server)}, kept`} width="34ch" />
   return (
     <div className="flex min-w-0 flex-col @max-3xl:items-end">
-      <Link to={serverPath(server.hostId)} className="underline-offset-4 hover:underline">
+      <Link to={serverPath(server.hostId)} className="max-w-full min-w-0 underline-offset-4 hover:underline">
         <Truncated text={server.domain} width="34ch" />
       </Link>
       {!server.recorded && <span className="text-xs font-normal text-muted-foreground">Not deployed by this controller</span>}
