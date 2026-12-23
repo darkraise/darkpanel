@@ -1255,7 +1255,7 @@ func TestSetupBesideAnAdoption(t *testing.T) {
 	var other, same core.ChangeView
 	controller.UseDispatcher(checkHook{r.disp, func(string) {
 		other = setUp("h2", false)
-		same = setUp(repoHost, true)
+		same = setUp(repoHost, false)
 	}})
 	if _, cv, err := r.adopt(repoHost, "kit-password"); err != nil || cv.State != core.StateCompleted {
 		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
@@ -1459,6 +1459,25 @@ func TestSetupPlannedBeforeAForget(t *testing.T) {
 		_, err = r.ctrl.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
 		wantCode(t, "a setup planned before the repository was given up "+times, err, errcode.PlanStateChanged)
 		r.putBack(repoHost, image)
+	}
+}
+
+// Without a password a repository that exists cannot be set up, and the host is
+// not handed the credentials in vain.
+func TestExistingRepositoryWithoutAPassword(t *testing.T) {
+	const at = "s3:https://minio:9000/b/p/web-1"
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{at: "kit-password"}
+	_, err := r.plan(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination, Existing: true})
+	wantCode(t, "a setup without a password", err, errcode.BackupsWrongPassword)
+	if err == nil || !strings.Contains(err.Error(), "backups.repo.adopt") || !strings.Contains(err.Error(), "web-1") {
+		t.Errorf("a setup without a password: %v; want the way there", err)
+	}
+	if _, cv, err := r.adopt(repoHost, "kit-password"); err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	if _, cv := r.init(true); cv.State != core.StateCompleted {
+		t.Errorf("a setup with the kit's password: %s, error %+v", cv.State, cv.Error)
 	}
 }
 

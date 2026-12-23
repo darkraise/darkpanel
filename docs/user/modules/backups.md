@@ -733,7 +733,7 @@ the undo of an earlier one.
 |---|---|
 | `backups.repo_exists` | A repository is already at the host's location. Use the existing repository, with its recovery kit's password if the controller holds none. |
 | `backups.repo_in_use` | A plan uses the repository. Delete or move the plan first. |
-| `backups.wrong_password` | restic refused the password. Paste the recovery kit's password of this repository. |
+| `backups.wrong_password` | restic refused the password, or the controller keeps none for the repository that is there. Paste the recovery kit's password of this repository. |
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
 | `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |

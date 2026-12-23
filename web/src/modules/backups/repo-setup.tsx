@@ -211,6 +211,23 @@ function adoptRefusal(error: ApiError) {
   )
 }
 
+// passwordRefusal leads on from a setup that was refused since the controller
+// keeps no password for the repository.
+function passwordRefusal(error: ApiError, onEnter: () => void) {
+  if (error.code !== "backups.wrong_password") return null
+  return (
+    <Alert variant="warning" role="alert">
+      <AlertTitle as="h3">Darkpanel has no password for this repository</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <span>Its recovery kit has the password.</span>
+        <Button variant="outline" size="sm" onClick={onEnter}>
+          Enter the password
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 // RepoSetup makes the host's repository at a destination, or uses the one
 // already there (UX-3), and hands the recovery kit to onKit. taken are the
 // destinations the host has a repository at.
@@ -316,7 +333,7 @@ export function RepoSetup({ hostId, hostName, taken, onClose, onKit }: { hostId:
           title={stage.op === "create" ? `Set up a repository on ${hostName}` : adopt ? "Check the repository password" : "Use the existing repository"}
           target={{ name: adopt ? "backups.repo.adopt" : "backups.repo.init", version: 1 }}
           input={{ hostId, destination: destination.id, ...(adopt && { password }), ...(adopt && place !== "" && { location: place }), ...(stage.op === "existing" && { existing: true }) }}
-          refusal={adopt ? adoptRefusal : undefined}
+          refusal={adopt ? adoptRefusal : (error) => passwordRefusal(error, () => go({ at: "password" }))}
           onApplied={(change) => setChangeId(change.id)}
         />
       )

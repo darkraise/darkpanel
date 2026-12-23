@@ -311,6 +311,30 @@ describe("a repository that is already there", () => {
     expect(document.body.innerHTML).not.toContain(PASTED)
   })
 
+  test("asks for the password when the plan is refused since the controller keeps none", async () => {
+    const inits: unknown[] = []
+    const { planned } = setup(["backups.repo_exists", "done", "done"], {
+      [`${ACTIONS}/backups.repo.init/v1/plan`]: (c) => {
+        inits.push((c.body as { input: unknown }).input)
+        return inits.length === 2 ? problem(409, "backups.wrong_password", "the controller keeps no password") : { body: makePlan("backups.repo.init") }
+      },
+    })
+    const user = userEvent.setup()
+    await openSetup(user)
+    await review(user)
+    await user.click(await screen.findByRole("button", { name: "Use the existing repository" }))
+    expect(await screen.findByText("Darkpanel has no password for this repository")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Enter the password" }))
+    await user.type(await screen.findByLabelText("Repository password"), PASTED)
+    await user.click(screen.getByRole("button", { name: "Use the existing repository" }))
+    await apply(user)
+    await screen.findByRole("dialog", { name: "Use the existing repository" })
+    await apply(user)
+    await kitDialog()
+    expect(planned).toEqual([{ action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED } }])
+    expect(inits.slice(1)).toEqual(Array(2).fill({ hostId: "h1", destination: "dst-01", existing: true }))
+  })
+
   test("asks for the location when the repository is under another name, and says when that is wrong", async () => {
     const older = "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/old-name"
     const { planned } = setup(["backups.repo_exists", "not_found", "not_found", "done"], {

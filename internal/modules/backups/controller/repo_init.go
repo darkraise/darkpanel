@@ -424,6 +424,16 @@ func (initComposer) Steps(ctx context.Context, env core.Env, in InitInput) ([]co
 	if err != nil {
 		return nil, err
 	}
+	if in.Existing {
+		all, err := keptPasswords(ctx, env.DB.Read(), env.Sealer, in.HostID, hr.dest.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(all) == 0 {
+			return nil, errcode.New(errcode.BackupsWrongPassword, "the controller keeps no password for a repository of "+hr.hostName+" at destination "+
+				hr.dest.Name+"; give it the one of the recovery kit first, with backups.repo.adopt")
+		}
+	}
 	by, err := givenUp(ctx, env.DB.Read(), in.HostID, hr.dest.ID)
 	if err != nil {
 		return nil, err
