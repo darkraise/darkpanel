@@ -55,7 +55,9 @@ redirect. The same alert or change is not sent twice within 10 minutes.
 A host sends at most 200 messages a day about failed changes, and as many
 about changes reverted automatically, failed automatic deploys and failed
 automatic updates. The last one says until when no more are sent; the change
-history lists every change meanwhile.
+history lists every change meanwhile. New images and refused
+[registry sign-ins](modules/docker.md#registry-sign-ins) share another 200 a day,
+and the rest is sent later.
 
 Messages carry the host name, the action, the change id, the state and the
 error code, never an action's input or output. A webhook body is:

@@ -139,6 +139,13 @@ Darkpanel created. That includes the databases, the backups, the update
 records, the keys and the agent credentials. It also clears the uninstall
 barrier, so a later install finds the data and accepts changes.
 
+It includes the passwords of the host's sign-ins to container registries, which
+root can read in `/var/lib/darkpanel/agent/docker-config/config.json`. If they
+should not stay on the host, remove the sign-ins in its **Docker** tab before you
+uninstall, and revoke the tokens at their registries: older copies of the agent's
+database still hold them, sealed, with their key on the same host. See
+[Registry sign-ins](modules/docker.md#registry-sign-ins).
+
 Without `--keep-data`, the data and the keys are removed. Take a backup of the
 controller first if you may need its data again; see
 [Administer Darkpanel](administration.md).

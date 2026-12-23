@@ -17,6 +17,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - Cloud credentials: the Tailscale API key and auth keys, the Cloudflare API token and tunnel tokens. Theft gives the reach of the account token; loss stops the module until it is configured again.
 - The Nginx Proxy Manager admin password, its Let's Encrypt private keys and its database. Theft allows changes to every proxy host and impersonation of the proxied sites.
 - Container environment values. They often hold application secrets, so disclosure reaches the applications behind them.
+- The users, passwords and tokens with which hosts sign in to container registries. Theft gives every image that the account can read, and more when the token can do more than read.
 - Backup files and their passphrases. A backup holds every sealed value, so a stolen backup with a weak passphrase is a full disclosure.
 - The reachability of every host, that is, what the firewall allows. A wrong change cuts the operator off or opens a port to the internet.
 - The trusted release keys in the binary and the signed release and derper artifacts. Tampering would run attacker code as root on every host that updates.
@@ -430,7 +431,7 @@ The `services`, `users`, `fail2ban`, `console`, `jobs` and `tuning` modules mana
 
 ### Data services
 
-The `backups`, `databases` and `stacks` modules and the docker module's image update checks keep the fleet's data and deploy configuration written outside Darkpanel. ADR 0021 records their additions to ADR 0009.
+The `backups`, `databases` and `stacks` modules and the docker module's image update checks keep the fleet's data and deploy configuration written outside Darkpanel. ADR 0021 records their additions to ADR 0009. The docker module also keeps each host's sign-ins to container registries, which ADR 0023 records.
 
 #### Threats
 
@@ -446,6 +447,10 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - A member, or whoever holds a read token, learning from a change or the audit log where the backups are.
 - A compromised host putting a command of its own into the recovery kit, which an admin pastes into a root shell on another machine.
 - A database dump that was cut short restored over good data, or the owner of one database using a restore to act as the instance's superuser.
+- A registry password leaking into a plan, a read, an error, a log or a message, or its user name shown to a member.
+- A writer of a stack's repository reading the file that holds the passwords of the host's sign-ins, or running private images that were meant for others.
+- A hostile registry, or a name that looks like a well-known one, collecting the password that is typed for it, or repeating it in an answer that Darkpanel shows or logs.
+- A sign-in that no longer works locking the account out, or keeping the host from public images and their updates.
 
 #### Mitigations
 
@@ -474,6 +479,13 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - Over a database that exists a PostgreSQL dump is loaded in one transaction: all of it, or nothing. A load that lost its client or its task is ended in the instance, which then says what became of the transaction (`internal/modules/backups/restore_pgload.go`, `internal/modules/backups/restore_recover.go`).
 - The owner of a PostgreSQL database can change the settings of every session in it, such as the path on which the names of functions are looked up. Every program that Darkpanel runs in an instance therefore sets its own, which win over those (`internal/modules/databases/pgload.go`, `internal/modules/databases/sql.go`).
 - A restore of PostgreSQL's users and grants sets the superuser's password back through a SCRAM-SHA-256 verifier, so the password cannot reach the container's log (`internal/modules/databases/sql.go`).
+- Signing a host in to a registry, and the undo of it, need an admin and a step-up, so no API token can do either. An admin's token can list the sign-ins and remove one, but no read returns a password, and a plan does not say whether the password typed is the stored one, so nobody can test guesses with it. Below admin the list is refused, and the output, the effects' states and the audited input of these changes read `[redacted]` (`internal/modules/docker/registry_login.go`, `internal/controller/api/scope.go`).
+- A registry password rests sealed in the agent's database: with its sign-in, in a plan until the plan's change ended or the plan has expired, and, once it was replaced, with the change that did so until that can no longer be undone. It is in no argument and no environment variable. Compose takes it from a file alone, so the sign-ins in use also stand in `/var/lib/darkpanel/agent/docker-config/config.json`, mode 0600 and owned by root. That file is written from the sealed rows inside the database's write lock, so no run brings back an entry that a sign-out has just removed (`internal/modules/docker/registryauth`). Neither the file manager nor a backup plan takes a path in `/var/lib/darkpanel` (`internal/platform/consolefiles.go`, `internal/modules/backups/plan.go`).
+- The check of an untrusted stack refuses `use_api_socket`, which would copy the sign-ins into the container, every bind outside the stack's directories, and every path that starts with `~` or leads out of the checkout. Behind the check, Compose has no home directory, so that `~` leads nowhere near the file (`internal/modules/stacks/policy.go`, `internal/platform/exec_rules.go`).
+- A sign-in is sent only to the registry that it is stored for, by Docker's own rules for an image's name: `ghcr.io.evil.example` is another registry, for which nothing is stored. The form says where the password goes, asks about a name that is one letter away from a well-known registry, and is never filled in by an address, so no link from elsewhere can ask an admin for a password (`internal/modules/docker/registryauth/reference.go`, `web/src/modules/docker/registry-form.tsx`).
+- An error that a registry answers is cut at 64 KiB, matched against fixed patterns and never shown. Only one that no pattern knows is logged, on the host, without addresses, cut to 200 characters, and without the user and the password in any form in which they are sent or repeated (`internal/platform/dockerapi/registry.go`, `internal/modules/docker/registryauth/answer.go`).
+- A sign-in that its registry refuses leaves the file, and public images are pulled without it. The registry is asked about it again at most once in 15 minutes, and by the daily check once in 23 hours. The four large registries, which count wrong passwords, are never asked about a made-up user (`internal/modules/docker/registryauth/ask.go`, `internal/modules/docker/registryauth/reference.go`). One message says that a sign-in is refused. What a host reports as refused has to have the form of a registry's name and counts against the 200 messages a day about that host's images (`internal/modules/docker/controller/service.go`).
+- A sign-out deletes the password from the file and the row and ends the undo that could bring a replaced one back. Removing Docker through Darkpanel does the same with every sign-in, and its plan names the registries and no user (`internal/modules/docker/registryauth/file.go`, `internal/core/lifecycle/locks.go`, `internal/modules/system/act_docker_uninstall.go`).
 
 #### Residual risk
 
@@ -490,6 +502,14 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - Whoever can write to a repository and knows its password can forge an archive that names any ordinary users of the instance, act as them while it loads, and end the load's transaction early. The plan names these users, and the pre-restore dump holds what was there before.
 - The dumps of MySQL and the users and grants of an instance are loaded as the superuser. No way is known in which the owner of a MySQL database has a restore run code with more rights than its own.
 - A fault in `pg_restore`, or in the script of an extension that PostgreSQL trusts, can be used from a dump, inside the instance's container. A load can burn time for 24 hours, and disk until 512 MiB are left.
+- Whoever can write a stack or Compose file for a host, an untrusted Git stack included, can run every image that the host's sign-ins can read, copy its content out and use up the account's pull limit. No sign-in is limited to one stack. The form, the plan and the user page say who can run what, and the form and the page advise an account that reads only what the host needs.
+- Root on a host reads the passwords of that host's sign-ins, and so does a container of an admin's own Compose project that mounts their file or sets `use_api_socket`; whoever writes such a project is root on the host already. No other host's sign-ins are there, so give each host a token of its own that only reads.
+- Up to five copies of the agent's database, taken before its last updates, keep the password of a removed sign-in, sealed, on the host that also has the key to open it. `uninstall --keep-data` keeps all of this and the file. Only revoking the token at its registry ends its use.
+- A registry gets the password that is typed for it, a hostile one or one with a mistyped name too, because it has to be asked. Docker also sends a sign-in to Docker Hub on to a mirror that root named in `daemon.json` and that asks for one, and without encryption to a registry that root named there as insecure. Beside an image that its registry keeps back, the form opens with the registry that the image's name names, which the writer of a stack may have chosen: the form says where the password goes, and the admin has to read it. A compromised controller sees the passwords that are typed while it is compromised; it stores none.
+- The first Compose run after a token expired sends it once for each image, as Docker itself does. In a project with many images that can lock the account out for some minutes, before Darkpanel sets the sign-in aside.
+- Whether a registry refused a sign-in is read from Docker's words, which differ by release and by registry. An answer that is read wrong can set a good sign-in aside until it is asked about again, or leave an expired one in use.
+- An operator can pull any image that the host's sign-ins can read, though only an admin can run it there, and can remove the sign-ins by uninstalling Docker.
+- The plan of a sign-in has Docker connect to the host and port that an admin names, and tells what kind of answer came. Only an admin can do this, after a step-up, and an admin can run containers on that host anyway.
 
 ## Known residual risks
 
