@@ -34,6 +34,8 @@ Check the files with `bash scripts/check-adrs.sh --complete`.
   bounds the exceptions to ADR 0009 and extends ADR 0003 with duplex channels
 - [ADR 0021: Data services](0021-data-services.md); adds pinned tool
   downloads, kept owned trees and the untrusted stack policy to ADR 0009
+- [ADR 0023: Data services follow-up](0023-data-services-follow-up.md); adds to
+  ADR 0021 whose rights a restored PostgreSQL dump has
 
 ## Format
 
