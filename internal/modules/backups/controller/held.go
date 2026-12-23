@@ -266,7 +266,7 @@ type knownRepo struct {
 	location, claimed string // where an admin set it up, and where the host says it is; "" for neither
 	undone            bool   // the setup that attached it failed and was undone
 	setUp, stands     bool   // an admin's setup of it is recorded, and stands
-	over              bool   // the setup recorded did not complete or was undone
+	over              bool   // the setup recorded was undone or failed; one that is about to complete is not over
 	pushed, version   int    // the credentials version delivered, and the one the host lists
 	current           int    // the destination's own
 	revision          int
@@ -284,7 +284,8 @@ func knownRepos(ctx context.Context, q querier, hostID string) ([]knownRepo, err
 	rows, err := q.QueryContext(ctx, `SELECT d.id, d.kind, d.fields_json, coalesce(p.attachment, ''), coalesce(p.state, ''),
 			coalesce(p.location, ''), coalesce(p.host_location, ''), EXISTS (SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
 				WHERE s.child_change_id = p.attachment AND s.host_id = p.host_id AND c.state = 'reverted' AND c.output_json IS NULL),
-			coalesce(p.set_up_by != '', 0), coalesce(`+stands+`, 0), `+setupOver+`,
+			coalesce(p.set_up_by != '', 0), coalesce(`+stands+`, 0),
+			EXISTS (SELECT 1 FROM core_changes c WHERE c.id = p.set_up_by AND c.state NOT IN ('completed', 'applying')),
 			coalesce(p.pushed_version, 0), coalesce(p.host_version, 0), d.credentials_version, coalesce(p.revision, 0), p.password_ct IS NOT NULL
 		FROM backups_destinations d LEFT JOIN backups_repo_passwords p ON p.destination_id = d.id AND p.host_id = ?`, hostID)
 	if err != nil {

@@ -1468,6 +1468,23 @@ func TestAdoptionPlannedBeforeItsHostIsWithheld(t *testing.T) {
 	wantCode(t, "an adoption planned before the update", err, errcode.PlanStateChanged)
 }
 
+// An adoption records the repository before its change ends. A tick that reads
+// the record in between does not take the change for one that failed.
+func TestTickWhileAnAdoptionEnds(t *testing.T) {
+	r := newRepoRig(t)
+	r.claim(r.destination, r.here())
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	_, cv, err := r.adopt(repoHost, "made-up-password")
+	if err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	r.sql(`UPDATE core_changes SET state = 'applying' WHERE id = ?`, cv.ID)
+	r.watch(&hostReads{read: func() { r.sql(`UPDATE core_changes SET state = 'completed' WHERE id = ?`, cv.ID) }})
+	if withheld := r.listed().CredentialsWithheld; len(withheld) != 0 {
+		t.Errorf("the adoption completed, yet the credentials are withheld from %v", withheld)
+	}
+}
+
 func TestOnlyTheNamedHostIsWithheld(t *testing.T) {
 	r := newRepoRig(t)
 	r.setUp(repoHost, false)
