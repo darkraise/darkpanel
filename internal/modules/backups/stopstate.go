@@ -98,9 +98,9 @@ func (r *runner) volumes(ctx context.Context) {
 	}
 }
 
-// stoppedVolume holds compose:<project> for every project that uses volume
-// name, lists the containers that have to go down in the plan's stop-state
-// file before stopping any, stops them, takes the snapshot, then starts them
+// stoppedVolume holds the lock keys of what uses volume name (projectKeys),
+// lists the containers that have to go down in the plan's stop-state file
+// before stopping any, stops them, takes the snapshot, then starts them
 // again, clears the file and releases the rows (spec 2.4 step 4).
 func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	source := "volume " + name
@@ -198,11 +198,11 @@ func (r *runner) release(ctx context.Context, owner string) {
 	}
 }
 
-// holdProjects takes compose:<project> as a lock row of owner for every
-// project that uses volume name, and returns its use, read once the rows are
-// held. A key another owner holds is asked for again every 5 s; after 10
-// minutes the volume fails with backups.busy. No row is held while it waits.
-// One with a container that cannot go down fails at once.
+// holdProjects takes the lock keys of what uses volume name (projectKeys) as
+// lock rows of owner, and returns its use, read once the rows are held. A key
+// another owner holds is asked for again every 5 s; after 10 minutes the volume
+// fails with backups.busy. No row is held while it waits. One with a container
+// that cannot go down fails at once.
 func (r *runner) holdProjects(ctx context.Context, name, owner string) (volumeUse, error) {
 	deadline := r.d.Clock.Now().Add(lockRetryFor)
 	var held []string

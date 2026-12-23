@@ -34,7 +34,7 @@ func linked(c dockerapi.ContainerJSON, to string) dockerapi.ContainerJSON {
 func TestContainersThatShareStopAndStartTogether(t *testing.T) {
 	for name, tt := range map[string]struct {
 		containers []dockerapi.ContainerJSON
-		// stops and starts are their orders; keys are the projects held.
+		// stops and starts are their orders; keys are the lock keys held.
 		stops, starts, keys []string
 	}{
 		// As a VPN container with its clients, of which none has the volume.
@@ -57,6 +57,11 @@ func TestContainersThatShareStopAndStartTogether(t *testing.T) {
 		"only a client has the volume": {[]dockerapi.ContainerJSON{
 			sharing(dockerContainer("c1", "shop", "pgdata"), "network:vpn"), sharing(dockerContainer("other", "web"), "network:vpn"), dockerContainer("vpn", "web"),
 		}, []string{"c1"}, []string{"c1"}, []string{"compose:shop"}},
+		"a module's own is a client": {[]dockerapi.ContainerJSON{
+			changed(sharing(dockerContainer("net", ""), "network:c1"), func(c *dockerapi.ContainerJSON) {
+				c.Config.Labels = map[string]string{core.LabelModule: "headscale"}
+			}), dockerContainer("c1", "shop", "pgdata"),
+		}, []string{"net", "c1"}, []string{"c1", "net"}, []string{"compose:shop", "container:net"}},
 		"a client that does not run": {[]dockerapi.ContainerJSON{
 			sharing(dockerContainer("c3", "web"), "network:c1"), dockerContainer("c1", "shop", "pgdata"),
 		}, []string{"c1"}, []string{"c1"}, []string{"compose:shop"}},

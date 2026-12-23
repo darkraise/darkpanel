@@ -38,8 +38,12 @@ const (
 	restoreLoaded       = "loaded"
 )
 
-// composeKeyPrefix starts the lock key of a Compose project.
-const composeKeyPrefix = "compose:"
+// composeKeyPrefix starts the lock key of a Compose project, and
+// containerKeyPrefix that of a module's container outside any project.
+const (
+	composeKeyPrefix   = "compose:"
+	containerKeyPrefix = "container:"
+)
 
 const restoreInplaceName = ID + ".restore.inplace"
 
@@ -87,7 +91,7 @@ func (m module) restoreInplaceAction() core.ActionDef {
 		Summary: "Restore a snapshot over what it was taken of: files at their paths, a Docker volume, whose containers are " +
 			"stopped meanwhile, a database of a managed instance, or an instance's users and grants. A snapshot of the targets " +
 			"is taken first. A database's dump can instead be loaded into a new database.",
-		LockKeys: []string{RestoreLockKey}, LockKeyPrefixes: []string{composeKeyPrefix}, StepUp: true,
+		LockKeys: []string{RestoreLockKey}, LockKeyPrefixes: []string{composeKeyPrefix, containerKeyPrefix}, StepUp: true,
 		MinScope: core.ScopeAdmin, ApplyTimeout: restoreTimeout,
 		// The plan reads the snapshot, then asks the instance of a dump and
 		// reads the start of that.
@@ -347,7 +351,7 @@ func (h restoreInplace) open(ctx context.Context, env core.Env, in RestoreInplac
 }
 
 // Plan reads the snapshot from the repository: its tags name the plan,
-// which is the phrase, and the volume, whose projects' keys the change
+// which is the phrase, and the volume, whose containers' keys the change
 // takes.
 func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplaceInput) (core.PlanOutcome, error) {
 	if err := in.check(); err != nil {
@@ -519,7 +523,7 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 	return out, nil
 }
 
-// ownKeys waits until the change holds every compose: key its plan resolved.
+// ownKeys waits until the change holds every key its plan resolved.
 // The runs it waited for borrowed those they needed, and one that was killed
 // has not given them back while its unit's stop step, or the agent, is yet
 // to start the containers it stopped, though the host lock is free by then.
@@ -810,16 +814,18 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
-	// The change holds the keys its plan resolved; a project that has begun
-	// to use the volume since is one whose key it does not hold.
+	// The change holds the keys its plan resolved; a container that has begun
+	// to use the volume since may be one whose key it does not hold.
 	stored, err := lifecycle.ChangeLockKeys(ctx, env.DB, env.ChangeID)
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
-	stored = slices.DeleteFunc(stored, func(k string) bool { return !strings.HasPrefix(k, composeKeyPrefix) })
+	stored = slices.DeleteFunc(stored, func(k string) bool {
+		return !strings.HasPrefix(k, composeKeyPrefix) && !strings.HasPrefix(k, containerKeyPrefix)
+	})
 	if !slices.Equal(stored, use.keys) {
 		return RestoredInplace{}, core.Definite(errcode.New(errcode.PlanStateChanged, fmt.Sprintf(
-			"other Compose projects use volume %s than when the plan was made (then %s, now %s); plan again",
+			"other containers use volume %s than when the plan was made (then %s, now %s); plan again",
 			t.volume, projectNames(stored), projectNames(use.keys))))
 	}
 	st := stopState{Unit: unit, Volume: t.volume, Containers: ids(use.stop)}
@@ -888,14 +894,14 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	return out, err
 }
 
-// projectNames names the projects of compose: keys for a message.
+// projectNames names the projects and containers of lock keys for a message.
 func projectNames(keys []string) string {
 	if len(keys) == 0 {
 		return "none"
 	}
 	names := make([]string, len(keys))
 	for i, k := range keys {
-		names[i] = strings.TrimPrefix(k, composeKeyPrefix)
+		_, names[i], _ = strings.Cut(k, ":")
 	}
 	return strings.Join(names, ", ")
 }

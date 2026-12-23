@@ -114,8 +114,8 @@ func mounting(ctx context.Context, docker *dockerapi.Client, volume string) ([]c
 // volumeUse is who uses a volume that a run or a restore stops containers
 // for.
 type volumeUse struct {
-	// keys are the compose:<project> keys, sorted, of every project that the
-	// volume, a container that mounts it or one of stop belongs to.
+	// keys are the lock keys (projectKeys) of the volume's own project, of the
+	// containers that mount it and of those of stop.
 	keys []string
 	// stop are the running containers that go down meanwhile, in the order
 	// they start in again: those that mount the volume, and those that use the
@@ -144,11 +144,7 @@ func usersOf(ctx context.Context, docker *dockerapi.Client, volume string) (volu
 		}
 		u.stop, u.cannot = goingDown(running, volume)
 	}
-	projects := []string{v.Labels[composeProjectLabel]}
-	for _, c := range slices.Concat(users, u.stop) {
-		projects = append(projects, c.Config.Labels[composeProjectLabel])
-	}
-	u.keys = projectKeys(projects)
+	u.keys = projectKeys(v.Labels[composeProjectLabel], slices.Concat(users, u.stop))
 	return u, nil
 }
 
@@ -313,12 +309,21 @@ func (w *watch) look(ctx context.Context, result string) error {
 	return nil
 }
 
-// projectKeys are the compose:<project> keys of projects, sorted; "" is none.
-func projectKeys(projects []string) []string {
+// projectKeys are the lock keys, sorted, of project own, "" for none, and of the
+// containers of list: compose:<project> for those of a Compose project, and
+// container:<name> for one that a module of Darkpanel made outside any project.
+// The module's own actions take that key before they stop the container.
+func projectKeys(own string, list []container) []string {
 	var keys []string
-	for _, p := range projects {
-		if p != "" {
+	if own != "" {
+		keys = append(keys, composeKeyPrefix+own)
+	}
+	for _, c := range list {
+		switch p := c.Config.Labels[composeProjectLabel]; {
+		case p != "":
 			keys = append(keys, composeKeyPrefix+p)
+		case c.Config.Labels[core.LabelModule] != "":
+			keys = append(keys, containerKeyPrefix+strings.TrimPrefix(c.Name, "/"))
 		}
 	}
 	slices.Sort(keys)

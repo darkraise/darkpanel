@@ -474,9 +474,10 @@ that mount the volume, and with them those that use the network, processes or
 IPC of one of them, as the clients of a VPN container do
 (`network_mode: service:vpn`), which its stop would cut off. It first takes the
 lock key of the volume's own Compose project and of each with a container that
-mounts the volume or goes down, so no change runs on those projects meanwhile; a
-key a change holds is asked for again for 10 minutes, after which that volume
-fails with `backups.busy`. The run lists the containers in
+mounts the volume or goes down, and that of each such container which a module of
+Darkpanel made, as for a [Headscale](headscale.md) server. So no change runs on
+those meanwhile; a key a change holds is asked for again for 10 minutes, after
+which that volume fails with `backups.busy`. The run lists the containers in
 `/var/lib/darkpanel/backups/<plan>.stopped`, stops them (60 s each), takes the
 snapshot and starts them again, those that others need first. Until then
 Darkpanel refuses, with `backups.busy`, to start, stop, restart or remove one of
@@ -782,8 +783,9 @@ link, the restore and its pre-restore snapshot go to where that leads.
   host is not stopped; the plan names it. The restore is refused with
   `docker.in_use` for a container that a run would not stop either (see
   [Runs](#runs)), and it holds the Compose projects, the containers and the
-  volume as a run does. When another project has begun to use the volume since
-  the plan, the restore fails with `plan.state_changed`, having changed nothing.
+  volume as a run does. When another project, or another container that a module
+  of Darkpanel made, has begun to use the volume since the plan, the restore
+  fails with `plan.state_changed`, having changed nothing.
 
   The restore looks at the volume's containers right before it replaces the
   first file, and once more after the last. When one runs, or has run since they

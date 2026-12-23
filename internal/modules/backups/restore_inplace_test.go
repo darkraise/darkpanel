@@ -1319,6 +1319,50 @@ func TestInplaceVolume(t *testing.T) {
 	})
 }
 
+// TestRunHoldsModuleContainers: a container that a module of Darkpanel made
+// outside any Compose project is held by its name while a run or a restore in
+// place has it stopped, since the module's own changes take that key.
+func TestRunHoldsModuleContainers(t *testing.T) {
+	const key = "container:darkpanel-headscale"
+	server := dockerContainer("c1", "", "pgdata")
+	server.Name, server.Config.Labels = "/darkpanel-headscale", map[string]string{core.LabelModule: "headscale"}
+	t.Run("a run", func(t *testing.T) {
+		r := newRunRig(t)
+		d := r.useStopDocker()
+		d.has(server, dockerContainer("c3", "", "pgdata"))
+		r.apply("create", stopPlan("a"))
+		stopped := false
+		d.onStop = func(id string) {
+			stopped = true
+			if got := r.lockRows(); id != "c1" || !slices.Equal(got, []string{key + " backup-run:a"}) {
+				t.Errorf("%s is stopped with lock rows %q, want %s held by the run", id, got, key)
+			}
+		}
+		if rec, err := Run(context.Background(), r.deps, "a"); err != nil || rec.State != RunSucceeded || !stopped {
+			t.Errorf("the run ended %+v, %v", rec, err)
+		}
+		if got := r.lockRows(); len(got) != 0 {
+			t.Errorf("lock rows %q after the run", got)
+		}
+	})
+	t.Run("a restore in place", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.docker.has(server, dockerContainer("c3", "", "pgdata"))
+		r.volumeSnapshot(pgdataPath)
+		stopped := false
+		r.docker.onStop = func(string) {
+			stopped = true
+			if rows := r.lockRows(); !slices.ContainsFunc(rows, func(row string) bool { return strings.HasPrefix(row, key+" ") }) {
+				t.Errorf("the container is stopped with lock rows %q, want %s held", rows, key)
+			}
+		}
+		r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+		if !stopped {
+			t.Error("the restore did not stop the container")
+		}
+	})
+}
+
 // A restore that uninstall --stop-tasks ends leaves its containers to the agent,
 // as a backup run does whose own step could not start one, and the uninstall
 // takes the agent away. Its step for the module starts them, or names those that
@@ -1664,8 +1708,8 @@ func TestInplaceGuards(t *testing.T) {
 		def, ok := reg.Action(restoreRef("inplace"))
 		if s := def.Spec; !ok || s.Class != core.ClassIrreversible || !s.StepUp || s.MinScope != core.ScopeAdmin || !s.Task || !s.LongRunning ||
 			s.Side != core.SideAgent || s.ApplyTimeout != 24*time.Hour || !slices.Equal(s.LockKeys, []string{"backups:restore"}) ||
-			!slices.Equal(s.LockKeyPrefixes, []string{"compose:"}) {
-			t.Errorf("backups.restore.inplace %+v (%v): want an irreversible admin task with step-up, 24 h, lock backups:restore and compose: keys", s, ok)
+			!slices.Equal(s.LockKeyPrefixes, []string{"compose:", "container:"}) {
+			t.Errorf("backups.restore.inplace %+v (%v): want an irreversible admin task with step-up, 24 h, lock backups:restore, compose: and container: keys", s, ok)
 		}
 	})
 
