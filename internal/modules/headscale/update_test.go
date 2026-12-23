@@ -208,7 +208,7 @@ func TestUpdateRollsBack(t *testing.T) {
 				return nil
 			})
 		}, `the server's data has "data/evil", which is no file or directory of its own and could not be put back; delete it from the volume darkpanel-headscale-data first`},
-		{"no container", func(r *rig) func(string) error {
+		{"no container", func(*rig) func(string) error {
 			made := false
 			return func(step string) error {
 				if step == "create container" && !made {

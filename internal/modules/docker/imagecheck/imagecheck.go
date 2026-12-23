@@ -76,10 +76,10 @@ const (
 	// force asks the registry again. It is an hour short of a day because a
 	// daily check may come earlier in the day than the one before.
 	Interval = 23 * time.Hour
-	// RateLimitWait is how long a rate-limited reference waits, and LockoutWait
-	// how long one with ErrLockedOut.
+	// RateLimitWait is how long a rate-limited reference waits.
 	RateLimitWait = 6 * time.Hour
-	LockoutWait   = 15 * time.Minute
+	// LockoutWait is how long a reference with ErrLockedOut waits.
+	LockoutWait = 15 * time.Minute
 
 	// maxImages is how many images a Result keeps for a reference.
 	maxImages = 50

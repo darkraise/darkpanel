@@ -339,7 +339,7 @@ func TestHostKeyNeverLeaves(t *testing.T) {
 		t.Fatalf("only %d keys were in use", len(private))
 	}
 	for _, k := range private {
-		numbers := strings.Trim(fmt.Sprint(k[:]), "[]")
+		numbers := strings.Trim(fmt.Sprintf("%d", k[:]), "[]")
 		for _, form := range []string{k.Text(), base64.RawStdEncoding.EncodeToString(k[:]), fmt.Sprintf("%x", k[:]), numbers, strings.ReplaceAll(numbers, " ", ",")} {
 			if strings.Contains(said.String(), form) {
 				t.Fatalf("a private key is in what the host says:\n%s", said.String())

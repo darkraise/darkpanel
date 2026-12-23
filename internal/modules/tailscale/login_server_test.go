@@ -28,7 +28,7 @@ const (
 
 func lsInput(t *testing.T, in LoginInput) json.RawMessage {
 	t.Helper()
-	b, err := json.Marshal(in)
+	b, err := json.Marshal(in) //nolint:gosec // G117: a key of the test
 	if err != nil {
 		t.Fatal(err)
 	}

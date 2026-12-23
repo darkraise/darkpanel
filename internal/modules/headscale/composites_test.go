@@ -104,9 +104,9 @@ func (m maker[In, Out]) Inverse(_ context.Context, env core.Env, _ core.Effect) 
 	return core.InverseResult{}, nil
 }
 
-// makes is an action of module real as it is declared, which makes thing instead of what it does on a host.
-func makes[In, Out any](real core.Module, action string, m maker[In, Out]) core.ActionDef {
-	spec := declared(real, action).Spec
+// makes is an action of module of as it is declared, which makes thing instead of what it does on a host.
+func makes[In, Out any](of core.Module, action string, m maker[In, Out]) core.ActionDef {
+	spec := declared(of, action).Spec
 	spec.Task, spec.Available, m.action = false, nil, action
 	return core.DefineMutating[In, Out](spec, m)
 }

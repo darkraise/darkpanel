@@ -604,7 +604,7 @@ func TestAfterRestore(t *testing.T) {
 func TestHostileStatus(t *testing.T) {
 	e := newEnv(t)
 	e.up("web-1", "web-2")
-	real := e.holds("web-1").Networks[0]
+	sound := e.holds("web-1").Networks[0]
 	peer := func(i int) mesh.PeerStatus {
 		return mesh.PeerStatus{PublicKey: controller.Key(fmt.Sprint(i)), Endpoint: netip.MustParseAddrPort("[2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff]:51820"),
 			HandshakeAge: new(int64(60)), RX: 1 << 63, TX: 1 << 63}
@@ -619,7 +619,7 @@ func TestHostileStatus(t *testing.T) {
 	}
 	other := mesh.NetworkStatus{Network: "01KDHMZ8N0Q6M5R2V7T9X3W4YZ", Name: "lab"}
 
-	full := real
+	full := sound
 	full.Peers = nil
 	for i := range 163 {
 		full.Peers = append(full.Peers, peer(i))
@@ -636,19 +636,19 @@ func TestHostileStatus(t *testing.T) {
 	if got := says(more); !strings.HasPrefix(got, "163 ") {
 		t.Errorf("of 164 peers %q is kept", got)
 	}
-	nine := append(slices.Repeat([]mesh.NetworkStatus{other}, 8), real)
+	nine := append(slices.Repeat([]mesh.NetworkStatus{other}, 8), sound)
 	if got := says(nine...); got != `0 ["ipv4"] ` {
 		t.Errorf("of the ninth network %q is kept", got)
 	}
 
-	odd := real
+	odd := sound
 	odd.PublicKey, odd.State, odd.Revision, odd.PathMTU = "none", "fine", strings.Repeat("x", 1<<20), -1
-	odd.Peers = []mesh.PeerStatus{{PublicKey: "short"}, {PublicKey: real.Peers[0].PublicKey, HandshakeAge: new(int64(-60)), Endpoint: netip.MustParseAddrPort("[fe80::1%" + strings.Repeat("x", 1<<17) + "]:1")}}
+	odd.Peers = []mesh.PeerStatus{{PublicKey: "short"}, {PublicKey: sound.Peers[0].PublicKey, HandshakeAge: new(int64(-60)), Endpoint: netip.MustParseAddrPort("[fe80::1%" + strings.Repeat("x", 1<<17) + "]:1")}}
 	if got := says(odd); got != `1  ["ipv4"] ` {
 		t.Errorf("of an answer that makes no sense %q is kept", got)
 	}
 	m := e.member("web-1")
-	if p := m.Peers[0]; m.PublicKey != real.PublicKey || m.SuggestMTU != 0 || p.HandshakeAt != nil || p.Endpoint != "" {
+	if p := m.Peers[0]; m.PublicKey != sound.PublicKey || m.SuggestMTU != 0 || p.HandshakeAt != nil || p.Endpoint != "" {
 		t.Errorf("web-1 is %+v", m)
 	}
 	// Whatever is no answer at all changes nothing.

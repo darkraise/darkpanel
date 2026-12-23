@@ -236,7 +236,7 @@ func TestAPIKeyNeverLeaves(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{r.dbFile, r.dbFile + "-wal"} {
-		stored, err := os.ReadFile(name)
+		stored, err := os.ReadFile(name) //nolint:gosec // G304: a file of the test
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}

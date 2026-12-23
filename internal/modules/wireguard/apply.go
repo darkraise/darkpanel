@@ -271,8 +271,8 @@ func wanted(env core.Env, in mesh.InterfaceApplyInput, old *record) (next record
 }
 
 func (r record) same(o record) bool {
-	a, errA := json.Marshal(r)
-	b, errB := json.Marshal(o)
+	a, errA := json.Marshal(r) //nolint:gosec // G117: compared here and kept nowhere
+	b, errB := json.Marshal(o) //nolint:gosec // G117: as above
 	return errA == nil && errB == nil && bytes.Equal(a, b)
 }
 
@@ -456,7 +456,7 @@ func (h host) take(ctx context.Context, env core.Env, t todo) error {
 }
 
 func write(ctx context.Context, env core.Env, r record) error {
-	b, err := json.Marshal(r)
+	b, err := json.Marshal(r) //nolint:gosec // G117: the host's own record, which root alone reads
 	if err != nil {
 		return err
 	}

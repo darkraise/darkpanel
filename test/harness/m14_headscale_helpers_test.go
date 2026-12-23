@@ -487,7 +487,7 @@ func (r *m14hRun) signIn(t *testing.T, p *m14hPeer) (link string) {
 	err := eventually(r.ctx, time.Minute, func(ctx context.Context) error {
 		text, err := p.vm.Run(ctx, exec+"cat "+shown)
 		if link = m14hLink.FindString(text); link == "" {
-			return fmt.Errorf("harness: tailscale login shows %q, want a link (%v)", text, err)
+			return errors.Join(fmt.Errorf("harness: tailscale login shows %q, want a link", text), err)
 		}
 		return nil
 	})
@@ -702,7 +702,7 @@ func m14hxHardened(inspect, process string) error {
 		}
 	}
 	if err := json.Unmarshal([]byte(inspect), &cs); err != nil || len(cs) != 1 {
-		return fmt.Errorf("harness: docker inspect shows %d containers, want one: %v", len(cs), err)
+		return errors.Join(fmt.Errorf("harness: docker inspect shows %d containers, want one", len(cs)), err)
 	}
 	c, h := cs[0].Config, cs[0].HostConfig
 	var errs []error

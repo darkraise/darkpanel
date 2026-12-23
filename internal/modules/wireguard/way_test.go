@@ -54,12 +54,12 @@ func TestAgentPath(t *testing.T) {
 		}, self, []string{"without the other peer", "a cut of the other peer", "another MTU"}},
 		"by a name of a family that the kernel has not": {func(m *machine) {
 			m.sockets, m.env.ControllerAddrs = m.sockets[:2], []string{"2001:db8::10", "198.51.100.10"}
-			real := m.h.route
+			route := m.h.route
 			m.h.route = func(q netstat.RouteQuery) (netstat.Route, error) {
 				if q.Dst.Is6() {
 					return netstat.Route{}, fmt.Errorf("netstat: route lookup: %w", unix.EOPNOTSUPP)
 				}
-				return real(q)
+				return route(q)
 			}
 		}, "", []string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},
 		"neither is known": {func(m *machine) { m.sockets, m.env.ControllerAddrs = m.sockets[:2], nil }, cannot, []string{"another MTU"}},

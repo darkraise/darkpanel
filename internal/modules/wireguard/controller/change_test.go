@@ -202,7 +202,7 @@ func TestDeviceKeyShownOnce(t *testing.T) {
 	kept, _ := json.Marshal([]any{again, entries})
 	kept = append(kept, e.log.Bytes()...)
 	for _, file := range []string{e.file, e.file + "-wal"} {
-		raw, err := os.ReadFile(file)
+		raw, err := os.ReadFile(file) //nolint:gosec // G304: a file of the test
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -574,14 +574,14 @@ func TestTwice(t *testing.T) {
 	nothing("host.sync", sync)
 
 	const other = "01KDHMZ8N0Q6M5R2V7T9X3W4YZ"
-	clear := mesh.HostClearInput{Network: other, HostID: "web-3"}
-	_, err = e.plan("host.clear", clear)
+	stray := mesh.HostClearInput{Network: other, HostID: "web-3"}
+	_, err = e.plan("host.clear", stray)
 	e.refused(err, errcode.NotFound, "web-3 does not hold this network")
 	e.hosts["web-3"].check.Networks = []mesh.HeldNetwork{{Network: other, Name: "lab"}}
 	e.clock.Advance(10 * time.Minute)
-	e.says(e.planned("host.clear", clear), "- web-3: wg-lab of the network lab, which is no part of this fleet, and its firewall rules")
-	e.run("host.clear", clear)
-	nothing("host.clear", clear)
+	e.says(e.planned("host.clear", stray), "- web-3: wg-lab of the network lab, which is no part of this fleet, and its firewall rules")
+	e.run("host.clear", stray)
+	nothing("host.clear", stray)
 	if got := e.column(`SELECT name || ' ' || host_id FROM wireguard_removals WHERE network_id = ?`, other); got != "lab web-3" {
 		t.Errorf("web-3 has to drop %q", got)
 	}

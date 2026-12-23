@@ -137,7 +137,7 @@ func (d *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		panic(http.ErrAbortHandler)
 	case err != nil:
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = io.WriteString(w, `{"code":2,"message":"`+err.Error()+`","details":[]}`)
+		_, _ = io.WriteString(w, `{"code":2,"message":"`+err.Error()+`","details":[]}`) //nolint:gosec // G705: no browser reads it
 		return
 	}
 	v.server.ServeHTTP(w, r)

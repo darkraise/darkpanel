@@ -172,7 +172,7 @@ func (b *board) down(k *known, ended bool) {
 		if a.level == check.IncompleteChain { // then most visitors notice nothing
 			to.severity = core.SeverityWarning
 		}
-		if a.fire(k.since, to.severity, to.host); a.told != alertFiring && !(ended && check.IsEnd(a.level)) {
+		if a.fire(k.since, to.severity, to.host); a.told != alertFiring && (!ended || !check.IsEnd(a.level)) {
 			b.begins(a, to, a.level, 0, a.downBody(k))
 		}
 	}

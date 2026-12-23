@@ -15,10 +15,10 @@ import (
 // wsNetwork is the interface of a host in a full network: 62 other hosts in the
 // lower half of the range, 100 devices in the upper one.
 func wsNetwork(n int) Iface {
-	d := wg.Device{Name: fmt.Sprintf("wg-n%d", n), Up: true, Addresses: []netip.Prefix{netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 83, byte(n), 1}), 24)}}
+	d := wg.Device{Name: fmt.Sprintf("wg-n%d", n), Up: true, Addresses: []netip.Prefix{netip.MustParsePrefix(fmt.Sprintf("10.83.%d.1/24", n))}}
 	for i := 2; i < 230; i++ {
 		if i < 64 || i >= 130 {
-			d.Peers = append(d.Peers, wg.Peer{Allowed: []netip.Prefix{netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 83, byte(n), byte(i)}), 32)}})
+			d.Peers = append(d.Peers, wg.Peer{Allowed: []netip.Prefix{netip.MustParsePrefix(fmt.Sprintf("10.83.%d.%d/32", n, i))}})
 		}
 	}
 	return Iface{Name: d.Name, Up: true, Addrs: []netip.Addr{d.Addresses[0].Addr()}, Sources: d.Sources()}

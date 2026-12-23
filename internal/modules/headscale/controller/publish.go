@@ -34,15 +34,14 @@ type part struct {
 
 func sequence(parts ...part) ([]core.Step, error) {
 	steps := make([]core.Step, len(parts))
+	var after []string
 	for i, p := range parts {
 		input, err := json.Marshal(p.input)
 		if err != nil {
 			return nil, fmt.Errorf("headscale: %w", err)
 		}
-		steps[i] = core.Step{ID: p.id, Host: p.host, Action: core.ActionRef{Name: p.action, Version: 1}, Input: input, DeferPlan: p.atItsTurn}
-		if i > 0 {
-			steps[i].After = []string{parts[i-1].id}
-		}
+		steps[i] = core.Step{ID: p.id, Host: p.host, Action: core.ActionRef{Name: p.action, Version: 1}, Input: input, After: after, DeferPlan: p.atItsTurn}
+		after = []string{p.id}
 	}
 	return steps, nil
 }

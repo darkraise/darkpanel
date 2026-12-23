@@ -80,7 +80,7 @@ COMMIT
 	}
 	without := parse(tables)
 	with := parse("*raw\n:PREROUTING ACCEPT [0:0]\n-A " + rule + "\nCOMMIT\n" + tables)
-	route := func(p fwstate.Packet) (path, iface string, err error) { return "forward", "docker0", nil }
+	route := func(fwstate.Packet) (path, iface string, err error) { return "forward", "docker0", nil }
 	for _, tt := range []struct {
 		what, path, out, proto, to string
 		port                       uint16

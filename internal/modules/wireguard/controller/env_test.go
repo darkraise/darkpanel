@@ -122,12 +122,6 @@ func (e *env) host(name, address, agent string) *machine {
 	return m
 }
 
-// home adds a host without a public address, behind a router of its own.
-func (e *env) home(name, address, router string) *machine {
-	e.Helper()
-	return e.host(name, address, router)
-}
-
 // answer is a host's side of a read.
 func (e *env) answer(ctx context.Context, p core.Principal, host string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
 	e.mu.Lock()

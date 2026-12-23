@@ -308,11 +308,11 @@ func TestPlanAsksAnew(t *testing.T) {
 	}
 
 	const other = "01KDHMZ8N0Q6M5R2V7T9X3W4YZ"
-	clear := mesh.HostClearInput{Network: other, HostID: "web-3"}
-	_, err := e.plan("host.clear", clear)
+	stray := mesh.HostClearInput{Network: other, HostID: "web-3"}
+	_, err := e.plan("host.clear", stray)
 	e.refused(err, errcode.NotFound, "web-3 does not hold this network")
 	e.hosts["web-3"].check.Networks = []mesh.HeldNetwork{{Network: other, Name: "lab"}}
-	e.says(e.planned("host.clear", clear), "- web-3: wg-lab of the network lab, which is no part of this fleet, and its firewall rules")
+	e.says(e.planned("host.clear", stray), "- web-3: wg-lab of the network lab, which is no part of this fleet, and its firewall rules")
 }
 
 func TestPlanWarnings(t *testing.T) {

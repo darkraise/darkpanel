@@ -23,22 +23,22 @@ import (
 // one that does not answer nothing at all, so a removed device would stay in.
 func TestStatusInPart(t *testing.T) {
 	unread := func(m *machine, broken string) {
-		real := m.h.read
+		read := m.h.read
 		m.h.read = func(name string) (wg.Device, error) {
 			if name == broken {
 				return wg.Device{}, fmt.Errorf("wg: read %s: %w", name, unix.EMSGSIZE)
 			}
-			return real(name)
+			return read(name)
 		}
 	}
 	lookup := func(err error) func(m *machine) {
 		return func(m *machine) {
-			real := m.h.route
+			route := m.h.route
 			m.h.route = func(q netstat.RouteQuery) (netstat.Route, error) {
 				if q.Dst == netip.MustParseAddr("203.0.113.9") {
 					return netstat.Route{}, fmt.Errorf("netstat: route lookup: %w", err)
 				}
-				return real(q)
+				return route(q)
 			}
 		}
 	}

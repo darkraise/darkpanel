@@ -274,7 +274,7 @@ func (m module) settle(ctx context.Context, env core.Env, r *row, o core.Observe
 	switch {
 	case err != nil, obs.Matches > 1, !before && !done && !refused:
 		return obs, open
-	case done && !(early && refused):
+	case done && (!early || !refused):
 		return obs, nil
 	case early && (before || done) && m.revert(ctx, env, h, e, obs, from) != nil:
 		return obs, open

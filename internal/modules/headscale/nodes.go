@@ -341,7 +341,7 @@ func (m module) nodeRoutes() setting[wire.NodeRoutesInput, []string] {
 		check: func(_ context.Context, _ core.Env, _ tailnet, n hsapi.Node, routes []string) ([]core.DiffLine, error) {
 			known := slices.Concat(n.Offered, n.Approved)
 			for _, r := range routes {
-				if !slices.Contains(known, r) && !(internet(r) && slices.ContainsFunc(known, internet)) {
+				if !slices.Contains(known, r) && (!internet(r) || !slices.ContainsFunc(known, internet)) {
 					return nil, refuseAt(errcode.InvalidInput, "/routes", "%s does not offer a way to %s", n.Name, wayTo(r))
 				}
 			}

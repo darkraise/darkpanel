@@ -106,7 +106,8 @@ func TestPrintError(t *testing.T) {
 
 func TestPrintErrorOfSeveralLines(t *testing.T) {
 	var b bytes.Buffer
-	PrintError(&b, ranError(errors.New("change c1 failed: apt-get ended with status 100:\r\nE: Unable to locate package x\x1b[2J\n  /name: required\ndarkpanel: done\n\n")))
+	quoted := "apt-get ended with status 100:\r\nE: Unable to locate package x\x1b[2J\n  /name: required\ndarkpanel: done\n\n"
+	PrintError(&b, ranError(fmt.Errorf("change c1 failed: %s", quoted)))
 	want := "darkpanel: change c1 failed: apt-get ended with status 100:\n    E: Unable to locate package x\\x1b[2J\n      /name: required\n    darkpanel: done\n"
 	if b.String() != want {
 		t.Errorf("printed\n%s\nwant\n%s", b.String(), want)
