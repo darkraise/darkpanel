@@ -1,7 +1,8 @@
 import { QueryClient, type QueryKey } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+import { refetchAfter } from "@/lib/change-end"
 import { EvtSource } from "@/test/evt-source"
-import { connectEvents, isNewEnd } from "./events"
+import { connectEvents } from "./events"
 
 const cached: QueryKey[] = [
   ["hosts"],
@@ -97,19 +98,27 @@ describe("connectEvents", () => {
     expect(client.getQueryState(["hosts"])?.isInvalidated).toBe(false)
   })
 
-  test("an end that the dialog of a change told first costs no second request, and the end after it does", () => {
+  test("an end that the dialog of a change told as well is read at Cloudflare once, whoever is first", () => {
     const { client, source } = evtConnect()
-    const rereads = (state: string) => {
-      client.setQueryData(["cloudflare", "zones"], {})
-      source.emit("change", { hostId: "", changeId: "c1", action: "cloudflare.record.create", state, updatedAt: "2026-12-22T12:00:00Z" })
-      return client.getQueryState(["cloudflare", "zones"])!.isInvalidated
+    const zones = ["cloudflare", "zones"]
+    const stale = (tell: () => void) => {
+      client.setQueryData(zones, {})
+      tell()
+      return client.getQueryState(zones)!.isInvalidated
     }
-    const change = (state: string) => ({ id: "c1", state })
-    expect(isNewEnd(client, change("needs_repair"), ["cloudflare"])).toBe(true)
-    expect(["needs_repair", "undoing", "needs_repair", "undoing", "reverted", "reverted"].map(rereads)).toEqual([false, false, true, false, true, false])
-    // The other way round, and for what the stream does not reread itself.
-    expect([isNewEnd(client, change("reverted"), ["cloudflare"]), isNewEnd(client, change("reverted"), ["resource", "h1"])]).toEqual([false, true])
-    expect(isNewEnd(evtConnect().client, change("reverted"), ["cloudflare"])).toBe(true)
+    const stream = (state: string) => stale(() => source.emit("change", { hostId: "", changeId: "c1", action: "cloudflare.record.create", state, updatedAt: "2026-12-22T12:00:00Z" }))
+    const dialog = (state: string, id = "c1") => stale(() => refetchAfter(client, { id, state }, [["cloudflare"]]))
+    expect([dialog("needs_repair"), stream("needs_repair")]).toEqual([true, false])
+    // What follows is another end, also when it is called the same.
+    expect(["undoing", "needs_repair", "undoing", "reverted", "reverted"].map(stream)).toEqual([false, true, false, true, false])
+    expect([dialog("reverted"), dialog("reverted", "c2")]).toEqual([false, true])
+    // A dialog that shows nothing of Cloudflare leaves that to the stream, and has its own read each time.
+    for (const _ of ["first", "again"]) {
+      client.setQueryData(["resource", "h1", "hostinfo.summary"], {})
+      refetchAfter(client, { id: "c1", state: "failed" }, [["resource", "h1"]])
+      expect(client.getQueryState(["resource", "h1", "hostinfo.summary"])!.isInvalidated).toBe(true)
+    }
+    expect(stream("failed")).toBe(true)
   })
 
   test.each<[string, string]>([
