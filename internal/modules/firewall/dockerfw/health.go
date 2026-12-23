@@ -52,7 +52,8 @@ type HealthInput struct {
 	// Interfaces is every interface name present on the host.
 	Interfaces []string
 	// UFWOff is true while the integration is on and UFW is not. Gate is true
-	// while Darkpanel's nftables table is loaded, which filters without UFW.
+	// while Darkpanel's nftables table is loaded, which filters what is forwarded
+	// without UFW.
 	UFWOff, Gate bool
 	// SetIn and AlsoIn are the files that both name Docker's backend, and OwnLine is
 	// true when Darkpanel wrote what stands in the first.
@@ -160,8 +161,11 @@ func hlUFWOff(in HealthInput) []Issue {
 		return nil
 	}
 	detail := "Published ports are open to everyone."
-	if in.Gate {
-		detail = "Darkpanel's table still filters published ports."
+	switch rs := in.Loaded[fwstate.V4]; {
+	case in.Gate:
+		detail = "Darkpanel's table still filters published ports, but for those that docker-proxy serves: they are open to everyone."
+	case rs != nil && rs.Table("filter") != nil && rs.Table("filter").Chain(ChainBindings) != nil:
+		detail = "Darkpanel's rules still filter published ports until the next start of the host, but for those that docker-proxy serves: they are open to everyone."
 	}
 	return []Issue{{Level: Degraded, Reason: "UFW is off.", Detail: detail}}
 }

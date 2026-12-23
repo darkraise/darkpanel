@@ -376,7 +376,7 @@ func TestHealthNFT(t *testing.T) {
 		"nft does not list a table": {func(_ *testing.T, h *nbHost) { h.unlisted() }, []dockerfw.Issue{degraded("Docker's tables could not be read.",
 			"ip docker-bridges: exec: timed out. Who reaches published ports cannot be told until nft lists them.", false, "")}},
 		"UFW is off": {func(t *testing.T, h *nbHost) { h.off(t) }, []dockerfw.Issue{
-			degraded("UFW is off.", "Darkpanel's table still filters published ports.", false, "")}},
+			degraded("UFW is off.", "Darkpanel's table still filters published ports, but for those that docker-proxy serves: they are open to everyone.", false, "")}},
 		"UFW leaves IPv6 out": {func(_ *testing.T, h *nbHost) {
 			h.write("/etc/default/ufw", []byte(strings.Replace(nbRecorded(t, "files/etc/default/ufw"), "IPV6=yes", "IPV6=no", 1)))
 		}, []dockerfw.Issue{degraded("IPV6=no in /etc/default/ufw: UFW drops the IPv6 traffic of Docker network routed6", "", false, ""),
@@ -830,8 +830,14 @@ func TestDockerStatusIPTables(t *testing.T) {
 	}
 	h.loaded = kernel
 	h.write("/etc/ufw/ufw.conf", []byte("ENABLED=no\nLOGLEVEL=low\n"))
-	want := []dockerfw.Issue{{Level: dockerfw.Degraded, Reason: "UFW is off.", Detail: "Published ports are open to everyone."}}
-	if ds := h.status(t); ds.Health != "degraded" || !slices.Equal(ds.Issues, want) || !slices.Equal(reasons(ds), []string{"UFW is off"}) {
-		t.Errorf("UFW is off: health %s, issues %+v, networks %q", ds.Health, ds.Issues, reasons(ds))
+	for detail, loaded := range map[string]*netfilter.Ruleset{
+		"Darkpanel's rules still filter published ports until the next start of the host, but for those that docker-proxy serves: they are open to everyone.": kernel.V4,
+		"Published ports are open to everyone.": deeSave(t, "v4"),
+	} {
+		h.loaded.V4 = loaded
+		want := []dockerfw.Issue{{Level: dockerfw.Degraded, Reason: "UFW is off.", Detail: detail}}
+		if ds := h.status(t); ds.Health != "degraded" || !slices.Equal(ds.Issues, want) || !slices.Equal(reasons(ds), []string{"UFW is off"}) {
+			t.Errorf("UFW is off: health %s, issues %+v, networks %q", ds.Health, ds.Issues, reasons(ds))
+		}
 	}
 }
