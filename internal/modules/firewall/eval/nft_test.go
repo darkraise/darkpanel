@@ -190,16 +190,12 @@ func TestNFTCaptureDecisions(t *testing.T) {
 		for state, edit := range nfStates {
 			st := nfLoaded(t, system, edit)
 			for _, a := range asks {
-				if a.Got[state] == "ENETUNREACH" {
+				if a.From == "internal" && a.Got[state] == "ENETUNREACH" {
 					continue // the container has no way out, so no packet came
 				}
 				p := a.packet(t, route)
 				got := Evaluate(st.Evaluated(p.Family, true), p, route)
 				ok := (a.Got[state] == "answer") == (got.Verdict == fwstate.Accept) && got.Verdict != fwstate.Unknown
-				if p.Dst.String() == "172.24.0.2" {
-					// Docker names the interfaces it trusts there in a set.
-					ok = got.Verdict == fwstate.Unknown && strings.Contains(got.Reason, `set of "iifname"`)
-				}
 				if !ok || a.Got[state] == "" {
 					t.Errorf("%s, %s, %s: %s by %s (%s), and what came was %q", system, state, a.Name, got.Verdict, got.Decided, got.Reason, a.Got[state])
 				}

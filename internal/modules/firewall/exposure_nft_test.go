@@ -129,3 +129,11 @@ func TestExposureOnNFTables(t *testing.T) {
 		t.Errorf("view %+v, want SSH open and a note for what is unread", v)
 	}
 }
+
+// TestExposureKnowsDocker: everything that Docker loads on a recorded host is known,
+// the rule of a network with trusted host interfaces too, so no note says otherwise.
+func TestExposureKnowsDocker(t *testing.T) {
+	if v := deeRead[ExposureView](t, nbNewHost(t).deeHost, "firewall.exposure"); slices.ContainsFunc(v.Notes, func(n string) bool { return strings.Contains(n, "Docker") }) {
+		t.Errorf("notes %q, want none about Docker's tables", v.Notes)
+	}
+}

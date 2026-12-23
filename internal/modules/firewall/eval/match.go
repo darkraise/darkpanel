@@ -2,6 +2,7 @@ package eval
 
 import (
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,6 +35,14 @@ func (w *walker) module(t *netfilter.Table, m netfilter.Match) (tri, string) {
 	switch m.Module {
 	case "comment":
 		return yes, ""
+	case "iifname", "oifname":
+		at := w.in
+		if m.Module == "oifname" {
+			at = w.out
+		}
+		return w.options(m, func(o netfilter.Option) (tri, string) {
+			return toTri(slices.ContainsFunc(o.Values, func(name string) bool { return ifaceMatch(netfilter.NameMatch{Name: name}, at) })), ""
+		})
 	case "tcp", "udp":
 		if !sameProto(m.Module, w.pkt.Proto) {
 			return no, ""

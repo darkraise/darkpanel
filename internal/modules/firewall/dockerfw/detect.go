@@ -375,65 +375,27 @@ func RawMissingNFT(nft *fwstate.DockerNFT, facts Facts, direct, noIP6 bool) (mis
 }
 
 // detNFTDrops reports whether r drops what is for addr and does not arrive on
-// iface: everything, or with a proto the packets for one port of it.
+// iface: everything, or with a proto the packets for one port of it. For a network
+// with trusted host interfaces Docker names a set that iface is one of.
 func detNFTDrops(r netfilter.Rule, addr netip.Addr, iface, proto string, port uint16) bool {
-	if r.Target.Name != "DROP" || r.Target.Chain || r.Source.Prefix.IsValid() || r.Out.Name != "" ||
-		r.Dest.Neg || r.Dest.Prefix != netip.PrefixFrom(addr, addr.BitLen()) || r.Proto != (netfilter.NameMatch{Name: proto}) {
+	but := netfilter.NameMatch{Name: iface, Neg: true}
+	if r.Opaque() || r.Target.Name != "DROP" || r.Target.Chain || r.Source.Prefix.IsValid() || r.Out.Name != "" ||
+		r.Dest.Neg || r.Dest.Prefix != netip.PrefixFrom(addr, addr.BitLen()) || r.Proto != (netfilter.NameMatch{Name: proto}) || r.In.Name != "" && r.In != but {
 		return false
 	}
-	if set, ok := detNFTSet(r); ok != r.Opaque() || r.Opaque() && !slices.Contains(set, strconv.Quote(iface)) ||
-		!r.Opaque() && r.In != (netfilter.NameMatch{Name: iface, Neg: true}) {
-		return false
-	}
-	ports := 0
+	set, ports := false, 0
 	for _, m := range r.Matches {
 		switch {
 		case m.Module == "comment":
+		case m.Module == "iifname" && len(m.Options) == 1 && m.Options[0].Neg && slices.Contains(m.Options[0].Values, iface):
+			set = true
 		case m.Module == "multiport" && len(m.Options) == 1 && !m.Options[0].Neg && slices.Equal(m.Options[0].Values, []string{strconv.Itoa(int(port))}):
 			ports++
 		default:
 			return false
 		}
 	}
-	return proto == "" && ports == 0 || proto != "" && ports == 1
-}
-
-var detNFTSetRe = lazyregexp.New(`(?:^| )iifname != \{ ([^{}]*) \}`)
-
-// detNFTSet are the interfaces, in quotes, that a rule names as a set from which
-// it does not take packets. Docker writes one for a network with trusted host
-// interfaces. ok is false for a rule without one, or in which more is unread.
-func detNFTSet(r netfilter.Rule) (names []string, ok bool) {
-	m := detNFTSetRe.FindStringSubmatch(r.Text)
-	if m == nil || len(r.Unsupported) != 1 || r.In.Name != "" {
-		return nil, false
-	}
-	return strings.Split(m[1], ", "), true
-}
-
-// UnreadNFT names what Darkpanel does not know of Docker's tables, but for the
-// rules that keep other hosts from the containers of a network with trusted host
-// interfaces: these decide nothing about a published port.
-func UnreadNFT(nft *fwstate.DockerNFT) []string {
-	if nft == nil {
-		return nil
-	}
-	known := *nft
-	for _, t := range []**netfilter.Table{&known.Docker4, &known.Docker6} {
-		if *t == nil {
-			continue
-		}
-		cut := **t
-		cut.Chains = slices.Clone(cut.Chains)
-		if raw := cut.Chain(detNFTRaw); raw != nil {
-			raw.Rules = slices.DeleteFunc(slices.Clone(raw.Rules), func(r netfilter.Rule) bool {
-				_, set := detNFTSet(r)
-				return set && r.Target.Name == "DROP" && r.Dest.Prefix.IsValid() && !r.Dest.Neg
-			})
-		}
-		*t = &cut
-	}
-	return known.Unread()
+	return set == (r.In.Name == "") && (proto == "" && ports == 0 || proto != "" && ports == 1)
 }
 
 // detHasDrop reports whether rules hold a DROP of traffic to addr that does

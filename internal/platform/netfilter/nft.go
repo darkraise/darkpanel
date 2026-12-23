@@ -271,6 +271,28 @@ func nftIface(t token) (name string, ok bool) {
 	return t.text, true
 }
 
+// nftIfaces reads the names in a set of interfaces, of which what asks. iptables
+// has no such match, so it stands in the rule as a module of nft's name.
+func nftIfaces(what string, toks []token) (names []string, ok bool) {
+	if what != "iifname" && what != "oifname" || len(toks)%2 == 0 {
+		return nil, false
+	}
+	for i, t := range toks {
+		if i%2 == 1 {
+			if t.quoted || t.text != "," {
+				return nil, false
+			}
+			continue
+		}
+		name, ok := nftIface(t)
+		if !ok {
+			return nil, false
+		}
+		names = append(names, name)
+	}
+	return names, true
+}
+
 // rule translates the rule of the words toks. It is one opaque rule when a part
 // of it is not understood, and none when it is of the other family.
 func (p *nftParser) rule(toks []token, text string) []Rule {
@@ -402,10 +424,15 @@ func (p *nftParser) rule(toks []token, text string) []Rule {
 		}
 		if word(i) == "{" {
 			end := slices.IndexFunc(toks[i:], func(t token) bool { return !t.quoted && t.text == "}" })
-			switch {
-			case end < 0:
+			if end < 0 {
 				return unread("nft set of " + strconv.Quote(what))
-			case what != "icmp type" && what != "icmpv6 type":
+			}
+			if names, ok := nftIfaces(what, toks[i+1:i+end]); ok {
+				match(what, Option{Name: what, Neg: neg, Values: names})
+				i += end + 1
+				continue
+			}
+			if what != "icmp type" && what != "icmpv6 type" {
 				r.Unsupported = append(r.Unsupported, "nft set of "+strconv.Quote(what))
 				i += end + 1
 				continue

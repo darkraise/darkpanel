@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -27,8 +26,7 @@ func nfRead(t *testing.T, path string, v6 bool) (*Table, map[string]NFTHook) {
 }
 
 // TestParseNFTCaptures: what the nft of five systems lists of Docker's tables
-// and of Darkpanel's is read whole. Only a rule on a set of interfaces is not,
-// and it still says what was understood of it.
+// and of Darkpanel's is read whole.
 func TestParseNFTCaptures(t *testing.T) {
 	want := map[string]string{ // a rule as it is listed, without its counter, and what it is in iptables
 		`iifname != "docker0" ip daddr 203.0.113.1 tcp dport 8082 dnat to 172.17.0.2:80 comment "DNAT"`:   "-d 203.0.113.1/32 ! -i docker0 -p tcp -m multiport --dports 8082 -m comment --comment DNAT -j DNAT --to-destination 172.17.0.2:80",
@@ -43,6 +41,8 @@ func TestParseNFTCaptures(t *testing.T) {
 		`ct state established,related accept`:                                                             "-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
 		`iifname != "br-" ip6 saddr != fe80::/10 tcp dport 8443 dnat to [fd00:dead::2]:80 comment "DNAT"`: "! -s fe80::/10 ! -i br- -p tcp -m multiport --dports 8443 -m comment --comment DNAT -j DNAT --to-destination [fd00:dead::2]:80",
 		`meta l4proto ipv6-icmp accept comment "ICMP"`:                                                    "-p ipv6-icmp -m comment --comment ICMP -j ACCEPT",
+
+		`ip daddr 172.24.0.2 iifname != { "ext0", "vtrusting", "tailscale0" } drop comment "DROP DIRECT ACCESS"`: `-d 172.24.0.2/32 -m iifname ! --iifname ext0 vtrusting tailscale0 -m comment --comment "DROP DIRECT ACCESS" -j DROP`,
 	}
 	seen := map[string]bool{}
 	for _, system := range []string{"debian-12", "debian-13", "ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04"} {
@@ -105,10 +105,8 @@ func TestParseNFTCaptures(t *testing.T) {
 					t.Errorf("%s: %q gave the rules %+v", path, line, rules)
 					continue
 				}
-				if set := strings.Contains(line, "{"); set != rules[0].Opaque() {
+				if rules[0].Opaque() {
 					t.Errorf("%s: %q is unread: %q", path, line, rules[0].Unsupported)
-				} else if set && (len(rules) != 1 || !rules[0].Dest.Prefix.IsValid() || rules[0].Target.Name != "DROP" || !slices.Equal(rules[0].Unsupported, []string{`nft set of "iifname"`})) {
-					t.Errorf("%s: %q gave %+v, want what stands beside the set", path, line, rules)
 				}
 				if bridge := "br-"; strings.Contains(line, `"`+bridge) && strings.Contains(line, "ip6 saddr") {
 					line = line[:strings.Index(line, bridge)+3] + line[strings.Index(line, bridge)+15:]
@@ -138,6 +136,16 @@ func TestParseNFTCaptures(t *testing.T) {
 	for line := range want {
 		if !seen[line] {
 			t.Errorf("no system has the rule %q", line)
+		}
+	}
+	// A set of anything but plain names of interfaces is not read.
+	for _, set := range []string{`iifname { "a" "b" }`, `iifname { "a", }`, `iifname { }`, `iifname { "a", b }`, `iifname { "a+" }`, `ip saddr { 10.0.0.1, 10.0.0.2 }`} {
+		table, _, err := ParseNFT(strings.NewReader("table ip t {\n\tchain c {\n\t\t"+set+" drop\n\t}\n}\n"), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rules := table.Chains[0].Rules; len(rules) != 1 || !rules[0].Opaque() || rules[0].Target.Name != "DROP" {
+			t.Errorf("%q gave %+v, want it unread beside what is understood", set, rules)
 		}
 	}
 	// Docker 29.10.2 writes these for options that no recorded host has.
