@@ -280,7 +280,7 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 		return rep, err
 	}
 	if gate == nil || gate.File == nil {
-		gateErr = f.settleGate(ctx, env, gate, after)
+		gateErr = f.undoGate(ctx, env, snap, after, emergency != nil || rec.Emergency != nil)
 	}
 	if gateErr != nil {
 		return rep, fmt.Errorf("firewall: restore Darkpanel's table for Docker: %w", gateErr)

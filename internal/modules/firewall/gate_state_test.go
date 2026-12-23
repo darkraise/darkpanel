@@ -84,19 +84,24 @@ func gsRoutes(h *gnHost) []string {
 
 // TestRestoreAcrossBackends: a restored snapshot gives the host the rules of the
 // backend that Docker uses now, whichever it used when the snapshot was taken, and
-// its undo what was there before.
+// its undo, as a whole or step by step, what was there before. Only the gate stays
+// where Docker uses nftables.
 func TestRestoreAcrossBackends(t *testing.T) {
-	const logging = "firewall.logging.set"
-	onNFT := func(h *gnHost, when string, is bool) {
+	const logging, edited = "firewall.logging.set", "/etc/ufw/before.rules"
+	onNFT := func(h *gnHost, when string, is, gate bool) {
 		t.Helper()
-		h.hasGate(t, when, is)
+		h.hasGate(t, when, gate)
 		h.hasLine(t, when, is)
 		routes, chains := gsRoutes(h), deeOwnedChains(h.deeHost)
 		if is != (len(routes) == 0) || is != (len(chains) == 0) || is == (deeBindingLine(h.deeHost, h.deeAddr(t, "web")) != "") {
 			t.Errorf("%s: routed rules %q, chains %q; want those of nftables: %t", when, routes, chains, is)
 		}
 	}
-	for policy, note := range map[string]string{"DROP": "", "ACCEPT": "allow"} {
+	for _, tt := range []struct {
+		policy, note string
+		steps        bool
+	}{{"DROP", "", false}, {"DROP", "", true}, {"ACCEPT", "allow", false}, {"ACCEPT", "allow", true}} {
+		policy, note := tt.policy, tt.note
 		h := gnOnIPTables(t)
 		if policy == "ACCEPT" {
 			h.byHand(t, "default allow routed")
@@ -108,15 +113,21 @@ func TestRestoreAcrossBackends(t *testing.T) {
 		h.toNFT(t)
 		before, files := h.loaded, h.config().Files
 		pv := h.expire(t, gsRestore, `{"id":"`+id+`"}`, func() {
-			onNFT(h, "restored on nftables", true)
+			onNFT(h, "restored on nftables", true, true)
 			h.routedIs(t, "restored on nftables", "DROP", note)
 			gnOrder(t, "restored on nftables", h.log, true)
+			if tt.steps {
+				e := files[edited]
+				e.Data = append(slices.Clone(e.Data), "# edited\n"...)
+				files[edited] = e
+				h.write(edited, e.Data)
+			}
 		})
 		says := "the snapshot's default for routed traffic is allow, and becomes deny, which the Docker integration needs while Docker uses its nftables backend"
 		if slices.Contains(pv.Diff, core.DiffLine{Op: " ", Text: says}) != (note != "") {
 			t.Errorf("restore a snapshot with %s: plan %+v", policy, pv.Diff)
 		}
-		onNFT(h, "undone", false)
+		onNFT(h, "undone", false, true)
 		h.routedIs(t, "undone", policy, "")
 		if diffs := deeKernelDiffs(before, h.loaded); len(diffs) > 0 {
 			t.Errorf("undone: the kernel's chains differ: %+v", diffs)
@@ -134,14 +145,13 @@ func TestRestoreAcrossBackends(t *testing.T) {
 	deeConfirm(t, h.engine(t), logging, `{"level":"high"}`)
 	id, text := h.newest(t), h.read(t, gatePath)
 	h.toIPTables()
-	const edited = "/etc/ufw/before.rules"
 	for when, meanwhile := range map[string]func(){
 		"undone as a whole":   func() {},
 		"undone step by step": func() { h.write(edited, append(h.config().Files[edited].Data, "# edited\n"...)) },
 	} {
 		h.log = nil
 		h.expire(t, gsRestore, `{"id":"`+id+`","manual":true}`, func() {
-			onNFT(h, "restored on iptables", false)
+			onNFT(h, "restored on iptables", false, false)
 			gnOrder(t, "restored on iptables", h.log, false)
 			meanwhile()
 		})
@@ -157,7 +167,7 @@ func TestRestoreAcrossBackends(t *testing.T) {
 		}
 	}
 	h.passes(t, "after the undo", []rcApplied{{gnApply, gnNoOps}})
-	onNFT(h, "after the undo and a pass", false)
+	onNFT(h, "after the undo and a pass", false, false)
 }
 
 // gsRepair repairs the change c1 with outcome, or none for "".
@@ -249,7 +259,7 @@ func TestStateRepairGate(t *testing.T) {
 }
 
 // TestSnapshotFields: an older agent reads a snapshot with what this one adds, and
-// a snapshot without that restores no gate and no note.
+// a snapshot without that restores no note and, where Docker uses iptables, no gate.
 func TestSnapshotFields(t *testing.T) {
 	// The type of the last release.
 	type released struct {
@@ -289,9 +299,14 @@ func TestSnapshotFields(t *testing.T) {
 	if err := json.Unmarshal(mustJSON(old), &s.State); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restore(ctx, h.env(), h.fw().d, s); err != nil {
-		t.Fatal(err)
+	for _, nft := range []bool{true, false} {
+		if !nft {
+			h.toIPTables()
+		}
+		if _, err := restore(ctx, h.env(), h.fw().d, s); err != nil {
+			t.Fatal(err)
+		}
+		h.hasGate(t, "an older snapshot restored", nft)
+		h.routedIs(t, "an older snapshot restored", "DROP", "")
 	}
-	h.hasGate(t, "an older snapshot restored", false)
-	h.routedIs(t, "an older snapshot restored", "DROP", "")
 }

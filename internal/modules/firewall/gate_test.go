@@ -608,14 +608,21 @@ func TestDisableMarkLine(t *testing.T) {
 
 // TestMarkLineUndo: an undo step by step, because a file has been edited in the
 // time to confirm, leaves UFW's line for the mark as it was before, and with it
-// the chains of the block that a change of Docker's backend had taken out.
+// the chains of the block that a change of Docker's backend had taken out. That is so
+// as well where the change has set UFW's default for routed traffic, for which ufw
+// restarts UFW by itself. The gate stays where Docker uses nftables and the
+// integration is on.
 func TestMarkLineUndo(t *testing.T) {
 	const disable = "firewall.docker.disable"
-	for action, tt := range map[string]struct {
-		host  func(*testing.T) *gnHost
-		input string
-	}{pkOn: {gnNewHost, `{}`}, disable: {gnOn, `{}`}, gnApply: {gnSwitched, gnNoOps}} {
-		h := tt.host(t)
+	allowed := func(h *gnHost) *gnHost { h.byHand(t, "default allow routed"); return h }
+	for _, tt := range []struct {
+		action, input string
+		host          func(*testing.T) *gnHost
+	}{
+		{pkOn, `{}`, gnNewHost}, {pkOn, `{}`, rdAllow}, {disable, `{}`, gnOn}, {gnApply, gnNoOps, gnSwitched},
+		{pkRepair, `{}`, func(t *testing.T) *gnHost { return allowed(gnSwitched(t)) }},
+	} {
+		h, action := tt.host(t), tt.action
 		before, files := h.loaded, h.config().Files
 		const edited = "/etc/ufw/before.rules"
 		data := append(slices.Clone(files[edited].Data), "# edited\n"...)
@@ -640,7 +647,10 @@ func TestMarkLineUndo(t *testing.T) {
 				t.Errorf("%s undone: %s is not as before", action, p)
 			}
 		}
-		h.hasGate(t, action+" undone", action == disable)
+		if s, err := h.fw().status(t.Context(), h.env()); err != nil || !s.InSync {
+			t.Errorf("%s undone: the host is out of sync: %+v, %v", action, s.OutOfSync, err)
+		}
+		h.hasGate(t, action+" undone", action != pkOn)
 	}
 }
 

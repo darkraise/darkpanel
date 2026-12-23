@@ -53,7 +53,7 @@ func inverse(ctx context.Context, env core.Env, d deps, snap snapshot, e core.Ef
 		// found: a table that was not the one of its file has no text.
 		cur, err := d.readLoaded(ctx, env)
 		if err == nil {
-			err = fw{d: d}.settleGate(ctx, env, snap.State.Gate, cur)
+			err = fw{d: d}.undoGate(ctx, env, snap, cur, false)
 		}
 		if err != nil {
 			return fmt.Errorf("firewall: undo effect %d (%s): %w", e.Seq, e.Resource, err)

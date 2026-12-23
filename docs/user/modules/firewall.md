@@ -237,6 +237,11 @@ change completely and the host as it stands would cut a flow you depend on, the
 module restores the whole snapshot even over those edits, because keeping you
 connected comes first.
 
+One thing can stay after a revert. While the Docker integration is on and Docker
+uses nftables, Darkpanel's table for Docker stays loaded, with the container
+rules from before the change. Without it a source that a rule denies would reach
+its port after the next start of the host.
+
 When a revert cannot finish, the change becomes `needs_repair`. Run
 `darkpanel change repair <id>`; it plans `firewall.state.repair`. Its option
 `outcome` is `restore`, the default, which returns the host to the snapshot,

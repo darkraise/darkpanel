@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -39,6 +40,8 @@ const (
 	gateAbsent  = "absent"
 	// gateName is what plans and errors call the gate.
 	gateName = "Darkpanel's table for Docker"
+	// undoAsksDocker is how long an undo waits for Docker's answer.
+	undoAsksDocker = 5 * time.Second
 	// gateBase is the chain of the gate that every forwarded packet enters.
 	gateBase = "gate"
 	// gateRemoval is how the text of every gate begins. By itself it removes the
@@ -546,6 +549,53 @@ func (f fw) settleGate(ctx context.Context, env core.Env, was *snapshotGate, cur
 	}
 	if now.file.Present {
 		return writeGate(ctx, env, nil)
+	}
+	return nil
+}
+
+// undoGate is settleGate at the end of the undo of a change whose snapshot is s, but
+// for a gate that would go although the host needs it by now (gateAfterUndo).
+func (f fw) undoGate(ctx context.Context, env core.Env, s snapshot, cur fwstate.Loaded, emergency bool) error {
+	if g := f.gateAfterUndo(ctx, env, s, cur, emergency); g != nil {
+		err := f.settleGate(ctx, env, g, cur)
+		if err == nil {
+			return nil
+		}
+		env.Log.Warn("firewall: the undo cannot leave Darkpanel's table for Docker loaded", "snapshot", s.ID, "error", err)
+	}
+	return f.settleGate(ctx, env, s.State.Gate, cur)
+}
+
+// gateAfterUndo is the gate that a host has after an undo although the snapshot s has
+// none, nil for that of the snapshot: with the integration on and Docker's rules in
+// nftables, nothing but the gate keeps a denied source out once the host has started
+// anew. It has the rules that the undo has brought back, and the background pass does
+// the rest. While Docker does not answer it is the one that is there, which may know a
+// rule of the change, so an emergency, which is to let the admin in, takes it away.
+func (f fw) gateAfterUndo(ctx context.Context, env core.Env, s snapshot, cur fwstate.Loaded, emergency bool) *snapshotGate {
+	if !s.State.Docker || !s.State.Enabled || s.State.Gate != nil && s.State.Gate.File != nil || !dockerOnNFT(cur) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, undoAsksDocker)
+	defer cancel()
+	cfg, err := f.d.readConfig(f.d.root)
+	var st dockerState
+	if err == nil {
+		st, err = f.dockerState(ctx, env, cur)
+	}
+	switch {
+	case err != nil:
+		env.Log.Warn("firewall: the undo cannot tell what Darkpanel's table for Docker should hold", "snapshot", s.ID, "error", err)
+		now, err := f.hostGate()
+		if err != nil || !now.file.Present || emergency {
+			return nil
+		}
+		return &snapshotGate{File: now.file.Data, Unit: true}
+	case !st.available && emergency:
+		return nil
+	}
+	if text := gateText(cfg, st); text != nil {
+		return &snapshotGate{File: text, Unit: true}
 	}
 	return nil
 }
