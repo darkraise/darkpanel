@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +33,7 @@ const (
 	configHashLabel = "com.docker.compose.config-hash"
 	serviceLabel    = "com.docker.compose.service"
 	oneOffLabel     = "com.docker.compose.oneoff"
+	dependsLabel    = "com.docker.compose.depends_on"
 )
 
 // ComposeUpdateInput names the project to update.
@@ -41,15 +44,16 @@ type ComposeUpdateInput struct {
 
 // ComposeUpdated is the output of docker.compose.update.
 type ComposeUpdated struct {
-	Project string   `json:"project"`
-	Changed []string `json:"changed" jsonschema_description:"The services that run another image now."`
+	Project  string   `json:"project"`
+	Services []string `json:"services" jsonschema_description:"The services the update acted on: those that ran, and the jobs whose end one of them waits for."`
+	Changed  []string `json:"changed" jsonschema_description:"The services that run another image now."`
 }
 
 func (k dk) composeUpdate() core.ActionDef {
 	return core.DefineTask[ComposeUpdateInput, ComposeUpdated](core.ActionSpec{
 		Name: ID + ".compose.update", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
-		Summary: "Pull the images of a Compose project and recreate the containers whose image changed; when they do not run " +
-			"healthy, the images they ran are put back.",
+		Summary: "Pull the images of the services of a Compose project that run and recreate the containers whose image changed; when " +
+			"they do not run healthy, the images they ran are put back.",
 		LockKeys: []string{lockKey}, LockKeysFor: composeLockKeys, LockKeyPrefixes: []string{composeKeyPrefix},
 		MinScope: core.ScopeOperate, ApplyTimeout: 30 * time.Minute,
 	}, composeUpdateHandler{k: k})
@@ -59,81 +63,155 @@ func (k dk) composeUpdate() core.ActionDef {
 // project. Its one effect is the image of each service.
 type composeUpdateHandler struct{ k dk }
 
-func imageDoc(r update.Record) core.StateDoc {
-	if r.Services == nil {
-		r.Services = map[string]update.Image{}
-	}
-	b, _ := json.Marshal(r)
+// updateState is the state of the services that were updated: the image of each,
+// and those with a container that ran before and does not now, which an update
+// that was cut off leaves.
+type updateState struct {
+	update.Record
+	Stopped []string `json:"stopped,omitempty"`
+}
+
+func (s updateState) doc() core.StateDoc {
+	b, _ := json.Marshal(s)
 	return core.StateDoc{State: b}
 }
 
-func updateProject(r composeRun) update.Project {
-	p := r.Project
-	return update.Project{Name: p.Name, Dir: p.Directory, Files: p.Files, EnvFiles: p.EnvFiles, Profiles: r.Profiles}
+// updateVersion is what an update records beside the images before it starts:
+// what the project's files declared then, as one hash, and how many containers
+// of each service ran.
+type updateVersion struct {
+	Declared string         `json:"declared"`
+	Running  map[string]int `json:"running"`
 }
 
 func (k dk) updateDeps(env core.Env) update.Deps {
 	return update.Deps{Exec: env.Exec, Docker: k.d.docker, Lstat: k.d.lstat, ReadFile: k.d.readFile}
 }
 
-// prepareUpdate runs every check of a Compose run on project, with its
-// stored profiles, then refuses a project whose configuration changed. It
-// returns the project's containers and its services, sorted.
-func (k dk) prepareUpdate(ctx context.Context, env core.Env, project string) (composeRun, []dockerapi.ContainerJSON, []string, error) {
-	r, err := k.prepareCompose(ctx, env, ComposeInput{Project: project})
-	if err != nil {
-		return composeRun{}, nil, nil, err
-	}
-	cs, err := k.composeContainersOf(ctx, project)
-	if err != nil {
-		return composeRun{}, nil, nil, err
-	}
-	services, err := k.checkConfigHash(ctx, env, r, cs)
-	if err != nil {
-		return composeRun{}, nil, nil, err
-	}
-	return r, cs, services, nil
+// updateRun is a checked project with the services that an update, or its undo,
+// acts on, sorted, and the containers of the whole project, sorted by name.
+type updateRun struct {
+	composeRun
+	Services   []string
+	Containers []dockerapi.ContainerJSON
 }
 
-// checkConfigHash refuses a project whose containers do not run what its
-// recorded files declare now, and answers its services, sorted. A container of
-// a service the files no longer declare, a service without a container, or one
-// whose container runs another configuration answers
-// docker.compose_config_changed: up would apply configuration nobody reviewed
-// with docker.compose.up.
-func (k dk) checkConfigHash(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) ([]string, error) {
-	stale, err := staleServices(ctx, env, r, cs)
-	if err != nil {
-		return nil, err
-	}
-	changed := func(format string, a ...any) error {
-		return refuse(errcode.DockerComposeConfigChanged, "%s; apply the configuration of project %s with docker.compose.up first, so an "+
-			"update never applies configuration nobody reviewed", fmt.Sprintf(format, a...), r.Project.Name)
-	}
-	seen := map[string]bool{}
+func (r updateRun) project() update.Project {
+	p := r.Project
+	return update.Project{Name: p.Name, Dir: p.Directory, Files: p.Files, EnvFiles: p.EnvFiles, Profiles: r.Profiles, Services: r.Services}
+}
+
+// running is how many containers of each service in cs run.
+func running(cs []dockerapi.ContainerJSON) map[string]int {
+	n := map[string]int{}
 	for _, c := range cs {
-		labels := c.Config.Labels
-		if labels[oneOffLabel] == "True" {
-			continue
-		}
-		service := labels[serviceLabel]
-		if _, ok := stale[service]; !ok {
-			return nil, changed("container %s belongs to service %s, which the project's files no longer declare", containerName(c), service)
-		}
-		seen[service] = true
-	}
-	services := slices.Sorted(maps.Keys(stale))
-	for _, s := range services {
-		if !seen[s] {
-			return nil, changed("service %s has no container", s)
+		if s := serviceOf(c.Config.Labels); s != "" && c.State.Running {
+			n[s]++
 		}
 	}
-	for _, s := range services {
+	return n
+}
+
+// declared is one hash of all that the project's files declare.
+func (r composeRun) declared() string {
+	sum := sha256.Sum256(append([]byte(r.Hash+"\n"), r.Resolved...))
+	return hex.EncodeToString(sum[:])
+}
+
+func (k dk) prepareRun(ctx context.Context, env core.Env, project string) (updateRun, error) {
+	r, err := k.prepareCompose(ctx, env, ComposeInput{Project: project})
+	if err != nil {
+		return updateRun{}, err
+	}
+	cs, err := k.composeContainersOf(ctx, project)
+	return updateRun{composeRun: r, Containers: cs}, err
+}
+
+// prepareUpdate runs every check of a Compose run on project, with its stored
+// profiles, and picks the services to update. An update is another image for
+// what runs: an up that changed more would apply configuration nobody reviewed
+// with docker.compose.up, and one of another service would start it.
+func (k dk) prepareUpdate(ctx context.Context, env core.Env, project string) (updateRun, error) {
+	r, err := k.prepareRun(ctx, env, project)
+	if err != nil {
+		return updateRun{}, err
+	}
+	var cs []serviceContainer
+	for _, c := range r.Containers {
+		if _, ok := r.Config.Services[serviceOf(c.Config.Labels)]; ok {
+			cs = append(cs, serviceContainer{c.Config.Labels, c.State.Running})
+		}
+	}
+	acts := updatedServices(cs)
+	for _, s := range slices.Sorted(maps.Keys(r.Config.Services)) {
+		if acts[s] {
+			r.Services = append(r.Services, s)
+		}
+	}
+	if len(r.Services) == 0 {
+		return updateRun{}, composeUnavailable("no service of project %s runs, and an update leaves those that do not as they are; start the project with docker.compose.up first", project)
+	}
+	return r, k.checkServices(ctx, env, r, "run docker.compose.up on project "+project+" first, whose plan names what it changes: an update changes images alone")
+}
+
+// checkServices refuses a run of r's services when an up would change more of
+// them than their images, or start one without another that it needs. instead
+// says what to do about it.
+func (k dk) checkServices(ctx context.Context, env core.Env, r updateRun, instead string) error {
+	refused := func(format string, a ...any) error {
+		return refuse(errcode.DockerComposeConfigChanged, "%s; %s", fmt.Sprintf(format, a...), instead)
+	}
+	for _, s := range r.Services {
+		declared, ok := r.Config.Services[s]
+		if !ok {
+			return refused("the project's files declare no service %s with its profiles", s)
+		}
+		cs := containersOf(r.Containers, s)
+		if len(cs) == 0 {
+			return refused("service %s has no container", s)
+		}
+		needs := slices.Clone(declared.Shares)
+		for _, c := range cs {
+			needs = append(needs, waitsFor(c.Config.Labels, waitHealthy)...)
+		}
+		for _, n := range needs {
+			if other, ok := r.Config.Services[n]; ok && other.Containers() > 0 && !slices.Contains(r.Services, n) {
+				return refused("service %s does not run, and service %s needs it", n, s)
+			}
+		}
+	}
+	stale, err := staleServices(ctx, env, r.composeRun, r.Containers)
+	if err != nil {
+		return err
+	}
+	for _, s := range r.Services {
+		if stale[s] && slices.Contains(r.Config.Services[s].Keys, "use_api_socket") {
+			return composeUnavailable("service %s has use_api_socket, for which Compose gives a container more than the project's files say, so nothing "+
+				"tells whether it runs what they declare; run docker compose pull and docker compose up -d for project %s on the host", s, r.Project.Name)
+		}
 		if stale[s] {
-			return nil, changed("service %s runs a configuration other than the one the project's files declare now", s)
+			return refused("service %s runs a configuration other than the one the project's files declare now", s)
+		}
+		cs := containersOf(r.Containers, s)
+		differs, err := k.drift(ctx, r.composeRun, s, cs)
+		if err != nil {
+			return err
+		}
+		if len(differs) > 0 {
+			return refused("%s", differs[0])
+		}
+		// The record has one image of each service to put back.
+		images := map[string]bool{}
+		for _, c := range cs {
+			if c.State.Running {
+				images[c.Image] = true
+			}
+		}
+		if len(images) > 1 {
+			return refused("service %s runs two images", s)
 		}
 	}
-	return services, nil
+	return nil
 }
 
 // staleServices has each service the recorded files of r declare now, and
@@ -147,7 +225,7 @@ func staleServices(ctx context.Context, env core.Env, r composeRun, cs []dockera
 	ids, labels := map[string]string{}, map[string][]string{}
 	for _, c := range cs {
 		l := c.Config.Labels
-		if service := l[serviceLabel]; l[oneOffLabel] != "True" {
+		if service := serviceOf(l); service != "" {
 			ids[service] = cmp.Or(ids[service], c.ID)
 			labels[service] = append(labels[service], l[configHashLabel])
 		}
@@ -177,62 +255,76 @@ func staleServices(ctx context.Context, env core.Env, r composeRun, cs []dockera
 	return stale, nil
 }
 
-// asMade is the resolved configuration as Compose makes containers from it: the
-// ID that ids has for a service stands in its place wherever another service
-// uses its network, processes, IPC or volumes.
+// asMade is what Compose hashes of the services when it makes their containers
+// and not in config --hash, as an override of their files: the environment with
+// the values of env files, and the ID that ids has for a service in its place
+// wherever another one uses its network, processes, IPC or volumes.
 func asMade(resolved []byte, ids map[string]string) ([]byte, error) {
-	var cfg map[string]any
+	var cfg struct {
+		Services map[string]map[string]any `json:"services"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(resolved))
 	dec.UseNumber()
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("docker: read the resolved configuration: %w", err)
 	}
-	services, _ := cfg["services"].(map[string]any)
-	var from []string
-	for _, v := range services {
-		s, _ := v.(map[string]any)
+	quote := func(v any) string {
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	var services, from []string
+	for name, s := range cfg.Services {
+		environment := s["environment"]
+		if environment == nil {
+			environment = map[string]any{}
+		}
+		over := []string{`"env_file": !reset []`, `"environment": ` + quote(environment)}
 		for _, key := range []string{"network_mode", "pid", "ipc"} {
 			mode, _ := s[key].(string)
-			if name, ok := strings.CutPrefix(mode, "service:"); ok && ids[name] != "" {
-				s[key] = "container:" + ids[name]
+			if owner, ok := strings.CutPrefix(mode, "service:"); ok && ids[owner] != "" {
+				over = append(over, quote(key)+": "+quote("container:"+ids[owner]))
 			}
 		}
-		volumes, _ := s["volumes_from"].([]any)
-		for i, v := range volumes {
-			ref, _ := v.(string)
-			name, rest, _ := strings.Cut(ref, ":")
-			id := ids[name]
-			if name == "container" {
-				id, _, _ = strings.Cut(rest, ":")
+		if volumes, _ := s["volumes_from"].([]any); len(volumes) > 0 {
+			for i, v := range volumes {
+				ref, _ := v.(string)
+				owner, rest, _ := strings.Cut(ref, ":")
+				id := ids[owner]
+				if owner == "container" {
+					id, _, _ = strings.Cut(rest, ":")
+				}
+				if id != "" {
+					volumes[i], from = id, append(from, id)
+				}
 			}
-			if id != "" {
-				volumes[i], from = id, append(from, id)
-			}
+			over = append(over, `"volumes_from": !override `+quote(volumes))
 		}
+		services = append(services, quote(name)+": {"+strings.Join(over, ", ")+"}")
 	}
 	// Compose reads a bare name in volumes_from as a service, which has to be
 	// there.
-	for _, id := range from {
-		if _, ok := services[id]; !ok {
-			services[id] = map[string]any{"image": "scratch"}
+	slices.Sort(from)
+	for _, id := range slices.Compact(from) {
+		if _, ok := cfg.Services[id]; !ok {
+			services = append(services, quote(id)+`: {"image": "scratch"}`)
 		}
 	}
-	return json.Marshal(cfg)
+	return []byte(`{"services": {` + strings.Join(services, ", ") + `}}`), nil
 }
 
 // composeHashes is what `config --hash *` computes for each service from the
-// files of p, or from resolved in their place. It holds the values of env
-// files, so Compose reads it from its stdin and it is written nowhere.
-func composeHashes(ctx context.Context, env core.Env, p projectRow, profiles []string, resolved []byte) (map[string]string, error) {
-	if resolved != nil {
-		p.Files = []string{"/dev/stdin"}
+// files of p and an override of them, if any. It holds the values of env files,
+// so Compose reads it from its stdin and it is written nowhere.
+func composeHashes(ctx context.Context, env core.Env, p projectRow, profiles []string, override []byte) (map[string]string, error) {
+	if override != nil {
+		p.Files = append(slices.Clone(p.Files), "/dev/stdin")
 	}
 	args := composeArgs(p, profiles, "config", "--hash", "*")
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: composeDockerPath, Args: args, Stdin: resolved})
+	res, err := env.Exec.Run(ctx, core.Cmd{Path: composeDockerPath, Args: args, Stdin: override})
 	if err != nil {
 		return nil, fmt.Errorf("docker: run compose config --hash: %w", err)
 	}
-	if res.ExitCode != 0 && resolved == nil {
+	if res.ExitCode != 0 && override == nil {
 		return nil, composeUnavailable("%s", composeFailureDetail("config", args, res.ExitCode))
 	}
 	unreadable := composeUnavailable("the configuration hashes of project %s could not be read", p.Name)
@@ -273,29 +365,36 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 			return core.PlanOutcome{}, err
 		}
 	}
-	r, cs, services, err := h.k.prepareUpdate(ctx, env, in.Project)
+	r, err := h.k.prepareUpdate(ctx, env, in.Project)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	// The containers run the configuration the files declare, or
-	// prepareUpdate had refused, so their references are the ones pulled.
-	images := map[string]string{}
-	for _, c := range cs {
-		if c.Config.Labels[oneOffLabel] != "True" {
-			images[c.Config.Labels[serviceLabel]] = c.Config.Image
+	diff := planCompose(r.composeRun, "pull, then up -d --no-build of "+strings.Join(r.Services, ", "))
+	for _, s := range r.Services {
+		// The containers run the configuration the files declare, or
+		// prepareUpdate had refused, so their reference is the one pulled.
+		cs := containersOf(r.Containers, s)
+		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + ": " + cs[0].Config.Image + " is pulled, and its container recreated when the image changed"})
+		diff = append(diff, startLines(cs)...)
+	}
+	for _, s := range slices.Sorted(maps.Keys(r.Config.Services)) {
+		if !slices.Contains(r.Services, s) {
+			diff = append(diff, core.DiffLine{Op: " ", Text: "service " + s + " does not run and stays as it is"})
 		}
 	}
-	diff := planCompose(r, "pull, then up -d --no-build")
-	for _, s := range services {
-		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + ": " + images[s] + " is pulled, and its container recreated when the image changed"})
+	for _, c := range r.Containers {
+		s := serviceOf(c.Config.Labels)
+		if _, ok := r.Config.Services[s]; s != "" && !ok {
+			diff = append(diff, core.DiffLine{Op: " ", Text: "container " + containerName(c) + " stays as it is: the project's files declare no service " + s + " with its profiles"})
+		}
 	}
 	diff = append(diff,
-		core.DiffLine{Op: " ", Text: "a recreated container loses its writable layer"},
+		core.DiffLine{Op: " ", Text: "a recreated container loses its writable layer and the networks it was connected to by hand"},
 		core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, the images they ran are tagged again "+
 			"and up runs again", composeHealthWait)},
 		core.DiffLine{Op: " ", Text: "the undo restores the images, not data the new version wrote"},
 	)
-	return core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r, cs)}, nil
+	return core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r.composeRun, r.Containers)}, nil
 }
 
 // updateFree refuses an automatic update of project name as busy while a lock
@@ -344,21 +443,22 @@ func recordComposeAttempt(ctx context.Context, env core.Env, in ComposeUpdateInp
 }
 
 func (h composeUpdateHandler) task(ctx context.Context, env core.Env, in ComposeUpdateInput) (ComposeUpdated, error) {
-	r, _, _, err := h.k.prepareUpdate(ctx, env, in.Project)
+	r, err := h.k.prepareUpdate(ctx, env, in.Project)
 	if err != nil {
 		return ComposeUpdated{}, core.Definite(err)
 	}
 	if err := env.Files.WriteManaged(ctx, "docker", dockerConfigDir, "config.json", []byte("{}\n"), 0o600, 0, 0); err != nil {
 		return ComposeUpdated{}, core.Definite(fmt.Errorf("docker: write %s/config.json: %w", dockerConfigDir, err))
 	}
-	d, p := h.k.updateDeps(env), updateProject(r)
+	d, p := h.k.updateDeps(env), r.project()
 	rec, err := update.Capture(ctx, d, p)
 	if err != nil {
 		return ComposeUpdated{}, core.Definite(err)
 	}
-	resource := updateEffectPrefix + p.Name
+	resource, before := updateEffectPrefix+p.Name, updateState{Record: rec}.doc()
+	before.Version, _ = json.Marshal(updateVersion{Declared: r.declared(), Running: running(r.Containers)})
 	seq, err := env.Effects.Intend(ctx, core.Effect{
-		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true, Before: imageDoc(rec),
+		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true, Before: before,
 	}, nil)
 	if err != nil {
 		return ComposeUpdated{}, err
@@ -370,7 +470,7 @@ func (h composeUpdateHandler) task(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return ComposeUpdated{}, err
 	}
-	if err := env.Effects.Made(ctx, seq, resource, imageDoc(now)); err != nil {
+	if err := env.Effects.Made(ctx, seq, resource, updateState{Record: now}.doc()); err != nil {
 		return ComposeUpdated{}, err
 	}
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
@@ -384,7 +484,7 @@ func (h composeUpdateHandler) task(ctx context.Context, env core.Env, in Compose
 			changed = append(changed, s)
 		}
 	}
-	return ComposeUpdated{Project: p.Name, Changed: changed}, nil
+	return ComposeUpdated{Project: p.Name, Services: p.Services, Changed: changed}, nil
 }
 
 // composeUpdateDetail is err as the operator reads it: its code and
@@ -406,7 +506,7 @@ func (h composeUpdateHandler) putBack(ctx context.Context, env core.Env, p updat
 	if err := update.Rollback(ctx, d, p, rec); err != nil {
 		return err
 	}
-	return update.WaitHealthy(ctx, d.Docker, p.Name, composeHealthWait)
+	return update.WaitHealthy(ctx, d.Docker, p.Name, composeHealthWait, p.Services...)
 }
 
 // failed puts the recorded images back after a failed pull, up or wait,
@@ -428,11 +528,11 @@ func (h composeUpdateHandler) failed(ctx context.Context, env core.Env, p update
 	return errcode.New(code, detail+"; the images the services ran were put back")
 }
 
-// Verify checks that the project's containers run healthy. A failure fails
-// the attempt of an automatic update too, unless the engine is closing: it
-// runs Verify again at its next start.
-func (h composeUpdateHandler) Verify(ctx context.Context, env core.Env, in ComposeUpdateInput, _ ComposeUpdated) error {
-	err := update.WaitHealthy(ctx, h.k.d.docker, in.Project, 0)
+// Verify checks that the containers of what was updated run healthy. A
+// failure fails the attempt of an automatic update too, unless the engine is
+// closing: it runs Verify again at its next start.
+func (h composeUpdateHandler) Verify(ctx context.Context, env core.Env, in ComposeUpdateInput, out ComposeUpdated) error {
+	err := update.WaitHealthy(ctx, h.k.d.docker, in.Project, 0, out.Services...)
 	if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 		code, at := string(errcode.From(err).Code), autoupdate.Stamp(env.Clock.Now())
 		if err := autoupdate.FailAttempt(context.WithoutCancel(ctx), env.DB, in.Project, env.ChangeID, code, at); err != nil {
@@ -442,48 +542,93 @@ func (h composeUpdateHandler) Verify(ctx context.Context, env core.Env, in Compo
 	return err
 }
 
-func updatedProject(e core.Effect) (string, error) {
+// updatedImages is the project of e and the images that doc has of its
+// services.
+func updatedImages(e core.Effect, doc core.StateDoc) (string, update.Record, error) {
 	name, ok := strings.CutPrefix(e.Resource, updateEffectPrefix)
 	if !ok || !composeProjectPattern.MatchString(name) {
-		return "", fmt.Errorf("docker: %q is not a project's update", e.Resource)
+		return "", update.Record{}, fmt.Errorf("docker: %q is not a project's update", e.Resource)
 	}
-	return name, nil
+	var rec update.Record
+	if err := json.Unmarshal(doc.State, &rec); err != nil || len(rec.Services) == 0 {
+		return "", update.Record{}, fmt.Errorf("docker: the recorded images of project %s cannot be read", name)
+	}
+	return name, rec, nil
 }
 
+// Observe reads the images of the services that were updated, and whether they
+// run. One of several containers that has another image than before tells that
+// its service is no longer as it was. Once an update has ended, a service that
+// was stopped since does not stand in the way of its undo. The version, which no
+// inverse restores, is that of e.
 func (h composeUpdateHandler) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
-	name, err := updatedProject(e)
+	name, before, err := updatedImages(e, e.Before)
 	if err != nil {
 		return core.Observation{}, err
 	}
-	rec, err := update.Capture(ctx, h.k.updateDeps(env), update.Project{Name: name})
+	var now updateState
+	now.Record, err = update.Capture(ctx, h.k.updateDeps(env), update.Project{Name: name, Services: slices.Sorted(maps.Keys(before.Services))})
 	if err != nil {
 		return core.Observation{}, err
 	}
-	return core.Observation{Current: imageDoc(rec), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
+	cs, err := h.k.composeContainersOf(ctx, name)
+	if err != nil {
+		return core.Observation{}, err
+	}
+	var then updateVersion
+	_ = json.Unmarshal(e.Before.Version, &then)
+	run := running(cs)
+	for _, s := range slices.Sorted(maps.Keys(before.Services)) {
+		of := containersOf(cs, s)
+		for _, c := range standing(of) {
+			if c.Image != before.Services[s].ID {
+				now.Services[s] = update.Image{ID: c.Image, Ref: c.Config.Image}
+			}
+		}
+		if run[s] < min(then.Running[s], update.Count(of)) {
+			now.Stopped = append(now.Stopped, s)
+		}
+	}
+	if e.State == core.EffectMade {
+		var post updateState
+		if e.Post != nil {
+			_ = json.Unmarshal(e.Post.State, &post)
+		}
+		now.Stopped = post.Stopped
+	}
+	current := now.doc()
+	current.Version = e.Before.Version
+	return core.Observation{Current: current, Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 
-// undoRefusal returns the project and the record an undo of e puts back,
-// or the refusal: the checks of an update, and docker.image_gone when a
-// recorded image was pruned. It only reads, so its refusals are Definite.
-func (h composeUpdateHandler) undoRefusal(ctx context.Context, env core.Env, e core.Effect) (composeRun, update.Record, error) {
-	name, err := updatedProject(e)
-	if err != nil {
-		return composeRun{}, update.Record{}, core.Definite(err)
-	}
+// undoRefusal returns the project and the record an undo of e puts back, or the
+// refusal: the checks of an update, and docker.image_gone when a recorded image
+// was pruned. An update that was cut off leaves containers that match neither
+// side, so files that declare what they did when it began are taken as they are.
+// It only reads, so its refusals are Definite.
+func (h composeUpdateHandler) undoRefusal(ctx context.Context, env core.Env, e core.Effect) (updateRun, update.Record, error) {
 	to := e.Before
 	if e.UndoTo != nil {
 		to = *e.UndoTo
 	}
-	var rec update.Record
-	if err := json.Unmarshal(to.State, &rec); err != nil || len(rec.Services) == 0 {
-		return composeRun{}, update.Record{}, core.Definite(fmt.Errorf("docker: the recorded images of project %s cannot be read", name))
-	}
-	r, _, _, err := h.k.prepareUpdate(ctx, env, name)
+	name, rec, err := updatedImages(e, to)
 	if err != nil {
-		return composeRun{}, update.Record{}, core.Definite(err)
+		return updateRun{}, update.Record{}, core.Definite(err)
 	}
-	if err := update.CheckRollback(ctx, h.k.updateDeps(env), updateProject(r), rec); err != nil {
-		return composeRun{}, update.Record{}, err
+	r, err := h.k.prepareRun(ctx, env, name)
+	if err != nil {
+		return updateRun{}, update.Record{}, core.Definite(err)
+	}
+	r.Services = slices.Sorted(maps.Keys(rec.Services))
+	var then updateVersion
+	if json.Unmarshal(e.Before.Version, &then) != nil || then.Declared != r.declared() {
+		if err := h.k.checkServices(ctx, env, r, "put the project's files back as they were when it was updated, or run docker.compose.up on project "+
+			name+" first: an undo changes images alone"); err != nil {
+			return updateRun{}, update.Record{}, core.Definite(err)
+		}
+	}
+	if err := update.CheckRollback(ctx, h.k.updateDeps(env), r.project(), rec); err != nil {
+		return updateRun{}, update.Record{}, err
 	}
 	return r, rec, nil
 }
@@ -512,5 +657,5 @@ func (h composeUpdateHandler) Inverse(ctx context.Context, env core.Env, e core.
 	if err := env.Files.WriteManaged(ctx, "docker", dockerConfigDir, "config.json", []byte("{}\n"), 0o600, 0, 0); err != nil {
 		return core.InverseResult{}, core.Definite(fmt.Errorf("docker: write %s/config.json: %w", dockerConfigDir, err))
 	}
-	return core.InverseResult{}, h.putBack(ctx, env, updateProject(r), rec)
+	return core.InverseResult{}, h.putBack(ctx, env, r.project(), rec)
 }

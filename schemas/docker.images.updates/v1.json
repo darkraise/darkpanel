@@ -88,7 +88,7 @@
           },
           "updatable": {
             "type": "boolean",
-            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only."
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is."
           }
         },
         "type": "object",
@@ -230,7 +230,7 @@
           },
           "updateAvailable": {
             "type": "boolean",
-            "description": "A container of the project runs another image than the registry has for its reference; a one-off run does not count."
+            "description": "A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count."
           },
           "windowStart": {
             "type": "string",
@@ -250,7 +250,7 @@
           },
           "updateDue": {
             "type": "boolean",
-            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project."
+            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, the project runs, and no change or backup run holds it."
           },
           "lastAttempt": {
             "oneOf": [

@@ -84,6 +84,15 @@ each addition.
   they are refused with `backups.busy` for the volume and the containers that
   its stop-state file names. A container started outside Darkpanel shows in its
   start time, and then the run ends partial and the restore fails.
+- **An image update changes images alone.** `docker.compose.update` runs
+  Compose on the services that run, by name, without the services they depend
+  on and with the number of containers each has
+  (`up -d --no-build --no-deps --scale=<service>=<n> -- <service>`), and
+  refuses what an `up` would change beside the image. It needs `operate` and
+  runs unattended, while `docker.compose.up`, which applies the project's
+  files, needs `admin` and a typed name. Before it starts it records what the
+  files declare, as a hash, so that its undo can tell an edited project from
+  one whose update was cut off.
 - **The `darkpanel-data` network.** Managed database containers join the
   owned bridge network `darkpanel-data` and publish their port on
   `127.0.0.1` only. It is the one owned network others may join: a Compose

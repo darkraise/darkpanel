@@ -84,7 +84,7 @@ func TestCPParseScenarios(t *testing.T) {
 				"api": {Keys: cpKeys("command", "entrypoint", "image", "labels", "networks", "volumes"), Image: "nginx:1.27",
 					Labels: map[string]string{"a": "b", "c": ""}, Networks: cpKeys("shared"), Volumes: cpKeys("plain")},
 				"web": {Keys: cpKeys("command", "configs", "entrypoint", "image", "network_mode", "secrets", "volumes"),
-					Image: "nginx:1.27", Volumes: cpKeys("ext", "other")},
+					Image: "nginx:1.27", Volumes: cpKeys("ext", "other"), Configs: cpKeys("cfg"), Secrets: cpKeys("sec")},
 			},
 			Networks: map[string]Object{"shared": {Keys: cpKeys("external", "ipam", "name"), Name: "my-shared-net", External: true}},
 			Volumes: map[string]Object{
@@ -214,6 +214,88 @@ func TestCPParseContainerRefs(t *testing.T) {
 				t.Errorf("Parse(%s) = %+v, %v; want an error starting with \"compose:\"", tc.in, got, err)
 			}
 		})
+	}
+}
+
+// TestCPParseFiles: the configs and secrets each service is given, and the file
+// of each that has one.
+func TestCPParseFiles(t *testing.T) {
+	got, err := Parse([]byte(`{"services":{"a":{"configs":[{"source":"c"},{"source":"b","target":"/etc/b"},{"source":"c","target":"/x"}],"secrets":[{"source":"s"}]},"b":{}},` +
+		`"configs":{"b":{"name":"p_b","file":"/srv/b.conf"},"c":{"name":"p_c","content":"x"}},"secrets":{"s":{"name":"p_s","environment":"PW"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := got.Services["a"]; !reflect.DeepEqual(s.Configs, cpKeys("b", "c")) || !reflect.DeepEqual(s.Secrets, cpKeys("s")) {
+		t.Errorf("service a is given the configs %q and the secrets %q", s.Configs, s.Secrets)
+	}
+	if got.Configs["b"].File != "/srv/b.conf" || got.Configs["c"].File != "" || got.Secrets["s"].File != "" {
+		t.Errorf("configs %+v, secrets %+v; want the file of b alone", got.Configs, got.Secrets)
+	}
+	for _, in := range []string{`{"configs":{}}`, `{"configs":["c"]}`, `{"secrets":[{"source":1}]}`} {
+		if got, err := Parse([]byte(`{"services":{"a":` + in + `}}`)); err == nil {
+			t.Errorf("Parse of the service %s = %+v, want an error", in, got)
+		}
+	}
+	if got, err := Parse([]byte(`{"configs":{"c":{"file":1}}}`)); err == nil {
+		t.Errorf("Parse of a config whose file is a number = %+v, want an error", got)
+	}
+}
+
+// TestNetworkHashes: Compose 5.1.4 labelled the network it made from this
+// output of its own with the hash.
+func TestNetworkHashes(t *testing.T) {
+	const want = "5bf968850a09f7d19d16c0de7685553531acb722459c23b0c993847da0b806a4"
+	in := `{
+  "networks": {
+    "n": {
+      "name": "m12fxds-x7_n",
+      "ipam": {},
+      "attachable": true,
+      "labels": {
+        "a": "$$b \u003c\u0026\u003e"
+      }
+    }
+  },
+  "services": {}
+}`
+	got, err := NetworkHashes([]byte(in))
+	if err != nil || len(got) != 1 || got["n"] != want {
+		t.Errorf("NetworkHashes = %v, %v; want %s", got, err, want)
+	}
+	if got, err := NetworkHashes([]byte(`{"services":{}}`)); err != nil || len(got) != 0 {
+		t.Errorf("NetworkHashes without a network = %v, %v", got, err)
+	}
+	if _, err := NetworkHashes([]byte(`{"networks":[]}`)); err == nil {
+		t.Error("NetworkHashes read a list of networks")
+	}
+}
+
+// TestCPParseScaleAndShares: how many containers a service declares, by its
+// scale or its deploy section, and the services whose network, processes or IPC
+// it uses, as `docker compose config --format json` prints them.
+func TestCPParseScaleAndShares(t *testing.T) {
+	in := `{"services":{` +
+		`"plain":{"image":"i","network_mode":"host"},"none":{"scale":0},"three":{"deploy":{"replicas":3,"resources":{},"placement":{}}},` +
+		`"both":{"scale":2,"deploy":{"replicas":2}},"limits":{"deploy":{"resources":{"limits":{"memory":"1"}}}},` +
+		`"shares":{"network_mode":"service:plain","pid":"service:none","ipc":"service:plain"}}}`
+	got, err := Parse([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"plain": 1, "none": 0, "three": 3, "both": 2, "limits": 1, "shares": 1} {
+		if n := got.Services[name].Containers(); n != want {
+			t.Errorf("service %s declares %d containers, want %d", name, n, want)
+		}
+	}
+	for name, want := range map[string][]string{"plain": nil, "shares": cpKeys("none", "plain")} {
+		if s := got.Services[name].Shares; !reflect.DeepEqual(s, want) {
+			t.Errorf("service %s shares with %q, want %q", name, s, want)
+		}
+	}
+	for _, in := range []string{`{"scale":"2"}`, `{"scale":-1}`, `{"scale":1.5}`, `{"deploy":[]}`, `{"deploy":{"replicas":"2"}}`} {
+		if got, err := Parse([]byte(`{"services":{"a":` + in + `}}`)); err == nil {
+			t.Errorf("Parse of the service %s = %+v, want an error", in, got)
+		}
 	}
 }
 

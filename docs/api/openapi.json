@@ -11836,10 +11836,18 @@
           },
           "project": {
             "type": "string"
+          },
+          "services": {
+            "description": "The services the update acted on: those that ran, and the jobs whose end one of them waits for.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "project",
+          "services",
           "changed"
         ],
         "type": "object"
@@ -12701,7 +12709,7 @@
             "type": "string"
           },
           "updatable": {
-            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only.",
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is.",
             "type": "boolean"
           },
           "update": {
@@ -12862,11 +12870,11 @@
             "type": "string"
           },
           "updateAvailable": {
-            "description": "A container of the project runs another image than the registry has for its reference; a one-off run does not count.",
+            "description": "A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count.",
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project.",
+            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, the project runs, and no change or backup run holds it.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -13033,7 +13041,7 @@
             "type": "string"
           },
           "updatable": {
-            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only.",
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is.",
             "type": "boolean"
           },
           "update": {
@@ -13194,11 +13202,11 @@
             "type": "string"
           },
           "updateAvailable": {
-            "description": "A container of the project runs another image than the registry has for its reference; a one-off run does not count.",
+            "description": "A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count.",
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project.",
+            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, the project runs, and no change or backup run holds it.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -44193,7 +44201,7 @@
             "token": []
           }
         ],
-        "summary": "Pull the images of a Compose project and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
+        "summary": "Pull the images of the services of a Compose project that run and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
       }
     },
     "/api/v1/hosts/{host}/actions/docker.compose.update/v1/plan": {
@@ -44251,7 +44259,7 @@
             "token": []
           }
         ],
-        "summary": "Pull the images of a Compose project and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
+        "summary": "Pull the images of the services of a Compose project that run and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
       }
     },
     "/api/v1/hosts/{host}/actions/docker.container.inspect/v1/read": {

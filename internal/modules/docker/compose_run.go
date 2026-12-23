@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -96,7 +97,7 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	var services []core.DiffLine
 	switch v.word {
 	case "up":
-		services = upLines(ctx, env, r, cs)
+		services = v.k.upLines(ctx, env, r, cs)
 		diff = append(append(diff, services...),
 			core.DiffLine{Op: " ", Text: "containers are created or recreated; a recreated container loses its writable layer"})
 	case "down":
@@ -125,9 +126,9 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	return out, nil
 }
 
-// upLines names each service that an up gives a container or a new one, by the
-// comparison whose refusal sends an update here: never a value.
-func upLines(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) []core.DiffLine {
+// upLines names what an up changes of each service, by the comparisons whose
+// refusal sends an update here: never a value.
+func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) []core.DiffLine {
 	// The plan does without an answer that takes longer.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -137,15 +138,39 @@ func upLines(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.Con
 		why = "perhaps " + why
 	}
 	var lines []core.DiffLine
+	line := func(op, format string, a ...any) {
+		lines = append(lines, core.DiffLine{Op: op, Text: fmt.Sprintf(format, a...)})
+	}
 	for _, s := range slices.Sorted(maps.Keys(r.Config.Services)) {
-		has := slices.ContainsFunc(cs, func(c dockerapi.ContainerJSON) bool {
-			return c.Config.Labels[serviceLabel] == s && c.Config.Labels[oneOffLabel] != "True"
-		})
+		of := containersOf(cs, s)
+		has, gets := update.Count(of), r.Config.Services[s].Containers()
+		const number = "service %s: the number of its containers changes from %d to %d"
 		switch {
-		case !has:
-			lines = append(lines, core.DiffLine{Op: "+", Text: "service " + s + " has no container"})
-		case err != nil || stale[s]:
-			lines = append(lines, core.DiffLine{Op: "+", Text: "service " + s + ": configuration changed (" + why + ")"})
+		case has == 0 && gets > 0:
+			line("+", "service %s has no container", s)
+		case has < gets:
+			line("+", number, s, has, gets)
+		case has > gets:
+			line("-", number, s, has, gets)
+		}
+		if has == 0 || gets == 0 {
+			continue
+		}
+		if err != nil || stale[s] {
+			line("+", "service %s: configuration changed (%s)", s, why)
+		}
+		if differs, err := k.drift(ctx, r, s, of); err == nil {
+			for _, d := range differs {
+				line("+", "%s", d)
+			}
+		}
+		ref := of[0].Config.Image
+		if img, err := k.d.docker.InspectImage(ctx, ref); err == nil && !stale[s] &&
+			slices.ContainsFunc(of, func(c dockerapi.ContainerJSON) bool { return c.Image != img.ID }) {
+			line("+", "service %s: %s names another image now", s, ref)
+		}
+		if has <= gets {
+			lines = append(lines, startLines(of)...)
 		}
 	}
 	return lines
