@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, test, vi } from "vitest"
 import type { Scope } from "@/api/types"
-import { instanceCreated, instanceDetail, instanceDetailWorst, instancesDefault, instancesUnhealthy, instancesWorst, superuserPassword } from "@/modules/m12-fixtures"
+import { instanceCreated, instanceDetail, instanceDetailMarked, instanceDetailWorst, instancesDefault, instancesUnhealthy, instancesWorst, superuserPassword } from "@/modules/m12-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { DockerMissing } from "./docker-missing"
@@ -69,6 +69,10 @@ const states: [string, Record<string, StubHandler>, Scope, () => Promise<unknown
   ["sheet", {}, "admin", () => sheet()],
   ["sheet of a viewer", {}, "read", () => sheet()],
   ["sheet, worst case", { [GET]: ok(instanceDetailWorst) }, "admin", () => sheet()],
+  ["sheet with marked users", { [GET]: ok(instanceDetailMarked) }, "admin", async () => {
+    await sheet()
+    await screen.findByText("Temporary, made by a restore")
+  }],
   ["sheet loading", { [GET]: hang }, "admin", async () => {
     await press("shop-db")
     await screen.findByRole("status", { name: "Loading the databases and users" })

@@ -34,7 +34,12 @@ export type Access = "owner" | "read-only"
 
 export interface InstanceDetail {
   databases: { name: string; bytes: number }[]
-  users: { name: string; grants: { database: string; access: Access }[] }[]
+  users: {
+    name: string
+    // Only of a user that is no ordinary one.
+    role?: "superuser" | "temporary"
+    grants: { database: string; access: Access }[]
+  }[]
 }
 
 // NewSecret is the output of the changes that make a password.
@@ -99,6 +104,13 @@ export function stateText(i: Instance): string {
 export const inContainers = (i: Instance) => `darkpanel-db-${i.name}:${ENGINES[i.engine]?.port ?? ""}`
 
 export const onHost = (i: Instance) => (i.loopbackPort === undefined ? null : `127.0.0.1:${i.loopbackPort}`)
+
+// What a user is that is no ordinary one. A restore that could not remove its
+// own user leaves it to the next one.
+export const ROLE_STATUS: Record<string, [Status, string]> = {
+  superuser: ["warn", "Superuser"],
+  temporary: ["info", "Temporary, made by a restore"],
+}
 
 const INSTANCE_CHARS = 31
 const IDENT_CHARS = 63

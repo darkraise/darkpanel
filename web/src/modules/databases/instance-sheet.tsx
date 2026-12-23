@@ -9,11 +9,12 @@ import type { Host } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { ReadState, Section, Truncated } from "@/components/section"
 import { UpdatesWait } from "@/components/updates-wait"
+import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
 import { windowText } from "@/lib/update-window"
-import { databasesKey, engineText, inContainers, isUp, manageable, onHost, revealSuperuser, stateText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
+import { databasesKey, engineText, inContainers, isUp, manageable, onHost, revealSuperuser, ROLE_STATUS, stateText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
 import { startOf } from "./reviews"
 
 function ActionsHead() {
@@ -84,37 +85,44 @@ function UsersTable({ instance, detail, admin, onReview, onReset }: { instance: 
           </TableRow>
         </TableHeader>
         <TableBody className={SHEET_BODY}>
-          {detail.users.map(({ name, grants }) => (
-            <TableRow key={name} className={SHEET_ROW}>
-              <TableCell data-label="Name" className={SHEET_CELL}>
-                <span className="font-mono text-xs">
-                  <Truncated text={name} width="18ch" />
-                </span>
-              </TableCell>
-              <TableCell data-label="Access" className={`h-auto py-1 whitespace-normal ${SHEET_CELL}`}>
-                <span className="min-w-0 wrap-anywhere @max-md:text-right">{grants.length === 0 ? "No access" : grants.map((g) => `${g.database} (${g.access})`).join(", ")}</span>
-              </TableCell>
-              {admin && (
-                <TableCell className={manageable(name) ? SHEET_CELL : "@max-md:hidden"}>
-                  {manageable(name) && (
-                    <div className="flex w-full justify-end gap-1">
-                      <Button size="sm" variant="ghost" aria-label={`Reset password of ${name}`} onClick={() => onReset(name)}>
-                        Reset password
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Drop user ${name}`}
-                        onClick={() => onReview({ action: "databases.user.drop", title: `Drop user ${name}`, input: { name: instance.name, user: name }, done: `${name} dropped` })}
-                      >
-                        Drop
-                      </Button>
-                    </div>
-                  )}
+          {detail.users.map(({ name, role, grants }) => {
+            const managed = role === undefined && manageable(name)
+            const mark = ROLE_STATUS[role ?? ""]
+            return (
+              <TableRow key={name} className={SHEET_ROW}>
+                <TableCell data-label="Name" className={`h-auto py-1 ${SHEET_CELL}`}>
+                  <div className="flex min-w-0 flex-col items-start gap-1 @max-md:items-end">
+                    <span className="max-w-full font-mono text-xs">
+                      <Truncated text={name} width="18ch" />
+                    </span>
+                    {mark !== undefined && <StatusPill status={mark[0]} label={mark[1]} />}
+                  </div>
                 </TableCell>
-              )}
-            </TableRow>
-          ))}
+                <TableCell data-label="Access" className={`h-auto py-1 whitespace-normal ${SHEET_CELL}`}>
+                  <span className="min-w-0 wrap-anywhere @max-md:text-right">{grants.length === 0 ? "No access" : grants.map((g) => `${g.database} (${g.access})`).join(", ")}</span>
+                </TableCell>
+                {admin && (
+                  <TableCell className={managed ? SHEET_CELL : "@max-md:hidden"}>
+                    {managed && (
+                      <div className="flex w-full justify-end gap-1">
+                        <Button size="sm" variant="ghost" aria-label={`Reset password of ${name}`} onClick={() => onReset(name)}>
+                          Reset password
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Drop user ${name}`}
+                          onClick={() => onReview({ action: "databases.user.drop", title: `Drop user ${name}`, input: { name: instance.name, user: name }, done: `${name} dropped` })}
+                        >
+                          Drop
+                        </Button>
+                      </div>
+                    )}
+                  </TableCell>
+                )}
+              </TableRow>
+            )
+          })}
         </TableBody>
       </Table>
     </div>

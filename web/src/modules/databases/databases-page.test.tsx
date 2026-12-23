@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change, Scope } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
-import { instanceCreated, instanceDetail, instanceDetailWorst, instancesDefault, instancesUnhealthy, superuserPassword, userPassword } from "@/modules/m12-fixtures"
+import { instanceCreated, instanceDetail, instanceDetailMarked, instanceDetailWorst, instancesDefault, instancesUnhealthy, superuserPassword, userPassword } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import DatabasesRoutes from "./routes"
 
@@ -532,6 +532,18 @@ describe("the instance sheet", () => {
     expect(within(legacy).queryByRole("button")).toBeNull()
     expect(within(within(sheet).getByRole("row", { name: /^App-User/ })).queryByRole("button")).toBeNull()
     expect(within(sheet).getByText("No access")).toBeTruthy()
+  })
+
+  test.each(["admin", "read"] as const)("marks a superuser and a user that a restore left, and offers nothing for them, to %s", async (scope) => {
+    const { user } = setup({ scope, routes: { [GET]: ok(instanceDetailMarked) } })
+    const sheet = await openSheet(user, "shop-db")
+    const row = async (name: RegExp) => {
+      const found = await within(sheet).findByRole("row", { name })
+      return [found.querySelector("[data-status]")?.textContent, within(found).queryAllByRole("button").length]
+    }
+    expect(await row(/^dba/)).toEqual(["Superuser", 0])
+    expect(await row(/^darkpanel-restore-/)).toEqual(["Temporary, made by a restore", 0])
+    expect(await row(/^reporting/)).toEqual([undefined, scope === "admin" ? 2 : 0])
   })
 
   test("adds a database, and refuses one that is there", async () => {
