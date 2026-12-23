@@ -3,6 +3,7 @@ package system
 import (
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -149,11 +150,24 @@ func FuzzParseAptPolicy(f *testing.F) {
 	f.Add([]byte("docker.io:\n  Installed: (none)\n  Candidate: 24.0.7-0ubuntu2\n"))
 	f.Add([]byte("a:\n  Installed: 1\n  Version table:\n     2 500 (phased 10%)\n        500 http://x noble-security/main amd64 Packages\n *** 1 100\n"))
 	f.Add([]byte("a:\n  Installed: 1\n  Version table:\n     2 500\n        500 http://x noble-security/main amd64 Packages\n  Installed:\n"))
+	f.Add([]byte("a:\n  Candidate: 2\n  Version table:\n     2 500\n        500 http://x/../~y  Packages\nLabel: X\nSuite: now\n"))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for name, e := range parseAptPolicy(in) {
 			if name == "" || e.installed == "(none)" || e.candidate == "(none)" ||
 				e.security && (e.installed == "" || !strings.Contains(string(in), "-security")) {
 				t.Errorf("parseAptPolicy(%q)[%q] = %+v", in, name, e)
+			}
+			if e.archive == "" {
+				continue
+			}
+			m := module{d: deps{readHead: func(file string, _ int64) ([]byte, error) {
+				if path.Dir(file) != aptLists {
+					t.Errorf("the release of %q is looked for at %q", e.archive, file)
+				}
+				return in, nil
+			}}}
+			if origin, err := m.originOf(e.archive); err != nil || origin == "" {
+				t.Errorf("originOf(%q) = %q, %v", e.archive, origin, err)
 			}
 		}
 	})

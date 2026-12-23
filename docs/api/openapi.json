@@ -28105,6 +28105,10 @@
           "name": {
             "type": "string"
           },
+          "origin": {
+            "description": "As for an upgradable package; empty when apt does not say.",
+            "type": "string"
+          },
           "reason": {
             "description": "held: on hold; phased: the update does not reach this host yet; blocked: another package stands in the way, for example one on hold that needs the installed version.",
             "type": "string"
@@ -28120,6 +28124,7 @@
         "required": [
           "name",
           "version",
+          "origin",
           "reason",
           "security"
         ],

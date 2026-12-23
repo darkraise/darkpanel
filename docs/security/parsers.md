@@ -117,6 +117,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `system.debVersionCompare` | two Debian package versions | `./internal/modules/system` | `FuzzDebVersionCompare` | - |
 | `system.parseDpkgQuery` | `dpkg-query -W` output | `./internal/modules/system` | `FuzzParseDpkgQuery` | - |
 | `system.parseAptPolicy` | `apt-cache policy` output | `./internal/modules/system` | `FuzzParseAptPolicy` | - |
+| `system.(module).originOf` | an archive in `apt-cache policy` output, and the head of its `Release` file | `./internal/modules/system` | `FuzzParseAptPolicy` | - |
 | `system.readOSRelease` | `/etc/os-release` | `./internal/modules/system` | `FuzzHostFiles` | - |
 | `system.parseUptime` | `/proc/uptime` | `./internal/modules/system` | `FuzzHostFiles` | - |
 | `system.parseRebootPkgs` | `/run/reboot-required.pkgs` | `./internal/modules/system` | `FuzzHostFiles` | - |

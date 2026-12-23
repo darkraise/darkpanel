@@ -58,7 +58,7 @@ systemd:
 	h.file("/var/lib/apt/lists/security.ubuntu.com_ubuntu_dists_jammy-security_InRelease", []byte("Origin: Ubuntu\nSuite: jammy-security\nDate: Wed, 18 Nov 2026 07:00:00 UTC\n"))
 	h.file("/var/lib/darkpanel/system/failed-sources", []byte("https://bad.example stable\n"))
 	out := h.readResource(t, "updates")
-	want := `{"upgradable":[{"name":"curl","from":"7.81.0-1","to":"7.81.0-1ubuntu1.20","origin":"Ubuntu:22.04/jammy-updates","security":false},{"name":"openssl","from":"3.0.2-0ubuntu1.15","to":"3.0.2-0ubuntu1.18","origin":"Ubuntu:22.04/jammy-security","security":true}],"removals":["oldlib"],"heldBack":[{"name":"nginx","version":"1.18.0-6ubuntu14.6","reason":"held","security":false},{"name":"systemd","version":"249.11-0ubuntu3.16","reason":"phased","security":true}],"refreshedAt":"2026-11-19T12:00:00Z","securityArchiveAt":"2026-11-18T07:00:00Z","failedSources":["https://bad.example stable"],"dpkgInterrupted":false}`
+	want := `{"upgradable":[{"name":"curl","from":"7.81.0-1","to":"7.81.0-1ubuntu1.20","origin":"Ubuntu:22.04/jammy-updates","security":false},{"name":"openssl","from":"3.0.2-0ubuntu1.15","to":"3.0.2-0ubuntu1.18","origin":"Ubuntu:22.04/jammy-security","security":true}],"removals":["oldlib"],"heldBack":[{"name":"nginx","version":"1.18.0-6ubuntu14.6","origin":"","reason":"held","security":false},{"name":"systemd","version":"249.11-0ubuntu3.16","origin":"Ubuntu:22.04/jammy-updates","reason":"phased","security":true}],"refreshedAt":"2026-11-19T12:00:00Z","securityArchiveAt":"2026-11-18T07:00:00Z","failedSources":["https://bad.example stable"],"dpkgInterrupted":false}`
 	if out != want {
 		t.Fatalf("updates =\n%s\nwant\n%s", out, want)
 	}
@@ -191,6 +191,9 @@ func TestWhyAptKeepsAPackageBack(t *testing.T) {
 	h := newSysHost(t)
 	h.run(shJoin(aptCache, platform.SystemAptCachePolicy(names)), table("behind", "1", false)+table("blocked", "1", true)+table("foreign:i386", "1", true)+
 		table("late", "1", true)+table("moved", "1", false)+table("native", "1", true)+table("phased", "1", false)+table("pinned", "1", true)+table("replaced", "1", false), 0)
+	for _, suite := range []string{"noble-updates", "noble-security"} {
+		h.file(aptLists+"/archive.ubuntu.com_ubuntu_dists_"+suite+"_InRelease", []byte("Label: Ubuntu\nSuite: "+suite+"\nVersion: 24.04\n"))
+	}
 	// "never" is on hold, but not installed, and "fresh" waits for nothing.
 	h.waiting("", "fresh", "native:i386", "never", "pinned")
 	h.run(shJoin(aptGet, platform.SystemAptRead("dist-upgrade", nil, nil)), `The following packages have been kept back:
@@ -207,9 +210,10 @@ Inst phased [1] (2 Ubuntu:24.04/noble-updates [amd64])
 Remv replaced [1]
 2 upgraded, 0 newly installed, 1 to remove and 7 not upgraded.
 `, 0)
+	const updates, fixes = "Ubuntu:24.04/noble-updates", "Ubuntu:24.04/noble-security"
 	want := []Held{
-		{"behind", "2", "blocked", false}, {"blocked", "2", "blocked", true}, {"foreign:i386", "2", "blocked", true}, {"late", "2", "phased", true},
-		{"native", "2", "blocked", true}, {"native:i386", "2", "held", true}, {"phased", "2", "phased", false}, {"pinned", "2", "held", true}, {"replaced", "2", "blocked", false},
+		{"behind", "2", updates, "blocked", false}, {"blocked", "2", fixes, "blocked", true}, {"foreign:i386", "2", fixes, "blocked", true}, {"late", "2", fixes, "phased", true},
+		{"native", "2", fixes, "blocked", true}, {"native:i386", "2", fixes, "held", true}, {"phased", "2", updates, "phased", false}, {"pinned", "2", fixes, "held", true}, {"replaced", "2", updates, "blocked", false},
 	}
 	got := h.readUpdates(t)
 	if !slices.Equal(got.HeldBack, want) {
@@ -217,6 +221,33 @@ Remv replaced [1]
 	}
 	if len(got.Upgradable) != 1 || got.Upgradable[0].Name != "moved" {
 		t.Errorf("upgradable %+v", got.Upgradable)
+	}
+}
+
+// TestHeldPackagesNameTheirArchive: a package that apt keeps back has the
+// origin that a simulation gives it once it is released. Each archive is one
+// that apt was tried with, as its policy prints it, with its Release file and
+// what the simulation called it.
+func TestHeldPackagesNameTheirArchive(t *testing.T) {
+	for name, c := range map[string]struct{ archive, file, release, want string }{
+		"a suite and a version":     {"http://127.0.0.1:8080/dist stable/main amd64 Packages", "127.0.0.1:8080_dist_dists_stable_InRelease", "Label: Acme Tools\nSuite: stable\nVersion: 2.1\n", "Acme Tools:2.1/stable"},
+		"no version":                {"https://download.docker.com/linux/debian trixie/stable amd64 Packages", "download.docker.com_linux_debian_dists_trixie_InRelease", "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\nLabel: Docker CE\nOrigin: Docker\nSuite: trixie\n", "Docker CE:trixie"},
+		"characters apt writes out": {"http://127.0.0.1:8080/~me/a_b old/updates/main amd64 Packages", "127.0.0.1:8080_%7eme_a%5fb_dists_old_updates_Release", "Label: Me: tools\nSuite: old\n", "Me: tools:old"},
+		"no label":                  {"http://127.0.0.1:8080/nolabel stable/main amd64 Packages", "127.0.0.1:8080_nolabel_dists_stable_Release", "Suite: stable\nVersion: 7\n", "7/stable"},
+		"no suites at all":          {"http://127.0.0.1:8080/flat  Packages", "127.0.0.1:8080_flat_InRelease", "Label: isv:acme:core:v1.33\nArchive: deb\n", "isv:acme:core:v1.33:127.0.0.1"},
+		"a folder for a suite":      {"http://127.0.0.1:8080/dot ./ Packages", "127.0.0.1:8080_dot_._Release", "Label: Dotted\nSuite: now\n", "Dotted:now"},
+		"no Release file":           {"http://127.0.0.1:8080/bare  Packages", "127.0.0.1:8080_bare_Packages", "Package: acme\n", "127.0.0.1"},
+		"a folder of the host":      {"file:/srv/file local/main amd64 Packages", "_srv_file_dists_local_Release", "Label: Local files\nSuite: local\n", "Local files:local"},
+		"a list of mirrors":         {"mirror+file:/etc/apt/mirror.list trixie/main amd64 Packages", "_etc_apt_mirror.list_dists_trixie_InRelease", "Label: Debian\nSuite: stable\nVersion: 13.7\n", "Debian:13.7/stable"},
+	} {
+		h := newSysHost(t)
+		h.file(aptLists+"/"+c.file, []byte(c.release))
+		h.run(shJoin(aptCache, platform.SystemAptCachePolicy([]string{"acme"})), "acme:\n  Installed: 1\n  Candidate: 2\n  Version table:\n"+
+			"     3 1\n          1 http://other.example trixie/main amd64 Packages\n     2 500\n        500 "+c.archive+"\n *** 1 100\n        100 /var/lib/dpkg/status\n", 0)
+		h.waiting("The following packages have been kept back:\n  acme\n0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.\n", "acme")
+		if got := h.readUpdates(t).HeldBack; len(got) != 1 || got[0].Origin != c.want {
+			t.Errorf("%s: %+v, want the origin %q", name, got, c.want)
+		}
 	}
 }
 

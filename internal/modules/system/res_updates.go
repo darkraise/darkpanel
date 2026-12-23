@@ -1,11 +1,14 @@
 package system
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -76,6 +79,7 @@ type Upgradable struct {
 type Held struct {
 	Name     string `json:"name"`
 	Version  string `json:"version"`
+	Origin   string `json:"origin" jsonschema_description:"As for an upgradable package; empty when apt does not say."`
 	Reason   string `json:"reason" jsonschema_description:"held: on hold; phased: the update does not reach this host yet; blocked: another package stands in the way, for example one on hold that needs the installed version."`
 	Security bool   `json:"security" jsonschema_description:"As for an upgradable package."`
 }
@@ -177,16 +181,23 @@ func (m module) readUpdates(ctx context.Context, env core.Env) (Updates, error) 
 		return u
 	}
 	back := map[string]Held{}
+	origins := map[string]string{} // by the archive as the policy prints it
 	for _, n := range kept {
 		p, ok := policy[n]
 		if !ok { // both architectures of a library wait for the same version
 			p = policy[nativeName(n)]
 		}
-		back[n] = Held{Name: n, Version: p.candidate, Reason: "blocked", Security: p.security}
+		if _, ok := origins[p.archive]; !ok && p.archive != "" {
+			if origins[p.archive], err = m.originOf(p.archive); err != nil {
+				return Updates{}, err
+			}
+		}
+		back[n] = Held{Name: n, Version: p.candidate, Origin: origins[p.archive], Reason: "blocked", Security: p.security}
 	}
 	for _, op := range phased.Ops {
 		if op.Kind == "Inst" {
-			back[op.Name] = Held{Name: op.Name, Version: op.To, Reason: "phased", Security: update(op).Security}
+			u := update(op)
+			back[op.Name] = Held{Name: op.Name, Version: op.To, Origin: u.Origin, Reason: "phased", Security: u.Security}
 		}
 	}
 	for _, n := range parseShowhold(b) {
@@ -235,6 +246,63 @@ func upgradable(op SimOp) Upgradable {
 	return u
 }
 
+// originOf is what a simulation calls an archive that the policy prints as
+// "http://archive.ubuntu.com/ubuntu noble/main amd64 Packages": the label,
+// version and suite of its Release file, and its host for what is missing.
+func (m module) originOf(archive string) (string, error) {
+	f := strings.Fields(archive)
+	site := "localhost"
+	if u, err := url.Parse(f[0]); err == nil && u.Hostname() != "" {
+		site = u.Hostname()
+	}
+	_, place, _ := strings.Cut(f[0], ":")
+	place = strings.TrimPrefix(place, "//")
+	switch len(f) {
+	case 4: // it has suites and components
+		place += "/dists/" + path.Dir(f[1])
+	case 3: // it is a folder below the address
+		place += "/" + strings.TrimSuffix(f[1], "/")
+	}
+	for _, name := range []string{"InRelease", "Release"} {
+		head, err := m.d.readHead(aptLists+"/"+listName(place+"/"+name), releaseHead)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("system: read the release of %s: %w", f[0], err)
+		}
+		release, origin := releaseFields(head), ""
+		if label := release["Label"]; label != "" {
+			origin = label + ":"
+		}
+		switch {
+		case release["Suite"] == "":
+			return origin + site, nil
+		case release["Version"] == "":
+			return origin + release["Suite"], nil
+		}
+		return origin + release["Version"] + "/" + release["Suite"], nil
+	}
+	return site, nil
+}
+
+// listName is the name of the file in which apt keeps what it fetched from an
+// address without its scheme.
+func listName(address string) string {
+	var name strings.Builder
+	for i := range len(address) {
+		switch c := address[i]; {
+		case c == '/':
+			name.WriteByte('_')
+		case c <= ' ', c >= 0x7f, strings.IndexByte("\\|{}[]<>\"^~_=!@#$%&*", c) >= 0:
+			fmt.Fprintf(&name, "%%%02x", c)
+		default:
+			name.WriteByte(c)
+		}
+	}
+	return name.String()
+}
+
 // waitingPolicy is apt's policy of the packages that ops would install and of
 // those kept back. apt names in a simulation only the archives of the version
 // it would install, so a security fix that a later update replaces shows in the
@@ -265,12 +333,12 @@ func parseShowhold(out []byte) []string {
 	return names
 }
 
-// policyEntry is one package as apt-cache policy prints it; security says
-// that an archive whose name ends in -security offers a version above the
-// installed one.
+// policyEntry is one package as apt-cache policy prints it. archive is the
+// first that offers the candidate, and security says that an archive whose name
+// ends in -security offers a version above the installed one.
 type policyEntry struct {
-	installed, candidate string
-	security             bool
+	installed, candidate, archive string
+	security                      bool
 }
 
 // aptPolicy reads the policy of names from apt-cache policy; "(none)" reads
@@ -305,7 +373,14 @@ func parseAptPolicy(b []byte) map[string]policyEntry {
 		e := out[cur]
 		switch {
 		case strings.HasPrefix(line, "       "): // "500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages"
-			if f := strings.Fields(line); len(f) > 2 && e.installed != "" && debVersionCompare(version, e.installed) > 0 {
+			f := strings.Fields(line)
+			if len(f) < 3 { // dpkg's own record
+				break
+			}
+			if version == e.candidate {
+				e.archive = cmp.Or(e.archive, strings.Join(f[1:], " "))
+			}
+			if e.installed != "" && debVersionCompare(version, e.installed) > 0 {
 				suite, _, _ := strings.Cut(f[2], "/")
 				e.security = e.security || strings.HasSuffix(suite, "-security")
 			}
@@ -408,12 +483,7 @@ func (m module) securityArchiveAt() (*string, error) {
 // themselves; else the zero time. Debian names the archive in Codename,
 // Ubuntu in Suite.
 func securityRelease(head []byte, codename string) time.Time {
-	fields := map[string]string{}
-	for line := range strings.Lines(string(head)) {
-		if key, value, ok := strings.Cut(line, ":"); ok {
-			fields[key] = strings.TrimSpace(value)
-		}
-	}
+	fields := releaseFields(head)
 	archive := codename + "-security"
 	if o := fields["Origin"]; o != "Debian" && o != "Ubuntu" || fields["Suite"] != archive && fields["Codename"] != archive {
 		return time.Time{}
@@ -423,6 +493,18 @@ func securityRelease(head []byte, codename string) time.Time {
 		return time.Time{}
 	}
 	return t
+}
+
+// releaseFields reads the fields in the head of an apt Release or InRelease
+// file.
+func releaseFields(head []byte) map[string]string {
+	fields := map[string]string{}
+	for line := range strings.Lines(string(head)) {
+		if key, value, ok := strings.Cut(line, ":"); ok {
+			fields[key] = strings.TrimSpace(value)
+		}
+	}
+	return fields
 }
 
 func (m module) failedSources() ([]string, error) {

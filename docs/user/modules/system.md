@@ -28,7 +28,7 @@ the command line. `--yes` skips the `Apply? [y/N]` question.
 
 | Name | Command | Kind | Minimum scope | What it does |
 |---|---|---|---|---|
-| `system.updates` | `darkpanel system updates get` | Read | `read` | Lists the upgradable packages with their versions and whether each is a security update, the packages a full upgrade would remove, the held-back packages, when the index was last refreshed, when the distribution signed the list of its security archive that apt holds, the sources that failed, and whether dpkg was interrupted. |
+| `system.updates` | `darkpanel system updates get` | Read | `read` | Lists the upgradable packages with their versions and whether each is a security update, the packages a full upgrade would remove, the held-back packages with their archive and the reason, when the index was last refreshed, when the distribution signed the list of its security archive that apt holds, the sources that failed, and whether dpkg was interrupted. |
 | `system.packages` | `darkpanel system packages get` | Read | `read` | Lists the installed packages with their version, architecture and description, and why a package is protected. |
 | `system.reboot` | `darkpanel system reboot get` | Read | `read` | Shows whether a reboot is required, the packages that require it, the running and newest kernel, and the services that run outdated code. |
 | `system.autoupdates` | `darkpanel system autoupdates get` | Read | `read` | Shows whether `unattended-upgrades` is installed, whether automatic updates are on and how many days lie between two runs, whether systemd starts apt's two timers, when a run last ended without an error, and when the setting was written. |
