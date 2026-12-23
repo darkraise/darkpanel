@@ -5,22 +5,22 @@ package headscale
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
-	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // ID is the module id.
 const ID = "headscale"
 
-type module struct{ docker engine.API }
+type module struct{ d deps }
 
 // Module returns the headscale module.
-func Module() core.Module { return module{docker: dockerapi.New(dockerapi.DefaultSocket)} }
+func Module() core.Module { return module{d: production()} }
 
 // Manifest declares the module. It is on for every host, since it does nothing until an admin deploys a server.
 func (m module) Manifest() core.Manifest {
@@ -30,12 +30,13 @@ func (m module) Manifest() core.Manifest {
 		DefaultEnabled: true,
 		Actions:        slices.Concat(m.serverActions(), m.manageActions(), m.careActions(), controller.Actions()),
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
+		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations()},
 	}
 }
 
 // dockerCheck says what an admin has to do on a host whose Docker Engine cannot be used.
 func (m module) dockerCheck(ctx context.Context, env core.Env) error {
-	if err := engine.Check(ctx, m.docker, env.Clock); err != nil {
+	if err := engine.Check(ctx, m.d.docker, env.Clock); err != nil {
 		return errors.New("Install Docker to run a Headscale server: " + strings.TrimPrefix(err.Error(), "docker: "))
 	}
 	return nil

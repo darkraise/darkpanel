@@ -1,0 +1,625 @@
+package headscale
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/core/schema"
+	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi/fake"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
+)
+
+var (
+	rigT0    = time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	rigAdmin = core.Principal{Actor: "user:u1", UserID: "u1", Scope: core.ScopeAdmin, Source: "test"}
+	errNone  = &dockerapi.APIError{StatusCode: http.StatusNotFound, Message: "no such object"}
+)
+
+const rigDomain = "hs.example.com"
+
+// rigRelays is a relay list as Tailscale publishes it.
+const rigRelays = `{"Regions": {"1": {"RegionID": 1, "RegionCode": "nyc", "RegionName": "New York City", "Latitude": 40.7128, "Longitude": -74.006,
+	"Nodes": [{"Name": "1f", "RegionID": 1, "HostName": "derp1f.tailscale.com", "IPv4": "199.38.181.104", "IPv6": "2607:f740:f::bc", "CanPort80": true}]}}}`
+
+// fakeVolume is a directory, and the server whose data is in it.
+type fakeVolume struct {
+	dockerapi.Volume
+	owner  map[string]int
+	server *fake.Server
+}
+
+// fakeDocker is the Docker Engine of a host: its objects are in memory, a volume is a directory, and a running server
+// is a fake one that srv lets through.
+type fakeDocker struct {
+	t   *testing.T
+	dir string
+	srv *httptest.Server
+	// step is told each call that changes something and each request of the server before it is done, and fails it.
+	step func(name string) error
+
+	mu         sync.Mutex
+	made       int
+	images     map[string]bool
+	networks   map[string]*dockerapi.Network
+	volumes    map[string]*fakeVolume
+	containers map[string]*dockerapi.ContainerJSON
+	log        string
+	exec       func(key string) (code int, stdout, stderr string) // nil for the key as the command prints it
+	keys       []string                                           // every API key that the command made
+	requests   int
+}
+
+func newFakeDocker(t *testing.T) *fakeDocker {
+	d := &fakeDocker{t: t, dir: t.TempDir(), images: map[string]bool{}, networks: map[string]*dockerapi.Network{}, volumes: map[string]*fakeVolume{},
+		containers: map[string]*dockerapi.ContainerJSON{}}
+	d.srv = httptest.NewServer(d)
+	t.Cleanup(d.srv.Close)
+	return d
+}
+
+func (d *fakeDocker) do(step string) error {
+	d.mu.Lock()
+	f := d.step
+	d.mu.Unlock()
+	if f == nil {
+		return nil
+	}
+	return f(step)
+}
+
+func (d *fakeDocker) id(kind string) string {
+	d.made++
+	return fmt.Sprintf("%s-%d", kind, d.made)
+}
+
+// ServeHTTP is what listens at the server's address: nothing while the container is down.
+func (d *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	d.mu.Lock()
+	d.requests++
+	c, v := d.containers[containerName], d.volumes[volumeName]
+	d.mu.Unlock()
+	if c == nil || !c.State.Running || v == nil {
+		panic(http.ErrAbortHandler)
+	}
+	if err := d.do(r.Method + " " + r.URL.Path); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, `{"code":2,"message":"`+err.Error()+`","details":[]}`)
+		return
+	}
+	v.server.ServeHTTP(w, r)
+}
+
+func (d *fakeDocker) Version(context.Context) (dockerapi.VersionInfo, error) {
+	return dockerapi.VersionInfo{APIVersion: dockerapi.MaxAPIVersion}, nil
+}
+
+func (d *fakeDocker) ListNetworks(context.Context, dockerapi.Filters) ([]dockerapi.Network, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []dockerapi.Network
+	for _, n := range d.networks {
+		out = append(out, *n)
+	}
+	return out, nil
+}
+
+func (d *fakeDocker) InspectNetwork(_ context.Context, id string) (dockerapi.Network, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := d.networks[id]
+	if n == nil {
+		return dockerapi.Network{}, errNone
+	}
+	return *n, nil
+}
+
+func (d *fakeDocker) CreateNetwork(_ context.Context, n dockerapi.NetworkCreate) (string, error) {
+	if err := d.do("create network"); err != nil {
+		return "", err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	made := &dockerapi.Network{Name: n.Name, ID: d.id("network"), Driver: n.Driver, Labels: n.Labels, IPAM: *n.IPAM, Containers: map[string]dockerapi.NetworkContainer{}}
+	d.networks[n.Name] = made
+	return made.ID, nil
+}
+
+func (d *fakeDocker) RemoveNetwork(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := d.networks[id]
+	if n == nil {
+		return errNone
+	}
+	if len(n.Containers) > 0 {
+		return &dockerapi.APIError{StatusCode: http.StatusForbidden, Message: "network " + id + " has active endpoints"}
+	}
+	delete(d.networks, id)
+	return nil
+}
+
+func (d *fakeDocker) InspectVolume(_ context.Context, name string) (dockerapi.Volume, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	v := d.volumes[name]
+	if v == nil {
+		return dockerapi.Volume{}, errNone
+	}
+	return v.Volume, nil
+}
+
+func (d *fakeDocker) CreateVolume(_ context.Context, v dockerapi.VolumeCreate) (dockerapi.Volume, error) {
+	if err := d.do("create volume"); err != nil {
+		return dockerapi.Volume{}, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.volumes[v.Name] == nil {
+		id := d.id("volume")
+		made := &fakeVolume{Volume: dockerapi.Volume{Name: v.Name, Labels: v.Labels, CreatedAt: id, Mountpoint: filepath.Join(d.dir, id)}, owner: map[string]int{},
+			server: fake.New()}
+		if err := os.MkdirAll(made.Mountpoint, 0o700); err != nil {
+			return dockerapi.Volume{}, err
+		}
+		d.volumes[v.Name] = made
+	}
+	return d.volumes[v.Name].Volume, nil
+}
+
+func (d *fakeDocker) RemoveVolume(_ context.Context, name string, _ bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.volumes[name] == nil {
+		return errNone
+	}
+	if len(d.containers) > 0 {
+		return &dockerapi.APIError{StatusCode: http.StatusConflict, Message: "volume is in use"}
+	}
+	delete(d.volumes, name)
+	return nil
+}
+
+func (d *fakeDocker) ListContainers(context.Context, dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []dockerapi.ContainerSummary
+	for name, c := range d.containers {
+		out = append(out, dockerapi.ContainerSummary{ID: c.ID, Names: []string{"/" + name}})
+	}
+	return out, nil
+}
+
+func (d *fakeDocker) InspectContainer(_ context.Context, name string) (dockerapi.ContainerJSON, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	c := d.containers[name]
+	if c == nil {
+		return dockerapi.ContainerJSON{}, errNone
+	}
+	out := *c
+	e := *c.NetworkSettings.Networks[networkName]
+	out.NetworkSettings.Networks = map[string]*dockerapi.EndpointSettings{networkName: &e}
+	return out, nil
+}
+
+func (d *fakeDocker) CreateContainer(_ context.Context, cfg dockerapi.ContainerCreate) (string, error) {
+	if err := d.do("create container"); err != nil {
+		return "", err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case !d.images[cfg.Image], d.networks[cfg.HostConfig.NetworkMode] == nil:
+		return "", errNone
+	case d.containers[cfg.Name] != nil:
+		return "", &dockerapi.APIError{StatusCode: http.StatusConflict, Message: "the name is in use"}
+	}
+	c := &dockerapi.ContainerJSON{ID: d.id("container"), Name: "/" + cfg.Name, Config: cfg.ContainerConfig, HostConfig: *cfg.HostConfig,
+		State: dockerapi.ContainerState{Status: "created"}}
+	c.NetworkSettings.Networks = cfg.NetworkingConfig.EndpointsConfig
+	d.containers[cfg.Name] = c
+	return c.ID, nil
+}
+
+// StartContainer starts a server whose volume has all that it reads, and any other ends at once.
+func (d *fakeDocker) StartContainer(_ context.Context, name string) (bool, error) {
+	if err := d.do("start container"); err != nil {
+		return false, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	c := d.containers[name]
+	if c == nil {
+		return false, errNone
+	}
+	v := d.volumes[volumeName]
+	for _, f := range []string{configFile, relaysFile, ownRelaysFile} {
+		if _, err := os.Stat(filepath.Join(v.Mountpoint, f)); err != nil {
+			d.log = "Error: " + err.Error()
+			c.State = dockerapi.ContainerState{Status: "restarting", Running: true, Restarting: true}
+			c.RestartCount = 5
+			return true, nil
+		}
+	}
+	if v.owner[dataDir] != serverUser {
+		return false, errors.New("fakeDocker: the server cannot write its data")
+	}
+	c.State = dockerapi.ContainerState{Status: "running", Running: true}
+	e := c.NetworkSettings.Networks[networkName]
+	e.IPAddress = e.IPAMConfig.IPv4Address
+	return true, nil
+}
+
+func (d *fakeDocker) StopContainer(_ context.Context, name string, _ time.Duration) (bool, error) {
+	if err := d.do("stop container"); err != nil {
+		return false, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	c := d.containers[name]
+	if c == nil {
+		return false, errNone
+	}
+	c.State = dockerapi.ContainerState{Status: "exited"}
+	c.NetworkSettings.Networks[networkName].IPAddress = netip.Addr{}
+	return true, nil
+}
+
+func (d *fakeDocker) RestartContainer(ctx context.Context, name string, grace time.Duration) error {
+	if _, err := d.StopContainer(ctx, name, grace); err != nil {
+		return err
+	}
+	_, err := d.StartContainer(ctx, name)
+	return err
+}
+
+func (d *fakeDocker) RemoveContainer(_ context.Context, name string, _ dockerapi.RemoveContainerOptions) error {
+	if err := d.do("remove container"); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.containers[name] == nil {
+		return errNone
+	}
+	delete(d.containers, name)
+	return nil
+}
+
+func (d *fakeDocker) CopyToContainer(_ context.Context, name, path string, archive io.Reader) error {
+	if err := d.do("write files"); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.containers[name] == nil || path != volumePath {
+		return errNone
+	}
+	v := d.volumes[volumeName]
+	for r := tar.NewReader(archive); ; {
+		h, err := r.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		at := filepath.Join(v.Mountpoint, filepath.FromSlash(h.Name)) //nolint:gosec // G305: the module's own archive
+		v.owner[h.Name] = h.Uid
+		if strings.HasSuffix(h.Name, "/") {
+			if err := os.MkdirAll(at, 0o700); err != nil {
+				return err
+			}
+			continue
+		}
+		text, err := io.ReadAll(r)
+		if err == nil {
+			_ = os.Remove(at)
+			err = errors.Join(os.WriteFile(at, text, 0o600), os.Chtimes(at, h.ModTime, h.ModTime))
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func (d *fakeDocker) ExecAttach(_ context.Context, name string, ec dockerapi.ExecCreate, _ io.Reader, stdout io.Writer) (int, []byte, error) {
+	if err := d.do("make key"); err != nil {
+		return 0, nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.containers[name]; c == nil || !c.State.Running || strings.Join(ec.Cmd, " ") != "headscale apikeys create --expiration 90d --output json" {
+		return 0, nil, errNone
+	}
+	key := d.volumes[volumeName].server.NewAPIKey(keyLife)
+	d.keys = append(d.keys, key)
+	code, out, text := 0, fmt.Sprintf("%q\n", key), ""
+	if d.exec != nil {
+		code, out, text = d.exec(key)
+	}
+	_, err := io.WriteString(stdout, out)
+	return code, []byte(text), err
+}
+
+func (d *fakeDocker) InspectImage(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.images[ref] {
+		return dockerapi.ImageInspect{}, errNone
+	}
+	return dockerapi.ImageInspect{}, nil
+}
+
+func (d *fakeDocker) Pull(_ context.Context, ref string) error {
+	if err := d.do("pull image"); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.images[ref] = true
+	return nil
+}
+
+func (d *fakeDocker) LogTail(context.Context, string) ([]byte, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return []byte(d.log), nil
+}
+
+// change runs f on the objects of the host, as somebody beside Darkpanel would change them.
+func (d *fakeDocker) change(f func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	f()
+}
+
+// left names what is there with the module's names.
+func (d *fakeDocker) left() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := []string{}
+	if d.containers[containerName] != nil {
+		out = append(out, "container")
+	}
+	if d.networks[networkName] != nil {
+		out = append(out, "network")
+	}
+	if d.volumes[volumeName] != nil {
+		out = append(out, "volume")
+	}
+	return out
+}
+
+func (d *fakeDocker) server() *fake.Server {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.volumes[volumeName].server
+}
+
+// rig is an agent's database and engine with the module, on a host that hs.example.com leads to.
+type rig struct {
+	t       *testing.T
+	db      *store.DB
+	dbFile  string
+	docker  *fakeDocker
+	m       module
+	journal *coretest.MemJournal
+	clock   *coretest.FakeClock
+	log     *syncBuffer
+	engine  *lifecycle.Engine
+	// relays is what the read of Tailscale's list answers, and leads what a look at a name does.
+	relays func() ([]byte, error)
+	leads  func() ([]netip.Addr, bool, error)
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	r := &rig{t: t, dbFile: filepath.Join(t.TempDir(), "agent.db"), docker: newFakeDocker(t), journal: &coretest.MemJournal{}, clock: coretest.NewFakeClock(rigT0),
+		log: &syncBuffer{}, relays: func() ([]byte, error) { return []byte(rigRelays), nil }}
+	host := netip.MustParsePrefix("203.0.113.7/24")
+	r.leads = func() ([]netip.Addr, bool, error) { return []netip.Addr{host.Addr()}, false, nil }
+	r.m = module{d: deps{
+		docker: r.docker, base: func(netip.Addr) string { return r.docker.srv.URL }, dial: (&net.Dialer{}).DialContext,
+		relayList: func(context.Context) ([]byte, error) {
+			if err := r.docker.do("read relays"); err != nil {
+				return nil, err
+			}
+			return r.relays()
+		},
+		look:   func(context.Context, string) ([]netip.Addr, bool, error) { return r.leads() },
+		routes: func(netstat.Family) ([]netstat.Route, error) { return nil, nil },
+		interfaces: func() ([]netstat.Interface, error) {
+			return []netstat.Interface{{Name: "eth0", Up: true, Addrs: []netip.Prefix{host}}}, nil
+		},
+		sources:    func() []netip.Addr { return []netip.Addr{host.Addr()} },
+		healthWait: 100 * time.Millisecond, healthPoll: time.Millisecond,
+	}}
+	ctx := context.Background()
+	var err error
+	if r.db, err = store.Open(ctx, r.dbFile); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.db.Close() })
+	set, err := store.CoreMigrations(store.SideAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, r.db, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "b"), Keep: 5, Now: rigT0},
+		set, []store.MigrationSet{{Module: ID, FS: agentMigrations()}, {Module: backups.ID, FS: backups.Module().Manifest().Migrations[core.SideAgent]}}); err != nil {
+		t.Fatal(err)
+	}
+	r.open()
+	return r
+}
+
+// open starts an engine on the rig's database, as an agent does. One before it is left as it is, as by a process that
+// was killed.
+func (r *rig) open() {
+	r.t.Helper()
+	reg, err := core.NewRegistry(r.m)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.engine, err = lifecycle.New(lifecycle.Config{
+		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: r.journal, Redact: schema.Redact,
+		Base: core.Env{HostID: "h1", DB: r.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.NewTextHandler(r.log, nil))},
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(r.engine.Close)
+	if err := r.engine.Recover(context.Background()); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func action(name string) core.ActionRef { return core.ActionRef{Name: "headscale." + name, Version: 1} }
+
+func (r *rig) plan(name string, in any) (core.PlanView, error) {
+	r.t.Helper()
+	raw, err := json.Marshal(in)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return r.engine.Plan(context.Background(), rigAdmin, action(name), raw, core.PlanOptions{})
+}
+
+// start plans and applies, and returns the change while it runs.
+func (r *rig) start(name string, in any) core.ChangeView {
+	r.t.Helper()
+	p, err := r.plan(name, in)
+	if err != nil {
+		r.t.Fatalf("plan %s: %v", name, err)
+	}
+	c, err := r.engine.Apply(context.Background(), rigAdmin, p.PlanID, core.ApplyOptions{Confirmation: p.Confirmation})
+	if err != nil {
+		r.t.Fatalf("apply %s: %v", name, err)
+	}
+	return c
+}
+
+// ended waits until a change is no longer under way.
+func (r *rig) ended(id string) core.ChangeView {
+	r.t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+		c, err := r.engine.Change(context.Background(), id)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if !slices.Contains([]string{core.StateApplying, core.StateRecovering, core.StateUndoing}, c.State) {
+			return c
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("change %s is still %s", id, c.State)
+		}
+	}
+}
+
+func (r *rig) apply(name string, in any) core.ChangeView {
+	r.t.Helper()
+	return r.ended(r.start(name, in).ID)
+}
+
+// deploy has the host run a server.
+func (r *rig) deploy(in wire.RunInput) core.ChangeView {
+	r.t.Helper()
+	c := r.apply("server.run", in)
+	if c.State != core.StateCompleted {
+		r.t.Fatalf("the deployment ended %s: %+v", c.State, c.Error)
+	}
+	return c
+}
+
+func (r *rig) undo(id string) (core.ChangeView, error) {
+	r.t.Helper()
+	if _, err := r.engine.Undo(context.Background(), rigAdmin, id, nil); err != nil {
+		return core.ChangeView{}, err
+	}
+	return r.ended(id), nil
+}
+
+func (r *rig) status() wire.Status {
+	r.t.Helper()
+	raw, err := r.engine.Read(context.Background(), rigAdmin, action("server.status"), json.RawMessage(`{}`))
+	if err != nil {
+		r.t.Fatalf("status: %v", err)
+	}
+	var out wire.Status
+	if err := json.Unmarshal(raw, &out); err != nil {
+		r.t.Fatal(err)
+	}
+	return out
+}
+
+func (r *rig) exec(query string, args ...any) {
+	r.t.Helper()
+	if err := r.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(query, args...)
+		return err
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) count(query string) (n int) {
+	r.t.Helper()
+	if err := r.db.Read().QueryRow(query).Scan(&n); err != nil {
+		r.t.Fatal(err)
+	}
+	return n
+}
+
+// setStep gives the host's calls a hook.
+func (r *rig) setStep(f func(string) error) { r.docker.change(func() { r.docker.step = f }) }
+
+// text is the lines of a plan.
+func text(p core.PlanView) string {
+	var b strings.Builder
+	for _, l := range p.Diff {
+		b.WriteString(l.Op + " " + l.Text + "\n")
+	}
+	return b.String()
+}

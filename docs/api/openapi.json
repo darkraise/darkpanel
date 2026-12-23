@@ -21925,6 +21925,736 @@
         ],
         "type": "object"
       },
+      "headscale.data.delete.v1.input": {
+        "$ref": "#/components/schemas/headscale.data.delete.v1.input.DataDeleteInput"
+      },
+      "headscale.data.delete.v1.input.DataDeleteInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "headscale.data.delete.v1.output": {
+        "$ref": "#/components/schemas/headscale.data.delete.v1.output.DataDeleted"
+      },
+      "headscale.data.delete.v1.output.DataDeleted": {
+        "properties": {
+          "volume": {
+            "description": "The volume that is gone.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "volume"
+        ],
+        "type": "object"
+      },
+      "headscale.server.remove.v1.input": {
+        "$ref": "#/components/schemas/headscale.server.remove.v1.input.RemoveInput"
+      },
+      "headscale.server.remove.v1.input.RemoveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "deleteData": {
+            "description": "Also delete the data: every device would have to be signed in again. It is kept when absent.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "headscale.server.remove.v1.output": {
+        "$ref": "#/components/schemas/headscale.server.remove.v1.output.Removed"
+      },
+      "headscale.server.remove.v1.output.Removed": {
+        "properties": {
+          "domain": {
+            "description": "The name of the server that is gone.",
+            "type": "string"
+          },
+          "keptVolume": {
+            "description": "The volume that still holds its data; empty when that was deleted too.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "keptVolume"
+        ],
+        "type": "object"
+      },
+      "headscale.server.restart.v1.input": {
+        "$ref": "#/components/schemas/headscale.server.restart.v1.input.RestartInput"
+      },
+      "headscale.server.restart.v1.input.RestartInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "headscale.server.restart.v1.output": {
+        "$ref": "#/components/schemas/headscale.server.restart.v1.output.Status"
+      },
+      "headscale.server.restart.v1.output.KeptData": {
+        "properties": {
+          "domain": {
+            "description": "The name of the server it belongs to; empty when it does not say.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it cannot.",
+            "type": "string"
+          },
+          "usable": {
+            "description": "Whether this release of Darkpanel can run a server on it.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The release of Headscale that wrote it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "version",
+          "usable",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "headscale.server.restart.v1.output.Relay": {
+        "properties": {
+          "certName": {
+            "description": "The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it.",
+            "type": "string"
+          },
+          "code": {
+            "description": "The code of its region, such as home.",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Id of the host that runs the relay.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostName": {
+            "description": "The relay's DNS name, or its public IP address.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "ipv4": {
+            "description": "Its IPv4 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "ipv6": {
+            "description": "Its IPv6 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of its region.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "regionId": {
+            "description": "The id of its region, 900 to 999.",
+            "maximum": 999,
+            "minimum": 900,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name",
+          "hostName"
+        ],
+        "type": "object"
+      },
+      "headscale.server.restart.v1.output.Status": {
+        "properties": {
+          "address": {
+            "description": "The address on its host where the server listens, at port 8080.",
+            "type": "string"
+          },
+          "baseDomain": {
+            "description": "What the names of its devices end in.",
+            "type": "string"
+          },
+          "busy": {
+            "description": "What the server is stopped for; empty when it is not.",
+            "enum": [
+              "",
+              "backup",
+              "restore"
+            ],
+            "type": "string"
+          },
+          "cacheLine": {
+            "oneOf": [
+              {
+                "description": "Whether its policy lets a device keep its addresses when it restarts while the server is down; null while it does not answer.",
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "container": {
+            "description": "restarting: it ends again and again; missing: it is gone, though nobody removed the server.",
+            "enum": [
+              "",
+              "running",
+              "stopped",
+              "restarting",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "dataMissing": {
+            "description": "Whether the server's data is gone too, so that it cannot be started again before a backup is restored.",
+            "type": "boolean"
+          },
+          "deployed": {
+            "description": "Whether the host runs a Headscale server. Without one the facts about it are empty.",
+            "type": "boolean"
+          },
+          "domain": {
+            "description": "The server's name.",
+            "type": "string"
+          },
+          "healthy": {
+            "description": "Whether the server answers on its host.",
+            "type": "boolean"
+          },
+          "image": {
+            "description": "The image it runs.",
+            "type": "string"
+          },
+          "keptData": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/headscale.server.restart.v1.output.KeptData",
+                "description": "What the volume of an earlier server holds; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "description": "The API key that Darkpanel holds and renews by itself; unknown while the server does not answer.",
+            "enum": [
+              "",
+              "ok",
+              "expiring",
+              "refused",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "keyExpires": {
+            "oneOf": [
+              {
+                "description": "When that key expires.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastError": {
+            "description": "Why the server does not run, such as the last line of its log; at most 300 characters.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The Docker network of the server, which a proxy in a container has to join.",
+            "type": "string"
+          },
+          "nodes": {
+            "oneOf": [
+              {
+                "description": "How many devices it knows; null while it does not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodesOnline": {
+            "oneOf": [
+              {
+                "description": "How many of them are connected; null while it does not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phase": {
+            "description": "creating: it is being set up; updating: it is being updated.",
+            "enum": [
+              "",
+              "creating",
+              "ready",
+              "updating"
+            ],
+            "type": "string"
+          },
+          "pinnedImage": {
+            "description": "The image that this release of Darkpanel runs. An update is due when it is another one.",
+            "type": "string"
+          },
+          "proxy": {
+            "description": "npm: Darkpanel publishes it through Nginx Proxy Manager; own: a proxy of yours does.",
+            "enum": [
+              "",
+              "npm",
+              "own"
+            ],
+            "type": "string"
+          },
+          "relays": {
+            "description": "The DERP servers of the fleet that its devices use.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.server.restart.v1.output.Relay"
+            },
+            "type": "array"
+          },
+          "relaysFrom": {
+            "oneOf": [
+              {
+                "description": "When the list of Tailscale's public relays was read; null when the devices do not use them.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serverKey": {
+            "description": "The server's public key. A name leads to this server only when it shows this key.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where devices sign in, such as https://hs.example.com.",
+            "type": "string"
+          },
+          "users": {
+            "oneOf": [
+              {
+                "description": "How many users it knows; null while it does not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "description": "The release of Headscale it runs, such as 0.29.9.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployed",
+          "phase",
+          "url",
+          "domain",
+          "baseDomain",
+          "address",
+          "proxy",
+          "container",
+          "busy",
+          "healthy",
+          "serverKey",
+          "version",
+          "key",
+          "keyExpires",
+          "nodes",
+          "nodesOnline",
+          "cacheLine",
+          "relays",
+          "network",
+          "image",
+          "pinnedImage",
+          "users",
+          "relaysFrom",
+          "lastError",
+          "dataMissing",
+          "keptData"
+        ],
+        "type": "object"
+      },
+      "headscale.server.run.v1.input": {
+        "$ref": "#/components/schemas/headscale.server.run.v1.input.RunInput"
+      },
+      "headscale.server.run.v1.input.RunInput": {
+        "additionalProperties": false,
+        "properties": {
+          "baseDomain": {
+            "description": "What the names of its devices end in; tailnet.internal when absent. It cannot be changed later.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "domain": {
+            "description": "The server's name, a lower-case DNS name. It cannot be changed later.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "useExisting": {
+            "description": "Take over the data that an earlier server of this name left, with its devices, keys and policy.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "domain"
+        ],
+        "type": "object"
+      },
+      "headscale.server.run.v1.output": {
+        "$ref": "#/components/schemas/headscale.server.run.v1.output.Run"
+      },
+      "headscale.server.run.v1.output.Run": {
+        "properties": {
+          "address": {
+            "description": "The address on the host where the server listens, at port 8080.",
+            "type": "string"
+          },
+          "container": {
+            "description": "The name of its container.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The Docker network it is in.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where devices sign in once the name is published.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "address",
+          "network",
+          "container"
+        ],
+        "type": "object"
+      },
+      "headscale.server.status.v1.input": {
+        "$ref": "#/components/schemas/headscale.server.status.v1.input.StatusInput"
+      },
+      "headscale.server.status.v1.input.StatusInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "headscale.server.status.v1.output": {
+        "$ref": "#/components/schemas/headscale.server.status.v1.output.Status"
+      },
+      "headscale.server.status.v1.output.KeptData": {
+        "properties": {
+          "domain": {
+            "description": "The name of the server it belongs to; empty when it does not say.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it cannot.",
+            "type": "string"
+          },
+          "usable": {
+            "description": "Whether this release of Darkpanel can run a server on it.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The release of Headscale that wrote it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "version",
+          "usable",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "headscale.server.status.v1.output.Relay": {
+        "properties": {
+          "certName": {
+            "description": "The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it.",
+            "type": "string"
+          },
+          "code": {
+            "description": "The code of its region, such as home.",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Id of the host that runs the relay.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostName": {
+            "description": "The relay's DNS name, or its public IP address.",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "ipv4": {
+            "description": "Its IPv4 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "ipv6": {
+            "description": "Its IPv6 address, when devices are not to look the name up.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of its region.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "regionId": {
+            "description": "The id of its region, 900 to 999.",
+            "maximum": 999,
+            "minimum": 900,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name",
+          "hostName"
+        ],
+        "type": "object"
+      },
+      "headscale.server.status.v1.output.Status": {
+        "properties": {
+          "address": {
+            "description": "The address on its host where the server listens, at port 8080.",
+            "type": "string"
+          },
+          "baseDomain": {
+            "description": "What the names of its devices end in.",
+            "type": "string"
+          },
+          "busy": {
+            "description": "What the server is stopped for; empty when it is not.",
+            "enum": [
+              "",
+              "backup",
+              "restore"
+            ],
+            "type": "string"
+          },
+          "cacheLine": {
+            "oneOf": [
+              {
+                "description": "Whether its policy lets a device keep its addresses when it restarts while the server is down; null while it does not answer.",
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "container": {
+            "description": "restarting: it ends again and again; missing: it is gone, though nobody removed the server.",
+            "enum": [
+              "",
+              "running",
+              "stopped",
+              "restarting",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "dataMissing": {
+            "description": "Whether the server's data is gone too, so that it cannot be started again before a backup is restored.",
+            "type": "boolean"
+          },
+          "deployed": {
+            "description": "Whether the host runs a Headscale server. Without one the facts about it are empty.",
+            "type": "boolean"
+          },
+          "domain": {
+            "description": "The server's name.",
+            "type": "string"
+          },
+          "healthy": {
+            "description": "Whether the server answers on its host.",
+            "type": "boolean"
+          },
+          "image": {
+            "description": "The image it runs.",
+            "type": "string"
+          },
+          "keptData": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/headscale.server.status.v1.output.KeptData",
+                "description": "What the volume of an earlier server holds; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "description": "The API key that Darkpanel holds and renews by itself; unknown while the server does not answer.",
+            "enum": [
+              "",
+              "ok",
+              "expiring",
+              "refused",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "keyExpires": {
+            "oneOf": [
+              {
+                "description": "When that key expires.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastError": {
+            "description": "Why the server does not run, such as the last line of its log; at most 300 characters.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The Docker network of the server, which a proxy in a container has to join.",
+            "type": "string"
+          },
+          "nodes": {
+            "oneOf": [
+              {
+                "description": "How many devices it knows; null while it does not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodesOnline": {
+            "oneOf": [
+              {
+                "description": "How many of them are connected; null while it does not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phase": {
+            "description": "creating: it is being set up; updating: it is being updated.",
+            "enum": [
+              "",
+              "creating",
+              "ready",
+              "updating"
+            ],
+            "type": "string"
+          },
+          "pinnedImage": {
+            "description": "The image that this release of Darkpanel runs. An update is due when it is another one.",
+            "type": "string"
+          },
+          "proxy": {
+            "description": "npm: Darkpanel publishes it through Nginx Proxy Manager; own: a proxy of yours does.",
+            "enum": [
+              "",
+              "npm",
+              "own"
+            ],
+            "type": "string"
+          },
+          "relays": {
+            "description": "The DERP servers of the fleet that its devices use.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.server.status.v1.output.Relay"
+            },
+            "type": "array"
+          },
+          "relaysFrom": {
+            "oneOf": [
+              {
+                "description": "When the list of Tailscale's public relays was read; null when the devices do not use them.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serverKey": {
+            "description": "The server's public key. A name leads to this server only when it shows this key.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where devices sign in, such as https://hs.example.com.",
+            "type": "string"
+          },
+          "users": {
+            "oneOf": [
+              {
+                "description": "How many users it knows; null while it does not answer.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "description": "The release of Headscale it runs, such as 0.29.9.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployed",
+          "phase",
+          "url",
+          "domain",
+          "baseDomain",
+          "address",
+          "proxy",
+          "container",
+          "busy",
+          "healthy",
+          "serverKey",
+          "version",
+          "key",
+          "keyExpires",
+          "nodes",
+          "nodesOnline",
+          "cacheLine",
+          "relays",
+          "network",
+          "image",
+          "pinnedImage",
+          "users",
+          "relaysFrom",
+          "lastError",
+          "dataMissing",
+          "keptData"
+        ],
+        "type": "object"
+      },
       "hostinfo.summary.output": {
         "$ref": "#/components/schemas/hostinfo.summary.output.Summary"
       },
@@ -62713,6 +63443,500 @@
           }
         ],
         "summary": "Repair the firewall: bring UFW's loaded state to its target."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.data.delete/v1/apply": {
+      "post": {
+        "operationId": "headscale.data.delete.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete the data that a removed Headscale server left on this host."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.data.delete/v1/plan": {
+      "post": {
+        "operationId": "headscale.data.delete.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.data.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete the data that a removed Headscale server left on this host."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.remove/v1/apply": {
+      "post": {
+        "operationId": "headscale.server.remove.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove the Headscale server of this host. Its data is kept unless deleteData is set."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.remove/v1/plan": {
+      "post": {
+        "operationId": "headscale.server.remove.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.server.remove.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove the Headscale server of this host. Its data is kept unless deleteData is set."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.restart/v1/apply": {
+      "post": {
+        "operationId": "headscale.server.restart.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restart the Headscale server of this host, and make its container anew when it is gone."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.restart/v1/plan": {
+      "post": {
+        "operationId": "headscale.server.restart.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.server.restart.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restart the Headscale server of this host, and make its container anew when it is gone."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.run/v1/apply": {
+      "post": {
+        "operationId": "headscale.server.run.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Run a Headscale server in a container on this host."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.run/v1/plan": {
+      "post": {
+        "operationId": "headscale.server.run.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.server.run.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Run a Headscale server in a container on this host."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.server.status/v1/read": {
+      "post": {
+        "operationId": "headscale.server.status.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.server.status.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/headscale.server.status.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show the Headscale server of this host, and what it says of itself."
       }
     },
     "/api/v1/hosts/{host}/actions/jobs.job.create/v1/apply": {

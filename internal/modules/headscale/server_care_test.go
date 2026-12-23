@@ -1,0 +1,265 @@
+package headscale
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// TestServerRemove: a server is not taken from under another container, its plan says who loses the network and when
+// the data was last backed up, the data stays unless asked for, and a removal that was cut off can be run again.
+func TestServerRemove(t *testing.T) {
+	r := newRig(t)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	for i := range 23 {
+		r.docker.server().Join(fmt.Sprintf("web-%02d", i), false, "tag:server")
+	}
+	r.docker.change(func() {
+		r.docker.networks[networkName].Containers["p"] = dockerapi.NetworkContainer{Name: "caddy"}
+	})
+	if _, err := r.plan("server.remove", wire.RemoveInput{}); errcode.From(err).Code != errcode.HeadscaleInUse || !strings.Contains(err.Error(), "caddy") {
+		t.Errorf("with a proxy on its network: %v, want %s that names it", err, errcode.HeadscaleInUse)
+	}
+	r.docker.change(func() { clear(r.docker.networks[networkName].Containers) })
+
+	p, err := r.plan("server.remove", wire.RemoveInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(p); p.Confirmation != rigDomain || !strings.Contains(got, "- the network of web-00, web-01") || !strings.Contains(got, "web-19 and 3 more") ||
+		!strings.Contains(got, "with the data stays") || strings.Contains(got, "backed up") {
+		t.Errorf("the plan asks for %q and says\n%s", p.Confirmation, got)
+	}
+	all := wire.RemoveInput{DeleteData: true}
+	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "- volume "+volumeName) || !strings.Contains(text(p), "never backed up") {
+		t.Errorf("the plan with the data is %v\n%s", err, text(p))
+	}
+	r.exec(`INSERT INTO backups_runs (id, plan, started_at, state, excludes_json, snapshots_json) VALUES ('r1', 'nightly', '2026-12-22T03:00:00.000000000Z', 'succeeded', '["*-wal"]', ?)`,
+		`[{"kind":"volume","source":"volume `+volumeName+`","state":"succeeded"}]`)
+	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "last backed up on 22 Dec 2026, 03:00 UTC, without what its plan leaves out: *-wal\n") {
+		t.Errorf("the plan after a backup is %v\n%s", err, text(p))
+	}
+
+	r.setStep(func(step string) error {
+		if step == "remove container" {
+			return errors.New("no more room")
+		}
+		return nil
+	})
+	if c := r.apply("server.remove", wire.RemoveInput{}); c.State != core.StateFailed || r.count("SELECT count(*) FROM headscale_server") != 1 {
+		t.Errorf("the removal that failed ended %s: %+v, want its record kept", c.State, c.Error)
+	}
+	r.setStep(nil)
+	c := r.apply("server.remove", wire.RemoveInput{})
+	if c.State != core.StateCompleted || string(c.Output) != `{"domain":"hs.example.com","keptVolume":"darkpanel-headscale-data"}` {
+		t.Errorf("the removal ended %s with %s: %+v", c.State, c.Output, c.Error)
+	}
+	if left := r.docker.left(); !slices.Equal(left, []string{"volume"}) || r.count("SELECT count(*) FROM headscale_server") != 0 {
+		t.Errorf("the removal left %q, want the volume alone", left)
+	}
+
+	r.deploy(wire.RunInput{Domain: rigDomain, UseExisting: true})
+	if c := r.apply("server.remove", all); c.State != core.StateCompleted || len(r.docker.left()) != 0 {
+		t.Errorf("the removal with the data ended %s and left %q: %+v", c.State, r.docker.left(), c.Error)
+	}
+}
+
+// TestDataDelete: the data of a server that is there is not deleted, nor that which another container still uses.
+func TestDataDelete(t *testing.T) {
+	r := newRig(t)
+	refused := func(code errcode.Code, words string) {
+		t.Helper()
+		if _, err := r.plan("data.delete", wire.DataDeleteInput{}); err == nil || errcode.From(err).Code != code || !strings.Contains(err.Error(), words) {
+			t.Errorf("the plan answers %v, want %s with %q", err, code, words)
+		}
+	}
+	refused(errcode.NotFound, volumeName)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	refused(errcode.HeadscaleInUse, rigDomain)
+	r.exec("DELETE FROM headscale_server")
+	refused(errcode.HeadscaleInUse, containerName)
+	r.docker.change(func() { clear(r.docker.containers) })
+	p, err := r.plan("data.delete", wire.DataDeleteInput{})
+	if err != nil || p.Confirmation != volumeName || !strings.Contains(text(p), "the data of hs.example.com") || !strings.Contains(text(p), "never backed up") {
+		t.Errorf("the plan asks for %q, %v\n%s", p.Confirmation, err, text(p))
+	}
+	if c := r.apply("data.delete", wire.DataDeleteInput{}); c.State != core.StateCompleted || slices.Contains(r.docker.left(), "volume") {
+		t.Errorf("the deletion ended %s and left %q: %+v", c.State, r.docker.left(), c.Error)
+	}
+}
+
+// TestAPIKeyNeverLeaves: the key to the server is in nothing that a change, a read, a record or a log says, also when
+// the command that makes it prints it where its errors go.
+func TestAPIKeyNeverLeaves(t *testing.T) {
+	r := newRig(t)
+	var said []any
+	for _, exec := range []func(key string) (int, string, string){
+		func(key string) (int, string, string) { return 1, "", "cannot print " + key },
+		func(key string) (int, string, string) { return 0, "a key: " + key, key },
+		func(key string) (int, string, string) { return 0, strings.Repeat(key, 100), key },
+		func(key string) (int, string, string) { return 0, fmt.Sprintf("%q\n", key), "made " + key },
+	} {
+		r.docker.change(func() { r.docker.exec = exec })
+		said = append(said, r.apply("server.run", wire.RunInput{Domain: rigDomain}))
+	}
+	s := r.status()
+	if s.Key != wire.KeyOK {
+		t.Fatalf("the last deployment left the server as %+v", s)
+	}
+	said = append(said, s, r.apply("server.restart", wire.RestartInput{}))
+	p, err := r.plan("server.remove", wire.RemoveInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	said = append(said, p, r.apply("server.remove", wire.RemoveInput{}), r.journal.Entries())
+	text, err := json.Marshal(said)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{r.dbFile, r.dbFile + "-wal"} {
+		stored, err := os.ReadFile(name)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		text = append(text, stored...)
+	}
+	text = append(text, r.log.String()...)
+	if len(r.docker.keys) != 4 {
+		t.Fatalf("%d keys were made, want 4", len(r.docker.keys))
+	}
+	for _, key := range r.docker.keys {
+		if secret := key[strings.LastIndexByte(key, '-')+1:]; strings.Contains(string(text), secret) {
+			t.Errorf("the API key can be read outside the server and the sealed record")
+		}
+	}
+}
+
+// TestKeyOnlyToServer: no request leaves for the server's address unless its own container runs and holds it.
+func TestKeyOnlyToServer(t *testing.T) {
+	r := newRig(t)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	requests := func() (n int) {
+		r.docker.change(func() { n = r.docker.requests })
+		return n
+	}
+	c := r.docker.containers[containerName]
+	labels, before := c.Config.Labels, requests()
+	if r.status(); requests() == before {
+		t.Fatal("the server was not asked while all is well")
+	}
+	for name, change := range map[string]func(){
+		"stopped":                   func() { c.State = dockerapi.ContainerState{Status: "exited"} },
+		"at another address":        func() { c.NetworkSettings.Networks[networkName].IPAddress = netip.MustParseAddr("172.31.254.249") },
+		"a container without label": func() { c.Config.Labels = nil },
+	} {
+		r.docker.change(change)
+		before := requests()
+		if s := r.status(); s.Healthy || s.LastError == "" && s.Container == wire.ContainerRunning {
+			t.Errorf("%s: the status is %+v", name, s)
+		}
+		if _, err := r.plan("server.remove", wire.RemoveInput{}); name == "stopped" && err != nil {
+			t.Errorf("%s: a removal answers %v", name, err)
+		}
+		if n := requests() - before; n != 0 {
+			t.Errorf("%s: %d requests left for the server's address", name, n)
+		}
+		r.docker.change(func() {
+			c.State, c.Config.Labels = dockerapi.ContainerState{Status: "running", Running: true}, labels
+			c.NetworkSettings.Networks[networkName].IPAddress = netip.MustParseAddr("172.31.254.242")
+		})
+	}
+}
+
+// TestStatusBusy: a server that a backup run or a restore in place has stopped is not shown as one that somebody
+// stopped, and it is not started meanwhile.
+func TestStatusBusy(t *testing.T) {
+	r := newRig(t)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	if _, err := r.docker.StopContainer(t.Context(), containerName, 0); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.status(); s.Container != wire.ContainerStopped || s.Busy != "" {
+		t.Errorf("stopped by somebody: %+v", s)
+	}
+	for busy, hold := range map[string]func(){
+		wire.BusyBackup: func() { r.exec("INSERT INTO core_locks (key, owner) VALUES (?, 'backup-run:nightly')", lockKey) },
+		wire.BusyRestore: func() {
+			r.exec(`INSERT INTO core_locks (key, owner) SELECT ?, id FROM core_changes`, lockKey)
+			r.exec(`UPDATE core_changes SET action = 'backups.restore.inplace'`)
+		},
+	} {
+		hold()
+		if s := r.status(); s.Container != wire.ContainerStopped || s.Busy != busy || s.Nodes != nil || s.Key != wire.KeyUnknown {
+			t.Errorf("during a %s: %+v", busy, s)
+		}
+		p, err := r.plan("server.restart", wire.RestartInput{})
+		if err == nil {
+			_, err = r.engine.Apply(t.Context(), rigAdmin, p.PlanID, core.ApplyOptions{})
+		}
+		if errcode.From(err).Code != errcode.LockHeld {
+			t.Errorf("a restart during a %s: %v, want %s", busy, err, errcode.LockHeld)
+		}
+		row, err := loadRow(t.Context(), r.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.m.trouble(t.Context(), core.Env{DB: r.db}, row); got != "the container is stopped for a "+busy {
+			t.Errorf("another change during a %s would be told %q", busy, got)
+		}
+		r.exec("DELETE FROM core_locks")
+	}
+}
+
+// TestRelayListOffline: a server is started again, and its container made anew at its address, on a host that cannot
+// read Tailscale's relay list now: the list from before stays.
+func TestRelayListOffline(t *testing.T) {
+	r := newRig(t)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	file := filepath.Join(r.docker.volumes[volumeName].Mountpoint, relaysFile)
+	before, err := os.ReadFile(file) //nolint:gosec // G304: a file of the test's own volume
+	if err != nil || !strings.Contains(string(before), `"hostname":"derp1f.tailscale.com"`) {
+		t.Fatalf("the relays are %s, %v", before, err)
+	}
+	r.relays = func() ([]byte, error) { return nil, errors.New("no route") }
+	r.clock.Advance(48 * time.Hour)
+	first := r.docker.containers[containerName].ID
+	restart := func() {
+		t.Helper()
+		if c := r.apply("server.restart", wire.RestartInput{}); c.State != core.StateCompleted {
+			t.Fatalf("the restart ended %s: %+v", c.State, c.Error)
+		}
+		s := r.status()
+		if now, err := os.ReadFile(file); err != nil || string(now) != string(before) || !s.Healthy || s.Address != "172.31.254.242" || //nolint:gosec // G304: as above
+			s.RelaysFrom == nil || !s.RelaysFrom.Equal(rigT0) {
+			t.Errorf("after it the relays are %s, %v, and the server is %+v", now, err, s)
+		}
+	}
+	restart()
+	if r.docker.containers[containerName].ID != first {
+		t.Error("the restart made the container anew")
+	}
+	r.docker.change(func() { clear(r.docker.containers) })
+	if s := r.status(); s.Container != wire.ContainerMissing || s.DataMissing || s.LastError != "the container is gone; the data is still there" {
+		t.Errorf("without its container the server is %+v", s)
+	}
+	restart()
+	r.docker.change(func() { clear(r.docker.containers); clear(r.docker.volumes) })
+	if s := r.status(); !s.DataMissing {
+		t.Errorf("without its data the server is %+v", s)
+	}
+	if _, err := r.plan("server.restart", wire.RestartInput{}); errcode.From(err).Code != errcode.HeadscaleDataMissing {
+		t.Errorf("a restart without the data: %v, want %s", err, errcode.HeadscaleDataMissing)
+	}
+}

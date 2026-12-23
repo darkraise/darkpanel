@@ -1,0 +1,69 @@
+{
+  "name": "headscale.server.run",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RunInput",
+    "$defs": {
+      "RunInput": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "The server's name, a lower-case DNS name. It cannot be changed later."
+          },
+          "baseDomain": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "What the names of its devices end in; tailnet.internal when absent. It cannot be changed later."
+          },
+          "useExisting": {
+            "type": "boolean",
+            "description": "Take over the data that an earlier server of this name left, with its devices, keys and policy."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "domain"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Run",
+    "$defs": {
+      "Run": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where devices sign in once the name is published."
+          },
+          "address": {
+            "type": "string",
+            "description": "The address on the host where the server listens, at port 8080."
+          },
+          "network": {
+            "type": "string",
+            "description": "The Docker network it is in."
+          },
+          "container": {
+            "type": "string",
+            "description": "The name of its container."
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "address",
+          "network",
+          "container"
+        ]
+      }
+    }
+  }
+}

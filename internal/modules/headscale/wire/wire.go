@@ -119,6 +119,7 @@ type Status struct {
 	Users       *int       `json:"users" jsonschema:"nullable" jsonschema_description:"How many users it knows; null while it does not answer."`
 	RelaysFrom  *time.Time `json:"relaysFrom" jsonschema:"nullable" jsonschema_description:"When the list of Tailscale's public relays was read; null when the devices do not use them."`
 	LastError   string     `json:"lastError" jsonschema_description:"Why the server does not run, such as the last line of its log; at most 300 characters."`
+	DataMissing bool       `json:"dataMissing" jsonschema_description:"Whether the server's data is gone too, so that it cannot be started again before a backup is restored."`
 	KeptData    *KeptData  `json:"keptData" jsonschema:"nullable" jsonschema_description:"What the volume of an earlier server holds; null without one."`
 }
 

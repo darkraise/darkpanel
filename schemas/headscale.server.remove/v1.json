@@ -1,0 +1,46 @@
+{
+  "name": "headscale.server.remove",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RemoveInput",
+    "$defs": {
+      "RemoveInput": {
+        "properties": {
+          "deleteData": {
+            "type": "boolean",
+            "description": "Also delete the data: every device would have to be signed in again. It is kept when absent."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Removed",
+    "$defs": {
+      "Removed": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The name of the server that is gone."
+          },
+          "keptVolume": {
+            "type": "string",
+            "description": "The volume that still holds its data; empty when that was deleted too."
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "keptVolume"
+        ]
+      }
+    }
+  }
+}

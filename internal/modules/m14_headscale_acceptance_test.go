@@ -11,7 +11,7 @@ import (
 
 // Whoever admits a device decides who is in the network of all hosts, so
 // everything of the headscale module needs admin on the host, and what it
-// changes is recorded for admins only.
+// changes is recorded for admins only. Nothing asks for an authenticator code.
 func TestM14HeadscaleScopes(t *testing.T) {
 	callers := map[string]core.Principal{
 		"a viewer":              {Actor: "user:u1", UserID: "u1", Scope: core.ScopeRead},
@@ -27,13 +27,19 @@ func TestM14HeadscaleScopes(t *testing.T) {
 				continue
 			}
 			seen++
-			if s.Class != core.ClassRead && !s.AdminRecord {
-				t.Errorf("%s shows what it records to callers below admin", s.Name)
-			}
 			for who, p := range callers {
 				if err := core.RequireScope(core.Env{HostID: "h1", Principal: p}, core.RequiredScope(s)); errcode.From(err).Code != errcode.Forbidden {
 					t.Errorf("%s: %s is answered %v, want auth.forbidden", s.Name, who, err)
 				}
+			}
+			if !core.ScopeAdmin.Allows(core.RequiredScope(s)) || s.StepUp || s.UndoStepUp {
+				t.Errorf("%s is refused to an admin without a code", s.Name)
+			}
+			if change := s.Class != core.ClassRead; change != s.AdminRecord {
+				t.Errorf("%s: AdminRecord is %v, want it for a change and not for a read", s.Name, s.AdminRecord)
+			}
+			if s.Class == core.ClassRead && s.Side == core.SideController && s.HostData != core.HostDataFleet {
+				t.Errorf("%s has the host data class %q, want %q", s.Name, s.HostData, core.HostDataFleet)
 			}
 		}
 	}

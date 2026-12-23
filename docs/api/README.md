@@ -127,6 +127,7 @@ This reference is generated from the action schemas. `openapi.json` is the OpenA
 - [tailscale](tailscale.md)
 - [tailnet](tailnet.md)
 - [derp](derp.md)
+- [headscale](headscale.md)
 - [wireguard](wireguard.md)
 - [npm](npm.md)
 - [cloudflare](cloudflare.md)
