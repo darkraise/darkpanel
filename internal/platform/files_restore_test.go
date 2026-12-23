@@ -204,3 +204,53 @@ func TestMakeDir(t *testing.T) {
 		t.Error("MakeDir accepted a symlink")
 	}
 }
+
+// TestMayRestore: whether a file could be written is told without writing it, by the
+// checks that Restore itself makes.
+func TestMayRestore(t *testing.T) {
+	f, own, dir := rstFiles(t)
+	name := filepath.Join(dir, "user.rules")
+	entry := core.RestoreEntry{Path: name, Present: true, Mode: 0o600, UID: os.Geteuid(), GID: os.Getegid(), Data: []byte("x")}
+	says := func(when, want string) {
+		t.Helper()
+		err := f.MayRestore("rst", name)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: %v, want %q", when, err, want)
+		}
+		if write := f.Restore(context.Background(), "rst", entry); (write == nil) != (want == "") {
+			t.Errorf("%s: a write ends with %v", when, write)
+		}
+	}
+	if err := f.MayRestore("rst", name); err != nil || len(own.entries) > 0 || len(dirNames(t, dir)) > 0 {
+		t.Errorf("a new file: %v, recorded %v, and there is %v", err, own.entries, dirNames(t, dir))
+	}
+	says("a new file", "")
+	says("a file that is there", "")
+	for _, other := range [][2]string{{"rst", filepath.Join(dir, "app.conf")}, {"rst", filepath.Join(dir, "other")}, {"other", name}} {
+		if err := f.MayRestore(other[0], other[1]); err == nil || !strings.Contains(err.Error(), "does not declare") {
+			t.Errorf("%s of module %s: %v, want it not declared", other[1], other[0], err)
+		}
+	}
+	if err := errors.Join(os.Remove(name), os.Symlink("app.conf", name)); err != nil {
+		t.Fatal(err)
+	}
+	says("a link", "is a symlink")
+	if err := errors.Join(os.Remove(name), os.Chmod(dir, 0o770)); err != nil { //nolint:gosec // G302: the case under test
+		t.Fatal(err)
+	}
+	says("a directory that others can write", "is writable by group or others")
+	moved := dir + "-moved"
+	if err := errors.Join(os.Chmod(dir, 0o700), os.Rename(dir, moved)); err != nil { //nolint:gosec // G302: as a new directory of the test's has
+		t.Fatal(err)
+	}
+	if err := f.MayRestore("rst", name); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("no directory: %v", err)
+	}
+	if err := os.Symlink(moved, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.MayRestore("rst", name); !errors.Is(err, syscall.ELOOP) {
+		t.Errorf("a directory that is a link: %v", err)
+	}
+	says("a directory that is a link", "has a symbolic link in its path")
+}

@@ -127,8 +127,8 @@ func (f fw) pinObstacle(env core.Env, start dockerread.Start, startErr error) st
 	if _, err := dockerfw.PinBackend(file.Data); err != nil {
 		return err.Error()
 	}
-	if w, ok := env.Files.(core.WriteChecker); ok {
-		switch err := w.MayWrite(ID, dockerfw.DaemonFile); {
+	if w, ok := env.Files.(core.RestoreChecker); ok {
+		switch err := w.MayRestore(ID, dockerfw.DaemonFile); {
 		case errors.Is(err, syscall.ELOOP):
 			return "its directory is a link"
 		case err != nil && !errors.Is(err, fs.ErrNotExist):

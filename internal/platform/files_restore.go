@@ -51,6 +51,32 @@ func (f *Files) Restore(ctx context.Context, module string, e core.RestoreEntry)
 	return nil
 }
 
+// MayRestore returns why Restore would refuse to write path: for what it checks
+// itself, or because a file system or an attribute of the file (chattr +i) lets
+// nobody write.
+func (f *Files) MayRestore(module, path string) error {
+	if _, err := f.declaredKind(module, path, core.OwnedRestore); err != nil {
+		return err
+	}
+	dir, name := filepath.Split(path)
+	fd, err := f.openDir(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	if err := checkFileAt(fd, name, path); err != nil {
+		return err
+	}
+	if err := unix.Faccessat(fd, ".", unix.W_OK, 0); err != nil {
+		return fmt.Errorf("platform: directory %s cannot be written: %w", dir, err)
+	}
+	// The file is replaced, so its own mode does not matter.
+	if err := unix.Faccessat(fd, name, unix.W_OK, 0); err != nil && !errors.Is(err, unix.ENOENT) && !errors.Is(err, unix.EACCES) {
+		return fmt.Errorf("platform: %s cannot be written: %w", path, err)
+	}
+	return nil
+}
+
 // MakeDir creates dir, which module declares as kind dir, root-owned with
 // mode 0755 when it is absent; its parent must exist. Nothing is recorded:
 // the directory is the package's that later installs into it, so uninstall

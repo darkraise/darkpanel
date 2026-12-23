@@ -81,8 +81,8 @@ func (h *e2eHost) MakeDir(_ context.Context, _, dir string) error {
 	return os.MkdirAll(filepath.Join(h.root, dir), 0o750)
 }
 
-// MayWrite says what the test has the host say about Docker's file.
-func (h *e2eHost) MayWrite(module, path string) error {
+// MayRestore says what the test has the host say about Docker's file.
+func (h *e2eHost) MayRestore(module, path string) error {
 	if module != ID || path != pkFile {
 		return fmt.Errorf("pk: may %s write %s", module, path)
 	}

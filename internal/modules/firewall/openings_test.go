@@ -1,12 +1,14 @@
 package firewall
 
 import (
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
 // TestManualRouteAllowance: where Docker uses nftables and the integration is off, a
@@ -107,6 +109,23 @@ func TestManualRouteAllowance(t *testing.T) {
 	old.byHand(t, "route allow proto tcp from any to "+old.deeAddr(t, "web").String()+" port 80")
 	if ds := old.status(t); len(ds.ManualRoutes) != 1 || len(ds.ManualAllowances) > 0 || ds.Backend.WhenOff != portsOpen {
 		t.Errorf("the card on iptables: opens %q, no effect %q, %s once the integration is off", ds.ManualAllowances, ds.ManualRoutes, ds.Backend.WhenOff)
+	}
+}
+
+// TestManualRouteInside: a routed rule for an interface behind which there is no
+// internet opens the port to whoever comes in there, and counts as well.
+func TestManualRouteInside(t *testing.T) {
+	h := gnNewHost(t)
+	h.more = []netstat.Interface{{Index: 90, Name: "lan1", Up: true, Running: true, Addrs: []netip.Prefix{netip.MustParsePrefix("198.18.0.1/24")}}}
+	h.byHand(t, "route allow in on lan1 out on dpcustom")
+	h.reload(t)
+	ds, err := h.fw().dockerStatus(t.Context(), h.env())
+	if err != nil || ds.Backend.Published != portsSome || ds.Backend.WhenOff != portsSome || len(ds.ManualAllowances) != 1 {
+		t.Errorf("published %s, %s once the integration is off, opens %q, %v", ds.Backend.Published, ds.Backend.WhenOff, ds.ManualAllowances, err)
+	}
+	pv, err := h.plan(t, pkOn, `{}`)
+	if want := "port 9090/tcp of app closes: a rule of UFW opens it now, and no container rule allows it"; err != nil || !slices.Contains(pv.Diff, core.DiffLine{Op: " ", Text: want}) {
+		t.Errorf("the plan of turning it on: %+v, %v; want %q", pv.Diff, err, want)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/schema"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -135,6 +136,11 @@ func TestManifestScopesTheHostClients(t *testing.T) {
 		if err := files.WriteSysctl(ctx, ID, k, v); err == nil || !strings.Contains(err.Error(), "does not match") {
 			t.Errorf("WriteSysctl(%s, %s) = %v, want a pattern refusal", k, v, err)
 		}
+	}
+
+	// The directory may be missing here, or be somebody else's.
+	if err := files.MayRestore(ID, dockerfw.DaemonFile); err != nil && strings.Contains(err.Error(), "does not declare") {
+		t.Errorf("Darkpanel may never write Docker's file: %v", err)
 	}
 
 	u := &mfUnits{}
