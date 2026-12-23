@@ -42,12 +42,12 @@ const (
 )
 
 // daemonFile reads Docker's file as a restore entry, which is not present when
-// there is none. A link or anything else that is no file is not read, and
-// regular is false.
+// there is none, nor a directory for it. A link or anything else that is no file is
+// not read, and regular is false.
 func (f fw) daemonFile() (e core.RestoreEntry, regular bool, err error) {
 	e = core.RestoreEntry{Path: dockerfw.DaemonFile, Mode: 0o644}
 	info, err := os.Lstat(f.hostPath(dockerfw.DaemonFile))
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return e, true, nil
 	}
 	if err != nil {
@@ -56,8 +56,8 @@ func (f fw) daemonFile() (e core.RestoreEntry, regular bool, err error) {
 	if !info.Mode().IsRegular() {
 		return e, false, nil
 	}
-	if e.Data, err = os.ReadFile(f.hostPath(dockerfw.DaemonFile)); err != nil {
-		return e, false, fmt.Errorf("firewall: %w", err)
+	if e.Data, err = dockerread.ReadFile(f.d.root, dockerfw.DaemonFile); err != nil {
+		return e, false, fmt.Errorf("firewall: read %s: %w", dockerfw.DaemonFile, err)
 	}
 	e.Present, e.Mode = true, info.Mode().Perm()
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
@@ -66,14 +66,15 @@ func (f fw) daemonFile() (e core.RestoreEntry, regular bool, err error) {
 	return e, true, nil
 }
 
-// pinNow reads the pin as it is.
+// pinNow reads the pin as it is. A file that cannot be read is an error only while
+// the pin in it is Darkpanel's: no other change of the firewall depends on it.
 func (f fw) pinNow(ctx context.Context, env core.Env) (pinState, error) {
 	host, err := readDockerHost(ctx, env.DB)
 	if err != nil {
 		return pinState{}, err
 	}
 	file, regular, err := f.daemonFile()
-	if err != nil {
+	if err != nil && host.Pinned {
 		return pinState{}, err
 	}
 	var s pinState

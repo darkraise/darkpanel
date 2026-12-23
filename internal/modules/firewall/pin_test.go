@@ -445,6 +445,31 @@ func TestPinForgotten(t *testing.T) {
 	}
 }
 
+// TestPinUnreadable: a file of Docker's that nobody can read fails no change of the
+// firewall that has nothing to do with it, unless Darkpanel's own line is in it: the
+// undo would then not know what to bring back.
+func TestPinUnreadable(t *testing.T) {
+	for name, cause := range map[string]func(h *pkHost){
+		"no directory for it": func(h *pkHost) { h.write("/etc/docker", nil) },
+		"a file of 1 MiB":     func(h *pkHost) { h.write(pkFile, []byte("{}"+strings.Repeat(" ", 1<<20))) },
+		"no JSON":             func(h *pkHost) { h.write(pkFile, []byte("{")) },
+	} {
+		h := pkNewHost(t, "")
+		cause(h)
+		if _, cv, err := deePlanApply(t, h.engine(t), "firewall.logging.set", `{"level":"high"}`); err != nil || cv.State != core.StatePending {
+			t.Errorf("%s: another change is %+v, %v; want it applied", name, cv, err)
+		}
+	}
+
+	h := pkNewHost(t, pkBefore)
+	deeConfirm(t, h.engine(t), pkOn, pkEnable)
+	h.write(pkFile, []byte(strings.Repeat(" ", 1<<20)+pkAfter))
+	_, cv, err := deePlanApply(t, h.engine(t), "firewall.logging.set", `{"level":"high"}`)
+	if text := fmt.Sprintf("%+v %v", cv.Error, err); !strings.Contains(text, "read /etc/docker/daemon.json: it is longer than 1 MiB") {
+		t.Errorf("with Darkpanel's line in a file that cannot be read: %s", text)
+	}
+}
+
 // TestEnableWithoutPin: without the new input nothing concerns Docker's file.
 func TestEnableWithoutPin(t *testing.T) {
 	for _, before := range []string{pkBefore, ""} {

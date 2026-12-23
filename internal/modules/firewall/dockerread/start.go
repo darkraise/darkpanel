@@ -67,7 +67,7 @@ func NextStart(root string, pid int) (Start, error) {
 		s.ConfigFile = *line.ConfigFile
 	}
 	if s.ConfigFile != "" {
-		data, ferr := read(root, s.ConfigFile)
+		data, ferr := ReadFile(root, s.ConfigFile)
 		switch {
 		case ferr == nil:
 			file, ferr = dockerfw.ReadDaemon(data)
@@ -104,7 +104,7 @@ func NextStart(root string, pid int) (Start, error) {
 
 // DaemonPID is the process of the running Docker daemon, 0 when there is none.
 func DaemonPID(root string) int {
-	data, err := read(root, "/run/docker.pid")
+	data, err := ReadFile(root, "/run/docker.pid")
 	pid, notNumber := strconv.Atoi(strings.TrimSpace(string(data)))
 	if err != nil || notNumber != nil {
 		return 0
@@ -144,7 +144,7 @@ func startCommand(root string) (command, error) {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(dropIns)) {
-		text, err := read(root, dropIns[name])
+		text, err := ReadFile(root, dropIns[name])
 		if err != nil && !errors.Is(err, fs.ErrNotExist) { // a link that leads nowhere
 			return start, about(dropIns[name], err)
 		}
@@ -157,7 +157,7 @@ func startCommand(root string) (command, error) {
 func firstUnit(root string) (file string, text []byte, err error) {
 	for _, dir := range unitDirs {
 		file = path.Join(dir, dockerUnit)
-		if text, err = read(root, file); !errors.Is(err, fs.ErrNotExist) {
+		if text, err = ReadFile(root, file); !errors.Is(err, fs.ErrNotExist) {
 			return file, text, about(file, err)
 		}
 	}
@@ -203,7 +203,7 @@ func (c command) options(root string, pid int) (dockerfw.DaemonOptions, error) {
 	}
 	var err error
 	if path.Base(words[0]) != "dockerd" || completed(strings.NewReplacer("$$", "", "%%", "").Replace(c.text)) {
-		data, _ := read(root, fmt.Sprintf("/proc/%d/cmdline", pid))
+		data, _ := ReadFile(root, fmt.Sprintf("/proc/%d/cmdline", pid))
 		running := strings.Split(string(data), "\x00")
 		if path.Base(running[0]) == "dockerd" {
 			err = parseOptions(running, &o)
@@ -304,8 +304,8 @@ func splitWords(text string) []string {
 	return words
 }
 
-// read is the content of a file of the host, of at most maxFile bytes.
-func read(root, name string) ([]byte, error) {
+// ReadFile is the content of a file of the host below root, of at most maxFile bytes.
+func ReadFile(root, name string) ([]byte, error) {
 	// O_NONBLOCK keeps a FIFO from blocking the open.
 	f, err := os.OpenFile(filepath.Join(root, path.Join("/", name)), os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: a file that systemd or Docker reads, too
 	if err != nil {
