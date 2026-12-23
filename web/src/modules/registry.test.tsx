@@ -55,7 +55,7 @@ describe("module registry", () => {
 
 // m11Host runs the six M11 modules, console and jobs off as they ship.
 function m11Host(scope: Scope): Host {
-  const state = (id: string, enabled = true) => ({ id, version: 1, enabled, available: true, reason: null, checkedAt: null })
+  const state = (id: string, enabled = true) => ({ id, version: 1, enabled, available: true, reason: null, checkedAt: "2026-11-11T08:00:00Z" })
   return makeHost({
     scope,
     modules: [state("services"), state("users"), state("fail2ban"), state("console", false), state("jobs", false), state("tuning")],

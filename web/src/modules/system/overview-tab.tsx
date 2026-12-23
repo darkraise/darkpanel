@@ -12,6 +12,7 @@ import { InfoTip } from "@/components/visual/info-tip"
 import type { Status } from "@/components/visual/status"
 import { formatTime } from "@/lib/format"
 import type { Summary } from "@/modules/hostinfo/summary-page"
+import { isReported } from "@/modules/registry"
 import { UpdateNowButton } from "@/pages/update-now-dialog"
 import { Can, useCanOnHost } from "@/session/can"
 import { DockerTile } from "./docker-tile"
@@ -379,7 +380,7 @@ function OverviewTiles({ host }: { host: Host }) {
 export function OverviewTab({ host }: { host: Host }) {
   const admin = useCanOnHost("admin")
   const state = host.modules.find((m) => m.id === SYSTEM_MODULE)
-  if (state === undefined) {
+  if (!isReported(state)) {
     return (
       <EmptyState
         data-testid="state-agentTooOld"

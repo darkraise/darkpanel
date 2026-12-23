@@ -33,7 +33,7 @@ vi.mock("@/modules/console/xterm-surface", () => ({
 }))
 
 function state(id: string, enabled: boolean, available: boolean, reason: string | null = null): ModuleState {
-  return { id, version: 1, enabled, available, reason, checkedAt: null }
+  return { id, version: 1, enabled, available, reason, checkedAt: "2026-11-11T08:00:00Z" }
 }
 
 function host(modules: ModuleState[]): Host {
@@ -135,6 +135,7 @@ describe("registry", () => {
   test("a module the agent does not report shows its unreported view; a disabled one stays not enabled", () => {
     const withUnreported: ModuleEntry = { ...entry("alpha"), unreported: lazy(async () => ({ default: () => null })) }
     expect(moduleView([withUnreported], host([]), "alpha").kind).toBe("unreported")
+    expect(moduleView([withUnreported], host([{ ...state("alpha", false, false), checkedAt: null }]), "alpha").kind).toBe("unreported")
     expect(moduleView([withUnreported], host([state("alpha", false, true)]), "alpha").kind).toBe("not-enabled")
     expect(moduleView([entry("alpha")], host([]), "alpha").kind).toBe("not-enabled")
   })

@@ -20,7 +20,7 @@ import {
   UserRound,
   Waypoints,
 } from "lucide-react"
-import type { Host, Session } from "@/api/types"
+import type { Host, ModuleState, Session } from "@/api/types"
 import { canOnHost } from "@/session/can"
 import type { GlobalPage, HostCreateExtension, ModuleEntry } from "./types"
 
@@ -133,6 +133,12 @@ export type ModuleView =
   | { kind: "off"; entry: HostModuleEntry & { off: NonNullable<ModuleEntry["off"]> } }
   | { kind: "not-enabled" }
 
+// isReported says that the host's agent has told of a module. The controller lists
+// those that it never heard of as well: the agent is older than they are.
+export function isReported(state: ModuleState | undefined): state is ModuleState {
+  return state !== undefined && (state.enabled || state.checkedAt !== null)
+}
+
 function enabledOn(host: Host, moduleId: string): boolean {
   return host.modules.some((state) => state.id === moduleId && state.enabled)
 }
@@ -150,7 +156,7 @@ export function hostTabs(entries: ModuleEntry[], host: Host, session?: Session |
   return entries.filter(
     (entry): entry is HostModuleEntry =>
       entry.routes !== undefined &&
-      host.modules.some((state) => state.id === entry.id && (state.enabled || entry.off !== undefined)) &&
+      host.modules.some((state) => state.id === entry.id && (state.enabled || (isReported(state) && entry.off !== undefined))) &&
       canOnHost(host, entry.scope ?? "read", session),
   )
 }
@@ -158,18 +164,19 @@ export function hostTabs(entries: ModuleEntry[], host: Host, session?: Session |
 // moduleView decides what a module's tab shows: its pages, or the reason an
 // enabled module is unavailable (R9), that it is turned off (UX-12), or
 // that it is not enabled. A module the agent does not report at all shows
-// its unreported view, if it has one.
+// its unreported view, if it has one; a host that never had an agent does not.
 export function moduleView(entries: ModuleEntry[], host: Host, moduleId: string): ModuleView {
   const entry = enabledModules(entries, host).find((e) => e.id === moduleId)
   const state = host.modules.find((s) => s.id === moduleId)
   const known = entries.find((e) => e.id === moduleId)
-  if (state === undefined && known?.routes !== undefined && known.unreported !== undefined) {
+  if (!isReported(state)) {
+    if (host.agentVersion === null || known?.routes === undefined || known.unreported === undefined) return { kind: "not-enabled" }
     return { kind: "unreported", entry: { ...known, routes: known.routes, unreported: known.unreported } }
   }
-  if (state !== undefined && !state.enabled && known?.routes !== undefined && known.off !== undefined) {
+  if (!state.enabled && known?.routes !== undefined && known.off !== undefined) {
     return { kind: "off", entry: { ...known, routes: known.routes, off: known.off } }
   }
-  if (entry === undefined || state === undefined) return { kind: "not-enabled" }
+  if (entry === undefined) return { kind: "not-enabled" }
   if (!state.available) return { kind: "unavailable", entry, reason: state.reason ?? "The module is unavailable on this host." }
   return { kind: "pages", entry }
 }
