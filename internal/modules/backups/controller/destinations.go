@@ -649,7 +649,7 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 // will need its password again is for the admin to say, and so is whether to
 // believe a host that no admin set up.
 func inUse(name string, hosts []user) error {
-	var forget, kit, claim, giveUp []string
+	var forget, kit, claim, over, giveUp []string
 	for _, u := range hosts {
 		if !u.canForget() {
 			giveUp = append(giveUp, u.Name)
@@ -659,7 +659,11 @@ func inUse(name string, hosts []user) error {
 		if !u.Password {
 			kit = append(kit, u.Name)
 		}
-		if !u.mustForget() {
+		switch {
+		case u.mustForget():
+		case u.Password:
+			over = append(over, u.Name)
+		default:
 			claim = append(claim, u.Name)
 		}
 	}
@@ -673,6 +677,11 @@ func inUse(name string, hosts []user) error {
 	if len(claim) > 0 {
 		detail += fmt.Sprintf("; the controller has only the word of %s for a repository there: to delete the destination all the same, "+
 			"name the host in giveUp", strings.Join(claim, ", "))
+	}
+	if len(over) > 0 {
+		names := strings.Join(over, ", ")
+		detail += fmt.Sprintf("; no setup of the repository of %s stands any more: to delete the destination without a forget, and with it the password "+
+			"the controller holds for %s, name the host in giveUp", names, names)
 	}
 	if len(giveUp) > 0 {
 		detail += fmt.Sprintf("; on %s the repository cannot be forgotten, because the host is not enrolled or does not have it now: "+

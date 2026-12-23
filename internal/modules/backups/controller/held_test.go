@@ -2761,6 +2761,21 @@ func TestDeleteTakesOnlyWhatItsPlanNamed(t *testing.T) {
 	}
 }
 
+// A withheld host has more to its name than its own word: an admin set it up, and
+// the controller holds its password, which goes with the destination.
+func TestRefusedDeleteOfAWithheldHost(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.env.run("update", r.withholding("S3CRET-new"))
+	r.watch(&hostReads{})
+	_, err := r.planDelete()
+	wantCode(t, "a delete", err, errcode.BackupsDestinationInUse)
+	if err == nil || strings.Contains(err.Error(), "only the word of") || !strings.Contains(err.Error(), "the password the controller holds for web-1") ||
+		!strings.Contains(err.Error(), "giveUp") {
+		t.Errorf("a delete: %v; want the password named and how to give the host up", err)
+	}
+}
+
 // What a host that is given up says of its repository in the meantime does not
 // make the plan of the delete stale, or it could hold the delete up for good.
 func TestDeleteWhileAHostChangesItsWord(t *testing.T) {
