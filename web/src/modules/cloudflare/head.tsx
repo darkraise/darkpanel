@@ -12,7 +12,7 @@ export interface PageLink {
 export function CloudflareHead({ links }: { links: PageLink[] }) {
   return (
     <>
-      <PageHeader title="Cloudflare" description="The Cloudflare account, its tunnels and the hostnames they serve." />
+      <PageHeader title="Cloudflare" description="The Cloudflare account, its tunnels and hostnames, and the DNS records of its domains." />
       <nav aria-label="Cloudflare pages" className="flex flex-wrap gap-x-4 gap-y-2">
         {links.map((l) => (
           <NavLink
