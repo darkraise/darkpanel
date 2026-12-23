@@ -131,8 +131,11 @@ const SMALL = "text-xs text-muted-foreground"
 const STACK = "flex flex-col items-start gap-1 @max-3xl:items-end @max-3xl:text-right"
 // A share of the frame for each column, so that nine fit beside each other.
 const MONITOR = `max-w-[15cqi] ${WRAPPED}`
-const WORDS = `max-w-[14cqi] ${WRAPPED}`
+const WORDS = `max-w-[max(14cqi,9rem)] ${WRAPPED}`
 const HOST = `max-w-[11cqi] ${WRAPPED}`
+// The columns that go where the frame holds no more than seven. The page of the
+// monitor has them too.
+const SPARE = "@3xl:@max-[59rem]:hidden"
 
 function menuItems({ state, mayCheck }: Monitor, admin: boolean): Item[] {
   const paused = state === "paused"
@@ -175,7 +178,7 @@ function Row({ monitor: m, admin, menu, busy, onCheck, onAsk }: RowProps) {
           {m.measured30 !== null && m.measured30 < 99 && <span className={SMALL}>{`${measuredText(m.measured30)} measured`}</span>}
         </div>
       </TableCell>
-      <TableCell data-label="Response" align="end" className={STACKED_CELL}>
+      <TableCell data-label="Response" align="end" className={`${STACKED_CELL} ${SPARE}`}>
         {m.last?.passed === true ? `${m.last.ms} ms` : "—"}
       </TableCell>
       <TableCell data-label="Certificate" className={STACKED_CELL}>
@@ -187,7 +190,7 @@ function Row({ monitor: m, admin, menu, busy, onCheck, onAsk }: RowProps) {
       <TableCell data-label="Belongs to" className={STACKED_CELL}>
         <div className={HOST}>{m.hostName || "—"}</div>
       </TableCell>
-      <TableCell data-label="Checked" className={STACKED_CELL}>
+      <TableCell data-label="Checked" className={`${STACKED_CELL} ${SPARE}`}>
         {m.last === null ? "Never" : formatAgo(m.last.at)}
       </TableCell>
       {menu && (
@@ -212,11 +215,13 @@ function MonitorsTable({ monitors, menu, checking, ...row }: Omit<RowProps, "mon
             <TableHead>Monitor</TableHead>
             <TableHead>State</TableHead>
             <TableHead align="end">Uptime 30 days</TableHead>
-            <TableHead align="end">Response</TableHead>
+            <TableHead align="end" className={SPARE}>
+              Response
+            </TableHead>
             <TableHead>Certificate</TableHead>
             <TableHead>Checked from</TableHead>
             <TableHead>Belongs to</TableHead>
-            <TableHead>Checked</TableHead>
+            <TableHead className={SPARE}>Checked</TableHead>
             {menu && (
               <TableHead>
                 <span className="sr-only">Actions</span>
