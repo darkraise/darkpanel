@@ -165,8 +165,8 @@ func accDispatcher(h *harness) {
 		return core.ChangeView{ID: "c-new", HostID: hostID, Action: a.Name, Version: a.Version, State: core.StatePending}, nil
 	}
 	d.ChangeFunc, d.ConfirmFunc, d.RevertFunc, d.UndoFunc = change, change, change, change
-	d.ChangesFunc = func(context.Context, core.Principal, core.ChangeFilter) ([]core.ChangeView, error) {
-		return []core.ChangeView{changes["c-g"], changes["c-x"]}, nil
+	d.ChangesFunc = func(context.Context, core.Principal, core.ChangeFilter) (core.ChangePage, error) {
+		return core.ChangePage{Changes: []core.ChangeView{changes["c-g"], changes["c-x"]}}, nil
 	}
 	d.EffectsFunc = func(context.Context, core.Principal, string) ([]core.EffectView, error) { return nil, nil }
 	d.StepsFunc = func(context.Context, core.Principal, string) ([]core.StepView, error) { return nil, nil }

@@ -14,6 +14,7 @@ func TestChangeList(t *testing.T) {
 		hostList("h1:web"),
 		exchange{method: "GET", path: "/api/v1/changes?before=c9&hostId=h1", reply: `{"changes":[]}`},
 		exchange{method: "GET", path: "/api/v1/changes", reply: `{"changes":[` + pending + `]}`},
+		exchange{method: "GET", path: "/api/v1/changes", reply: `{"changes":[],"missingHosts":["h2","h3"]}`},
 	)
 	cli := cliEnv{env: tokenEnv}
 	out, errOut, code := cli.run(t, "change", "list", "--state", "pending", "--limit", "5", "--url", base)
@@ -29,6 +30,10 @@ func TestChangeList(t *testing.T) {
 	out, errOut, code = cli.run(t, "change", "list", "--json", "--url", base)
 	if code != 0 || out != `{"changes":[`+pending+"]}\n" {
 		t.Errorf("--json: exit %d, out %q, err %q", code, out, errOut)
+	}
+	out, errOut, code = cli.run(t, "change", "list", "--url", base)
+	if want := "The changes of h2, h3 are missing, because the hosts did not answer as they should.\n"; code != 0 || out != "(none)\n" || errOut != want {
+		t.Errorf("a list that lacks two hosts: exit %d, out %q, err %q; want it said", code, out, errOut)
 	}
 }
 

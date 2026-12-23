@@ -168,9 +168,9 @@ func TestChangesSkipOfflineHosts(t *testing.T) {
 	d.cfg.Log = slog.New(logs)
 	h.applyAgent(d, "a", core.ApplyOptions{})
 	h.addHost("h9")
-	vs, err := d.Changes(ctx, alice, core.ChangeFilter{})
-	if err != nil || len(vs) != 1 || vs[0].HostID != testHost {
-		t.Errorf("Changes = %+v, %v; want h1's one change", vs, err)
+	page, err := d.Changes(ctx, alice, core.ChangeFilter{})
+	if err != nil || len(page.Changes) != 1 || page.Changes[0].HostID != testHost || len(page.Missing) != 0 {
+		t.Errorf("Changes = %+v, %v; want h1's one change", page, err)
 	}
 	if got, want := logs.lines(), []string{"DEBUG dispatch: offline host skipped host=h9"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("logs = %q, want %q", got, want)

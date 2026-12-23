@@ -87,9 +87,9 @@ func (h *harness) stubDispatcher(last *call) {
 		}
 		return v, nil
 	}
-	d.ChangesFunc = func(_ context.Context, p core.Principal, f core.ChangeFilter) ([]core.ChangeView, error) {
+	d.ChangesFunc = func(_ context.Context, p core.Principal, f core.ChangeFilter) (core.ChangePage, error) {
 		*last = call{method: "Changes", principal: p, filter: f}
-		return nil, nil
+		return core.ChangePage{}, nil
 	}
 }
 
@@ -451,9 +451,9 @@ func TestChangeRoutes(t *testing.T) {
 		t.Errorf("get: %d %s (dispatched %+v)", rec.Code, rec.Body, last)
 	}
 
-	h.disp.ChangesFunc = func(context.Context, core.Principal, core.ChangeFilter) ([]core.ChangeView, error) {
-		return []core.ChangeView{{ID: "c2", HostID: "h1", Action: "demo.item.add", Version: 1, Class: core.ClassRevertible,
-			State: core.StatePending, RevertDeadline: &deadline, Output: json.RawMessage(`{"ok":true}`), CompensatedBy: "c3"}}, nil
+	h.disp.ChangesFunc = func(context.Context, core.Principal, core.ChangeFilter) (core.ChangePage, error) {
+		return core.ChangePage{Changes: []core.ChangeView{{ID: "c2", HostID: "h1", Action: "demo.item.add", Version: 1, Class: core.ClassRevertible,
+			State: core.StatePending, RevertDeadline: &deadline, Output: json.RawMessage(`{"ok":true}`), CompensatedBy: "c3"}}}, nil
 	}
 	rec = h.serve(withToken(request("GET", "/api/v1/changes", ""), token))
 	recs = append(recs, rec)
@@ -565,8 +565,8 @@ func changesOf(kinds string) []core.ChangeView {
 // changeStore answers Dispatcher.Changes from views as the engine does
 // (newest first, before the cursor, at most the limit) and records each
 // filter.
-func changeStore(views []core.ChangeView, filters *[]core.ChangeFilter) func(context.Context, core.Principal, core.ChangeFilter) ([]core.ChangeView, error) {
-	return func(_ context.Context, _ core.Principal, f core.ChangeFilter) ([]core.ChangeView, error) {
+func changeStore(views []core.ChangeView, filters *[]core.ChangeFilter) func(context.Context, core.Principal, core.ChangeFilter) (core.ChangePage, error) {
+	return func(_ context.Context, _ core.Principal, f core.ChangeFilter) (core.ChangePage, error) {
 		*filters = append(*filters, f)
 		out := []core.ChangeView{}
 		for _, v := range views {
@@ -578,7 +578,7 @@ func changeStore(views []core.ChangeView, filters *[]core.ChangeFilter) func(con
 			}
 			out = append(out, v)
 		}
-		return out, nil
+		return core.ChangePage{Changes: out}, nil
 	}
 }
 
@@ -642,8 +642,21 @@ func TestChangeListHidesBreakGlass(t *testing.T) {
 		t.Errorf("bounded refill: listed %v after %d fetches, want none after %d", got, len(filters), 1+maxExtraChangeFetches)
 	}
 
-	h.disp.ChangesFunc = func(context.Context, core.Principal, core.ChangeFilter) ([]core.ChangeView, error) {
-		return nil, errcode.New(errcode.InvalidInput, "bad cursor")
+	// A host whose changes are missing from one of the fetches is named once.
+	filters = nil
+	store := changeStore(changesOf("vbuavbv"), &filters)
+	h.disp.ChangesFunc = func(ctx context.Context, p core.Principal, f core.ChangeFilter) (core.ChangePage, error) {
+		page, err := store(ctx, p, f)
+		page.Missing = [][]string{{"h2"}, {"h2", "h3"}}[min(len(filters), 2)-1]
+		return page, err
+	}
+	rec = h.serve(withToken(request("GET", "/api/v1/changes?limit=3", ""), token))
+	if got := listedIDs(t, rec); len(got) != 3 || !strings.HasSuffix(strings.TrimSpace(rec.Body.String()), `"missingHosts":["h2","h3"]}`) {
+		t.Errorf("a list that lacks two hosts: %s", rec.Body)
+	}
+
+	h.disp.ChangesFunc = func(context.Context, core.Principal, core.ChangeFilter) (core.ChangePage, error) {
+		return core.ChangePage{}, errcode.New(errcode.InvalidInput, "bad cursor")
 	}
 	decodeProblem(t, h.serve(withToken(request("GET", "/api/v1/changes", ""), token)), 422, errcode.InvalidInput)
 }

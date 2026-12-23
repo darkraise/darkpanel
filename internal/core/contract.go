@@ -1440,6 +1440,14 @@ type StepView struct {
 	Error                 *ChangeError `json:"error"`
 }
 
+// ChangePage is a page of the fleet's changes, newest first. Missing are the
+// hosts it may lack changes of, since their agents did not answer as they
+// should: a page without some is short for no other reason than that.
+type ChangePage struct {
+	Changes []ChangeView
+	Missing []string
+}
+
 // ChangeFilter filters change listings.
 type ChangeFilter struct {
 	State, HostID, Before string
@@ -1532,7 +1540,7 @@ type Dispatcher interface {
 	Confirm(ctx context.Context, p Principal, changeID string) (ChangeView, error)
 	Revert(ctx context.Context, p Principal, changeID string) (ChangeView, error)
 	Change(ctx context.Context, p Principal, changeID string) (ChangeView, error)
-	Changes(ctx context.Context, p Principal, f ChangeFilter) ([]ChangeView, error)
+	Changes(ctx context.Context, p Principal, f ChangeFilter) (ChangePage, error)
 	DispatcherChangeOps
 	DispatcherReveal
 	DispatcherStreams

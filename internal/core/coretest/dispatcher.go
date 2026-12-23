@@ -20,7 +20,7 @@ type FakeDispatcher struct {
 	ConfirmFunc      func(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
 	RevertFunc       func(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
 	ChangeFunc       func(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
-	ChangesFunc      func(ctx context.Context, p core.Principal, f core.ChangeFilter) ([]core.ChangeView, error)
+	ChangesFunc      func(ctx context.Context, p core.Principal, f core.ChangeFilter) (core.ChangePage, error)
 	UndoFunc         func(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
 	RepairFunc       func(ctx context.Context, p core.Principal, changeID string, req core.RepairRequest) (core.RepairResult, error)
 	ReleaseFunc      func(ctx context.Context, p core.Principal, changeID, reason string) (core.ReleaseResult, error)
@@ -108,9 +108,9 @@ func (f *FakeDispatcher) Change(ctx context.Context, p core.Principal, changeID 
 }
 
 // Changes calls ChangesFunc.
-func (f *FakeDispatcher) Changes(ctx context.Context, p core.Principal, filter core.ChangeFilter) ([]core.ChangeView, error) {
+func (f *FakeDispatcher) Changes(ctx context.Context, p core.Principal, filter core.ChangeFilter) (core.ChangePage, error) {
 	if f.ChangesFunc == nil {
-		return nil, notConfigured("FakeDispatcher", "Changes")
+		return core.ChangePage{}, notConfigured("FakeDispatcher", "Changes")
 	}
 	return f.ChangesFunc(ctx, p, filter)
 }

@@ -193,11 +193,11 @@ func TestChangesMergeAndPageLikeTheEngine(t *testing.T) {
 	}
 	list := func(f core.ChangeFilter) []string {
 		t.Helper()
-		vs, err := d.Changes(ctx, alice, f)
+		page, err := d.Changes(ctx, alice, f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ids(vs)
+		return ids(page.Changes)
 	}
 	cases := []struct {
 		name string
@@ -257,28 +257,64 @@ func TestChangesPassTheLimitToEverySource(t *testing.T) {
 	}
 }
 
-func TestChangesRefuseAHostListingOutsideTheRequest(t *testing.T) {
-	h, d := newDispatcher(t)
-	ctx := context.Background()
-	var listed []core.ChangeView
-	h.clients.Add(testHost, &coretest.FakeAgent{
-		HelloFunc:   h.rt.Hello,
-		ChangesFunc: func(context.Context, core.ChangeFilter) ([]core.ChangeView, error) { return listed, nil },
-	})
-	for _, tc := range []struct {
-		name string
-		v    core.ChangeView
-		f    core.ChangeFilter
-		want string
+// Whoever is root on one host decides what its agent answers. That costs a list
+// of the fleet's changes those of this host, which the page names, and a lookup
+// nothing.
+func TestAHostThatFailsHoldsUpNoOther(t *testing.T) {
+	defer func(d time.Duration) { hostAnswer = d }(hostAnswer)
+	hostAnswer = 50 * time.Millisecond
+	type changes = func(context.Context, core.ChangeFilter) ([]core.ChangeView, error)
+	lists := func(v core.ChangeView) changes {
+		return func(context.Context, core.ChangeFilter) ([]core.ChangeView, error) { return []core.ChangeView{v}, nil }
+	}
+	for name, c := range map[string]struct {
+		changes changes
+		says    string
 	}{
-		{"another host", core.ChangeView{ID: "01A", HostID: "h2"}, core.ChangeFilter{HostID: testHost}, "answered for host h2"},
-		{"at the cursor", core.ChangeView{ID: "01B", HostID: testHost}, core.ChangeFilter{Before: "01B"}, "at or above cursor 01B"},
+		"an error": {func(context.Context, core.ChangeFilter) ([]core.ChangeView, error) {
+			return nil, errors.New("disk I/O error")
+		}, "disk I/O error"},
+		"of another host":       {lists(core.ChangeView{ID: "01A", HostID: testHost}), "answered for host " + testHost},
+		"none below the cursor": {lists(core.ChangeView{ID: "09Z", HostID: "h0"}), "at or above cursor 02"},
+		"never": {func(ctx context.Context, _ core.ChangeFilter) ([]core.ChangeView, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}, "host h0 did not answer within 50ms"},
 	} {
-		listed = []core.ChangeView{tc.v}
-		_, err := d.Changes(ctx, alice, tc.f)
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: Changes = %v, want an error containing %q", tc.name, err, tc.want)
-		}
+		t.Run(name, func(t *testing.T) {
+			h, d := newDispatcher(t)
+			ctx := context.Background()
+			v := h.applyAgent(d, "a", core.ApplyOptions{})
+			h.addHost("h0") // asked before h1
+			h.clients.Add("h0", &coretest.FakeAgent{
+				HelloFunc: func(context.Context) (core.AgentHello, error) {
+					return core.AgentHello{ProtocolVersion: 1, HostID: "h0"}, nil
+				},
+				SetModuleEnabledFunc: func(context.Context, string, bool) error { return nil },
+				ChangesFunc:          c.changes,
+				ChangeFunc: func(ctx context.Context, _ string) (core.ChangeView, error) {
+					vs, err := c.changes(ctx, core.ChangeFilter{})
+					return append(vs, core.ChangeView{})[0], err
+				},
+			})
+			page, err := d.Changes(ctx, alice, core.ChangeFilter{Before: "02"})
+			if err != nil || !reflect.DeepEqual(ids(page.Changes), []string{v.ID}) || !reflect.DeepEqual(page.Missing, []string{"h0"}) {
+				t.Errorf("Changes = %v without %v, %v; want h1's change, and h0 named", ids(page.Changes), page.Missing, err)
+			}
+			if _, err := d.Changes(ctx, alice, core.ChangeFilter{HostID: "h0", Before: "02"}); err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("Changes of h0 alone = %v, want an error containing %q", err, c.says)
+			}
+			if page, err := d.Changes(ctx, alice, core.ChangeFilter{Before: "02", Rows: &core.RowScope{HostIDs: []string{}}}); err != nil || len(page.Missing) != 0 {
+				t.Errorf("Changes for whoever sees no host = %+v, %v; want none named", page, err)
+			}
+
+			if _, err := h.db.Writer().Exec("DELETE FROM core_change_index"); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := d.Change(ctx, alice, v.ID); err != nil || got.ID != v.ID || got.HostID != testHost {
+				t.Errorf("Change = %+v, %v; want the change on h1", got, err)
+			}
+		})
 	}
 }
 

@@ -93,8 +93,11 @@ type changeResponse struct {
 	CompositeUndo  bool            `json:"compositeUndo,omitempty"`
 }
 
+// changesResponse is a page of changes. MissingHosts are the hosts it may lack
+// changes of, since they did not answer as they should.
 type changesResponse struct {
-	Changes []changeResponse `json:"changes"`
+	Changes      []changeResponse `json:"changes"`
+	MissingHosts []string         `json:"missingHosts,omitempty"`
 }
 
 type readResponse struct {
@@ -396,10 +399,16 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 	want := f.Limit
 	out := changesResponse{Changes: make([]changeResponse, 0, want)}
 	for range 1 + maxExtraChangeFetches {
-		views, err := s.cfg.Dispatcher.Changes(r.Context(), c.principal, f)
+		page, err := s.cfg.Dispatcher.Changes(r.Context(), c.principal, f)
 		if err != nil {
 			writeProblem(w, s.log, err)
 			return
+		}
+		views := page.Changes
+		for _, h := range page.Missing {
+			if !slices.Contains(out.MissingHosts, h) {
+				out.MissingHosts = append(out.MissingHosts, h)
+			}
 		}
 		for _, v := range views {
 			if len(out.Changes) == want {

@@ -89,13 +89,21 @@ func (a *app) changeListCommand() *cobra.Command {
 	return cmd
 }
 
-// printChanges writes the changeColumns of each change as a table.
+// printChanges writes the changeColumns of each change as a table, and which
+// hosts it lacks the changes of to stderr.
 func printChanges(cmd *cobra.Command, raw json.RawMessage) error {
 	var resp struct {
-		Changes []map[string]json.RawMessage `json:"changes"`
+		Changes      []map[string]json.RawMessage `json:"changes"`
+		MissingHosts []string                     `json:"missingHosts"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return fmt.Errorf("decode the changes: %w", err)
+	}
+	if len(resp.MissingHosts) > 0 {
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "The changes of %s are missing, because the hosts did not answer as they should.\n",
+			strings.Join(resp.MissingHosts, ", ")); err != nil {
+			return err
+		}
 	}
 	if len(resp.Changes) == 0 {
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "(none)")
