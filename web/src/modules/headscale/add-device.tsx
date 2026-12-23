@@ -3,7 +3,7 @@ import { CommandBlock } from "@/components/command-block"
 import { FormDialog, Picker, TextField } from "@/components/form-dialog"
 import { ReadState } from "@/components/section"
 import { useFormPlan } from "@/lib/form-plan"
-import { GUIDE, useUsers, type ServerReview } from "./headscale"
+import { guideAt, useUsers, type ServerReview } from "./headscale"
 import { loginCommand, userNameProblem } from "./manage"
 import type { Server } from "./types"
 
@@ -78,7 +78,7 @@ export function AddDevice({ server, hidden, onCancel, onReview }: AddDeviceProps
         <li>
           <CommandBlock label="Sign the device in at this address" text={loginCommand(server)} />
           <p className="mt-2 text-xs text-muted-foreground">Your other network stays. Go back with tailscale switch.</p>
-          <a href={`${GUIDE}#users-devices-and-keys`} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4">
+          <a href={guideAt("add-a-laptop-or-phone")} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4">
             How to do it on a phone
           </a>
         </li>

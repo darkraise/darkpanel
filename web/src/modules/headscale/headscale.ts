@@ -7,7 +7,7 @@ import { CLOUDFLARE_ACTION_VERSION, cloudflareKey, type CloudflareAccountStatus 
 import type { Devices, HostOption, HostOptions, JoinKeys, Policy, Server, Servers, ServerStatus, Users } from "./types"
 
 export const HEADSCALE = "headscale"
-export const GUIDE = "https://github.com/darkraise/darkpanel/blob/main/docs/user/modules/headscale.md"
+export const guideAt = (section: string) => `https://github.com/darkraise/darkpanel/blob/main/docs/user/modules/headscale.md#${section}`
 
 // The names of the server's container and network, and of its volume, are the same on
 // every host.

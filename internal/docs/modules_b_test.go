@@ -44,7 +44,7 @@ var dnPages = []dnPage{
 		"darkpanel-headscale-data", "172.31.254.0/24", "192.168.254.0/24", "/var/lib/darkpanel/agent/headscale-copies",
 		"cache-network-maps", "agentOverTailnet", "1,024", "DNS only", "No port of the", "Not deployed by this controller", "it takes back a deployment",
 		// The web links to these sections by their names.
-		"## Before you start", "### Users, devices and keys", "### Add a laptop or phone",
+		"## Before you start", "### Add a laptop or phone",
 	}},
 	{"npm", "docs/user/modules/npm.md", []string{
 		"npm.not_public", "npm.unsupported_target", "npm.reserved", "npm.setup_failed", "npm.unhealthy",

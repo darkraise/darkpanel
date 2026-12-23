@@ -18,7 +18,7 @@ import { AddDevice } from "./add-device"
 import { AddHost } from "./add-host"
 import { DevicesPage } from "./devices-page"
 import {
-  addLineOf, CONTAINER, devicesText, dockerAnswers, GUIDE, hostPath, moduleOf, PORT, publishOf, readPolicy, renewKeyOf, restartOf, serverPath, unpublishOf, updateOf, useCheck, useCloudflare, useHosts, useServerReviews, useServers, useStatus, VOLUME, type ServerReview,
+  addLineOf, CONTAINER, devicesText, dockerAnswers, guideAt, hostPath, moduleOf, PORT, publishOf, readPolicy, renewKeyOf, restartOf, serverPath, unpublishOf, updateOf, useCheck, useCloudflare, useHosts, useServerReviews, useServers, useStatus, VOLUME, type ServerReview,
 } from "./headscale"
 import { KeysPage } from "./keys-page"
 import { inNetwork } from "./manage"
@@ -87,7 +87,7 @@ function YourProxy({ server, disabled, onPublish }: { server: Seen; disabled: bo
         <CopyField id="hs-proxy-network" label="Docker network" value={CONTAINER} />
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <a href={`${GUIDE}#before-you-start`} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4">
+        <a href={guideAt("before-you-start")} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4">
           Examples for nginx and Caddy
         </a>
         <Button size="sm" variant="outline" disabled={disabled} onClick={onPublish}>
