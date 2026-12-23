@@ -21,6 +21,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 	"github.com/darkraise/darkpanel/internal/platform/tslocal"
@@ -73,6 +74,7 @@ type tsHost struct {
 	clock   *coretest.FakeClock
 	owned   map[string]bool // paths Files recorded as owned
 	session *tsSession      // the fake of deps.session
+	probes  *tsProbes       // the fake of deps.probe
 
 	mu sync.Mutex
 }
@@ -105,7 +107,7 @@ func newTSHost(t *testing.T) *tsHost {
 	}
 	addr := netip.MustParseAddr("100.64.0.7")
 	self := &tslocal.PeerStatus{
-		ID: "n1", HostName: thHostname, DNSName: thHostname + ".example.ts.net.", OS: "linux",
+		ID: "n1", PublicKey: "nodekey:aa", HostName: thHostname, DNSName: thHostname + ".example.ts.net.", OS: "linux",
 		TailscaleIPs: []netip.Addr{addr}, Online: true,
 	}
 	return &tsHost{
@@ -140,6 +142,7 @@ func newTSHost(t *testing.T) *tsHost {
 		clock:   coretest.NewFakeClock(start),
 		owned:   map[string]bool{},
 		session: &tsSession{},
+		probes:  &tsProbes{answer: control.Result{State: control.OK, Version: "0.29.9", ServerKey: "mkey:" + strings.Repeat("ab", 32)}},
 	}
 }
 
@@ -168,6 +171,7 @@ func (h *tsHost) ts() ts {
 		arch:      "amd64",
 		hostname:  func() (string, error) { return thHostname, nil },
 		readFile:  h.readFile,
+		probe:     h.probes.probe,
 		session:   h.session.answer,
 	}}
 }
@@ -481,6 +485,25 @@ func (j *tsJournal) Secret(_ context.Context, seq int) ([]byte, error) {
 		return nil, fmt.Errorf("fake: no effect %d", seq)
 	}
 	return bytes.Clone(j.secrets[seq]), nil
+}
+
+// tsProbes is the fake of deps.probe: a control server that answers every probe alike.
+type tsProbes struct {
+	answer control.Result
+	asked  []string
+	on     func() // when set, runs in each probe
+	mu     sync.Mutex
+}
+
+func (p *tsProbes) probe(_ context.Context, origin string) control.Result {
+	p.mu.Lock()
+	p.asked = append(p.asked, origin)
+	on, answer := p.on, p.answer
+	p.mu.Unlock()
+	if on != nil {
+		on()
+	}
+	return answer
 }
 
 // tsSession is the fake of deps.session: the agent's session to the controller as the pin's transient unit sees it.

@@ -17,8 +17,8 @@ type module struct{ t ts }
 func Module() core.Module { return module{t: productionTS()} }
 
 // Manifest declares the module: the node's preference, login and package
-// actions, the certificate read, the status and latency resources, the
-// paths and units it manages and its agent migrations. Every module is
+// actions, the certificate, whois and control server reads, the status and
+// latency resources, the paths and units it manages and its agent migrations. Every module is
 // enabled by default; preflight (the OS check) decides whether it is
 // available on a host (R9).
 func (m module) Manifest() core.Manifest {
@@ -39,7 +39,7 @@ func (t ts) actions() []core.ActionDef {
 	return []core.ActionDef{
 		t.prefsSet(), t.prefsRepair(), t.nodeLogin(), t.nodeLogout(),
 		t.packageInstall(), t.packageUpdate(), t.packagePin(), t.packageUnpin(),
-		t.certGet(), t.whois(),
+		t.certGet(), t.whois(), t.controlCheck(),
 	}
 }
 

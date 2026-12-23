@@ -111,15 +111,23 @@ func (t ts) linkReadFacts(ctx context.Context, env core.Env) (linkFacts, error) 
 			host[p.Addr().Unmap()] = true
 		}
 	}
+	controller, err := controllerPID(ctx, env)
+	if err != nil {
+		return linkFacts{}, err
+	}
+	return linkFacts{sockets: socks, host: host, agentPID: t.d.link.PID(), controllerPID: controller}, nil
+}
+
+// controllerPID is the process id of the controller on this host, 0 when none runs here.
+func controllerPID(ctx context.Context, env core.Env) (int, error) {
 	st, err := env.Units.State(ctx, controllerUnit)
 	if err != nil {
-		return linkFacts{}, fmt.Errorf("tailscale: read the state of %s: %w", controllerUnit, err)
+		return 0, fmt.Errorf("tailscale: read the state of %s: %w", controllerUnit, err)
 	}
-	f := linkFacts{sockets: socks, host: host, agentPID: t.d.link.PID()}
-	if st.LoadState != "not-found" && st.ActiveState != "inactive" {
-		f.controllerPID = int(st.MainPID)
+	if st.LoadState == "not-found" || st.ActiveState == "inactive" {
+		return 0, nil
 	}
-	return f, nil
+	return int(st.MainPID), nil
 }
 
 // linkRawFlows lists the protected flows of f and the guard contexts plan and refresh (either may be nil), before

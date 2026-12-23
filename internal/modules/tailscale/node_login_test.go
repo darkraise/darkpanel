@@ -20,24 +20,37 @@ import (
 
 const liKey = "tskey-auth-kABCDEF1CNTRL-0123456789abcdefghij"
 
+// The node's public key before a login and after one that went through.
+const (
+	liOldKey = "nodekey:aa"
+	liNewKey = "nodekey:bb"
+)
+
 func liStatus(state string) *tslocal.Status {
-	st := &tslocal.Status{BackendState: state}
+	st := &tslocal.Status{Version: "1.104.1", BackendState: state}
 	if state != "NeedsLogin" && state != "NoState" {
-		st.Self = &tslocal.PeerStatus{ID: "n1", HostName: "host-1", DNSName: "host-1.tail1234.ts.net."}
+		st.Self = &tslocal.PeerStatus{ID: "n1", PublicKey: liOldKey, HostName: "host-1", DNSName: "host-1.tail1234.ts.net."}
 		st.TailscaleIPs = []netip.Addr{netip.MustParseAddr("fd7a:115c:a1e0::7"), netip.MustParseAddr("100.64.0.7")}
 	}
 	return st
 }
 
 // liFlow makes the fake tailscaled behave as the real one does around a
-// login: Start moves the node to Starting, which becomes Running at the
-// status read numbered after+1 since Start (never when after is negative);
-// Logout moves the node to NeedsLogin.
+// login. Start with a key moves a node that is signed out to Starting and
+// leaves one that is signed in at Running; at the status read numbered
+// after+1 since then (never when after is negative) the node runs with a new
+// public key. Start without a key ends the attempt. Logout moves the node to
+// NeedsLogin or, when it fails, to Stopped; DropProfile moves it to NeedsLogin
+// and forgets the control server.
 type liFlow struct {
-	h       *tsHost
-	after   int
-	started bool
-	polls   int
+	h      *tsHost
+	after  int
+	says   func(read int) string // the login error in the health list at a status read during a login; "" for none
+	slips  int                   // how many attempts turn out to have gone through when they are ended
+	silent bool                  // Logout answers only when its context ends
+	was    string                // the backend state before the login
+	trying bool
+	polls  int
 }
 
 type liLocal struct {
@@ -49,26 +62,65 @@ func (l liLocal) Start(ctx context.Context, o tslocal.StartOptions) error {
 	if err := l.localAPI.Start(ctx, o); err != nil {
 		return err
 	}
-	l.f.started = true
-	l.f.h.local.Status = liStatus("Starting")
+	f, node := l.f, l.f.h.local
+	prefs := *o.UpdatePrefs
+	node.Prefs = &prefs
+	switch {
+	case o.AuthKey != "":
+		f.trying, f.polls, f.was = true, 0, node.Status.BackendState
+		if f.was == "NeedsLogin" {
+			node.Status = liStatus("Starting")
+		}
+	case f.slips > 0:
+		f.slips--
+		f.signedIn()
+	default:
+		f.trying = false
+		node.Status = liStatus(f.was)
+	}
 	return nil
 }
 
+func (f *liFlow) signedIn() {
+	f.trying = false
+	f.h.local.Status = liStatus("Running")
+	f.h.local.Status.Self.PublicKey = liNewKey
+}
+
 func (l liLocal) Status(ctx context.Context) (*tslocal.Status, error) {
-	if l.f.started {
-		l.f.polls++
-		if l.f.after >= 0 && l.f.polls == l.f.after+1 {
-			l.f.h.local.Status = liStatus("Running")
+	if f := l.f; f.trying {
+		f.polls++
+		if f.after >= 0 && f.polls == f.after+1 {
+			f.signedIn()
+		} else if f.says != nil {
+			f.h.local.Status.Health = nil
+			if said := f.says(f.polls); said != "" {
+				f.h.local.Status.Health = []string{"Tailscale cannot reach the configured DNS servers.", "You are logged out. The last login error was: " + said}
+			}
 		}
 	}
 	return l.localAPI.Status(ctx)
 }
 
 func (l liLocal) Logout(ctx context.Context) error {
-	if err := l.localAPI.Logout(ctx); err != nil {
+	err := l.localAPI.Logout(ctx)
+	if l.f.silent {
+		<-ctx.Done()
+		err = ctx.Err()
+	}
+	if err != nil {
+		l.f.h.local.Status = liStatus("Stopped")
 		return err
 	}
 	l.f.h.local.Status = liStatus("NeedsLogin")
+	return nil
+}
+
+func (l liLocal) DropProfile(ctx context.Context) error {
+	if err := l.localAPI.DropProfile(ctx); err != nil {
+		return err
+	}
+	l.f.h.local.Status, l.f.h.local.Prefs = liStatus("NeedsLogin"), &tslocal.Prefs{LoggedOut: true}
 	return nil
 }
 
@@ -76,6 +128,11 @@ func (l liLocal) Logout(ctx context.Context) error {
 // follows the flow (after: the status reads a login takes) and whose host
 // name is host-1.
 func liSetup(t *testing.T, state string, prefs tslocal.Prefs, after int) (*tsHost, ts) {
+	h, tt, _ := liSetupFlow(t, state, prefs, after)
+	return h, tt
+}
+
+func liSetupFlow(t *testing.T, state string, prefs tslocal.Prefs, after int) (*tsHost, ts, *liFlow) {
 	t.Helper()
 	h := newTSHost(t)
 	h.local.Status = liStatus(state)
@@ -93,7 +150,7 @@ func liSetup(t *testing.T, state string, prefs tslocal.Prefs, after int) (*tsHos
 	inner := tt.d.local
 	tt.d.local = func() localAPI { return liLocal{localAPI: inner(), f: f} }
 	tt.d.hostname = func() (string, error) { return "host-1", nil }
-	return h, tt
+	return h, tt, f
 }
 
 func liEffects(t *testing.T, h *tsHost) []core.Effect {
@@ -301,7 +358,8 @@ func TestLiLoginApply(t *testing.T) {
 			if err := json.Unmarshal(raw, &res); err != nil {
 				t.Fatal(err)
 			}
-			if want := (LoginResult{BackendState: "Running", DNSName: "host-1.tail1234.ts.net", Addresses: []string{"100.64.0.7", "fd7a:115c:a1e0::7"}}); !reflect.DeepEqual(res, want) {
+			if want := (LoginResult{BackendState: "Running", DNSName: "host-1.tail1234.ts.net", Addresses: []string{"100.64.0.7", "fd7a:115c:a1e0::7"},
+				ControlServer: tslocal.TailscaleControl}); !reflect.DeepEqual(res, want) {
 				t.Errorf("output %+v, want %+v", res, want)
 			}
 			effects := liEffects(t, h)
@@ -337,22 +395,6 @@ func TestLiLoginWaitsForTheNode(t *testing.T) {
 	}
 	if !strings.Contains(string(res), `"backendState":"Running"`) {
 		t.Errorf("output %s, want the Running backend", res)
-	}
-}
-
-func TestLiLoginGivesUpWaiting(t *testing.T) {
-	h, tt := liSetup(t, "NeedsLogin", tslocal.Prefs{}, -1)
-	start := h.clock.Now()
-	var err error
-	liDrive(t, h, func() { _, err = tt.nodeLogin().Handler.Apply(context.Background(), h.env("c1"), liLoginIn("")) })
-	if err == nil || core.IsDefinite(err) || !strings.Contains(err.Error(), "did not log in within 20s") || !strings.Contains(err.Error(), "Starting") {
-		t.Fatalf("err = %v, want an uncertain error naming the 20 s wait and the backend state", err)
-	}
-	if got := h.clock.Now().Sub(start); got != 20*time.Second {
-		t.Errorf("waited %s, want 20s", got)
-	}
-	if effects := liEffects(t, h); len(effects) != 1 || effects[0].State != core.EffectIntended {
-		t.Errorf("effects %+v, want one still intended: the login may yet complete", effects)
 	}
 }
 
@@ -458,8 +500,8 @@ func TestLiLoginApplyRefusals(t *testing.T) {
 	}{
 		{"tailscaled refuses the key", &tslocal.APIError{StatusCode: 400, Message: "invalid key " + liKey}, errcode.InvalidInput, true, core.EffectSkipped},
 		{"tailscaled is not reachable", fmt.Errorf("dial: %w", tslocal.ErrUnavailable), errcode.TailscaleUnavailable, true, core.EffectSkipped},
-		{"tailscaled fails", &tslocal.APIError{StatusCode: 500, Message: "boom " + liKey}, "", false, core.EffectIntended},
-		{"the call fails without an answer", errors.New("post failed for " + liKey), "", false, core.EffectIntended},
+		{"tailscaled fails, also when the login is taken back", &tslocal.APIError{StatusCode: 500, Message: "boom " + liKey}, "", false, core.EffectIntended},
+		{"no call is answered", errors.New("post failed for " + liKey), "", false, core.EffectIntended},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -492,14 +534,14 @@ func TestLiLoginInteractiveFails(t *testing.T) {
 		h, tt := liSetup(t, "NeedsLogin", tslocal.Prefs{}, 0)
 		h.local.Errs["LoginInteractive"] = cause
 		_, err := tt.nodeLogin().Handler.Apply(context.Background(), h.env("c1"), liLoginIn(""))
-		if err == nil || core.IsDefinite(err) || !strings.HasPrefix(err.Error(), "tailscale: login:") || strings.Contains(err.Error(), liKey) {
-			t.Errorf("cause %v: err = %v, want an uncertain tailscale: login: error without the auth key", cause, err)
+		if errcode.From(err).Code != errcode.TailscaleLoginFailed || !core.IsDefinite(err) || strings.Contains(errcode.From(err).Detail, liKey) {
+			t.Errorf("cause %v: err = %v, want a definite tailscale.login_failed without the auth key", cause, err)
 		}
-		if len(h.local.Starts) != 1 || h.local.LoginInteractives != 1 {
-			t.Errorf("cause %v: %d starts and %d login-interactive calls, want one each", cause, len(h.local.Starts), h.local.LoginInteractives)
+		if len(h.local.Starts) != 2 || h.local.Starts[1].AuthKey != "" || h.local.LoginInteractives != 1 {
+			t.Errorf("cause %v: starts %+v and %d login-interactive calls, want the login and its end without a key", cause, h.local.Starts, h.local.LoginInteractives)
 		}
-		if effects := liEffects(t, h); len(effects) != 1 || effects[0].State != core.EffectIntended {
-			t.Errorf("cause %v: effects %+v, want one still intended: Start already replaced the preferences", cause, effects)
+		if effects := liEffects(t, h); len(effects) != 1 || effects[0].State != core.EffectSkipped {
+			t.Errorf("cause %v: effects %+v, want one skipped: the preferences are back", cause, effects)
 		}
 	}
 }
@@ -588,13 +630,13 @@ func TestLiLoginInverseRefusals(t *testing.T) {
 	}{
 		{"tailscaled refuses", loggedOut, &tslocal.APIError{StatusCode: 409, Message: "busy"}, errcode.InvalidInput, true},
 		{"tailscaled is not reachable", loggedOut, fmt.Errorf("dial: %w", tslocal.ErrUnavailable), errcode.TailscaleUnavailable, true},
-		{"the call fails without an answer", loggedOut, errors.New("connection reset"), "", false},
+		{"no call is answered", loggedOut, errors.New("connection reset"), "", false},
 		{"a before-state without the login flag", core.Effect{Seq: 1, Before: core.StateDoc{State: json.RawMessage(`{}`)}}, nil, "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			h, tt := liSetup(t, "Running", tslocal.Prefs{}, 0)
-			h.local.Errs["Logout"] = tc.err
+			h.local.Errs["Logout"], h.local.Errs["DropProfile"] = tc.err, tc.err
 			_, err := tt.nodeLogin().Handler.Inverse(context.Background(), h.env("c1"), tc.effect)
 			if err == nil || core.IsDefinite(err) != tc.definite {
 				t.Fatalf("err = %v, want an error with definite %v", err, tc.definite)
@@ -625,7 +667,8 @@ func TestLiLogoutPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []core.DiffLine{{Op: "-", Text: "node: logged in as host-1.tail1234.ts.net"}, {Op: "+", Text: "node: logged out"}}
+	want := []core.DiffLine{{Op: "-", Text: "node: logged in as host-1.tail1234.ts.net"}, {Op: "+", Text: "node: logged out"},
+		{Op: " ", Text: "if the control server does not answer, the sign-in is dropped on this host alone, and the server goes on listing the device"}}
 	if !reflect.DeepEqual(out.Diff, want) || out.Confirmation != "host-1" || len(out.StateHash) != 64 {
 		t.Errorf("plan %+v, want diff %v, the host name as the confirmation and a 64-digit hash", out, want)
 	}
@@ -699,12 +742,12 @@ func TestLiLogoutApplyRefusals(t *testing.T) {
 	}{
 		{"tailscaled refuses", &tslocal.APIError{StatusCode: 403, Message: "no"}, errcode.InvalidInput, true},
 		{"tailscaled is not reachable", fmt.Errorf("dial: %w", tslocal.ErrUnavailable), errcode.TailscaleUnavailable, true},
-		{"the call fails without an answer", errors.New("connection reset"), "", false},
+		{"no call is answered", errors.New("connection reset"), "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			h, tt := liSetup(t, "Running", tslocal.Prefs{}, 0)
-			h.local.Errs["Logout"] = tc.err
+			h.local.Errs["Logout"], h.local.Errs["DropProfile"] = tc.err, tc.err
 			_, err := tt.nodeLogout().Handler.Apply(context.Background(), h.env("c1"), json.RawMessage(`{}`))
 			var coded *errcode.Error
 			if err == nil || core.IsDefinite(err) != tc.definite || (tc.code != "" && (!errors.As(err, &coded) || coded.Code != tc.code)) {

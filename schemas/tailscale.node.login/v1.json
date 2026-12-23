@@ -57,9 +57,14 @@
           },
           "authKey": {
             "type": "string",
-            "description": "The Tailscale auth key to log in with.",
+            "description": "The auth key to log in with, of Tailscale or of the control server.",
             "writeOnly": true,
             "x-secret": true
+          },
+          "loginServer": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "The control server to log in to when it is not Tailscale's own, such as https://hs.example.com for a Headscale server. It decides about the host's network, DNS names and access rules, so it needs the admin scope."
           },
           "hostname": {
             "type": "string",
@@ -156,13 +161,18 @@
             },
             "type": "array",
             "description": "The node's Tailscale addresses, IPv4 first."
+          },
+          "controlServer": {
+            "type": "string",
+            "description": "The server that the node signed in to."
           }
         },
         "type": "object",
         "required": [
           "backendState",
           "dnsName",
-          "addresses"
+          "addresses",
+          "controlServer"
         ]
       }
     }

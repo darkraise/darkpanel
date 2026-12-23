@@ -78,9 +78,9 @@ func TestStLoggedInNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Status{
-		Version: "1.104.1", BackendState: "Running",
+		Version: "1.104.1", BackendState: "Running", ControlServer: tslocal.TailscaleControl,
 		Self: &Node{ID: "n1", HostName: thHostname, DNSName: thHostname + ".example.ts.net", OS: "linux",
-			Addresses: []string{"100.64.0.7"}, Tags: []string{}},
+			Addresses: []string{"100.64.0.7"}, Tags: []string{}, NodeKey: "nodekey:aa"},
 		Tailnet: "example.com", MagicDNSSuffix: "example.ts.net", PreferredDERP: "", RunSSH: false,
 		Prefs: stWant(true, false, false, false, false, ""),
 		Peers: []Peer{}, Health: []string{},
@@ -117,7 +117,7 @@ func TestStSelfPreferencesAndHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantSelf := &Node{ID: "n1", HostName: thHostname, DNSName: thHostname + ".example.ts.net", OS: "linux",
-		Addresses: []string{"100.64.0.7", "fd7a:115c:a1e0::7"}, Tags: []string{"tag:web", "tag:db"}}
+		Addresses: []string{"100.64.0.7", "fd7a:115c:a1e0::7"}, Tags: []string{"tag:web", "tag:db"}, NodeKey: "nodekey:aa"}
 	if !reflect.DeepEqual(got.Self, wantSelf) {
 		t.Errorf("self = %+v, want %+v", got.Self, wantSelf)
 	}

@@ -167,8 +167,10 @@ func TestDmTailscale(t *testing.T) {
 	dcMentions(t, page, link.GuardID)
 	dcMentions(t, page, dmCodes(
 		errcode.TailscaleUnavailable, errcode.TailscaleRepoConflict, errcode.TailscalePackagePresent,
-		errcode.TailscalePackageHeld, errcode.TailscalePinFailed,
+		errcode.TailscalePackageHeld, errcode.TailscalePinFailed, errcode.TailscaleOtherNetwork,
+		errcode.TailscaleControlUnreachable, errcode.TailscaleClientTooOld, errcode.TailscaleLoginFailed,
 	)...)
+	dcMentions(t, page, dmInputFields(t, "tailscale.node.login")...)
 	dcMentions(t, page, dmInputFields(t, "tailscale.prefs.set")...)
 	dcMentions(t, page, "STUN", "DERP")
 	for _, o := range dmUninstallOptions(t, "tailscale") {

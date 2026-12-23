@@ -137,7 +137,7 @@ func TestWhoisRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Whois{LoginName: "alice@example.com", UserID: 42, NodeName: "laptop.tail1234.ts.net", StableID: "nLaptop",
+	want := Whois{ControlServer: tslocal.TailscaleControl, LoginName: "alice@example.com", UserID: 42, NodeName: "laptop.tail1234.ts.net", StableID: "nLaptop",
 		Tags: []string{"tag:x"}, Sharer: 77, Addresses: []string{"100.101.102.103", "fd7a:115c:a1e0::1"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -158,7 +158,7 @@ func TestWhoisRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, Whois{Tags: []string{}, Addresses: []string{}}) {
+	if !reflect.DeepEqual(got, Whois{ControlServer: tslocal.TailscaleControl, Tags: []string{}, Addresses: []string{}}) {
 		t.Errorf("an unknown address answered %+v, want the empty answer", got)
 	}
 

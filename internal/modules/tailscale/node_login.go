@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/link"
 	"github.com/darkraise/darkpanel/internal/platform/tslocal"
 )
@@ -29,6 +30,17 @@ const (
 	// nodeLoginWait keeps a login inside the default 30 s apply budget.
 	nodeLoginWait = 20 * time.Second
 	nodeLoginPoll = 500 * time.Millisecond
+	// nodeLoginErrorStands is how long tailscaled must report the same error before a login ends with it: it tries again
+	// by itself, and an error that goes was not the last word.
+	nodeLoginErrorStands = 3 * time.Second
+	// nodeSettleWait is how long tailscaled has to say where it stands after it was started or signed out.
+	nodeSettleWait = 5 * time.Second
+	// nodeLogoutWait is how long the control server has to take a logout.
+	nodeLogoutWait = 10 * time.Second
+	// nodeLoginAnswer covers a plan that asks a control server.
+	nodeLoginAnswer = controlCheckWait + 5*time.Second
+	// maxLoginError is the most characters of tailscaled's own words that a refusal quotes.
+	maxLoginError = 200
 )
 
 var (
@@ -42,8 +54,9 @@ func (t ts) nodeLogin() core.ActionDef {
 	return core.DefineMutating[LoginInput, LoginResult](core.ActionSpec{
 		Name: ID + ".node.login", Summary: "Log the node in to a tailnet with an auth key.",
 		Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, LockKeys: []string{lockKey},
-		Guards:    []core.GuardSpec{{ID: link.GuardID, Overridable: true}},
-		Available: t.available,
+		Guards:        []core.GuardSpec{{ID: link.GuardID, Overridable: true}},
+		Available:     t.available,
+		AnswerTimeout: nodeLoginAnswer,
 	}, nodeLoginHandler{t: t})
 }
 
@@ -102,8 +115,14 @@ func nodeLoginNotStarted() error {
 	return core.Definite(errcode.New(errcode.TailscaleUnavailable, "tailscaled has not finished starting; plan again in a moment"))
 }
 
-// nodeLoginValidate checks the input's shape.
-func nodeLoginValidate(in LoginInput) error {
+// nodeLoginValidate checks the input's shape, and that the caller may name a control server: that server decides whose
+// network the host is in.
+func nodeLoginValidate(env core.Env, in LoginInput) error {
+	if in.LoginServer != "" {
+		if err := core.RequireScope(env, core.ScopeAdmin); err != nil {
+			return core.Definite(err)
+		}
+	}
 	switch {
 	case in.AuthKey == "":
 		return nodeLoginInvalid("/authKey", "the auth key is empty")
@@ -150,8 +169,70 @@ func nodeLoginStatus(ctx context.Context, local localAPI) (*tslocal.Status, erro
 	return st, nil
 }
 
+// nodeLoginTarget is the control server that a login with in goes to, on a node whose preferences name stored. The kind
+// of the key decides where none is named: a host whose sign-in at another server failed still names that server, and
+// would send it a key of Tailscale.
+func nodeLoginTarget(in LoginInput, stored string, loggedIn bool) (string, error) {
+	target := stored
+	switch tailscaleKey := strings.HasPrefix(in.AuthKey, "tskey-"); {
+	case in.LoginServer != "" && tailscaleKey:
+		return "", nodeLoginInvalid("/authKey", "this is a key of Tailscale; leave the control server empty, or use a key of that server")
+	case in.LoginServer != "":
+		var err error
+		if target, err = loginServer(in.LoginServer); err != nil {
+			return "", err
+		}
+	case tailscaleKey:
+		target = tslocal.TailscaleControl
+	case strings.HasPrefix(in.AuthKey, "hskey-") && stored == tslocal.TailscaleControl:
+		return "", nodeLoginInvalid("/loginServer", "this is a key of a Headscale server; name that server")
+	}
+	if loggedIn && target != stored {
+		return "", core.Definite(errcode.New(errcode.TailscaleOtherNetwork, "this host is signed in to "+stored+"; log it out first"))
+	}
+	return target, nil
+}
+
+// checkServer refuses a control server that this host cannot sign in to.
+func (h nodeLoginHandler) checkServer(ctx context.Context, env core.Env, target, client string) error {
+	switch r := h.t.probeControl(ctx, env, target); {
+	case r.State != control.OK:
+		return core.Definite(errcode.New(errcode.TailscaleControlUnreachable, "this host cannot reach "+target+": "+r.Detail))
+	case ClientTooOld(client):
+		return ClientTooOldError(r.Version, client)
+	}
+	return nil
+}
+
+// nodeLoginRemarks says what a host gives away that signs in at target, a server other than Tailscale's own.
+func nodeLoginRemarks(ctx context.Context, env core.Env, target string, runSSH bool, client string) ([]core.DiffLine, error) {
+	if target == tslocal.TailscaleControl {
+		return nil, nil
+	}
+	lines := []string{target + " decides about this host's network, its DNS names and its access rules"}
+	if runSSH {
+		lines = append(lines, "Tailscale SSH is on, so the policy of that server decides who gets a shell")
+	}
+	controller, err := controllerPID(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if controller != 0 {
+		lines = append(lines, "this host runs the controller: signing in to Darkpanel by Tailscale identity stops",
+			"new hosts can no longer join the tailnet while they are enrolled")
+	}
+	if ClientForgets(client) {
+		lines = append(lines, "Tailscale "+client+" is older than 1.104 and loses its addresses when it restarts while the server is down")
+	}
+	diff := make([]core.DiffLine, len(lines))
+	for i, l := range lines {
+		diff[i] = core.DiffLine{Op: " ", Text: l}
+	}
+	return diff, nil
+}
+
 func (h nodeLoginHandler) Plan(ctx context.Context, env core.Env, in LoginInput) (core.PlanOutcome, error) {
-	if err := nodeLoginValidate(in); err != nil {
+	if err := nodeLoginValidate(env, in); err != nil {
 		return core.PlanOutcome{}, err
 	}
 	st, err := nodeLoginStatus(ctx, h.t.d.local())
@@ -159,15 +240,25 @@ func (h nodeLoginHandler) Plan(ctx context.Context, env core.Env, in LoginInput)
 		return core.PlanOutcome{}, err
 	}
 	loggedIn, known := nodeLoginLoggedIn(st)
-	switch {
-	case !known:
+	if !known {
 		return core.PlanOutcome{}, nodeLoginNotStarted()
-	case loggedIn && !in.Relogin:
-		return core.PlanOutcome{}, nodeLoginInvalid("/relogin", "the node is logged in as "+nodeLoginSelfName(st)+"; set relogin to log it in again")
 	}
-	lp, _, err := h.t.currentLinkPrefs(ctx)
+	lp, prefs, err := h.t.currentLinkPrefs(ctx)
 	if err != nil {
 		return core.PlanOutcome{}, err
+	}
+	stored := tslocal.ControlServer(prefs)
+	target, err := nodeLoginTarget(in, stored, loggedIn)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if loggedIn && !in.Relogin {
+		return core.PlanOutcome{}, nodeLoginInvalid("/relogin", "the node is logged in as "+nodeLoginSelfName(st)+"; set relogin to log it in again")
+	}
+	if in.LoginServer != "" {
+		if err := h.checkServer(ctx, env, target, st.Version); err != nil {
+			return core.PlanOutcome{}, err
+		}
 	}
 	after := lp
 	after.WantRunning = true
@@ -181,23 +272,40 @@ func (h nodeLoginHandler) Plan(ctx context.Context, env core.Env, in LoginInput)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	if target != stored {
+		diff = append(diff, core.DiffLine{Op: "-", Text: "control server: " + stored}, core.DiffLine{Op: "+", Text: "control server: " + target})
+	}
 	if in.Hostname != "" {
 		diff = append(diff, core.DiffLine{Op: "+", Text: "hostname: " + in.Hostname})
 	}
 	if len(in.AdvertiseTags) > 0 {
 		diff = append(diff, core.DiffLine{Op: "+", Text: "advertiseTags: " + strings.Join(in.AdvertiseTags, ", ")})
 	}
+	remarks, err := nodeLoginRemarks(ctx, env, target, prefs.RunSSH, st.Version)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	var self string
 	if st.Self != nil {
 		self = st.Self.ID
 	}
-	sum := sha256.Sum256([]byte(strconv.FormatBool(loggedIn) + "|" + self))
-	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{g}, StateHash: hex.EncodeToString(sum[:])}, nil
+	sum := sha256.Sum256([]byte(strings.Join([]string{strconv.FormatBool(loggedIn), self, stored, target}, "|")))
+	return core.PlanOutcome{Diff: append(diff, remarks...), Guards: []core.Guard{g}, StateHash: hex.EncodeToString(sum[:])}, nil
 }
 
-// Apply journals the effect before Start, so a lost answer leaves an intended effect for the engine to settle.
+// nodeBefore is a node as a login finds it.
+type nodeBefore struct {
+	loggedIn bool
+	key      string // its public key
+	server   string // the control server its preferences name
+	prefs    *tslocal.Prefs
+	failure  string // the sign-in error its health tells already
+}
+
+// Apply journals the effect before Start, so a lost answer leaves an intended effect for the engine to settle. A login
+// that does not go through is taken back.
 func (h nodeLoginHandler) Apply(ctx context.Context, env core.Env, in LoginInput) (LoginResult, error) {
-	if err := nodeLoginValidate(in); err != nil {
+	if err := nodeLoginValidate(env, in); err != nil {
 		return LoginResult{}, err
 	}
 	local := h.t.d.local()
@@ -215,8 +323,16 @@ func (h nodeLoginHandler) Apply(ctx context.Context, env core.Env, in LoginInput
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("tailscale: read the preferences: %w", err)
 	}
+	before := nodeBefore{loggedIn: was, key: nodeKey(st.Self), server: tslocal.ControlServer(p), prefs: p, failure: loginError(st.Health)}
+	target, err := nodeLoginTarget(in, before.server, was)
+	if err != nil {
+		return LoginResult{}, err
+	}
 	prefs := *p
 	prefs.WantRunning, prefs.LoggedOut = true, false
+	if target != before.server {
+		prefs.ControlURL = target
+	}
 	if in.Hostname != "" {
 		prefs.Hostname = in.Hostname
 	}
@@ -231,28 +347,27 @@ func (h nodeLoginHandler) Apply(ctx context.Context, env core.Env, in LoginInput
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if err := local.Start(ctx, tslocal.StartOptions{AuthKey: in.AuthKey, UpdatePrefs: &prefs}); err != nil {
-		refusal := nodeLoginRefusal(err, "login", in.AuthKey)
-		if !core.IsDefinite(refusal) {
-			return LoginResult{}, refusal
+	settled, why, refusal := nodeSignIn(ctx, env, local, in.AuthKey, &prefs, before)
+	if settled == nil && refusal == nil {
+		why = loginText(why, in.AuthKey)
+		if settled, err = nodeTakeBack(ctx, env, local, before); err != nil {
+			if ctx.Err() != nil {
+				return LoginResult{}, ctx.Err()
+			}
+			return LoginResult{}, fmt.Errorf("tailscale: %s; the login could not be taken back: %s", why, loginText(err.Error(), in.AuthKey))
 		}
+		refusal = core.Definite(errcode.New(errcode.TailscaleLoginFailed, why))
+	}
+	if settled == nil {
 		if err := env.Effects.Skipped(ctx, seq); err != nil {
 			return LoginResult{}, err
 		}
 		return LoginResult{}, refusal
 	}
-	// Start has already replaced the preferences, so whatever this call answers, the effect stays intended.
-	if err := local.LoginInteractive(ctx); err != nil {
-		return LoginResult{}, errors.New("tailscale: login: " + strings.ReplaceAll(err.Error(), in.AuthKey, "[redacted]"))
-	}
-	settled, err := nodeLoginAwait(ctx, env, local)
-	if err != nil {
-		return LoginResult{}, err
-	}
 	if err := env.Effects.Made(ctx, seq, nodeLoginResource, nodeLoginDoc(settled)); err != nil {
 		return LoginResult{}, err
 	}
-	res := LoginResult{BackendState: settled.BackendState, Addresses: []string{}}
+	res := LoginResult{BackendState: settled.BackendState, Addresses: []string{}, ControlServer: target}
 	if settled.Self != nil {
 		res.DNSName = strings.TrimSuffix(settled.Self.DNSName, ".")
 	}
@@ -272,29 +387,180 @@ func (h nodeLoginHandler) Apply(ctx context.Context, env core.Env, in LoginInput
 	return res, nil
 }
 
-// nodeLoginAwait polls the status until the login settles, for at most nodeLoginWait.
-func nodeLoginAwait(ctx context.Context, env core.Env, local localAPI) (*tslocal.Status, error) {
-	deadline := env.Clock.Now().Add(nodeLoginWait)
+// nodeSignIn starts a login and waits for it. It answers the status of a login that went through, or why one did not; the
+// error is a refusal under which tailscaled did nothing at all.
+func nodeSignIn(ctx context.Context, env core.Env, local localAPI, key string, prefs *tslocal.Prefs, before nodeBefore) (st *tslocal.Status, why string, err error) {
+	if err := local.Start(ctx, tslocal.StartOptions{AuthKey: key, UpdatePrefs: prefs}); err != nil {
+		if refusal := nodeLoginRefusal(err, "login", key); core.IsDefinite(refusal) {
+			return nil, "", refusal
+		}
+		return nil, "tailscaled did not start the login: " + err.Error(), nil
+	}
+	if err := local.LoginInteractive(ctx); err != nil {
+		return nil, "tailscaled did not start the login: " + err.Error(), nil
+	}
+	st, why = nodeLoginAwait(ctx, env, local, before)
+	return st, why, nil
+}
+
+// nodeLoginAwait polls the status until the node is signed in, for at most nodeLoginWait, or until the same error has
+// stood for nodeLoginErrorStands. A node that was signed in reads Running throughout; there a new public key tells.
+func nodeLoginAwait(ctx context.Context, env core.Env, local localAPI, before nodeBefore) (*tslocal.Status, string) {
+	start := env.Clock.Now()
+	var failure string
+	var since time.Time
 	for {
 		st, err := nodeLoginStatus(ctx, local)
 		if err != nil {
-			return nil, err
+			return nil, err.Error()
 		}
-		if nodeLoginSettled(st) {
-			return st, nil
+		if key := nodeKey(st.Self); nodeLoginSettled(st) && (!before.loggedIn || key != "" && key != before.key) {
+			return st, ""
 		}
-		if !env.Clock.Now().Before(deadline) {
-			return nil, fmt.Errorf("tailscale: the node did not log in within %s (backend state %s)", nodeLoginWait, st.BackendState)
+		now := env.Clock.Now()
+		if said := loginError(st.Health); said != failure {
+			failure, since = said, now
 		}
-		tick := make(chan struct{})
-		timer := env.Clock.AfterFunc(nodeLoginPoll, func() { close(tick) })
-		select {
-		case <-tick:
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, ctx.Err()
+		// What tailscaled said before this login began tells nothing of it, until it has said something else.
+		if failure != before.failure {
+			before.failure = ""
+		}
+		if failure != "" && failure != before.failure && now.Sub(since) >= nodeLoginErrorStands {
+			return nil, "tailscaled could not sign in: " + failure
+		}
+		if now.Sub(start) >= nodeLoginWait {
+			if failure == "" {
+				failure = "tailscaled is still in the state " + st.BackendState
+			}
+			return nil, fmt.Sprintf("no sign-in within %d s: %s", int(nodeLoginWait/time.Second), failure)
+		}
+		if err := nodePause(ctx, env); err != nil {
+			return nil, err.Error()
 		}
 	}
+}
+
+// nodePause waits for nodeLoginPoll.
+func nodePause(ctx context.Context, env core.Env) error {
+	tick := make(chan struct{})
+	timer := env.Clock.AfterFunc(nodeLoginPoll, func() { close(tick) })
+	select {
+	case <-tick:
+		return nil
+	case <-ctx.Done():
+		timer.Stop()
+		return ctx.Err()
+	}
+}
+
+// nodeUntil polls the status until ok holds, for at most nodeSettleWait, and answers the last one it read.
+func nodeUntil(ctx context.Context, env core.Env, local localAPI, ok func(*tslocal.Status) bool) (*tslocal.Status, bool, error) {
+	deadline := env.Clock.Now().Add(nodeSettleWait)
+	for {
+		st, err := nodeLoginStatus(ctx, local)
+		if err != nil {
+			return nil, false, err
+		}
+		if ok(st) {
+			return st, true, nil
+		}
+		if !env.Clock.Now().Before(deadline) {
+			return st, false, nil
+		}
+		if err := nodePause(ctx, env); err != nil {
+			return nil, false, err
+		}
+	}
+}
+
+// nodeTakeBack ends a login that did not go through: started with the preferences from before, tailscaled gives the
+// attempt up for good and leaves the key unused. It answers no status once the node is as it was, and that of a login
+// that went through at the last moment on a node that was signed in, whose identity from before is gone. A node that was
+// signed out is signed out again. The error leaves the login in doubt.
+func nodeTakeBack(ctx context.Context, env core.Env, local localAPI, before nodeBefore) (*tslocal.Status, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for range 2 {
+		if err := local.Start(ctx, tslocal.StartOptions{UpdatePrefs: before.prefs}); err != nil {
+			return nil, err
+		}
+		st, settled, err := nodeUntil(ctx, env, local, func(st *tslocal.Status) bool {
+			if before.loggedIn {
+				key := nodeKey(st.Self)
+				return key == before.key || key != "" && nodeLoginSettled(st)
+			}
+			return st.BackendState == "NeedsLogin" || nodeLoginSettled(st)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !settled {
+			return nil, errors.New("tailscaled is in the state " + st.BackendState)
+		}
+		if before.loggedIn && nodeKey(st.Self) != before.key {
+			return st, nil
+		}
+		if before.loggedIn || st.BackendState == "NeedsLogin" {
+			p, err := local.Prefs(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if server := tslocal.ControlServer(p); server != before.server {
+				return nil, errors.New("tailscaled still names " + server)
+			}
+			return nil, nil
+		}
+		if err := nodeSignOut(ctx, env, local); err != nil {
+			return nil, err
+		}
+	}
+	return nil, errors.New("the node signs in again and again")
+}
+
+// nodeSignOut logs the node out. A control server that does not take that within nodeLogoutWait is not needed for it:
+// the sign-in is then dropped on this host alone, together with the server's name.
+func nodeSignOut(ctx context.Context, env core.Env, local localAPI) error {
+	asking, cancel := within(ctx, env.Clock, nodeLogoutWait)
+	err := local.Logout(asking)
+	cancel()
+	if err == nil {
+		return nil
+	}
+	if refusal := nodeLoginRefusal(err, "logout", ""); core.IsDefinite(refusal) || ctx.Err() != nil {
+		return refusal
+	}
+	// Not a refusal, whatever it is: the logout has stopped the node already.
+	if err := local.DropProfile(ctx); err != nil {
+		return fmt.Errorf("tailscale: drop the sign-in on this host: %w", err)
+	}
+	return nil
+}
+
+// loginError is the reason that tailscaled's health list tells for the last login that failed, "" when it tells none. A
+// canceled login is none: a second attempt has replaced it.
+func loginError(health []string) string {
+	for _, line := range health {
+		if _, reason, ok := strings.Cut(line, "The last login error was: "); ok && !strings.Contains(reason, "context canceled") {
+			return strings.TrimSpace(reason)
+		}
+	}
+	return ""
+}
+
+// loginText is what tailscaled or a control server said, fit for a refusal: without the auth key and without control
+// characters, cut at maxLoginError characters.
+func loginText(s, key string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.ReplaceAll(s, key, "[redacted]"))
+	if r := []rune(s); len(r) > maxLoginError {
+		return string(r[:maxLoginError])
+	}
+	return s
 }
 
 // Verify checks the host from the input alone, as recovery calls it without an output.
@@ -322,7 +588,7 @@ func (h nodeLoginHandler) Observe(ctx context.Context, _ core.Env, e core.Effect
 
 // Inverse logs out a node the login found logged out. After a relogin it does nothing: the node stays logged in,
 // which is the state the undo restores, and the identity the relogin replaced cannot be brought back.
-func (h nodeLoginHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect) (core.InverseResult, error) {
+func (h nodeLoginHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	var before struct {
 		LoggedIn *bool `json:"loggedIn"`
 	}
@@ -335,8 +601,5 @@ func (h nodeLoginHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect
 	if *before.LoggedIn {
 		return core.InverseResult{}, nil
 	}
-	if err := h.t.d.local().Logout(ctx); err != nil {
-		return core.InverseResult{}, nodeLoginRefusal(err, "logout", "")
-	}
-	return core.InverseResult{}, nil
+	return core.InverseResult{}, nodeSignOut(ctx, env, h.t.d.local())
 }

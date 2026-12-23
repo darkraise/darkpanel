@@ -31,6 +31,7 @@ func (t ts) statusRead(ctx context.Context, _ core.Env) (Status, error) {
 	out := Status{
 		Version:        s.Version,
 		BackendState:   s.BackendState,
+		ControlServer:  tslocal.ControlServer(prefs),
 		MagicDNSSuffix: s.MagicDNSSuffix,
 		RunSSH:         prefs.RunSSH,
 		Prefs:          prefsFieldsOf(prefs),
@@ -98,8 +99,16 @@ func statusNode(p *tslocal.PeerStatus, fallback []netip.Addr) Node {
 	}
 	return Node{
 		ID: p.ID, HostName: p.HostName, DNSName: strings.TrimSuffix(p.DNSName, "."), OS: p.OS,
-		Addresses: addrs, Tags: tags,
+		Addresses: addrs, Tags: tags, NodeKey: nodeKey(p),
 	}
+}
+
+// nodeKey is p's public key, "" while it has none, which tailscaled writes as zeros.
+func nodeKey(p *tslocal.PeerStatus) string {
+	if p == nil || strings.TrimRight(p.PublicKey, "0") == "nodekey:" {
+		return ""
+	}
+	return p.PublicKey
 }
 
 // statusPeer is p as a Peer.

@@ -74,6 +74,8 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `tailscale.readOSRelease` | `/etc/os-release` | `./internal/modules/tailscale` | `FuzzReadOSRelease` | - |
 | `tailscale.installedVersion` | `/var/lib/dpkg/status` | `./internal/modules/tailscale` | `FuzzDpkgStatus` | - |
 | `tailscale.keyringFingerprints` | an OpenPGP keyring | `./internal/modules/tailscale` | `FuzzKeyringFingerprints` | - |
+| `tailscale.loginError` | the health lines of `tailscaled`, which quote a control server | `./internal/modules/tailscale` | `FuzzLoginError` | - |
+| `tailscale.clientVersion` | the version that `tailscaled` names | `./internal/modules/tailscale` | `FuzzClientVersion` | - |
 | `stun.Parse` | STUN replies | `./internal/modules/tailscale/stun` | `FuzzParse` | - |
 | `stun.decodeAddress` | the address attributes of STUN replies | `./internal/modules/tailscale/stun` | `FuzzParse` | - |
 | `control.ParseServer` | a control server, as a person typed it | `./internal/modules/tailscale/control` | `FuzzParseServer` | - |

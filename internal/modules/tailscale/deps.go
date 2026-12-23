@@ -15,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/stun"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
@@ -56,6 +57,7 @@ type deps struct {
 	arch      string                                                                  // production: runtime.GOARCH
 	hostname  func() (string, error)                                                  // production: os.Hostname
 	readFile  func(name string) ([]byte, error)                                       // production: os.ReadFile; /var/lib/dpkg/status, /etc/os-release, /var/cache/apt/archives/*.deb, staged files
+	probe     func(ctx context.Context, origin string) control.Result                 // production: control.Probe
 	// session is the agent's controller session as the pin's transient unit sees it, from outside the agent
 	// process. production: agentSession.
 	session func(ctx context.Context) (up, viaTailnet bool, err error)
@@ -72,6 +74,8 @@ type localAPI interface {
 	// log in a node without a node key (spec 1.8, Login by key).
 	LoginInteractive(ctx context.Context) error
 	Logout(ctx context.Context) error
+	// DropProfile forgets the node's login and its preferences on this host alone.
+	DropProfile(ctx context.Context) error
 	DERPMap(ctx context.Context) (*tslocal.DERPMap, error)
 	CertPair(ctx context.Context, domain string) (certPEM, keyPEM []byte, err error)
 	// WhoIs answers tslocal.ErrPeerNotFound for an address no node holds.
@@ -122,6 +126,7 @@ func productionTS() ts {
 		arch:      runtime.GOARCH,
 		hostname:  os.Hostname,
 		readFile:  os.ReadFile,
+		probe:     control.Probe,
 		session:   agentSession,
 	}}
 }
@@ -190,14 +195,22 @@ func (t ts) available(ctx context.Context, env core.Env) error {
 	if clock == nil {
 		clock = core.SystemClock{}
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := within(ctx, clock, availableTimeout)
 	defer cancel()
-	timer := clock.AfterFunc(availableTimeout, cancel)
-	defer timer.Stop()
 	if _, err := t.d.local().Status(ctx); err != nil {
 		return errcode.Wrap(errcode.TailscaleUnavailable, err, "tailscaled does not answer on its socket")
 	}
 	return nil
+}
+
+// within is ctx, ended after d on clock.
+func within(ctx context.Context, clock core.Clock, d time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	timer := clock.AfterFunc(d, cancel)
+	return ctx, func() {
+		timer.Stop()
+		cancel()
+	}
 }
 
 // ownedPaths are the files and directory the module writes through FileWriter.

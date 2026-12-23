@@ -10,6 +10,7 @@ import (
 type Status struct {
 	Version        string      `json:"version" jsonschema_description:"The tailscaled version."`
 	BackendState   string      `json:"backendState" jsonschema_description:"The backend state: NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting or Running."`
+	ControlServer  string      `json:"controlServer" jsonschema_description:"The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login."`
 	Self           *Node       `json:"self" jsonschema:"nullable" jsonschema_description:"This node; null while logged out."`
 	Tailnet        string      `json:"tailnet" jsonschema_description:"The tailnet's name; empty when the node belongs to none."`
 	MagicDNSSuffix string      `json:"magicDNSSuffix" jsonschema_description:"The tailnet's MagicDNS suffix."`
@@ -28,6 +29,7 @@ type Node struct {
 	OS        string   `json:"os" jsonschema_description:"The node's operating system."`
 	Addresses []string `json:"addresses" jsonschema_description:"The node's Tailscale addresses, IPv4 first."`
 	Tags      []string `json:"tags" jsonschema_description:"The node's ACL tags."`
+	NodeKey   string   `json:"nodeKey" jsonschema_description:"The node's public key, which changes when it signs in again."`
 }
 
 // Peer is another node of the tailnet as this node sees it.
@@ -100,7 +102,8 @@ type PrefsRepaired struct {
 // LoginInput is the input of tailscale.node.login.
 type LoginInput struct {
 	core.Guarded
-	AuthKey       string   `json:"authKey" secret:"true" jsonschema_description:"The Tailscale auth key to log in with."`
+	AuthKey       string   `json:"authKey" secret:"true" jsonschema_description:"The auth key to log in with, of Tailscale or of the control server."`
+	LoginServer   string   `json:"loginServer,omitempty" jsonschema:"maxLength=300" jsonschema_description:"The control server to log in to when it is not Tailscale's own, such as https://hs.example.com for a Headscale server. It decides about the host's network, DNS names and access rules, so it needs the admin scope."`
 	Hostname      string   `json:"hostname,omitempty" jsonschema_description:"The host name the node takes in the tailnet."`
 	AdvertiseTags []string `json:"advertiseTags,omitempty" jsonschema_description:"The ACL tags the node advertises, each tag:<name>."`
 	Relogin       bool     `json:"relogin,omitempty" jsonschema_description:"Whether to log in again when the node is logged in already."`
@@ -111,6 +114,23 @@ type LoginResult struct {
 	BackendState string   `json:"backendState" jsonschema_description:"The backend state after the login."`
 	DNSName      string   `json:"dnsName" jsonschema_description:"The node's MagicDNS name, without the trailing dot."`
 	Addresses    []string `json:"addresses" jsonschema_description:"The node's Tailscale addresses, IPv4 first."`
+	// ControlServer is as in Status.
+	ControlServer string `json:"controlServer" jsonschema_description:"The server that the node signed in to."`
+}
+
+// ControlCheckInput is the input of tailscale.control.check.
+type ControlCheckInput struct {
+	LoginServer string `json:"loginServer" jsonschema:"maxLength=300" jsonschema_description:"The control server to check, such as https://hs.example.com."`
+}
+
+// ControlCheck is whether a device could sign in at a control server from this host, the output of
+// tailscale.control.check.
+type ControlCheck struct {
+	State      string `json:"state" jsonschema:"enum=ok,enum=dns,enum=unreachable,enum=certificate,enum=upgrade,enum=proxy,enum=other" jsonschema_description:"ok: a device can sign in there; dns: the name does not resolve; unreachable: nothing answers; certificate: it does not prove to be the server of that name; upgrade: a proxy in front of it drops the upgrade of a sign-in; proxy: a proxy answers that it does not reach the server; other: another program answers."`
+	Detail     string `json:"detail" jsonschema_description:"Why it is not ok; empty when it is."`
+	Version    string `json:"version" jsonschema_description:"The server's release, such as 0.29.9; empty when it names none."`
+	ServerKey  string `json:"serverKey" jsonschema_description:"The server's public key, which tells two servers apart; empty when it shows none."`
+	Cloudflare bool   `json:"cloudflare" jsonschema_description:"Whether Cloudflare's proxy or tunnel answers for the name."`
 }
 
 // LogoutInput is the input of tailscale.node.logout.
@@ -175,9 +195,12 @@ type WhoisInput struct {
 	Addr string `json:"addr" jsonschema_description:"The tailnet address to look up."`
 }
 
-// Whois is the node holding a tailnet address and its owner, the output of tailscale.whois.get; every field is
-// empty when no node holds the address.
+// Whois is the node holding a tailnet address and its owner, the output of tailscale.whois.get; every field but
+// ControlServer is empty when no node holds the address.
 type Whois struct {
+	// ControlServer tells whose word the answer is: anybody who runs a control server gives its users any login name.
+	ControlServer string `json:"controlServer" jsonschema_description:"The control server of the network, as tailscale.status names it; empty when it changed during the lookup."`
+
 	LoginName string   `json:"loginName" jsonschema_description:"The login name of the node's user; tagged-devices for a tagged node."`
 	UserID    int64    `json:"userId" jsonschema_description:"The id of the node's user; 0 when unknown."`
 	NodeName  string   `json:"nodeName" jsonschema_description:"The node's MagicDNS name, without the trailing dot."`

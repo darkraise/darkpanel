@@ -35,6 +35,10 @@
             },
             "type": "array",
             "description": "The node's ACL tags."
+          },
+          "nodeKey": {
+            "type": "string",
+            "description": "The node's public key, which changes when it signs in again."
           }
         },
         "type": "object",
@@ -44,7 +48,8 @@
           "dnsName",
           "os",
           "addresses",
-          "tags"
+          "tags",
+          "nodeKey"
         ]
       },
       "Peer": {
@@ -78,6 +83,10 @@
             },
             "type": "array",
             "description": "The node's ACL tags."
+          },
+          "nodeKey": {
+            "type": "string",
+            "description": "The node's public key, which changes when it signs in again."
           },
           "online": {
             "type": "boolean",
@@ -124,6 +133,7 @@
           "os",
           "addresses",
           "tags",
+          "nodeKey",
           "online",
           "connection",
           "endpoint",
@@ -228,6 +238,10 @@
             "type": "string",
             "description": "The backend state: NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting or Running."
           },
+          "controlServer": {
+            "type": "string",
+            "description": "The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login."
+          },
           "self": {
             "oneOf": [
               {
@@ -278,6 +292,7 @@
         "required": [
           "version",
           "backendState",
+          "controlServer",
           "self",
           "tailnet",
           "magicDNSSuffix",

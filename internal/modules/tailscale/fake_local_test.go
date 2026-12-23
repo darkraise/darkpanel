@@ -29,6 +29,8 @@ type tsLocal struct {
 	Edits   []tslocal.PrefsPatch
 	Starts  []tslocal.StartOptions
 	Logouts int
+	// Drops counts the DropProfile calls.
+	Drops int
 	// CertCalls lists the domains CertPair was asked for.
 	CertCalls []string
 	// LoginInteractives counts the LoginInteractive calls.
@@ -129,6 +131,14 @@ func (l *tsLocal) Logout(context.Context) error {
 	defer l.mu.Unlock()
 	l.Logouts++
 	return l.failure("Logout")
+}
+
+// DropProfile counts the call and changes nothing else.
+func (l *tsLocal) DropProfile(context.Context) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.Drops++
+	return l.failure("DropProfile")
 }
 
 // LoginInteractive counts the call and changes nothing else.

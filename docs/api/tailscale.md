@@ -2,6 +2,36 @@
 
 Back to the [API reference](README.md).
 
+## tailscale.control.check v1
+
+Check whether this host could sign in at a control server, such as a Headscale server.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/tailscale.control.check/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `loginServer` | string | yes | The control server to check, such as https://hs.example.com. |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cloudflare` | boolean | yes | Whether Cloudflare's proxy or tunnel answers for the name. |
+| `detail` | string | yes | Why it is not ok; empty when it is. |
+| `serverKey` | string | yes | The server's public key, which tells two servers apart; empty when it shows none. |
+| `state` | string | yes | ok: a device can sign in there; dns: the name does not resolve; unreachable: nothing answers; certificate: it does not prove to be the server of that name; upgrade: a proxy in front of it drops the upgrade of a sign-in; proxy: a proxy answers that it does not reach the server; other: another program answers. Values: ok, dns, unreachable, certificate, upgrade, proxy, other. |
+| `version` | string | yes | The server's release, such as 0.29.9; empty when it names none. |
+
 ## tailscale.latency
 
 Read tailscale.latency
@@ -49,7 +79,7 @@ Sent in the `input` field of the request body.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `advertiseTags` | array of string | no | The ACL tags the node advertises, each tag:\<name\>. |
-| `authKey` | string | yes | The Tailscale auth key to log in with. Secret. |
+| `authKey` | string | yes | The auth key to log in with, of Tailscale or of the control server. Secret. |
 | `guard` | object | no |  |
 | `guard.agentListen` | array of string (ip-address-port) | no |  |
 | `guard.agentPeers` | array of string (ip-address) | no |  |
@@ -65,6 +95,7 @@ Sent in the `input` field of the request body.
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
 | `hostname` | string | no | The host name the node takes in the tailnet. |
+| `loginServer` | string | no | The control server to log in to when it is not Tailscale's own, such as https://hs.example.com for a Headscale server. It decides about the host's network, DNS names and access rules, so it needs the admin scope. |
 | `overrides` | array of string | no |  |
 | `relogin` | boolean | no | Whether to log in again when the node is logged in already. |
 
@@ -76,6 +107,7 @@ Returned in the `output` field of the change that apply returns.
 |---|---|---|---|
 | `addresses` | array of string | yes | The node's Tailscale addresses, IPv4 first. |
 | `backendState` | string | yes | The backend state after the login. |
+| `controlServer` | string | yes | The server that the node signed in to. |
 | `dnsName` | string | yes | The node's MagicDNS name, without the trailing dot. |
 
 ## tailscale.node.logout v1
@@ -347,6 +379,7 @@ Returned in the `output` field of the response.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `backendState` | string | yes | The backend state: NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting or Running. |
+| `controlServer` | string | yes | The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login. |
 | `health` | array of string | yes | The health warnings tailscaled reports. |
 | `magicDNSSuffix` | string | yes | The tailnet's MagicDNS suffix. |
 | `peers` | array of object | yes | The tailnet's other nodes, sorted by DNS name, then id. |
@@ -359,6 +392,7 @@ Returned in the `output` field of the response.
 | `peers[].hostName` | string | yes | The node's host name. |
 | `peers[].id` | string | yes | The node's stable id. |
 | `peers[].lastHandshake` | string (date-time) or null | yes |  |
+| `peers[].nodeKey` | string | yes | The node's public key, which changes when it signs in again. |
 | `peers[].online` | boolean | yes | Whether the peer is connected to the coordination server. |
 | `peers[].os` | string | yes | The node's operating system. |
 | `peers[].region` | string | yes | The DERP region code for a DERP connection; empty otherwise. |

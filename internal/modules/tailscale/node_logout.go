@@ -9,6 +9,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/link"
+	"github.com/darkraise/darkpanel/internal/platform/tslocal"
 )
 
 // nodeLogout is tailscale.node.logout: it logs the node out of its tailnet. A logout discards the node key, so
@@ -55,19 +56,20 @@ func (h nodeLogoutHandler) Plan(ctx context.Context, env core.Env, in LogoutInpu
 	}
 	sum := sha256.Sum256([]byte(st.BackendState + "|" + self))
 	return core.PlanOutcome{
-		Diff:         []core.DiffLine{{Op: "-", Text: "node: logged in as " + nodeLoginSelfName(st)}, {Op: "+", Text: "node: logged out"}},
+		Diff: []core.DiffLine{{Op: "-", Text: "node: logged in as " + nodeLoginSelfName(st)}, {Op: "+", Text: "node: logged out"},
+			{Op: " ", Text: "if the control server does not answer, the sign-in is dropped on this host alone, and the server goes on listing the device"}},
 		Guards:       []core.Guard{g},
 		Confirmation: host,
 		StateHash:    hex.EncodeToString(sum[:]),
 	}, nil
 }
 
-func (h nodeLogoutHandler) Apply(ctx context.Context, _ core.Env, _ LogoutInput) (LogoutResult, error) {
+func (h nodeLogoutHandler) Apply(ctx context.Context, env core.Env, _ LogoutInput) (LogoutResult, error) {
 	local := h.t.d.local()
-	if err := local.Logout(ctx); err != nil {
-		return LogoutResult{}, nodeLoginRefusal(err, "logout", "")
+	if err := nodeSignOut(ctx, env, local); err != nil {
+		return LogoutResult{}, err
 	}
-	st, err := nodeLoginStatus(ctx, local)
+	st, _, err := nodeUntil(ctx, env, local, func(st *tslocal.Status) bool { return st.BackendState == "NeedsLogin" })
 	if err != nil {
 		return LogoutResult{}, err
 	}

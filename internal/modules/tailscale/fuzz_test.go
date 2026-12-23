@@ -3,6 +3,7 @@ package tailscale
 import (
 	"context"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -147,4 +148,49 @@ func TestFz8DpkgStatusSeparator(t *testing.T) {
 			}
 		})
 	}
+}
+
+// FuzzLoginError feeds arbitrary health lines to loginError and what it finds to loginText: neither panics, a canceled
+// attempt is no error, and a refusal gets one line without the auth key.
+func FuzzLoginError(f *testing.F) {
+	f.Add("You are logged out. The last login error was: authkey expired", "hskey-auth-a-b")
+	f.Add("You are logged out. The last login error was: fetch control key: context canceled", "k")
+	f.Add("You are logged out.", "k")
+	f.Add("The last login error was: \x1b[31mk\n\tThe last login error was: k", "k")
+	f.Fuzz(func(t *testing.T, line, key string) {
+		reason := loginError([]string{"Some peers are advertising routes.", line})
+		if strings.Contains(reason, "context canceled") {
+			t.Fatalf("loginError(%q) = %q", line, reason)
+		}
+		if key == "" {
+			return // nodeLoginValidate refuses it
+		}
+		text := loginText(reason, key)
+		if n := len([]rune(text)); n > maxLoginError || strings.ContainsAny(text, "\x00\x1b\r\n\t") {
+			t.Fatalf("loginText(%q) = %q, %d characters", reason, text, n)
+		}
+	})
+}
+
+// FuzzClientVersion feeds arbitrary versions to clientVersion: it never panics, and what it reads starts the version.
+func FuzzClientVersion(f *testing.F) {
+	f.Add("1.104.1-t0a1b2c3d4-g5e6f7a8b9")
+	f.Add("1.80.0")
+	f.Add("1.104")
+	f.Add("v1.2.3")
+	f.Add("99999999999.1.1")
+	f.Add("")
+	f.Fuzz(func(t *testing.T, version string) {
+		r, ok := clientVersion(version)
+		if !ok {
+			if r != (release{}) || ClientTooOld(version) || ClientForgets(version) {
+				t.Fatalf("clientVersion(%q) = %+v, false", version, r)
+			}
+			return
+		}
+		major, _, _ := strings.Cut(version, ".")
+		if got := strings.TrimLeft(major, "0"); r.major != 0 && got != strconv.Itoa(r.major) {
+			t.Fatalf("clientVersion(%q) = %+v", version, r)
+		}
+	})
 }

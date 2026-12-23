@@ -8677,7 +8677,7 @@
       "core.audit.list.v1.output.AuditEntry": {
         "properties": {
           "action": {
-            "description": "The action, or core.auth.login and core.auth.logout.",
+            "description": "The action, or core.auth.login, core.auth.logout and core.auth.tailnet-changed.",
             "type": "string"
           },
           "actor": {
@@ -33120,6 +33120,67 @@
         ],
         "type": "object"
       },
+      "tailscale.control.check.v1.input": {
+        "$ref": "#/components/schemas/tailscale.control.check.v1.input.ControlCheckInput"
+      },
+      "tailscale.control.check.v1.input.ControlCheckInput": {
+        "additionalProperties": false,
+        "properties": {
+          "loginServer": {
+            "description": "The control server to check, such as https://hs.example.com.",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "required": [
+          "loginServer"
+        ],
+        "type": "object"
+      },
+      "tailscale.control.check.v1.output": {
+        "$ref": "#/components/schemas/tailscale.control.check.v1.output.ControlCheck"
+      },
+      "tailscale.control.check.v1.output.ControlCheck": {
+        "properties": {
+          "cloudflare": {
+            "description": "Whether Cloudflare's proxy or tunnel answers for the name.",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "Why it is not ok; empty when it is.",
+            "type": "string"
+          },
+          "serverKey": {
+            "description": "The server's public key, which tells two servers apart; empty when it shows none.",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: a device can sign in there; dns: the name does not resolve; unreachable: nothing answers; certificate: it does not prove to be the server of that name; upgrade: a proxy in front of it drops the upgrade of a sign-in; proxy: a proxy answers that it does not reach the server; other: another program answers.",
+            "enum": [
+              "ok",
+              "dns",
+              "unreachable",
+              "certificate",
+              "upgrade",
+              "proxy",
+              "other"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The server's release, such as 0.29.9; empty when it names none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "detail",
+          "version",
+          "serverKey",
+          "cloudflare"
+        ],
+        "type": "object"
+      },
       "tailscale.latency.output": {
         "$ref": "#/components/schemas/tailscale.latency.output.Latency"
       },
@@ -33242,7 +33303,7 @@
             "type": "array"
           },
           "authKey": {
-            "description": "The Tailscale auth key to log in with.",
+            "description": "The auth key to log in with, of Tailscale or of the control server.",
             "type": "string",
             "writeOnly": true,
             "x-secret": true
@@ -33252,6 +33313,11 @@
           },
           "hostname": {
             "description": "The host name the node takes in the tailnet.",
+            "type": "string"
+          },
+          "loginServer": {
+            "description": "The control server to log in to when it is not Tailscale's own, such as https://hs.example.com for a Headscale server. It decides about the host's network, DNS names and access rules, so it needs the admin scope.",
+            "maxLength": 300,
             "type": "string"
           },
           "overrides": {
@@ -33337,6 +33403,10 @@
             "description": "The backend state after the login.",
             "type": "string"
           },
+          "controlServer": {
+            "description": "The server that the node signed in to.",
+            "type": "string"
+          },
           "dnsName": {
             "description": "The node's MagicDNS name, without the trailing dot.",
             "type": "string"
@@ -33345,7 +33415,8 @@
         "required": [
           "backendState",
           "dnsName",
-          "addresses"
+          "addresses",
+          "controlServer"
         ],
         "type": "object"
       },
@@ -34113,6 +34184,10 @@
             "description": "The node's stable id.",
             "type": "string"
           },
+          "nodeKey": {
+            "description": "The node's public key, which changes when it signs in again.",
+            "type": "string"
+          },
           "os": {
             "description": "The node's operating system.",
             "type": "string"
@@ -34131,7 +34206,8 @@
           "dnsName",
           "os",
           "addresses",
-          "tags"
+          "tags",
+          "nodeKey"
         ],
         "type": "object"
       },
@@ -34184,6 +34260,10 @@
               }
             ]
           },
+          "nodeKey": {
+            "description": "The node's public key, which changes when it signs in again.",
+            "type": "string"
+          },
           "online": {
             "description": "Whether the peer is connected to the coordination server.",
             "type": "boolean"
@@ -34211,6 +34291,7 @@
           "os",
           "addresses",
           "tags",
+          "nodeKey",
           "online",
           "connection",
           "endpoint",
@@ -34312,6 +34393,10 @@
             "description": "The backend state: NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting or Running.",
             "type": "string"
           },
+          "controlServer": {
+            "description": "The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login.",
+            "type": "string"
+          },
           "health": {
             "description": "The health warnings tailscaled reports.",
             "items": {
@@ -34365,6 +34450,7 @@
         "required": [
           "version",
           "backendState",
+          "controlServer",
           "self",
           "tailnet",
           "magicDNSSuffix",
@@ -68753,6 +68839,72 @@
           }
         ],
         "summary": "Upgrade every package, or the named installed packages."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/tailscale.control.check/v1/read": {
+      "post": {
+        "operationId": "tailscale.control.check.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/tailscale.control.check.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/tailscale.control.check.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check whether this host could sign in at a control server, such as a Headscale server."
       }
     },
     "/api/v1/hosts/{host}/actions/tailscale.node.login/v1/apply": {

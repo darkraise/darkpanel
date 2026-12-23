@@ -40,9 +40,10 @@ seconds it waits, from 10 to 900. The default is 60 seconds.
 |---|---|---|---|---|
 | `tailscale.status` | `darkpanel tailscale status get` | Read | `read` | Shows the node, its tailnet, its preferences and its peers. |
 | `tailscale.latency` | `darkpanel tailscale latency get` | Read | `read` | Measures the latency to each DERP region. |
+| `tailscale.control.check` | `darkpanel tailscale control check` | Read | `admin` | Checks from the host whether a device could sign in at a control server, such as a Headscale server. |
 | `tailscale.prefs.set` | `darkpanel tailscale prefs set` | Revertible | `operate` | Changes the node's preferences. |
 | `tailscale.prefs.repair` | `darkpanel tailscale prefs repair` | Revertible | `operate` | Repairs a preferences change whose revert failed. |
-| `tailscale.node.login` | `darkpanel tailscale node login` | Undone by an inverse | `operate` | Logs the node in to a tailnet with an auth key. Undo logs it out, only if it was logged out before. |
+| `tailscale.node.login` | `darkpanel tailscale node login` | Undone by an inverse | `operate`; `admin` with `loginServer` | Logs the node in to a tailnet with an auth key. Undo logs it out, only if it was logged out before. |
 | `tailscale.node.logout` | `darkpanel tailscale node logout` | Irreversible | `operate` | Logs the node out of its tailnet. You type the host name. |
 | `tailscale.package.install` | `darkpanel tailscale package install` | Undone by an inverse | `operate` | Installs Tailscale from its apt repository, and adds the repository when it is absent. Undo removes the package, only if this change installed it. |
 | `tailscale.package.update` | `darkpanel tailscale package update` | Irreversible | `operate` | Updates the package to the repository's current version. You type the host name. |
@@ -55,8 +56,11 @@ seconds it waits, from 10 to 900. The default is 60 seconds.
 
 - the backend state: `NoState`, `NeedsLogin`, `NeedsMachineAuth`, `Stopped`,
   `Starting` or `Running`;
-- the node itself: its Tailscale addresses, its MagicDNS name and its tags,
-  and the tailnet it belongs to. There is no node while it is logged out;
+- the control server the node signs in to: `https://controlplane.tailscale.com`
+  is Tailscale's own, anything else is a server such as Headscale;
+- the node itself: its Tailscale addresses, its MagicDNS name, its tags and its
+  public key, and the tailnet it belongs to. There is no node while it is logged
+  out;
 - the preferred DERP region, the relay region the node uses as its home;
 - whether Tailscale SSH is on;
 - the preferences, every field set;
@@ -148,9 +152,31 @@ dialog. Override it only when you have another way into the host.
 - `advertiseTags`: the tags the node advertises, each `tag:<name>`.
 - `relogin`: log in again when the node is logged in already. Without it, a
   login on a logged-in node is refused. With it, the guard checks the change.
+- `loginServer`: the control server, as `https://` and its DNS name, when the
+  node is to join the network of a Headscale server. It needs the `admin`
+  scope, because that server decides about the host's network, its DNS names and
+  its access rules.
+
+The kind of the key decides where a login without `loginServer` goes. A key of
+Tailscale, `tskey-…`, always goes to Tailscale. A key of Headscale, `hskey-…`,
+goes to the server the node names already, and is refused when it names none.
+Any other key goes to the server the node names. The plan shows the control
+server when it changes.
+
+With `loginServer` the plan also checks from the host that a device could sign
+in there, as `tailscale.control.check` does, and that Tailscale on the host is
+1.80 or later. A node that is signed in stays in its network: log it out before
+you sign it in at another server.
+
+A login ends after 20 seconds, or as soon as the same error has stood for three.
+The node is then as it was before, the key is unused, and the change fails with
+`tailscale.login_failed` and the last error.
 
 `tailscale.node.logout` is irreversible: you type the host name, and the guard
-checks it as it checks a stop.
+checks it as it checks a stop. The control server has 10 seconds to take the
+logout. When it does not answer, or refuses, the sign-in is dropped on the host
+alone, so a host can leave a server that is gone. That server goes on listing
+the device. The undo of a login does the same.
 
 ## Package
 
@@ -204,4 +230,8 @@ The module declares one uninstall option, `package`. Give it with
 | `tailscale.package_held` | You asked to update a package that `apt` holds. | Release the hold with `tailscale.package.unpin` when a pin set it, or with `apt-mark unhold tailscale`, then update. |
 | `tailscale.repo_conflict` | The keyring or the repository list exists and is not what Darkpanel writes. | Remove or fix the file the message names, or keep your own repository and install the package yourself. |
 | `tailscale.pin_failed` | A step of the pin failed, or the pin could not stage the old version for a rollback. The message says whether the host is back at the old version. | If it is, nothing changed. If the rollback failed too, run `darkpanel change repair <id>` and check the host. |
+| `tailscale.other_network` | The node is signed in to another control server than the login names. | Log the node out first, then log it in. |
+| `tailscale.control_unreachable` | The host cannot sign in at the control server. The message says why, such as a name that does not resolve or a proxy that drops the `Upgrade` header. | Repair the server, its name or its proxy, and check it with `tailscale.control.check`. |
+| `tailscale.client_too_old` | Tailscale on the host is older than the control server accepts. | Update it with `tailscale.package.update`. |
+| `tailscale.login_failed` | The node did not sign in. The message holds the last error of `tailscaled`, such as an expired key. | The node is as it was. Repair the cause, make a new key if this one is used up, and log in again. |
 | `plan.guard_failed` | The guard `tailscale.link` failed. | Read the flow the plan names. Change the plan, or override the guard when you have another way in. |

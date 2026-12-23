@@ -28,14 +28,28 @@ func (t ts) whoisRead(ctx context.Context, _ core.Env, in WhoisInput) (core.Reve
 			Fields: []errcode.FieldError{{Path: "/addr", Message: msg}}})
 	}
 	addr = addr.Unmap()
-	w, err := t.d.local().WhoIs(ctx, addr)
+	local := t.d.local()
+	before, err := local.Prefs(ctx)
+	if err != nil {
+		return core.Revealed[Whois]{}, statusLocalErr(ctx, err)
+	}
+	w, err := local.WhoIs(ctx, addr)
 	switch {
 	case errors.Is(err, tslocal.ErrPeerNotFound):
 		w = nil
 	case err != nil:
 		return core.Revealed[Whois]{}, statusLocalErr(ctx, err)
 	}
-	return core.Revealed[Whois]{Identity: "tailscale whois for " + addr.String(), Value: whoisOf(w)}, nil
+	after, err := local.Prefs(ctx)
+	if err != nil {
+		return core.Revealed[Whois]{}, statusLocalErr(ctx, err)
+	}
+	out := whoisOf(w)
+	// The answer says nothing of the network it is from, so a server that changed meanwhile is left out.
+	if server := tslocal.ControlServer(before); server == tslocal.ControlServer(after) {
+		out.ControlServer = server
+	}
+	return core.Revealed[Whois]{Identity: "tailscale whois for " + addr.String(), Value: out}, nil
 }
 
 // whoisOf is w in the read's shape; nil, or a node with no profile, leaves the missing fields empty.

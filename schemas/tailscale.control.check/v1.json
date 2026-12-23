@@ -1,0 +1,74 @@
+{
+  "name": "tailscale.control.check",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ControlCheckInput",
+    "$defs": {
+      "ControlCheckInput": {
+        "properties": {
+          "loginServer": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "The control server to check, such as https://hs.example.com."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "loginServer"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ControlCheck",
+    "$defs": {
+      "ControlCheck": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "dns",
+              "unreachable",
+              "certificate",
+              "upgrade",
+              "proxy",
+              "other"
+            ],
+            "description": "ok: a device can sign in there; dns: the name does not resolve; unreachable: nothing answers; certificate: it does not prove to be the server of that name; upgrade: a proxy in front of it drops the upgrade of a sign-in; proxy: a proxy answers that it does not reach the server; other: another program answers."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Why it is not ok; empty when it is."
+          },
+          "version": {
+            "type": "string",
+            "description": "The server's release, such as 0.29.9; empty when it names none."
+          },
+          "serverKey": {
+            "type": "string",
+            "description": "The server's public key, which tells two servers apart; empty when it shows none."
+          },
+          "cloudflare": {
+            "type": "boolean",
+            "description": "Whether Cloudflare's proxy or tunnel answers for the name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "detail",
+          "version",
+          "serverKey",
+          "cloudflare"
+        ]
+      }
+    }
+  }
+}

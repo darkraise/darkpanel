@@ -24,6 +24,7 @@ type regAction struct {
 	undoer     bool
 	recoverer  bool
 	converges  bool
+	admin      bool // needs the admin scope whoever calls it
 	repairedBy string
 }
 
@@ -38,6 +39,7 @@ var regActions = []regAction{
 	{name: "tailscale.package.unpin", class: core.ClassCompensable, task: true, apply: 5 * time.Minute, available: true, undoer: true, converges: true},
 	{name: "tailscale.cert.get", class: core.ClassRead},
 	{name: "tailscale.whois.get", class: core.ClassRead},
+	{name: "tailscale.control.check", class: core.ClassRead, admin: true},
 }
 
 func regModule(t *testing.T) module {
@@ -82,8 +84,12 @@ func TestRegManifestDeclaresTheActions(t *testing.T) {
 			wantLocks = nil
 		}
 		internal := want.name == "tailscale.cert.get" || want.name == "tailscale.whois.get"
+		wantScope := core.Scope("")
+		if want.admin {
+			wantScope = core.ScopeAdmin
+		}
 		if s.Version != 1 || s.Class != want.class || s.Side != core.SideAgent || !slices.Equal(s.LockKeys, wantLocks) ||
-			s.MinScope != "" || s.LongRunning != want.task || s.Task != want.task || timeout != wantTimeout ||
+			s.MinScope != wantScope || s.LongRunning != want.task || s.Task != want.task || timeout != wantTimeout ||
 			s.Internal != internal || s.Reveal || s.Converges != want.converges || s.RepairedBy != want.repairedBy ||
 			s.CompensatedBy != "" || s.ForwardOnly {
 			t.Errorf("%s: spec %+v; want class %s on the agent, locks %v, task %v, timeout %s, internal %v, converges %v, repaired by %q",
@@ -207,6 +213,7 @@ func TestRegInputs(t *testing.T) {
 		{"tailscale.prefs.repair", `{"outcome":5}`, "/outcome"},
 		{"tailscale.node.login", `{"authKey":"tskey-auth-x"}`, ""},
 		{"tailscale.node.login", `{"authKey":"k","hostname":"h","advertiseTags":["tag:a"],"relogin":true}`, ""},
+		{"tailscale.node.login", `{"authKey":"k","loginServer":"https://hs.example.com"}`, ""},
 		{"tailscale.node.login", `{}`, "/authKey"},
 		{"tailscale.node.login", `{"authKey":"k","advertiseTags":"tag:a"}`, "/advertiseTags"},
 		{"tailscale.node.logout", `{}`, ""},
@@ -222,6 +229,8 @@ func TestRegInputs(t *testing.T) {
 		{"tailscale.package.unpin", `{"x":1}`, "/x"},
 		{"tailscale.cert.get", `{}`, ""},
 		{"tailscale.cert.get", `{"x":1}`, "/x"},
+		{"tailscale.control.check", `{"loginServer":"https://hs.example.com"}`, ""},
+		{"tailscale.control.check", `{}`, "/loginServer"},
 	}
 	for _, tt := range tests {
 		def, ok := defs[tt.action]
