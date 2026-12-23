@@ -2,6 +2,7 @@ package guard
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -207,6 +208,97 @@ func TestGuardThroughDockerNFT(t *testing.T) {
 		g := ngCheck(t, before, tt.after, "", plan)
 		if g.OK != tt.ok || !tt.ok && !strings.Contains(g.Message, "exposure exp1 public from ") {
 			t.Errorf("%s: %+v, want it to pass: %v", name, g, tt.ok)
+		}
+	}
+}
+
+// ngUnlisted is st when nft did not list Docker's table.
+func ngUnlisted(st fwstate.Loaded) fwstate.Loaded {
+	n := *st.NFT
+	n.Docker4 = nil
+	loaded.SetDocker(&n, fwstate.V4, nil, errors.New("loaded: /usr/sbin/nft list table ip docker-bridges: platform: /usr/sbin/nft: context deadline exceeded"))
+	st.NFT = &n
+	return st
+}
+
+// TestGuardUnreadTranslation: beside rules of Docker's that could not be read, a panel
+// behind a port that Docker publishes is still followed to its container, although
+// UFW lets that port in for the host itself. So a change that shuts it is refused, and
+// one for another port, or for a container that has another address by now, is not.
+func TestGuardUnreadTranslation(t *testing.T) {
+	const (
+		web         = "-A INPUT -p tcp -m tcp --dport 443 -j ACCEPT"
+		translates  = "tcp dport 443 counter packets 0 bytes 0 dnat"
+		accepts     = "ip daddr 172.30.0.2 tcp dport 443 counter"
+		addr, moved = "172.30.0.2", "172.30.0.7"
+	)
+	whole := ngUnread("", "", "")
+	newer := strings.Replace(whole, translates, "tcp dport 443 ip dscp cs0 counter packets 0 bytes 0 dnat", 1)
+	newest := strings.Replace(newer, accepts, "ip daddr 172.30.0.2 tcp dport 443 ip dscp cs0 counter", 1)
+	if newer == whole || newest == newer {
+		t.Fatal("the table has other rules")
+	}
+	state := func(docker, gate string) fwstate.Loaded { return ngState(t, docker, gate, ngSSH, web) }
+	gate := ngGate(443, 8080)
+	for name, tt := range map[string]struct {
+		docker string
+		how    func(fwstate.Loaded) fwstate.Loaded
+		says   string
+	}{
+		"everything is read":                {whole, nil, "exposure exp1"},
+		"the translation is not":            {newer, nil, `nft statement "ip dscp"`},
+		"nor is the rule that lets it in":   {newest, nil, `nft statement "ip dscp"`},
+		"nft did not list the table":        {whole, ngUnlisted, "Docker's tables could not be read and were left out: ip docker-bridges: platform: /usr/sbin/nft: context deadline exceeded"},
+		"nor one with a rule nobody knows": {newer, ngUnlisted, "could not be read"},
+	} {
+		if tt.how == nil {
+			tt.how = func(st fwstate.Loaded) fwstate.Loaded { return st }
+		}
+		there := strings.ReplaceAll(tt.docker, addr, moved)
+		for change, c := range map[string]struct {
+			docker, before, after string
+			ok                    bool
+		}{
+			"nothing":                         {tt.docker, gate, gate, true},
+			"the rule for 443":                {tt.docker, gate, ngGate(8080), false},
+			"the rule for 8080":               {tt.docker, gate, ngGate(443), true},
+			"Darkpanel's table":               {tt.docker, gate, "", false},
+			"the container's address":         {there, gate, strings.ReplaceAll(gate, addr, moved), true},
+			"the rule for 443, which is new":  {tt.docker, ngGate(8080), gate, true},
+			"the first rules that there are": {tt.docker, "", gate, true},
+		} {
+			g := ngCheck(t, tt.how(state(c.docker, c.before)), tt.how(state(c.docker, c.after)), "", w11b09Plan("0.0.0.0:443"))
+			if g.OK != c.ok || !c.ok && !strings.Contains(g.Message, "exposure exp1 public from ") || tt.docker != whole && !strings.Contains(g.Message, tt.says) {
+				t.Errorf("%s, a change of %s: %+v, want it to pass: %v", name, change, g, c.ok)
+			}
+		}
+	}
+
+	// Somebody in a private network needs no rule for the port. The program that
+	// Docker runs for it tells where it leads.
+	private := func(ranges ...string) string {
+		s := dockerfw.Settings{}
+		for _, r := range ranges {
+			s.PrivateSources = append(s.PrivateSources, netip.MustParsePrefix(r))
+		}
+		return string(dockerfw.RenderGate(dockerfw.BlockInput{CustomBridges: []string{panelBridge}, Settings: s}, nil, true))
+	}
+	host := ngHost().(v1r21Fib)
+	listener := flSock(netstat.ProtoTCP, netstat.StateListen, "0.0.0.0:443", "", dockerProxy, 900)
+	host.sockets = append(host.sockets, listener)
+	host.cmdlines = map[int][]string{900: w12cProxyArgs(addr, "443")}
+	plan := w11b09Plan("0.0.0.0:443")
+	plan.Client = &core.Peer{Addr: netip.MustParseAddr("10.0.0.9"), Port: 51000}
+	for ranges, ok := range map[string]bool{"10.0.0.0/8 192.168.0.0/16": true, "192.168.0.0/16": false} {
+		env, _, _ := ckEnv()
+		ckRunning(env)
+		before := ngUnlisted(state(whole, private("10.0.0.0/8", "192.168.0.0/16")))
+		g, _, err := Checker{Host: host}.Check(context.Background(), env, ngUnlisted(state(whole, private(strings.Fields(ranges)...))), Input{Plan: plan, Before: &before, Eval: eval.Evaluate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.OK != ok || !ok && !strings.Contains(g.Message, "exposure exp1 client from 10.0.0.9 ") {
+			t.Errorf("the private ranges %s: %+v, want it to pass: %v", ranges, g, ok)
 		}
 	}
 }

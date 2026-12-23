@@ -43,8 +43,9 @@ func Check(ctx context.Context, env core.Env, st fwstate.Loaded, in Input) (core
 // advertisements adds one unknown flow (raFlows). in.Compare can have every flow
 // compared with in.Before. What Darkpanel cannot read of Docker's nftables rules
 // decides nothing, before the change or after it, and the guard's message names
-// it. Check never decides overridability or hard refusals; a fact it cannot read
-// is an error.
+// it; a port that Docker publishes is still followed to its container
+// (facts.translated). Check never decides overridability or hard refusals; a fact it
+// cannot read is an error.
 func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in Input) (core.Guard, []FlowResult, error) {
 	if in.Eval == nil {
 		return core.Guard{}, nil, errors.New("firewall: the guard has no evaluator")
@@ -58,6 +59,7 @@ func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in 
 		return core.Guard{}, nil, err
 	}
 	unknown, unlisted := st.NFT.Unread()
+	st, in.Before = f.translated(st, in.Before)
 	flows := buildFlows(in, f)
 	for i := range flows {
 		flows[i].compared = flows[i].compared || in.Compare != ""
