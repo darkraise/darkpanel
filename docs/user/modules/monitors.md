@@ -179,8 +179,9 @@ panel's own name tells only that the way to it is broken.
 look first, with their state and the reason for it, their uptime of 30 days, how
 fast they answered, when their certificate ends, and the host each is **Checked
 from** and **Belongs to**. The tiles and the fields above the table choose which
-are shown. A line above them names each place that cannot check, or says that no
-notification channel takes some alerts.
+are shown. A line above them names each place that cannot check, or says for how
+many monitors no notification channel takes the alerts, or only the certificate
+warnings, which never are critical.
 
 **Add monitor** asks for the [settings](#settings) of a new one. **Test** checks the
 target once from the host you chose and says how it went. A test that fails keeps

@@ -51,6 +51,7 @@ const LIST: Record<string, State> = {
   "places with problems": { answers: some(fx.lists.problems), text: "and 3 more hosts" },
   "not running": { answers: some(fx.lists.notRunning), text: "Checks are not running. Nothing is measured until they start again." },
   "no channel": { answers: some(fx.lists.noChannel), text: "No channel takes the alerts of 3 monitors." },
+  "a channel for critical alerts only": { answers: some(fx.lists.criticalOnly), text: "No channel takes the certificate warnings of 2 monitors." },
   "filtered by host": { path: "?host=h-web-1", answers: some(fx.lists.default), text: /^Pause these/ },
   "no match": { path: "?q=zzz", answers: some(fx.lists.default), text: "No monitor matches" },
   operator: { ...operator, answers: some(fx.lists.operator), text: "shop" },

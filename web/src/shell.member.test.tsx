@@ -60,7 +60,7 @@ describe("member navigation", () => {
     ["an admin", adminSession, hostWith("admin")],
     ["a member", memberSession(), hostWith("read")],
   ])("%s opens Monitors, which stands directly below Alerts", async (_, session, host) => {
-    renderApp(session, "/monitors", host, { "POST /api/v1/actions/monitors.monitor.list/v1/read": { body: { output: { monitors: [], places: [], running: true, untold: null } } } })
+    renderApp(session, "/monitors", host, { "POST /api/v1/actions/monitors.monitor.list/v1/read": { body: { output: { monitors: [], places: [], running: true, untold: null, unwarned: null } } } })
     expect(await screen.findByRole("heading", { level: 1, name: "Monitors" })).toBeTruthy()
     const [alerts] = screen.getAllByRole("link", { name: "Alerts" })
     expect(alerts?.nextElementSibling?.getAttribute("href")).toBe("/monitors")

@@ -420,19 +420,23 @@ func TestUntold(t *testing.T) {
 	e.at("c", "web-1", "ctl")
 	e.at("d", "web-2", "ctl")
 	e.sql(`UPDATE monitors_monitors SET severity = 'warning' WHERE name = 'c'`)
-	untold := func(want int) {
+	untold := func(alerts, warnings int) {
 		t.Helper()
-		if n := e.list(admin).Untold; n == nil || *n != want {
-			t.Errorf("untold is %s, want %d", short(n), want)
+		l := e.list(admin)
+		if got := short([]*int{l.Untold, l.Unwarned}); got != fmt.Sprintf("[%d,%d]", alerts, warnings) {
+			t.Errorf("the alerts and the certificate warnings that reach nobody are %s, want %d and %d", got, alerts, warnings)
 		}
 	}
-	untold(4)
+	untold(4, 0)
 	e.channel("web-team", "g")
-	untold(2) // a belongs to no host and d to another one
+	untold(2, 0) // a belongs to no host and d to another one
 	e.sql(`UPDATE notify_channels SET min_severity = 'critical'`)
-	untold(4) // the certificate warnings of b reach nobody either
+	untold(3, 1) // no alert of c is critical, and of b only those about its certificate are warnings
 	e.channel("ops", "")
-	untold(0)
+	untold(0, 0)
+	if l := e.list(viewer); l.Untold != nil || l.Unwarned != nil {
+		t.Errorf("a member reads %s and %s", short(l.Untold), short(l.Unwarned))
+	}
 }
 
 func TestHistory(t *testing.T) {

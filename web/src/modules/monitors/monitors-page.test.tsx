@@ -217,6 +217,15 @@ describe("what the page says", () => {
     expect(await states("web-2")).toEqual(Array.from({ length: 4 }, () => "Not measuredThe monitors module is off on web-2"))
   })
 
+  test("of the channels tells apart what reaches nobody", async () => {
+    show({ list: fx.lists.criticalOnly })
+    const notices = within(await screen.findByRole("list", { name: "Notices" })).getAllByRole("listitem")
+    expect(notices.map((n) => n.textContent)).toEqual([
+      "No channel takes the alerts of 1 monitor.Notifications",
+      "No channel takes the certificate warnings of 2 monitors.Notifications",
+    ])
+  })
+
   test("of a monitor that is an hour old names the time its uptime counts from", async () => {
     show()
     expect((await rowOf("docs")).cells[2]!.textContent).toBe(`100 %since ${formatClock("2026-12-22T13:33:00Z")}`)

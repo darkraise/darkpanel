@@ -134,26 +134,32 @@ func TestWhoTakesCertificateWarnings(t *testing.T) {
 		}
 		return strings.Join(out, "; ")
 	}
+	// counts are the monitors whose alerts reach nobody, and those of which only the certificate warnings do not.
+	counts := func() string {
+		t.Helper()
+		l := e.list(admin)
+		return short([]*int{l.Untold, l.Unwarned})
+	}
 	const critical = "its alerts go to ops"
 	for _, tt := range []struct {
 		in     controller.Definition
 		want   string
-		untold int
+		counts string
 	}{
-		{of("http", "https://shop.example.com", ""), critical + "; no notification channel takes its certificate warnings", 1},
-		{of("http", "HTTPS://shop.example.com", ""), critical + "; no notification channel takes its certificate warnings", 1},
-		{of("tls", "mail.example.com:993", ""), critical + "; no notification channel takes its certificate warnings", 1},
-		{of("tls", "mail.example.com:993", "warning"), "no notification channel takes its alerts", 1},
-		{of("http", "http://nas.lan", ""), critical, 0},
-		{of("tcp", "db.lan:5432", ""), critical, 0},
-		{of("ping", "192.0.2.1", ""), critical, 0},
+		{of("http", "https://shop.example.com", ""), critical + "; no notification channel takes its certificate warnings", "[0,1]"},
+		{of("http", "HTTPS://shop.example.com", ""), critical + "; no notification channel takes its certificate warnings", "[0,1]"},
+		{of("tls", "mail.example.com:993", ""), critical + "; no notification channel takes its certificate warnings", "[0,1]"},
+		{of("tls", "mail.example.com:993", "warning"), "no notification channel takes its alerts", "[1,0]"},
+		{of("http", "http://nas.lan", ""), critical, "[0,0]"},
+		{of("tcp", "db.lan:5432", ""), critical, "[0,0]"},
+		{of("ping", "192.0.2.1", ""), critical, "[0,0]"},
 	} {
 		if got := said("monitor.create", tt.in); got != tt.want {
 			t.Errorf("the plan of %+v says %q, want %q", tt.in, got, tt.want)
 		}
 		v, _ := e.run("monitor.create", tt.in)
-		if n := e.list(admin).Untold; n == nil || *n != tt.untold {
-			t.Errorf("of %+v the list counts %s, want %d", tt.in, short(n), tt.untold)
+		if got := counts(); got != tt.counts {
+			t.Errorf("of %+v the list counts %s, want %s", tt.in, got, tt.counts)
 		}
 		e.undo(v.ID)
 	}
@@ -161,8 +167,8 @@ func TestWhoTakesCertificateWarnings(t *testing.T) {
 	// A redirect can lead to a certificate as well, which is known once a check has seen it.
 	e.add(of("http", "http://shop.example.com", ""))
 	e.sql(`UPDATE monitors_state SET cert_until = 1`)
-	if n := e.list(admin).Untold; n == nil || *n != 1 {
-		t.Errorf("of a monitor that is redirected to a certificate the list counts %s, want 1", short(n))
+	if got := counts(); got != "[0,1]" {
+		t.Errorf("of a monitor that is redirected to a certificate the list counts %s", got)
 	}
 
 	two := controller.AddInput{Monitors: []controller.Added{{Name: "a", Target: "https://a.example.com"}, {Name: "b", Target: "http://b.example.com"}}}
@@ -173,8 +179,8 @@ func TestWhoTakesCertificateWarnings(t *testing.T) {
 	if got := said("suggestion.add", two); got != "their alerts go to mail and ops; the certificate warnings of a go to mail" {
 		t.Errorf("with a channel that takes warnings the plan of two says %q", got)
 	}
-	if n := e.list(admin).Untold; n == nil || *n != 0 {
-		t.Errorf("with a channel that takes warnings the list counts %s, want 0", short(n))
+	if got := counts(); got != "[0,0]" {
+		t.Errorf("with a channel that takes warnings the list counts %s", got)
 	}
 }
 

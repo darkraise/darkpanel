@@ -60,24 +60,29 @@ export interface NoticesProps {
 
 // Notices say what keeps monitors from being measured or told, each with its next
 // step for an admin.
-export function Notices({ list: { places, running, untold }, admin, onAsk }: NoticesProps) {
+export function Notices({ list: { places, running, untold, unwarned }, admin, onAsk }: NoticesProps) {
   const troubled = places.filter((p) => p.problem !== "").sort((a, b) => b.monitors - a.monitors)
   const rest = troubled.length - NAMED
-  if (running && (untold ?? 0) === 0 && troubled.length === 0) return null
+  const lost = [
+    { what: "alerts", of: untold ?? 0 },
+    { what: "certificate warnings", of: unwarned ?? 0 },
+  ].filter((l) => l.of > 0)
+  if (running && lost.length === 0 && troubled.length === 0) return null
   return (
     <ul aria-label="Notices" className="flex flex-col gap-2">
       {!running && <Notice>Checks are not running. Nothing is measured until they start again.</Notice>}
-      {untold !== null && untold > 0 && (
+      {lost.map(({ what, of }) => (
         <Notice
+          key={what}
           action={
             <Link to="/settings/notifications" className={LINK}>
               Notifications
             </Link>
           }
         >
-          {`No channel takes the alerts of ${monitors(untold)}.`}
+          {`No channel takes the ${what} of ${monitors(of)}.`}
         </Notice>
-      )}
+      ))}
       {troubled.slice(0, NAMED).map((p) => {
         let action
         if (admin && p.problem === "module_off") {

@@ -133,7 +133,8 @@ type MonitorList struct {
 	Monitors []Monitor `json:"monitors" jsonschema_description:"By name: those of the hosts the caller may read, and those of no host for a caller with access to the whole fleet."`
 	Places   []Place   `json:"places" jsonschema_description:"The hosts that check these monitors, by name, without those the caller may not read."`
 	Running  bool      `json:"running" jsonschema_description:"Whether the controller runs checks. It does not while a restored backup waits for its release, nor right after a start until its clock can be trusted."`
-	Untold   *int      `json:"untold" jsonschema:"nullable" jsonschema_description:"How many monitors have alerts that no notification channel takes; null below admin. A critical monitor counts too when no channel takes the warnings about its certificate."`
+	Untold   *int      `json:"untold" jsonschema:"nullable" jsonschema_description:"How many monitors have alerts that no notification channel takes; null below admin."`
+	Unwarned *int      `json:"unwarned" jsonschema:"nullable" jsonschema_description:"Of how many others no channel takes the warnings about the certificate, which are no critical alerts even for a critical monitor; null below admin."`
 }
 
 // MonitorDetails is the output of monitors.monitor.get/v1.
@@ -549,39 +550,43 @@ func (monitorList) Read(ctx context.Context, env core.Env, _ NoInput) (MonitorLi
 	}
 	slices.SortFunc(out.Places, func(a, b Place) int { return strings.Compare(a.Name+"\x00"+a.ID, b.Name+"\x00"+b.ID) })
 	if r.admin() {
-		n, err := untold(ctx, q, list)
+		alerts, warnings, err := untold(ctx, q, list)
 		if err != nil {
 			return MonitorList{}, err
 		}
-		out.Untold = &n
+		out.Untold, out.Unwarned = &alerts, &warnings
 	}
 	return out, nil
 }
 
-// untold counts the monitors with alerts that no notification channel takes. A channel that takes the mildest one takes
-// the others too.
-func untold(ctx context.Context, q querier, list []known) (int, error) {
-	n := 0
-	taken := map[[2]string]bool{}
+// untold counts the monitors whose alerts no notification channel takes, and those others of which none takes the
+// warnings about the certificate.
+func untold(ctx context.Context, q querier, list []known) (alerts, warnings int, err error) {
+	type route struct{ severity, host string }
+	taken := map[route]bool{}
 	for _, k := range list {
-		route := [2]string{k.leastSeverity(), k.HostID}
+		all, mildest := route{k.Severity, k.HostID}, route{k.leastSeverity(), k.HostID}
 		if k.certUntil != 0 { // a redirect led to a certificate
-			route[0] = core.SeverityWarning
+			mildest.severity = core.SeverityWarning
 		}
-		takes, ok := taken[route]
-		if !ok {
-			names, err := notify.Receivers(ctx, q, core.NotifyAlertFiring, route[0], route[1])
-			if err != nil {
-				return 0, err
+		for _, r := range []route{all, mildest} {
+			if _, ok := taken[r]; ok {
+				continue
 			}
-			takes = len(names) > 0
-			taken[route] = takes
+			names, err := notify.Receivers(ctx, q, core.NotifyAlertFiring, r.severity, r.host)
+			if err != nil {
+				return 0, 0, err
+			}
+			taken[r] = len(names) > 0
 		}
-		if !takes {
-			n++
+		switch {
+		case !taken[all]:
+			alerts++
+		case !taken[mildest]:
+			warnings++
 		}
 	}
-	return n, nil
+	return alerts, warnings, nil
 }
 
 type monitorGet struct{}

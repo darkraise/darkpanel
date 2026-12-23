@@ -312,7 +312,18 @@
             "oneOf": [
               {
                 "type": "integer",
-                "description": "How many monitors have alerts that no notification channel takes; null below admin. A critical monitor counts too when no channel takes the warnings about its certificate."
+                "description": "How many monitors have alerts that no notification channel takes; null below admin."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unwarned": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "Of how many others no channel takes the warnings about the certificate, which are no critical alerts even for a critical monitor; null below admin."
               },
               {
                 "type": "null"
@@ -325,7 +336,8 @@
           "monitors",
           "places",
           "running",
-          "untold"
+          "untold",
+          "unwarned"
         ]
       },
       "Place": {

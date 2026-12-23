@@ -83,6 +83,8 @@ export interface MonitorList {
   running: boolean
   // How many monitors have alerts that no channel takes; null below admin.
   untold: number | null
+  // Of how many others no channel takes the warnings about the certificate; null below admin.
+  unwarned: number | null
 }
 
 // Definition is a monitor's settings; one that is left out is off or not of its kind.

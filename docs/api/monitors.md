@@ -357,6 +357,7 @@ Returned in the `output` field of the response.
 | `places[].unmeasured` | integer | yes | How many of these are not measured. |
 | `running` | boolean | yes | Whether the controller runs checks. It does not while a restored backup waits for its release, nor right after a start until its clock can be trusted. |
 | `untold` | integer or null | yes |  |
+| `unwarned` | integer or null | yes |  |
 
 ## monitors.monitor.pause v1
 

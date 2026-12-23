@@ -117,7 +117,7 @@ function list(monitors: Monitor[], troubles: Record<string, Trouble> = {}, over:
     places.set(placeId, { ...p, monitors: p.monitors + 1, unmeasured: p.unmeasured + (state === "unmeasured" ? 1 : 0) })
   }
   const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1)
-  return { monitors: [...monitors].sort(byName), places: [...places.values()].sort(byName), running: true, untold: 0, ...over }
+  return { monitors: [...monitors].sort(byName), places: [...places.values()].sort(byName), running: true, untold: 0, unwarned: 0, ...over }
 }
 
 const OFFLINE = { [WEB2.id]: trouble("place_offline", "web-2 is offline", 31 * MINUTE) }
@@ -126,7 +126,8 @@ const OFFLINE = { [WEB2.id]: trouble("place_offline", "web-2 is offline", 31 * M
 const seenByMember = (m: Monitor, mayCheck: boolean): Monitor => ({
   ...m, address: m.kind === "http" ? new URL(m.address).origin : m.address, ...([WEB1.id, DB1.id].includes(m.placeId) ? {} : UNSEEN), mayCheck,
 })
-const ofMember = (mayCheck: boolean) => list(DEFAULT.filter((m) => [WEB1.id, DB1.id].includes(m.hostId)).map((m) => seenByMember(m, mayCheck)), {}, { untold: null })
+const NO_ADMIN = { untold: null, unwarned: null }
+const ofMember = (mayCheck: boolean) => list(DEFAULT.filter((m) => [WEB1.id, DB1.id].includes(m.hostId)).map((m) => seenByMember(m, mayCheck)), {}, NO_ADMIN)
 
 // Six places cannot check. The one that has just gone offline still shows its last
 // results.
@@ -163,17 +164,18 @@ function worstList(): MonitorList {
       pausedUntil: state === "paused" ? at(-3 * DAY) : null,
     })
   })
-  return list(monitors, Object.fromEntries(places.slice(0, 6).map((p) => [p.id, trouble("place_offline", `${p.name} is offline`, 3 * DAY)])), { running: false, untold: 500 })
+  return list(monitors, Object.fromEntries(places.slice(0, 6).map((p) => [p.id, trouble("place_offline", `${p.name} is offline`, 3 * DAY)])), { running: false, untold: 200, unwarned: 300 })
 }
 
 // lists is what monitors.monitor.list answers in each state of the list.
 export const lists = {
   empty: list([]),
-  emptyMember: list([], {}, { untold: null }),
+  emptyMember: list([], {}, NO_ADMIN),
   default: list(DEFAULT, OFFLINE),
   problems: list([...behind, shop, router], troubles),
   notRunning: list([shop, database, mail].map((m) => ({ ...m, state: "unmeasured", detail: "the controller was not checking", since: at(20 * MINUTE), last: passed(23 * MINUTE, 120) })), {}, { running: false }),
   noChannel: list([shop, database, mail], {}, { untold: 3 }),
+  criticalOnly: list([shop, database, mail], {}, { untold: 1, unwarned: 2 }),
   operator: ofMember(true),
   viewer: ofMember(false),
   // control-1 has room for 12 more.

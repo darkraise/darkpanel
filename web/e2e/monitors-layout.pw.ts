@@ -108,6 +108,7 @@ const LISTS: Record<string, ListState> = {
   problems: { list: fx.lists.problems, text: "and 3 more hosts" },
   "not-running": { list: fx.lists.notRunning, text: "Checks are not running. Nothing is measured until they start again." },
   "no-channel": { list: fx.lists.noChannel, text: /No channel takes the alerts of 3 monitors/ },
+  "critical-only": { list: fx.lists.criticalOnly, text: /No channel takes the certificate warnings of 2 monitors/ },
   "of-a-host": { list: fx.lists.default, text: /^Pause these/, search: "?host=h-web-1" },
   "no-match": { list: fx.lists.default, text: "No monitor matches", search: "?q=zzz" },
   worst: { list: fx.lists.worst, text: /^Showing 100 of 500/ },
