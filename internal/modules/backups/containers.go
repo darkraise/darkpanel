@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -52,6 +53,29 @@ func (c container) mounts(volume string) bool {
 	return slices.ContainsFunc(c.Mounts, func(m dockerapi.MountPoint) bool { return m.Type == "volume" && m.Name == volume })
 }
 
+// changes says how a stop and a start would not leave c as it was, "" when
+// they do. running has the containers that run, by id and by name.
+func (c container) changes(running map[string]int) string {
+	switch {
+	case c.HostConfig.AutoRemove:
+		return "was started with --rm, so stopping it would remove it"
+	case c.Config.Labels["com.docker.swarm.task.id"] != "":
+		return "belongs to a Swarm service, which would start another in its place"
+	case c.State.Paused:
+		return "is paused, and would no longer be once it was started again"
+	}
+	for _, n := range c.needs() {
+		if _, ok := running[n.of]; ok {
+			continue
+		}
+		if n.what == "" {
+			return "is linked to a container that does not run, so it would not start again"
+		}
+		return "uses the " + n.what + " of a container that does not run, so it would not start again"
+	}
+	return ""
+}
+
 // containersOf are the containers that a list with opts has, in its order.
 func containersOf(ctx context.Context, docker *dockerapi.Client, opts dockerapi.ListContainersOptions) ([]container, error) {
 	list, err := docker.ListContainers(ctx, opts)
@@ -92,6 +116,9 @@ type volumeUse struct {
 	// they start in again: those that mount the volume, and those that use the
 	// network, processes or IPC of one that goes down.
 	stop []container
+	// cannot says which of stop cannot go down, since a stop and a start would
+	// not leave them as they were, and why; "" when all can.
+	cannot string
 }
 
 func usersOf(ctx context.Context, docker *dockerapi.Client, volume string) (volumeUse, error) {
@@ -105,15 +132,22 @@ func usersOf(ctx context.Context, docker *dockerapi.Client, volume string) (volu
 		if err != nil {
 			return volumeUse{}, fmt.Errorf("list the running containers: %w", err)
 		}
-		u.stop = goingDown(running, volume)
+		u.stop, u.cannot = goingDown(running, volume)
 	}
 	u.keys = projectKeys(slices.Concat(users, u.stop))
 	return u, nil
 }
 
+// volumeUsers is usersOf with the host's Docker.
+func volumeUsers(ctx context.Context, volume string) (volumeUse, error) {
+	docker := newDocker()
+	defer docker.Close()
+	return usersOf(ctx, docker, volume)
+}
+
 // goingDown picks of the running containers those that a stop of the users of
-// volume takes down.
-func goingDown(running []container, volume string) []container {
+// volume takes down, and says which of them cannot go down, as in volumeUse.
+func goingDown(running []container, volume string) (down []container, cannot string) {
 	at := map[string]int{}
 	for i, c := range running {
 		at[c.ID], at[c.Name] = i, i
@@ -137,9 +171,18 @@ func goingDown(running []container, volume string) []container {
 			}
 		}
 	}
-	down := slices.DeleteFunc(running, func(c container) bool { return c.level == 0 })
+	var reasons []string
+	for _, c := range running {
+		if c.level == 0 {
+			continue
+		}
+		down = append(down, c)
+		if why := c.changes(at); why != "" {
+			reasons = append(reasons, "container "+c.name()+" "+why)
+		}
+	}
 	slices.SortStableFunc(down, func(a, b container) int { return cmp.Compare(a.level, b.level) })
-	return down
+	return down, strings.Join(reasons, "; ")
 }
 
 // down are the containers of stop in the order they go down in: one that needs
@@ -178,4 +221,26 @@ func named(list []container) string {
 		out[i] = c.name() + c.shares
 	}
 	return strings.Join(out, ", ")
+}
+
+// stopLines say what a run would do to the containers of each volume with the
+// stop setting as they are now.
+func (m module) stopLines(ctx context.Context, volumes []VolumeSource) []core.DiffLine {
+	var out []core.DiffLine
+	for _, v := range volumes {
+		if !v.StopContainers {
+			continue
+		}
+		switch use, err := m.d.users(ctx, v.Name); {
+		case err != nil:
+			out = append(out, core.DiffLine{Op: " ", Text: fmt.Sprintf(
+				"Docker did not say which containers a run would stop while it reads volume %s: %v", v.Name, err)})
+		case use.cannot != "":
+			out = append(out, core.DiffLine{Op: " ", Text: "a run now would not read volume " + v.Name + ": " + use.cannot})
+		case len(use.stop) > 0:
+			out = append(out, core.DiffLine{Op: " ", Text: "a run now would stop these running containers while it reads volume " + v.Name +
+				", then start them again: " + named(use.stop)})
+		}
+	}
+	return out
 }

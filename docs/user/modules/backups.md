@@ -372,8 +372,10 @@ A plan backs up sources on one host into one of its repositories on a
 schedule. **Add plan** and **Edit** in a plan's menu open its form, where a
 path or an exclude pattern takes a line of its own. The form shows the
 schedule's next three runs, or why the host cannot read it, and names the
-running containers a volume's stop switch stops; one that does not run is
-neither stopped nor started. A plan's name cannot change. The form shows the
+running containers that use a volume with the stop switch on; one that does not
+run is neither stopped nor started. The review names every container a run would
+stop now, or the one because of which it would not read the volume (see
+[Runs](#runs)). A plan's name cannot change. The form shows the
 random delay but does not set it; the API and the CLI do. Its settings:
 
 - **Sources:** absolute paths, Docker volumes by name (each with "Stop
@@ -483,6 +485,13 @@ that Docker is still stopping once it is down, and frees the keys. The agent
 does the same at start and on each read of the run list for a run whose unit
 has ended. Until every container is back, the projects stay locked and the
 plan's other stop-marked volumes are not read.
+
+A run stops no container that a stop and a start would not leave as it was: one
+started with `docker run --rm`, which Docker removes with its own data once it
+stops; a paused one; one of a Swarm service; and one that uses the network,
+processes or IPC of a container that does not run, or is linked to it, and so
+would not start again. While such a container would have to go down, the volume
+is not read: it fails with `docker.in_use`, and the cause names the container.
 
 A managed database instance is dumped database by database, each dump
 streamed into a snapshot of its own tagged `kind:db`, `instance:<name>` and
@@ -746,7 +755,9 @@ link, the restore and its pre-restore snapshot go to where that leads.
   `darkpanel uninstall` before it removes the agent's files. The
   restore holds the lock of each Compose project that uses the
   volume; when another project has begun to use it since the plan, the
-  restore fails with `plan.state_changed`, having changed nothing. A volume
+  restore fails with `plan.state_changed`, having changed nothing. While a
+  container that a run would not stop either (see [Runs](#runs)) would have to
+  go down, the restore is refused with `docker.in_use`. A volume
   that is a host directory holding Darkpanel's or the system's state is
   refused. So is the data volume of a managed database instance when the
   instance was created after the snapshot was taken: the old data has the
@@ -865,6 +876,7 @@ the undo of an earlier one.
 | `backups.wrong_password` | restic refused the password, or the controller keeps none for the repository that is there. Paste the recovery kit's password of this repository. |
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore held the host's backup lock for an hour: the run is skipped and saves nothing. Or a change held a project or instance for 10 minutes: the run is partial and lacks it. The next run tries again. |
+| `docker.in_use` | A container would have to be stopped to read or restore a volume, and a stop and a start would not leave it as it was; the message says why. Stop it yourself, or start it another way than with `--rm`. |
 | `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
 | `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot, or release the setup. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller, and when it would bring back those of the backup the controller was restored from. See [Destinations](#destinations). |
 | `backups.restic_failed` | restic failed for another reason, which the message ends with: the destination refuses the key, does not answer or is damaged. Check it from the host with **Test** on the destination. |

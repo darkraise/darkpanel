@@ -52,13 +52,13 @@ interface UsedBy {
 
 // stopNote says what a volume's stop switch does: a run stops the running
 // containers that mount the volume, and only those start again. usedBy is
-// undefined until the host has told which run.
+// undefined until the host has told which run. That one cannot be stopped, or
+// others go down with it, only the plan of the change tells.
 function stopNote(usedBy: UsedBy[] | undefined): string {
-  if (usedBy === undefined) return "Stops the running containers that use it, then starts them again."
-  if (usedBy.length === 0) return "No container uses it now."
-  const running = usedBy.filter((c) => c.running).map((c) => c.name)
-  if (running.length === 0) return "No running container uses it now."
-  return `Stops ${listed(running)} for the read, then starts ${running.length === 1 ? "it" : "them"} again.`
+  if (usedBy?.length === 0) return "No container uses it now."
+  const running = usedBy?.filter((c) => c.running).map((c) => c.name)
+  if (running?.length === 0) return "No running container uses it now."
+  return `Stops ${running === undefined ? "the running containers that use it," : `${listed(running)} for the read,`} then starts ${running?.length === 1 ? "it" : "them"} again. The review says when that is not possible.`
 }
 
 interface VolumeRowProps {
@@ -160,7 +160,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
 
   // What the plan names and the host no longer has stays listed, to be unpicked.
   const volumeNames = [...new Set([...(plan?.sources.volumes ?? []).map((v) => v.name), ...(onHost.data?.volumes ?? []).map((v) => v.name)])].sort()
-  const running = containers.data && new Set(containers.data.containers.filter((c) => c.state === "running").map((c) => c.name))
+  const running = containers.data && new Set(containers.data.containers.filter((c) => ["running", "paused", "restarting"].includes(c.state)).map((c) => c.name))
   const instanceNames = [...new Set([...(plan?.sources.instances ?? []), ...(managed.data?.instances ?? []).map((i) => i.name)])].sort()
 
   const paths = lines(pathsText)

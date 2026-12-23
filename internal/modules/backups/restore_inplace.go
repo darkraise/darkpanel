@@ -236,6 +236,16 @@ func above(paths []string) []string {
 	return slices.Compact(dirs)
 }
 
+// stoppable is usersOf for a restore of volume, refused while one of its
+// containers cannot go down.
+func stoppable(ctx context.Context, docker *dockerapi.Client, volume string) (volumeUse, error) {
+	use, err := usersOf(ctx, docker, volume)
+	if err == nil && use.cannot != "" {
+		err = errcode.New(errcode.DockerInUse, "volume "+volume+" was not restored: "+use.cannot)
+	}
+	return use, err
+}
+
 // existingTargets are the paths the pre-restore snapshot reads: each target
 // that exists on the host and, for one that does not, a file that stands
 // where the snapshot has a directory above it, which restic replaces. A
@@ -378,7 +388,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 			diff = append(diff, incompleteLine(" ", snap.ID, snap.Unread, "those stay as they are on this host"))
 		}
 	case restoreKindVolume:
-		use, err := usersOf(ctx, docker, t.volume)
+		use, err := stoppable(ctx, docker, t.volume)
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}
@@ -763,7 +773,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	}
 	// Listed last: the check before can take minutes, and a container that is
 	// stopped by hand meanwhile is not one to start again.
-	use, err := usersOf(ctx, docker, t.volume)
+	use, err := stoppable(ctx, docker, t.volume)
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}

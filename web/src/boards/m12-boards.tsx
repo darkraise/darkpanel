@@ -989,7 +989,7 @@ function PlanForm({ kind }: { kind: "default" | "invalid" | "fewer" }) {
             </div>
           </div>
           <p id={`p-stop-note-${kind}`} className="text-xs text-muted-foreground">
-            Stops shop-web-1 and shop-worker-1 for the read, then starts them again.
+            Stops shop-web-1 and shop-worker-1 for the read, then starts them again. The review says when that is not possible.
           </p>
         </div>
       </div>

@@ -180,6 +180,7 @@ func (r *runner) release(ctx context.Context, owner string) {
 // project that uses volume name, and returns its use, read once the rows are
 // held. A key another owner holds is asked for again every 5 s; after 10
 // minutes the volume fails with backups.busy. No row is held while it waits.
+// One with a container that cannot go down fails at once.
 func (r *runner) holdProjects(ctx context.Context, name, owner string) (volumeUse, error) {
 	deadline := r.d.Clock.Now().Add(lockRetryFor)
 	var held []string
@@ -187,6 +188,9 @@ func (r *runner) holdProjects(ctx context.Context, name, owner string) (volumeUs
 		use, err := usersOf(ctx, r.d.Docker, name)
 		if err != nil {
 			return use, err
+		}
+		if use.cannot != "" {
+			return use, errcode.New(errcode.DockerInUse, "volume "+name+" was not read: "+use.cannot)
 		}
 		if isSubset(use.keys, held) {
 			return use, nil

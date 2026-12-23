@@ -313,6 +313,7 @@ func newPlanRig(t *testing.T) *planRig {
 			mount := "/var/lib/docker/volumes/" + name + "/_data"
 			return place{named: mount, real: mount}, rigVolumes[name], nil
 		},
+		users:    func(context.Context, string) (volumeUse, error) { return volumeUse{}, nil },
 		instance: managedInstance,
 	}}
 	// The agent runs every module's migrations; instance sources read the

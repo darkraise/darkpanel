@@ -771,6 +771,7 @@ func (h planWrite[In]) Plan(ctx context.Context, env core.Env, in In) (core.Plan
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	diff = append(diff, h.m.stopLines(ctx, c.want.Sources.Volumes)...)
 	// The apply plans again and gives a new plan its own id and creation time.
 	want := *c.want
 	want.ID, want.CreatedAt = "", ""

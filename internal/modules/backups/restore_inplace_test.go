@@ -189,7 +189,7 @@ func (r *inplaceRig) row(id string) string {
 }
 
 // stopFiles are the names of the stop-state files.
-func (r *inplaceRig) stopFiles() []string {
+func (r *planRig) stopFiles() []string {
 	r.t.Helper()
 	entries, err := os.ReadDir(r.stateDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
