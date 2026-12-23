@@ -29,26 +29,56 @@ func Turn(id string, interval int) int {
 	return int(h.Sum32() % uint32(interval)) //nolint:gosec // G115: an interval has at most 3,600 seconds
 }
 
+// idle is for how many seconds k has not been sent to its host, as far as that is known. A clock that was ahead can have
+// dated the last time, which says nothing.
+func (k *known) idle(now int64) int64 {
+	sent := cmp.Or(k.trace.sentAt, k.checkedAt)
+	if sent > now {
+		sent = 0
+	}
+	return now - sent
+}
+
+// isFree reports whether k can be sent: it is not on its way, and its host is not unable to check it, which lasts.
+func (s *service) isFree(k *known, now int64) bool {
+	unable := k.miss != 0 && k.miss != check.Number(check.PlaceBusy)
+	return k.PlaceID != "" && !s.isFlying(k) && (!unable || k.idle(now) >= askAgain)
+}
+
 // isDue reports whether k is to be checked: when its turn has come since its last check, so one that was missed stays
 // due and a monitor that was never checked is due at once. While k is undecided a check soon after the last one stands in
 // for its turns, which come less often. While something keeps its results away it is due at any time, because only a check
 // shows that this is over.
 func (s *service) isDue(k *known, now int64) bool {
-	sent := cmp.Or(s.sent[k.n].at, k.checkedAt)
 	interval := int64(k.IntervalSeconds)
 	switch {
-	case k.pausedAt != 0 || k.PlaceID == "" || s.isFlying(k):
-		return false
-	case k.miss != 0 && k.miss != check.Number(check.PlaceBusy) && now-sent < askAgain: // its host is unable, which lasts
+	case !s.isFree(k, now):
 		return false
 	case k.checkedAt > now: // by a clock that was ahead
 		return true
 	case k.undecided():
-		return now-sent >= lookAfter
+		return k.idle(now) >= lookAfter
 	case k.state == stateUnmeasured || k.problem != "":
 		return true
 	}
 	return now-(now-int64(Turn(k.id, k.IntervalSeconds)))%interval > k.checkedAt
+}
+
+// due are the monitors of p that are to be checked now. Of those that a cut-off hides only a few are.
+func (s *service) due(p *peers, now int64) []*known {
+	var out []*known
+	hidden := map[string][]*known{} // by scope
+	for _, k := range p.list {
+		if scope := p.cutFrom(k); scope != "" {
+			hidden[scope] = append(hidden[scope], k)
+		} else if s.isDue(k, now) {
+			out = append(out, k)
+		}
+	}
+	for _, list := range hidden {
+		out = append(out, s.retried(list, now)...)
+	}
+	return out
 }
 
 // lane is what goes into batches of its own.
@@ -57,13 +87,17 @@ type lane struct {
 	slow  bool
 }
 
-// send takes the checks that are due. What finds no room in the limits stays due, and those that were checked longest ago
-// go first, so that nothing waits for ever.
-func (s *service) send(ctx context.Context, list []known, hosts map[string]place, now int64) {
+// send gives the checks that are due to post, in batches. What finds no room in the limits stays due, and those that were
+// checked longest ago go first, so that nothing waits for ever.
+func (s *service) send(groups map[string]*peers, hosts map[string]place, at time.Time, post func(place string, list []*known)) {
+	now := at.Unix()
 	var due []*known
-	for i := range list {
-		if k := &list[i]; s.isDue(k, now) && !s.isHeld(k, hosts[k.PlaceID], now) {
-			due = append(due, k)
+	taken := map[*known]bool{} // those that go anyway
+	for id, p := range groups {
+		for _, k := range s.due(p, now) {
+			if !s.isHeld(k, hosts[id], now) {
+				due, taken[k] = append(due, k), true
+			}
 		}
 	}
 	slices.SortFunc(due, func(a, b *known) int { return cmp.Or(cmp.Compare(a.checkedAt, b.checkedAt), cmp.Compare(a.n, b.n)) })
@@ -77,21 +111,29 @@ func (s *service) send(ctx context.Context, list []known, hosts map[string]place
 		lanes[l] = append(lanes[l], k)
 	}
 	for _, l := range order {
-		slices.SortStableFunc(lanes[l], func(a, b *known) int { return cmp.Compare(a.rank(), b.rank()) })
-		for part := range slices.Chunk(lanes[l], maxBatch) {
+		for part := range slices.Chunk(s.arrange(groups[l.place], lanes[l], taken, at), maxBatch) {
 			if here, all := s.flying(l.place, false); here < maxScheduled && all < maxFlying {
-				s.post(ctx, l.place, part, false, now)
+				post(l.place, part)
 			}
 		}
 	}
 }
 
-// rank orders the checks of a batch: those of a turn, then those that decide.
-func (k *known) rank() int {
-	if k.undecided() {
-		return 1
+// arrange orders the checks of a lane, whose first ones begin first: those of a turn, those that decide, and at the end
+// the ones that have to prove something, right behind their controls.
+func (s *service) arrange(p *peers, due []*known, taken map[*known]bool, at time.Time) []*known {
+	var turns, runs, looks []*known
+	for _, k := range due {
+		switch {
+		case k.isLook():
+			looks = append(looks, k)
+		case k.undecided():
+			runs = append(runs, k)
+		default:
+			turns = append(turns, k)
+		}
 	}
-	return 0
+	return slices.Concat(turns, runs, s.controls(p, looks, taken, at), looks)
 }
 
 // batch is the checks that one read carries to a place.
@@ -133,19 +175,31 @@ func (s *service) land(b *batch) {
 	}
 }
 
+// launch notes that the checks of list are on their way to place, as one batch.
+func (s *service) launch(place string, list []*known, hurried bool, now int64, sent time.Time) *batch {
+	b := &batch{place: place, hurried: hurried, revs: map[string]int{}, sent: sent}
+	for _, k := range list {
+		b.revs[k.id], b.keys = k.rev, append(b.keys, k.n)
+		s.flights[k.n], k.trace.sentAt, k.trace.rev = b, now, k.rev
+		if k.trace.waits.IsZero() {
+			k.trace.waits = sent
+		}
+	}
+	s.open[b] = true
+	return b
+}
+
 // post sends the checks of list, which place takes, as one batch. Its goroutine only reads and hands the answer back.
 func (s *service) post(ctx context.Context, place string, list []*known, hurried bool, now int64) {
-	b := &batch{place: place, hurried: hurried, revs: map[string]int{}, sent: s.clock.Now().Round(0)}
+	b := s.launch(place, list, hurried, now, s.clock.Now().Round(0))
 	in := check.RunInput{At: b.sent, Now: hurried}
 	kinds := map[string]string{}
 	for _, k := range list {
 		c := k.measured()
 		c.ID = k.id
 		in.Checks = append(in.Checks, c)
-		kinds[k.id], b.revs[k.id], b.keys = k.Kind, k.rev, append(b.keys, k.n)
-		s.flights[k.n], s.sent[k.n] = b, sending{at: now, rev: k.rev}
+		kinds[k.id] = k.Kind
 	}
-	s.open[b] = true
 	raw, _ := json.Marshal(in) // checks always marshal
 	run := ctx
 	ctx, b.cancel = context.WithCancel(ctx)

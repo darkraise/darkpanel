@@ -86,15 +86,21 @@ type start struct {
 	purged    int64
 	open      map[*batch]bool  // the batches in flight
 	flights   map[int64]*batch // the newest one with each monitor
-	sent      map[int64]sending
-	held      map[string]hold // the hosts that are left alone
-	past      map[string]past // the last problem of each host that is over
+	traces    map[int64]*trace // of each monitor
+	held      map[string]hold  // the hosts that are left alone
+	past      map[string]past  // the last problem of each host that is over
 }
 
-// sending is when a monitor was sent to its host for the last time, and in which version.
-type sending struct {
-	at  int64
-	rev int
+// trace is what the service knows of the checks of a monitor since its start, beside what is stored.
+type trace struct {
+	sentAt int64 // when it was sent to its host for the last time, and in which version
+	rev    int
+
+	began, ended time.Time // of the last check that brought a result
+	waits        time.Time // the first time it was sent since then
+	learnt       time.Time // when the first failure in a row was known, zero when that was before the start
+	ripe         time.Time // when there were enough of them for a verdict
+	asked        bool      // whether others were asked since then for its sake
 }
 
 // hold is until when a host that could not check is left alone, unless something about it changes.
@@ -120,7 +126,7 @@ func (s *service) begin(now int64) {
 	for b := range s.open {
 		b.cancel()
 	}
-	s.start = start{began: now, purged: now / hour, open: map[*batch]bool{}, flights: map[int64]*batch{}, sent: map[int64]sending{},
+	s.start = start{began: now, purged: now / hour, open: map[*batch]bool{}, flights: map[int64]*batch{}, traces: map[int64]*trace{},
 		held: map[string]hold{}, past: map[string]past{}}
 }
 
@@ -180,6 +186,7 @@ func (s *service) pass(ctx context.Context, came *answer, send bool) error {
 		return err
 	}
 	var list []known
+	var groups map[string]*peers
 	hosts := map[string]place{}
 	s.told = map[int64]string{}
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
@@ -209,22 +216,29 @@ func (s *service) pass(ctx context.Context, came *answer, send bool) error {
 		for i := range list {
 			was[i] = list[i].standing
 		}
+		cuts, err := loadCuts(ctx, tx)
+		if err != nil {
+			return err
+		}
+		groups = s.gather(list, cuts)
 		if came != nil {
-			if err := s.take(ctx, tx, *came, list, hosts, now); err != nil {
+			if err := s.take(ctx, tx, *came, list, hosts, at); err != nil {
 				return err
 			}
 		}
+		s.decide(groups, at)
 		for i := range list {
 			k := &list[i]
 			if k.pausedAt != 0 {
 				continue
 			}
-			k.lapse(now, s.cause(k))
-			k.judge(now-s.began >= settling)
 			k.age(now)
 			if err := k.save(ctx, tx, was[i], now); err != nil {
 				return err
 			}
+		}
+		if err := saveCuts(ctx, tx, groups); err != nil {
+			return err
 		}
 		if err := mend(ctx, tx, now); err != nil {
 			return err
@@ -239,7 +253,7 @@ func (s *service) pass(ctx context.Context, came *answer, send bool) error {
 	}
 	s.hurry(ctx, list, hosts, now)
 	if send {
-		s.send(ctx, list, hosts, now)
+		s.send(groups, hosts, at, func(place string, list []*known) { s.post(ctx, place, list, false, now) })
 	}
 	return nil
 }
@@ -276,5 +290,5 @@ func tidy(ctx context.Context, tx *sql.Tx, now int64) error {
 // yet as it is now, such as one that was just added or resumed.
 func (s *service) isHeld(k *known, p place, now int64) bool {
 	h, ok := s.held[p.id]
-	return ok && now < h.until && h.as == p && s.sent[k.n].rev == k.rev
+	return ok && now < h.until && h.as == p && k.trace.rev == k.rev
 }

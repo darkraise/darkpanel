@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -296,6 +295,11 @@ type known struct {
 	cut          string   // what its place is cut off from, a reason; it checks all the same
 	problemSince int64    // when the problem began, or else the cut
 	changes      []change // of its state, that are to be written
+
+	// What only the service that takes the checks knows.
+	trace   *trace
+	looksUp string // the name that a check looks up, "" when the target is an address
+	behind  string // the scope its host was cut off from when the pass began, and which hid it
 }
 
 // cutOrder is which of several scopes a place is cut off from stands for all of them.
@@ -321,11 +325,9 @@ func survey(ctx context.Context, q querier, condition string, args ...any) ([]kn
 			&cutsJSON)...); err != nil {
 			return nil, fmt.Errorf("monitors: read the monitors: %w", err)
 		}
-		var cuts map[string]struct {
-			Since int64 `json:"since"`
-		}
-		if err := json.Unmarshal([]byte(cutsJSON), &cuts); err != nil {
-			return nil, fmt.Errorf("monitors: read what host %s is cut off from: %w", k.PlaceID, err)
+		cuts, err := cutsOf(cutsJSON)
+		if err != nil {
+			return nil, err
 		}
 		if k.problem = check.Reason(problem); k.problem == "" {
 			if i := slices.IndexFunc(cutOrder, func(scope string) bool { _, ok := cuts[scope]; return ok }); i >= 0 {

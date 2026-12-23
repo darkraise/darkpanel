@@ -52,6 +52,7 @@ CREATE TABLE monitors_state (
     ms               INTEGER NOT NULL DEFAULT 0,
     status           INTEGER NOT NULL DEFAULT 0,
     fault            TEXT NOT NULL DEFAULT '',
+    answered         TEXT NOT NULL DEFAULT '', -- the network from which the target gave that result, '' when what lies between can be why it failed
     address          TEXT NOT NULL DEFAULT '', -- the IP address of the last passed check, else of the last one tried
     network          TEXT NOT NULL DEFAULT '', -- of that address
     final_host       TEXT NOT NULL DEFAULT '', -- where the last redirect led, when that is another host
@@ -136,7 +137,8 @@ CREATE TABLE monitors_alerts (
 ) STRICT;
 
 -- What keeps a host from checking. cuts maps the reason of each scope it is cut off from, such as cut_public, to
--- {"since", "found"}: when that began and when it was noticed.
+-- {"since", "found", "answered"}: when that began, when it was noticed, and whether one of the monitors behind it has
+-- answered again.
 CREATE TABLE monitors_places (
     host_id       TEXT PRIMARY KEY REFERENCES core_hosts (id) ON DELETE CASCADE,
     cuts          TEXT NOT NULL DEFAULT '{}',

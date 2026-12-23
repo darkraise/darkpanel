@@ -75,7 +75,7 @@ type answer struct {
 }
 
 // take notes what a brought: a result for each monitor that is still the one it was asked for, or why there is none.
-func (s *service) take(ctx context.Context, tx *sql.Tx, a answer, list []known, hosts map[string]place, now int64) error {
+func (s *service) take(ctx context.Context, tx *sql.Tx, a answer, list []known, hosts map[string]place, at time.Time) error {
 	b := a.batch
 	if !s.open[b] {
 		return nil // it was sent before the last start
@@ -86,7 +86,7 @@ func (s *service) take(ctx context.Context, tx *sql.Tx, a answer, list []known, 
 		if a.err != nil {
 			reason = p.problem(a.err)
 		}
-		if err := s.noteProblem(ctx, tx, list, p, reason, a.err, now); err != nil {
+		if err := s.noteProblem(ctx, tx, list, p, reason, a.err, at.Unix()); err != nil {
 			return err
 		}
 	}
@@ -112,7 +112,7 @@ func (s *service) take(ctx context.Context, tx *sql.Tx, a answer, list []known, 
 		if began.After(a.at) {
 			began = a.at
 		}
-		k.take(r, began.Unix())
+		k.hear(r, began, at)
 		s.told[k.n] = ""
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO monitors_results (at, monitor, code, ms) VALUES (?, ?, ?, ?)`,
 			k.checkedAt, k.n, k.code, k.ms); err != nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
 )
@@ -45,6 +46,7 @@ type standing struct {
 	ms             int
 	status         int
 	fault          string
+	answered       string
 	address        string
 	network        string
 	finalHost      string
@@ -65,14 +67,14 @@ type standing struct {
 }
 
 const standingColumns = `s.state, s.reason, s.detail_status, s.detail_fault, s.since, s.settled, s.alone, s.checked_at, s.counts_until,
-	s.code, s.ms, s.status, s.fault, s.address, s.network, s.final_host, s.passed_at, s.miss, s.failures, s.successes, s.first_at,
+	s.code, s.ms, s.status, s.fault, s.answered, s.address, s.network, s.final_host, s.passed_at, s.miss, s.failures, s.successes, s.first_at,
 	s.cert_from, s.cert_until, s.cert_issuer, s.cert_faults, s.cert_level, s.cert_address, s.cert_seen_at, s.cert_newer,
 	s.cert_newer_count`
 
 // fields are where a row of standingColumns goes, and what is written to one.
 func (s *standing) fields() []any {
 	return []any{&s.state, &s.reason, &s.detailStatus, &s.detailFault, &s.since, &s.settled, &s.alone, &s.checkedAt, &s.countsUntil,
-		&s.code, &s.ms, &s.status, &s.fault, &s.address, &s.network, &s.finalHost, &s.passedAt, &s.miss, &s.failures, &s.successes, &s.firstAt,
+		&s.code, &s.ms, &s.status, &s.fault, &s.answered, &s.address, &s.network, &s.finalHost, &s.passedAt, &s.miss, &s.failures, &s.successes, &s.firstAt,
 		&s.certFrom, &s.certUntil, &s.certIssuer, &s.certFaults, &s.certLevel, &s.certAddress, &s.certSeenAt, &s.certNewer,
 		&s.certNewerCount}
 }
@@ -92,11 +94,22 @@ func (k *known) enter(c change) {
 	k.changes = append(k.changes, c)
 }
 
+// hear takes the result r of a check that began at began and came at at, and notes in the trace of k what is not stored.
+func (k *known) hear(r check.Result, began, at time.Time) {
+	k.take(r, began.Unix())
+	t := k.trace
+	t.began, t.ended, t.waits = began, began.Add(time.Duration(r.Ms)*time.Millisecond), time.Time{}
+	if k.failures == 1 {
+		t.learnt, t.ripe, t.asked = at, time.Time{}, false
+	}
+}
+
 // take notes the result of a check that began at at. What it makes of the state says judge.
 func (k *known) take(r check.Result, at int64) {
 	passed := r.Outcome == check.OK
 	k.checkedAt, k.countsUntil = at, lasting(at, k.IntervalSeconds)
 	k.code, k.ms, k.status, k.finalHost, k.miss = check.Number(r.Reason), r.Ms, r.Status, r.FinalHost, 0
+	k.answered = k.answerFrom(r)
 	k.fault = ""
 	if len(r.Faults) > 0 {
 		k.fault = r.Faults[0]
@@ -150,9 +163,9 @@ func (k *known) isStrange(faults string) bool {
 // lasting is until when a result from at counts for a monitor with that interval, or its wait for the first one.
 func lasting(at int64, interval int) int64 { return at + int64(interval) + resultSlack }
 
-// cause is what kept k from getting results, "" when nothing is known to: what does so now, or else a problem of its
-// host that was over only after the next result was due.
-func (s *service) cause(k *known) string {
+// cause is what kept k from getting results, "" when nothing is known to: what does so now, hidden being the scope that
+// its host is cut off from, or else a problem of its host that was over only after the next result was due.
+func (s *service) cause(k *known, hidden string) string {
 	if k.PlaceID == "" {
 		return check.PlaceGone
 	}
@@ -160,47 +173,56 @@ func (s *service) cause(k *known) string {
 	if over.until <= k.countsUntil-resultSlack {
 		over.problem = ""
 	}
-	return cmp.Or(k.problem, check.Reason(k.miss), over.problem)
+	return cmp.Or(k.problem, hidden, check.Reason(k.miss), over.problem)
 }
 
 // lapse makes k a monitor that is not measured when its last result is too old, because of cause or, without one,
 // because nobody checked. That says nothing about its target, so the last verdict stays, and only the row of equal
 // checks ends. While it lasts the reason follows the cause; the history keeps the first one.
 func (k *known) lapse(now int64, cause string) {
+	old := now > k.countsUntil
+	if old {
+		k.failures, k.successes, k.firstAt = 0, 0, 0
+	}
 	switch {
 	case k.state == stateUnmeasured && cause != "":
 		k.reason = check.Number(cause)
-	case k.state != stateUnmeasured && now > k.countsUntil:
-		k.failures, k.successes, k.firstAt = 0, 0, 0
+	case k.state != stateUnmeasured && old:
 		k.enter(change{at: k.countsUntil, state: stateUnmeasured, reason: check.Number(cmp.Or(cause, check.Stopped))})
 	}
 }
 
-// judge gives k the verdict that its last checks in a row make, dated back to the first of them: a failure or a passed
-// check confirms the last verdict at once, while the opposite needs several. Without mayFall no monitor goes down yet.
-func (k *known) judge(mayFall bool) {
-	fails, passes := k.DownAfter, 1
+// rise puts k up when enough checks in a row have passed, dated back to the first of them: one confirms the last verdict,
+// while the opposite needs several.
+func (k *known) rise() {
+	passes := 1
 	if k.settled == stateDown {
-		fails, passes = 1, k.UpAfter
+		passes = k.UpAfter
 	}
-	switch {
-	case k.successes >= passes && k.state != stateUp:
+	if k.successes >= passes && k.state != stateUp {
 		k.settled, k.alone = stateUp, false
 		k.enter(change{at: k.firstAt, state: stateUp})
-	case k.failures >= fails && k.state != stateDown && mayFall:
-		c := change{at: k.firstAt, state: stateDown, reason: k.code, status: k.status, fault: k.fault}
-		if check.Reason(k.code) == check.Timeout {
-			c.status = k.TimeoutSeconds
-		}
-		k.settled = stateDown
-		k.enter(c)
 	}
 }
+
+// fall puts k down, dated back to the first failed check in a row. alone says that no other monitor could tell whether
+// the host is cut off.
+func (k *known) fall(alone bool) {
+	c := change{at: k.firstAt, state: stateDown, reason: k.code, status: k.status, fault: k.fault}
+	if check.Reason(k.code) == check.Timeout {
+		c.status = k.TimeoutSeconds
+	}
+	k.settled, k.alone = stateDown, alone
+	k.enter(c)
+}
+
+// isFailing reports whether the last checks of k failed and it is not down for that yet.
+func (k *known) isFailing() bool { return k.failures > 0 && k.state != stateDown }
 
 // undecided reports whether the last checks of k in a row speak for another state than the one it is in, so that the
 // next ones decide.
 func (k *known) undecided() bool {
-	return k.failures > 0 && k.state != stateDown || k.successes > 0 && k.settled == stateDown
+	return k.isFailing() || k.successes > 0 && k.settled == stateDown
 }
 
 // age gives the certificate of k the level it has now, which takes no check.
