@@ -6,7 +6,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
-import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Trash2 } from "lucide-react"
 import { readResource } from "@/api/client"
@@ -207,7 +206,7 @@ export function NetworksTab({ hostId }: { hostId: string }) {
           onPlan={(input) => setPending({ action: "docker.network.create", title: `Create network ${String(input.name)}`, input })}
         /></Can>
       </div>
-      <ReadState what="the networks" read={query} loading={<Spinner aria-label="Loading networks" />} />
+      <ReadState what="the networks" read={query} />
       {content}
       <DockerChange
         hostId={hostId}

@@ -4,7 +4,7 @@ import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import type { Scope } from "@/api/types"
-import { makeHost, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { makeHost, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { imagesNeverChecked } from "@/modules/m12-fixtures"
 import { dkContainer, dkImage, dkNetwork, dkProject, dkVolume } from "./fixtures"
 import DockerRoutes from "./routes"
@@ -43,6 +43,18 @@ test("the page opens on the containers tab and lists the five tabs", async () =>
   expect(within(screen.getByRole("tablist")).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Containers", "Images", "Networks", "Volumes", "Projects"])
   expect(screen.getByRole("tab", { name: "Containers", selected: true })).toBeTruthy()
   expect(screen.queryByRole("table", { name: "Docker images" })).toBeNull()
+})
+
+test.each([
+  ["Containers", "containers"],
+  ["Images", "images"],
+  ["Networks", "networks"],
+  ["Volumes", "volumes"],
+  ["Projects", "projects"],
+] as const)("the %s tab shows rows to come while it loads", async (tab, resource) => {
+  dpRender("/hosts/h1/docker", { [`GET ${DP_BASE}/${resource}`]: () => new Promise<StubResponse>(() => {}) })
+  await userEvent.setup().click(await screen.findByRole("tab", { name: tab }))
+  expect((await screen.findByRole("status", { name: `Loading the ${resource}` })).children.length).toBeGreaterThan(1)
 })
 
 test("the Images tab shows the images", async () => {

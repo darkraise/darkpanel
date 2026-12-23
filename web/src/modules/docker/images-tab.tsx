@@ -6,7 +6,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
-import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Trash2 } from "lucide-react"
 import { readResource } from "@/api/client"
@@ -112,7 +111,7 @@ export function ImagesTab({ hostId }: { hostId: string }) {
           Prune images
         </Button></Can>
       </div>
-      <ReadState what="the images" read={query} loading={<Spinner aria-label="Loading the images" />} />
+      <ReadState what="the images" read={query} />
       {content}
       <Dialog open={pulling} onOpenChange={setPulling}>
         <DialogContent>

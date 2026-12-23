@@ -5,7 +5,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
-import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Trash2 } from "lucide-react"
 import { readResource } from "@/api/client"
@@ -161,7 +160,7 @@ export function VolumesTab({ hostId }: { hostId: string }) {
           onPlan={(input) => setPending({ action: "docker.volume.create", title: `Create volume ${String(input.name)}`, input })}
         /></Can>
       </div>
-      <ReadState what="the volumes" read={query} loading={<Spinner aria-label="Loading volumes" />} />
+      <ReadState what="the volumes" read={query} />
       {content}
       <DockerChange
         hostId={hostId}

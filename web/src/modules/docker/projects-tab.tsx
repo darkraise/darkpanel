@@ -7,7 +7,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkr
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
-import { Spinner } from "darkraise-ui/components/spinner"
 import { CirclePlay, CircleStop, Download, RotateCw } from "lucide-react"
 import { readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
@@ -205,7 +204,7 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow }:
 
   return (
     <div className="flex flex-col gap-4">
-      <ReadState what="the projects" read={query} loading={<Spinner aria-label="Loading projects" />} />
+      <ReadState what="the projects" read={query} />
       {content}
       <DockerChange
         hostId={hostId}
