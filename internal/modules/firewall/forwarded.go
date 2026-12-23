@@ -179,8 +179,9 @@ func neighbour(p netip.Prefix) netip.Addr {
 // stops lists the pairs of interfaces between which new connections pass in the
 // loaded state before and no longer in after, each as "<from> to <to>", and what the
 // plan says about them. UFW's rules alone decide that: what the gate closes besides
-// is closed with every backend of Docker's. A nil w has nothing to check.
-func (w *forwarded) stops(before, after fwstate.Loaded, cfgs ...fwstate.Config) (pairs []string, lines []core.DiffLine) {
+// is closed with every backend of Docker's. when is said behind each. A nil w has
+// nothing to check.
+func (w *forwarded) stops(before, after fwstate.Loaded, when string, cfgs ...fwstate.Config) (pairs []string, lines []core.DiffLine) {
 	if w == nil {
 		return nil, nil
 	}
@@ -203,7 +204,7 @@ func (w *forwarded) stops(before, after fwstate.Loaded, cfgs ...fwstate.Config) 
 				continue
 			}
 			pair := from.name + " to " + to.name
-			text := "traffic forwarded from " + pair + " stops"
+			text := "traffic forwarded from " + pair + " stops" + when
 			if keeps {
 				text += "; ufw route allow in on " + from.name + " out on " + to.name + " keeps it"
 			}
@@ -211,9 +212,51 @@ func (w *forwarded) stops(before, after fwstate.Loaded, cfgs ...fwstate.Config) 
 		}
 	}
 	if len(w.unchecked) > 0 {
-		lines = append(lines, core.DiffLine{Op: " ", Text: "not checked whether traffic forwarded through " + strings.Join(w.unchecked, ", ") + " stops"})
+		lines = append(lines, core.DiffLine{Op: " ", Text: "not checked whether traffic forwarded through " + strings.Join(w.unchecked, ", ") + " stops" + when})
 	}
 	return pairs, lines
+}
+
+// forwardedStops is what stops with the prepared change p, with the reason. While UFW
+// is off afterwards nothing does yet, and nobody would be asked later: then it is what
+// stops once UFW is on, compared with UFW's default from before.
+func (f fw) forwardedStops(p prepared) (why string, pairs []string, lines []core.DiffLine, err error) {
+	if p.c.forwarded == nil {
+		return "", nil, nil, nil
+	}
+	before, after, when := p.cur, p.tg.pred, ""
+	if !p.tg.final.Enabled {
+		when = " once UFW is on"
+		if before, err = f.turnedOn(p.cfg0, p.cur); err == nil {
+			after, err = f.turnedOn(p.tg.final, p.tg.pred)
+		}
+		if err != nil {
+			return "", nil, nil, err
+		}
+	}
+	why = "UFW's default for routed traffic changes to deny"
+	if p.cfg0.DefaultForward != "ACCEPT" {
+		why = "the Docker integration has set UFW's default for routed traffic to deny"
+	}
+	pairs, lines = p.c.forwarded.stops(before, after, when, p.cfg0, p.tg.final)
+	return why + ", and this traffic stops" + when, pairs, lines, nil
+}
+
+// turnedOn predicts the loaded state with UFW turned on over st, where it is off.
+func (f fw) turnedOn(cfg fwstate.Config, st fwstate.Loaded) (fwstate.Loaded, error) {
+	on, err := f.edit(cfg, enableArgs)
+	if err != nil {
+		return fwstate.Loaded{}, err
+	}
+	tr := fwstate.TransEnable
+	if ufwRunning(st) {
+		tr = fwstate.TransReload
+	}
+	next, err := f.d.predict(on, st, tr)
+	if err != nil {
+		return fwstate.Loaded{}, fmt.Errorf("firewall: predict UFW turned on: %w", err)
+	}
+	return next, nil
 }
 
 // forwardedPackets open a TCP and a UDP connection between every two addresses of

@@ -14,7 +14,7 @@ import (
 // firewall.state.disable (v1).
 type StateInput struct {
 	core.Guarded
-	Manual bool `json:"manual,omitempty" jsonschema_description:"Confirms the manual rules the change removes, such as the IPv6 rules a start with IPV6=no discards (spec 2.2)."`
+	Manual bool `json:"manual,omitempty" jsonschema_description:"Confirms the manual rules the change removes, such as the IPv6 rules a start with IPV6=no discards (spec 2.2), and that other traffic the host forwards stops where the Docker integration has set UFW's default for routed traffic to deny."`
 }
 
 // DefaultsInput is the input of firewall.defaults.set (v1): the default
@@ -109,6 +109,12 @@ func (f fw) stateChange(ctx context.Context, env core.Env, enable bool, cfg fwst
 	}
 	if err != nil || cfg.Enabled {
 		return c, err
+	}
+	if st.host.RoutedBefore == routedAllow {
+		// Darkpanel has set the default to deny, which begins to act with UFW.
+		if c.forwarded, err = f.forwardedOn(st); err != nil {
+			return change{}, err
+		}
 	}
 	on := cfg
 	on.Enabled = true

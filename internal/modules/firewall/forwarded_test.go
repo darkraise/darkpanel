@@ -219,8 +219,49 @@ func TestForwardedTrafficStops(t *testing.T) {
 		rdSays(t, name, pv.Diff, "ACCEPT", "DROP", tt.lines...)
 	}
 
+	// With UFW off nothing stops yet, and it is asked for all the same: when the
+	// default changes, and again when UFW is turned on, which is when it stops.
+	h := rdAllow(t)
+	h.routes, h.more = routes, []netstat.Interface{wg0}
+	h.byHand(t, "disable")
+	asks := func(when, action, detail string, lines ...string) {
+		t.Helper()
+		if _, err := h.plan(t, action, `{}`); errcode.From(err).Code != errcode.FirewallManualRequired || errcode.From(err).Detail != detail+": "+wgStops+"; set manual: true to go on" {
+			t.Errorf("%s: %v, want it refused with %q", when, err, detail)
+		}
+		pv, err := h.plan(t, action, `{"manual":true}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range lines {
+			if !slices.Contains(pv.Diff, core.DiffLine{Op: " ", Text: l}) {
+				t.Errorf("%s: plan %+v, want %q in it", when, pv.Diff, l)
+			}
+		}
+		deeConfirm(t, h.engine(t), action, `{"manual":true}`)
+		h.clock.Advance(time.Minute)
+	}
+	asks("enable with UFW off", pkOn, "UFW's default for routed traffic changes to deny, and this traffic stops once UFW is on",
+		"traffic forwarded from wg0 to eth0 stops once UFW is on; ufw route allow in on wg0 out on eth0 keeps it")
+	asks("UFW turned on", gsOn, "the Docker integration has set UFW's default for routed traffic to deny, and this traffic stops",
+		"traffic forwarded from wg0 to eth0 stops; ufw route allow in on wg0 out on eth0 keeps it")
+	h.routedIs(t, "UFW turned on", "DROP", "allow")
+	deeConfirm(t, h.engine(t), gsOff, `{}`)
+	restore := fmt.Sprintf(`{"id":"%s"}`, h.newest(t))
+	want := "the Docker integration has set UFW's default for routed traffic to deny, and this traffic stops: " + wgStops + "; set manual: true to go on"
+	if _, err := h.plan(t, gsRestore, restore); errcode.From(err).Code != errcode.FirewallManualRequired || !strings.HasSuffix(errcode.From(err).Detail, want) {
+		t.Errorf("a snapshot restored that turns UFW on: %v, want it refused with %q", err, want)
+	}
+	h.clock.Advance(time.Minute)
+	h = gnOn(t)
+	h.routes, h.more = routes, []netstat.Interface{wg0}
+	deeConfirm(t, h.engine(t), gsOff, `{}`)
+	if _, err := h.plan(t, gsOn, `{}`); err != nil {
+		t.Errorf("UFW turned on with a default of the admin's own: %v, want nothing asked", err)
+	}
+
 	// The repair that a person asks for closes the default as well, and asks.
-	h := gnOn(t)
+	h = gnOn(t)
 	h.byHand(t, "default allow routed")
 	h.routes, h.more = routes, []netstat.Interface{wg0}
 	if _, err := h.plan(t, pkRepair, `{}`); errcode.From(err).Code != errcode.FirewallManualRequired || !strings.Contains(err.Error(), wgStops) {

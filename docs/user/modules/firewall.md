@@ -629,6 +629,10 @@ sudo ufw route allow in on wg0 out on eth0
 It does not ask about [WireGuard networks](wireguard.md) that Darkpanel keeps,
 because nothing is forwarded there.
 
+While UFW is off, nothing stops yet. The plan then names what stops once UFW is
+on, and asks all the same. It asks again when you turn UFW on and the
+integration has set the default.
+
 Turning the integration off, and uninstalling Darkpanel, put `ACCEPT` back if
 turning it on had changed it and the default is still `DROP`. Once you have set
 the default for routed traffic with `firewall.defaults.set`, it is yours and
@@ -923,7 +927,7 @@ Then:
 | Code | Cause | What to do |
 |---|---|---|
 | `plan.guard_failed` | A guard failed. For the firewall this is `firewall.lockout`: the change would drop a flow you depend on, or the host is out of sync. | Read the flow the plan names. Change the rule so it keeps the flow, or override the guard with `--override firewall.lockout` when you have another way in. On an out-of-sync host, repair it first. |
-| `firewall.manual_required` | The change would add, change or remove manual rules, or it sets UFW's default for routed traffic to deny and other forwarded traffic stops with that. | Check the manual rules or the traffic that the message lists, then repeat with `--manual`. [UFW's default for routed traffic](#ufws-default-for-routed-traffic) says how to keep the traffic. |
+| `firewall.manual_required` | The change would add, change or remove manual rules, or other forwarded traffic stops because UFW's default for routed traffic is set to deny or begins to act. | Check the manual rules or the traffic that the message lists, then repeat with `--manual`. [UFW's default for routed traffic](#ufws-default-for-routed-traffic) says how to keep the traffic. |
 | `firewall.unsupported_configuration` | The host or the configuration the change leads to is outside what Darkpanel can predict. | Fix what the message names, for example remove `before.init`, or install `nftables`, and try again. This is not overridable. |
 | `firewall.unsupported_integration` | The Docker integration is not supported on this host, or the change would break its invariants. | Read the reason in `firewall.docker`. It names the Docker version, the backend, the iptables variant, the incoming policy or the network involved. The next table has the messages that are about Docker's backend. |
 | `firewall.docker_user_in_use` | `DOCKER-USER` holds rules that the integration does not own. | Remove the rules, or run `firewall.docker.repair` with `discardForeign` and `manual` set and check the rules the plan lists. |
@@ -937,6 +941,8 @@ Then:
 | `Docker's backend cannot be kept in /etc/docker/daemon.json: <reason>` | [Keep Docker on iptables](#keep-docker-on-iptables) lists the reasons. |
 | `there is nothing to prepare: Docker uses iptables, and its next start does not use nftables` | `gateOnly` is for a host that is about to change, or has. Do step 2 of [Change to nftables](#change-to-nftables) first. |
 | `UFW's default for routed traffic changes to deny, and this traffic stops: <from> to <to>; set manual: true to go on` | See [UFW's default for routed traffic](#ufws-default-for-routed-traffic). |
+| `the Docker integration has set UFW's default for routed traffic to deny, and this traffic stops: <from> to <to>; set manual: true to go on` | You are turning UFW on. See [UFW's default for routed traffic](#ufws-default-for-routed-traffic). |
+| `the snapshot cannot come back while the integration is on and Docker is unavailable: <reason>` | Docker uses nftables, or will at its next start, and the snapshot is from before that. Start Docker, then restore the snapshot. |
 | `Darkpanel's table for Docker differs after the change: chain <name>` | The change was reverted. Something else writes to the table `inet darkpanel_docker`, or the change is one to report. |
 
 ### What the Docker card says

@@ -172,7 +172,7 @@ func (f fw) restoreChange(ctx context.Context, env core.Env, c change, s snapsho
 		was = routedAllow
 		c.notes = append(c.notes, core.DiffLine{Op: " ", Text: "the snapshot's default for routed traffic is allow, and becomes deny, which the Docker integration needs while Docker uses its nftables backend"})
 	}
-	if was == routedAllow && cfg.DefaultForward == "ACCEPT" {
+	if was == routedAllow && (cfg.DefaultForward == "ACCEPT" || !cfg.Enabled) {
 		if c.forwarded, err = f.forwardedOn(st); err != nil {
 			return change{}, err
 		}

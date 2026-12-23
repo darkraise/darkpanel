@@ -172,6 +172,8 @@ func TestDmDockerBackends(t *testing.T) {
 		"Docker's backend cannot be kept in /etc/docker/daemon.json: <reason>",
 		"there is nothing to prepare: Docker uses iptables, and its next start does not use nftables",
 		"UFW's default for routed traffic changes to deny, and this traffic stops: <from> to <to>; set manual: true to go on",
+		"the Docker integration has set UFW's default for routed traffic to deny, and this traffic stops: <from> to <to>; set manual: true to go on",
+		"the snapshot cannot come back while the integration is on and Docker is unavailable: <reason>",
 		"Darkpanel's table for Docker differs after the change: chain <name>",
 
 		"Darkpanel's table for Docker is not loaded.",

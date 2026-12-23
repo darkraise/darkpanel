@@ -129,9 +129,12 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 	}
 	from, to := logical{cfg: p.cfg0, sysctl: p.cur.Sysctl}, logical{cfg: p.tg.final, sysctl: p.tg.pred.Sysctl}
 	ids := manualChanges(from, to)
-	stops, stopLines := p.c.forwarded.stops(p.cur, p.tg.pred, p.cfg0, p.tg.final)
+	why, stops, stopLines, err := f.forwardedStops(p)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	if !req.manual && len(ids)+len(stops) > 0 {
-		return core.PlanOutcome{}, manualRequired(ids, stops)
+		return core.PlanOutcome{}, manualRequired(ids, why, stops)
 	}
 	out := core.PlanOutcome{Diff: append(stateDiff(from, to), p.c.held...)}
 	docker, err := dockerLines(ctx, env, p.cfg0, p.c)
@@ -158,15 +161,15 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 }
 
 // manualRequired is the refusal of a change that nobody has confirmed: it changes
-// the manual rules ids, or it stops the forwarded traffic of stops.
-func manualRequired(ids, stops []string) error {
+// the manual rules ids, or for the reason why the forwarded traffic of stops stops.
+func manualRequired(ids []string, why string, stops []string) error {
 	var what []string
 	confirm := "change them"
 	if len(ids) > 0 {
 		what = append(what, "the change removes or adds manual rules "+strings.Join(ids, ", "))
 	}
 	if len(stops) > 0 {
-		what = append(what, "UFW's default for routed traffic changes to deny, and this traffic stops: "+strings.Join(stops, ", "))
+		what = append(what, why+": "+strings.Join(stops, ", "))
 		confirm = "go on"
 	}
 	return errcode.New(errcode.FirewallManualRequired, strings.Join(what, "; ")+"; set manual: true to "+confirm)

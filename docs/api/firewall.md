@@ -908,7 +908,7 @@ Sent in the `input` field of the request body.
 | `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
-| `manual` | boolean | no | Confirms the manual rules the change removes, such as the IPv6 rules a start with IPV6=no discards (spec 2.2). |
+| `manual` | boolean | no | Confirms the manual rules the change removes, such as the IPv6 rules a start with IPV6=no discards (spec 2.2), and that other traffic the host forwards stops where the Docker integration has set UFW's default for routed traffic to deny. |
 | `overrides` | array of string | no |  |
 
 ### Output
@@ -952,7 +952,7 @@ Sent in the `input` field of the request body.
 | `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
-| `manual` | boolean | no | Confirms the manual rules the change removes, such as the IPv6 rules a start with IPV6=no discards (spec 2.2). |
+| `manual` | boolean | no | Confirms the manual rules the change removes, such as the IPv6 rules a start with IPV6=no discards (spec 2.2), and that other traffic the host forwards stops where the Docker integration has set UFW's default for routed traffic to deny. |
 | `overrides` | array of string | no |  |
 
 ### Output

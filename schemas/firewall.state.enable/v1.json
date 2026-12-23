@@ -108,7 +108,7 @@
           },
           "manual": {
             "type": "boolean",
-            "description": "Confirms the manual rules the change removes, such as the IPv6 rules a start with IPV6=no discards (spec 2.2)."
+            "description": "Confirms the manual rules the change removes, such as the IPv6 rules a start with IPV6=no discards (spec 2.2), and that other traffic the host forwards stops where the Docker integration has set UFW's default for routed traffic to deny."
           }
         },
         "additionalProperties": false,
