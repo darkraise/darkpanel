@@ -151,6 +151,30 @@ func TestPurgeClearsUnacknowledgedPrivateOutputs(t *testing.T) {
 	}
 }
 
+// An undo whose secret the purge cleared stays over, also once the change that
+// took the key since is undone itself: it would find nothing to put back.
+func TestPurgeEndsTheUndoWhoseSecretItClears(t *testing.T) {
+	u := newUfx(t)
+	ctx := context.Background()
+	first := u.change(ufxOp{ID: "a", Value: "1"})
+	u.sqlExec("UPDATE core_effects SET secret_ct = X'01' WHERE change_id = ?", first.ID)
+	second := u.change(ufxOp{ID: "a", Value: "2"})
+	if err := u.eng.Purge(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.eng.Undo(ctx, alice, second.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := u.settled(second.ID); v.State != core.StateReverted {
+		t.Fatalf("second change = %s, want reverted", v.State)
+	}
+	_, err := u.eng.Undo(ctx, alice, first.ID, nil)
+	wantCode(t, err, errcode.UndoConflict)
+	if v := u.settled(first.ID); v.State != core.StateCompleted {
+		t.Errorf("first change = %s, want it as it was", v.State)
+	}
+}
+
 func TestPurgeClearsSecretsOfChangesThatCanNoLongerBeUndone(t *testing.T) {
 	u := newUfx(t)
 	ctx := context.Background()

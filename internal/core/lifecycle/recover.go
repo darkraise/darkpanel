@@ -764,7 +764,8 @@ func purgeStepValues(ctx context.Context, tx *sql.Tx) error {
 // purgeEffectSecrets clears the sealed secret of every made effect whose
 // change can no longer be undone because a later change took one of its
 // lock keys (spec 1.2). A secret exists only for an inverse, so it has no
-// use once the undo window has closed.
+// use once the undo window has closed. The window then stays closed: the undo
+// of the later change would open it again, for an inverse without its secret.
 func purgeEffectSecrets(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx,
 		"SELECT DISTINCT change_id FROM core_effects WHERE state = ? AND secret_ct IS NOT NULL", string(core.EffectMade))
@@ -793,6 +794,10 @@ func purgeEffectSecrets(ctx context.Context, tx *sql.Tx) error {
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE core_effects SET secret_ct = NULL WHERE change_id = ? AND state = ?",
 			id, string(core.EffectMade)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE core_changes SET lock_epochs =
+			(SELECT json_group_object(key, -1) FROM json_each(core_changes.lock_epochs)) WHERE id = ?`, id); err != nil {
 			return err
 		}
 	}
