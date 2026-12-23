@@ -192,14 +192,14 @@ func (k dk) checkServices(ctx context.Context, env core.Env, r updateRun, instea
 	for _, s := range r.Services {
 		if stale[s] && slices.Contains(r.Config.Services[s].Keys, "use_api_socket") {
 			return composeUnavailable("service %s has use_api_socket, for which Compose gives a container more than the project's files say, so nothing "+
-				"tells whether it runs what they declare; run docker compose pull and docker compose up -d for project %s on the host", s, r.Project.Name)
+				"tells whether it runs what they declare; %s", s, byHand(r.composeRun))
 		}
 		if stale[s] {
 			return refused("service %s runs a configuration other than the one the project's files declare now", s)
 		}
 		if given := r.Config.GivenByValue(s); given != "" && k.includes(r.Project) {
 			return composeUnavailable("service %s is given %s by its value, and the project's files include others, which Darkpanel does not compare, so nothing "+
-				"tells whether the value is still the same; run docker compose pull and docker compose up -d for project %s on the host", s, given, r.Project.Name)
+				"tells whether the value is still the same; %s", s, given, byHand(r.composeRun))
 		}
 		cs := containersOf(r.Containers, s)
 		differs, err := k.drift(ctx, r.composeRun, s, cs)
@@ -221,6 +221,12 @@ func (k dk) checkServices(ctx context.Context, env core.Env, r updateRun, instea
 		}
 	}
 	return nil
+}
+
+// byHand says how to update the project of r without Darkpanel.
+func byHand(r composeRun) string {
+	p := r.project()
+	return "to update it all the same, run this on the host: " + update.HostCommand(p.Args("pull")) + " && " + update.HostCommand(p.Args("up", "-d"))
 }
 
 // staleServices has each service the recorded files of r declare now, and

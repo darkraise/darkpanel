@@ -473,10 +473,13 @@ Run `docker.compose.up` first, whose plan names what it changes. For two kinds o
 service nothing tells whether the container runs what the files declare: one
 with `use_api_socket`, and one that is given a config or secret by its value
 while the project's files `include` others. Their project is refused with
-`docker.compose_unavailable`: update it with `docker compose pull` and
-`docker compose up -d` on the host. The update refuses with `docker.owned` a
-project named `darkpanel` or starting with it, which includes database
-instances, and a project in the stacks directory
+`docker.compose_unavailable`, and the message ends with the two commands that
+update it on the host. Both start with
+`HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config`, or Docker would look
+for sign-ins in root's home and not find those that Darkpanel
+[keeps for it](#where-the-password-is-kept). The update refuses with
+`docker.owned` a project named `darkpanel` or starting with it, which includes
+database instances, and a project in the stacks directory
 `/var/lib/darkpanel-data/stacks`, which `stacks.stack.update` updates.
 
 The undo restores the images, not data the new version wrote, and starts the

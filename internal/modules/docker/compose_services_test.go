@@ -577,10 +577,18 @@ func TestComposeUpdateOfTheAPISocket(t *testing.T) {
 	w.add("web", 1, dkRunning, func(c *dockerapi.ContainerJSON) { c.Config.Labels[configHashLabel] = strings.Repeat("c", 64) })
 	w.resolved(core.CmdResult{Stdout: []byte("web " + uwHash + "\n")})
 	_, err := w.plan(w.h.dk().composeUpdate())
-	ccRefused(t, err, errcode.DockerComposeUnavailable, "service web", "use_api_socket", "docker compose pull", "docker compose up -d")
+	ccRefused(t, err, errcode.DockerComposeUnavailable, "service web", "use_api_socket", byHandOf(w.p.Directory, "-f", w.p.Files[0], "--env-file", w.p.EnvFiles[0]))
 	if strings.Contains(err.Error(), "docker.compose.up") {
 		t.Errorf("the refusal %q asks for an up that changes nothing", err)
 	}
+}
+
+// byHandOf are the commands that update the project shop on the host. Without
+// their first two words Docker would not find the host's registry sign-ins.
+func byHandOf(dir string, files ...string) string {
+	const env = "HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config docker compose"
+	shop := " --project-directory " + dir + " -p shop " + strings.Join(files, " ")
+	return "; to update it all the same, run this on the host: " + env + shop + " pull && " + env + shop + " up -d"
 }
 
 // Compose reads the files that a project's own include, with the .env beside
@@ -605,9 +613,10 @@ func TestComposeUpdateOfFilesThatIncludeOthers(t *testing.T) {
 	if _, err := plain.plan(plain.k.composeUpdate()); err != nil {
 		t.Errorf("the update of a service that is given no value: %v", err)
 	}
-	text := shop(t, file+given).refused(errcode.DockerComposeUnavailable, "service web is given secret s by its value, and the project's files include others")
-	if strings.Contains(text, "docker.compose.up") || !strings.Contains(text, "docker compose pull") {
-		t.Errorf("the refusal %q does not say what helps", text)
+	s := shop(t, file+given)
+	text := s.refused(errcode.DockerComposeUnavailable, "service web is given secret s by its value, and the project's files include others")
+	if want := byHandOf(s.dir, "-f", filepath.Join(s.dir, "compose.yaml")); strings.Contains(text, "docker.compose.up") || !strings.HasSuffix(text, want) {
+		t.Errorf("the refusal %q does not end with %q", text, want)
 	}
 }
 
