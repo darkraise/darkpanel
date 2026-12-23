@@ -275,6 +275,11 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A write sent twice, or lost after it committed.
 - Credentials deleted while cloud objects still depend on them.
 - An over-privileged token.
+- A member, or a token below `admin`, that changes the DNS records of a domain, or that reads them until Cloudflare refuses the owner everything.
+- A change of a DNS record that cuts off the panel, the agents or a DERP server, that breaks mail or certificates, or that shows the address of a server hidden behind the proxy.
+- A compromised host that claims to dial a name which is not its own, such as `www.example.com`, or that reports a false public address.
+- Text in the records of a domain that misleads whoever reads it.
+- An input that reaches another URL, or a domain of another account.
 
 #### Mitigations
 
@@ -284,12 +289,28 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A check of pending cleanup runs before any path deletes a credentials row (`internal/modules/cloudflare`, `internal/modules/tailnet`).
 - Every auth key Darkpanel creates is recorded first and swept by description (`internal/modules/tailnet`).
 - Connect probes read capabilities and report write capabilities as unverified until a write succeeds. The cloud fakes test every fault (`internal/controller/cloud`).
+- Domains and their records are read with access to the whole fleet only, which no member has, and changed with `admin` only. What a change of a record leaves in the history is shown to admins only (`internal/modules/cloudflare`, `internal/controller/api`).
+- The audit log names the domain and the record of every change. The effects of the change hold the values before and after, and it can be undone (`internal/controller/audit`, `internal/core/lifecycle`).
+- The reads of the Cloudflare module send at most 600 requests in five minutes, half of what Cloudflare allows the user of a token, so they cannot shut the owner out of the account (`internal/modules/cloudflare/dns_limit.go`).
+- A change that takes the address away from a name in use, or that puts a name of agents or of a DERP server behind the proxy, is refused without an override. A guard stops one that hits mail, certificates or other names, or that makes a hidden address public, until an admin overrides it (`internal/modules/cloudflare/records`, `internal/controller/server/names.go`).
+- One change of a record at a time checks the domain and writes, so that two changes which are harmless alone cannot take a name away together (`internal/modules/cloudflare/dns_gate.go`).
+- An agent can claim one name, which is checked as a name. That can only refuse a change, and only while the agent is connected. The refusal and the host's page name the host, and revoking the host ends the claim (`internal/controller/server/names.go`).
+- Characters that nobody sees, or that turn the direction of a text, are shown as codes in plans and on the pages, and no text of an error from Cloudflare is shown (`internal/modules/cloudflare`, `web/src/modules/cloudflare/dns`).
+- The address of the API is a constant, ids are checked and escaped, and a domain has to belong to the connected account (`internal/modules/cloudflare/dns_client.go`).
 
 #### Residual risk
 
 - Cloudflare's configuration `PUT` can overwrite a concurrent write, and nothing detects it.
 - An account token holds all the permissions Darkpanel asked for, so its theft is as bad as the module's reach.
 - A Tailscale key whose create timed out may exist until the sweep removes it.
+- A stolen admin session or token can point a domain or its mail elsewhere. It can expose services and run containers as well; the audit log names every change of a record, and each can be undone.
+- A compromised host can report a false public address. The form shows the address beside the host's name, and the plan shows it again.
+- A change made at Cloudflare between the check and the write of a DNS record is not noticed.
+- Only the web page asks the hosts whether their Nginx Proxy Manager serves a name. A change by the CLI or the API does not say it.
+- A check reads one domain. A name in use that gets its address through a CNAME from a record in another domain is not recognised when that record changes.
+- An older agent does not say which address it dials. Until it is updated and has connected again, the plans that matter only name its host.
+- On an Enterprise domain with advanced name servers, a record below a name takes that name out of the wildcard above it, which the check does not know.
+- An account that has switched all proxying off shows its records as proxied, because the token cannot read that setting, so an address that seems hidden is public.
 
 ### Exposure
 
