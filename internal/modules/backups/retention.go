@@ -57,10 +57,10 @@ func keepArgs(k Retention) []string {
 
 // series is the tag of the snapshots that count together in the plan's keep
 // rules: those that this very plan stored of the same sources, which kind and
-// the names of the sources tell. The names are the plan's own, so a source
-// that a link leads elsewhere by now stays the same one.
-func (p *planRecord) series(kind string, sources ...string) string {
-	return "series:" + digest(slices.Concat([]string{p.ID, kind}, slices.Sorted(slices.Values(sources)))...)[:16]
+// holds, the names of what the snapshot has, tell. The names are the plan's
+// own, so a source that a link leads elsewhere by now stays the same one.
+func (p *planRecord) series(kind string, holds ...string) string {
+	return "series:" + digest(slices.Concat([]string{p.ID, kind}, slices.Sorted(slices.Values(holds)))...)[:16]
 }
 
 // retain applies the plan's retention to its repository once the run's

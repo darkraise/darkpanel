@@ -570,8 +570,12 @@ do not, and neither does a path that has become a link to another disk. The undo
 of an edit goes on with the count from before it.
 
 When a path or a volume is not there at a run, the snapshot of the rest counts
-apart, and so does one that is `incomplete`. A disk that is gone for a while, or
-that has errors, therefore never pushes out the good copies of its files.
+apart. So does one of a path or a volume that is an empty directory, as a mount
+point is without its disk, and so does one that is `incomplete`. A disk that is
+gone for a while, or that has errors, therefore never pushes out the good copies
+of its files. Give such a disk's mount point, or a directory on it, as a path of
+its own: when it is mounted somewhere below a path of the plan, a run without
+the disk stores the rest and cannot tell.
 
 ### Snapshots that no run removes
 

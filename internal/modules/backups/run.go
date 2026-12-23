@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -387,7 +388,15 @@ func sourceNames(source string) []string { return strings.Split(source, ", ") }
 // tag run is on every snapshot of a run and on no other: the recovery kit
 // finds a run's files by it.
 func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from []place) SnapshotRun {
-	series := r.plan.series(kind, sourceNames(source)...)
+	holds := sourceNames(source)
+	for _, p := range from {
+		// It counts like a source that is not there: a disk that is not
+		// mounted must not push out the snapshots that have its files.
+		if emptyDir(p.real) {
+			holds = append(holds, "nothing in "+p.named)
+		}
+	}
+	series := r.plan.series(kind, holds...)
 	args := []string{"backup", "--json", "--tag", "darkpanel,plan:" + r.plan.Slug + ",run,kind:" + kind + tags + "," + series,
 		"--host", r.d.HostID, "--retry-lock", "30m"}
 	args = append(args, planExcludeArgs(r.plan.Excludes, from)...)
@@ -467,7 +476,25 @@ func markIncomplete(ctx context.Context, rc resticCtx, id string) (string, error
 }
 
 // Seams for tests.
-var evalSymlinks = filepath.EvalSymlinks
+var (
+	evalSymlinks = filepath.EvalSymlinks
+	emptyDir     = holdsNothing
+)
+
+// holdsNothing reports whether path is a directory without an entry, as a mount
+// point is without its disk.
+func holdsNothing(path string) bool {
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return false
+	}
+	d, err := os.Open(path) //nolint:gosec // G304: a source of the plan, which the run reads as root anyway
+	if err != nil {
+		return false
+	}
+	defer func() { _ = d.Close() }()
+	_, err = d.Readdirnames(1)
+	return errors.Is(err, io.EOF)
+}
 
 // allowedTarget is the path restic reads for source p: p with every
 // symbolic link resolved, so the fixed excludes match what is walked. The

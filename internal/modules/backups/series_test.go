@@ -2,6 +2,8 @@ package backups
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -124,6 +126,17 @@ func TestRetentionKeepsToItsOwnSnapshots(t *testing.T) {
 		whole := r.takes(1)
 		repo.left("after the next whole run", old[1:], lack[2:], whole)
 	})
+	t.Run("a mount point that lacks its disk for a while", func(t *testing.T) {
+		r, repo, old := first(t)
+		oldEmpty := emptyDir
+		t.Cleanup(func() { emptyDir = oldEmpty })
+		emptyDir = func(p string) bool { return p == b }
+		lack := r.takes(5)
+		repo.left("after runs that found an empty directory", old, lack[2:])
+		emptyDir = oldEmpty
+		whole := r.takes(1)
+		repo.left("after the run with the disk", old[1:], lack[2:], whole)
+	})
 	t.Run("files that cannot be read for a while", func(t *testing.T) {
 		r, repo, old := first(t)
 		repo.unread[b] = true
@@ -148,6 +161,23 @@ func TestRetentionKeepsToItsOwnSnapshots(t *testing.T) {
 		files := r.takes(1)
 		repo.left("after a run of the path alone that keeps one", took[5:8], took[9:], files)
 	})
+}
+
+func TestHoldsNothing(t *testing.T) {
+	empty, full := t.TempDir(), t.TempDir()
+	file := filepath.Join(full, "f")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(full, "l")
+	if err := os.Symlink(empty, link); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{empty: true, link: true, full: false, file: false, filepath.Join(full, "gone"): false} {
+		if got := holdsNothing(path); got != want {
+			t.Errorf("%s holds nothing: %v, want %v", path, got, want)
+		}
+	}
 }
 
 // What does not change the sources of a plan leaves its count as it is, and an
