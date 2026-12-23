@@ -233,7 +233,7 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
         become(id, null)
         return { volume: "darkpanel-headscale-data" }
       case "headscale.host.join":
-        options = { hosts: options.hosts.map((h) => (h.hostId === input.hostId ? { ...h, state: "joined", notes: [] } : h)) }
+        options = { ...options, hosts: options.hosts.map((h) => (h.hostId === input.hostId ? { ...h, state: "joined", notes: [] } : h)) }
         if (input.hostId === WEB_1) at = "headscale"
         return { ...fx.joined, dnsName: `${options.hosts.find((h) => h.hostId === input.hostId)!.name}.tailnet.internal` }
     }

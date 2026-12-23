@@ -359,7 +359,9 @@ The commands do not warn you before you cut Darkpanel off from a host. Before
 you sign out or delete a device, or narrow the policy, look for the note
 `agentOverTailnet` in `darkpanel headscale host list`. It marks a host that last
 reached the controller through this network. If it still does, it goes offline
-in Darkpanel until it is signed in again on the host itself.
+in Darkpanel until it is signed in again on the host itself. When `unread` there
+is not empty, the server did not list its devices, and an offline host may lack
+the note.
 
 ### Change the policy
 

@@ -86,11 +86,16 @@
             },
             "type": "array",
             "description": "The enrolled hosts by name."
+          },
+          "unread": {
+            "type": "string",
+            "description": "Why the server's devices could not be listed, empty when they could. Until then no host has its device's id here, and one that does not answer may lack the note agentOverTailnet."
           }
         },
         "type": "object",
         "required": [
-          "hosts"
+          "hosts",
+          "unread"
         ]
       }
     }

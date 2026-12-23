@@ -86,6 +86,9 @@ export interface HostOption {
 
 export interface HostOptions {
   hosts: HostOption[]
+  // Why the server's devices could not be listed, empty when they could. Until then no host has
+  // its device here, and one that does not answer may lack the note agentOverTailnet.
+  unread: string
 }
 
 export interface Joined {

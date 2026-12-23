@@ -287,7 +287,7 @@ describe("the dialog that adds a host", () => {
     await press("Apply")
     await screen.findByText("web-2 is in the network as web-2.tailnet.internal, 100.64.0.5.")
     await expectNoAxeViolations(await dialog("Add a host to hs.example.com"))
-    after = { hosts: after.hosts.map((h) => (h.name === "web-2" ? { ...h, state: "joined" } : h)) }
+    after = { ...after, hosts: after.hosts.map((h) => (h.name === "web-2" ? { ...h, state: "joined" } : h)) }
     await press("Add another host")
     await press("Host", "combobox")
     await screen.findByRole("option", { name: "web-2: In this network" })

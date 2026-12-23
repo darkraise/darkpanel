@@ -117,6 +117,7 @@ Returned in the `output` field of the response.
 | `hosts[].notes` | array of string | yes | What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; agentOverTailnet: its agent last reached the controller through this network. |
 | `hosts[].server` | string | yes | The control server it is signed in to; empty when it is signed out or was not asked. |
 | `hosts[].state` | string | yes | joined: it is in this network; ready: it can join; missing: Tailscale is not installed; elsewhere: it is signed in to another server, or to an earlier one of this name; starting: Tailscale is still starting; old: its agent does not know the module; off: the Tailscale module is turned off there. Values: joined, ready, missing, elsewhere, starting, offline, old, off. |
+| `unread` | string | yes | Why the server's devices could not be listed, empty when they could. Until then no host has its device's id here, and one that does not answer may lack the note agentOverTailnet. |
 
 ## headscale.key.create v1
 

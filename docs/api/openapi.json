@@ -22129,10 +22129,15 @@
               "$ref": "#/components/schemas/headscale.host.list.v1.output.Host"
             },
             "type": "array"
+          },
+          "unread": {
+            "description": "Why the server's devices could not be listed, empty when they could. Until then no host has its device's id here, and one that does not answer may lack the note agentOverTailnet.",
+            "type": "string"
           }
         },
         "required": [
-          "hosts"
+          "hosts",
+          "unread"
         ],
         "type": "object"
       },

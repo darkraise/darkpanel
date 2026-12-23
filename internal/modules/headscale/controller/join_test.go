@@ -178,10 +178,20 @@ func TestHostListNotes(t *testing.T) {
 		"web-3 joined https://hs.example.com 3 client,agentOverTailnet",
 	)
 
+	// Whoever goes by the list has to know when it lacks the devices.
+	unread := func(what, why string) {
+		t.Helper()
+		if got := read[wire.Hosts](e, "host.list", wire.HostInput{HostID: "h-web-1"}).Unread; got != why {
+			t.Errorf("%s: the devices are unread because of %q, want %q", what, got, why)
+		}
+	}
+	unread("a server that answers", "")
+
 	// A host that does not answer now may come back through this network, and only through it.
 	e.offline("web-3")
 	// While the server does not answer, a host that names it counts as joined.
-	e.says("web-1", status, server(func(st *wire.Status) { st.Healthy = false }))
+	e.says("web-1", status, server(func(st *wire.Status) { st.Healthy, st.LastError = false, "the container runs, but does not answer" }))
+	unread("a server that does not answer", "the container runs, but does not answer")
 	got := map[string]wire.Host{}
 	for _, h := range read[wire.Hosts](e, "host.list", wire.HostInput{HostID: "h-web-1"}).Hosts {
 		got[h.Name] = h
@@ -197,9 +207,13 @@ func TestHostListNotes(t *testing.T) {
 		t.Errorf("a host of the network that is offline: %+v, want its device and that it came through this network", h)
 	}
 
+	e.says("web-1", nodes, errcode.New(errcode.HeadscaleNotReady, "Headscale did not answer in time"))
+	unread("a list that is refused", "Headscale did not answer in time")
+
 	// While the server's own host is offline, the server is known by the name that was last read.
 	e.pass()
 	e.offline("web-1")
+	unread("a server whose host is offline", "web-1 is offline")
 	for _, h := range read[wire.Hosts](e, "host.list", wire.HostInput{HostID: "h-web-1"}).Hosts {
 		got[h.Name] = h
 	}

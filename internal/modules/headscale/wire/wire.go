@@ -486,7 +486,8 @@ type Public struct {
 
 // Hosts is the output of headscale.host.list.
 type Hosts struct {
-	Hosts []Host `json:"hosts" jsonschema_description:"The enrolled hosts by name."`
+	Hosts  []Host `json:"hosts" jsonschema_description:"The enrolled hosts by name."`
+	Unread string `json:"unread" jsonschema_description:"Why the server's devices could not be listed, empty when they could. Until then no host has its device's id here, and one that does not answer may lack the note agentOverTailnet."`
 }
 
 // Host is where a host of the fleet stands towards a server.

@@ -21,7 +21,8 @@ const joinKeySeconds = 3600
 type network struct {
 	origin string // its control server
 	nodes  []wire.Node
-	whole  bool // nodes are all there are
+	whole  bool   // nodes are all there are
+	unread string // why nodes could not be listed
 }
 
 // networkOf lists the devices of the server st of h. While that cannot be read, who is in the network is not known.
@@ -32,11 +33,13 @@ func networkOf(ctx context.Context, env core.Env, h host, st wire.Status) (netwo
 	}
 	n := network{origin: origin}
 	if !st.Healthy {
+		n.unread = trouble(st)
 		return n, nil
 	}
 	list, err := ask[wire.Nodes](ctx, env, h, askTime, moduleID+".node.list", wire.NodeListInput{})
 	if err != nil {
 		env.Log.Warn("headscale: the devices of a server could not be listed", "host", h.id, "error", err)
+		n.unread = reason(err)
 		return n, nil
 	}
 	n.nodes, n.whole = list.Nodes, !list.Truncated
@@ -206,7 +209,7 @@ func (hostList) Read(ctx context.Context, env core.Env, in wire.HostInput) (wire
 	if nerr != nil {
 		return wire.Hosts{}, nerr
 	}
-	out := wire.Hosts{Hosts: make([]wire.Host, len(hosts))}
+	out := wire.Hosts{Hosts: make([]wire.Host, len(hosts)), Unread: n.unread}
 	for i, h := range hosts {
 		out.Hosts[i] = n.view(h, server, nodes[i], errs[i], linked[h.id])
 	}
@@ -223,7 +226,9 @@ func knownNetwork(ctx context.Context, env core.Env, h host) (network, error) {
 	if rerr != nil || !r.Deployed || errcode.From(err).Code == errcode.HeadscaleNotDeployed {
 		return network{}, err
 	}
-	return networkOf(ctx, env, h, wire.Status{Facts: wire.Facts{Domain: r.Domain}})
+	n, nerr := networkOf(ctx, env, h, wire.Status{Facts: wire.Facts{Domain: r.Domain}})
+	n.unread = reason(err)
+	return n, nerr
 }
 
 // view is a host as it stands towards the network, with what its Tailscale said and the addresses in a tailnet from

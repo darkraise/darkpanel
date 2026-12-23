@@ -204,12 +204,13 @@ export const hostLists = {
       option("web-2", "ready"),
       option("web-4", "ready", { notes: ["client"] }),
     ].sort((a, b) => a.name.localeCompare(b.name)),
+    unread: "",
   },
   // Two hosts whose agents came through the network last.
-  linked: { hosts: [option("web-2", "joined", { server: facts.url, node: "7", notes: ["agentOverTailnet"] }), option("web-3", "joined", { server: facts.url, node: "3", notes: ["agentOverTailnet"] })] },
-  none: { hosts: cannot },
-  empty: { hosts: [] },
-  worst: { hosts: Array.from({ length: 64 }, (_, i) => option(long("host", i + 1), i % 2 === 0 ? "ready" : "elsewhere", i % 2 === 0 ? { notes: ["ssh", "controller", "serverHost", "client"] } : { server: `https://${long("other", i)}.example.com` })) },
+  linked: { hosts: [option("web-2", "joined", { server: facts.url, node: "7", notes: ["agentOverTailnet"] }), option("web-3", "joined", { server: facts.url, node: "3", notes: ["agentOverTailnet"] })], unread: "" },
+  none: { hosts: cannot, unread: "" },
+  empty: { hosts: [], unread: "" },
+  worst: { hosts: Array.from({ length: 64 }, (_, i) => option(long("host", i + 1), i % 2 === 0 ? "ready" : "elsewhere", i % 2 === 0 ? { notes: ["ssh", "controller", "serverHost", "client"] } : { server: `https://${long("other", i)}.example.com` })), unread: "" },
 } satisfies Record<string, HostOptions>
 
 const FIRST_POLICY = `// Written by Darkpanel when the server was deployed.
