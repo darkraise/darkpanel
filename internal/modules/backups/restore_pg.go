@@ -176,7 +176,7 @@ func (l pgLoad) refusal(t inplaceTarget) error {
 // themselves, so they are no part of it.
 func (l pgLoad) state() (string, error) {
 	c := l.choice
-	b, err := json.Marshal([]any{l.inPlace, l.superuser, l.facts.Owner, c.Owner, c.Users, c.Guests, c.IDs, c.ViewIDs, c.Stays, c.Gone, c.Back, c.Left, c.MakePublic})
+	b, err := json.Marshal([]any{l.inPlace, l.superuser, l.facts.Owner, c.Owner, c.Users, c.Makers, c.Guests, c.IDs, c.ViewIDs, c.Stays, c.Gone, c.Back, c.Left, c.MakePublic})
 	return string(b), err
 }
 
@@ -361,9 +361,12 @@ func (l pgLoad) lines(t inplaceTarget, in RestoreInplaceInput, snap resticSnapsh
 	return diff
 }
 
-// others are the users beside the owner of a database that the restore makes.
+// others are the users beside the owner who may create in a database that the
+// restore makes.
 func (l pgLoad) others() []string {
-	return slices.DeleteFunc(slices.Clone(l.choice.Users), func(u string) bool { return u == l.choice.Owner })
+	others := slices.DeleteFunc(slices.Concat(l.choice.Users, l.choice.Makers), func(u string) bool { return u == l.choice.Owner })
+	slices.Sort(others)
+	return others
 }
 
 // guests are the users beside those that a database which the restore makes is

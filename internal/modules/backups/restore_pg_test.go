@@ -142,8 +142,7 @@ func TestPlanLoadsAsOwners(t *testing.T) {
 			p.f.names["darkpanel-db-pg1"] = []string{"other"}
 		})}, []string{
 			"+ database shop, which instance pg1 does not have, is created and loaded from " + from,
-			"  users app and web load the dump, statement by statement: what fails is named, and the rest stays",
-			"  while it loads, code in the dump can use the rights of each of them: app, web",
+			"  user app loads the dump, statement by statement: what fails is named, and the rest stays",
 			"  it belongs to app, and web may open it and create in it, and reader may open it as before; nobody else can: add a new user for it on the Databases tab", early,
 		}},
 		{"the same of an unconfirmed dump, which needs a new name", RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "database", NewName: "shop"},
@@ -230,15 +229,9 @@ func TestPlanLines(t *testing.T) {
 		{"users whom the database does not let in", overShop, []func(*dbRig){openedBefore},
 			[]string{"  reader and worker could open the database that was dumped and may not open database shop now" + fmt.Sprintf(letIn, "them")}, nil},
 		{"users who could open it before, in a copy", intoCopy, []func(*dbRig){openedBefore}, []string{
-			"  users app, web and worker load the dump, statement by statement: what fails is named, and the rest stays",
-			"  while it loads, code in the dump can use the rights of each of them: app, web, worker",
 			"  it belongs to app, and web and worker may open it and create in it; nobody else can: add a new user for it on the Databases tab",
 			"  reader could open the database that was dumped and may not open database shop_copy" + fmt.Sprintf(letIn, "that user"),
-		}, []string{
-			"  users app and web load the dump, statement by statement: what fails is named, and the rest stays",
-			"  while it loads, code in the dump can use the rights of each of them: app, web",
-			"  it belongs to app, and web may open it and create in it; nobody else can: add a new user for it on the Databases tab",
-		}},
+		}, []string{"  it belongs to app, and web may open it and create in it; nobody else can: add a new user for it on the Databases tab"}},
 		{"tables that the superuser owns now", overShop, []func(*dbRig){facts(func(f *databases.LoadFacts) {
 			f.Users = append(f.Users, databases.LoadUser{Name: "dba"})
 			f.Relations = map[string]databases.LoadRelation{"public orders": {Kind: "r", Owner: "postgres"}, "public carts": {Kind: "r", Owner: "dba"}}
@@ -593,9 +586,11 @@ func TestRestoreSteps(t *testing.T) {
 			"exists shop", "facts shop", "list", "dump shop", "rights shop", `user ` + oldLoader + ` of ["app","web"]`, `user LOADER of ["app","web","` + oldLoader + `"]`, "load shop as LOADER in place",
 			"give back none in shop", "remove LOADER", "remove " + oldLoader}},
 		{"a database that is gone", overShop, []func(*dbRig){holding("1259 TABLE public orders app", "0 ACL - DATABASE shop app"), onPG(func(p *pgFake) {
-			p.names = "REVOKE ALL ON DATABASE shop FROM PUBLIC;\nGRANT ALL ON DATABASE shop TO web;\nGRANT CONNECT ON DATABASE shop TO reader;\n"
+			p.names = "REVOKE ALL ON DATABASE shop FROM PUBLIC;\nGRANT ALL ON DATABASE shop TO web;\nGRANT CONNECT ON DATABASE shop TO reader;\n" +
+				"ALTER DEFAULT PRIVILEGES FOR ROLE web IN SCHEMA public GRANT SELECT,INSERT ON TABLES TO app;\nALTER DEFAULT PRIVILEGES FOR ROLE app IN SCHEMA public GRANT SELECT ON TABLES TO web;\n"
 			p.f.names["darkpanel-db-pg1"] = []string{"other"}
-		})}, []string{"exists shop", "facts shop", "list", "names", `create shop of app for ["web"], open to ["reader"]`, "rights shop", `user LOADER of ["app","web"]`, "load shop as LOADER", "remove LOADER"}},
+		})}, []string{"exists shop", "facts shop", "list", "names", `create shop of app for ["web"], open to ["reader"]`, "rights shop", `user LOADER of ["app"]`, "load shop as LOADER",
+			`later in shop: ALTER DEFAULT PRIVILEGES FOR ROLE "web" IN SCHEMA "public" GRANT SELECT , INSERT ON TABLES TO "app"`, "remove LOADER"}},
 		{"into a new database", intoCopy, []func(*dbRig){holding(withViews...)}, []string{
 			"exists shop_copy", "facts shop_copy", "list", `create shop_copy of app for ["web"]`, "rights shop_copy", `user LOADER of ["app","web"]`, "load shop_copy as LOADER", "views shop_copy", "remove LOADER"}},
 	} {
@@ -771,6 +766,7 @@ func TestLoadState(t *testing.T) {
 		"who owns the database":         func(l *pgLoad) { l.facts.Owner = "web" },
 		"who owns a new one":            func(l *pgLoad) { l.choice.Owner = "web" },
 		"the users":                     func(l *pgLoad) { l.choice.Users = []string{"app", "web"} },
+		"who may create in a new one":   func(l *pgLoad) { l.choice.Makers = []string{"worker"} },
 		"who may open a new one":        func(l *pgLoad) { l.choice.Guests = []string{"reader"} },
 		"the order of the entries":      func(l *pgLoad) { l.choice.IDs = []int{2, 1} },
 		"the views":                     func(l *pgLoad) { l.choice.ViewIDs = nil },
@@ -956,6 +952,24 @@ func TestLoadFailsNew(t *testing.T) {
 	if _, msg := r.text(overShop, errcode.DatabasesEngineRefused); msg != "the temporary user who loads the dump could not be made: a statement in darkpanel-db-pg1 failed with exit status 3: ERROR:  boom"+
 		inPlaceLeft+strings.TrimPrefix(itsWayBack, "snapshot ") {
 		t.Errorf("the error says %q", msg)
+	}
+
+	// What a user who owns nothing in the dump gives on later tables is repeated
+	// after the load, and what became of that is told beside the rest.
+	works := []func(*dbRig){holding("1259 TABLE public orders app", "1259 TABLE public carts web", "0 ACL - DATABASE shop app"), onPG(func(p *pgFake) {
+		p.names = "GRANT CREATE ON DATABASE shop TO worker;\nALTER DEFAULT PRIVILEGES FOR ROLE worker GRANT SELECT ON TABLES TO app;\n"
+		p.facts.Users = append(slices.Clone(p.facts.Users), databases.LoadUser{Name: "worker", Plain: true})
+		p.fails[`later in shop_copy: ALTER DEFAULT PRIVILEGES FOR ROLE "worker" GRANT SELECT ON TABLES TO "app"`] = &failing{-1, "ERROR:  boom"}
+		p.objects["shop_copy"] = 3
+	})}
+	const closed = "tables that worker makes there later are closed to its other users: a statement in darkpanel-db-pg1 failed with exit status 3: ERROR:  boom"
+	for says, more := range map[string][]func(*dbRig){
+		"database shop_copy holds the whole dump, but " + closed:     nil,
+		"database shop_copy holds the dump except for: x; " + closed: {onPG(stderr("pg_restore: error: x\n" + ignored(1)))},
+	} {
+		if _, msg := newPGRig(t, slices.Concat(works, more)...).text(intoCopy, errcode.DatabasesEngineRefused); msg != says {
+			t.Errorf("the error says %q, want %q", msg, says)
+		}
 	}
 }
 

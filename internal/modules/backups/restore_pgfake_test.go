@@ -348,6 +348,9 @@ func (p *pgFake) exec(ctx context.Context, ec dockerapi.ExecCreate, stdin io.Rea
 		return run("set aside in "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "REVOKE ALL ON %s FROM %s CASCADE"):
 		return run("give back "+recordIn(in)+" in "+option(ec.Cmd, "-d"), "")
+	case strings.Contains(in, "BEGIN;\nALTER DEFAULT PRIVILEGES FOR ROLE \""):
+		_, later, _ := strings.Cut(in, "BEGIN;\n")
+		return run("later in "+option(ec.Cmd, "-d")+": "+strings.TrimSuffix(later, ";\nCOMMIT;\n"), "")
 	case strings.Contains(in, "CREATE SCHEMA public"):
 		return run("public "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "CREATE ROLE %I %s VALID UNTIL"):

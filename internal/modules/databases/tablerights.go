@@ -237,6 +237,16 @@ func SetRightsAside(ctx context.Context, api Execer, inst Instance, db string) e
 	return err
 }
 
+// RepeatLater runs the statements later of a LoadChoice in db, a database that a
+// restore has made, after loader's load into it.
+func RepeatLater(ctx context.Context, api Execer, inst Instance, db, loader string, later []string) error {
+	if len(later) == 0 {
+		return nil
+	}
+	_, err := execSQL(ctx, api, inst, db, pgAsLoader+"BEGIN;\n"+strings.Join(later, ";\n")+";\nCOMMIT;\n", map[string]string{"loader": loader})
+	return err
+}
+
 // RepeatRights gives the users of db, after loader's load into it, what rights,
 // the answer of TableRights before it, says that they had. It is one
 // transaction, which another try can repeat, and does not wait for long behind

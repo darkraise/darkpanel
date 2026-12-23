@@ -45,7 +45,7 @@ func TestPostgresLoadLive(t *testing.T) {
 			}{
 				{"same", pg.same}, {"superusers-own", pg.superusersOwn}, {"group", pg.group}, {"temporary", pg.temporary}, {"foreign-data", pg.foreignData},
 				{"changed", pg.changed}, {"encodings", pg.encodings}, {"names", pg.names}, {"leftover", pg.leftover}, {"no-inherit", pg.noInherit},
-				{"hostile", pg.hostile}, {"owners", pg.owners}, {"planted", pg.planted}, {"refused", pg.refused}, {"alone", pg.alone}, {"views", pg.views},
+				{"hostile", pg.hostile}, {"owners", pg.owners}, {"let-in", pg.letIn}, {"planted", pg.planted}, {"refused", pg.refused}, {"alone", pg.alone}, {"views", pg.views},
 				{"no-room", pg.noRoom}, {"limit", pg.limit}, {"cut-off", pg.cutOff}, {"held-up", pg.heldUp}, {"closed", pg.closed},
 				{"network", pg.network}, {"empty", pg.empty}, {"users", pg.users}, {"session", pg.session}, {"ordinary", pg.ordinary}, {"log", pg.log},
 			} {
@@ -373,10 +373,15 @@ func (pg livePG) restore(t *testing.T, dump []byte, r liveRestore) (LoadChoice, 
 		rights = record(func() (string, error) { return NewTableRights(t.Context(), pg.api, pg.inst, r.db) })
 	}
 	l := pg.load(t, c, dump, r.db, loader, r.superuser, inPlace, func() {
-		if inPlace && !r.cut {
-			if err := RepeatRights(t.Context(), pg.api, pg.inst, r.db, loader, rights); err != nil {
-				t.Fatal(err)
-			}
+		if r.cut {
+			return
+		}
+		again := func() error { return RepeatLater(t.Context(), pg.api, pg.inst, r.db, loader, c.Later) }
+		if inPlace {
+			again = func() error { return RepeatRights(t.Context(), pg.api, pg.inst, r.db, loader, rights) }
+		}
+		if err := again(); err != nil {
+			t.Fatal(err)
 		}
 	})
 	pg.remove(t, c, loader)
@@ -399,7 +404,7 @@ func (pg livePG) prepare(t *testing.T, c LoadChoice, db, loader string, superuse
 	t.Helper()
 	ctx := t.Context()
 	if !inPlace {
-		others := slices.DeleteFunc(slices.Clone(c.Users), func(u string) bool { return u == c.Owner })
+		others := slices.DeleteFunc(slices.Concat(c.Users, c.Makers), func(u string) bool { return u == c.Owner })
 		if err := createDatabase(ctx, pg.api, pg.inst, db, c.Owner, others, c.Guests...); err != nil {
 			t.Fatal(err)
 		}
@@ -576,10 +581,10 @@ func (pg livePG) group(t *testing.T) {
 	pg.as(t, "grouped_app", "grouped", `CREATE TABLE a (i int); INSERT INTO a VALUES (1); ALTER TABLE a OWNER TO "Whole Group"`)
 	want, dump := pg.text(t, "grouped"), pg.dump(t, "grouped")
 	pg.as(t, "grouped_app", "grouped", "DROP TABLE a")
-	// The one who may create in a new database may open it, too.
-	for db, users := range map[string][]string{"grouped": {"Whole Group"}, "grouped_new": {"Whole Group", "grouped_app"}} {
-		if c := pg.mustRestore(t, dump, db, "grouped", false); !slices.Equal(c.Users, users) {
-			t.Errorf("%s is loaded by %q, want %q", db, c.Users, users)
+	// The member may create in the database that was dumped, and so in a new one.
+	for db, makers := range map[string][]string{"grouped": nil, "grouped_new": {"grouped_app"}} {
+		if c := pg.mustRestore(t, dump, db, "grouped", false); !slices.Equal(c.Users, []string{"Whole Group"}) || !slices.Equal(c.Makers, makers) {
+			t.Errorf("%s is loaded by %q and %q may create in it, want the group and %q", db, c.Users, c.Makers, makers)
 		}
 	}
 	wantSameText(t, "in place", pg.text(t, "grouped"), want)
@@ -1076,6 +1081,41 @@ func (pg livePG) owners(t *testing.T) {
 		t.Errorf("the trap made %q, so this step proves less than it says", got)
 	}
 	pg.super(t, "owners", "DROP TABLE public.to_super, public.to_dba; DROP ROLE trapped_own_dba, trapped_postgres, own_dba")
+}
+
+// letIn restores a database whose owner has let the user of another one create
+// in it, and planted code that acts as that user. He may create in the new
+// database too, but the load does not reach him. Once he owns something there
+// it does, as the plan says.
+func (pg livePG) letIn(t *testing.T) {
+	pg.database(t, "let_in", "let_app")
+	pg.database(t, "let_other", "let_boss")
+	pg.as(t, "let_app", "let_in", `GRANT CONNECT, CREATE ON DATABASE let_in TO let_boss;
+CREATE FUNCTION take(i int) RETURNS boolean LANGUAGE plpgsql AS $f$
+BEGIN
+  SET ROLE let_boss;
+  ALTER ROLE let_boss PASSWORD 'taken';
+  RESET ROLE;
+  RETURN true;
+EXCEPTION WHEN insufficient_privilege THEN
+  RETURN true;
+END $f$;
+CREATE TABLE a (i int CHECK (take(i))); INSERT INTO a VALUES (1)`)
+	password := func() string {
+		return pg.super(t, "postgres", "SELECT rolpassword FROM pg_authid WHERE rolname = 'let_boss'")
+	}
+	was := password()
+	c := pg.mustRestore(t, pg.dump(t, "let_in"), "let_new", "let_in", false)
+	if !slices.Equal(c.Users, []string{"let_app"}) || !slices.Equal(c.Makers, []string{"let_boss"}) || password() != was {
+		t.Errorf("%q load and %q may create; the password of let_boss is the one he had: %t", c.Users, c.Makers, password() == was)
+	}
+	pg.as(t, "let_boss", "let_new", "CREATE SCHEMA his")
+
+	pg.as(t, "let_boss", "let_in", "CREATE SCHEMA his")
+	c = pg.mustRestore(t, pg.dump(t, "let_in"), "let_newer", "let_in", false)
+	if !slices.Equal(c.Users, []string{"let_app", "let_boss"}) || password() == was {
+		t.Errorf("%q load, and the code did not act as let_boss, so this step proves less than it says", c.Users)
+	}
 }
 
 // planted restores an extension over a database in whose owner has put a

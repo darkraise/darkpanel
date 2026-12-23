@@ -686,25 +686,33 @@ GRANT SELECT ON TABLE public.a TO reader; GRANT SELECT(i) ON TABLE public.a TO c
 	}
 }
 
-// Whoever could create in the database that was dumped is a user of a new one,
-// as an owner who works with the tables of another. The other ones who could
-// open it are guests: with a right of their own, or everybody whom the dump
-// names when it was open to all.
+// Whoever could create in the database that was dumped may in a new one, as an
+// owner who works with the tables of another, but he loads nothing: its owner
+// gives that right to whom he likes. The other ones who could open it are
+// guests: with a right of their own, or everybody whom the dump names when it
+// was open to all.
 func TestChooseWhoMayOpen(t *testing.T) {
 	const closed = "REVOKE CONNECT,TEMPORARY ON DATABASE shop FROM PUBLIC;\n"
+	const later = "ALTER DEFAULT PRIVILEGES FOR ROLE worker IN SCHEMA public GRANT SELECT ON TABLES TO app;"
+	const repeats = `ALTER DEFAULT PRIVILEGES FOR ROLE "worker" IN SCHEMA "public" GRANT SELECT ON TABLES TO "app"`
 	lines := []string{"DATABASE - shop app", "ACL - DATABASE shop app", "TABLE public a app", "ACL public TABLE a app", "DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES worker"}
 	for _, tt := range []struct {
-		name, rights  string
-		inPlace       bool
-		users, guests []string
+		name, rights          string
+		inPlace, superuser    bool
+		makers, later, guests []string
+		left                  int
 	}{
 		{"closed to others", closed + `GRANT ALL ON DATABASE shop TO worker; GRANT CONNECT ON DATABASE shop TO reader; GRANT CONNECT ON DATABASE shop TO "The ON Viewer" WITH GRANT OPTION;
-GRANT CREATE,CONNECT ON DATABASE shop TO dba; GRANT SELECT ON TABLE public.a TO clerk; GRANT CONNECT ON DATABASE shop TO gone;`, false, []string{"app", "worker"}, []string{"The ON Viewer", "dba", "reader"}},
+GRANT CREATE,CONNECT ON DATABASE shop TO dba; GRANT SELECT ON TABLE public.a TO clerk; GRANT CONNECT ON DATABASE shop TO gone;` + later, false, false,
+			[]string{"dba", "worker"}, []string{repeats}, []string{"The ON Viewer", "reader"}, 0},
 		{"open to everybody", `GRANT SELECT ON TABLE public.a TO clerk; GRANT SELECT ON TABLE public.a TO pg_monitor; GRANT SELECT ON TABLE public.a TO PUBLIC; GRANT CREATE ON DATABASE shop TO worker;`,
-			false, []string{"app", "worker"}, []string{"clerk"}},
-		{"open, but for temporary tables", "REVOKE TEMPORARY ON DATABASE shop FROM PUBLIC; GRANT SELECT ON TABLE public.a TO clerk;", false, []string{"app"}, []string{"clerk", "worker"}},
-		{"open again", closed + `GRANT CONNECT ON DATABASE shop TO PUBLIC; GRANT CONNECT ON DATABASE shop TO "PUBLIC"; GRANT SELECT ON TABLE public.a TO clerk;`, false, []string{"app"}, []string{"clerk", "worker"}},
-		{"in place", closed + "GRANT ALL ON DATABASE shop TO worker; GRANT CONNECT ON DATABASE shop TO reader; GRANT CONNECT ON DATABASE shop TO boss;", true, []string{"app"}, []string{"worker"}},
+			false, false, []string{"worker"}, nil, []string{"clerk"}, 0},
+		{"open, but for temporary tables", "REVOKE TEMPORARY ON DATABASE shop FROM PUBLIC; GRANT SELECT ON TABLE public.a TO clerk;" + later, false, false, nil, nil, []string{"clerk", "worker"}, 1},
+		{"open again", closed + `GRANT CONNECT ON DATABASE shop TO PUBLIC; GRANT CONNECT ON DATABASE shop TO "PUBLIC"; GRANT SELECT ON TABLE public.a TO clerk;`, false, false,
+			nil, nil, []string{"clerk", "worker"}, 1},
+		{"in place", closed + "GRANT ALL ON DATABASE shop TO worker; GRANT CONNECT ON DATABASE shop TO reader; GRANT CONNECT ON DATABASE shop TO boss;" + later, true, false,
+			nil, nil, []string{"worker"}, 1},
+		{"as the superuser", closed + "GRANT ALL ON DATABASE shop TO worker; GRANT CONNECT ON DATABASE shop TO reader;" + later, false, true, []string{"worker"}, nil, []string{"reader"}, 0},
 	} {
 		f := shopFacts()
 		f.Users = append(ordinaryUsers("app", "web", "reader", "worker", "clerk", "The ON Viewer"), LoadUser{Name: "dba"}, LoadUser{Name: "boss", Opens: true})
@@ -714,12 +722,36 @@ GRANT CREATE,CONNECT ON DATABASE shop TO dba; GRANT SELECT ON TABLE public.a TO 
 		for i, u := range f.Users {
 			f.Users[i].Opens = u.Opens || tt.inPlace && (u.Name == "app" || u.Name == "reader")
 		}
-		c, err := ChooseLoad(listOf(lines...), []byte(tt.rights), f, tt.inPlace, false)
-		if err != nil || !slices.Equal(c.Users, tt.users) || !slices.Equal(c.Guests, tt.guests) {
-			t.Errorf("%s: the users are %q and the guests %q (%v), want %q and %q", tt.name, c.Users, c.Guests, err, tt.users, tt.guests)
+		c, err := ChooseLoad(listOf(lines...), []byte(tt.rights), f, tt.inPlace, tt.superuser)
+		if err != nil || !slices.Equal(c.Users, []string{"app"}) || !slices.Equal(c.Makers, tt.makers) || !slices.Equal(c.Later, tt.later) || !slices.Equal(c.Guests, tt.guests) || c.Left != tt.left {
+			t.Errorf("%s: %q load, %q may create and give %q, the guests are %q, and %d are left out (%v); want app, %q, %q, %q and %d",
+				tt.name, c.Users, c.Makers, c.Later, c.Guests, c.Left, err, tt.makers, tt.later, tt.guests, tt.left)
 		}
-		if gives := slices.Contains(c.IDs, 5); gives != slices.Contains(tt.users, "worker") {
-			t.Errorf("%s: the rights that worker gives on later tables are loaded: %t", tt.name, gives)
+		if loaded := slices.Contains(c.IDs, 5); loaded != tt.superuser {
+			t.Errorf("%s: the rights that worker gives on later tables are loaded with the dump: %t", tt.name, loaded)
+		}
+	}
+}
+
+// The superuser runs what a dump says about later rights, so nothing gets into
+// that but the names and keywords of such a statement.
+func TestLaterRights(t *testing.T) {
+	users := map[string]bool{"app": true, "worker": true, `W "x"; DROP`: true, "public": true}
+	const about = "ALTER DEFAULT PRIVILEGES FOR ROLE worker "
+	for text, want := range map[string][]string{
+		about + "GRANT SELECT,INSERT ON TABLES TO app WITH GRANT OPTION;":        {`ALTER DEFAULT PRIVILEGES FOR ROLE "worker" GRANT SELECT , INSERT ON TABLES TO "app" WITH GRANT OPTION`},
+		about + "IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC;":          {`ALTER DEFAULT PRIVILEGES FOR ROLE "worker" IN SCHEMA "public" REVOKE ALL ON SEQUENCES FROM PUBLIC`},
+		about + `IN SCHEMA public GRANT ALL ON TABLES TO "public";`:              {`ALTER DEFAULT PRIVILEGES FOR ROLE "worker" IN SCHEMA "public" GRANT ALL ON TABLES TO "public"`},
+		about + `IN SCHEMA public GRANT ALL ON TABLES TO "W ""x""; DROP";`:       {`ALTER DEFAULT PRIVILEGES FOR ROLE "worker" IN SCHEMA "public" GRANT ALL ON TABLES TO "W ""x""; DROP"`},
+		about + "IN SCHEMA public GRANT ALL ON \\! TO app;":                      {`ALTER DEFAULT PRIVILEGES FOR ROLE "worker" IN SCHEMA "public" GRANT ALL ON "\!" TO "app"`},
+		about + "IN SCHEMA other GRANT ALL ON TABLES TO app;":                    nil,
+		about + "IN SCHEMA public GRANT ALL ON TABLES TO gone;":                  nil,
+		"ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT ALL ON TABLES TO worker;":   nil,
+		"ALTER ROLE worker SUPERUSER; SELECT a, b, c, d, e, f FROM app TO app; ": nil,
+		about + ";": nil,
+	} {
+		if got := laterRights([]byte(text), []string{"worker"}, users); !slices.Equal(got, want) {
+			t.Errorf("%s becomes %q, want %q", text, got, want)
 		}
 	}
 }

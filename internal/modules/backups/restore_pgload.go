@@ -236,6 +236,12 @@ func (u *tidyUp) giveBack(ctx context.Context, db, rights string) error {
 	})
 }
 
+// giveLater repeats the rights that some users give on what they make later in
+// db, a database that the restore has made.
+func (u *tidyUp) giveLater(ctx context.Context, db string, later []string) error {
+	return u.try(ctx, func(ctx context.Context) error { return databases.RepeatLater(ctx, u.api, u.inst, db, u.loader, later) })
+}
+
 // noRightsBack begins what a restore says when it could not give the rights
 // back, and giveAgain ends it.
 const (
@@ -266,6 +272,9 @@ type pgRestore struct {
 	// load until the users have them, and noRights is why they do not.
 	rights, owed string
 	noRights     error
+	// noLater is why the rights that some users give on what they make later
+	// could not be repeated in a new database.
+	noLater error
 	// emptyViews are the materialized views that could not be filled.
 	emptyViews []string
 }
@@ -677,6 +686,9 @@ func (l *pgRestore) afterWhole(ctx context.Context, end pgEnd, dumpErr error) *p
 	if l.noRights != nil {
 		beside(noRightsBack+": ", l.noRights)
 	}
+	if l.noLater != nil {
+		beside(l.laterClosed()+": ", l.noLater)
+	}
 	if why == "" {
 		return nil
 	}
@@ -685,6 +697,12 @@ func (l *pgRestore) afterWhole(ctx context.Context, end pgEnd, dumpErr error) *p
 		text += giveAgain
 	}
 	return &pgFailure{code: code, why: why, text: text}
+}
+
+// laterClosed says what is missing while noLater is set.
+func (l *pgRestore) laterClosed() string {
+	makers := l.load.choice.Makers
+	return "tables that " + together(makers) + plural(len(makers), " makes", " make") + " there later are closed to its other users"
 }
 
 // withoutRows names the views that were not filled, for the text of a failure.
@@ -810,6 +828,7 @@ func (l *pgRestore) endNew(ctx context.Context, end pgEnd, dumpErr error) *pgFai
 	// without them, and the next one over this database takes them from its dump.
 	if end.whole {
 		l.settled(ctx)
+		l.noLater = l.tidy.giveLater(ctx, l.t.db, l.load.choice.Later)
 	}
 	if end.whole && end.code == 0 {
 		return l.afterWhole(ctx, end, dumpErr)
@@ -862,6 +881,9 @@ func (l *pgRestore) endNew(ctx context.Context, end pgEnd, dumpErr error) *pgFai
 		if views != "" {
 			text += ", and its materialized views could not be filled"
 		}
+		if l.noLater != nil {
+			text += "; " + l.laterClosed()
+		}
 		return &pgFailure{code: code, why: why, text: text + do + l.withoutRows(), refused: refused}
 	}
 	text := db + " holds the dump except for: " + strings.Join(told, "; ")
@@ -870,6 +892,10 @@ func (l *pgRestore) endNew(ctx context.Context, end pgEnd, dumpErr error) *pgFai
 	}
 	if views != "" {
 		text += "; its materialized views could not be filled: " + views
+	}
+	if l.noLater != nil {
+		_, cause := failure(l.noLater, l.secrets)
+		text += "; " + l.laterClosed() + ": " + cause
 	}
 	text += l.withoutRows()
 	code = errcode.DatabasesEngineRefused

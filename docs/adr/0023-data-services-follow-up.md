@@ -108,6 +108,12 @@ For the restore of a PostgreSQL database:
   it goes to its owner in the dump. A restore never gives one to a user with
   rights over the instance: the code in an index of the dump would run with
   them at the next `ANALYZE`, which PostgreSQL starts by itself.
+- **A database that a restore makes opens to whom the dumped one was open.**
+  Under another name it is closed to those who could only open that one, and the
+  plan names them. Whoever could create there may do so again, but is no member
+  of the temporary user while he owns nothing: the owner of a database gives
+  that right to whom he likes, and his code would act as that user during the
+  load.
 - **Superuser rights are an input, never a fallback.** What the list of the
   dump shows to need them is refused in the plan. An admin who sets `superuser`
   reads in the plan what that allows.
