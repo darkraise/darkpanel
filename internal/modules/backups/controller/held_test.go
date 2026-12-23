@@ -2373,6 +2373,46 @@ func TestUpdateAfterARestoreThatLostNothing(t *testing.T) {
 	}
 }
 
+// What a first setup hands its host is this controller's, although it has no
+// record of the repository when the setup is given up.
+func TestVersionOfAnAbandonedFirstSetup(t *testing.T) {
+	for _, listed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("listed before the adoption %v", listed), func(t *testing.T) {
+			r := newRepoRig(t)
+			r.mark()
+			in := rotated("AKIA1", "")
+			for version := 2; version < 4; version++ {
+				in.Name = fmt.Sprintf("renamed-%d", version)
+				r.env.run("update", updateOf(r.destination, in))
+			}
+			r.abandonSetup(false, func() {})
+			if listed {
+				r.watch(&hostReads{})
+			}
+			r.run.set(map[string]core.CmdResult{"cat config": opened})
+			if _, cv, err := r.adopt(repoHost, r.kit(repoHost).Password); err != nil || cv.State != core.StateCompleted {
+				t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+			}
+			r.watch(&hostReads{})
+			if newer := r.listed().NewerCredentials; len(newer) != 0 {
+				t.Errorf("newer credentials than the controller's on %v, want none", newer)
+			}
+			in.Name = "renamed-4"
+			pv, err := r.env.plan("update", updateOf(r.destination, in))
+			if err != nil {
+				t.Fatalf("an update that keeps the secret: %v", err)
+			}
+			if cv, err := r.env.applyLater(pv); err != nil || cv.State != core.StateCompleted {
+				t.Fatalf("update: %v, state %s, error %+v", err, cv.State, cv.Error)
+			}
+			r.watch(&hostReads{})
+			if got := r.pushedVersion(repoHost); got != 4 {
+				t.Errorf("the host was sent version %d, want 4", got)
+			}
+		})
+	}
+}
+
 // The credentials an admin enters after a restore take the place of those of the
 // backup. An undo would bring these back and send them to every host, none of
 // which says any more that it holds newer ones.

@@ -92,12 +92,15 @@ CREATE INDEX backups_given_up_repo ON backups_given_up (destination_id, host_id)
 -- for a setup and is kept from before the host is told it, since the host may
 -- have made the repository although the setup failed. Nobody was shown it. One
 -- with used 1 was held until an admin gave the controller another.
+-- offered_version is that of backups_repo_passwords, for a setup of a repository
+-- that has no row there yet; the row takes it over.
 CREATE TABLE backups_spare_passwords (
     host_id        TEXT NOT NULL,
     destination_id TEXT NOT NULL REFERENCES backups_destinations (id),
     host_name      TEXT NOT NULL DEFAULT '',
     password_ct    BLOB NOT NULL,
-    used           INTEGER NOT NULL CHECK (used IN (0, 1))
+    used           INTEGER NOT NULL CHECK (used IN (0, 1)),
+    offered_version INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX backups_spare_passwords_repo ON backups_spare_passwords (destination_id, host_id);
 -- restored_version is the credentials version a destination had when the

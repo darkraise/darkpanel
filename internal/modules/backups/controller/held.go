@@ -492,8 +492,9 @@ func (k knownRepo) record(ctx context.Context, tx *sql.Tx, hostID string, next k
 		_, err = tx.ExecContext(ctx, `DELETE FROM backups_repo_passwords
 			WHERE host_id = ? AND destination_id = ? AND revision = ? AND password_ct IS NULL`, hostID, k.destination, k.revision)
 	case k.state == "":
-		_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, host_name, host_version, host_location, attachment, state)
-			SELECT h.id, d.id, h.name, ?, ?, ?, ? FROM core_hosts h, backups_destinations d WHERE h.id = ? AND d.id = ?
+		_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (host_id, destination_id, host_name, offered_version, host_version, host_location, attachment, state)
+			SELECT h.id, d.id, h.name, coalesce((SELECT max(s.offered_version) FROM backups_spare_passwords s WHERE s.host_id = h.id AND s.destination_id = d.id), 0),
+				?, ?, ?, ? FROM core_hosts h, backups_destinations d WHERE h.id = ? AND d.id = ?
 			ON CONFLICT DO NOTHING`, next.version, next.claimed, next.attachment, next.state, hostID, k.destination)
 	default:
 		_, err = tx.ExecContext(ctx, `UPDATE backups_repo_passwords SET state = ?, attachment = ?, host_location = ?, set_up_by = iif(?, set_up_by, ''),

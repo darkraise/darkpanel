@@ -282,6 +282,7 @@ type kept struct {
 	held     bool
 	used     bool  // it was held once, so somebody may have been shown it
 	row      int64 // of a spare one
+	offered  int   // the credentials version the controller sent the host with it
 }
 
 // keptPasswords are the passwords the controller keeps for the host and
@@ -291,9 +292,9 @@ func keptPasswords(ctx context.Context, q querier, sealer core.Sealer, hostID, d
 	bad := func(err error) ([]kept, error) {
 		return nil, fmt.Errorf("backups: read the repository passwords of %s at %s: %w", hostID, destID, err)
 	}
-	rows, err := q.QueryContext(ctx, `SELECT password_ct, 1 AS held, 1 AS used, 0 AS id FROM backups_repo_passwords
+	rows, err := q.QueryContext(ctx, `SELECT password_ct, 1 AS held, 1 AS used, 0 AS id, offered_version FROM backups_repo_passwords
 			WHERE host_id = ?1 AND destination_id = ?2 AND password_ct IS NOT NULL
-		UNION ALL SELECT password_ct, 0, used, rowid FROM backups_spare_passwords WHERE host_id = ?1 AND destination_id = ?2
+		UNION ALL SELECT password_ct, 0, used, rowid, offered_version FROM backups_spare_passwords WHERE host_id = ?1 AND destination_id = ?2
 		ORDER BY held DESC, used, id DESC`, hostID, destID)
 	if err != nil {
 		return bad(err)
@@ -303,7 +304,7 @@ func keptPasswords(ctx context.Context, q querier, sealer core.Sealer, hostID, d
 	for rows.Next() {
 		var k kept
 		var ct []byte
-		if err := rows.Scan(&ct, &k.held, &k.used, &k.row); err != nil {
+		if err := rows.Scan(&ct, &k.held, &k.used, &k.row, &k.offered); err != nil {
 			return bad(err)
 		}
 		ad := spareAD(hostID, destID)
@@ -357,6 +358,10 @@ func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, d
 		return false, err
 	}
 	versions := `offered_version = max(offered_version, ?1), pushed_version = max(pushed_version, ?1)`
+	offered := sent
+	for _, k := range all {
+		offered = max(offered, k.offered)
+	}
 	fresh := true
 	if at := slices.IndexFunc(all, func(k kept) bool { return k.password == password }); at >= 0 {
 		if all[at].held {
@@ -382,8 +387,8 @@ func holdPassword(ctx context.Context, tx *sql.Tx, sealer core.Sealer, hostID, d
 		return false, fmt.Errorf("backups: seal the repository password: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO backups_repo_passwords (offered_version, pushed_version, host_id, destination_id, password_ct, host_name, state)
-		VALUES (?1, ?1, ?2, ?3, ?4, coalesce((SELECT name FROM core_hosts WHERE id = ?2), ''), ?5)
-		ON CONFLICT DO UPDATE SET password_ct = excluded.password_ct, `+versions+`, revision = revision + 1`, sent, hostID, destID, ct, repoMissing)
+		VALUES (?6, ?1, ?2, ?3, ?4, coalesce((SELECT name FROM core_hosts WHERE id = ?2), ''), ?5)
+		ON CONFLICT DO UPDATE SET password_ct = excluded.password_ct, `+versions+`, revision = revision + 1`, sent, hostID, destID, ct, repoMissing, offered)
 	if err != nil {
 		return false, fmt.Errorf("backups: store the repository password: %w", err)
 	}
@@ -692,8 +697,11 @@ func keepForSetup(ctx context.Context, tx *sql.Tx, sealer core.Sealer, in StoreI
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, offered, in.CredentialsVersion, in.HostID, in.Destination); err != nil {
-		return fmt.Errorf("backups: record the credentials version of %s: %w", in.HostID, err)
+	for _, q := range []string{offered,
+		`UPDATE backups_spare_passwords SET offered_version = max(offered_version, ?) WHERE host_id = ? AND destination_id = ?`} {
+		if _, err := tx.ExecContext(ctx, q, in.CredentialsVersion, in.HostID, in.Destination); err != nil {
+			return fmt.Errorf("backups: record the credentials version of %s: %w", in.HostID, err)
+		}
 	}
 	return nil
 }
