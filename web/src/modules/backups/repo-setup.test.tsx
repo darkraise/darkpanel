@@ -170,6 +170,7 @@ describe("a new repository", () => {
     expect(within(dialog).getByText("The setup uses its place and password.")).toBeTruthy()
     expect(within(dialog).queryByText(LOCATION)).toBeNull()
     expect(within(dialog).queryByText(/Darkpanel makes its password/)).toBeNull()
+    expect(within(dialog).queryByRole("button", { name: /with its recovery kit/ })).toBeNull()
   })
 
   test("one it just gave up, whose password Darkpanel does not hold, makes place for a new one", async () => {
@@ -392,6 +393,26 @@ describe("a repository that is already there", () => {
     await kitDialog()
     expect(planned).toEqual([{ action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED } }])
     expect(inits.slice(1)).toEqual(Array(2).fill({ hostId: "h1", destination: "dst-01", existing: true }))
+  })
+
+  test("takes the kit of one under another name before a new one is made in its place", async () => {
+    const { planned } = setup(["done", "done"], { "POST /api/v1/changes/c2/output": { body: { value: recoveryKitUnchanged } } })
+    const user = userEvent.setup()
+    const dialog = await openSetup(user)
+    await user.click(await within(dialog).findByRole("button", { name: "Use an existing repository with its recovery kit" }))
+    const form = await screen.findByRole("dialog", { name: "Use the existing repository" })
+    expect(described(within(form).getByLabelText("Location (optional)"))).toBe(WHERE)
+    await user.type(within(form).getByLabelText("Repository password"), PASTED)
+    await user.type(within(form).getByLabelText("Location (optional)"), OLDER)
+    await user.click(within(form).getByRole("button", { name: "Use the existing repository" }))
+    await apply(user)
+    await screen.findByRole("dialog", { name: "Use the existing repository" })
+    await apply(user)
+    await kitDialog()
+    expect(planned).toEqual([
+      { action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED, location: OLDER } },
+      { action: "backups.repo.init", input: { hostId: "h1", destination: "dst-01", existing: true } },
+    ])
   })
 
   test("asks for the location when the repository is under another name, and says when that is wrong", async () => {

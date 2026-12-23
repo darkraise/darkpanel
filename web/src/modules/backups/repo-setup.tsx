@@ -80,7 +80,19 @@ function holdsPassword(d: BackupDestination, hostName: string): boolean {
   return d.hosts.includes(hostName) && d.withoutPassword?.includes(hostName) !== true
 }
 
-function PickForm({ hostName, taken, picked, onPick, onCancel, onReview }: { hostName: string; taken: string[]; picked: string; onPick: (id: string) => void; onCancel: () => void; onReview: (d: BackupDestination) => void }) {
+interface PickFormProps {
+  hostName: string
+  taken: string[]
+  picked: string
+  onPick: (id: string) => void
+  onCancel: () => void
+  onReview: (d: BackupDestination) => void
+  // Takes the recovery kit of a repository that is there: one under another name
+  // is in the way of nothing, and a new one would be made beside it.
+  onEnterKit: (d: BackupDestination) => void
+}
+
+function PickForm({ hostName, taken, picked, onPick, onCancel, onReview, onEnterKit }: PickFormProps) {
   const list = useQuery({ queryKey: DESTINATIONS_QUERY_KEY, queryFn: listDestinations })
   const free = list.data?.destinations.filter((d) => !taken.includes(d.id)) ?? []
   const destination = free.find((d) => d.id === picked) ?? free[0]
@@ -127,6 +139,9 @@ function PickForm({ hostName, taken, picked, onPick, onCancel, onReview }: { hos
             </div>
             <p className="text-sm">Darkpanel makes its password and shows it once, in the recovery kit.</p>
             <p className="text-xs text-muted-foreground">If Darkpanel holds the password of an earlier one, its place and password are used.</p>
+            <Button variant="link" className="h-auto justify-start self-start p-0 text-start whitespace-normal" onClick={() => onEnterKit(destination)}>
+              Use an existing repository with its recovery kit
+            </Button>
           </>
         )}
       </>
@@ -396,6 +411,10 @@ export function RepoSetup({ hostId, hostName, taken, again, onClose, onKit }: Re
           onReview={(d) => {
             setDestination(d)
             go({ at: "change", op: "create" })
+          }}
+          onEnterKit={(d) => {
+            setDestination(d)
+            go({ at: "password" })
           }}
         />
       )
