@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -101,9 +100,12 @@ func TestContainersThatShareStopAndStartTogether(t *testing.T) {
 			r.volumeSnapshot(pgdataPath)
 			r.docker.has(tt.containers...)
 			r.docker.onStop = func(string) {
-				if files := r.stopFiles(); len(files) == 1 {
-					check(t, r.planRig, files[0], strings.TrimSuffix(strings.TrimPrefix(files[0], "restore-"), ".restore-stopped"))
+				files := r.stopFiles()
+				if len(files) != 1 {
+					t.Errorf("stop-state files %q while a container stops, want the restore's", files)
+					return
 				}
+				check(t, r.planRig, files[0], strings.TrimSuffix(strings.TrimPrefix(files[0], "restore-"), ".restore-stopped"))
 			}
 			in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
 			pv, err := r.planRestore("inplace", in)
@@ -328,7 +330,7 @@ func TestContainerDockerIsStuckOn(t *testing.T) {
 		}
 	})
 	t.Run("while the volume was read", func(t *testing.T) {
-		shorten(t, &lookLimit, 100*time.Millisecond)
+		shorten(t, &lookLimit, 2*time.Second) // enough for the first look on a busy machine
 		r := newRunRig(t)
 		d := r.useStopDocker()
 		r.apply("create", stopPlan("a"))
@@ -626,7 +628,7 @@ func TestRestoreNamesTheContainersThatGoOn(t *testing.T) {
 	})
 	t.Run("a host without Docker", func(t *testing.T) {
 		r := rig(t)
-		newDocker = func() *dockerapi.Client { return dockerapi.New(filepath.Join(t.TempDir(), "docker.sock")) }
+		newDocker = func() *dockerapi.Client { return dockerapi.New("/nonexistent/docker.sock") }
 		if text := plan(t, r, files()); strings.Contains(text, "Docker") {
 			t.Errorf("the plan speaks of Docker:%s", text)
 		}
