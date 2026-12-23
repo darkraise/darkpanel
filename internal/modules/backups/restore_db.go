@@ -154,6 +154,9 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 	case exists:
 		line("~", "database %s of instance %s is overwritten with its state in %s", t.db, n, from)
 		line(" ", "tables and other objects that the dump does not hold stay as they are")
+		if t.inst.Engine == databases.EnginePostgres {
+			line(" ", "the users database %s has now keep their rights on the tables of its schema public", t.db)
+		}
 		return diff, true, "exists", nil
 	default:
 		if err := databases.CheckDatabaseName(t.inst.Engine, "/snapshot", t.db); err != nil {
@@ -230,14 +233,29 @@ func (r inplaceRun) database(ctx context.Context, api databases.Execer) (Restore
 			return RestoredInplace{}, core.Definite(err)
 		}
 	}
+	failed := func(err error, format string, args ...any) error {
+		code, cause := failure(err, append(slices.Clone(r.secrets), t.inst.SuperPassword))
+		return errcode.New(shown(errcode.Code(code)), fmt.Sprintf(format, args...)+": "+cause)
+	}
+	rights := ""
+	if exists {
+		if rights, err = databases.TableRights(ctx, api, t.inst, t.db); err != nil {
+			return RestoredInplace{}, failed(err, "what the users of database %s may do with its tables could not be read, so nothing was restored", t.db)
+		}
+	}
 	return out, r.restore(ctx, out, target, 0, func(ctx context.Context) error {
 		if !exists {
 			if err := createDatabase(ctx, r.env, t.inst, t.db); err != nil {
-				code, cause := failure(err, append(slices.Clone(r.secrets), t.inst.SuperPassword))
-				return errcode.New(shown(errcode.Code(code)), fmt.Sprintf("database %s could not be created in instance %s: %s", t.db, t.inst.Name, cause))
+				return failed(err, "database %s could not be created in instance %s", t.db, t.inst.Name)
 			}
 		}
-		return r.load(ctx, api)
+		err := r.load(ctx, api)
+		// A load that failed has made tables too, and the next restore would
+		// take the rights on them for those the users had.
+		if rerr := databases.RepeatRights(ctx, api, t.inst, t.db, rights, begun); rerr != nil && err == nil {
+			err = failed(rerr, "the dump was loaded, but the users of database %s did not get their rights on its tables back", t.db)
+		}
+		return err
 	})
 }
 

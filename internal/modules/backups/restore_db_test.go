@@ -188,9 +188,54 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		return r, RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database"}
 	}
 
-	t.Run("a load that fails fails the restore", func(t *testing.T) {
-		r, in := start(t, func(r *dbRig) { r.inst.fail["load"] = 3 })
+	// The load makes the tables anew, so what the users of today may do with
+	// them is read before it and repeated after it.
+	repeats := func(e dumpExec) bool {
+		return e.cmd[0] == "psql" && slices.Contains(e.cmd, "shop") && strings.Contains(e.in, "'5b7b7d5d'") && strings.Contains(e.in, "GRANT")
+	}
+	t.Run("the users of today keep their rights", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) { r.inst.rights = "5b7b7d5d" })
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "keep their rights") }) {
+			t.Errorf("the plan %+v does not say that the database's users keep their rights", pv.Diff)
+		}
+		r.restored(in)
+		at := func(what func(dumpExec) bool) int {
+			r.inst.mu.Lock()
+			defer r.inst.mu.Unlock()
+			return slices.IndexFunc(r.inst.execs, what)
+		}
+		read := at(func(e dumpExec) bool { return slices.Contains(e.cmd, "shop") && strings.Contains(e.in, rightsQuestion) })
+		load, repeated := at(func(e dumpExec) bool { return loads(e.cmd) }), at(repeats)
+		if read < 0 || load < read || repeated < load {
+			t.Errorf("the rights were read at %d, the dump loaded at %d and the rights repeated at %d; want them in this order", read, load, repeated)
+		}
+	})
+
+	t.Run("rights that cannot be read or repeated fail the restore", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) { r.inst.failOn = rightsQuestion })
 		cv, err := r.failed(in)
+		if msg := err.Error(); !strings.Contains(msg, "nothing was restored") || !strings.Contains(msg, "statement boom") || strings.Contains(msg, dumpSuperPassword) {
+			t.Errorf("error %q, want one that says why nothing was restored, without the password", msg)
+		}
+		if len(r.ran("pg_restore")) != 0 || r.row(cv.ID) != "" {
+			t.Errorf("the load ran %d times, record %q; want neither", len(r.ran("pg_restore")), r.row(cv.ID))
+		}
+		r, in = start(t, func(r *dbRig) { r.inst.failOn = "GRANT %s ON" })
+		if _, err := r.failed(in); !strings.Contains(err.Error(), "the dump was loaded") || !strings.Contains(err.Error(), preRestoreID) {
+			t.Errorf("error %q, want one that says that the dump was loaded and names the way back", err)
+		}
+	})
+
+	t.Run("a load that fails fails the restore", func(t *testing.T) {
+		r, in := start(t, func(r *dbRig) { r.inst.fail["load"], r.inst.rights = 3, "5b7b7d5d" })
+		cv, err := r.failed(in)
+		if !slices.ContainsFunc(r.ran("psql"), repeats) {
+			t.Error("the users of the tables that the load made did not get their rights back")
+		}
 		msg := err.Error()
 		if !strings.Contains(msg, "pg_restore") || !strings.Contains(msg, "exited 3") || !strings.Contains(msg, "partly restored") || !strings.Contains(msg, preRestoreID) {
 			t.Errorf("error %q, want the load's exit, what may be partly restored and the pre-restore dump", msg)
@@ -319,7 +364,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 	})
 
 	t.Run("a later attempt keeps the first pre-restore dump", func(t *testing.T) {
-		r, in := start(t, nil)
+		r, in := start(t, func(r *dbRig) { r.inst.rights = "5b7b7d5d" })
 		first := strings.Repeat("cd", 32)
 		pv, err := r.planRestore("inplace", in)
 		if err != nil {
@@ -346,6 +391,9 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		}
 		if len(r.fake.ran("backup")) != 0 || !slices.Equal(r.programs(), []string{"pg_restore"}) {
 			t.Errorf("restic backup ran %d times and the instance ran %q, want only the load", len(r.fake.ran("backup")), r.programs())
+		}
+		if !slices.ContainsFunc(r.ran("psql"), func(e dumpExec) bool { return repeats(e) && strings.Contains(e.in, "IS NULL OR true") }) {
+			t.Error("the rights that the first attempt's load took along are not given again")
 		}
 		if got, want := r.row(cv.ID), "database pg1/shop [] "+first+" succeeded"; got != want {
 			t.Errorf("record %q, want %q", got, want)

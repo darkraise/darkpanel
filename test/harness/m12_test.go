@@ -1014,14 +1014,24 @@ func (r *m12Run) restoreDB(t *testing.T, d m12DB, kind, source, newName string) 
 	}
 }
 
-// dbRestore: a dropped table comes back in place, and a restore into a new
-// name leaves the original database as it is.
+// dbRestore: a dropped table comes back in place, also for the users made
+// since the dump, and a restore into a new name leaves the original database
+// as it is.
 func (r *m12Run) dbRestore(t *testing.T, d m12DB, u *m12Users) {
 	source := d.name + "/" + m12AppDB
-	r.must(t, d, u.owner, "DROP TABLE items;")
-	r.restoreDB(t, d, "database", source, "")
-	m12Same(t, "the table restored in place in "+d.name, r.must(t, d, u.owner, m12Items), u.items)
-	m12Same(t, "what the read-only user reads after it", r.must(t, d, u.reader, m12Items), u.items)
+	lateOwner := r.user(t, d, "late_owner", m12AppDB, databases.AccessOwner)
+	lateReader := r.user(t, d, "late_reader", m12AppDB, databases.AccessReadOnly)
+	r.must(t, d, lateOwner, "UPDATE items SET v = 'late';")
+	for _, before := range []string{"UPDATE items SET v = 'lost';", "DROP TABLE items;"} {
+		r.must(t, d, u.owner, before)
+		r.restoreDB(t, d, "database", source, "")
+		m12Same(t, "the table restored in place in "+d.name, r.must(t, d, u.owner, m12Items), u.items)
+		for _, l := range []m12Login{u.reader, lateReader, lateOwner} {
+			m12Same(t, "what "+l.user+" reads after it", r.must(t, d, l, m12Items), u.items)
+		}
+		r.must(t, d, lateOwner, "INSERT INTO items VALUES (3, 'three'); DELETE FROM items WHERE id = 3;")
+		r.denied(t, d, lateReader, "INSERT INTO items VALUES (4, 'four');", m12NoWrite)
+	}
 
 	r.must(t, d, u.owner, "UPDATE items SET v = 'changed';")
 	changed := r.must(t, d, u.owner, m12Items)

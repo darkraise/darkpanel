@@ -796,7 +796,10 @@ link, the restore and its pre-restore snapshot go to where that leads.
   of its instance, which must be running, after a pre-restore dump of the
   database as it is. The restore waits for an instance that is starting, as a run
   does. Tables and other objects of the dump replace those of
-  the same name; objects that the dump does not hold stay as they are. A
+  the same name; objects that the dump does not hold stay as they are. The
+  users the PostgreSQL database has now, also those made since the dump, keep
+  their rights on the tables of its schema `public`; rights on single columns
+  and on other schemas are those of the dump. A
   database the instance no longer has is created and loaded, with no
   pre-restore dump. With a new name, the restore creates a database of that
   name and loads the dump into it, leaving the original untouched and

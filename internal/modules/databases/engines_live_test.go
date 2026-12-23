@@ -247,6 +247,74 @@ func TestPostgresAccessLive(t *testing.T) {
 	})
 }
 
+// A restore in place makes the tables of the dump anew. The users of today
+// keep their rights on them, and nobody gets one that was closed to them.
+func TestPostgresRightsOutlastALoadLive(t *testing.T) {
+	liveMajors(t, EnginePostgres, func(t *testing.T, s liveServer) {
+		if err := createFirst(t.Context(), s.api, s.inst, "app", "app", "pwapp"); err != nil {
+			t.Fatal(err)
+		}
+		s.user(t, "old", "app", AccessReadOnly)
+		s.must(t, "app", "app", `CREATE TABLE orders (id serial PRIMARY KEY); CREATE TABLE dropped (id serial PRIMARY KEY); CREATE TABLE secret (id int);
+			CREATE TABLE "Odd ""name\ 'é" (id int); CREATE VIEW recent AS SELECT id FROM orders;
+			REVOKE SELECT ON secret FROM old; INSERT INTO orders DEFAULT VALUES`)
+		dump := s.dump(t, "app")
+
+		s.user(t, "ro", "app", AccessReadOnly)
+		s.user(t, "app2", "app", AccessOwner)
+		s.must(t, "app", "app", "REVOKE SELECT ON secret FROM ro; GRANT INSERT ON recent TO ro; CREATE TABLE later (id int); DROP TABLE dropped")
+		restore := func(again bool) {
+			t.Helper()
+			rights, err := TableRights(t.Context(), s.api, s.inst, "app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.load(t, "app", dump)
+			if err := RepeatRights(t.Context(), s.api, s.inst, "app", rights, again); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(user string, may, mayNot []string) {
+			t.Helper()
+			for _, sql := range may {
+				s.must(t, user, "app", sql)
+			}
+			for _, sql := range mayNot {
+				s.denied(t, user, "app", sql)
+			}
+		}
+		reads := []string{"SELECT FROM orders", "SELECT FROM dropped", "SELECT FROM recent", "SELECT FROM later", `SELECT FROM "Odd ""name\ 'é"`}
+		readOnly := []string{"SELECT FROM secret", "INSERT INTO orders DEFAULT VALUES", "INSERT INTO dropped DEFAULT VALUES", "SELECT nextval('orders_id_seq')"}
+		restore(false)
+		check("old", reads, append(readOnly, "INSERT INTO recent VALUES (7)"))
+		check("ro", append(reads, "INSERT INTO recent VALUES (7)"), readOnly)
+		check("app2", append(reads, "SELECT FROM secret", "INSERT INTO orders DEFAULT VALUES", "INSERT INTO dropped DEFAULT VALUES"), []string{"DROP TABLE orders"})
+		check("app", []string{"DROP TABLE dropped", "DROP TABLE secret"}, nil)
+
+		// The dump knows old, so what it does not give it was closed to it. Of
+		// ro and app2 it says nothing.
+		restore(false)
+		check("old", reads, readOnly)
+		check("ro", append(reads, "SELECT FROM secret"), readOnly[1:])
+		check("app2", append(reads, "SELECT FROM secret", "INSERT INTO dropped DEFAULT VALUES"), nil)
+
+		// A load that was cut off took the rights along, and is made again.
+		s.load(t, "app", dump)
+		s.denied(t, "ro", "app", "SELECT FROM orders")
+		restore(true)
+		check("old", reads, readOnly)
+		check("ro", reads, readOnly[1:])
+		check("app2", append(reads, "INSERT INTO orders DEFAULT VALUES"), nil)
+
+		// What ties the users to the database is still all that a drop takes.
+		for _, user := range []string{"old", "ro", "app2"} {
+			for _, sc := range dropUserScripts(EnginePostgres, user, []string{"app"}) {
+				s.script(t, sc)
+			}
+		}
+	})
+}
+
 // A MySQL user who defined something that runs with its rights is told from
 // one who did not.
 func TestMySQLDefinersLive(t *testing.T) {

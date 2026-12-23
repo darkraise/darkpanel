@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/hex"
@@ -57,7 +58,14 @@ type dumpFake struct {
 	tails     map[string]string
 	// loadTail is what a load command prints on stderr, when set.
 	loadTail string
+	// rights is what the database of a restore in place answers to
+	// rightsQuestion.
+	rights string
 }
+
+// rightsQuestion tells the statement that asks who may do what with the tables
+// of a database.
+const rightsQuestion = "aclexplode(c.relacl)"
 
 // loads reports whether cmd is a command that loads a dump.
 func loads(cmd []string) bool {
@@ -105,6 +113,10 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 	switch ec.Cmd[0] {
 	case "psql", "mysql":
 		if strings.Contains(string(in), "mysql.user") {
+			return 0, nil, nil
+		}
+		if strings.Contains(string(in), rightsQuestion) {
+			_, _ = io.WriteString(stdout, cmp.Or(f.rights, "5b5d")+"\n")
 			return 0, nil, nil
 		}
 		for _, n := range f.names[container] {
