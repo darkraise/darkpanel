@@ -25,6 +25,9 @@ async function open(state: DockerState) {
 test.each<[state: DockerState, seen: RegExp]>([
   ["nextNftables", /^Turn forwarding on, now/],
   ["prepared", /^Turn forwarding on, now/],
+  ["offAtBoot", /^Turn forwarding on, now/],
+  ["nextAgainst", /^To stay on iptables, take/],
+  ["notStarting", /^Restart Docker\. Containers/],
   ["nftables", /^Restart Docker\. Containers/],
   ["off", /^Turn on UFW and the integration first/],
   ["oldDocker", /^Docker 29.10.0 or later/],
@@ -38,7 +41,7 @@ test.each<[state: DockerState, seen: RegExp]>([
 test("the guide opens on its title, Tab goes from command to command, and Escape leads back", async () => {
   const { user } = await open("nextNftables")
   await waitFor(() => expect(focusedName()).toBe("Change Docker's firewall backend"))
-  expect(await tabSequence(user, 7)).toEqual(["Copy: Turn forwarding on", "Copy: Check the file", "Prepare now", "Copy: Restart Docker", "Close", "Close", "Copy: Turn forwarding on"])
+  expect(await tabSequence(user, 8)).toEqual(["Copy: Turn forwarding on", "Copy: Check the file", "Prepare now", "Copy: Restart Docker", "Copy: Check the file", "Close", "Close", "Copy: Turn forwarding on"])
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(focusedName()).toBe(OPENER)

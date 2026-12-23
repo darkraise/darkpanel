@@ -197,7 +197,7 @@ walk("card of a viewer", async (page, shot) => {
 walk("guide", async (page, shot) => {
   const { host } = await serve(page, "pinned")
   const guides: [state: DockerState, name: string, ufwOn?: boolean][] = [
-    ["nextNftables", "to-nftables-lacking"], ["prepared", "to-nftables-prepared"], ["nftables", "to-iptables"], ["off", "integration-off"], ["pinned", "ufw-off", false],
+    ["nextNftables", "to-nftables-lacking"], ["prepared", "to-nftables-prepared"], ["nftables", "to-iptables"], ["offAtBoot", "to-nftables-off-at-boot"], ["notStarting", "not-starting"], ["nextAgainst", "named-against"], ["off", "integration-off"], ["pinned", "ufw-off", false],
     ["oldDocker", "old-docker"], ["foreignTable", "foreign-table"],
   ]
   for (const [state, name, ufwOn = true] of guides) {
@@ -295,11 +295,11 @@ test("the guide by keyboard", async ({ page, context }) => {
   const guide = page.getByRole("dialog", { name: GUIDE })
   await expect(guide.getByRole("heading", { name: GUIDE }), "the guide begins at its title").toBeFocused()
   const copy = guide.getByRole("button", { name: /^Copy: / })
-  await expect(copy).toHaveCount(3)
+  await expect(copy).toHaveCount(4)
   await press(page, copy.first())
   await expect(copy.first().locator("[role=status][aria-live=polite]")).toHaveText("Copied")
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("net.ipv4.ip_forward = 1")
-  for (const next of [copy.nth(1), guide.getByRole("button", { name: "Prepare now" }), copy.nth(2), guide.locator(".dr-overlay-footer").getByRole("button", { name: "Close" })]) {
+  for (const next of [copy.nth(1), guide.getByRole("button", { name: "Prepare now" }), copy.nth(2), copy.nth(3), guide.locator(".dr-overlay-footer").getByRole("button", { name: "Close" })]) {
     await page.keyboard.press("Tab")
     await expect(next).toBeFocused()
   }

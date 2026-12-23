@@ -705,7 +705,9 @@ The steps:
    Where the option `--firewall-backend` stands in Docker's unit file or a
    drop-in, change it there and run `sudo systemctl daemon-reload` instead. The
    card names the file. Set it in one place only: Docker does not start when
-   both name a backend, not even the same one.
+   both name a backend, not even the same one. If Docker is started with
+   `--config-file`, it does not read `/etc/docker/daemon.json`; the guide on the
+   page then names the file that it reads.
 3. Wait until the page says **Prepared for nftables**. The agent has then loaded
    Darkpanel's table and turned on the unit that loads it at boot, at most 5
    minutes after step 2. **Prepare now** does it at once, and so does
@@ -718,8 +720,10 @@ The steps:
    denies could reach its port from Docker's start until the agent has run.
 4. Restart Docker with `sudo systemctl restart docker`. Its containers restart
    too, unless `live-restore` is on, and have no connections for up to a minute.
-5. The page says **Docker uses nftables**. The agent has changed Darkpanel's
-   rules by itself. Look at the [exposure page](#exposure) once.
+5. The page says **Docker uses nftables**, and within a minute that Darkpanel's
+   rules decide who reaches published ports. The agent changes them by itself. If
+   it does not come to that, the issues on the card say why. Look at the
+   [exposure page](#exposure) once.
 
 A host that somebody has changed before Darkpanel supported this gets its rules
 the same way, after the agent's update, if the integration is on. Where UFW's
@@ -733,6 +737,19 @@ down; `sudo journalctl -b -u docker` says `rule exists`. It was seen on Ubuntu
 Docker gives them. Look at your containers after a restart of the host.
 `"shutdown-timeout": 60` in `/etc/docker/daemon.json` gives them more time, and
 with iptables it does not happen.
+
+#### Stop half way
+
+After step 2 the next start of Docker makes the move, and so does a restart of
+the host. To stay on iptables, take `"firewall-backend"` out of the file again
+and check the file. Docker need not restart. The card then says again what keeps
+Docker on iptables, or offers **Keep iptables**, and the agent removes its table
+within 5 minutes.
+
+If Docker does not start after step 4, `sudo journalctl -u docker -n 20` says
+why. The card names the two causes that Darkpanel can see: IPv4 forwarding is
+off, or `"firewall-backend"` is set twice. **How to change the backend** then
+leads back to iptables, which the next section describes too.
 
 #### Go back to iptables
 
