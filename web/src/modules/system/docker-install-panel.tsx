@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Container, Download, ExternalLink, RotateCcw, Server } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
@@ -9,6 +9,7 @@ import { HOSTS_QUERY_KEY, changeError, changeInProgress, changeQueryKey, getChan
 import type { Change, Host } from "@/api/types"
 import { Confirmation } from "@/components/change-confirmation"
 import { ChangeDialog } from "@/components/change-dialog"
+import { CheckField } from "@/components/form-dialog"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
 import { Stepper } from "@/components/visual/stepper"
@@ -106,6 +107,8 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
   const [keep, setKeep] = useState(true)
+  const [stops, setStops] = useState(false)
+  const stopsId = useId()
   const [started, setStarted] = useState<InstallChange | null>(null)
   // Whether the operator pressed Revert here, rather than letting the window lapse.
   const [revertedHere, setRevertedHere] = useState(false)
@@ -117,6 +120,8 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
   const { flag, status: firewall, pinnable } = useFirewallFlag(host)
   const install = useInstall(host, started, lastInstall)
   const succeeded = install.current !== undefined && SUCCEEDED.has(install.current.state)
+  // Only the firewall's step, once Docker is there, finds traffic forwarded for others that stops.
+  const asksManual = install.current !== undefined && changeError(install.current as Change)?.includes("firewall.manual_required") === true
   // A finished install changes the docker read and the host's module
   // availability; read both again rather than show "not installed".
   // Not while the dialog is open: the module turning available swaps this
@@ -291,8 +296,17 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
         onOpenChange={setOpen}
         title={`Install Docker on ${host.name}`}
         target={{ name: INSTALL_ACTION, version: SYSTEM_ACTION_VERSION, revertible: flag === true, revertSeconds: CONFIRM_SECONDS, confirmLabel: "Keep" }}
-        choices={pinnable && <KeepIptables checked={keep} onChange={setKeep} />}
-        input={{ hostId: host.id, firewallIntegration: flag === true, ...(pinnable && keep && { pinBackend: true }) }}
+        choices={
+          (pinnable || asksManual) && (
+            <div className="flex flex-col gap-3">
+              {pinnable && <KeepIptables checked={keep} onChange={setKeep} />}
+              {asksManual && (
+                <CheckField id={stopsId} label="Let other forwarded traffic stop" note="The firewall refused the last install because of it." checked={stops} onChange={setStops} />
+              )}
+            </div>
+          )
+        }
+        input={{ hostId: host.id, firewallIntegration: flag === true, ...(pinnable && keep && { pinBackend: true }), ...(asksManual && stops && { manual: true }) }}
         onApplied={(change) => {
           setRevertedHere(false)
           setStarted(change)

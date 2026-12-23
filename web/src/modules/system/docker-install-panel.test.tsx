@@ -78,6 +78,26 @@ test.each([
   expect(screen.queryByRole("checkbox")).toBeNull()
 })
 
+test("an install that the firewall refused for traffic it would stop can be tried again with that confirmed", async () => {
+  const calls = stubFetch({
+    ...NO_CHANGES,
+    [R]: { body: { state: "absent" } },
+    "GET /api/v1/hosts/h1/resources/firewall/status": { body: fwStatus() },
+    "GET /api/v1/hosts/h1/resources/firewall/docker": { body: fwDocker({ available: false, backend: undefined }) },
+    "POST /api/v1/actions/system.docker.install/v1/plan": { body: makePlan("system.docker.install") },
+  })
+  const message = "step firewall (firewall.docker.enable/v1 on host h1): firewall.manual_required: UFW's default for routed traffic changes to deny, and this traffic stops: from wg0 to eth0"
+  const refused = { state: "undone", error: { code: "change.child_failed", message } }
+  renderWithProviders(<DockerInstallPanel host={makeHost({ id: "h1", modules: [sys, firewall] })} reason="docker absent" lastInstall={refused} />)
+  expect(await screen.findByText(message)).toBeTruthy()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Retry" }))
+  const inputs = () => calls.filter((c) => c.path.endsWith("/plan")).map((c) => (c.body as { input: unknown }).input)
+  await waitFor(() => expect(inputs()).toEqual([{ hostId: "h1", firewallIntegration: true }]))
+  await user.click(await screen.findByRole("checkbox", { name: "Let other forwarded traffic stop" }))
+  await waitFor(() => expect(inputs()[1]).toEqual({ hostId: "h1", firewallIntegration: true, manual: true }))
+})
+
 test("UX-8: a rolled-back install says so and offers install again; agent too old asks for an update", async () => {
   stubFetch({ ...NO_CHANGES, [R]: { body: { state: "absent" } } })
   const { unmount } = renderWithProviders(<DockerInstallPanel host={makeHost({ id: "h1", modules: [sys] })} reason="docker absent" lastInstall={{ state: "reverted" }} />)
