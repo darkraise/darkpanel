@@ -1,6 +1,7 @@
 import { lazy } from "react"
 import {
   BrickWall,
+  Cable,
   CalendarClock,
   Cloud,
   Cog,
@@ -84,6 +85,7 @@ export const moduleRegistry: ModuleEntry[] = [
     global: { path: "tailnet", label: "Tailnet", routes: lazy(() => import("./tailnet/global")) },
   },
   { id: "derp", label: "DERP", icon: RadioTower, global: { path: "derp", label: "DERP", routes: lazy(() => import("./derp/global")) } },
+  { id: "wireguard", label: "WireGuard", icon: Cable, global: { path: "wireguard", label: "WireGuard", routes: lazy(() => import("./wireguard/global")) } },
   {
     id: "npm",
     label: "Nginx Proxy Manager",

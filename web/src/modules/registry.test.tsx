@@ -45,7 +45,7 @@ describe("module registry", () => {
 
   test("registers the extension points the modules' pages need", () => {
     const globals = moduleRegistry.flatMap((e) => (e.global === undefined ? [] : [e.global.path]))
-    expect(globals).toEqual(["tailnet", "derp", "cloudflare"])
+    expect(globals).toEqual(["tailnet", "derp", "wireguard", "cloudflare"])
     const actions = moduleRegistry.flatMap((e) => (e.containerActions ?? []).map((a) => a.id))
     expect(actions).toEqual(["firewall.allow", "firewall.deny", "npm.expose", "cloudflare.expose"])
     expect(moduleRegistry.flatMap((e) => (e.hostCreate === undefined ? [] : [e.hostCreate.id]))).toEqual(["tailnet.join"])
