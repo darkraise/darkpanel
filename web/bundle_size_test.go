@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"testing"
 )
 
@@ -21,12 +22,15 @@ var (
 	preloadScript = regexp.MustCompile(`<link rel="modulepreload"[^>]+href="/(assets/[^"]+\.js)"`)
 	// staticImport finds the chunks a chunk imports. A lazy chunk is import("./x.js"), which it leaves out.
 	staticImport = regexp.MustCompile(`\b(?:import|from)\s*"\./([^"]+\.js)"`)
+	// lazyTexts name one text each of pages that load only when they are opened.
+	lazyTexts = []string{"About the security check", "Hosts with critical or high findings"}
 )
 
 // TestMainBundleSize keeps the scripts a browser loads at start, the main
 // chunk and everything it imports, within the baseline plus the growth limit,
-// and keeps xterm in the console's lazy chunk. It counts them together because
-// the bundler moves shared code between the main chunk and its imports.
+// and keeps xterm and the pages of lazyTexts in chunks of their own. It counts
+// them together because the bundler moves shared code between the main chunk and
+// its imports.
 func TestMainBundleSize(t *testing.T) {
 	index, err := fs.ReadFile(Dist, "dist/index.html")
 	if err != nil {
@@ -75,8 +79,25 @@ func TestMainBundleSize(t *testing.T) {
 				t.Errorf("%s, loaded at start, holds xterm (%q); xterm belongs in the console's lazy chunk", name, marker)
 			}
 		}
+		for _, text := range lazyTexts {
+			if bytes.Contains(chunk, []byte(text)) {
+				t.Errorf("%s, loaded at start, holds %q; its page belongs in a lazy chunk", name, text)
+			}
+		}
 		for _, i := range staticImport.FindAllSubmatch(chunk, -1) {
 			files = append(files, "assets/"+string(i[1]))
+		}
+	}
+	chunks, err := fs.Glob(Dist, "dist/assets/*.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range lazyTexts {
+		if !slices.ContainsFunc(chunks, func(name string) bool {
+			chunk, err := fs.ReadFile(Dist, name)
+			return err == nil && bytes.Contains(chunk, []byte(text))
+		}) {
+			t.Errorf("no script holds %q any more; name another text of its page", text)
 		}
 	}
 	t.Logf("%d scripts at start: %d bytes gzipped", len(seen), total)
