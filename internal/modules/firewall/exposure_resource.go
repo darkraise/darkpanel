@@ -613,12 +613,6 @@ func exposureManualNotes(cfg fwstate.Config, cur fwstate.Loaded, st dockerState)
 	return out
 }
 
-// xvReaches reports whether the route rule r can match a packet to a published
-// port of c.
-func xvReaches(r model.Rule, c dockerfw.Container) bool {
-	return slices.ContainsFunc(c.Ports, func(p dockerfw.Published) bool { return xvFits(r, c, p) })
-}
-
 // xvFits reports whether the route rule r can match a packet to the published port p
 // of c. One that docker-proxy serves is no routed traffic.
 func xvFits(r model.Rule, c dockerfw.Container, p dockerfw.Published) bool {
