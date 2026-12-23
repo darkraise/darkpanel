@@ -498,7 +498,8 @@ func rightsOutlastALoad(t *testing.T, s liveServer) {
 
 	// A database that was lost comes back open to everybody who could open it: to
 	// an owner who made no table, as one who works with those of another, and to
-	// one who may only read. A copy is open to its owners alone.
+	// one who may only read. A copy is open to its owners alone, and one that was
+	// made again before the restore to whom it was opened.
 	t.Run("a database that was lost", func(t *testing.T) {
 		s.script(t, createDatabaseScript(EnginePostgres, "lost", "", nil))
 		s.user(t, "keeper", "lost", AccessOwner)
@@ -508,17 +509,35 @@ func rightsOutlastALoad(t *testing.T, s liveServer) {
 		s.must(t, "worker", "lost", "INSERT INTO jobs DEFAULT VALUES")
 		dump := s.dump(t, "lost")
 		s.super(t, "", "DROP DATABASE lost;\n")
-		for _, db := range []string{"lost", "lost_copy"} {
-			livePG(s).mustRestore(t, dump, db, "lost", false)
-			s.must(t, "worker", db, "INSERT INTO jobs DEFAULT VALUES; CREATE TABLE of_worker (id int); CREATE SCHEMA his")
-			s.must(t, "keeper", db, "INSERT INTO of_worker VALUES (1)")
-			s.denied(t, "app", db, "SELECT 1")
-			if db == "lost_copy" {
-				s.denied(t, "guest", db, "SELECT 1")
-				// What the user page says.
-				s.super(t, "", "GRANT CONNECT ON DATABASE lost_copy TO guest;\n")
+		s.script(t, createDatabaseScript(EnginePostgres, "lost_again", "keeper", nil))
+		for _, tt := range []struct {
+			db             string
+			named, shutOut []string
+		}{
+			{"lost", []string{"guest"}, nil},
+			{"lost_copy", []string{"guest"}, []string{"guest"}},
+			{"lost_again", []string{"guest", "worker"}, []string{"guest", "worker"}},
+		} {
+			c := livePG(s).mustRestore(t, dump, tt.db, "lost", false)
+			if !slices.Equal(c.Guests, tt.named) {
+				t.Errorf("%s: the restore names %q, want %q", tt.db, c.Guests, tt.named)
 			}
-			s.check(t, "guest", db, []string{"SELECT FROM jobs", "SELECT FROM of_worker"}, []string{"SELECT FROM hidden", "INSERT INTO of_worker VALUES (1)", "CREATE TABLE mine (id int)", "CREATE SCHEMA mine"})
+			s.denied(t, "app", tt.db, "SELECT 1")
+			// What the user page says.
+			for _, user := range tt.shutOut {
+				s.denied(t, user, tt.db, "SELECT 1")
+				s.super(t, tt.db, "GRANT CONNECT ON DATABASE "+tt.db+" TO "+user+";\n")
+			}
+			if slices.Contains(tt.shutOut, "worker") {
+				s.super(t, tt.db, "GRANT CREATE ON DATABASE "+tt.db+" TO worker;\nGRANT ALL ON SCHEMA public TO worker;\n")
+			}
+			s.must(t, "worker", tt.db, "INSERT INTO jobs DEFAULT VALUES; CREATE TABLE of_worker (id int); CREATE SCHEMA his")
+			reads := []string{"SELECT FROM jobs"}
+			if !slices.Contains(tt.shutOut, "worker") {
+				s.must(t, "keeper", tt.db, "INSERT INTO of_worker VALUES (1)")
+				reads = append(reads, "SELECT FROM of_worker")
+			}
+			s.check(t, "guest", tt.db, reads, []string{"SELECT FROM hidden", "INSERT INTO of_worker VALUES (1)", "CREATE TABLE mine (id int)", "CREATE SCHEMA mine"})
 		}
 	})
 
@@ -541,8 +560,8 @@ func rightsOutlastALoad(t *testing.T, s liveServer) {
 			return f
 		}
 		f := ask("")
-		if !slices.Equal(f.Grants, []string{"lost", "lost_copy"}) || len(f.Left) != 0 {
-			t.Fatalf("a drop takes the user's rights in %q and leaves some in %q, want both databases and none", f.Grants, f.Left)
+		if !slices.Equal(f.Grants, []string{"lost", "lost_again", "lost_copy"}) || len(f.Left) != 0 {
+			t.Fatalf("a drop takes the user's rights in %q and leaves some in %q, want all three databases and none", f.Grants, f.Left)
 		}
 		s.super(t, "lost_copy", "GRANT USAGE ON SCHEMA more TO guest;\n")
 		if left := ask("lost_copy").Left; !slices.Equal(left, []string{"lost_copy"}) {

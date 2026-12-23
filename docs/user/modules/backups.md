@@ -947,20 +947,31 @@ drop it before you use its name again.
 
 The plan names the users who could open the database that was dumped, but may
 not open the one it is loaded into: a copy under another name, or a database
-that you made again on a rebuilt host. The restore gives them the rights that
-they have in the dump, on its tables for instance, and leaves it to you to let
-them in. **Add user** on the **Databases** tab is for new names only. For a user
-who is there already, run this on the host, with your names in place of
-`shop-db`, `shop_copy` and `reader`:
+that you made again on a rebuilt host. When the latter holds nothing you need,
+drop it and plan the restore again: a database that the restore itself makes
+under its old name is open to all of them, with the rights they had.
+
+Otherwise the restore gives them the rights that they have in the dump on
+tables which the database lacks, and leaves it to you to let them in. **Add
+user** on the **Databases** tab is for new names only. For a user who is there
+already, run this on the host, with your names in place of `shop-db`,
+`shop_copy` and `reader`:
 
 ```sh
-sudo docker exec darkpanel-db-shop-db psql -U postgres \
+sudo docker exec darkpanel-db-shop-db psql -U postgres -d shop_copy \
   -c 'GRANT CONNECT ON DATABASE shop_copy TO reader'
 ```
 
-A user who is to create schemas there as well needs `CONNECT, CREATE` in place
-of `CONNECT`. Put a name that is not all lower case letters, digits and
-underscores in double quotes.
+One who is to make tables there as well needs two more rights:
+
+```sh
+sudo docker exec darkpanel-db-shop-db psql -U postgres -d shop_copy \
+  -c 'GRANT CREATE ON DATABASE shop_copy TO worker' \
+  -c 'GRANT ALL ON SCHEMA public TO worker'
+```
+
+Put a name that is not all lower case letters, digits and underscores in double
+quotes.
 
 ### Superuser rights
 
