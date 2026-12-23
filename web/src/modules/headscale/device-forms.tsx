@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { CheckField, FormDialog, Picker, TextField } from "@/components/form-dialog"
@@ -10,6 +10,7 @@ import { Warning } from "./parts"
 import { Reach } from "./reach"
 import { TagsField, useTags } from "./tags-field"
 import type { Device, Server } from "./types"
+import { useFirstField } from "./use-first-field"
 
 export interface DeviceFormProps {
   server: Server
@@ -63,11 +64,7 @@ function TagsForm({ server, device, hidden, onCancel, onReview }: DeviceFormProp
   const review = tagsOf(server, device, tags)
   const plan = useFormPlan({ action: review.action, hostId: server.hostId, fields: ["tags"], onPlanned: (made) => onReview({ ...review, plan: made }) })
   const lost = policy.data === undefined ? [] : device.tags.filter((t) => !known.includes(t))
-  // The dialog may open before there is a tag to choose.
-  const first = known[0]
-  useEffect(() => {
-    if (first !== undefined) document.getElementById(`${TAGS}-${first}`)?.focus()
-  }, [first])
+  useFirstField(`${TAGS}-${known[0]}`, known.length > 0)
   return (
     <FormDialog
       title={`Tags of ${device.name}`}

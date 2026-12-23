@@ -1,4 +1,5 @@
 import { act, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, test } from "vitest"
 import { focusedName } from "@/test/a11y"
 import { field, ok, onController, onHost, pick, press, showHeadscale, type, WEB_1, WITHOUT } from "@/test/headscale-stubs"
@@ -79,6 +80,17 @@ describe("the host to add", () => {
     await press("Review change")
     expect(await screen.findByRole("dialog", { name: "Add web-2 to hs.example.com" })).toBeTruthy()
     expect(sent(calls)).toEqual([{ serverHostId: WEB_1, hostId: hostIdOf("web-2"), tags: ["tag:server"] }])
+  })
+
+  test("nobody who moved on loses the focus once the hosts have answered", async () => {
+    let answered: ((of: ReturnType<typeof ok>) => void) | undefined
+    showHeadscale(`/headscale/${WEB_1}`, { [onController("headscale.host.list")]: () => new Promise((resolve) => (answered = resolve)) })
+    await press("Add host")
+    const box = await screen.findByRole("checkbox", { name: "tag:web" })
+    await userEvent.setup().click(box)
+    await act(async () => answered!(ok(hostLists.default)))
+    await waitFor(() => expect(field("Host").textContent).toBe("web-1"))
+    expect(focusedName()).toBe("tag:web")
   })
 })
 

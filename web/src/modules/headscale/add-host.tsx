@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
@@ -11,6 +11,7 @@ import { ReviewServer, Warning } from "./parts"
 import { stateOf } from "./states"
 import { TagsField, useTags } from "./tags-field"
 import type { Joined, Server } from "./types"
+import { useFirstField } from "./use-first-field"
 
 const JOIN = "headscale.host.join"
 const FIRST = "hs-join-host"
@@ -64,11 +65,7 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
         host!.name,
       ),
   })
-  // The dialog opens before there is a host to choose.
-  const there = ask.isSuccess && !several
-  useEffect(() => {
-    if (there) document.getElementById(FIRST)?.focus()
-  }, [there])
+  useFirstField(FIRST, ask.isSuccess && !several)
 
   // changing is set, which also takes back what the last plan refused.
   function changing<T>(set: (value: T) => void) {
