@@ -112,7 +112,7 @@ function YourProxy({ server, disabled, onPublish }: { server: Seen; disabled: bo
       </div>
       <ProxyValues server={server} />
       <div className="flex flex-wrap items-center gap-3">
-        <a href={guideAt("before-you-start")} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4">
+        <a href={guideAt("a-proxy-of-your-own")} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4">
           Examples for nginx and Caddy
         </a>
         <Button size="sm" variant="outline" disabled={disabled} onClick={onPublish}>

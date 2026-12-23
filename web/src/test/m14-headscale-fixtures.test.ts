@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
@@ -7,7 +7,8 @@ import * as fx from "@/modules/headscale/fixtures"
 import { headscaleMock } from "../../e2e/headscale-fixtures"
 import { problems, schemaOf, type Schema } from "./schema-check"
 
-const api = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs/api/openapi.json"), "utf8")) as { components: { schemas: { Change: Schema; Plan: Schema } } }
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
+const api = JSON.parse(readFileSync(path.join(repo, "docs/api/openapi.json"), "utf8")) as { components: { schemas: { Change: Schema; Plan: Schema } } }
 
 const all = (group: string, action: string, outputs: Record<string, unknown>) => Object.entries(outputs).map(([name, output]): [string, string, unknown] => [`${group}.${name}`, action, output])
 
@@ -58,6 +59,14 @@ describe("the Headscale pages' fixtures", () => {
     const containers = [...new Set(Object.values(fx.servers).map(({ server }) => server.container as string))]
     expect(containers.sort()).toEqual(enumOf("headscale.server.status", "Status", "container")!.filter((c) => c !== "").sort())
   })
+})
+
+test("the guide has the sections that the pages lead to", () => {
+  const pages = path.join(repo, "web/src/modules/headscale")
+  const led = readdirSync(pages).flatMap((file) => [...readFileSync(path.join(pages, file), "utf8").matchAll(/guideAt\("([^"]+)"\)/g)].map((m) => m[1]!))
+  const headings = [...readFileSync(path.join(repo, "docs/user/modules/headscale.md"), "utf8").matchAll(/^#+ (.+)$/gm)].map((m) => m[1]!.toLowerCase().replace(/[^\w -]/g, "").replace(/ /g, "-"))
+  expect(led.length).toBeGreaterThan(0)
+  expect(led.filter((section) => !headings.includes(section))).toEqual([])
 })
 
 describe("the Headscale mock API", () => {
